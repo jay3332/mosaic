@@ -541,6 +541,63 @@ component D { property n: int; if n > 0 { D(n - 1) } else { D(n + 1) } }
 >>   note: `A` shows `B`, which shows `A`
 >>   note: show it in an `if`, or in a `for` over what is left to show
 
+## recursion through values and functions
+component Let { Column { let x = Let(); x } }
+component Computed { computed v = Computed(); Box { v } }
+component State { state f: () -> View = () => State(); Box { f() } }
+component Func { func f() -> View = Func(); Box { f() } }
+component Local { func f() -> View { let x = Local(); let y = Box { x }; Row { y } }; f() }
+component Default { property v: View = Default(); Box { v } }
+component Card { property children: View; Row { children } }
+component Around { Card { Around() } }
+component Frame { property content: View = Home(); Column { content } }
+component Home { Frame() }
+component Row1 { property row: (int) -> View; Column { row(1) } }
+component Rows { Row1(_ => Rows()) }
+func framed(v: View) -> View = Box { v }
+component Framed { framed(Framed()) }
+func again() -> View { Column { "a"; again() } }
+component Page { Column { Let(); Card { Computed() }; Default("a"); Frame("a"); again() } }
+>> component.endless 1:34 `Let()`: `Let` always shows itself, so this never ends
+>>   note: show it in an `if`, or in a `for` over what is left to show
+>> component.endless 2:35 `Computed()`: `Computed` always shows itself, so this never ends
+>>   note: show it in an `if`, or in a `for` over what is left to show
+>> component.endless 3:47 `State()`: `State` always shows itself, so this never ends
+>>   note: show it in an `if`, or in a `for` over what is left to show
+>> component.endless 4:51 `f()`: `Func` always shows itself, so this never ends
+>>   note: `Func` shows `f`, which shows `Func`
+>>   note: show it in an `if`, or in a `for` over what is left to show
+>> component.endless 5:46 `Local()`: `Local` always shows itself, so this never ends
+>>   note: show it in an `if`, or in a `for` over what is left to show
+>> component.endless 6:40 `Default()`: without a value for `v`, `Default` always shows itself, so this never ends
+>>   note: show it in an `if`, or in a `for` over what is left to show
+>> component.endless 8:27 `Around()`: `Around` always shows itself, so this never ends
+>>   note: show it in an `if`, or in a `for` over what is left to show
+>> component.endless 10:18 `Frame()`: `Home` always shows itself, so this never ends
+>>   note: `Home` shows `Frame`, which shows `Home`
+>>   note: show it in an `if`, or in a `for` over what is left to show
+>> component.endless 12:28 `Rows()`: `Rows` always shows itself, so this never ends
+>>   note: show it in an `if`, or in a `for` over what is left to show
+>> component.endless 14:27 `Framed()`: `Framed` always shows itself, so this never ends
+>>   note: show it in an `if`, or in a `for` over what is left to show
+>> component.endless 15:38 `again()`: `again` always shows itself, so this never ends
+>>   note: show it in an `if`, or in a `for` over what is left to show
+
+## views that show themselves only sometimes
+component Card { property on: bool; property children: View; Row { if on { children } } }
+component Around { Card(on: false) { Around() } }
+component Frame { property content: View = Home(); Column { content } }
+component Home { Frame("home") }
+component Turns {
+  property n: int
+  func f(n: int) -> View = if n > 0 { Turns(n - 1) } else { Text("end") }
+  func g(n: int) -> View { let views = [Turns(n - 1)]; if n > 0 { views[0] } }
+  computed later = Turns(n - 1)
+  Column { f(n); g(n); if n > 0 { later } }
+}
+func pick(a: View, b: View) -> View = a
+component Pick { Box { pick(Text("a"), Pick()) } }
+
 ## functions and defaults that show themselves
 struct Item { name: string, kids: List<Item> = [] }
 component Tree {
@@ -578,6 +635,9 @@ component Page {
 }
 >> access.no_label 16:5 `Button`: this can be used, and has no name for people who only hear the program
 >>   note: put a text inside, or say what it is with `label: "…"`
+>> component.endless 25:43 `Right()`: without a value for `content`, `Left` always shows itself, so this never ends
+>>   note: `Left` shows `Right`, which shows `Left`
+>>   note: show it in an `if`, or in a `for` over what is left to show
 >> access.no_label 32:5 `Box`: this can be used, and has no name for people who only hear the program
 >>   note: put a text inside, or say what it is with `label: "…"`
 

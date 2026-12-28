@@ -10,14 +10,15 @@ The judgments and the conversions are those of #sec("types").
 A #term[constant expression] is what stands after `=` in a `const`, or anything else that #sec("types-refinements") evaluates while compiling.
 It has the same value as anywhere else. It must be pure and can't use `print`. It can use other constants, pure functions, and pure foreign functions.
 
-Constants are evaluated while compiling, also those that nothing uses, with two exceptions:
+Constants are evaluated while compiling, also those that nothing uses, with three exceptions:
 
 - A constant that needs a foreign function is evaluated at its first use while the program runs, and only once.
 - An implementation may give up on an evaluation after 2 million calls and rounds of loops. The constant is then evaluated at its first use too.
+- A constant of a type with type parameters whose value depends on them has a value for each type, and that is evaluated when the program uses it.
 
 #error-rule("const.stops")[A constant expression, or a call of a `const` function (#sec("expressions-const-calls")), that is evaluated while compiling stops, for example by an overflow or by `panic`.]
 #error-rule("const.not_pure")[A constant expression or the body of a `const` function has an effect, or uses a state, a property, a service, a context, a token of a theme, or `print`.]
-#error-rule("const.cycle")[A constant needs its own value: its expression, or a function that this calls, mentions it directly or through others. The compiler follows every use in the text, also one that would never run.]
+#error-rule("const.cycle")[A constant needs its own value: its expression, a function that this calls, the default of an argument that this leaves out, or the condition of a refinement type for which `from` tests a value, mentions it directly or through others. The compiler follows every use in the text, also one that would never run.]
 #error-rule("const.too_much", severity: "warning")[A constant, or a call of a `const` function that would be evaluated while compiling, needs more work than an implementation does for one constant expression, so it is evaluated when the program gets there. There is one warning for each constant, and one for each function that is called.]
 
 ```mosaic-part
@@ -175,9 +176,9 @@ If no list or set is expected, the type is the list of the join of the types of 
 
 The name of a theme is a value of the type `Theme` (#sec("style-parts")).
 
-A function that is named without being called is a function value (#sec("types-functions")). This works for functions of a module and functions of a component or service, for `value.function`, which keeps the value that `value` has now, and for `Type.function`. It doesn't work for a generic function whose type arguments don't follow from the expected type, or for cases, types, components and `mutating` functions.
+A function that is named without being called is a function value (#sec("types-functions")). This works for functions of a module and functions of a component or service, for `value.function`, which keeps the value that `value` has now, and for `Type.function`. A function with `needs` is the same as a lambda that calls it, so it finds the value that the context has when it runs. It doesn't work for a generic function whose type arguments don't follow from the expected type, or for cases, types, components and `mutating` functions.
 
-#error-rule("name.not_a_value")[A name is used as a value that isn't one: a type, a module, a component without `( )`, a trait, a template, a gesture, a group of tokens, or a case with a payload.]
+#error-rule("name.not_a_value")[A name is used as a value that isn't one: a type, a module, a component without `( )`, a trait, a template, a gesture, a group of tokens, an implementation of a service, or a case with a payload. Or a component, a service or a constant calls an implementation of a service that it doesn't provide (#sec("async-provide")).]
 
 *Members.* `e.m` is found by these steps, where $T$ is the type of `e`:
 
@@ -268,12 +269,12 @@ A function whose result is `never` doesn't return. What follows it in the same b
 
 Here $plus.o$ is any of the five operators, and a refinement type counts as its base.
 
-*Literals as operands.* An operand made only of integer literals, or of a float literal next to a `float32`, takes on a type:
+*Literals as operands.* An operand made only of integer literals, or of a float literal next to a `float32`, takes on a type. `&`, `|`, `^` and `!` count like the five operators here (#sec("expressions-bits")). `<<` and `>>` do too, if their left side is made only of integer literals: that side takes on the type.
 
 #algorithm("Types of the operands of a binary operator", takes: [$a plus.o b$ and perhaps an expected type $E$], gives: [types for $a$ and $b$])[
   + If neither $a$ nor $b$ is flexible (#sec("types-inference")), find both by themselves.
   + If one is flexible, find the type $T$ of the other. Check the flexible one against $T$ if $T$ is a number type. If $T$ is a dimension, check it against `float`.
-  + If both are flexible, check both against $E$ without its `?` and refinement if this is a number type, and otherwise against `int`.
+  + If both are flexible, check both against $E$ without its `?` and refinement if this is a number type, and otherwise against `int`. With an operator on bits, only an integer type counts.
 ]
 
 #example[
@@ -508,7 +509,7 @@ In words: a lambda fits a function type if its body gives the result type when t
 
 #error-rule("type.parameters")[A lambda has another number of parameters than the function type that is expected.]
 
-*What a lambda captures.* When a lambda is evaluated, it keeps the value that each `let`, `var`, parameter and `self` of a value type has at this moment, if its body mentions the name. Later assignments to the variable don't change that copy, and the body can't assign to it.
+*What a lambda captures.* When a lambda is evaluated, it keeps the value that each `let`, `var`, parameter and `self` of a value type has at this moment, if its body mentions the name. Later assignments to the variable don't change that copy, and the body can't assign to it. A `let` among views isn't kept: it is a cell like a computed value (#sec("execution-cells")), and the body reads what it is when it runs.
 Members of the component or service around it aren't captured. The body reads and writes them as they are when it runs.
 
 #error-rule("lambda.captured")[The body of a lambda assigns to a `var` or to `self` from outside, or calls a mutating function on it.]

@@ -168,7 +168,8 @@ impl<'a> Body<'_, 'a> {
     /// The member of the declaration around that has a name, and the name of the declaration: `the function`, `session`.
     fn member_named(&mut self, name: Ident, written: Written) -> Option<(&'static str, String)> {
         if let Some(comp) = self.comp() {
-            let member = self.instance_name(name.name)?;
+            let member = self.instance_name(name.name);
+            let member = member.filter(|member| !self.is_kept(member))?;
             return Some((what(&member), self.c.comps[comp].name.to_string()));
         }
         let ty = self.vars[self.self_var?].ty;

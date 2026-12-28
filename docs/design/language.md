@@ -271,7 +271,7 @@ kernel test explore app`. `export` makes an item visible to other modules, and i
 `import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency
 from `mosaic.toml`, then a standard module such as `json`. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
 Three parts of the library have to be imported. The names of two are too common to be known everywhere: `code` with its `parts`, and `markdown` with its `parse`. The third is `import std.icons.all.{icons}`: a list of every icon with its `name`, for a program that lets people choose one. A program that doesn't name it gets only the icons that it uses. What such a module is made of, such as `ui.markdown_blocks`, can't be imported.
-Names are looked up among built-in types, locals, token groups, members, the module with its imports, and the prelude, in this order. Where a module has the name of a token group, as `code` has, what stands behind the point decides: `code.parts` is the function, and `code.word` the color. Modules may import each other in cycles; constants may not depend on each other in cycles.
+Names are looked up among built-in types, locals, members, token groups, the module with its imports, and the prelude, in this order. In functions outside of components, token groups come last, and a service has none. Where a module has the name of a token group, as `code` has, what stands behind the point decides: `code.parts` is the function, and `code.word` the color. Modules may import each other in cycles; constants may not depend on each other in cycles.
 
 **Constants** `const max_items: int = 50` are evaluated at compile time and must be pure. One that would stop is an error.
 A call of a `const func` with constant arguments is evaluated then too, wherever it stands, and only once: `Regex.of("a(b")` in a function is an error there, and `Regex.of(typed)` runs as always.
@@ -400,8 +400,8 @@ component TrackList {
 - Handlers and functions always see current state; they run as part of the component, not as copies of it.
 - `History<T>` of the library is a value that can go back: `step()` before a change, `undo()`, `redo()`, `can_undo`, `can_redo`. `TextRange` and `EditedText` are for texts
   that a program edits itself (`std/core/editing.mos`).
-- Within a component, `name` finds locals, then members, then module names, then the token groups (`color`, `space`, `font`, `radius`, `shadow`, `motion`, `code`, and
-  groups an app adds). A member can have the name of a group: `color.accent` is the token if the group has an `accent`, and `color` alone or
+- Within a component, `name` finds locals, then members, then the token groups (`color`, `space`, `font`, `radius`, `shadow`, `motion`, `code`, and
+  groups an app adds), then module names. A member can have the name of a group: `color.accent` is the token if the group has an `accent`, and `color` alone or
   `color.faded(50%)` is the member. A package knows the groups of the library, its own, and those of the packages that it depends on, so a group `size` of a program changes nothing in them.
 - Component generics: `component Picker<T: Equatable> { property options: List<T> … }`.
 - A pure function returning `View` is a component without state: `func dot(tint: Color) -> View = Box(width: 8px, height: 8px, radius: 4px, background: tint)`.

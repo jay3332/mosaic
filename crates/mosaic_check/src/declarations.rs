@@ -9,7 +9,8 @@ use mosaic_syntax::ast::{self, TypeMember};
 
 use crate::checker::Checker;
 use crate::decl::{
-    ExtendId, Head, Member, MemberId, MemberKind, ModuleId, Sig, Structural, Visibility,
+    ExtendId, Head, Member, MemberId, MemberKind, ModuleId, Need, Needed, Sig, Structural,
+    Visibility,
 };
 use crate::hash::{Map, Set};
 use crate::index::DefinitionId;
@@ -127,7 +128,10 @@ impl<'a> Checker<'a> {
             };
             let known = methods.iter().any(|m| self.sig(*m).name == name.name);
             if !known || !matches!(member, TypeMember::Func(_)) {
-                let names = list_of_names(methods.iter().map(|m| self.sig(*m).name));
+                let names = match methods.is_empty() {
+                    true => "no functions".to_owned(),
+                    false => list_of_names(methods.iter().map(|m| self.sig(*m).name)),
+                };
                 self.report(
                     Diagnostic::error(
                         "trait.missing_function",
@@ -246,6 +250,11 @@ impl<'a> Checker<'a> {
     ) -> bool {
         let extend = &self.extends[block];
         let (this, outer) = (extend.ty, extend.generics.len());
+        let around = Env {
+            module: extend.module,
+            generics: extend.generics.clone().into(),
+            this_trait: None,
+        };
         let (want, have) = (self.sig(wanted), self.sig(given));
         let own = want.generics.len() - args.len();
         // The function's own type parameters come after those of its block.
@@ -288,6 +297,12 @@ impl<'a> Checker<'a> {
                 ));
             }
         }
+        if problem.is_none()
+            && let Some(other) = self.other_needs(wanted, given)
+        {
+            let at = have_ast.and_then(|have| have.needs_span);
+            problem = Some((at.unwrap_or(place), format!("`{}` {other}", want.name)));
+        }
         if problem.is_none() && have.generics.len() != outer + own {
             problem = Some((
                 place,
@@ -307,6 +322,14 @@ impl<'a> Checker<'a> {
                     crate::text::count_of(want.params.len(), "parameter")
                 ),
             ));
+        }
+        if problem.is_none()
+            && let Some((param, bound)) = self.bound_besides(&around, Some(this), &want, &have, &to)
+        {
+            let message = format!(
+                "`{param}` can't need `{bound}`, because `{trait_name}` takes types without it"
+            );
+            problem = Some((place, message));
         }
         let mut fix = None;
         if problem.is_none() {
@@ -369,6 +392,72 @@ impl<'a> Checker<'a> {
         }
         self.report(diagnostic);
         false
+    }
+
+    /// What is different in the `needs` of a function of a trait and of an implementation, if both have some.
+    fn other_needs(&self, wanted: FuncId, given: FuncId) -> Option<String> {
+        let (wanted, given) = (&self.funcs[wanted].needs, &self.funcs[given].needs);
+        let (wanted, given) = (wanted.as_ref()?, given.as_ref()?);
+        if wanted
+            .iter()
+            .chain(given)
+            .any(|need| need.what == Needed::Error)
+        {
+            return None;
+        }
+        let lacks = |of: &[Need], need: &Need| of.iter().all(|other| other.what != need.what);
+        if let Some(need) = wanted.iter().find(|need| lacks(given, need)) {
+            let name = need.name.name;
+            return Some(format!(
+                "must have the same `needs`, and `{name}` is missing"
+            ));
+        }
+        let more = given.iter().find(|need| lacks(wanted, need))?;
+        let name = more.name.name;
+        Some(format!(
+            "must have the same `needs`, and the trait has no `{name}` there"
+        ))
+    }
+
+    /// A type parameter of a function, and a trait that it needs although the function that is wanted takes types without it.
+    /// `to` has the types for the parameters of the wanted one, and `around` has those of the block that the function is in.
+    pub fn bound_besides(
+        &mut self,
+        around: &Env,
+        this: Option<TyId>,
+        want: &Sig,
+        have: &Sig,
+        to: &[TyId],
+    ) -> Option<(Symbol, String)> {
+        let outer = around.generics.len();
+        let own = have.generics.len() - outer;
+        let first = want.generics.len() - own;
+        if have.generics[outer..]
+            .iter()
+            .all(|param| param.bounds.is_empty())
+        {
+            return None;
+        }
+        let mut generics = have.generics.clone();
+        for (param, wanted) in generics[outer..].iter_mut().zip(&want.generics[first..]) {
+            param.bounds.clone_from(&wanted.bounds);
+            for ty in param.bounds.iter_mut().flat_map(|(_, args)| args) {
+                *ty = self.subst(*ty, to, this);
+            }
+        }
+        let env = Env {
+            module: around.module,
+            generics: generics.into(),
+            this_trait: None,
+        };
+        for (param, ty) in have.generics[outer..].iter().zip(&to[first..]) {
+            for (of, args) in &param.bounds {
+                if !self.implements(*ty, *of, args, &env) {
+                    return Some((param.name, self.show_trait(*of, args)));
+                }
+            }
+        }
+        None
     }
 
     /// Finds blocks that give the same trait to the same type, and adds the later ones to `wrong`.

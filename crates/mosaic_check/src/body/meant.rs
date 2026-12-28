@@ -834,7 +834,7 @@ impl Checker<'_> {
     /// A wrong name is reported once in its code. The fix of that report then changes all places where it stands.
     pub(super) fn fix_again(&mut self, name: Ident) {
         let is_first = |d: &&mut Diagnostic| {
-            d.code == "name.unknown"
+            matches!(d.code, "name.unknown" | "context.not_consumed")
                 && d.span.file == name.span.file
                 && self.project.sources.slice(d.span) == name.name.as_str()
         };

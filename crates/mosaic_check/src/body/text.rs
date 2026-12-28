@@ -132,8 +132,8 @@ impl<'a> Body<'_, 'a> {
             )
             .note("`??` gives a value for that case: `${x ?? …}`");
             if inner == TypeTable::STR {
-                diagnostic =
-                    self.wrap_in_string(diagnostic, at, "use an empty text for `none`", " ?? \"\"");
+                let title = "use an empty text for `none`";
+                diagnostic = diagnostic.fix(FixStatus::Likely, title, at.at_end(), " ?? \"\"");
             }
             self.report(diagnostic);
             return;
@@ -144,14 +144,16 @@ impl<'a> Body<'_, 'a> {
                 && self.loaded_or_empty(loaded, at).is_some()
             {
                 let title = "show what is loaded, and nothing before that";
-                diagnostic = self.wrap_in_string(diagnostic, at, title, ".value ?? \"\"");
+                diagnostic =
+                    diagnostic.fix(FixStatus::Likely, title, at.at_end(), ".value ?? \"\"");
             }
             self.report(diagnostic);
             return;
         }
         let has_name = matches!(self.c.kind(ty), Ty::Enum(id, _) if self.c.is_plain_enum(*id));
         if has_name {
-            diagnostic = self.wrap_in_string(diagnostic, at, "use the name of the case", ".name");
+            let title = "use the name of the case";
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, at.at_end(), ".name");
         } else if let Ty::List(item) = *self.c.kind(ty)
             && item == TypeTable::STR
             && !self
@@ -159,12 +161,13 @@ impl<'a> Body<'_, 'a> {
                 .value_members(ty, Symbol::new("join"), &self.env)
                 .is_empty()
         {
-            diagnostic =
-                self.wrap_in_string(diagnostic, at, "put its items in a row", ".join(\", \")");
+            let title = "put its items in a row";
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, at.at_end(), ".join(\", \")");
         } else if let Ty::List(item) = *self.c.kind(ty) {
             if self.c.is_describable(item, &self.env) {
                 let row = ".map(item => \"$item\").join(\", \")";
-                diagnostic = self.wrap_in_string(diagnostic, at, "put its items in a row", row);
+                let title = "put its items in a row";
+                diagnostic = diagnostic.fix(FixStatus::Likely, title, at.at_end(), row);
             } else {
                 diagnostic = diagnostic
                     .note("`.map(item => …).join(\", \")` puts something of each item in a row");
@@ -172,7 +175,8 @@ impl<'a> Body<'_, 'a> {
         } else if let Some(inside) = self.value_inside(ty)
             && self.c.is_describable(inside, &self.env)
         {
-            diagnostic = self.wrap_in_string(diagnostic, at, "show its `value`", ".value");
+            let title = "show its `value`";
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, at.at_end(), ".value");
         } else if let Some(of) = self.c.lang.describable
             && matches!(
                 self.c.kind(ty),
@@ -201,22 +205,5 @@ impl<'a> Body<'_, 'a> {
             true => self.c.why_foreign(ty, of),
             false => format!("{} one", self.c.which_have(ty, &parts)),
         }
-    }
-
-    /// A fix that adds something to a value in a string: `$a` becomes `${a.name}`.
-    fn wrap_in_string(
-        &self,
-        diagnostic: Diagnostic,
-        at: Span,
-        title: &str,
-        add: &str,
-    ) -> Diagnostic {
-        let file = &self.c.project.sources.file(at.file).text;
-        let is_short = file[..at.start as usize].ends_with('$');
-        if is_short {
-            let text = format!("{{{}{add}}}", self.c.text(at));
-            return diagnostic.fix(FixStatus::Likely, title, at, text);
-        }
-        diagnostic.fix(FixStatus::Likely, title, at.at_end(), add)
     }
 }

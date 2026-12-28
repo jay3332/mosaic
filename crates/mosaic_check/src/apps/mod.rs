@@ -34,7 +34,7 @@ pub(crate) struct Apps<'a> {
     /// The one that is built.
     ast: Option<&'a ast::App>,
     /// `Router`, with its definition.
-    router: Option<(CompId, DefinitionId)>,
+    pub(super) router: Option<(CompId, DefinitionId)>,
     /// Components for the content of windows.
     pub windows: Vec<CompId>,
     /// Services that the app provides something for that has a mistake.

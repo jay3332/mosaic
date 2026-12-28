@@ -11,6 +11,8 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident, ItemKind};
 
 use crate::checker::{Checker, ServiceMember};
+use crate::comps::second_member;
+use crate::comps::services::member_name;
 use crate::decl::{AliasId, FuncInfo, OpaqueDeclId, Owner, ParamSig, Sig, TypeParams};
 use crate::index::{DefinitionKind, Meaning};
 use crate::types::TypeScope;
@@ -319,17 +321,9 @@ impl<'a> Checker<'a> {
                 _ => continue,
             };
             let Entry::Vacant(free) = self.services[id].members.entry(name.name) else {
-                let first = place.ast.members.iter().find_map(|m| match &m.kind {
-                    ast::MemberKind::Func(f) if f.name.name == name.name => Some(f.name.span),
-                    ast::MemberKind::State(d) | ast::MemberKind::Computed { decl: d, .. }
-                        if d.name.name == name.name =>
-                    {
-                        Some(d.name.span)
-                    }
-                    ast::MemberKind::Open { name: n, .. } if n.name == name.name => Some(n.span),
-                    _ => None,
-                });
-                self.duplicate_member(name, first.unwrap_or(name.span));
+                let mut names = place.ast.members.iter().filter_map(member_name);
+                let first = names.find(|n| n.name == name.name).unwrap_or(name);
+                self.report(second_member("service", name, first.span));
                 continue;
             };
             free.insert(new);

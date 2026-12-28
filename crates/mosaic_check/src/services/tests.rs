@@ -1,4 +1,6 @@
-use super::*;
+use mosaic_ir::{CompId, Component, ServiceId};
+
+use super::{Needs, Start};
 use crate::{Project, check};
 
 const SERVICES: &str = "
@@ -35,15 +37,18 @@ fn missing(page: &str, provided: &[&str]) -> Vec<String> {
         .iter()
         .map(|name| ServiceId(service(name).unwrap() as u32))
         .collect();
-    let root = CompId(page.unwrap() as u32);
-    let text = &project.sources().file(program.comps[root].span.file).text;
-    let mut found: Vec<String> = missing_services(program, root, &provided)
+    let start = Start {
+        comp: CompId(page.unwrap() as u32),
+        props: None,
+        provided,
+        own: None,
+    };
+    let mut found: Vec<String> = Needs::new(program)
+        .missing(&start)
         .iter()
         .map(|m| {
             let (service, user) = (&program.services[m.service], &program.comps[m.user]);
-            let at = &text[m.span.start as usize..m.span.end as usize];
-            let at = at.split(['(', ' ']).next().unwrap();
-            format!("{} in {} at {at}", service.name, user.name)
+            format!("{} in {}", service.name, user.name)
         })
         .collect();
     found.sort();
@@ -63,7 +68,7 @@ fn a_service_with_a_default_is_there() {
 
 #[test]
 fn every_view_is_followed() {
-    let needs = ["store in Save at Save"];
+    let needs = ["store in Save"];
     assert_eq!(missing("component Page { Save() }", &[]), needs);
     assert_eq!(
         missing(
@@ -99,7 +104,7 @@ fn providing_helps_inside() {
         .is_empty()
     );
     let next_to_it = "component Page { Column { provide store = FileStore() { \"a\" }; Save() } }";
-    assert_eq!(missing(next_to_it, &[]), ["store in Save at Save"]);
+    assert_eq!(missing(next_to_it, &[]), ["store in Save"]);
 }
 
 #[test]
@@ -109,28 +114,74 @@ fn slots_see_what_is_provided_around_them() {
     // One of the two slots isn't in the `provide`.
     assert_eq!(
         missing("component Page { Half(more: Save()) { \"a\" } }", &[]),
-        ["store in Save at Save"]
+        ["store in Save"]
     );
+}
+
+#[test]
+fn a_view_counts_where_it_is_shown() {
+    let both = "component Both { property a: View; property b: View = a; Column { a; provide store = FileStore() { b } } }";
+    for page in [
+        "component Page { Half(more: \"a\") { Save() } }",
+        "component Page { let row = Save(); Safe { row } }",
+        "component Page { computed row = Save(); provide store = FileStore() { Column { row } } }",
+        "component Page { let frame: (View) -> View = v => Safe { v }; Column { frame(Save()) } }",
+        "func framed(v: View) -> View = Safe { v }\ncomponent Page { framed(Save()) }",
+        &format!("{both}\ncomponent Page {{ Both(a: \"a\", b: Save()) }}"),
+    ] {
+        assert!(missing(page, &[]).is_empty(), "{page}");
+    }
+}
+
+#[test]
+fn a_view_is_followed_through_values() {
+    let both = "component Both { property a: View; property b: View = a; Column { b; provide store = FileStore() { a } } }";
+    let shown = "trait Shown { func shown() -> View }
+extend int: Shown { func shown() -> View = Save() }
+extend string: Shown { func shown() -> View = \"a\" }
+component Show<T: Shown> { property x: T; Column { x.shown() } }";
+    for page in [
+        "component Page { let row = Save(); let same = row; Column { same } }",
+        "component Slots { property first: View; Column { let shown = first; shown } }\ncomponent Page { Slots(Save()) }",
+        "func framed(v: View) -> View = Card { v }\ncomponent Page { framed(Save()) }",
+        "func pick(a: bool) -> View { if a { Save() } else { \"b\" } }\ncomponent Page { Column { pick(1 > 2) } }",
+        "component Page { let frame = (v: View) => Card { v }; Column { frame(Save()) } }",
+        "component Wrap { property frame: (View) -> View; Column { frame(Save()) } }\ncomponent Page { Wrap(frame: v => Card { v }) }",
+        "component Page { state row: () -> View = () => Save(); Column { row() } }",
+        "component Page { state row: () -> View = () => \"a\"; Column { row(); Button(\"b\", on click => row = () => Save()) } }",
+        "component Page { state rows: List<() -> View> = []; Column { for (i, row) in rows.enumerated() key i { row() }; Button(\"b\", on click => rows.push(() => Save())) } }",
+        "component Page { Column { for (i, v) in [1, 2].map(_ => Save()).enumerated() key i { v } } }",
+        "component Page { Column { for (i, tab) in [(\"a\", Save())].enumerated() key i { tab.1 } } }",
+        "const rows: List<() -> View> = [() => Save()]\ncomponent Page { Column { for (i, row) in rows.enumerated() key i { row() } } }",
+        "func rows(a: bool) -> List<() -> View> { if a { return [() => Save()] }; return [] }\ncomponent Page { Column { for (i, row) in rows(1 > 2).enumerated() key i { row() } } }",
+        "struct Tab { name: string, view: () -> View }\ncomponent Tabs { property tabs: List<Tab>; Column { for (i, tab) in tabs.enumerated() key i { tab.view() } } }\ncomponent Page { Tabs([Tab(\"a\", () => Save())]) }",
+        &format!("{both}\ncomponent Page {{ Both(a: Save()) }}"),
+        &format!("{shown}\ncomponent Page {{ Show(1) }}"),
+    ] {
+        assert_eq!(missing(page, &[]), ["store in Save"], "{page}");
+    }
+    let other = format!("{shown}\ncomponent Page {{ Show(\"a\") }}");
+    assert!(missing(&other, &[]).is_empty());
 }
 
 #[test]
 fn implementations_have_needs_too() {
     let paid = "component Page { provide store = PaidStore() { Save() } }";
-    assert_eq!(missing(paid, &[]), ["pay in PaidStore at Page"]);
+    assert_eq!(missing(paid, &[]), ["pay in PaidStore"]);
     assert!(missing(paid, &["pay"]).is_empty());
     let twice =
         "component Page { provide pay = OldPay() { provide store = PaidStore() { Save() } } }";
     assert!(missing(twice, &[]).is_empty());
     // It uses the one around it.
     let double = "component Page { provide store = DoubleStore() { Save() } }";
-    assert_eq!(missing(double, &[]), ["store in DoubleStore at Page"]);
+    assert_eq!(missing(double, &[]), ["store in DoubleStore"]);
     assert!(missing(double, &["store"]).is_empty());
 }
 
 #[test]
 fn a_tree_that_shows_itself_ends() {
     let tree = "component Tree { property n: int; Column { if n > 0 { Tree(n - 1) } else { Save() } } }\ncomponent Page { Tree(3) }";
-    assert_eq!(missing(tree, &[]), ["store in Save at Save"]);
+    assert_eq!(missing(tree, &[]), ["store in Save"]);
 }
 
 #[test]

@@ -2,6 +2,7 @@
 
 use mosaic_abi::Interaction;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::ServiceId;
 use mosaic_syntax::ast::{self, Ident};
 
 use super::Body;
@@ -12,6 +13,39 @@ use crate::members::{Candidate, TypeOrName, Written};
 use crate::types::Wanted;
 
 impl<'a> Body<'_, 'a> {
+    /// Reports the name of a service in the code of this service, where `self` is meant. `object` is what stands in front of a member.
+    pub(super) fn names_itself(
+        &mut self,
+        id: ServiceId,
+        name: Ident,
+        object: Option<Span>,
+    ) -> bool {
+        let is_own = self.of_service == Some(id)
+            || (self.comp()).is_some_and(|comp| self.c.is_made_of(comp, id));
+        if !is_own || self.role == Some(CodeRole::Default) {
+            return false;
+        }
+        if self.unknown.insert(name.name) {
+            let mut diagnostic = Diagnostic::error(
+                "context.not_consumed",
+                name.span,
+                format!(
+                    "this is the code of `{}` itself, which uses its members by their names",
+                    name.name
+                ),
+            );
+            if let Some(object) = object {
+                // Right too where a parameter has the name of the member.
+                let title = "write `self`".to_string();
+                diagnostic = diagnostic.fix(FixStatus::Certain, title, object, "self".to_string());
+            }
+            self.report(diagnostic);
+        } else if object == Some(name.span) {
+            self.c.fix_again(name);
+        }
+        true
+    }
+
     /// A service or context that is used without saying so.
     pub(super) fn not_consumed(&mut self, name: Ident, what: &str) {
         if !self.unknown.insert(name.name) {
@@ -235,8 +269,9 @@ impl<'a> Body<'_, 'a> {
         }
         if let Some(comp) = self.comp() {
             let info = &self.c.comps[comp];
-            known.extend(info.members.keys());
-            known.extend(info.consumed.iter().map(|c| c.name.name));
+            let names = info.members.keys().copied();
+            let names = names.chain(info.consumed.iter().map(|c| c.name.name));
+            known.extend(names.filter(|name| self.is_in_sight(*name)));
             known.extend(self.c.known_groups(self.env.module));
         }
         if self.in_rule {
@@ -325,6 +360,12 @@ impl<'a> Body<'_, 'a> {
             }
             Def::Other(id) if self.c.others[id].is_gesture() => {
                 diagnostic = diagnostic.note(attaches(text));
+            }
+            Def::Other(id) if self.c.others[id].is_service() && self.is_of_program() => {
+                let sig = self.c.view_sig(id);
+                if let Some(note) = sig.and_then(|sig| self.how_to_provide(&sig, text)) {
+                    diagnostic = diagnostic.note(note);
+                }
             }
             Def::Other(id)
                 if (self.c.others[id].is_view() || self.c.others[id].is_service())

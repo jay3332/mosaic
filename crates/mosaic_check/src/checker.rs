@@ -99,10 +99,9 @@ pub(crate) struct ServiceInfo<'a> {
     pub members: Map<Symbol, ServiceMember>,
     /// How its own implementation is made, if it has code for everything. Its properties may lack values.
     pub made: Option<Arc<ViewSig>>,
-    /// Where the code of each member is checked, by the places of the members. Other implementations that take it over don't
-    /// report its mistakes again.
-    pub homes: Map<usize, CompId>,
-    /// Stands for the missing implementation, so that the code of the service is checked. It isn't in the program.
+    /// Where its own code is checked: what `made` makes, or `shape`. What takes it over doesn't report its mistakes again.
+    pub home: Option<CompId>,
+    /// Stands for the missing implementation if the service leaves something open. It isn't in the program.
     pub shape: Option<CompId>,
 }
 
@@ -274,6 +273,8 @@ pub(crate) struct Checker<'a> {
     pub unbound: Set<(ModuleId, Symbol)>,
     /// Names of a `let` or `var` with a written type, the types and the values.
     pub typed_lets: Vec<(Span, Span, &'a ast::Expr)>,
+    /// Something with type parameters that shows views is given a type with a `View` for one of them.
+    pub gives_views: bool,
     flags: Vec<Flags>,
 }
 
@@ -392,6 +393,7 @@ impl<'a> Checker<'a> {
             without_trait: Vec::new(),
             unbound: Set::default(),
             typed_lets: Vec::new(),
+            gives_views: false,
             flags: Vec::new(),
         }
     }
@@ -507,9 +509,10 @@ impl<'a> Checker<'a> {
             .unwrap_or("")
     }
 
-    /// The place in front of the `}` of a block, or its end if the file ends without one.
-    pub fn before_close(&self, block: Span) -> u32 {
-        block.end - u32::from(self.text(block).ends_with('}'))
+    /// The `}` or `)` at the end of something. It is an empty place where nobody has written it yet.
+    pub fn closing(&self, whole: Span, close: char) -> Span {
+        let is_there = self.text(whole).ends_with(close);
+        Span::new(whole.file, whole.end - u32::from(is_there), whole.end)
     }
 
     /// A type as it is written.
@@ -722,6 +725,21 @@ impl<'a> Checker<'a> {
             ty = self.program.refined[*id].base;
         }
         ty
+    }
+
+    /// The conditions of a refinement type: its own, and those of the types that it is based on.
+    pub fn conditions(&self, id: RefinedId) -> Vec<FuncId> {
+        let mut all = Vec::new();
+        let mut at = Some(id);
+        while let Some(id) = at {
+            let refined = &self.program.refined[id];
+            all.push(refined.condition);
+            at = match self.program.types.get(refined.base) {
+                Ty::Refined(base) => Some(*base),
+                _ => None,
+            };
+        }
+        all
     }
 
     /// The type below every `?` at the end.

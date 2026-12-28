@@ -19,7 +19,7 @@ impl<'a> Body<'_, 'a> {
         }
         let parens = given.parens?;
         let open = Span::new(parens.file, given.name.start, parens.start + 1);
-        let close = Span::new(parens.file, parens.end - 1, parens.end);
+        let close = self.c.closing(parens, ')');
         (self.c.text(open) == format!("{name}(")).then(|| {
             vec![
                 Edit {

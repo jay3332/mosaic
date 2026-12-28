@@ -10,6 +10,7 @@ use super::assigned::Assigned;
 use super::members::Target;
 use super::{Body, LocalName, Ret, Want};
 use crate::checker::Checker;
+use crate::comps::services::member_name;
 use crate::comps::{
     CellInfo, CellState, Change, CodeRole, InstanceKind, InstanceName, Noted, Sort,
 };
@@ -64,9 +65,11 @@ impl<'a> Checker<'a> {
         let before = self.before();
         self.comps[comp].open.push((cell, asked));
 
+        let of_service = self.taken_from(comp, value.span);
         let mut body = self.comp_body(comp, module);
         body.role = Some(role);
         body.quiet = quiet;
+        body.of_service = of_service;
         body.enter(Ret::Nothing, false);
         let mut fallible = false;
         let (expr, ty) = if role == CodeRole::Load {
@@ -138,15 +141,13 @@ impl<'a> Checker<'a> {
         func.generics = self.comps[comp].env.generics.to_vec();
         func.is_async = true;
 
+        let of_service = self.taken_from(comp, block.span);
         let mut body = self.comp_body(comp, module);
         body.func = Some(id);
+        body.of_service = of_service;
         body.enter(Ret::Known(TypeTable::VOID), true);
         body.frame().must_wait = Waits::of(block).waits;
-        for (i, need) in needs.iter().enumerate() {
-            body.names.push((need.name.name, LocalName::Need(i)));
-        }
-        body.needs = needs;
-        body.block = body.names.len();
+        body.can_need(needs);
         let expr = body.steps(block);
         body.finish(id, expr);
         if quiet {
@@ -160,14 +161,21 @@ impl<'a> Checker<'a> {
         &mut self,
         comp: CompId,
         module: ModuleId,
+        needs: &'a [Ident],
         value: &'a ast::Expr,
         quiet: bool,
     ) -> Code {
         let before = self.before();
+        // The names were reported when the component was declared.
+        let needs: Vec<Need> = self.needs(needs, module);
+        self.diagnostics.truncate(before.diagnostics);
+        let of_service = self.taken_from(comp, value.span);
         let mut body = self.comp_body(comp, module);
         body.role = Some(CodeRole::Watch);
         body.quiet = quiet;
+        body.of_service = of_service;
         body.enter(Ret::Nothing, false);
+        body.can_need(needs);
         let expr = body.value(value, None);
         let ty = expr.ty;
         let code = body.leave_code(expr, CodeRole::Watch);
@@ -216,6 +224,15 @@ impl Waits {
 }
 
 impl<'a> Body<'_, 'a> {
+    /// Gives the code of a component the names of what it needs besides.
+    fn can_need(&mut self, needs: Vec<Need>) {
+        for (i, need) in needs.iter().enumerate() {
+            self.names.push((need.name.name, LocalName::Need(i)));
+        }
+        self.needs = needs;
+        self.block = self.names.len();
+    }
+
     /// The component around the code.
     pub(super) fn comp(&self) -> Option<CompId> {
         self.inside.map(|(comp, _)| comp)
@@ -250,16 +267,35 @@ impl<'a> Body<'_, 'a> {
     /// The members of the component around the code.
     pub(super) fn instance_name(&self, name: Symbol) -> Option<InstanceName> {
         let comp = self.comp()?;
-        self.c.comps[comp].members.get(&name).cloned()
+        let found = self.c.comps[comp].members.get(&name)?;
+        self.is_in_sight(name).then(|| found.clone())
+    }
+
+    /// A member of the component around the code that another module keeps to itself: an implementation of a service has those of its service.
+    pub(super) fn is_kept(&self, member: &InstanceName) -> bool {
+        member
+            .private_in
+            .is_some_and(|home| home != self.env.module)
     }
 
     /// The place of a service or context among those that the component consumes.
     pub(super) fn consumed(&self, name: Symbol) -> Option<usize> {
         let comp = self.comp()?;
-        self.c.comps[comp]
-            .consumed
-            .iter()
-            .position(|c| c.is_everywhere && c.name.name == name)
+        let mut consumed = self.c.comps[comp].consumed.iter();
+        let at = consumed.position(|c| c.is_everywhere && c.name.name == name)?;
+        self.is_in_sight(name).then_some(at)
+    }
+
+    /// Whether the code can know a member of the component around it, or what this consumes. The code of a service knows only
+    /// what the service says, also where an implementation has taken it over and has more.
+    pub(super) fn is_in_sight(&self, name: Symbol) -> bool {
+        self.of_service.is_none_or(|service| {
+            let mut members = self.c.services[service].place.ast.members.iter();
+            members.any(|member| match &member.kind {
+                ast::MemberKind::Consume(names) => names.iter().any(|n| n.name == name),
+                _ => member_name(member).is_some_and(|n| n.name == name),
+            })
+        })
     }
 
     /// The value of a context that the component has.

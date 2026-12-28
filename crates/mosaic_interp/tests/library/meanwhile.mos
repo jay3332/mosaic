@@ -1,0 +1,59 @@
+// What a call changes while it runs, and values that are read before something changes them.
+
+struct Counter {
+  n: int
+  mutating func add(by: () -> int) { n += by() }
+}
+
+struct Holder { counter: Counter, list: List<int> = [1, 2, 3], other: int = 0 }
+
+test "a function that changes what is around its value" {
+  let view = render Around()
+  view.find(.button, "add").click()
+  expect view.text == "add\nkeep\nleave\n6 7 3"
+  view.find(.button, "keep").click()
+  expect view.text == "add\nkeep\nleave\n6 9 2"
+  view.find(.button, "leave").click()
+  expect view.text == "add\nkeep\nleave\nnone"
+}
+
+component Around {
+  state holder: Holder? = Holder(counter: Counter(n: 1))
+  func five(other: int) -> int { holder?.other = other; return 5 }
+  func is_large(x: int) -> bool { holder?.other = 9; return x > 1 }
+  func nothing() -> int { holder = none; return 1 }
+  Column {
+    Button("add", on click => holder?.counter.add(() => five(7)))
+    Button("keep", on click => holder?.list.remove_where(x => !is_large(x)))
+    Button("leave", on click => holder?.counter.add(() => nothing()))
+    Text(if let h = holder { "${h.counter.n} ${h.other} ${h.list.count}" } else { "none" })
+  }
+}
+
+test "a function that removes its value from a map" {
+  let view = render Entries()
+  expect view.text == "drop\n2 1"
+  view.find(.button).click()
+  expect view.text == "drop\n1 -1"
+}
+
+component Entries {
+  state entries: Map<string, Counter> = ["a": Counter(n: 1), "b": Counter(n: 2)]
+  func drop() -> int { entries.remove("a"); return 5 }
+  Column {
+    Button("drop", on click => entries["a"]?.add(() => drop()))
+    Text("${entries.count} ${entries["a"]?.n ?? -1}")
+  }
+}
+
+test "a variable that a side of a test changes" {
+  var n = 20
+  expect !(n in (if n > 0 { n = 5; 1 } else { 0 })..10)
+  expect n == 5
+  var low = 1
+  expect 20 in low..(if low > 0 { low = 30; 25 } else { 0 })
+  var kept = 7
+  let is_in = kept in 1..<10
+  kept = 11
+  expect is_in && !(kept in 1..<10)
+}

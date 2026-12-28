@@ -12,6 +12,7 @@ mod paths;
 mod purity;
 mod sizes;
 mod spans;
+mod views;
 pub(crate) mod walk;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
@@ -32,8 +33,9 @@ impl Checker<'_> {
         self.sizes();
         self.spans();
         self.endless_views();
-        self.service_circles();
         self.missing_implementations();
+        self.same_defaults();
+        self.kept_views();
         for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
             self.unused_members(comp);
         }
@@ -46,8 +48,13 @@ impl Checker<'_> {
             return;
         }
         let unused = info.consumed.iter().filter(|c| c.is_everywhere && !c.used);
-        // What the service of an implementation consumes is for the service.
-        let own = unused.filter(|c| !self.is_taken_over(comp, c.name.span));
+        // What the service of an implementation consumes is for the service, and for all of its implementations.
+        let is_used = |name: Span| {
+            let mut all = self.comps.iter().flat_map(|other| &other.consumed);
+            all.any(|c| c.used && c.name.span == name)
+        };
+        let own =
+            unused.filter(|c| !self.is_taken_over(comp, c.name.span) && !is_used(c.name.span));
         let unused: Vec<_> = own.map(|c| c.name).collect();
         let (of, word) = (info.name, self.comp_word(comp));
         for name in unused {

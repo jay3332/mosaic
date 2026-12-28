@@ -544,7 +544,7 @@ Type arguments that are written are used. Otherwise they are inferred from the c
 
 *Unification.* $P tilde.equiv A$ makes a type $P$ with unknowns equal to a type $A$: an unknown gets the type it meets, or must equal the one it already has. Two types with the same head and number of arguments are compared argument by argument. Anything else fails.
 
-*Flexible arguments.* These have no type of their own, or take on another easily: integer literals and arithmetic made only of them, `none`, `[]`, `[:]`, and implied members such as `.done`. An `if`, a `match`, a tuple and a collection are flexible if all their branches or items are.
+*Flexible arguments.* These have no type of their own, or take on another easily: integer literals and arithmetic made only of them, also with operators on bits, `none`, `[]`, `[:]`, and implied members such as `.done`. An `if`, a `match`, a tuple and a collection are flexible if all their branches or items are.
 
 *What follows from a trait.* Let $X$ be a type parameter with the bound $B#code("<")Q_1, …, Q_k#code(">")$, where $X$ is known. If the type of $X$ has the trait $B$ with exactly one list of type arguments $A_1, …, A_k$, then $Q_1 tilde.equiv A_1, …, Q_k tilde.equiv A_k$. What an unknown gets in this way replaces what arguments or $E$ said about it, because no other type has the bound, and the arguments for it are checked against the new type. Only a written type argument stays. This is repeated until nothing changes, at most once for each type parameter.
 
@@ -624,7 +624,7 @@ extend Square: Shape { func area() -> float = side * side }
 ```
 
 - `Self` is the type that has the trait. A function with a body is a default, for types that don't write their own.
-- `extend T: A { … }` gives the type `T` the trait `A`. It has every function of the trait that has no default, with the same parameters, labels and result, and nothing else.
+- `extend T: A { … }` gives the type `T` the trait `A`. It has every function of the trait that has no default, with the same parameters, labels, result and `needs`, and nothing else. Its type parameters can't have bounds that those of the trait don't have.
 - `extend<X: B> List<X>: A { … }` gives it to every such type whose arguments have the bounds.
 - A trait has no types of its own. What differs between its implementations is a type parameter of the trait: `trait Puzzle<P>`.
 - A trait isn't a type. It can stand only after `:` in a bound or an `extend`.

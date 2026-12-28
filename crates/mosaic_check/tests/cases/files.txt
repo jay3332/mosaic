@@ -526,3 +526,9 @@ test "half" {
 >>   fix (certain): write `expect`: 7:3 `assert` -> `expect`
 >> warning syntax.parens 7:9 `(`: the value of `expect` needs no parentheses
 >>   fix (certain): remove them: 7:9 `(` -> ` `, 7:22 `)` -> ``
+
+## what another module adds to a type, in a text
+// file: halves.mos
+export extend int { computed half: int = self / 2 }
+// file: main.mos
+extend int { func shown() -> string = "$half is half of $self" }

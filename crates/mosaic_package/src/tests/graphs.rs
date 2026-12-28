@@ -130,9 +130,9 @@ fn a_long_chain_of_packages() {
     });
 }
 
-/// What such a path leads to would become a part of the program.
+/// What such a path leads to would become a part of the program, and a message about it would tell what is there.
 #[test]
-fn native_files_outside_of_a_repository() {
+fn paths_out_of_a_repository() {
     let folder = Folder::new("native");
     let charts = |link: &str| {
         folder.release(
@@ -167,6 +167,17 @@ fn native_files_outside_of_a_repository() {
             format!("`charts 1.0.0` can't be used: its path `{path}` leads out of the repository");
         assert_eq!(messages(&found), [expected], "{key}");
     }
+    for path in ["../charts", "../../../../../..", "inner/../../x"] {
+        let found = charts(&format!("out = {{ path = \"{path}\" }}\n"));
+        let expected =
+            format!("`charts 1.0.0` can't be used: its path `{path}` leads out of the repository");
+        assert_eq!(messages(&found), [expected]);
+    }
+    // The file itself can't say that.
+    let found = charts("out = { path = \"/\" }\n");
+    let relative = "the path of a dependency is relative to the package";
+    let expected = format!("`charts 1.0.0` can't be used: in its `mosaic.toml`, {relative}");
+    assert_eq!(messages(&found), [expected]);
     let found = charts("[link.z]\nsources = [\"native/z.c\"]\n");
     assert_eq!(messages(&found), [""; 0]);
     // In a package of the user, it is up to the user.

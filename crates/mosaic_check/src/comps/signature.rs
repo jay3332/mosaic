@@ -11,7 +11,7 @@ use mosaic_syntax::ast::{self, Ident, ItemKind, MemberKind};
 
 use super::{
     CellInfo, CellState, Change, Consumed, EventSig, InstanceKind, InstanceName, Sort, ViewSig,
-    ViewTarget, Written, no_code,
+    ViewTarget, Written, no_code, second_member,
 };
 use crate::checker::Checker;
 use crate::decl::{Def, FuncInfo, ModuleId, Needed, OtherId, Owner, ParamSig, Sig, TypeParams};
@@ -458,24 +458,36 @@ impl<'a> Checker<'a> {
             return;
         }
         if let Some((before, first)) = members.get(&name.name) {
-            let word = self.comp_word(comp);
+            // That was said where the service declares both.
+            let of_service = |at: &Span| self.service_defs.contains_key(at);
+            if matches!(self.comps[comp].sort, Sort::Service(_))
+                && of_service(first)
+                && of_service(&name.span)
+            {
+                return;
+            }
             let is_platform = matches!(self.program.comps[comp].kind, CompKind::Platform(_));
             let is_event = |what: &InstanceName| matches!(what.kind, InstanceKind::Event(..));
-            let code = match is_platform && is_event(before) != is_event(&what) {
-                true => "platform.name",
-                false => "component.duplicate_member",
-            };
-            self.report(
-                Diagnostic::error(
-                    code,
-                    name.span,
-                    format!("this {word} already has a member `{}`", name.name),
-                )
-                .label(*first, "the first one is here"),
-            );
+            let mut diagnostic = second_member(self.comp_word(comp), name, *first);
+            if is_platform && is_event(before) != is_event(&what) {
+                diagnostic.code = "platform.name";
+            }
+            self.report(diagnostic);
+            return;
+        }
+        if let Some(at) = self.consumed_as(comp, name.name) {
+            let first = self.comps[comp].consumed[at].name.span;
+            self.report(second_member(self.comp_word(comp), name, first));
             return;
         }
         members.insert(name.name, (what, name.span));
+    }
+
+    /// Where a name stands among the ones that a `consume` gives to all code of the component.
+    fn consumed_as(&self, comp: CompId, name: Symbol) -> Option<usize> {
+        let mut consumed = self.comps[comp].consumed.iter();
+        consumed
+            .position(|c| c.name.name == name && c.name.span != Span::default() && c.is_everywhere)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -544,20 +556,10 @@ impl<'a> Checker<'a> {
     /// `consume store`
     fn consume(&mut self, comp: CompId, name: Ident, what: Needed, members: &mut Members) {
         if let Some((_, first)) = members.get(&name.name) {
-            let word = self.comp_word(comp);
-            self.report(
-                Diagnostic::error(
-                    "component.duplicate_member",
-                    name.span,
-                    format!("this {word} already has a member `{}`", name.name),
-                )
-                .label(*first, "the first one is here"),
-            );
+            self.report(second_member(self.comp_word(comp), name, *first));
             return;
         }
-        let same = self.comps[comp].consumed.iter().position(|c| {
-            c.name.name == name.name && c.name.span != Span::default() && c.is_everywhere
-        });
+        let same = self.consumed_as(comp, name.name);
         if let Some(at) = same
             && self.comps[comp].consumed[at].what == what
         {
@@ -580,6 +582,12 @@ impl<'a> Checker<'a> {
                 )
                 .label(first, "the first time here"),
             );
+            return;
+        }
+        // A function before it can have asked for the same.
+        let mut consumed = self.comps[comp].consumed.iter_mut();
+        if let Some(asked) = consumed.find(|c| c.what == what && !c.is_everywhere) {
+            (asked.name, asked.used, asked.is_everywhere) = (name, false, true);
             return;
         }
         let cell = self.context_cell(comp, name, what);

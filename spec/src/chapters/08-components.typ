@@ -36,7 +36,7 @@ Members can be written in any order and mixed with views. A member can be used b
 A branch without a view is allowed. The instance then shows nothing, but it exists, with its state, tasks and watches. It takes no place, and the `gap` of a container isn't put around it.
 
 #error-rule("component.root")[A component without `mount` and `watch` shows no view, or one has two views next to each other, a `for`, or a `View` that was passed to it, where its root view belongs.]
-#error-rule("component.endless")[A component always shows itself, directly or through other components. What stands in an `if`, in a `for`, in a `match` with several arms or in a call of another component isn't shown always.]
+#error-rule("component.endless")[A component always shows itself, directly or through other components. What stands in an `if`, in a `for`, in a `match` with several arms or in a property that another component shows only sometimes isn't shown always.]
 
 #example[The first component is right. The second one needs a `Column` around its views.
 ```mosaic
@@ -67,12 +67,12 @@ What needs the size of the instance waits until it is known (#sec("execution-siz
   + Remove the instances in its views, from last to first, in the same way (#sec("execution-life")).
   + Cancel its tasks, the newest first (#sec("async-cancellation")).
   + Send `disappear` to the views it owned that listen to it, in reverse tree order.
-  + Run the `defer`s of every `mount` that has ended, the last `mount` first, and in it the last `defer` first.
+  + Run the `defer`s of every `mount` that has ended, those of the one that ended last first, and in it the last `defer` first.
 ]
 
 The two never overlap for two instances that are not inside each other: one is finished before the next starts.
 
-Code of a removed instance can still run in two cases: a `defer` during the removal, and a function value that something else has kept, such as the one behind an "Undo" button.
+Code of a removed instance can still run in three cases: the handler of `disappear` and a `defer` during the removal, and a function value that something else has kept, such as the one behind an "Undo" button.
 Such code reads the values that the cells had last, and can write them. Nothing shows them any more, no `watch` starts, and an event that it sends has no effect.
 A task that it starts runs until its first wait and is cancelled there.
 
@@ -95,7 +95,7 @@ Implicit conversions apply (#sec("types-conversions")).
 - The first property declared may be given without its name, as the first argument: `Text("Hi")`. All others need their name.
 - Arguments are evaluated in the order in which they are written.
 - What isn't the name of a property is an argument for the root view (#sec("views-arguments")).
-- A default may use constants, tokens, pure functions, other properties and consumed contexts, but no state and no computed value. While no argument is given it acts like a computed value: it follows the properties it uses. Defaults can't use each other in a circle.
+- A default may use constants, tokens, pure functions of modules and types, other properties and consumed contexts, but no state and no computed value. While no argument is given it acts like a computed value: it follows the properties it uses. Defaults can't use each other in a circle.
 
 #error-rule("component.missing_property")[A property without a default has no argument.]
 #error-rule("component.unknown_argument")[An argument's name is neither a property of the component nor a universal argument.]
@@ -238,10 +238,10 @@ component Names {
 - An assignment takes effect at once. Code that runs later in the same turn sees the new value. The views follow at the end of the turn (#sec("execution-turns")).
 - A state holds a value, not a reference. After `let before = items`, a change to `items` doesn't change `before`.
 
-The type of a state can't contain `View`, because a view belongs to the place that shows it. Functions are allowed.
+The type of a state can't contain `View`, because a view belongs to the place that shows it. Functions are allowed. Where a type parameter is a part of the type of a state, a call can't give it a type that contains `View`.
 
 #error-rule("state.order")[The first value of a state uses a state that is declared later, directly, through a computed value or through a function.]
-#error-rule("state.view")[The type of a state, a context or a service's state contains `View`.]
+#error-rule("state.view")[The type of a state, a context or a service's state contains `View`, or a call gives a type parameter a type that brings one into a state.]
 #error-rule("state.not_owner")[Code assigns to a state of another component or of a service.]
 #error-rule("state.in_view")[A state is assigned to, or an event is called, while a value is computed or views are made.]
 
@@ -295,7 +295,7 @@ component Marks {
 
 == Contexts <components-contexts>
 
-A #term[context] is a value that a view gives to everything inside it. `context name: T = e` declares it in a module, with the value it has where nothing gives another one.
+A #term[context] is a value that a view gives to everything inside it. `context name: T = e` declares it in a module, with the value it has where nothing gives another one. `e` is a constant expression (#sec("expressions-constants")).
 
 - `provide name = e { … }` is a statement among views. It gives the context a value for the views in its block, at any depth.
 - `consume name` is a member of a component. It makes the name a cell that can be read like a property.

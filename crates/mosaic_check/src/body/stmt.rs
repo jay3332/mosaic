@@ -403,8 +403,7 @@ impl<'a> Body<'_, 'a> {
 
     /// The block of a `let … else` whose end can be reached.
     fn else_continues(&mut self, block: &ast::Block, code: &Expr, found: TyId, value: Span) {
-        let end = self.c.before_close(block.span);
-        let end = Span::new(block.span.file, end, block.span.end);
+        let end = self.c.closing(block.span, '}');
         let mut diagnostic = Diagnostic::error(
             "statement.else_continues",
             end,

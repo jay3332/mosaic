@@ -13,6 +13,7 @@ use super::target::known_types;
 use super::{Body, Direct, Ret, VarKind, Want};
 use crate::assets::Wanted;
 use crate::checker::Mention;
+use crate::comps::{Sort, ViewSig};
 use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
 use crate::members::TypeOrName;
@@ -204,7 +205,7 @@ impl<'a> Body<'_, 'a> {
                 if self.c.services[id].made.is_some() =>
             {
                 match self.c.services[id].made.clone() {
-                    Some(sig) => self.make_service(&sig, given),
+                    Some(sig) => self.service_alone(&sig, given),
                     None => self.error(given.span),
                 }
             }
@@ -285,7 +286,7 @@ impl<'a> Body<'_, 'a> {
         }
         if let ast::ItemKind::Service(_) = self.c.others[id].item.kind {
             return match self.c.view_sig(id) {
-                Some(sig) => self.make_service(&sig, given),
+                Some(sig) => self.service_alone(&sig, given),
                 None => {
                     self.quietly(given);
                     self.error(given.span)
@@ -295,6 +296,42 @@ impl<'a> Body<'_, 'a> {
         self.quietly(given);
         self.not_a_value(Def::Other(id), given.name);
         self.error(given.span)
+    }
+
+    /// `let clock = TestClock()`: a service that belongs to no place of the program. Nothing runs its `mount` and nobody hears
+    /// what it changes, so only tests and what they call can make one.
+    fn service_alone(&mut self, sig: &Arc<ViewSig>, given: Given<'a>) -> Expr {
+        if !self.is_of_program() {
+            return self.make_service(sig, given);
+        }
+        self.quietly(given);
+        let name = self.c.text(given.name);
+        let mut diagnostic = Diagnostic::error(
+            "name.not_a_value",
+            given.name,
+            format!("`{name}` can only make a service for a place of the program, or in a test"),
+        );
+        if let Some(note) = self.how_to_provide(sig, name) {
+            diagnostic = diagnostic.note(note);
+        }
+        self.report(diagnostic);
+        self.error(given.span)
+    }
+
+    /// Whether the code belongs to an instance of the program or is evaluated before it starts, and isn't a function that a
+    /// test could call.
+    pub(super) fn is_of_program(&self) -> bool {
+        let sort = self.inside.map(|(comp, _)| self.c.comps[comp].sort);
+        self.is_constant || matches!(sort, Some(Sort::Component | Sort::Service(_)))
+    }
+
+    /// How an implementation of a service gets its place, for messages.
+    pub(super) fn how_to_provide(&self, sig: &ViewSig, name: &str) -> Option<String> {
+        let implements = self.c.program.comps[sig.comp()?].implements.as_ref()?;
+        let service = self.c.program.services[implements.service].name;
+        Some(format!(
+            "`provide {service} = {name}(…) {{ … }}` makes one for the views inside, and `app` one for the whole program"
+        ))
     }
 
     /// Checks the arguments of something that takes none.
@@ -393,6 +430,9 @@ impl<'a> Body<'_, 'a> {
         self.called(func, given);
         if callee.sig.name == "types" {
             self.shortcut_given(called.ret, given);
+        }
+        if called.ret == TypeTable::VIEW {
+            self.c.gives_types(&called.type_args);
         }
         let value = self.finish_call(func, this, called, &callee.sig, given);
         if is_map {
@@ -568,6 +608,8 @@ impl<'a> Body<'_, 'a> {
             Object::Written(e) => e.span,
             Object::SelfValue => this.span,
         };
+        // Behind a `?.` it can be read once more.
+        let read = (!self.chain.is_empty()).then(|| this.clone());
         let place = self.place(this, object, how);
         let place = place.and_then(|p| Some((self.behind(&p, whole, how)?, p)));
         let called = self.call_with(&callee, given, want);
@@ -576,8 +618,8 @@ impl<'a> Body<'_, 'a> {
             return Expr::new(ExprKind::Error, called.ret, given.span);
         };
         debug_assert_eq!(place.ty, this_ty);
-        if let Some(behind) = behind {
-            return self.call_behind(place, &behind, func, called, given.span);
+        if let (Some(behind), Some(read)) = (behind, read) {
+            return self.call_behind(place, read, &behind, func, called, given.span);
         }
         self.changed(&place, given.name);
         let expr = Expr::new(
