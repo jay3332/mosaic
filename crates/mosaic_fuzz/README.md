@@ -69,6 +69,8 @@ These need the features `js` and `c` of the crate, and run only when they are na
 | `c` | C of a release, built by clang with checks of memory and of what C leaves undefined; blocks that nobody frees are found too |
 | `c-gcc`, `c-dev`, `c-apart` | C of a release by GCC, C for development by clang, and a release in which the program runs as a work in the background, on a thread of its own |
 
+Most `pure` programs have a service that counts, and the parts for C can't run one alone: they leave such programs out. With `--without counting,services` they run all. The last lines say how many programs each part has really run.
+
 The program for `c` is the core of the runtime with the stand-ins of its own tests for a screen, and with one for texts in English (`compare/english.c`): the part of the runtime that is written in Rust isn't needed.
 
 All but `page` run programs without an interface. The generators can say what they can't make yet: such a program is left out and not a finding.
