@@ -1,0 +1,95 @@
+//! A feed in Atom, with which people follow a site: their reader asks for the file now and then, and shows what is new.
+//!
+//! ```mosaic
+//! import std.feed
+//!
+//! route "/feed.xml" => feed.write(title: "Ana cooks", entries: posts.map(post =>
+//!   feed.Entry(title: post.title, address: post.address, day: post.day, summary: post.about)))
+//! ```
+//!
+//! A page tells readers about it with `page(also: ["/feed.xml"])`. A feed is read outside of the site, so its addresses are whole, and the `app` has
+//! to have a `site`.
+
+/// A page that the feed tells about.
+export struct Entry {
+  title: string
+  /// Of the page in the program, such as `/rice`, or a whole one of another site. Readers know an entry by it: with another address it is a new one.
+  address: string
+  /// When it was written, or changed so much that people should read it again.
+  day: Date
+  /// What it is about, or its beginning. A text, in which `<` is no HTML.
+  summary: string = ""
+}
+
+/// The text of the feed, for a route such as `route "/feed.xml" => feed.write(…)`. The entries stay in their order. Most readers show the newest
+/// first anyway, but all of them expect only the last 20 or so: `posts.take(20)`.
+///
+/// `about` is a line below the title, and `author` who writes, which is the title without it. `address` is the page that the feed belongs to. A site
+/// with several feeds gives each its own, because readers take two with the same one for the same feed.
+export func write(
+  title: string,
+  entries: List<Entry>,
+  about: string = "",
+  author: string = "",
+  address: string = "/",
+) -> string {
+  let place = page_address(address)
+  // Every feed needs a day, also one without entries.
+  let newest = entries.map(entry => entry.day).sorted().last ?? Date(1970, 1, 1)
+  var lines = [
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+    "<feed xmlns=\"http://www.w3.org/2005/Atom\">",
+    line("title", title),
+  ]
+  if about != "" { lines.push(line("subtitle", about)) }
+  lines.append([
+    line("id", place),
+    link(place),
+    line("updated", moment(newest)),
+    "<author>${line("name", if author == "" { title } else { author })}</author>",
+  ])
+  for entry in entries {
+    let place = page_address(entry.address)
+    lines.append([
+      "<entry>",
+      line("title", entry.title),
+      line("id", place),
+      link(place),
+      line("updated", moment(entry.day)),
+    ])
+    if entry.summary != "" { lines.push(line("summary", entry.summary)) }
+    lines.push("</entry>")
+  }
+  lines.push("</feed>\n")
+  return lines.join("\n")
+}
+
+/// A text for any file in XML, between two tags or in the quotes of an attribute: `feed.escape("Salt & <pepper>")` is `Salt &amp; &lt;pepper&gt;`.
+/// Signs that XML can't have at all, such as `\0`, are left out.
+export func escape(text: string) -> string {
+  let clean =
+    if text.chars().all(is_allowed) { text } else { string.from_chars(text.chars().filter(is_allowed)) }
+  return clean
+    .replace("&", "&amp;")
+    .replace("<", "&lt;")
+    .replace(">", "&gt;")
+    .replace("\"", "&quot;")
+    .replace("'", "&#39;")
+}
+
+func is_allowed(sign: char) -> bool {
+  let code = sign.code
+  return code >= 32 && code != 0xfffe && code != 0xffff || code == 9 || code == 10 || code == 13
+}
+
+func line(name: string, text: string) -> string = "<$name>${escape(text)}</$name>"
+func link(address: string) -> string = "<link href=\"${escape(address)}\"/>"
+func moment(day: Date) -> string = "${day.iso}T00:00:00Z"
+
+/// The whole address of a page. In the files of a site it ends with `/`, and so does the one that the page itself says it has.
+func page_address(address: string) -> string {
+  let whole = url.full(address)
+  if !address.starts_with("/") || address.starts_with("//") { return whole }
+  let parts = Url.parse(whole) else { return whole }
+  return if parts.path.ends_with("/") { parts.text() } else { parts.with(path: "${parts.path}/").text() }
+}

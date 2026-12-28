@@ -360,6 +360,10 @@ impl<'p> Gen<'p> {
                 let moment = self.part(moment, types[0], 0);
                 self.call("utcOffset", vec![moment], at)
             }
+            "zone_offset_in" => {
+                let args = vec![next(), next()];
+                self.call("zoneOffset", args, at)
+            }
             "files.save_as" => {
                 let args = vec![next(), next()];
                 let saved = self.call("saveFile", args, at);

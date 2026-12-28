@@ -41,6 +41,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("window.open_url", "mos_window_open_url", ACTS),
     ("zone_now", "mos_clock_now", SEES),
     ("zone_offset", "mos_clock_utc_offset", SEES),
+    ("zone_offset_in", "mos_zone_offset", SEES),
 ];
 
 /// Functions that give it later, to a `mos_op`, with the type that the library gives.

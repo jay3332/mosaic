@@ -110,6 +110,17 @@ export async function start(canvas, source) {
     now: () => performance.now(),
     epoch: () => Date.now(),
     offset: (at) => -new Date(at).getTimezoneOffset() * 60_000,
+    offset_in: (zone, length, at) => {
+      // As `zoneOffset` in service.js of mosaic_js.
+      const name = text(zone, length);
+      try {
+        const options = { timeZone: /^[a-z]/i.test(name) ? name : "-", timeZoneName: "longOffset" };
+        const [, sign, h, m, s] = /GMT(?:(.)(\d+):(\d+):?(\d*))?$/.exec(new Intl.DateTimeFormat("en", options).format(at));
+        return sign ? (sign === "+" ? 1000 : -1000) * (h * 3600 + m * 60 + +s) : 0;
+      } catch {
+        return NaN;
+      }
+    },
     surroundings: (to) => new Float64Array(wasm.memory.buffer, to, 5).set(surroundings()),
     ask_frame: () => {
       asked ||= requestAnimationFrame((time) => {
