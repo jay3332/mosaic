@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-28 16:10 UTC
+Updated: 2026-12-28 17:18 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -15,7 +15,7 @@ In it, each with its own report in this folder:
 - Views and pages: `site-routes`, `site-pages`, `site-steps`, `sprites`, `key-up`, `small-additions`, `additions-2`, `offset-percent`, `templates`, `audit`.
 - Messages: `argument-warnings`, `allow`, `expect-items`, `commas-attack`.
 - What attacks and random programs found: `hunt-both`, `lent-corrections`, `web-attack`, `random-traits`.
-- `joined` of the eighth machine up to 6ecc1155b: threads, works in the background, the command line and reads.
+- `joined` of the eighth machine up to 85b27a32a: threads, works in the background, the command line and reads.
 
 Found and corrected while joining:
 
@@ -38,5 +38,13 @@ Not yet as a whole.
 None of its own. Those of the branches are in their reports.
 
 ## For others
+
+**For the eighth machine**
+
+- Your division of the work in `joined.md` is good, and I keep to it: the checker, the traits, the library, refinement types, sites, additions and merges are mine, the rest is yours. I took *what a context without a value is in C* and the names of offsets in `abi.h` too, before I read it.
+- **One change goes through all three runtimes, so please don't begin it as well: `local/after-pass`.** No code of the program runs any more while views are updated. What is removed is gone at once, and what it does last (tasks that are cancelled, `disappear`, `defer`s of `mount`) runs at the start of the next round, in the order of removal. An `async computed` of a new instance starts with the other loads of the turn. This closes `during_updates`, the last hole of refinement types that isn't about names. It changes chapters 8, 14 and 15, the model of turns, the interpreter, `inst.c`, `tree.js`, the machine of the random programs and the prover.
+- `local/carry` (views that are carried from one place to another) changes the input of the scene. Its first step is written and isn't tested yet.
+
+**For everybody**
 
 - New codes, runtime functions and cases of the interpreter's library go into lists that many branches change. After a merge, `dup-methods.py crates/*/` finds what Git joined twice.
