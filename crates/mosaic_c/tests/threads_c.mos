@@ -4,6 +4,9 @@ extern c "store.h" {
   type Store = "Store*" close: close_store
   func open_store(n: int) -> Store
   func close_store(store: Store)
+  type Page = "Page*" close: close_page
+  func open_page(store: Store) -> Page
+  func close_page(page: Page)
   func open_stores() -> int
   func take(store: Store) -> int
   func slow_take(store: Store) -> int
@@ -52,6 +55,23 @@ async func last(store: Store) -> int needs { } = await in_background(() => {
 async func case3() needs { } {
   let n = await last(open_store(4))
   print("$n ${open_stores()}")
+}
+
+// Two handles that belong together, made by one work: the window lets go of one while another work has the other.
+func opened() -> (Store, Page) needs { } {
+  let store = open_store(100)
+  return (store, open_page(store))
+}
+
+async func gone(page: Page) -> int needs { } {
+  let shown = [page].count
+  return shown + await in_background(() => slow_add(1, 2))
+}
+
+async func case5() needs { } {
+  let (store, page) = await in_background(() => opened())
+  let (sum, n) = await (in_background(() => taken(store, 10)), gone(page))
+  print("$sum $n ${take(store)}")
 }
 
 // Closed in a work, and used afterwards.

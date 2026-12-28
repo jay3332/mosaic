@@ -55,6 +55,7 @@ static void wait_for_line(uint64_t line) {
 
 void mos_foreign_free(mos_foreign f) {
   void (*close)(void *) = f->close;
+  wait_for_line(f->line); // a work can have another handle that was made with this one
   lock_list();
   void *handle = mos_foreign_unlink(f);
   leave_list();

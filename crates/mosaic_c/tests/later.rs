@@ -16,6 +16,9 @@ typedef struct Note { int32_t n; const char *text; } Note;
 typedef struct Held { Store *store; int32_t n; } Held;
 Store *open_store(int32_t n);
 void close_store(Store *s);
+typedef struct page Page;
+Page *open_page(Store *s);
+void close_page(Page *p);
 int32_t open_stores(void);
 int32_t take(Store *s);
 int32_t slow_take(Store *s);
@@ -47,6 +50,9 @@ Store *open_store(int32_t n) {
   return s;
 }
 void close_store(Store *s) { __atomic_sub_fetch(&opened, 1, __ATOMIC_SEQ_CST); free(s); }
+struct page { Store *of; };
+Page *open_page(Store *s) { Page *p = malloc(sizeof *p); p->of = s; return p; }
+void close_page(Page *p) { p->of->left += 1000; free(p); } // in the middle of `slow_take`, this gets lost
 int32_t open_stores(void) { return __atomic_load_n(&opened, __ATOMIC_SEQ_CST); }
 int32_t take(Store *s) { return s->left--; }
 int32_t slow_take(Store *s) { int32_t n = s->left; nap(); s->left = n - 1; return n; }
@@ -537,7 +543,7 @@ pub fn slow_sum(all: &[&Counter]) -> i32 { nap(); all.iter().map(|c| c.0.get()).
 #[test]
 fn works_call_functions_in_c() {
     let program = common::foreign::checked(include_str!("threads_c.mos"));
-    let funcs: Vec<FuncId> = (0..5)
+    let funcs: Vec<FuncId> = (0..6)
         .map(|i| {
             let mut all = program.funcs.iter_enumerated();
             let name = format!("case{i}");
@@ -546,12 +552,13 @@ fn works_call_functions_in_c() {
                 .0
         })
         .collect();
-    let printed: [&[&str]; 5] = [
+    let printed: [&[&str]; 6] = [
         &["3 7 11"],
         &["3220 60 1"],
         &["10 7 4 2 made"],
         &["43 0"],
         &["0"],
+        &["955 4 1090"],
     ];
     let (folder, _) = folder("works_in_c", "store.h", HEADER);
     let library = [File {
@@ -584,7 +591,7 @@ fn works_call_functions_in_c() {
         for (i, (ran, printed)) in ran.remove(0).into_iter().zip(printed).enumerate() {
             assert_eq!(ran.printed, printed, "{}: case{i}: {:?}", way.name, ran.end);
             let is_right = match &ran.end {
-                End::Value(_) => i < 4,
+                End::Value(_) => i != 4,
                 End::Stop { code, .. } => i == 4 && code == "extern.closed",
                 End::Broken(_) => false,
             };

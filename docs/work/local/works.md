@@ -30,7 +30,7 @@ The way in for 1.2 million rows (3.6 million blocks) takes 29 ms of the window's
 ## How it was tested
 
 - `tests/tasks.rs`, `works_on_threads`: 11 cases in `tests/threads.mos` that share, change, drop and give back values while the window goes on, compared with the interpreter, also cancelled at once, with every block counted. 20 rounds with Clang and GCC at several levels. On GitHub also with the sanitizers for addresses and for races.
-- `tests/later.rs`, `works_call_functions_in_c`: four works with one handle of a library that loses numbers when two use it at once, handles in structs, made and closed in works, also cancelled.
+- `tests/later.rs`, `works_call_functions_in_c`: four works with one handle of a library that loses numbers when two use it at once, handles in structs, made and closed in works, two that belong together (the window waits before it closes one while a work has the other), also cancelled.
 - `tests/whole.rs`, `works_run_beside_the_window`: a program with the real library.
 - Random programs, each as a whole in a work: the new part `c-apart` of `mosaic-fuzz`. NUMBER of them do the same as in the interpreter.
 - `runtime/tests/threads.c` under the sanitizer for races finds none in the core (GitHub, run 52266000902). One program there only needed an option, because it asks for more memory than there is on purpose.
