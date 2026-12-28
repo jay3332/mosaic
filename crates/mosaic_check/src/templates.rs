@@ -17,6 +17,7 @@ use crate::checker::Checker;
 use crate::comps::{CellInfo, CellState, Change, InstanceKind, InstanceName, Sort, no_code};
 use crate::decl::{Def, ModuleId, OtherId, Sig, TypeParams};
 use crate::hash::{Map, Set};
+use crate::library::home_of;
 use crate::members::Env;
 use crate::text::similar;
 use crate::types::{TypeScope, Wanted};
@@ -311,7 +312,7 @@ impl<'a> Checker<'a> {
         if last.name == Symbol::EMPTY {
             return None;
         }
-        let all = self.templates_called(path, module)?;
+        let all = self.templates_called(path, module, on)?;
         let every = self.lang.every_view;
         let is_for = |target| {
             let of = |id: &TemplateId| self.templates.infos[*id].target == target;
@@ -338,8 +339,13 @@ impl<'a> Checker<'a> {
         None
     }
 
-    /// Everything that a name after `use` can mean. `None` if something about it was reported.
-    fn templates_called(&mut self, path: &'a ast::Path, module: ModuleId) -> Option<Called> {
+    /// Everything that a name after `use` can mean on a component. `None` if something about it was reported.
+    fn templates_called(
+        &mut self,
+        path: &'a ast::Path,
+        module: ModuleId,
+        on: OtherId,
+    ) -> Option<Called> {
         let mut all = Called::default();
         let (last, before) = path.parts.split_last()?;
         let mut from = Vec::new();
@@ -375,10 +381,59 @@ impl<'a> Checker<'a> {
             }
         }
         if before.is_empty() {
-            let library = self.templates.library.get(&last.name);
-            all.templates.extend(library.into_iter().flatten());
+            let beside = self.templates_beside(last.name, module, on);
+            all.templates.extend(beside);
         }
         Some(all)
+    }
+
+    /// The templates with a name that a module knows because it knows the component: those that are exported beside it.
+    fn templates_beside(&self, name: Symbol, module: ModuleId, on: OtherId) -> Vec<TemplateId> {
+        let library = self.templates.library.get(&name);
+        let library = library.into_iter().flatten().copied();
+        if !self.is_strict() || self.modules[module].is_std {
+            return library.collect();
+        }
+        let of = self.others[on].module;
+        if !self.modules[of].is_std {
+            let named = self.templates.named.get(&(of, name));
+            let named = named.into_iter().flatten().copied();
+            return named
+                .filter(|id| self.templates.infos[*id].exported)
+                .collect();
+        }
+        library.filter(|id| self.is_beside(*id, on)).collect()
+    }
+
+    /// Whether a template of the library is in the same public module as a component of the library.
+    fn is_beside(&self, template: TemplateId, on: OtherId) -> bool {
+        let home =
+            |module: ModuleId, name: Symbol| home_of(&self.modules[module].path, name.as_str());
+        let (info, on) = (&self.templates.infos[template], &self.others[on]);
+        let name = self.index.definitions[on.def].name;
+        let of_component = home(on.module, name);
+        of_component.is_some() && home(info.module, info.ast.name.name) == of_component
+    }
+
+    /// For which components the library has a template with a name, if a component is none of them: `Button` and `Select`.
+    fn for_others(&self, name: Symbol, on: OtherId) -> Vec<&'static str> {
+        let library = self.templates.library.get(&name);
+        let targets = library.into_iter().flatten();
+        let targets: Vec<OtherId> = targets
+            .filter_map(|id| self.templates.infos[*id].target)
+            .collect();
+        if targets.contains(&on)
+            || self
+                .lang
+                .every_view
+                .is_some_and(|every| targets.contains(&every))
+        {
+            return Vec::new();
+        }
+        let names = targets
+            .iter()
+            .map(|of| self.index.definitions[self.others[*of].def].name);
+        names.map(|name| name.as_str()).collect()
     }
 
     fn unknown_template(&mut self, name: Ident, all: &Called, module: ModuleId, on: OtherId) {
@@ -390,7 +445,18 @@ impl<'a> Checker<'a> {
             name.span,
             format!("there is no template `{}` for `{of}`", name.name),
         );
-        if all.is_nothing() {
+        let others = match self.is_strict() {
+            true => self.for_others(name.name, on),
+            false => Vec::new(),
+        };
+        if all.is_nothing() && !others.is_empty() {
+            let others: Vec<String> = others.iter().map(|of| format!("`{of}`")).collect();
+            diagnostic = diagnostic.note(format!(
+                "`{}` is a template for {}, and this is a `{of}`",
+                name.name,
+                others.join(" and ")
+            ));
+        } else if all.is_nothing() {
             diagnostic = match self.with_import_of_used(diagnostic, name, module) {
                 Ok(done) => return self.report(done),
                 Err(diagnostic) => *diagnostic,
@@ -407,10 +473,15 @@ impl<'a> Checker<'a> {
         // Another one that would do.
         let every = self.lang.every_view;
         let mut near: Vec<&str> = infos
-            .iter()
-            .filter(|t| t.target == Some(on) || t.target == every)
-            .filter(|t| t.module == module || self.modules[t.module].is_std && t.exported)
-            .map(|t| t.ast.name.name.as_str())
+            .iter_enumerated()
+            .filter(|(_, t)| t.target == Some(on) || t.target == every)
+            .filter(|(id, t)| {
+                t.module == module
+                    || self.modules[t.module].is_std
+                        && t.exported
+                        && (!self.is_strict() || self.is_beside(*id, on))
+            })
+            .map(|(_, t)| t.ast.name.name.as_str())
             .collect();
         near.sort_unstable();
         near.dedup();

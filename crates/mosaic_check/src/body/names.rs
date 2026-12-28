@@ -9,7 +9,7 @@ use super::members::{Object, Target};
 use super::{Body, LocalName, VarId};
 use crate::checker::{GlobalState, Mention};
 use crate::comps::Change;
-use crate::comps::{CodeRole, InstanceKind, InstanceName, Sort};
+use crate::comps::{CellState, CodeRole, InstanceKind, InstanceName, Sort};
 use crate::decl::{Def, Entry, Inside, Needed, OtherId, TypeDef};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName};
@@ -89,7 +89,11 @@ impl<'a> Body<'_, 'a> {
                 })
             }
             ast::ExprKind::Name(symbol) => {
-                if self.names_token(*symbol, name) {
+                let group = Ident {
+                    name: *symbol,
+                    span: object.span,
+                };
+                if self.names_token(group, name) {
                     return Some(Root::Other);
                 }
                 let what = match self.find(*symbol)? {
@@ -205,8 +209,10 @@ impl<'a> Body<'_, 'a> {
         if crate::collect::is_reserved(name, self.c.is_strict()) {
             return self.c.lookup(module, name).map(Named::Entry);
         }
+        // With the small prelude, a group is no nearer than the names of the module.
+        let is_strict = self.c.is_strict();
         if let Some(theme) = self.theme {
-            if self.c.knows_group(module, name) {
+            if !is_strict && self.c.knows_group(module, name) {
                 return Some(Named::Group(name));
             }
             if let Some(func) = self.c.themes.infos[theme].funcs.get(&name) {
@@ -237,7 +243,7 @@ impl<'a> Body<'_, 'a> {
                 return Some(Named::Instance(found));
             }
             // A service has no tokens, so they hide nothing there.
-            if self.has_facts() && self.c.knows_group(module, name) {
+            if !is_strict && self.has_facts() && self.c.knows_group(module, name) {
                 return Some(Named::Group(name));
             }
             if let Some(i) = self.consumed(name) {
@@ -261,6 +267,9 @@ impl<'a> Body<'_, 'a> {
             if name == "window" {
                 return Some(Named::Window);
             }
+        }
+        if is_strict && own.is_none() && self.c.knows_group(module, name) {
+            return Some(Named::Group(name));
         }
         if let Some(entry) = own.or_else(|| self.c.known_in(module).get(&name).copied()) {
             return Some(Named::Entry(entry));
@@ -311,15 +320,49 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Whether `group.name` is a token, also if a member of the component has the name of the group. A service has no tokens, so its own members are meant.
-    pub(super) fn names_token(&mut self, group: Symbol, name: Symbol) -> bool {
+    /// With the small prelude, everything that has the name of the group is meant only if it has such a member.
+    pub(super) fn names_token(&mut self, group: Ident, name: Symbol) -> bool {
         let module = self.env.module;
-        self.c.known_token(module, group, name).is_some()
-            && self.c.knows_group(module, group)
-            && match self.find(group) {
-                Some(Named::Group(_)) => true,
-                Some(Named::Instance(_)) => self.has_facts(),
-                _ => false,
-            }
+        if self.c.known_token(module, group.name, name).is_none()
+            || !self.c.knows_group(module, group.name)
+        {
+            return false;
+        }
+        let is_strict = self.c.is_strict();
+        match self.find(group.name) {
+            Some(Named::Group(_)) => true,
+            Some(Named::Instance(_)) if !is_strict || !self.has_facts() => self.has_facts(),
+            Some(named) if is_strict => !self.has_member(&named, group.span, name),
+            _ => false,
+        }
+    }
+
+    /// Whether what a name stands for has a member. If its type isn't known, it can have it.
+    fn has_member(&mut self, named: &Named, place: Span, name: Symbol) -> bool {
+        let ty = match named {
+            Named::Var(var) => self.vars[*var].ty,
+            Named::Instance(member) => match member.kind {
+                InstanceKind::Cell(cell, _) => {
+                    let known = self.comp().map(|comp| &self.c.comps[comp].cells[cell]);
+                    // `state space = space.md` can only mean the token.
+                    if known.is_some_and(|info| info.state == CellState::Open && !info.typed) {
+                        return false;
+                    }
+                    self.type_of_cell(cell, place)
+                }
+                InstanceKind::Func(_) | InstanceKind::Event(..) => return false,
+            },
+            Named::Entry(entry) => match entry.def {
+                Def::Const(id) => self.type_of_global(id),
+                Def::Func(_) => return false,
+                def => {
+                    let inside = def.inside();
+                    return inside.is_none_or(|of| self.c.names_in(of).contains_key(&name));
+                }
+            },
+            _ => return true,
+        };
+        ty == mosaic_ir::TypeTable::ERROR || !self.c.value_members(ty, name, &self.env).is_empty()
     }
 
     /// Whether the code belongs to something that is shown, so that it has tokens and knows its surroundings.
@@ -682,13 +725,18 @@ impl<'a> Body<'_, 'a> {
     /// The value of a constant.
     pub(super) fn global(&mut self, id: GlobalId, span: Span) -> Expr {
         self.mention(Mention::Const(id), span);
+        let ty = self.type_of_global(id);
+        Expr::new(ExprKind::Global(id), ty, span)
+    }
+
+    /// The type of a constant, whose value may have to be checked for it.
+    fn type_of_global(&mut self, id: GlobalId) -> TyId {
         if self.c.program.globals[id].ty == mosaic_ir::TypeTable::ERROR
             && self.c.globals[id].state == GlobalState::New
         {
             self.c.global(id);
         }
-        let ty = self.c.program.globals[id].ty;
-        Expr::new(ExprKind::Global(id), ty, span)
+        self.c.program.globals[id].ty
     }
 
     /// What a component consumes, as a value.

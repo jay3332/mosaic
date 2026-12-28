@@ -113,8 +113,12 @@ impl<'a> Body<'_, 'a> {
         };
         let here = self.env.module;
         let is_token = self.c.known_token(here, *group, name).is_some();
+        let of = Ident {
+            name: *group,
+            span: object.span,
+        };
         match prefix {
-            None if is_token && self.names_token(*group, name) => Some(Prefix::Group(*group)),
+            None if is_token && self.names_token(of, name) => Some(Prefix::Group(*group)),
             // `space.lg` in a file that doesn't know this group is a token all the same.
             None if !self.is_known(*group) && self.c.is_of_base(*group, None) => {
                 Some(Prefix::Group(*group))
@@ -134,6 +138,15 @@ impl<'a> Body<'_, 'a> {
                     && !self.c.names_in(inside).contains_key(&name) =>
             {
                 Some(Prefix::Group(*group))
+            }
+            // `http.HttpError` beside `consume http`, after `import std.http`.
+            Some(Prefix::Service(id))
+                if self.c.is_strict() && !self.c.services[id].members.contains_key(&name) =>
+            {
+                let own = self.c.lookup_own(here, *group);
+                let inside = own.and_then(|entry| entry.def.inside());
+                let inside = inside.filter(|of| self.c.names_in(*of).contains_key(&name));
+                inside.map(Prefix::Module).or(prefix)
             }
             _ => prefix,
         }

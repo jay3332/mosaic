@@ -208,7 +208,7 @@ impl Checker<'_> {
         if !self.knows_group(module, group) {
             return Vec::new();
         }
-        let tokens = self.known_tokens(module, group).into_iter();
+        let tokens = self.tokens_of_look(module, group).into_iter();
         tokens.map(|(name, id)| (name.as_str(), id)).collect()
     }
 }
