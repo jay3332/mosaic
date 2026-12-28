@@ -1290,6 +1290,11 @@ fn modules_of_the_library() {
 }
 
 #[test]
+fn parts_of_lists() {
+    check_functions("parts.mos", include_str!("library/parts.mos"), "");
+}
+
+#[test]
 fn bits_of_literals() {
     check_functions("bits.mos", include_str!("library/bits.mos"), "");
 }

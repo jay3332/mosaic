@@ -351,7 +351,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Adds a change to what is done, and gives its value, if it has one.
-    fn done(&mut self, change: Expr, span: Span, out: &mut Vec<Stmt>) -> Option<Expr> {
+    pub(super) fn done(&mut self, change: Expr, span: Span, out: &mut Vec<Stmt>) -> Option<Expr> {
         let ty = change.ty;
         match change.kind {
             ExprKind::Block(stmts, None) if ty == TypeTable::VOID => {
@@ -520,7 +520,7 @@ fn starts_with(read: &mut Expr, local: LocalId) {
     }
 }
 
-fn block(stmts: Vec<Stmt>, value: Option<Expr>, span: Span) -> Expr {
+pub(super) fn block(stmts: Vec<Stmt>, value: Option<Expr>, span: Span) -> Expr {
     let ty = value.as_ref().map_or(TypeTable::VOID, |v| v.ty);
     if stmts.is_empty()
         && let Some(value) = value
