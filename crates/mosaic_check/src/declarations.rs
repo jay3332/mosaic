@@ -79,10 +79,14 @@ impl<'a> Checker<'a> {
             self.extends[block].implements = None;
             return false;
         }
-        if self.lang.binary == Some(of) && !self.modules[module].is_std {
-            let message = format!(
-                "`{trait_name}` always means the same, so no type can have its own: numbers have it, and everything that consists of them"
-            );
+        let is_binary = self.lang.binary == Some(of);
+        if (is_binary || self.lang.hashed == Some(of)) && !self.modules[module].is_std {
+            let who = match is_binary {
+                true => "numbers have it, and everything that consists of them",
+                false => "everything `Hashable` has it",
+            };
+            let message =
+                format!("`{trait_name}` always means the same, so no type can have its own: {who}");
             self.report(Diagnostic::error("trait.overlap", trait_span, message));
             self.extends[block].implements = None;
             return false;

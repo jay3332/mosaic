@@ -1,0 +1,83 @@
+//! `hash()` of everything `Hashable`.
+
+struct Point { x: int, y: int }
+struct Place { name: string, at: Point, notes: List<string> }
+enum Tree { case leaf(n: int), case fork(left: Tree, right: Tree), case nothing }
+type Percent = int where self >= 0 && self <= 100
+
+/// A table with places for a power of two of entries, which looks at the next place when one is taken.
+struct Table<K: Hashable> {
+  keys: List<K?>
+
+  static func of(places: int) -> Table<K> = Table(keys: List.filled(places, none))
+
+  func place_of(key: K) -> int {
+    var at = key.hash() & keys.count - 1
+    while keys[at] != none && keys[at] != key { at = (at + 1) % keys.count }
+    return at
+  }
+  func has(key: K) -> bool = keys[place_of(key)] == key
+  func mutate add(key: K) { keys[place_of(key)] = key }
+}
+
+func number<T: Hashable>(value: T) -> int = value.hash()
+
+test "equal values have the same number" {
+  expect "abc".hash() == "ab${"c"}".hash()
+  expect 0.0.hash() == (-0.0).hash()
+  expect (0.0 / 0.0).hash() == (0.0 / 0.0).hash()
+  expect Set.from([1, 2, 3]).hash() == Set.from([3, 1, 2]).hash()
+  let some: Map<string, int> = ["a": 1, "b": 2]
+  let same: Map<string, int> = ["b": 2, "a": 1]
+  expect some.hash() == same.hash()
+  let half: Percent = 50
+  expect half.hash() == 50.hash()
+  expect number(Point(1, 2)) == Point(1, 2).hash()
+}
+
+test "other values have another number" {
+  expect Point(1, 2).hash() != Point(2, 1).hash()
+  expect [1, 2].hash() != [2, 1].hash()
+  expect ["a", "bc"].hash() != ["ab", "c"].hash()
+  expect (1, 2, 3).hash() != (1, 3, 2).hash()
+  let none_yet: int? = none
+  let zero: int? = 0
+  expect none_yet.hash() != zero.hash()
+  let left = Tree.fork(.leaf(1), .nothing)
+  let right = Tree.fork(.nothing, .leaf(1))
+  expect left.hash() != right.hash()
+  expect left.hash() == Tree.fork(.leaf(1), .nothing).hash()
+}
+
+test "the same numbers everywhere" {
+  expect 0.hash() == 0
+  expect 1.hash() == 1364076727
+  expect "".hash() == -1421968373
+  expect "Grüße".hash() == 243007994
+  expect true.hash() == 1.hash()
+}
+
+test "low bits are spread" {
+  var used: Set<int> = []
+  for n in 0..<256 { used.insert((n * 1024).hash() & 255) }
+  // By chance, 256 numbers hit about 162 of 256 places.
+  expect used.count > 140
+}
+
+test "a table of one's own" {
+  var table = Table<Place>.of(16)
+  let home = Place("home", at: Point(3, 4), notes: ["a", "b"])
+  table.add(home)
+  table.add(home.with(name: "work"))
+  expect table.has(home)
+  expect table.has(Place("work", at: Point(3, 4), notes: ["a", "b"]))
+  expect !table.has(home.with(at: Point(4, 3)))
+}
+
+test "all kinds of values" {
+  let numbers = (int8(-1), int16(-1), uint8(1), uint16(1), uint32(1), int64(1), uint64(1), float32(1.5))
+  expect numbers.hash() == numbers.hash()
+  let units = (1px, 1fr, 1deg, 1s, 50%, 1kb, 'a', #ff0000, true)
+  expect units.hash() == units.hash()
+  expect 1000ms.hash() == 1s.hash()
+}

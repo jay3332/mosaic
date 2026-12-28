@@ -1,0 +1,27 @@
+`hash()` of everything `Hashable`.
+
+## what has one
+struct Point { x: int; y: int }
+enum Way { case left, case right(steps: int) }
+func a(p: Point) -> int = p.hash()
+func b(w: Way) -> int = w.hash()
+func c<K: Hashable>(key: K) -> int = key.hash()
+func d(all: Map<string, List<int?>>) -> int = all.hash()
+func e<K, V>(all: Map<K, V>, key: K) -> int = key.hash()
+struct Table<K: Hashable> { keys: List<K>; func place(key: K) -> int = key.hash() & keys.count - 1 }
+
+## what has none
+struct Button { label: string; press: () -> void }
+func a(b: Button) -> int = b.hash()
+func b<T>(value: T) -> int = value.hash()
+func c<T: Equatable>(value: T) -> int = value.hash()
+
+## a function of one's own goes first
+struct File { hash: string }
+struct Page { text: string; func hash() -> string = "#$text" }
+func a(f: File) -> string = f.hash
+func b(p: Page) -> string = p.hash()
+
+## nobody gives their own
+struct Point { x: int; y: int }
+extend Point: Hashed { func hash() -> int = x }

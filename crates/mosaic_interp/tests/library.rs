@@ -1301,6 +1301,11 @@ fn lists_of_a_fixed_length() {
 }
 
 #[test]
+fn numbers_for_keys() {
+    check_functions("keys.mos", include_str!("library/keys.mos"), "");
+}
+
+#[test]
 fn numbers_of_cases() {
     let source = include_str!("library/case_numbers.mos");
     check_functions("case_numbers.mos", source, "");

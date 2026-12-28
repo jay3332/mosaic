@@ -19,6 +19,8 @@ pub(crate) struct Lang {
     pub result: Option<EnumId>,
     pub order: Option<EnumId>,
     pub comparable: Option<TraitId>,
+    /// `Hashed`, with `hash()`, which everything `Hashable` has.
+    pub hashed: Option<TraitId>,
     /// `std.binary.Binary`
     pub binary: Option<TraitId>,
     pub describable: Option<TraitId>,
@@ -116,13 +118,17 @@ impl Checker<'_> {
                 all.find(|(_, of)| of.name.as_str() == name && self.modules[of.module].is_std);
             found.map(|(id, _)| id)
         };
-        lang.binary = self.modules.iter().find_map(|module| {
-            let found = module.names.get(&Symbol::new("Binary"))?;
-            match found.def {
-                Def::Trait(id) if module.is_std && module.path == "core.binary" => Some(id),
-                _ => None,
-            }
-        });
+        let one_of = |name: &str, path: &str| {
+            self.modules.iter().find_map(|module| {
+                let found = module.names.get(&Symbol::new(name))?;
+                match found.def {
+                    Def::Trait(id) if module.is_std && module.path == path => Some(id),
+                    _ => None,
+                }
+            })
+        };
+        lang.binary = one_of("Binary", "core.binary");
+        lang.hashed = one_of("Hashed", "core.keys");
         lang.layer = opaque("Layer");
         lang.canvas = opaque("Canvas");
         let mut library = self.modules.iter().filter(|module| module.is_std);

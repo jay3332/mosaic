@@ -1,0 +1,117 @@
+//! Numbers that stand for values, for maps and tables of your own.
+
+/// What everything `Hashable` has. Types have it by themselves, and none can have its own.
+export trait Hashed {
+  /// A whole number for this value. Equal values have the same one, on every target and in every run, so it can be saved. Different values can
+  /// have the same one too, which is rare. All bits are equally good, so the lowest ones are enough: `key.hash() & places - 1`.
+  ///
+  /// Whoever knows this function can find many keys with the same number. A `Map` is made for keys that others choose.
+  func hash() -> int
+  /// One number for a value that has these two, in this order.
+  static func join_hashes(first: int, second: int) -> int = joined(first, second)
+}
+
+func joined(first: int, second: int) -> int = (first.rotate_left(5) ^ second).wrapping_mul(-1640531535)
+
+/// Every bit of the result depends on every bit of `bits`, and no two numbers give the same.
+func mixed(bits: uint32) -> int {
+  var x = bits
+  x ^= x >> 16
+  x = x.wrapping_mul(0x85ebca6b)
+  x ^= x >> 13
+  x = x.wrapping_mul(0xc2b2ae35)
+  x ^= x >> 16
+  return int.from_bits(x)
+}
+
+extend bool: Hashed {
+  func hash() -> int = mixed(if self { 1 } else { 0 })
+}
+extend int8: Hashed {
+  func hash() -> int = mixed(int(self).to_bits())
+}
+extend int16: Hashed {
+  func hash() -> int = mixed(int(self).to_bits())
+}
+extend int: Hashed {
+  func hash() -> int = mixed(to_bits())
+}
+extend int64: Hashed {
+  func hash() -> int = joined(mixed(uint32.wrapping(self)), mixed(uint32.wrapping(self >> 32)))
+}
+extend uint8: Hashed {
+  func hash() -> int = mixed(uint32(self))
+}
+extend uint16: Hashed {
+  func hash() -> int = mixed(uint32(self))
+}
+extend uint32: Hashed {
+  func hash() -> int = mixed(self)
+}
+extend uint64: Hashed {
+  func hash() -> int = int64.from_bits(self).hash()
+}
+/// 0 and -0 are equal, and NaN is the same key as NaN.
+extend float: Hashed {
+  func hash() -> int = if self == 0.0 { 0 } else { to_bits().hash() }
+}
+extend float32: Hashed {
+  func hash() -> int = if self == 0.0 { 0 } else { to_bits().hash() }
+}
+extend px: Hashed {
+  func hash() -> int = (self / 1px).hash()
+}
+extend fr: Hashed {
+  func hash() -> int = (self / 1fr).hash()
+}
+extend deg: Hashed {
+  func hash() -> int = (self / 1deg).hash()
+}
+extend Duration: Hashed {
+  func hash() -> int = (self / 1ms).hash()
+}
+extend Ratio: Hashed {
+  func hash() -> int = (self / 100%).hash()
+}
+extend ByteSize: Hashed {
+  func hash() -> int = (self / 1kb).hash()
+}
+extend char: Hashed {
+  func hash() -> int = mixed(code.to_bits())
+}
+extend Color: Hashed {
+  func hash() -> int = joined(joined(red, green), joined(blue, alpha))
+}
+extend string: Hashed {
+  func hash() -> int {
+    var x: uint32 = 2166136261
+    for byte in to_bytes() { x = (x ^ uint32(byte)).wrapping_mul(16777619) }
+    return mixed(x)
+  }
+}
+extend<T: Hashable> T?: Hashed {
+  func hash() -> int = if let value = self { joined(2, value.hash()) } else { 1 }
+}
+extend<T: Hashable> List<T>: Hashed {
+  func hash() -> int {
+    var all = count
+    for item in self { all = joined(all, item.hash()) }
+    return all
+  }
+}
+/// The order doesn't count, as for `==`.
+extend<T: Hashable> Set<T>: Hashed {
+  func hash() -> int {
+    var all = 0
+    for item in self { all = all.wrapping_add(item.hash()) }
+    return joined(count, all)
+  }
+}
+/// The order doesn't count, as for `==`.
+extend<K: Hashable, V: Hashable> Map<K, V>: Hashed {
+  func hash() -> int {
+    var all = 0
+    for (key, value) in self { all = all.wrapping_add(joined(key.hash(), value.hash())) }
+    return joined(count, all)
+  }
+}

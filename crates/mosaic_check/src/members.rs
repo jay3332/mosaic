@@ -313,6 +313,9 @@ impl<'a> Checker<'a> {
             Ty::Param(i, _) => {
                 let bounds = env.generics.get(i as usize).map(|g| &g.bounds[..]);
                 let bounds = bounds.unwrap_or_default().iter();
+                if self.lang.hashed == Some(of) && self.implements(ty, of, &[], env) {
+                    return vec![Vec::new()];
+                }
                 return bounds
                     .filter(|(id, _)| *id == of)
                     .map(|(_, args)| args.clone())

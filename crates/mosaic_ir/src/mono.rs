@@ -18,6 +18,7 @@
 //! unless it has its own.
 
 mod binary;
+mod hash;
 mod rewrite;
 mod target;
 mod traits;

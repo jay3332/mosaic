@@ -131,6 +131,10 @@ impl Mono<'_> {
         if self.is_binary(of) {
             return self.binary_size(ty, Span::default()).is_some();
         }
+        // The checker has made sure of that too.
+        if self.is_hashed(of) {
+            return true;
+        }
         match self.new.types.get(ty) {
             Ty::Refined(id) => {
                 let base = self.new.refined[*id].base;
@@ -163,6 +167,9 @@ impl Mono<'_> {
         }
         if self.is_binary(of) {
             return self.binary(of, method, ty, at);
+        }
+        if self.is_hashed(of) {
+            return Some(self.hashed(of, method, ty, at));
         }
         let declared = &self.old.traits[of];
         let name = declared.name;
