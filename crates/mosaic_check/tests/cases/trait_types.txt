@@ -176,3 +176,26 @@ struct Box<T = int> { item: T }
 func f<T = int>(x: T) -> T = x
 trait Pair<A = B, B = int> { func a() -> A; func b() -> B }
 trait Other { type First = Second; type Second = int }
+
+## traits for signs
+import std.num.{Add, Multiply, Summable}
+struct Money {
+  cents: int
+  func +(other: Money) -> Money = Money(cents + other.cents)
+  func *(by: int) -> Money = Money(cents * by)
+  func *(by: float) -> float = float(cents) * by
+}
+extend Money: Summable { const zero = Money(0) }
+extend Money: Multiply<int> { }
+extend Money: Multiply<float> { }
+struct Name { text: string }
+extend Name: Add { }
+func f<T: Add>(x: T) -> T = x + x
+const a = f("a")
+const b = [Money(1)].sum()
+
+## a trait for signs that isn't imported
+struct Money { cents: int; func +(other: Money) -> Money = Money(cents + other.cents) }
+extend Money: Summable { const zero = Money(0) }
+func f<T: Add>(x: T) -> T = x + x
+func g<T>(x: List<T>) -> T = x.sum()

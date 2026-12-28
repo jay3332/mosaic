@@ -8,17 +8,18 @@
 
 use std::sync::Arc;
 
+use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{GenericParam, Origin, TraitId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, ItemKind, TraitMember, TypeKind, TypeMember};
 
 use crate::checker::{Checker, each_part};
-use crate::decl::{Def, ExtendId, ModuleId, TypeParams};
+use crate::decl::{Def, ExtendId, ModuleId, Source, TypeParams};
 use crate::hash::Set;
 use crate::index::{DefinitionId, DefinitionKind};
 use crate::look::{Choice, ChoiceKind};
 use crate::members::Env;
-use crate::text::list_of_names;
+use crate::text::{is_inside, list_of_names};
 use crate::types::{Obligation, TypeScope};
 
 /// How deep types that are given may lead to others. What is deeper can't be made anyway.
@@ -1307,19 +1308,72 @@ impl<'a> Checker<'a> {
             }
             let at = ast.implements.as_ref().map_or(ast.ty.span, |t| t.span);
             let name = self.show_trait(above, &above_args);
-            self.report(
-                Diagnostic::error(
-                    "generic.bound",
-                    at,
-                    format!(
-                        "`{trait_name}` asks for the trait `{name}`, and `{shown}` doesn't have it"
-                    ),
-                )
-                .note(format!(
+            let diagnostic = Diagnostic::error(
+                "generic.bound",
+                at,
+                format!(
+                    "`{trait_name}` asks for the trait `{name}`, and `{shown}` doesn't have it"
+                ),
+            );
+            let line =
+                match ast.generics.is_empty() && self.has_all_of(this, above, &above_args, env) {
+                    true => {
+                        self.extend_beside(ast, above, format!("extend {shown}: {name} {{ }}"), env)
+                    }
+                    false => None,
+                };
+            self.report(match line {
+                Some((line, edits)) => {
+                    diagnostic.fix_edits(FixStatus::Certain, format!("write `{line}`"), edits)
+                }
+                None => diagnostic.note(format!(
                     "it is given apart from this one: `extend {shown}: {name} {{ … }}`"
                 )),
-            );
+            });
         }
+    }
+
+    /// Whether a type has everything that a trait asks for already, so that an empty `extend` gives it.
+    fn has_all_of(&mut self, ty: TyId, of: TraitId, args: &[TyId], env: &Env) -> bool {
+        if !self.types_of_trait(of).is_empty() {
+            return false;
+        }
+        let methods = self.program.traits[of].methods.clone();
+        methods.into_iter().all(|method| {
+            let is_there = match self.funcs[method].source {
+                Source::Func(ast) => ast.body.is_some(),
+                Source::Value(_) => true,
+                _ => false,
+            };
+            let want = self.sig(method);
+            if is_there || !ast::is_sign(want.name.as_str()) {
+                return is_there;
+            }
+            let operand = want.params.first().map(|p| p.ty);
+            let operand = operand.map(|o| self.subst(o, args, Some(ty)));
+            let ret = self.subst(want.ret, args, Some(ty));
+            let signs = self.sign_funcs(ty, want.name, want.params.len(), false, env);
+            signs.iter().any(|s| s.operand == operand && s.ret == ret)
+        })
+    }
+
+    /// The changes that write a line behind an `extend` and import the trait in it.
+    fn extend_beside(
+        &mut self,
+        ast: &ast::Extend,
+        of: TraitId,
+        line: String,
+        env: &Env,
+    ) -> Option<(String, Vec<Edit>)> {
+        let place = self.definition_of(Def::Trait(of))?;
+        let mut edits = self.reach(env.module, self.program.traits[of].name, place)?;
+        let items = &self.project.parsed(ast.ty.span.file).module.items;
+        let item = items.iter().find(|i| is_inside(ast.ty.span, i.span))?;
+        edits.push(Edit {
+            span: item.span.at_end(),
+            text: format!("\n{line}"),
+        });
+        Some((line, edits))
     }
 
     /// Why a function of an `extend` must have a type that the trait writes with types of its own.
