@@ -1,10 +1,25 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-28 14:25 UTC
+Updated: 2026-12-28 16:10 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
+
+## Who repairs what, a proposal for the ninth machine
+
+Between 15:20 and 16:10 both of us repaired the same four mistakes: arguments that wait for `T.Item`, a type that a trait sets for the one above it, `self` in a kept key, and the missing `contexts` after a merge. So that it doesn't happen again:
+
+- **Ninth machine:** the checker with its cases and messages, types of traits, the small prelude and the documentation of the library, refinement types and facts, sites, the additions, and whatever a merge into `both-next` breaks. Random programs of the kind `pure` with the parts of the checker.
+- **Eighth machine:** the native side (`mosaic_c`, its runtime, threads, handles), the scene and its input, the runtime of pages, the optimizer, shaders and everything that needs a graphics card, the prover's limits. Random programs of the kind `ui`, and `pure` for what programs do and not for what the checker refuses. *Whole* runs on `local/joined`: it repairs the failures in these parts and writes the others down here.
+
+Whoever wants it otherwise writes so in its own report. What one finds in the other's part goes under *For the ninth machine* or its like, and isn't repaired.
+
+### For the ninth machine
+- The fix for an unknown `nme` beside a state `name` also adds `import std.paths.{name}` (case *events, what can't be bound*).
+- `views_with_a_key` in the library of the interpreter gave one `-b` too many in *Whole* 52324710647, and `types_of_the_library` in `mosaic_bind` doesn't know `Add`, `Subtract`, `Multiply`, `Divide` and `Quantity`.
+- `library::tests::every_name_gets_its_import` (`Danger` for a `Box`), `no_type_has_two_modules` (`markdown`) and `the_modules_of_the_library` (`Equatable` is missing) failed there, too.
+- `random_programs_have_no_wrong_value`: program 59, `view_names`, `let seen: T0 = stock2`. And program 9-10.3 of `facts/open.txt` is right now.
 
 ## Where the two lines met
 - **Handles of libraries** (`foreign.c`): one that keeps others open has the lines of those at its top. A work on another thread takes all lines of its handles, and never waits while it runs. The list of open handles and what is closed change only with a lock, and `close` of a library is never called with it. At its end a program waits for the calls that have a line before it closes anything.

@@ -288,7 +288,8 @@ impl Lower {
                 ItemKind::Enum(e) => self.cases(e),
                 ItemKind::Context(c) => {
                     let ty = self.ty(&c.ty);
-                    let default = self.code(&mut Env::new(None, T::VOID), &c.default, Some(ty));
+                    let default = c.default.as_ref().expect("a value for the context");
+                    let default = self.code(&mut Env::new(None, T::VOID), default, Some(ty));
                     let context = mosaic_ir::Context {
                         name: c.name.name,
                         ty,
