@@ -1,7 +1,7 @@
 //! Type arguments of a call: written, missing, and without the traits that they need.
 
 use mosaic_base::{Diagnostic, FixStatus};
-use mosaic_ir::{Ty, TyId};
+use mosaic_ir::{Origin, Ty, TyId};
 
 use super::infer::Given;
 use super::{Body, Direct};
@@ -130,6 +130,22 @@ impl<'a> Body<'_, 'a> {
                 "a value with a type for `{name}` does, or a type for the result: `let x: … = …`"
             )
         });
+        // `made(params)` with `params: S.Params`
+        let of_it = sig.generics.iter().enumerate().find(|(i, generic)| {
+            matches!(generic.origin, Origin::Of { param, .. } if param as usize == missing)
+                && sig.params.iter().any(|p| self.c.names_param(p.ty, *i))
+        });
+        if let Some((_, part)) = of_it {
+            diagnostic = Diagnostic::error(
+                "type.unknown",
+                given.name,
+                format!("nothing in this call says what `{name}` is"),
+            )
+            .note(format!(
+                "several types can have the same `{}`, so `{name}` doesn't follow from it: write it, as in `{}<…>(…)`",
+                part.name, sig.name
+            ));
+        }
         self.report(diagnostic);
     }
 

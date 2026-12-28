@@ -468,6 +468,7 @@ impl<'a> Checker<'a> {
             problem = Some((place, message));
         }
         let mut fix = None;
+        let mut because = None;
         if problem.is_none() {
             for (a, b) in want.params.iter().zip(&have.params) {
                 let ty = self.subst(a.ty, &to, Some(this));
@@ -481,6 +482,7 @@ impl<'a> Checker<'a> {
                     break;
                 }
                 if ty != b.ty && !self.has_error(ty) && !self.has_error(b.ty) {
+                    because = self.because_of_types(&want.generics, a.ty, args);
                     problem = Some((
                         b.span,
                         format!(
@@ -499,6 +501,7 @@ impl<'a> Checker<'a> {
             if ret != have.ret && !self.has_error(ret) && !self.has_error(have.ret) {
                 let written = have_ast.and_then(|f| f.ret.as_ref()).map(|t| t.span);
                 let shown = self.show(ret);
+                because = self.because_of_types(&want.generics, want.ret, args);
                 if let Some(written) = written {
                     fix = Some((written, shown.clone()));
                 }
@@ -520,6 +523,9 @@ impl<'a> Checker<'a> {
         };
         let mut diagnostic = Diagnostic::error("trait.missing_function", span, message)
             .label(first, format!("`{trait_name}` is declared here"));
+        if let Some(because) = because {
+            diagnostic = diagnostic.note(because);
+        }
         if let Some((at, text)) = fix {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
@@ -929,7 +935,7 @@ impl<'a> Checker<'a> {
                 );
             } else {
                 let shown = self.show(self.extends[second.of].ty);
-                self.report(
+                self.report_clash(
                     Diagnostic::error(
                         "extend.clash",
                         second.span,
@@ -939,9 +945,23 @@ impl<'a> Checker<'a> {
                         ),
                     )
                     .label(first.span, "the other one is here"),
+                    first.of,
+                    second.of,
                 );
             }
         }
+    }
+
+    /// Says what to do if both members are there for the same trait, as in `extend Id: From<int>` and `extend Id: From<string>`.
+    fn report_clash(&mut self, clash: Diagnostic, first: ExtendId, second: ExtendId) {
+        let of = |id: ExtendId| self.extends[id].implements.as_ref().map(|(of, _)| *of);
+        let is_same = of(first).is_some() && of(first) == of(second);
+        self.report(match is_same {
+            true => clash.note(
+                "a type has the functions of a trait only once; functions of its own have different names, such as `from_text`",
+            ),
+            false => clash,
+        });
     }
 
     /// Members that the language gives to types can't be declared again.

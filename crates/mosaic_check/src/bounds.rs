@@ -53,6 +53,18 @@ impl<'a> Checker<'a> {
         wanted: &str,
         at: Span,
     ) -> Diagnostic {
+        self.with_bound_and(diagnostic, ty, wanted, at, Vec::new())
+    }
+
+    /// The same with changes that go with it, such as the import of the trait.
+    pub fn with_bound_and(
+        &self,
+        diagnostic: Diagnostic,
+        ty: TyId,
+        wanted: &str,
+        at: Span,
+        mut edits: Vec<Edit>,
+    ) -> Diagnostic {
         let Ty::Param(_, param) = *self.kind(ty) else {
             return diagnostic;
         };
@@ -67,11 +79,12 @@ impl<'a> Checker<'a> {
             span: after.at_end(),
             text,
         };
+        edits.push(edit);
         // Everything that uses the declaration has to have the trait then.
         diagnostic.fix_edits(
             FixStatus::Likely,
             format!("ask for it with the bound `{param}: {wanted}`"),
-            vec![edit],
+            edits,
         )
     }
 
