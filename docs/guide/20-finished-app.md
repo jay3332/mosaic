@@ -11,7 +11,6 @@ What a book is, and what can be done with books. No file but this one knows how 
 ```mosaic src/library.mos
 //! The books of the reader, and what can be done with them.
 
-import std.json
 import std.num.{clamp}
 
 /// A book on the list.

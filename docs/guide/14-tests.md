@@ -230,7 +230,6 @@ Test what is hard to see when you try the program yourself: no connection, an em
 Storage, files and the clipboard need no other service. A test has its own, which are empty at the beginning and gone at the end, so it never touches those of your computer. If the program should find something there, put it in before `render`:
 
 ```mosaic
-import std.json
 import std.ui.{Button}
 
 struct Book { title: string }

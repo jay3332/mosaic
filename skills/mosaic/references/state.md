@@ -271,7 +271,6 @@ A `Scroll` around the `Router` stays where it is when the page changes. With `ke
 `storage` keeps values between runs with `save` and `load`, and texts with `set` and `get`, on the web and in native programs. It needs `consume storage`. In a test it is empty at first and gone at the end, so a second `render` is the next start of the program:
 
 ```mosaic
-import std.json
 import std.ui.{Checkbox, TextField}
 
 struct Item { name: string, bought: bool = false }

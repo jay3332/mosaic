@@ -68,7 +68,6 @@ A service has `state`, `computed` and functions, like a component, but shows not
 `storage` is a service that comes with Mosaic. It keeps values under a name, on this device, for the next start:
 
 ```mosaic
-import std.json
 import std.ui.{Button, Checkbox, IconButton, TextField}
 
 struct Book {
@@ -164,7 +163,6 @@ Everything that makes a program behave differently today than yesterday is a ser
 A function outside of a component says it with `needs`:
 
 ```mosaic
-import std.time.{Time}
 import std.ui.{Base}
 
 func greeting() -> string needs { clock } {
