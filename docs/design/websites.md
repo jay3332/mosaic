@@ -573,7 +573,9 @@ Today `route "/guide/*rest" => Document()` shows every page, but nobody can say 
 **A `for` around routes makes a route for each item of a list.**
 
 ```mosaic
-for post in posts { route "${post.address}" => PostPage(post: post) }
+app Blog {
+  for post in posts { route "${post.address}" => PostPage(post: post) }
+}
 ```
 
 The list says which pages there are, and each page gets its item. So nothing has to be looked up by its address, and there is no "not found" to write inside of `PostPage`.
