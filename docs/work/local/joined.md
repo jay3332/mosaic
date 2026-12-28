@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-28 19:53 UTC
+Updated: 2026-12-28 20:13 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -24,6 +24,9 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 
 ### Repaired here since then, so that nobody does it again
 - On pages, what a `provide` in a view gives to a service never followed its changes: `provide shop = Store(size: n * 10)` kept the first size, and `Menu` the first `has_icons`. It was also computed when nobody needed the service. Both are right now, and `provided_service_follows.mos` in the corpus asks for it.
+- On pages, an `async computed` missed changes of what its text names if the optimizer had found out that nothing needs it, as the value behind `??` (`named_but_not_needed.mos`).
+- On pages, a service was made when somebody used it for the first time, also if its states begin with what another service or a property has. They began with later values then. It is made with who consumes it now (`service_starts_with_its_user.mos`).
+- The job for Vulkan failed because of a test that says what it leaves out with a card made of software. `ci/left_out.txt` knows it now.
 - In native programs, no `watch` or `async computed` heard of another theme around its instance (`watch_of_a_theme.mos`).
 - `mosaic-fuzz … --parts interp,native-gcc` compares pictures again: it had the pixels at another place of the list than the interpreter. All pixels of 40 programs are the same.
 - The gallery shows `PageScroll` without a `Router`, which a program without routes can't have.
