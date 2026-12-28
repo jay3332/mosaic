@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{FuncId, Impl, TraitId, Ty, TyId, TypeTable};
+use mosaic_ir::{FuncId, Impl, Origin, TraitId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, TypeMember, is_sign};
 
 use crate::checker::{Checker, each_part};
@@ -31,6 +31,10 @@ impl<'a> Checker<'a> {
             if self.extends[id].implements.is_some() && !self.implementation(id, &mut left) {
                 wrong.insert(id);
             }
+        }
+        // A type can have the trait above in a block further down.
+        for left in &left {
+            self.given_types_fit(left.block, &wrong);
         }
         for left in left {
             self.left_out(left);
@@ -116,12 +120,6 @@ impl<'a> Checker<'a> {
                 )),
             );
         }
-        let env = Env {
-            module,
-            generics: self.extends[block].generics.clone().into(),
-            this_trait: None,
-        };
-        self.given_types_fit(ast, of, &args, ty, &env);
         let methods = self.program.traits[of].methods.clone();
         let mut chosen: Vec<FuncId> = Vec::with_capacity(methods.len());
         let mut missing: Vec<usize> = Vec::new();
@@ -759,12 +757,15 @@ impl<'a> Checker<'a> {
             Duty::Key(ty, span) => self.must_be_hashable(ty, span, "the keys of a map", &env),
             Duty::Item(ty, span) => self.must_be_hashable(ty, span, "the items of a set", &env),
             Duty::Applied(def, args, spans) => {
-                for (i, param) in self.type_params(def).into_iter().enumerate() {
+                let params = self.type_params(def);
+                let mut is_wrong = false;
+                for (i, param) in params.iter().enumerate() {
                     for (of, trait_args) in &param.bounds {
                         let trait_args = self.subst_all(trait_args, &args, None);
                         if self.implements(args[i], *of, &trait_args, &env) {
                             continue;
                         }
+                        is_wrong = true;
                         if let Some(diagnostic) = self.not_binary(args[i], *of, spans[i], &env) {
                             self.report(diagnostic);
                             continue;
@@ -788,6 +789,27 @@ impl<'a> Checker<'a> {
                         );
                         self.report(how);
                     }
+                }
+                let unknown =
+                    params
+                        .iter()
+                        .zip(&args)
+                        .position(|(param, arg)| match param.origin {
+                            Origin::Of { param, .. } => {
+                                *arg == TypeTable::ERROR && !self.has_error(args[param as usize])
+                            }
+                            _ => false,
+                        });
+                if let (Some(at), false) = (unknown, is_wrong) {
+                    let name = params[at].name;
+                    self.report(
+                        Diagnostic::error(
+                            "type.unknown",
+                            spans[at],
+                            format!("it isn't known here what `{name}` is"),
+                        )
+                        .note("what is given for the types of a trait can't need this declaration itself"),
+                    );
                 }
             }
         }
