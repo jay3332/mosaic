@@ -1056,6 +1056,7 @@ component Page {
     Box(on key(k) if k.is(.enter) { if open { return }; at = 1 }) { "" }
   }
 }
+import std.input.{Key}
 
 ## mistakes with conditions of handlers
 component Page {

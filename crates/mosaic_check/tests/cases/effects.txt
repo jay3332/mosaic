@@ -779,6 +779,8 @@ component Right {
     "${clock.today.day} ${tomorrow.day} ${first.day} ${utc.day}"
   }
 }
+import std.time.{Date}
+import std.ui.{Button}
 >> warning clock.old_date 3:23 `Date.at(clock.now(), offset: clock.utc_offset(clock.now()))`: this date is read once, and is wrong after midnight
 >>   note: `clock.today` is the date of now, and what shows it follows
 >>   fix (likely): follow the date: 3:3 `state` -> `computed`, 3:23 `Date.at(clock.now(), offset: clock.utc_offset(clock.now()))` -> `clock.today`

@@ -395,6 +395,7 @@ app Blog {
   route "/a" => Redirect(to: "/b/")
   route "/b" => Redirect(to: "/a?from=b#top")
 }
+import std.ui.{Redirect}
 >> route.circle 2:9 `"/a"`: nobody gets anywhere from here: `/a` leads to `/b`, and `/b` leads to `/a`
 
 ## redirects to places that aren't there
@@ -406,6 +407,7 @@ app Blog {
   for name in ["c", "d"] { route "/$name" => Redirect(to: "https://$name.example") }
   route "/e" => Redirect(to: "menu/rice")
 }
+import std.ui.{Redirect}
 >> warning link.broken 4:30 `"/menu/rise"`: no page of the program has the address `/menu/rise`
 >>   fix (likely): write `/menu/rice`: 4:30 `"/menu/rise"` -> `"/menu/rice"`
 >> warning link.nowhere 5:30 `"https://ana.example/menu"`: `"https://ana.example/menu"` is outside of the program, and `Redirect` only leads to its places
@@ -1204,6 +1206,7 @@ app Small {
   provide locale = Locale.of("de")
   window Main { Day() }
 }
+import std.locale.{Locale}
 >> context.type 6:18 `"x"`: the context `size` is an `int`, and this is a `string`
 >> app.provide 7:11 `today`: `today` is there twice
 >>   5:11 `today`: the first one is here
@@ -1226,6 +1229,7 @@ test "in its own code" with { today: 2 } {
   expect doubled(today) == 4
   expect doubled(3) == 6
 }
+import std.ui.{Button}
 >> context.missing 7:5 `Small`: `log_of` needs the context `factor`, and nothing provides it
 >>   5:26 `factor`: it is needed here
 >>   note: provide it in the app: `provide factor = …`
@@ -1257,6 +1261,7 @@ component Page {
     Text("$level ${store.name}")
   }
 }
+import std.ui.{Button}
 >> warning provide.outer 12:15 `level`: `level` here isn't the one that this block provides
 >>   note: a component doesn't see what it provides itself, only the components inside do
 >>   note: put what is inside into a component of its own, which consumes it
