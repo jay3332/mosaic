@@ -212,6 +212,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         entries.extend(self.of_kind("remove", "", &[], t));
         let t = self.disappears();
         entries.extend(self.of_kind("disappear", "", &[], t));
+        let t = self.undressed();
+        entries.extend(self.of_kind("undress", "", &[], t));
         if self.is_instance() {
             entries.extend(self.instance_functions());
         }

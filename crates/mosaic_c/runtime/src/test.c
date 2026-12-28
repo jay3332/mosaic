@@ -305,6 +305,7 @@ static void services_free(mos_test_service *s) {
 void mos_test_end(void) {
   if (whole.in) mos_frame_remove(&whole.in->frame, false);
   if (tasks) mos_frame_remove(&tasks->frame, false), tasks = NULL;
+  mos_end_removed();
   for (uint32_t i = 0; i < view_count; i++) mos_frame_drop(views[i].main), mos_view_drop(views[i].shown);
   if (views) mos_free(views, view_count * sizeof *views);
   views = NULL, view_count = 0;

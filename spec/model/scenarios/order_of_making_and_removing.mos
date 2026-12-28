@@ -55,10 +55,10 @@ test "the order of making and removing" {
 
 /* log
 outer: state
-outer: load starts
 a: state
-a: load starts
 b: state
+outer: load starts
+a: load starts
 b: load starts
 outer: mount
 outer: task starts

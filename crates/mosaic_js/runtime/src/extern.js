@@ -2,7 +2,7 @@
 import { roomIn } from './arrange.js';
 import { stop, stopped } from './stop.js';
 import { wait } from './task.js';
-import { gone, turn } from './tree.js';
+import { undo, turn } from './tree.js';
 import { holds } from './value.js';
 
 /** What a `take…` throws for a value that isn't of the type. */
@@ -175,7 +175,7 @@ export const platformView = (o, el, name, Class, give, events) => {
   sizer.style.cssText = 'display:grid;visibility:hidden;font-size:0;line-height:0';
   line.style.cssText = 'display:inline-block';
   el.append(box, sizer);
-  gone(o, () => {
+  undo(o, () => {
     cancelAnimationFrame(asked);
     if (made) ask(() => made.remove?.());
     made = undefined;

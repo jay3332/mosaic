@@ -1,6 +1,6 @@
 // `Layer`: an element with `popover=manual`, where it is written. The browser shows it above everything else. A modal one is a `<dialog>`, but `showModal` doesn't open
 // it, because then nothing in front of it could be used. A wall behind it catches what a pointer does, and the focus is kept inside from here.
-import { now, turn, gone } from './tree.js';
+import { now, turn, undo } from './tree.js';
 import { spot, choose } from './block.js';
 import { after } from './task.js';
 import { nearest, isHere, isMirrored, on, press } from './event.js';
@@ -41,7 +41,7 @@ export const openLayer = (o, el, at, shown, hidden) => {
     (placing._sizes ||= new ResizeObserver(placeLayers)).observe(el);
     if (!placing._runs) placeAll();
   }]);
-  gone(o, () => {
+  undo(o, () => {
     const i = layers.indexOf(el), focus = document.activeElement;
     if (i < 0) return;
     layers.splice(i, 1);
@@ -103,12 +103,12 @@ export const openModal = (o, el, at) => {
     // While it goes away, it doesn't block the page.
     if (el._exit) play(el, {}, { opacity: 0 }, el._exit._motion, { ...scrim, fill: 'forwards' });
   });
-  gone(o, () => at._wall.remove());
+  undo(o, () => at._wall.remove());
 };
 /** For a `modal` that changes. The program calls `setModal` before this, and each time it has changed. */
 export const openEither = (o, el, at) => {
   openLayer(o, el, at, () => at._modal && guard(el), () => at._back?.destroy());
-  gone(o, () => at._wall?.remove());
+  undo(o, () => at._wall?.remove());
 };
 export const setModal = (el, at, is) => {
   if (!at._modal === !is) return;
