@@ -255,6 +255,9 @@ impl Parser<'_> {
         self.enum_class();
         let name = self.type_name("`enum`", "enum");
         let generics = self.generics();
+        if !self.is_foreign && self.at(T::Eq) {
+            self.number_type_after_equals();
+        }
         let number_type = self.number_type();
         let foreign = (self.is_foreign && self.eat(T::Eq))
             .then(|| self.str_lit("the foreign type in quotes"));

@@ -188,3 +188,10 @@ func f() -> int {
 >>   note: the count of an `int[3]` is always 3: change its items one by one, as in `items[0] = …`, or use a `List<int>`
 >> type.operator 8:3 `some += [2]`: `+` doesn't work on a `List<int>`
 >>   note: give the whole a new value, as in `range = range.with(end: 5)`
+
+## counts as in other languages
+func a(xs: int[-1]) -> int = 1
+func b(xs: int[2, 3]) -> int = 1
+func c(xs: [int; 3]) -> int = xs[0]
+func d(xs: [[float32; 4]; 3]) -> float32 = xs[0][0]
+func e(xs: int[1.5]) -> int = 1

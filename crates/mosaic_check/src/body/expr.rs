@@ -739,14 +739,19 @@ impl<'a> Body<'_, 'a> {
             Ty::Error => TypeTable::ERROR,
             _ => {
                 let shown = self.show(domain.ty);
-                self.report(Diagnostic::error(
+                let is_map = matches!(self.c.kind(self.c.underlying(domain.ty)), Ty::Map(..));
+                let mut diagnostic = Diagnostic::error(
                     "type.not_iterable",
                     q.domain.span,
                     format!(
                         "`{}` goes through a list or a set, and this is a `{shown}`",
                         if q.exists { "exists" } else { "forall" }
                     ),
-                ));
+                );
+                if is_map {
+                    diagnostic = diagnostic.note("`map.keys` and `map.values` are lists");
+                }
+                self.report(diagnostic);
                 TypeTable::ERROR
             }
         };
