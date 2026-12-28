@@ -265,9 +265,9 @@ fn a_let_that_a_function_names_is_kept_on_every_level() {
     });
     let words = b.code(|_| convert(Conversion::ToString, whole(shown), T::STR));
     let mut button = text_node(words);
-    for func in [refill, more] {
+    for (event, func) in [(EventId::Submit, refill), (EventId::Dismiss, more)] {
         button.handlers.push(Handler {
-            event: HandlerEvent::Scene(EventId::Click),
+            event: HandlerEvent::Scene(event),
             func,
             span: Span::default(),
         });
