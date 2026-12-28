@@ -180,7 +180,7 @@ impl Checker<'_> {
     }
 
     /// The names in some code, also in its lambdas, or nothing if it calls something that nobody can look into.
-    fn names_in(&self, look: impl FnOnce(&mut Assigned, &Set<Symbol>)) -> Option<Vec<Symbol>> {
+    fn names_used_by(&self, look: impl FnOnce(&mut Assigned, &Set<Symbol>)) -> Option<Vec<Symbol>> {
         let mut does = Assigned {
             with_lambdas: true,
             ..Assigned::default()
@@ -202,7 +202,7 @@ impl Checker<'_> {
             return None;
         }
         let value = of.cells.get(cell)?.value?;
-        open.extend(self.names_in(|does, mutating| does.expr(value, mutating))?);
+        open.extend(self.names_used_by(|does, mutating| does.expr(value, mutating))?);
         while let Some(name) = open.pop() {
             if seen.contains(&name) {
                 continue;
@@ -223,7 +223,7 @@ impl Checker<'_> {
                         return None;
                     }
                     let body = ast.body.as_ref()?;
-                    open.extend(self.names_in(|does, mutating| match body {
+                    open.extend(self.names_used_by(|does, mutating| match body {
                         ast::FuncBody::Expr(e) => does.expr(e, mutating),
                         ast::FuncBody::Block(block) => does.in_block(block, mutating),
                     })?);
@@ -232,7 +232,9 @@ impl Checker<'_> {
                     let (cell, change) = (*cell, *change);
                     if change == Change::Derived {
                         let value = of.cells.get(cell)?.value?;
-                        open.extend(self.names_in(|does, mutating| does.expr(value, mutating))?);
+                        open.extend(
+                            self.names_used_by(|does, mutating| does.expr(value, mutating))?,
+                        );
                     }
                     let ty = self.cell_type(comp, cell, self.program.comps[comp].span);
                     // It may lead to any state.
