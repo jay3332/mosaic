@@ -8,6 +8,7 @@ mod around;
 mod called;
 mod contrast;
 mod dragging;
+mod focus;
 mod headings;
 mod keys;
 mod lines;
@@ -27,6 +28,7 @@ use mosaic_ir::{Attr, CompId, CompUse, Const, Expr, ExprKind, Node, Program, Rul
 
 use crate::apps::targets::TARGETS;
 use crate::checker::Checker;
+use crate::comps::Sort;
 use crate::consts::STEPS;
 use around::{Each, Facts, Step, each_view};
 
@@ -108,6 +110,11 @@ impl Checker<'_> {
                 found.extend(headings::jumps(program, &with_headings, &is_library, comp));
             }
         }
+        let is_asked = |comp: CompId| {
+            self.comps[comp].sort == Sort::Component && !is_library(self.program.comps[comp].span)
+        };
+        let is_made = |comp: CompId| self.comps[comp].made_for.is_some();
+        found.append(&mut focus::lost(&self.program, &is_asked, &is_made));
         found.append(&mut overflow::lists_without_scroll(
             &self.program,
             &is_library,

@@ -8,7 +8,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | | Addition | State | Order | Size |
 | --- | --- | --- | --- | --- |
 | [1](#1-keys) | Keys: the focused control comes first, and `on key(k) if …` | not built, but for `k.types` | 1 | medium |
-| [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | partly: `focus.no_view` is missing | 1 | small |
+| [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | built, but for a word when a computed `id` finds nothing | 1 | small |
 | [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | built | 1 | small |
 | [4](#4-offsets-in-parts-of-the-parent) | `offset_x: 50%` | not built | 1 | small |
 | [5](#5-the-date-of-today) | `clock.today` | not built | 1 | small |
@@ -84,7 +84,7 @@ Column(
 
 ## 2 Focus finds the control inside
 
-*Missing:* the warning `focus.no_view`. The rest is built.
+Built, but for the words in `mosaic run` and in tests when a computed `id` finds nothing. The warning says nothing either where an `id` in the component is computed.
 
 **What for.** `TextField(autofocus: true)` gives the argument to its root view, a `Column`, which can't have the focus. The browser runtime finds the field inside, the scene does nothing. `focus.to("x")` with a wrong `id` does nothing either, without a word.
 

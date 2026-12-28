@@ -659,6 +659,29 @@ component Save {
 "#,
     ),
     warning(
+        "focus.no_view",
+        "Nothing here has this `id`",
+        "`focus.to` looks among the views that the component writes itself, and at the outermost views of the components that it uses. An `id` inside of another component belongs to that one. If there is none, nothing gets the focus. Nothing is said about a component with an `id` that is computed, or whose own `id` can come from outside.",
+        r#"
+component Search {
+  consume focus
+  Column {
+    Box(id: "query", focusable: true) { "Search" }
+    Button(on click => focus.to("qeury")) { "Look for something" }
+  }
+}
+"#,
+        r#"
+component Search {
+  consume focus
+  Column {
+    Box(id: "query", focusable: true) { "Search" }
+    Button(on click => focus.to("query")) { "Look for something" }
+  }
+}
+"#,
+    ),
+    warning(
         "key_up.unused",
         "Nothing here uses a key",
         "Only the view that used the key hears when it is let go, so `on key_up` needs an `on key` beside it that gives `true`. The views around it and those inside don't count.",

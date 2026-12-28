@@ -293,6 +293,7 @@ Inside, Down goes to the next item in a `.vertical` group, Right in a `.horizont
 If the focused item is a `TextInput`, only Up and Down do this, and only if it has a single line.
 
 *Moving it from code.* `focus.to("id")` acts when the views have been updated at the end of the turn. It looks for the first view in the order of the tree that has this `id` and belongs to the component that calls, or that attaches the gesture that does: the views that it makes itself, in its layers too, and the root views of the components that it uses, as in `SearchField(id: "search")`, but nothing else inside of those. If that can't have the focus, the first view in it that can is taken. If there is none, nothing happens.
+#error-rule("focus.no_view", severity: "warning")[The `id` in a call of `focus.to` in a component is written out, and no view has it that the call could find. Nothing is reported if one of the `id`s that it looks at is computed, or if the outermost view of the component can get one from outside.]
 The last call in a turn wins. If it finds no view, it is as if the turn had no call. Without a call, the first new view with `autofocus` gets the focus that can have it, or has a view in it that can: then the first of these is taken, as with `focus.to`. So `autofocus` works on a use of a component. It counts only when the view is made.
 
 If the view with the focus is removed or can't have it any longer, nothing has the focus after the turn.

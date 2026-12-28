@@ -66,7 +66,7 @@ component TaskCard {
 
 - Tab goes in the order of the source. `focus_group: .vertical` makes a list one stop with arrow keys inside.
 - `autofocus: true` is for the first field of a dialog or a search page. What is typed right after the key that opens it goes into it. Dialogs and sheets take the focus and give it back when they close.
-- `focus.to("email")` with `consume focus` moves it to the view with `id: "email"`, such as the first field with a mistake. The `id` stands in the same component: on `VisitCard(id: "visit-3")` where that is used, not on something inside of `VisitCard`. If there is no such view, nothing happens and nothing is said.
+- `focus.to("email")` with `consume focus` moves it to the view with `id: "email"`, such as the first field with a mistake. The `id` stands in the same component: on `VisitCard(id: "visit-3")` where that is used, not on something inside of `VisitCard`. If there is no such view, nothing happens: `mosaic check` warns where the `id`s are written out, and says nothing where one is computed.
 - `focus.to` also brings a `Section(…, id: …, focusable: true)` into view. That is how a list of contents works. A `Link(href: "#part")` leads nowhere.
 - `focus_ring: .clear` takes the ring from this view only. What is inside keeps its own, so set it on the `TextInput`, not on the box around it.
 - A grid or a calendar of your own is one stop for Tab: the current cell has `tab_index: 0`, the others `-1`, arrow keys change which one it is, and `watch at { focus.to(at.iso) }` lets the focus follow. The current cell must be there and not disabled.
