@@ -110,7 +110,8 @@ export extend uint32 {
 
 export extend int {
   /// The lowest 32 bits of a whole number: `int.wrapping(2147483648)` is -2147483648.
-  static const func wrapping(value: int64) -> int = ((value & 4294967295 ^ 2147483648) - 2147483648).to_int() ?? 0
+  static const func wrapping(value: int64) -> int =
+    ((value & 4294967295 ^ 2147483648) - 2147483648).to_int() ?? 0
   /// The number with these bits: `int.from_bits(4294967295)` is -1.
   static const func from_bits(bits: uint32) -> int = int.wrapping(int64(bits))
   /// Its bits as a number without a sign: -1 becomes 4294967295.

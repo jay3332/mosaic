@@ -122,14 +122,13 @@ async func quarter(n: int) -> int {
         r#"
 import std.tasks.{until}
 
-async func pause() needs { clock } {
-  let end = clock.now().plus(300ms)
-  await until(() => clock.now() >= end)
+async func pause(seconds: int) needs {} {
+  await until(() => seconds == 0)
 }
 "#,
         r#"
-async func pause() needs { clock } {
-  await clock.sleep(300ms)
+async func pause(seconds: int) needs { clock } {
+  await clock.sleep(1s * seconds)
 }
 "#,
     ),
