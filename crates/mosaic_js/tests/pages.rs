@@ -516,6 +516,28 @@ app Restaurant {
     );
 }
 
+/// The address of a route in a `for` begins like those that lead to it.
+#[test]
+fn a_broken_address_is_shown_where_the_link_is() {
+    let source = "component Dish {
+  property name: string
+  Text(name, href: \"/menu/${name}s\")
+}
+app Restaurant {
+  title = \"Restaurant\"
+  for name in [\"rice\", \"soup\"] {
+    route \"/menu/$name\" => Dish(name: name)
+  }
+}";
+    let output = build(source);
+    let found: Vec<&str> = output.broken.iter().map(|link| &*link.address).collect();
+    assert_eq!(found, ["/menu/rices", "/menu/soups"]);
+    for link in &output.broken {
+        let text = &source[link.at.start as usize..link.at.end as usize];
+        assert_eq!(text, "\"/menu/${name}s\"");
+    }
+}
+
 /// Then its page is empty.
 #[test]
 fn a_site_without_a_first_page_does_not_lead_there() {
