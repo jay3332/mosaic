@@ -138,15 +138,9 @@ const STICKS_OUT: [&str; 14] = [
 ];
 
 /// Components of the library with a mistake that isn't put right yet. Nothing here is on purpose: what is put right leaves the list.
-const MISTAKES: [&str; 4] = [
-    // In a low bar, a title with several lines is measured at the width that it wants, and gets less, so that it is higher than the bar thinks.
-    "Bar",
-    // Where not even the shortest text about the pages has room, it is cut without a sign.
-    "Pagination",
+const MISTAKES: [&str; 1] = [
     // With letters that are larger than the room, the marks of a list are wider than it.
     "Items",
-    // A long value in which a line can't break is wider than the panel.
-    "ChartPanel",
 ];
 
 /// The library by itself, and all examples. Generic components of the library are only in programs that use them.
