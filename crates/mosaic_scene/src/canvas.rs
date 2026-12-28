@@ -16,8 +16,9 @@ use crate::look::text_style;
 use crate::picture::{MIDDLE, Pictures};
 use crate::pixels::Pixels;
 use crate::place::{Place, both, union};
+use crate::sprites::Sprites;
 use crate::text::{Ink, TextPainter};
-use crate::{Font, ImageRef, Paint, Point, Size, Str, fill};
+use crate::{Font, ImageRef, Paint, Point, Size, Sprite, Str, fill};
 
 /// How a line is drawn.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,7 +55,7 @@ impl Rect {
         }
     }
 
-    fn px(&self) -> PxRect {
+    pub(crate) fn px(&self) -> PxRect {
         PxRect::new(
             self.origin.x,
             self.origin.y,
@@ -77,6 +78,7 @@ enum Step {
     StrokePath(Path, Stroke),
     Text(Box<Label>),
     Image(ImageRef, Rect),
+    Sprites(Sprites),
     /// Everywhere in the drawing.
     Pixels(Pixels),
     Save,
@@ -291,6 +293,21 @@ impl<'a> Canvas<'a> {
         self.step(Step::Image(image, rect));
     }
 
+    /// Paints parts of one picture, in this order. What isn't turned on the screen covers whole pixels, so that nothing shows between
+    /// neighbors. Without `smooth`, pixels of the picture keep their edges where they are enlarged.
+    pub fn sprites(&mut self, sheet: ImageRef, list: Vec<Sprite>, smooth: bool) {
+        if list.is_empty() {
+            return;
+        }
+        self.pictures.want(sheet);
+        list.iter().for_each(|sprite| self.covers(sprite.bounds()));
+        self.step(Step::Sprites(Sprites {
+            sheet,
+            list,
+            smooth,
+        }));
+    }
+
     /// Paints all of the drawing with a function.
     pub fn pixels(&mut self, pixels: Pixels) {
         let Size { width, height } = self.drawing.size;
@@ -437,6 +454,11 @@ impl Replay<'_> {
                         let shape = area.into();
                         self.filler
                             .picture(self.painter, picture, &shape, &area, fit, MIDDLE);
+                    }
+                }
+                Step::Sprites(sprites) => {
+                    if let Some(picture) = self.filler.pictures.get(sprites.sheet) {
+                        sprites.paint(self.painter, picture, self.filler.opacity);
                     }
                 }
                 // It isn't known what is behind an effect in a terminal.
@@ -614,6 +636,7 @@ impl Drawing {
                 | Step::FillCircle(_, _, paint)
                 | Step::FillPath(_, _, paint) => fill::each_image(paint, f),
                 Step::Image(image, _) => f(*image),
+                Step::Sprites(sprites) => f(sprites.sheet),
                 Step::Pixels(pixels) => pixels.pictures.iter().for_each(|image| f(*image)),
                 _ => {}
             }
@@ -621,7 +644,7 @@ impl Drawing {
     }
 
     /// Calls a function with every picture that it paints somewhere, and the size it has there in px.
-    pub fn each_place(&self, f: &mut dyn FnMut(ImageRef, Size)) {
+    pub fn each_place(&self, pictures: &Pictures, f: &mut dyn FnMut(ImageRef, Size)) {
         let mut now = Affine::IDENTITY;
         let mut saved = Vec::new();
         for step in &self.steps {
@@ -639,6 +662,11 @@ impl Drawing {
                     continue;
                 }
                 Step::Image(image, rect) => (&Paint::Picture(*image), rect.px()),
+                Step::Sprites(sprites) => {
+                    let size = sprites.size_of_sheet(pictures.size(sprites.sheet));
+                    let area = PxRect::new(0.0, 0.0, size.width, size.height);
+                    (&Paint::Picture(sprites.sheet), area)
+                }
                 Step::FillRect(rect, paint, _) => (paint, rect.px()),
                 Step::FillCircle(_, radius, paint) => {
                     (paint, PxRect::new(0.0, 0.0, radius * 2.0, radius * 2.0))
@@ -659,6 +687,7 @@ impl Drawing {
             | Step::FillCircle(_, _, paint)
             | Step::FillPath(_, _, paint) => fill::paint_shows(paint, image),
             Step::Image(own, _) => *own == image,
+            Step::Sprites(sprites) => sprites.sheet == image,
             Step::Pixels(pixels) => pixels.pictures.contains(&image),
             _ => false,
         })

@@ -1,14 +1,39 @@
 //! Type arguments of a call: written, missing, and without the traits that they need.
 
 use mosaic_base::{Diagnostic, FixStatus};
-use mosaic_ir::{Origin, Ty, TyId};
+use mosaic_ir::{Origin, Ty, TyId, TypeTable};
 
-use super::infer::Given;
+use super::infer::{Arg, Given};
 use super::{Body, Direct};
 use crate::decl::Sig;
 use crate::text::count_of;
 
 impl<'a> Body<'_, 'a> {
+    /// Finds the base of a refinement type for a type parameter whose bound only the base has: `twice(percent)` is that of an `int`.
+    pub(super) fn below_bounds(
+        &mut self,
+        sig: &Sig,
+        args: &mut [Arg<'a>],
+        types: &[TyId],
+        known: &mut [Option<TyId>],
+        fixed: &[bool],
+    ) {
+        for (i, param) in sig.generics.iter().enumerate() {
+            let Some(found) = known[i].filter(|_| !fixed[i]) else {
+                continue;
+            };
+            let all: Vec<TyId> = known
+                .iter()
+                .map(|k| k.unwrap_or(TypeTable::ERROR))
+                .collect();
+            let Some(base) = self.c.base_with(found, &param.bounds, &all, &self.env) else {
+                continue;
+            };
+            known[i] = Some(base);
+            self.not_done(args, types, known.len(), i);
+        }
+    }
+
     /// `decode<List<Track>>(…)`
     pub(super) fn written_type_args(
         &mut self,

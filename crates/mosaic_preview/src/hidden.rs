@@ -76,6 +76,7 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
         place: Place {
             name: std::env::consts::OS,
             language,
+            files_in: None,
             bell,
         },
         dog: Watchdog::new(PATIENCE).ok().map(Rc::new),

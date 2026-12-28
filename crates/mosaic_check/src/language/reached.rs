@@ -81,7 +81,7 @@ impl Reached {
         for window in &app.windows {
             self.comp_id(&window.comp, None);
         }
-        for (_, comp) in &app.routes {
+        for comp in app.routes.iter().map(|route| &route.comp) {
             self.comp_id(comp, None);
         }
         for (service, provided) in &app.provides {

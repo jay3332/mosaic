@@ -1,16 +1,16 @@
 //! Painting: what each call of a [`Painter`] becomes.
 
 use mosaic_paint::{
-    Affine, Blend, BlurredBox, Border, Color, Computed, Coverage, FillRule, Fingerprint,
+    Affine, BESIDE, Blend, BlurredBox, Border, Color, Computed, Coverage, FillRule, Fingerprint,
     GradientShape, IRect, Image, ImagePaint, Layer, LineStyle, Paint, Painter, Path, PixelShader,
-    PlacedGlyph, Point, RRect, Rect, Sampled, Shadow, Span, Stroke,
+    PlacedGlyph, Point, RRect, Rect, Sampled, Shadow, Span, Stroke, stretched,
 };
 
 use crate::blur;
-use crate::device::{Device, Mix, Texture};
+use crate::device::{Device, Filter, Mix, Texture};
 use crate::map::Map;
 use crate::programs::{Pictures, Programs, Run, Shaders};
-use crate::record::{Clip, Combine, Extra, MaskClip, Quad, Recorder, Uses, ink, kind};
+use crate::record::{Clip, Combine, Extra, HARD, MaskClip, Quad, Recorder, Uses, ink, kind};
 use crate::tiles;
 
 /// Shadows of larger corners are blurred as pictures.
@@ -492,21 +492,22 @@ impl Canvas<'_> {
     }
 
     fn image_ink(&mut self, paint: &ImagePaint, area: &IRect) -> Option<Ink> {
-        let opacity = (paint.opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        let color = paint.factor();
         let (width, height) = (paint.rect.width(), paint.rect.height());
         let image = paint.image;
-        if opacity == 0 || paint.rect.is_empty() || image.width() == 0 || image.height() == 0 {
+        if color.a == 0 || paint.rect.is_empty() || image.width() == 0 || image.height() == 0 {
             return None;
         }
         let m = self.r.state.m;
         let texels = f64::from(image.width()) * f64::from(image.height());
         let det = f64::from(m.a) * f64::from(m.d) - f64::from(m.b) * f64::from(m.c);
         let scale = (det.abs() * f64::from(width) * f64::from(height) / texels).sqrt();
+        let is_hard = paint.hard && scale >= 1.0;
         let mut image = image.for_scale(scale);
         let mut part = image.pixmap().bounds();
         while part.width().max(part.height()) > self.r.limit as usize {
             // Only what can be seen, and with less detail if even that is too much.
-            if let Some(seen) = self.texels(&paint.rect, image, area) {
+            if let Some(seen) = self.texels(paint, image, area) {
                 part = seen;
                 break;
             }
@@ -514,38 +515,48 @@ impl Canvas<'_> {
             part = image.pixmap().bounds();
         }
         let (width, height) = (image.width(), image.height());
-        let mut out = Ink::color(0x0101_0101 * u32::from(opacity));
+        let mut out = Ink::color(color.premultiplied());
         let place;
         if width.max(height) <= SMALL_PICTURE {
             let key = image.id();
-            let entry = match self.r.colors.get(key) {
+            let (atlas, hard) = if is_hard {
+                (&mut self.r.hard, HARD)
+            } else {
+                (&mut self.r.colors, 0)
+            };
+            let entry = match atlas.get(key) {
                 Some(entry) => (entry.page, entry.at),
                 None => {
-                    let entry = self.r.colors.add(key, width, height)?;
+                    let entry = atlas.add(key, width, height)?;
                     let found = (entry.page, entry.at);
-                    self.r.colors.pixels(image.pixmap().bytes());
+                    atlas.pixels(image.pixmap().bytes());
                     found
                 }
             };
-            (out.kind, out.page, place) = (ink::ATLAS, entry.0 + 1, entry.1);
+            (out.kind, out.page, place) = (ink::ATLAS, (entry.0 + 1) | hard, entry.1);
         } else {
-            let i = self.r.pictures.get(image, &part, self.device);
+            let filter = if is_hard {
+                Filter::Nearest
+            } else {
+                Filter::Linear
+            };
+            let i = self.r.pictures.get(image, &part, filter, self.device);
             (out.kind, out.extra) = (ink::EXTRA, Extra::Picture(i));
             place = (-part.left, -part.top);
         }
-        out.record = self.lay(&paint.rect, (width, height), place, area)?;
+        let lies = stretched(&paint.rect, (width, height), paint.flipped);
+        let beside = if is_hard { BESIDE } else { 0.0 };
+        out.record = self.lay(lies, (width, height), place, beside, area)?;
         Some(out)
     }
 
     /// The part of a picture, stretched to a rectangle, that is needed for painting it all over the clip, or at least in
     /// `area`. It changes only now and then while the picture moves. Nothing if it is too large for a texture.
-    fn texels(&self, rect: &Rect, image: &Image, area: &IRect) -> Option<IRect> {
+    fn texels(&self, paint: &ImagePaint, image: &Image, area: &IRect) -> Option<IRect> {
         let size = [image.width(), image.height()].map(|v| v as i32);
-        let map = Map::inverse(&self.r.state.m)?.then(
-            Point::new(rect.left, rect.top),
-            f64::from(size[0]) / f64::from(rect.width()),
-            f64::from(size[1]) / f64::from(rect.height()),
-        );
+        let all = (image.width(), image.height());
+        let (corner, right, down) = stretched(&paint.rect, all, paint.flipped);
+        let map = Map::inverse(&self.r.state.m)?.then(corner, right, down);
         let limit = self.r.limit as i32;
         let whole = area.union(&self.r.state.clip.whole);
         // Large steps, unless that makes it too large.
@@ -577,27 +588,25 @@ impl Canvas<'_> {
         })
     }
 
-    /// Describes how pixels near `area` find those of a picture that is stretched to a rectangle, and that begins at `place` in a texture.
+    /// Describes how pixels near `area` find those of a picture that lies as [`stretched`] says, and that begins at `place` in a texture.
+    /// `beside` is added to what they find.
     fn lay(
         &mut self,
-        rect: &Rect,
+        (corner, right, down): (Point, f64, f64),
         (width, height): (u32, u32),
         place: (i32, i32),
+        beside: f64,
         area: &IRect,
     ) -> Option<u32> {
-        let map = Map::inverse(&self.r.state.m)?.then(
-            Point::new(rect.left, rect.top),
-            f64::from(width) / f64::from(rect.width()),
-            f64::from(height) / f64::from(rect.height()),
-        );
+        let map = Map::inverse(&self.r.state.m)?.then(corner, right, down);
         let at = (area.left, area.top);
         let (m, [x, y]) = map.near(at)?;
         let (left, top) = (place.0 as f32, place.1 as f32);
         Some(self.r.add(&[
             m,
             [
-                (x + f64::from(place.0)) as f32,
-                (y + f64::from(place.1)) as f32,
+                (x + f64::from(place.0) + beside) as f32,
+                (y + f64::from(place.1) + beside) as f32,
                 at.0 as f32,
                 at.1 as f32,
             ],
@@ -647,7 +656,8 @@ impl Canvas<'_> {
             return;
         };
         let outer = self.r.state;
-        if let Some(record) = self.lay(&rect, size, (0, 0), &visible)
+        let lies = stretched(&rect, size, [false; 2]);
+        if let Some(record) = self.lay(lies, size, (0, 0), 0.0, &visible)
             && let Some(cover) = self.cover_or_clip(&rect.into(), &visible)
         {
             let ink = Ink {
@@ -677,10 +687,12 @@ impl Canvas<'_> {
                     while image.width().max(image.height()) > limit {
                         image = image.for_scale(0.5);
                     }
-                    let i = self
-                        .r
-                        .pictures
-                        .get(image, &image.pixmap().bounds(), self.device);
+                    let i = self.r.pictures.get(
+                        image,
+                        &image.pixmap().bounds(),
+                        Filter::Linear,
+                        self.device,
+                    );
                     (i, [image.width() as f32, image.height() as f32])
                 }
                 Sampled::Numbers(_) if width.div_ceil(4).max(height) > limit => return None,

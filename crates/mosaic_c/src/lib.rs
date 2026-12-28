@@ -54,6 +54,8 @@ pub struct Output {
     pub header: Option<Header>,
     /// Why it is linked with the renderer for graphics cards. Without it, it isn't.
     pub card: Option<whole::Card>,
+    /// Whether it has works that run on other threads, if the compiler can do that.
+    pub threads: bool,
 }
 
 /// What other programs need of a library.

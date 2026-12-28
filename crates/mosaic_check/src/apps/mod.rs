@@ -11,6 +11,7 @@ mod exports;
 mod reach;
 mod router;
 mod routes;
+mod site;
 mod start;
 pub(crate) mod targets;
 mod windows;
@@ -26,6 +27,7 @@ use crate::index::DefinitionId;
 
 pub use exports::{Exports, exports};
 pub(crate) use router::ROUTER;
+pub(crate) use routes::Address;
 pub use start::start;
 
 /// What is known of the app while it is checked.
@@ -40,6 +42,8 @@ pub(crate) struct Apps<'a> {
     /// Services that the app provides something for that has a mistake.
     pub unclear: Vec<ServiceId>,
     constants: Vec<constants::Constant>,
+    /// The routes, until their addresses are known.
+    routes: Vec<crate::body::Found<'a>>,
 }
 
 impl<'a> Checker<'a> {

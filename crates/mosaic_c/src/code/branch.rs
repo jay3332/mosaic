@@ -6,7 +6,7 @@ use super::args::Want;
 use super::flow::{AWAITS, BREAKS};
 use super::pattern::{Bind, always, both};
 use super::value::{Fx, Own, Val, prec};
-use super::{Alive, Aside, Dest, Fun};
+use super::{Alive, Aside, Dest, Fun, Key};
 use crate::items::Item;
 use crate::types::layout::Repr;
 
@@ -554,7 +554,7 @@ impl<'c, 'p> Fun<'c, 'p> {
                 );
             };
             self.enter();
-            let (passed, aside) = self.inside(|f| f.test(&next));
+            let (passed, aside) = self.inside(|f| f.later_test(&next, start));
             let is_bare = aside.is_empty()
                 && !aside.is_dead
                 && self.scopes.last().is_some_and(|s| s.ends.is_empty());
@@ -584,12 +584,29 @@ impl<'c, 'p> Fun<'c, 'p> {
             }
             f.bind_all(names, None);
             f.enter();
-            let passed = f.test(&next);
+            let passed = f.later_test(&next, start);
             let ended = f.deeper(passed, rest, then, depth, has_other, start);
             f.leave();
             ended
         });
         (cond, body, ended)
+    }
+
+    /// A test that only runs when those before it hold. What was there before the first one can't be given away in it: whoever comes when a
+    /// test fails would not know whether it is still there. If that happens, it isn't given away in the next round of the translation.
+    fn later_test(&mut self, test: &Test<'p>, start: &Alive) -> Passed<'p> {
+        let before = self.alive();
+        let passed = self.test(test);
+        if !self.is_dead {
+            for (slot, was_live) in self.slots.iter().zip(&before).take(start.len()) {
+                if slot.is_live != *was_live
+                    && let Key::Local(id) = slot.key
+                {
+                    self.learned.no_move.insert(id);
+                }
+            }
+        }
+        passed
     }
 
     /// The next `if` inside of one. Ends the innermost scope, which has what its test made.

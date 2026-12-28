@@ -128,3 +128,7 @@ enum B: uint8 { case a = 254, case b }
 >> enum.number 2:36 `b`: `b` has no number, and `a` has one
 >>   note: nothing is counted on, because a new case in the middle would change all numbers behind it
 >>   fix (likely): write `b = 255`: 2:37 `` -> ` = 255`
+
+## the type behind an equals sign
+enum Level = uint8 { case low = 1, case high = 2 }
+func f(level: Level) -> uint8 = level.number

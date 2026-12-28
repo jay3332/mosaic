@@ -1,0 +1,10 @@
+// The optimizer made a loop over a part of a list that surely stops into one over nothing.
+
+func same<A>(x: A) -> A = x
+component App {
+  state elm = same([[24, 6], [6, -1]]).take(-1)
+  Column { for x in elm[0..1] { "${x.count}" } }
+}
+test "script" { render App() }
+
+// stops with program.panic

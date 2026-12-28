@@ -6,7 +6,7 @@ use std::rc::Rc;
 use mosaic_scene as scene;
 
 use crate::abi::{self, List, OptF64, PathCommand, TextRef};
-use crate::convert::{align, fill_rule, font, image, paint, path, point, rect, stroke};
+use crate::convert::{align, fill_rule, font, image, paint, path, point, rect, sprites, stroke};
 use crate::core::{borrow, keep};
 use crate::host::{ARRANGING, Arranging};
 use crate::runtime::with as state;
@@ -80,6 +80,9 @@ draws! {
     /// `canvas.image`
     mos_canvas_image(c, picture: *const abi::Image, area: *const abi::Rect)
         c.image(image(picture), rect(&*area));
+    /// `canvas.sprites`
+    mos_canvas_sprites(c, sheet: *const abi::Image, list: *const List<abi::Sprite>, smooth: bool)
+        c.sprites(image(sheet), sprites(list), smooth);
     /// `canvas.save`
     mos_canvas_save(c) c.save();
     /// `canvas.restore`

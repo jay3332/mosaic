@@ -23,6 +23,7 @@ mod random;
 mod ruler;
 mod scrolling;
 mod seams;
+mod sprites;
 mod styles;
 mod torture;
 mod trees;

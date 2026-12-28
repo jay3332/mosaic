@@ -4,7 +4,6 @@ use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::{Const, Expr, ExprKind, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, PatternKind};
 
-use super::assigned::Assigned;
 use super::control::to_type;
 use super::pattern::{Lowered, Role};
 use super::{Body, LocalName, Part, Ret, VarKind};
@@ -16,7 +15,7 @@ impl<'a> Body<'_, 'a> {
         self.scoped(|b| {
             let mut stmts = Vec::new();
             let leaves = b.statements(&block.stmts, &mut stmts);
-            b.after_defers(block);
+            b.after_defers(&stmts);
             let ty = if leaves.is_some() {
                 TypeTable::NEVER
             } else {
@@ -89,17 +88,15 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// What a block with `defer` changes at its end.
-    pub(super) fn after_defers(&mut self, block: &'a ast::Block) {
-        let mut assigned = Assigned::default();
-        let mut any = false;
-        for stmt in &block.stmts {
-            if let ast::StmtKind::Defer(e) = &stmt.kind {
-                any = true;
-                assigned.expr(e, &self.c.mutating);
-            }
+    pub(super) fn after_defers(&mut self, stmts: &[Stmt]) {
+        if !self.flow.is_on() {
+            return;
         }
-        if any {
-            self.forget_assigned(&assigned);
+        for stmt in stmts {
+            if let StmtKind::Defer(e) = &stmt.kind {
+                let changes = self.changes_of(e);
+                self.end_changed(&changes);
+            }
         }
     }
 

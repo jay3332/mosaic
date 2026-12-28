@@ -417,7 +417,8 @@ impl Shown {
         } else if let Input::WindowShown(on) = input {
             self.pane_mut().is_hidden = !on;
             // Also for the program below something that lies over it.
-            self.both().for_each(|one| _ = one.input(Input::WindowShown(on)));
+            self.both()
+                .for_each(|one| _ = one.input(Input::WindowShown(on)));
             true
         } else {
             let is_press = matches!(

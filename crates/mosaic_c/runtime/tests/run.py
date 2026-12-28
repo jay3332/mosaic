@@ -3,6 +3,7 @@
 
     tests/run.py                 everything that is installed
     tests/run.py --only clang    builds whose name contains "clang"
+    tests/run.py --only threads  all builds for several threads, and one that counts wrong and has to fail
     tests/run.py --test tasks    programs whose name contains "tasks"
     tests/run.py --accept        writes what the first build prints to tests/expected
 """
@@ -48,7 +49,7 @@ class Build:
 
 
 def builds(scratch):
-    sanitizers = {"ASAN_OPTIONS": f"detect_leaks={int(sys.platform == 'linux')}:allocator_may_return_null=1:detect_stack_use_after_return=1", "UBSAN_OPTIONS": "print_stacktrace=1"}
+    sanitizers = {"ASAN_OPTIONS": f"detect_leaks={int(sys.platform == 'linux')}:allocator_may_return_null=1:detect_stack_use_after_return=1", "UBSAN_OPTIONS": "print_stacktrace=1", "TSAN_OPTIONS": "allocator_may_return_null=1"}
     cache = {"ZIG_GLOBAL_CACHE_DIR": f"{scratch}/zig", "ZIG_LOCAL_CACHE_DIR": f"{scratch}/zig"}
     cache.update({name: os.environ[name] for name in cache if name in os.environ})
     wine = {"WINEPREFIX": os.environ.get("WINEPREFIX", f"{scratch}/wine"), "WINEDEBUG": "-all"}
@@ -63,7 +64,7 @@ def builds(scratch):
     yield Build("clang -O2 threads", ["clang"], ["-O2", *THREADS])
     yield Build("gcc -O2 threads", ["gcc"], ["-O2", *THREADS])
     yield Build("clang -O1 checked threads", ["clang"], [*CHECKED, *THREADS], env=sanitizers)
-    yield Build("clang -O1 races", ["clang"], RACES)
+    yield Build("clang -O1 races of threads", ["clang"], RACES, env=sanitizers)
     yield Build("aarch64 threads", ["aarch64-linux-gnu-gcc"], ["-O2", "-static", *THREADS], ["qemu-aarch64"])
     yield Build("aarch64", ["aarch64-linux-gnu-gcc"], ["-O2", "-static"], ["qemu-aarch64"])
     yield Build("armv7", ["arm-linux-gnueabihf-gcc"], ["-O2", "-static"], ["qemu-arm"])
@@ -137,6 +138,19 @@ def scenarios(printed):
             yield f"{name}: {first_difference(want, got)}"
 
 
+def wrong_counts(scratch):
+    """Counting without atomics must be found, or the test of threads is worth nothing."""
+    # It ends at the first race: later, lists of free blocks can lead back to themselves, and it would go round for ever.
+    build = Build("wrong counts", ["clang"], [*RACES, "-DMOS_WRONG_COUNTS"], env={"TSAN_OPTIONS": "halt_on_error=1"})
+    if build.missing():
+        return
+    sources = [TESTS / "fake_scene.c", *sorted((RUNTIME / "src").glob("*.c"))]
+    exe = compile_one(build, TESTS / "threads.c", scratch / "wrong", sources)
+    code, _, errors = call([str(exe)], build, timeout=300)
+    if code == 0 or "data race" not in errors:
+        yield "tests/threads.c", f"doesn't notice when the counts are wrong:\n{errors[:1000]}"
+
+
 def other_checks(scratch):
     """Names of failed checks that don't belong to a build, with what they said."""
     made = subprocess.run([sys.executable, str(RUNTIME / "tools/abi.py")], capture_output=True, text=True).stdout
@@ -152,13 +166,6 @@ def other_checks(scratch):
             done = subprocess.run([cc, "-std=c++17", "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-fsyntax-only", f"-I{RUNTIME}/include", str(header)], capture_output=True, text=True)
             if done.returncode:
                 yield f"mosaic.h as C++17 with {cc}", done.stderr[:3000]
-    if shutil.which("clang"):  # counting without atomics must be found, or the test of threads is worth nothing
-        build = Build("wrong counts", ["clang"], [*RACES, "-DMOS_WRONG_COUNTS"])
-        if not build.missing():
-            sources = [TESTS / "fake_scene.c", *sorted((RUNTIME / "src").glob("*.c"))]
-            exe = compile_one(build, TESTS / "threads.c", scratch / "wrong", sources)
-            if call([str(exe)], build)[0] == 0:
-                yield "tests/threads.c", "doesn't notice when the counts are wrong"
     if shutil.which("node") and shutil.which("clang"):
         build = Build("node", ["clang"], ["-O2"], env={"PRINT_NUMBERS": "1", "PRINT_JSON": "1"})
         sources = [TESTS / "fake_scene.c", *sorted((RUNTIME / "src").glob("*.c"))]
@@ -215,10 +222,12 @@ def main():
             failed += len(wrong)
             print(f"{build.name}: " + (f"{len(wrong)} of {len(names)} are wrong" if wrong else f"{len(names)} programs print what they should"), *wrong, sep="\n", flush=True)
             shutil.rmtree(folder)
-        if not options.only and not options.test:
-            for name, said in other_checks(scratch):
-                print(f"{name}: {said}")
-                failed += 1
+        checks = []
+        if not options.test and options.only in ["", "threads"]:
+            checks = [*wrong_counts(scratch), *([] if options.only else other_checks(scratch))]
+        for name, said in checks:
+            print(f"{name}: {said}")
+            failed += 1
     print("everything is right" if not failed else f"{failed} things are wrong")
     return 1 if failed else 0
 

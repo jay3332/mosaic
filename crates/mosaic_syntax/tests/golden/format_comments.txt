@@ -767,3 +767,10 @@ func f() {
   b()
   c()
 }
+
+=== a comment in an annotation
+@allow(name.unused, "one" /* a */ ,)
+const a = 1
+---
+@allow(name.unused, "one" /* a */)
+const a = 1

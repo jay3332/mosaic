@@ -8,6 +8,8 @@ mod headless;
 mod key_names;
 #[cfg(feature = "desktop")]
 mod keys;
+#[cfg(feature = "command-line")]
+mod line;
 #[cfg(any(feature = "desktop", feature = "headless", feature = "terminal"))]
 mod places;
 #[cfg(feature = "headless")]
@@ -45,6 +47,7 @@ enum Front {
     None,
     Desktop,
     Terminal,
+    Line,
     Headless,
     Web,
     /// Another program has it as a library.
@@ -61,6 +64,11 @@ pub(crate) fn is_terminal() -> bool {
     FRONT.get() == Front::Terminal
 }
 
+/// Whether it is a program for the command line, which has no window.
+pub(crate) fn is_line() -> bool {
+    FRONT.get() == Front::Line
+}
+
 /// Gives the terminal back before the program ends.
 pub(crate) fn leave() {
     #[cfg(feature = "terminal")]
@@ -71,6 +79,10 @@ pub(crate) fn leave() {
             print(&line);
         }
     }
+    #[cfg(feature = "command-line")]
+    if is_line() {
+        line::flush();
+    }
 }
 
 /// `print`
@@ -78,6 +90,12 @@ pub(crate) fn print(line: &str) {
     if is_terminal() {
         // It would be written over the picture.
         LINES.borrow_mut().push(line.to_owned());
+        return;
+    }
+    #[cfg(feature = "command-line")]
+    if is_line() {
+        // What somebody prints to look for a mistake isn't a part of the output.
+        line::put(&format!("{line}\n"), true);
         return;
     }
     #[cfg(not(any(target_family = "wasm", target_os = "android")))]
@@ -312,6 +330,29 @@ pub unsafe extern "C" fn mos_main(
     crate::ops::finish_line();
     code
 }
+
+/// Runs a program for the command line: `main` returns what this does.
+///
+/// # Safety
+/// As for [`mos_main`].
+#[cfg(feature = "command-line")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_main_line(
+    app: *const App,
+    argc: c_int,
+    argv: *const *const c_char,
+) -> c_int {
+    // SAFETY: the caller promises it.
+    let (app, given): (&'static App, _) = unsafe { (&*app, line::given(argc, argv)) };
+    FRONT.set(Front::Line);
+    let code = line::run(app, given);
+    crate::ops::finish_line();
+    code
+}
+
+/// The command line, for the services.
+#[cfg(feature = "command-line")]
+pub(crate) use line::{chunk, finish, put, words};
 
 /// Runs in the first place that is there. Later ones are for machines without the earlier ones.
 fn run(app: &'static App) -> c_int {

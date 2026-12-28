@@ -56,6 +56,7 @@ const LIBRARY: &[&str] = &[
     "Font",
     "Found",
     "Hashable",
+    "Hashed",
     "History",
     "HttpError",
     "IconData",
@@ -123,6 +124,7 @@ const LIBRARY: &[&str] = &[
     "Shortcut",
     "Shown",
     "Size",
+    "Sprite",
     "Sticky",
     "Stop",
     "StorageProblem",
@@ -490,7 +492,22 @@ mod tests {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std/core");
         let mut missing = Vec::new();
         for file in std::fs::read_dir(folder).expect("the library") {
-            let text = std::fs::read_to_string(file.expect("a file").path()).expect("a text");
+            let file = file.expect("a file");
+            // Only who imports these modules has their names, and no file of bindings does.
+            let imported = [
+                "binary",
+                "cli",
+                "compression",
+                "csv",
+                "hash",
+                "paths",
+                "tasks",
+            ];
+            let name = file.file_name();
+            if (imported.iter()).any(|module| name.to_string_lossy().starts_with(module)) {
+                continue;
+            }
+            let text = std::fs::read_to_string(file.path()).expect("a text");
             for line in text.lines() {
                 let words: Vec<&str> = line.split([' ', '<', '(', '{', ':']).collect();
                 let name = match words.as_slice() {

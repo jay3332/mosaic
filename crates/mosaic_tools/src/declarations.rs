@@ -8,8 +8,8 @@ mod tests;
 use mosaic_base::json::Json;
 use mosaic_base::{FileId, SourceMap, Span, obj};
 use mosaic_syntax::ast::{
-    self, Const, Expr, Extern, ExternItem, Func, Generic, Ident, ItemKind, Member, MemberKind,
-    Module, Param, ThemeEntry, TypeMember,
+    self, AppRoute, Const, Expr, Extern, ExternItem, Func, Generic, Ident, ItemKind, Member,
+    MemberKind, Module, Param, ThemeEntry, TypeMember,
 };
 
 /// Values longer than this are left out of signatures.
@@ -459,10 +459,7 @@ impl Source<'_> {
                 first.span,
             );
         }
-        for (route, view) in &app.routes {
-            let text = format!("route \"{}\" => {}", route.value, self.value(view.span));
-            add(route.value.clone(), text, route.span);
-        }
+        self.routes(&app.routes, "", &mut add);
         for (name, value) in &app.provides {
             let text = format!("provide {} = {}", path(name), self.value(value.span));
             add(path(name), text, value.span);
@@ -474,6 +471,41 @@ impl Source<'_> {
         for handler in &app.handlers {
             let event = handler.event.name;
             add(event.to_string(), format!("on {event}"), handler.event.span);
+        }
+    }
+
+    /// Adds routes. `around` are the loops around them, as in ` for post in posts`.
+    fn routes(
+        &self,
+        routes: &[AppRoute],
+        around: &str,
+        add: &mut impl FnMut(String, String, Span),
+    ) {
+        for route in routes {
+            match route {
+                AppRoute::One(route) => {
+                    let span = route.pattern.span;
+                    let name = match route.address() {
+                        Some(address) => address.to_owned(),
+                        None => self.text(span).trim_matches('"').to_owned(),
+                    };
+                    let shows = self.value(route.shows.span);
+                    add(
+                        name.clone(),
+                        format!("route \"{name}\" => {shows}{around}"),
+                        span,
+                    );
+                }
+                AppRoute::Each(each) => {
+                    let names = self.text(each.pattern.span);
+                    let list = self.value(each.list.span);
+                    self.routes(
+                        &each.routes,
+                        &format!("{around} for {names} in {list}"),
+                        add,
+                    );
+                }
+            }
         }
     }
 

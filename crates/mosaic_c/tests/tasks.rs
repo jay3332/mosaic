@@ -676,3 +676,77 @@ fn random_tasks() {
         "only {cancelled} of {done} were cancelled"
     );
 }
+
+/// Works in the background on real threads: `threads.mos`. `MOSAIC_WAYS` and `MOSAIC_ROUNDS` are for longer runs.
+#[test]
+#[cfg(unix)]
+fn works_on_threads() {
+    let program = Rc::new(checked(include_str!("threads.mos")));
+    let find = |name: String| {
+        let mut all = program.comps.iter_enumerated();
+        all.find(|(_, c)| c.name.as_str() == name).map(|(id, _)| id)
+    };
+    let right: Vec<Ran> = (0..)
+        .map_while(|i| find(format!("Run{i}")))
+        .map(|comp| shown(&program, comp).expect("it ends"))
+        .collect();
+    let funcs: Vec<FuncId> = (0..right.len())
+        .map(|i| {
+            let mut all = program.funcs.iter_enumerated();
+            let name = format!("case{i}");
+            all.find(|(_, f)| f.name.as_str() == name)
+                .expect("it is there")
+                .0
+        })
+        .collect();
+    let mut all = ways(4);
+    if std::env::var_os("MOSAIC_WAYS").is_none() {
+        // Finds what two threads do at once with the same memory.
+        all.push(common::RACES);
+    }
+    for way in all {
+        let (_, output) = common::generate(&program, &SourceMap::default(), &funcs, &way);
+        assert!(output.threads, "nothing runs on a thread");
+        let in_place: Vec<&str> = (output.files.iter())
+            .flat_map(|file| file.text.lines())
+            .filter(|line| line.contains("mos_background("))
+            .collect();
+        assert!(in_place.is_empty(), "{in_place:#?}");
+        for _ in 0..setting("MOSAIC_ROUNDS", 3) {
+            let ran = common::run(&program, &SourceMap::default(), &funcs, &way)
+                .unwrap_or_else(|e| panic!("{}: {e}", way.name));
+            for (i, (ran, right)) in ran.into_iter().zip(&right).enumerate() {
+                let ran = ran.comparable();
+                assert!(
+                    ran == *right,
+                    "{}: case{i}: {}",
+                    way.name,
+                    difference(&ran, right)
+                );
+            }
+
+            // Cancelled as soon as they wait for the first time: what still runs is thrown away when it arrives.
+            let left = run_until(&program, &SourceMap::default(), &funcs, &way, &[0.0])
+                .unwrap_or_else(|e| panic!("{}: {e}", way.name));
+            for (i, (ran, right)) in left.into_iter().flatten().zip(&right).enumerate() {
+                let (last, before) = ran.printed.split_last().expect("it says so");
+                assert!(
+                    last == "cancelled" && right.printed.starts_with(before),
+                    "{}: case{i}, cancelled: {ran:?}",
+                    way.name
+                );
+                // What a work had made when it stopped stays behind.
+                let stops = matches!(right.end, End::Stop { .. });
+                assert!(
+                    match &ran.end {
+                        End::Value(_) => true,
+                        End::Broken(why) => stops && why.contains("were not freed"),
+                        End::Stop { .. } => false,
+                    },
+                    "{}: case{i}, cancelled: {ran:?}",
+                    way.name
+                );
+            }
+        }
+    }
+}

@@ -23,10 +23,10 @@ use mosaic_abi::Address;
 
 use crate::abi::{List, Op, TextRef};
 use crate::convert::strings;
-use crate::core::{borrow, give_new, keep};
+use crate::core::{borrow, give_list, give_new, keep};
 use crate::nodes::{Cx, Number};
 use crate::ops::Ticket;
-#[cfg(any(feature = "terminal", feature = "test-host"))]
+#[cfg(any(feature = "terminal", feature = "command-line", feature = "test-host"))]
 use crate::ops::{Answer, Sharing, finish};
 use crate::runtime::{Focus, Window, with};
 
@@ -98,18 +98,18 @@ pub(crate) fn shared_text(text: &str, url: &str) -> String {
 }
 
 /// Answers wishes of operations that this front can't fulfill.
-#[cfg(any(feature = "terminal", feature = "test-host"))]
+#[cfg(any(feature = "terminal", feature = "command-line", feature = "test-host"))]
 pub(crate) fn refuse(wish: &Wish) {
     match wish {
-        Wish::Paste(ticket) => finish(*ticket, &Answer::Text(None)),
-        Wish::Choose { ticket, .. } => finish(*ticket, &Answer::Files(Vec::new())),
+        Wish::Paste(ticket) => finish(*ticket, Answer::Text(None)),
+        Wish::Choose { ticket, .. } => finish(*ticket, Answer::Files(Vec::new())),
         Wish::Copy { ticket, .. }
         | Wish::SaveAs { ticket, .. }
         | Wish::AskToNotify(ticket)
         | Wish::Notify { ticket, .. } => {
-            finish(*ticket, &Answer::Done(false));
+            finish(*ticket, Answer::Done(false));
         }
-        Wish::Share { ticket, .. } => finish(*ticket, &Answer::Shared(Sharing::Cancelled)),
+        Wish::Share { ticket, .. } => finish(*ticket, Answer::Shared(Sharing::Cancelled)),
         Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) => {}
     }
 }
@@ -124,6 +124,63 @@ pub(crate) fn refuse(wish: &Wish) {
 pub unsafe extern "C" fn mos_print(line: TextRef) {
     // SAFETY: the caller promises it.
     crate::front::print(unsafe { borrow(line) });
+}
+
+/// `cli.given`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_cli_given() -> *mut List<TextRef> {
+    #[cfg(feature = "command-line")]
+    if crate::front::is_line() {
+        let words = crate::front::words();
+        return give_list(words.iter().map(|word| give_new(word)));
+    }
+    give_list(std::iter::empty())
+}
+
+/// `cli.fact`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_cli_fact(about: u8) -> bool {
+    #[cfg(feature = "command-line")]
+    if crate::front::is_line() {
+        return crate::streams::fact(about.into());
+    }
+    let _ = about;
+    false
+}
+
+/// `cli.put`
+///
+/// # Safety
+/// `text` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_cli_put(text: TextRef, is_complaint: bool) {
+    // SAFETY: the caller promises it.
+    let text = unsafe { borrow(text) };
+    #[cfg(feature = "command-line")]
+    if crate::front::is_line() {
+        return crate::front::put(text, is_complaint);
+    }
+    let _ = is_complaint;
+    crate::front::print(text.strip_suffix('\n').unwrap_or(text));
+}
+
+/// `cli.chunk`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_cli_chunk(op: *mut Op) {
+    #[cfg(feature = "command-line")]
+    if crate::front::is_line() {
+        return crate::front::chunk(op);
+    }
+    crate::ops::answer_later(op, crate::ops::Answer::Text(None));
+}
+
+/// `cli.finish`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_cli_finish(code: i32) {
+    #[cfg(feature = "command-line")]
+    crate::front::finish(code as u8);
+    #[cfg(not(feature = "command-line"))]
+    let _ = code;
 }
 
 /// `clipboard.read_text`

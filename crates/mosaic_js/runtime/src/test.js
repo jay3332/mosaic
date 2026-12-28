@@ -5,7 +5,7 @@ import { randomFrom } from './service.js';
 import { sight } from './env.js';
 import { focusing } from './focus.js';
 import { resume, wait } from './task.js';
-import { child, kill, top, turn } from './tree.js';
+import { child, kill, now, top, turn } from './tree.js';
 
 /**
  * Runs a test from the list `tests`, outside of all turns, until its end. `given` puts what the test has after `with` into the scope of the owner that it
@@ -83,6 +83,16 @@ export function* testWork(o, f) {
 }
 /** Calls `f` in a turn when a `TestClock` has gone on by `ms`. Other clocks say nothing about time. Gives a function that drops it. */
 export const testLater = (o, ms, f) => o?.$work ? testSleep(o, o.$at().$ms, ms).next().value(standIn(f)) : idle;
+/** Takes what is new for a frame, and is never found to have something. */
+export const aside = list => list && { length: 0, push: (...all) => list.push(...all) };
+/** Runs `f`, whose turns have no frame in between: what is new after them is mounted and told its size at the end. */
+export const held = f => {
+  const mounts = now._mounts, first = now._first;
+  now._mounts = aside(mounts), now._first = aside(first);
+  f();
+  now._mounts = mounts, now._first = first;
+  if (mounts?.length || first?.length) turn(idle);
+};
 /**
  * Lets time pass. What waits for a moment on the way goes on in a turn of its own. While something moves in a window, that has a frame every 16 ms, and one at
  * the end. Not with `alone`, for the second clock when all of them go on.
@@ -102,10 +112,12 @@ export const advance = (o, at, ms, alone) => {
     else if (++moments > 10000) stop('turn.endless', 'things that wait for no time come again and again');
     goTo(next);
     // Those that come while these go on have to wait for the next round.
-    for (const timer of timers.filter(([due]) => due <= next)) if (timers.includes(timer)) {
-      timers.splice(timers.indexOf(timer), 1);
-      turn(resume, timer[1], timer[2] && timer[2] + next - timer[0]);
-    }
+    held(() => {
+      for (const timer of timers.filter(([due]) => due <= next)) if (timers.includes(timer)) {
+        timers.splice(timers.indexOf(timer), 1);
+        turn(resume, timer[1], timer[2] && timer[2] + next - timer[0]);
+      }
+    });
     untilIdle();
     motion?._frame();
   }

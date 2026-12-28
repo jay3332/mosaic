@@ -95,3 +95,46 @@ explore ui.Button {
       (binary_expression
         (identifier)
         (float)))))
+
+================================================================================
+Routes for each item of a list
+================================================================================
+
+app Blog {
+  for post in posts {
+    route "/${post.name}" => PostPage(post: post)
+    for (old, now) in moved { route "$old" => now }
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (app_declaration
+    (type_identifier)
+    (app_routes
+      (identifier)
+      (identifier)
+      (app_route
+        (string
+          (string_content)
+          (interpolation
+            (member_expression
+              (identifier)
+              (identifier))))
+        (call_expression
+          (type_identifier)
+          (arguments
+            (named_argument
+              (identifier)
+              (identifier)))))
+      (app_routes
+        (tuple_pattern
+          (identifier)
+          (identifier))
+        (identifier)
+        (app_route
+          (string
+            (interpolation
+              (identifier)))
+          (identifier))))))

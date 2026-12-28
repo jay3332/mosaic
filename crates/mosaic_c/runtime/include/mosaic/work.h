@@ -1,13 +1,18 @@
-// Work in the background. So far it runs in place: in a turn of its own, as a part of the task that waits for it.
+// Work in the background. It runs on another thread if everything that goes in and comes out can cross, and if not in place: in a turn of its own, as
+// a part of the task that waits for it.
 #ifndef MOSAIC_WORK_H
 #define MOSAIC_WORK_H
 
+#include "foreign.h"
 #include "inst.h"
 
 // `in_background(work)`: `kind` is that of the result, and `run` calls the function value.
 typedef struct mos_work_kind {
   mos_task_kind task;
   void (*run)(mos_fn *work, void *result);
+#if defined(MOS_THREADS)
+  mos_task_kind apart; // the same for one on another thread
+#endif
 } mos_work_kind;
 typedef struct mos_work_task {
   mos_task task;
@@ -15,10 +20,22 @@ typedef struct mos_work_task {
 } mos_work_task; // the result follows
 bool mos_work_run(mos_task *task);
 void mos_work_cancel(mos_task *task);
+#if defined(MOS_THREADS)
+typedef struct mos_apart mos_apart;
+typedef struct mos_apart_task {
+  mos_task task;
+  mos_apart *apart;
+} mos_apart_task; // the result follows
+void mos_apart_cancel(mos_task *task);
+#define MOS_APART(...) , __VA_ARGS__
+#else
+#define MOS_APART(...)
+#endif
 #define MOS_WORK_KIND(T, drop_result, run) \
-  { {sizeof(mos_work_task) + sizeof(T), sizeof(mos_work_task), sizeof(T), mos_work_run, mos_work_cancel, drop_result}, run }
+  { {sizeof(mos_work_task) + sizeof(T), sizeof(mos_work_task), sizeof(T), mos_work_run, mos_work_cancel, drop_result}, run \
+    MOS_APART({sizeof(mos_apart_task) + sizeof(T), sizeof(mos_apart_task), sizeof(T), NULL, mos_apart_cancel, drop_result}) }
 #define MOS_WORK_KIND_VOID(run) \
-  { {sizeof(mos_work_task), 0, 0, mos_work_run, mos_work_cancel, NULL}, run }
+  { {sizeof(mos_work_task), 0, 0, mos_work_run, mos_work_cancel, NULL}, run MOS_APART({sizeof(mos_apart_task), 0, 0, NULL, mos_apart_cancel, NULL}) }
 
 // Gives what every async function gives. The function value is taken over, and has everything that it reads. What it prints and its stop belong to the
 // turn in which it arrives, and of one that is cancelled before, nothing has happened.
@@ -27,6 +44,36 @@ mos_task *mos_background(const mos_work_kind *kind, mos_fn *given);
 // `until(holds)` of `std.tasks`, when it doesn't hold yet. `kind` calls the function value, which gives a `bool` and is taken over. Of several that
 // wait, only one goes on at a time, the one that has waited longest, once no other task is ready.
 mos_task *mos_until(const mos_work_kind *kind, mos_fn *given);
+#if defined(MOS_THREADS)
+// The same on another thread. `mark` marks what the function has captured, or is null if that is nothing. The function itself goes along. What the
+// work gives needs no marks: nobody else has it when the work has ended.
+mos_task *mos_background_apart(const mos_work_kind *kind, mos_fn *given, void (*mark)(const void *fn));
+
+// For such functions: marks a block, if there is one, and remembers that what is in it has to be marked with `inside` too. That happens one after the
+// other and not inside of each other, so values can be as deep as they like. Null if there is nothing in it.
+void mos_mark_all(const void *block, void (*inside)(const void *block));
+MOS_INLINE void mos_mark_text(mos_str s) {
+  if (s) mos_str_mark(s);
+}
+
+// Also for them: this work can call foreign functions, and gets this handle, which can be null.
+void mos_mark_calls(void);
+void mos_mark_foreign(mos_foreign f);
+
+// `print`: on another thread the line is kept until the work arrives.
+void mos_say(mos_str line);
+#else
+// For compilers without what threads need: in place.
+MOS_INLINE mos_task *mos_background_apart(const mos_work_kind *kind, mos_fn *given, void (*mark)(const void *fn)) {
+  MOS_UNUSED(mark);
+  return mos_background(kind, given);
+}
+MOS_INLINE void mos_mark_all(const void *block, void (*inside)(const void *block)) { MOS_UNUSED(block), MOS_UNUSED(inside); }
+MOS_INLINE void mos_mark_text(mos_str s) { MOS_UNUSED(s); }
+MOS_INLINE void mos_mark_calls(void) {}
+MOS_INLINE void mos_mark_foreign(mos_foreign f) { MOS_UNUSED(f); }
+MOS_INLINE void mos_say(mos_str line) { mos_print(line); }
+#endif
 
 // An `async computed` that only computes: a run that is outdated may still arrive, but only for a while.
 typedef struct mos_late {

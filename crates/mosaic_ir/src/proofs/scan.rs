@@ -211,8 +211,8 @@ impl<'p> Scan<'p> {
                 self.open_comps[window.comp.index()] = true;
                 window.args.iter().for_each(|(_, e)| self.expr(e));
             }
-            for (_, comp) in &app.routes {
-                self.open_comps[comp.index()] = true;
+            for route in &app.routes {
+                self.open_comps[route.comp.index()] = true;
             }
         }
         self.is_outside = false;

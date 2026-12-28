@@ -348,7 +348,8 @@ impl<'a, 'p> Search<'a, 'p> {
         };
         let program = self.plan.program;
         let mut shown = HashSet::new();
-        for (_, comp) in program.app.iter().flat_map(|app| &app.routes) {
+        let routes = program.app.iter().flat_map(|app| &app.routes);
+        for comp in routes.map(|route| &route.comp) {
             // Several addresses can lead to the same component.
             if shown.insert(*comp)
                 && let Some(block) = program.comps[*comp].blocks.raw.first()

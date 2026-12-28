@@ -245,6 +245,18 @@ fn structs_are_the_same_in_c() {
     );
     same!(out, abi::Handler, "mos_handler", event, call);
     same!(out, abi::PathCommand, "mos_path_command", tag, points);
+    same!(out, abi::Opt<abi::Rect>, "mos_opt_rect", value, has);
+    same!(
+        out,
+        abi::Sprite,
+        "mos_sprite",
+        rect,
+        part,
+        mirrored,
+        rotate,
+        opacity,
+        tint
+    );
     same!(
         out,
         abi::Stroke,

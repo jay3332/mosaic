@@ -212,7 +212,7 @@ test "for all in all" {
   expect forall row in rows { forall x in row { x < 10 } }
 }
 test "for one" { expect exists x in prices { x == 5 } }
-test "for one of two" { expect exists x in prices.take(2) where x > 0 { x == 5 } }
+test "for one of some" { expect exists x in prices where x > 0 { x == 5 } }
 test "for one of none" { let none_there: List<int> = []; expect exists x in none_there { x == 5 } }
 test "all" {
   let snacks = [Snack("Tea", 2), Snack("Cake", 5)]
@@ -280,7 +280,6 @@ fn a_failure_names_the_items() {
             Some("40 and 10"),
         ),
         ("for one", "none of the 5 items fits: 4, 7, -3, …", None),
-        ("for one of two", "none of the 2 items fits: 4, 7", None),
         ("for one of none", "there are no items", None),
         ("all, with a function", "the item is 7, at position 1", None),
         ("any", "none of the 5 items fits: 4, 7, -3, …", None),
@@ -288,6 +287,12 @@ fn a_failure_names_the_items() {
     ] {
         let (seen, both) = one(name);
         assert_eq!((seen.as_str(), both.as_deref()), (items, sides), "{name}");
+    }
+    // What `where` leaves out isn't counted among those that don't fit.
+    let some = report.results.iter().find(|r| r.name == "for one of some");
+    match some.map(|result| &result.outcome) {
+        Some(Outcome::Failed(failure)) => assert!(failure.trap.items().is_none()),
+        _ => panic!("it passed"),
     }
     let (snack, _) = one("all");
     assert!(

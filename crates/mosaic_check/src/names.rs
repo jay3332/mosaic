@@ -7,10 +7,10 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_syntax::ast::{self, Ident, ItemKind};
 
 use crate::checker::Checker;
-use crate::decl::{Def, Entry, ModuleId};
+use crate::decl::{Def, Entry, Module, ModuleId};
 use crate::hash::Map;
 use crate::index::DefinitionId;
-use crate::library::{Reach, reach};
+use crate::library::{CLI, Reach, reach};
 use crate::suggest::{Foreign, ONLY_CALLED, Use, foreign};
 use crate::text::{is_inside, list_of_names, similar};
 use crate::types::Wanted;
@@ -420,18 +420,23 @@ impl<'a> Checker<'a> {
 
     /// The part of the library with this name, if it has to be imported.
     fn in_library(&self, name: Symbol, from: ModuleId, wanted: Wanted) -> Option<(String, Def)> {
-        self.modules.iter().find_map(|module| {
-            let Reach::Import(path) = reach(&module.path) else {
-                return None;
-            };
-            let entry = module.names.get(&name)?;
-            let is_meant = module.is_std
-                && entry.exported
-                && entry.import.is_none()
-                && wanted.accepts(entry.def)
-                && !self.has_own(path, from);
-            is_meant.then(|| (path.to_owned(), entry.def))
-        })
+        // `cli.parse` is written with the name of the service, so nobody means it with `parse` alone.
+        let is_meant_alone = |module: &&Module| module.path != CLI || name != "parse";
+        self.modules
+            .iter()
+            .filter(is_meant_alone)
+            .find_map(|module| {
+                let Reach::Import(path) = reach(&module.path) else {
+                    return None;
+                };
+                let entry = module.names.get(&name)?;
+                let is_meant = module.is_std
+                    && entry.exported
+                    && entry.import.is_none()
+                    && wanted.accepts(entry.def)
+                    && !self.has_own(path, from);
+                is_meant.then(|| (path.to_owned(), entry.def))
+            })
     }
 
     /// Whether the package has a module of its own with the name of one of the library, which an import would find first.

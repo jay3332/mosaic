@@ -668,10 +668,20 @@ impl Runtime {
 
     /// When something is due without anything happening: call [`frame`](Self::frame) or [`wake`](Self::wake) then.
     pub fn wake_at(&self) -> Option<f64> {
-        let waiting = !self.frame_waiters.is_empty()
-            || !self.known.is_empty()
-            || !self.storage.is_known()
-            || self.has_work();
+        if self.waits_for_frame() {
+            return Some(self.time);
+        }
+        self.wake_without_frame_at()
+    }
+
+    /// Whether the program waits for the next frame.
+    pub fn waits_for_frame(&self) -> bool {
+        !self.frame_waiters.is_empty()
+    }
+
+    /// When something is due that needs no frame.
+    pub fn wake_without_frame_at(&self) -> Option<f64> {
+        let waiting = !self.known.is_empty() || !self.storage.is_known() || self.has_work();
         let timer = self.timers.first(None);
         if waiting {
             Some(timer.map_or(self.time, |timer| timer.min(self.time)))

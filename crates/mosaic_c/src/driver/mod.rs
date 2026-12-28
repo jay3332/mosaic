@@ -130,6 +130,7 @@ impl Build<'_> {
         let cache = Cache::open(self.cache)?;
         let core = core::unpack(&cache)?;
         let mut flags = compiler.flags(self.options, &core);
+        flags.extend(compiler.thread_flags(self.output));
         if self.options.page {
             // There is no system that would bring the headers of C.
             flags.push(compiler.include(&core.join("web")));

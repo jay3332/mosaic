@@ -362,11 +362,12 @@ Vary        = ("vary" | "across") Range "in" Expr
 Judge       = "judge" Expr
 
 App         = "app" <same-line> name "{"
-                (";" | Annotation* (Setting | Targets | Route | AppProvide | Window
-                | Handler))* "}"
+                (";" | Annotation* (Setting | Targets | Route | Routes | AppProvide
+                | Window | Handler))* "}"
 Setting     = name "=" Expr
 Targets     = "targets" "{" (name ("," name)* ","?)? "}"
-Route       = "route" string "=>" Expr
+Route       = "route" String "=>" Expr
+Routes      = "for" Pattern "in" <head> Expr "{" (";" | Annotation* (Route | Routes))* "}"
 AppProvide  = "provide" <same-line> Path "=" Expr
 Window      = "window" <same-line> name (<same-line> Args)? Block
 ```

@@ -1,0 +1,19 @@
+// The C compiler refused a `bool` that became a `bool?` and was written as JSON.
+
+func text(a: int) -> string {
+  let small = a < 5
+  print("$small")
+  let maybe: bool? = small
+  return json.encode<bool?>(small) + json.encode(maybe) + json.encode<bool?>(a < 3)
+}
+
+func main() {
+  print(text(4))
+  print(text([1, 9].count + 7))
+}
+
+// prints "true"
+// prints "truetruefalse"
+// prints "false"
+// prints "falsefalsefalse"
+// ends
