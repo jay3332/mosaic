@@ -230,6 +230,8 @@ export component App {
 
 What has been scrolled far away is taken out, together with its state. Whatever has to stay, such as which entries are open, belongs outside of the list.
 
+A `Table` with more than 200 rows does this by itself, and its head stays in sight.
+
 `1..10_000` are the numbers from 1 to 10,000. `0..<10` begins with 0 and ends with 9.
 
 ---
