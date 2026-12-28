@@ -19,6 +19,7 @@ impl Parser<'_> {
             if kind(i) == T::RParen {
                 return kind(i + 1) == T::FatArrow || self.at_odd_arrow(i + 1);
             }
+            i += usize::from(kind(i) == T::Mutating && kind(i + 1).is_name());
             let is_reserved =
                 kind(i).is_keyword() && matches!(kind(i + 1), T::Colon | T::Comma | T::RParen);
             if !(kind(i).is_name() || kind(i) == T::Underscore || is_reserved) {

@@ -78,13 +78,15 @@ impl<'a> Body<'_, 'a> {
     ) -> (VarId, LocalId) {
         let what = match kind {
             VarKind::Var => DefinitionKind::Var,
-            VarKind::Param | VarKind::LambdaParam | VarKind::SelfValue | VarKind::MutableSelf => {
-                DefinitionKind::Param
-            }
+            VarKind::Param
+            | VarKind::LentParam
+            | VarKind::LambdaParam
+            | VarKind::SelfValue
+            | VarKind::MutableSelf => DefinitionKind::Param,
             VarKind::Let | VarKind::Pattern => DefinitionKind::Let,
         };
         let is_self = matches!(kind, VarKind::SelfValue | VarKind::MutableSelf);
-        if !is_self && kind != VarKind::Param {
+        if !is_self && !matches!(kind, VarKind::Param | VarKind::LentParam) {
             self.c.check_reserved(name);
             self.check_duplicate(
                 name,

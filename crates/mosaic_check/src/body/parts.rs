@@ -29,6 +29,12 @@ pub(super) struct Part {
     copy: LocalId,
 }
 
+impl Part {
+    pub fn place(&self) -> &Place {
+        &self.place
+    }
+}
+
 impl<'a> Body<'_, 'a> {
     /// `xs[a..<b]` and `xs[a..b]`, where `of` is a list.
     pub(super) fn part_of_list(

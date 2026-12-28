@@ -173,7 +173,10 @@ impl Assigned {
                     _ => self.expr(&call.callee, m),
                 }
                 for arg in call.args.iter().flatten() {
-                    if let ArgKind::Value { value, .. } = &arg.kind {
+                    if let ArgKind::Value { value, mode, .. } = &arg.kind {
+                        if *mode == ast::ArgMode::Lent {
+                            self.place(value);
+                        }
                         self.expr(value, m);
                     }
                 }

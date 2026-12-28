@@ -40,6 +40,7 @@ mod language;
 #[cfg(test)]
 #[path = "../../../ci/left_out.rs"]
 mod left_out;
+mod lent;
 mod library;
 mod look;
 mod lost;

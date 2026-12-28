@@ -116,6 +116,7 @@ impl<'a> Checker<'a> {
         let mut params = Vec::new();
         let mut sigs = Vec::new();
         for (i, param) in ast.params.iter().enumerate() {
+            self.no_lending(param, "a template");
             let sig = self.param(&ast.params[..i], &[], param, &scope);
             let Ident { name, span } = param.name;
             let of = self.index.define_param(name, span, sig.ty, Some(def));

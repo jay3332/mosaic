@@ -129,6 +129,18 @@ impl<'a> Body<'_, 'a> {
             match &arg.kind {
                 ArgKind::Value { name, mode, value } => {
                     self.raw_in_branches(value);
+                    let mode = if *mode == ArgMode::Lent {
+                        let sign = self.sign(arg.span, value.span);
+                        let message = "`&` lends a place to a function with a `mutating` parameter, and this isn't one";
+                        self.report(
+                            Diagnostic::error("lend.needless", sign, message)
+                                .note("`bind` connects a property of a component to a state")
+                                .fix(mosaic_base::FixStatus::Certain, "remove `&`", sign, ""),
+                        );
+                        ArgMode::Plain
+                    } else {
+                        *mode
+                    };
                     let marks = self.c.diagnostics.len();
                     let Some(name) = self.argument_name(&mut call, *name, value, i, arg.span)
                     else {
@@ -184,7 +196,7 @@ impl<'a> Body<'_, 'a> {
                     let value = Value {
                         prop,
                         name: name.name,
-                        mode: *mode,
+                        mode,
                         value,
                     };
                     if is_universal {

@@ -652,6 +652,7 @@ fn asks(name: Symbol, param: &str, ty: TyId) -> Callee {
         params: vec![ParamSig {
             name: Symbol::new(param),
             ty,
+            is_mutating: false,
             has_default: false,
             span: Span::default(),
         }],

@@ -263,6 +263,8 @@ pub(crate) struct Checker<'a> {
     pub refinements: Map<RefinedId, Option<crate::refine::Refinement>>,
     /// Names of functions that change what they are called on.
     pub mutating: Set<Symbol>,
+    /// States that a call lends to a function, with the component they belong to.
+    pub lent_states: Vec<(FuncId, mosaic_ir::CellId, Option<mosaic_ir::CompId>, Span)>,
     /// Modules with something that isn't checked yet, such as components, where nobody can tell what is unused.
     pub partial: Set<ModuleId>,
     /// Mistakes in how files are written.
@@ -407,6 +409,7 @@ impl<'a> Checker<'a> {
             typed_lets: Vec::new(),
             gives_views: false,
             flags: Vec::new(),
+            lent_states: Vec::new(),
         }
     }
 
@@ -436,6 +439,7 @@ impl<'a> Checker<'a> {
         }
         // The rest is about the whole program.
         if self.look.files.is_none() {
+            self.join_lent();
             self.finish_themes();
             self.finish_specs();
             self.kernels_in_themselves();
@@ -454,6 +458,7 @@ impl<'a> Checker<'a> {
             self.drop_shapes();
             self.drop_template_shapes();
             mosaic_ir::effects::compute(&mut self.program);
+            self.lent_to_effects();
             if !self.is_for_show() {
                 // These only warn.
                 self.stale_lambdas();

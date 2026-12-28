@@ -44,6 +44,9 @@ impl<'a> Body<'_, 'a> {
                 {
                     return self.generic_const(func, &known, want, span);
                 }
+                if self.is_lending(func, span) {
+                    return self.error(span);
+                }
                 if self.is_out_of_place(func, span)
                     || this.is_none() && self.is_uncalled(func, function, span)
                 {

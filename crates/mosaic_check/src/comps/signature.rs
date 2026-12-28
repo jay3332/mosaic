@@ -133,6 +133,7 @@ impl<'a> Checker<'a> {
             sigs.push(ParamSig {
                 name,
                 ty,
+                is_mutating: false,
                 has_default: false,
                 span,
             });
@@ -205,6 +206,7 @@ impl<'a> Checker<'a> {
                     params.push(ParamSig {
                         name: param.name.name,
                         ty,
+                        is_mutating: false,
                         has_default: param.default.is_some() || ty == TypeTable::VIEW,
                         span: param.name.span,
                     });
@@ -346,6 +348,7 @@ impl<'a> Checker<'a> {
                 declared.params.push(ParamSig {
                     name: param.name.name,
                     ty,
+                    is_mutating: false,
                     has_default: param.default.is_some() || ty == TypeTable::VIEW,
                     span: param.name.span,
                 });
@@ -775,6 +778,7 @@ impl<'a> Checker<'a> {
             declared.params.push(ParamSig {
                 name: param.name.name,
                 ty,
+                is_mutating: false,
                 has_default: param.default.is_some(),
                 span: param.name.span,
             });

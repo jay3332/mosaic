@@ -76,6 +76,8 @@ pub(super) struct Called {
     pub ret: TyId,
     /// Which parameters have an argument.
     pub given: Vec<bool>,
+    /// The places for `mutating` parameters. `None` for one that was reported.
+    pub lent: Vec<(usize, Option<super::lend::Lent>)>,
     /// What must run first, when the arguments aren't written in the order of the parameters.
     pub before: Vec<Stmt>,
 }
@@ -114,6 +116,8 @@ pub(super) struct Arg<'a> {
     found: Option<Expr>,
     /// Its type fits the parameter already.
     done: bool,
+    /// The `&` in front of it.
+    pub lent: Option<Span>,
     /// It stands after `bind`, and whether the rest of that is right.
     bound: Option<bool>,
 }
@@ -149,6 +153,7 @@ impl<'a> Body<'_, 'a> {
         let mut failed = false;
         let mut args = self.arguments(given, &mut failed);
         let filled = self.match_arguments(&sig, &mut args, given, &mut failed);
+        self.signs(&sig, &mut args, &mut failed);
         let in_row = self.in_row;
         self.in_row |= self.is_row(callee.defaults, given.span);
         let mut found = self.infer(callee, args, given, want, failed);
@@ -168,6 +173,21 @@ impl<'a> Body<'_, 'a> {
             _ => std::mem::take(&mut found.type_args),
         };
         let mut before = Vec::new();
+        let mut lent = Vec::new();
+        if sig.params.iter().any(|param| param.is_mutating) {
+            for param in std::mem::take(&mut found.order) {
+                let Some(value) = found.values[param].take() else {
+                    continue;
+                };
+                let of = &sig.params[param];
+                if of.is_mutating {
+                    let at = value.span;
+                    lent.push((param, self.lend(value, at, of.name, &mut before)));
+                } else {
+                    found.values[param] = Some(self.name_value(value, &mut before));
+                }
+            }
+        }
         self.keep_order(&mut found.values, &found.order, &mut before);
         let values = std::mem::take(&mut found.values).into_iter().enumerate();
         let values = values.map(|(i, value)| {
@@ -199,6 +219,7 @@ impl<'a> Body<'_, 'a> {
                 found.ret
             },
             given: filled,
+            lent,
             before,
         }
     }
@@ -303,6 +324,12 @@ impl<'a> Body<'_, 'a> {
             }
             let value = if arg.done || value.ty == ty {
                 value
+            } else if arg.lent.is_some() {
+                // What comes back has the type of the parameter, so nothing is converted.
+                if !failed {
+                    self.wrong_argument(&sig, param, types[param], &found, &value, arg.value);
+                }
+                Expr::new(ExprKind::Error, TypeTable::ERROR, arg.value.span)
             } else if let Some(is_right) = arg.bound {
                 self.value_of_bind(value, sig.params[param].name, ty, is_right)
             } else {
@@ -354,6 +381,7 @@ impl<'a> Body<'_, 'a> {
             class: self.class_of(value),
             found: None,
             done: false,
+            lent: None,
             bound: None,
         }
     }
@@ -387,6 +415,13 @@ impl<'a> Body<'_, 'a> {
         });
     }
 
+    /// The `&` in front of a value.
+    pub(super) fn sign(&self, arg: Span, value: Span) -> Span {
+        let text = self.c.text(Span::new(arg.file, arg.start, value.start));
+        let start = arg.start + text.rfind('&').unwrap_or(0) as u32;
+        Span::new(arg.file, start, start + 1)
+    }
+
     fn head_of_argument(&self, e: &ast::Expr) -> Span {
         match &e.kind {
             ast::ExprKind::Paren(inner) => self.head_of_argument(inner),
@@ -418,9 +453,13 @@ impl<'a> Body<'_, 'a> {
                         value,
                         span: arg.span,
                         param: None,
-                        class: self.class_of(value),
+                        class: match mode {
+                            ArgMode::Lent => Class::Plain,
+                            _ => self.class_of(value),
+                        },
                         found: None,
                         done: false,
+                        lent: (*mode == ArgMode::Lent).then(|| self.sign(arg.span, value.span)),
                         bound: None,
                     });
                     match mode {
@@ -431,7 +470,7 @@ impl<'a> Body<'_, 'a> {
                             self.raw_in_branches(value);
                             continue;
                         }
-                        ArgMode::Plain => continue,
+                        ArgMode::Plain | ArgMode::Lent => continue,
                         ArgMode::Bind => {
                             "`bind` connects a property of a component to a state, and this isn't a component"
                         }
@@ -546,6 +585,18 @@ impl<'a> Body<'_, 'a> {
             };
             let ty = self.c.fill(types[param], known);
             let is_open = self.c.is_open(ty);
+            if arg.lent.is_some() {
+                let found = self.lent_value(arg.value);
+                if is_open && !self.unify_argument(ty, found.ty, known) {
+                    *failed = true;
+                    self.wrong_argument(sig, param, types[param], known, &found, arg.value);
+                }
+                if is_open && self.c.has_error(found.ty) {
+                    self.unknown_after_mistake(ty, known);
+                }
+                arg.found = Some(found);
+                continue;
+            }
             let found = arg.found.take();
             if let (Some(found), Some(is_right), false) = (&found, arg.bound, is_open) {
                 let name = sig.params[param].name;

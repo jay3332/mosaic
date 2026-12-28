@@ -44,6 +44,7 @@ mod kernel;
 mod keys;
 mod lambda;
 mod lanes;
+mod lend;
 mod looks;
 mod loops;
 mod meant;
@@ -168,6 +169,8 @@ enum VarKind {
     /// `self` of a mutating function.
     MutableSelf,
     Param,
+    /// `mutating x: T`
+    LentParam,
     /// Of a lambda.
     LambdaParam,
     Let,
@@ -178,7 +181,7 @@ enum VarKind {
 
 impl VarKind {
     fn is_mutable(self) -> bool {
-        matches!(self, Self::Var | Self::MutableSelf)
+        matches!(self, Self::Var | Self::MutableSelf | Self::LentParam)
     }
 }
 
@@ -578,6 +581,7 @@ impl<'a> Body<'_, 'a> {
             let kind = match (is_self, local.mutable) {
                 (true, true) => VarKind::MutableSelf,
                 (true, false) => VarKind::SelfValue,
+                (false, true) => VarKind::LentParam,
                 _ => VarKind::Param,
             };
             let (var, _) = self.declare(name, local.ty, kind);

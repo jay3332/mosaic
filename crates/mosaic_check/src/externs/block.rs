@@ -203,6 +203,7 @@ impl<'a> Checker<'a> {
             gives: Vec::new(),
         };
         for (i, param) in ast.params.iter().enumerate() {
+            self.no_lending(param, "a function of a library");
             let sig = self.param(&ast.params[..i], &ast.generics, param, &scope);
             outs.push(param.is_out);
             head.params.push(sig.ty);

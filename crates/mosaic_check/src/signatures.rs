@@ -378,6 +378,7 @@ impl<'a> Checker<'a> {
                 .map(|(field, ast)| ParamSig {
                     name: field.name,
                     ty: field.ty,
+                    is_mutating: false,
                     has_default: ast.default.is_some(),
                     span: ast.name.span,
                 })
@@ -433,6 +434,7 @@ impl<'a> Checker<'a> {
                 .map(|(i, (name, ty))| ParamSig {
                     name: name.unwrap_or(Symbol::EMPTY),
                     ty: *ty,
+                    is_mutating: false,
                     has_default: ast.is_some_and(|ast| ast.payload[i].default.is_some()),
                     span: ast.map_or(declared.span, |ast| {
                         let part = &ast.payload[i];

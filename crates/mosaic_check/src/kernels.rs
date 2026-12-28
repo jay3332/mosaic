@@ -128,6 +128,7 @@ impl<'a> Checker<'a> {
         let scope = TypeScope::module(module);
         let mut params = Vec::with_capacity(ast.params.len());
         for (i, param) in ast.params.iter().enumerate() {
+            self.no_lending(param, "a kernel");
             let mut sig = self.param(&ast.params[..i], &[], param, &scope);
             if let Some(written) = &param.ty {
                 sig.ty = self.kernel_type(sig.ty, written, "a parameter");

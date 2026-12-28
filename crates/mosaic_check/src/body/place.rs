@@ -25,6 +25,8 @@ pub(super) enum Use {
     Change,
     /// `place.name(…)`, for a mutating function with this name.
     Mutate(Symbol),
+    /// `&place`, for the parameter with this name.
+    Lend(Symbol),
 }
 
 /// `place = value`, or `place += e` if the value is `place + e`.

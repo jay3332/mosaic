@@ -24,6 +24,7 @@ impl<'a> Checker<'a> {
         let info = &self.funcs[id];
         let ast = info.source.func().expect("written as a function");
         self.modifiers(id, ast);
+        self.lending(id, ast);
         let from = self.obligations.len();
         let (own, names) = self.generics(&ast.generics, scope);
         let mut generics = outer.to_vec();
@@ -56,7 +57,7 @@ impl<'a> Checker<'a> {
             self.program.funcs[id].locals.push(Local {
                 name: param.name.name,
                 ty: sig.ty,
-                mutable: false,
+                mutable: param.is_mutating,
                 span: param.name.span,
             });
             params.push(sig);
@@ -152,6 +153,7 @@ impl<'a> Checker<'a> {
                 param.name.name
             },
             ty,
+            is_mutating: param.is_mutating,
             has_default: param.default.is_some(),
             span: param.name.span,
         }

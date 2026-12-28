@@ -45,6 +45,12 @@ impl<'a> Body<'_, 'a> {
                 format!("`{name}` changes the value it is called on, and this is {what}"),
             )
             .note("only a `var`, a `state` or a part of one can change"),
+            Use::Lend(name) => Diagnostic::error(
+                "lend.place",
+                span,
+                format!("`{name}` changes a place of the caller, and this is {what}"),
+            )
+            .note("only a `var`, a `state` or a part of one can change"),
         };
         self.report(diagnostic);
     }
@@ -132,6 +138,14 @@ impl<'a> Body<'_, 'a> {
             .note(format!(
                 "take it out, change it and put it back: `var item = {text} ?? …`, then `{text} = item`"
             )),
+            Use::Lend(name) => Diagnostic::error(
+                "lend.place",
+                whole,
+                format!("`{name}` can't change an entry of a map in place, because the entry may be missing"),
+            )
+            .note(format!(
+                "take it out, lend it and put it back: `var item = {text} ?? …`, then `{text} = item`"
+            )),
             Use::Change | Use::Assign => Diagnostic::error(
                 "assign.map_entry",
                 whole,
@@ -169,10 +183,12 @@ impl<'a> Body<'_, 'a> {
         let code = match how {
             Use::Assign | Use::Change => "assign.target",
             Use::Mutate(_) => "assign.mutating",
+            Use::Lend(_) => "lend.place",
         };
         let what = match how {
             Use::Assign | Use::Change => "can't be assigned to".to_string(),
             Use::Mutate(func) => format!("can't be changed by `{func}`"),
+            Use::Lend(_) => "can't be lent for changing".to_string(),
         };
         let mut diagnostic = match variable.kind {
             VarKind::SelfValue => Diagnostic::error(
@@ -199,7 +215,7 @@ impl<'a> Body<'_, 'a> {
             VarKind::Let => {
                 // What it was copied from may be meant, which stays as it is.
                 let copy_of = match how {
-                    Use::Mutate(_) => variable.copy_of,
+                    Use::Mutate(_) | Use::Lend(_) => variable.copy_of,
                     _ if self.c.text(span) == name.as_str() => None,
                     _ => variable.copy_of,
                 };
@@ -330,6 +346,7 @@ impl<'a> Body<'_, 'a> {
         let code = match how {
             Use::Assign | Use::Change => "assign.target",
             Use::Mutate(_) => "assign.mutating",
+            Use::Lend(_) => "lend.place",
         };
         let in_view = self.vars[var].cell.is_some();
         let of = self.vars[var].item_of.clone();
@@ -364,6 +381,7 @@ impl<'a> Body<'_, 'a> {
         let change = match how {
             Use::Assign | Use::Change => " = …".to_string(),
             Use::Mutate(func) => format!(".{func}(…)"),
+            Use::Lend(_) => String::new(),
         };
         diagnostic.note(if in_view {
             format!("name the position as well, `for (i, {name}) in {list}.enumerated()`, and write `{list}[i]{part}{change}`")

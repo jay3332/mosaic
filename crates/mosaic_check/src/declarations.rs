@@ -297,6 +297,13 @@ impl<'a> Checker<'a> {
                     problem = Some((place, format!("`{}` {what} `{word}`", want.name.name)));
                 }
             }
+            if let Some(param) = have.params.iter().find(|param| param.is_mutating) {
+                let name = param.name.name;
+                let message = format!(
+                    "`{name}` can't be `mutating`: a function of a trait changes only what it is called on"
+                );
+                problem = Some((place, message));
+            }
             if problem.is_none() && want.needs_span.is_some() != have.needs_span.is_some() {
                 let what = if want.needs_span.is_some() {
                     "must have the same `needs`"

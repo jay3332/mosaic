@@ -99,6 +99,8 @@ pub struct SemanticIndex {
     /// one that has one is a reference.
     pub arguments: Vec<(Span, DefinitionId)>,
     given: Vec<Given>,
+    /// The first lines of functions with `mutating` parameters, which look different afterwards.
+    pub(crate) heads: std::collections::HashMap<FuncId, String>,
 }
 
 /// An argument of a call.
@@ -303,7 +305,10 @@ impl SemanticIndex {
             (Meaning::Func(func), DefinitionKind::Computed) => {
                 format!("{start}: {}", print::ty(program, program.funcs[func].ret))
             }
-            (Meaning::Func(func), _) => func_signature(program, func, name),
+            (Meaning::Func(func), _) => match self.heads.get(&func) {
+                Some(head) => head.clone(),
+                None => func_signature(program, func, name),
+            },
         }
     }
 }
@@ -359,7 +364,10 @@ pub(crate) fn func_signature(program: &Program, func: FuncId, name: Symbol) -> S
     let from = f.captures as usize;
     let params = &f.locals.raw[from..from + f.params as usize];
     let params = params.iter().filter(|p| p.name != "self");
-    let params = params.map(|p| format!("{}: {}", p.name, print::ty(program, p.ty)));
+    let params = params.map(|p| {
+        let word = if p.mutable { "mutating " } else { "" };
+        format!("{word}{}: {}", p.name, print::ty(program, p.ty))
+    });
     out.push('(');
     out.push_str(&params.collect::<Vec<_>>().join(", "));
     out.push(')');

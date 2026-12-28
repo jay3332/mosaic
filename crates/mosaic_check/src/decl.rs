@@ -526,6 +526,8 @@ pub(crate) struct ParamSig {
     /// Empty for parts of a payload without a name, and for parameters called `_`.
     pub name: Symbol,
     pub ty: TyId,
+    /// `mutating x: T`: the call lends a place for it.
+    pub is_mutating: bool,
     pub has_default: bool,
     pub span: Span,
 }

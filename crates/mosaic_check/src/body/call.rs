@@ -522,6 +522,10 @@ impl<'a> Body<'_, 'a> {
         {
             self.report(wrong);
         }
+        if self.c.is_lending(func) {
+            let this = this.map_or(This::None, |value| This::Value(*value));
+            return self.call_lending(func, this, called, Vec::new(), span);
+        }
         let mut before = Vec::new();
         let mut values: Vec<Expr> = Vec::with_capacity(called.values.len() + 1);
         if let Some(this) = this {
@@ -611,6 +615,16 @@ impl<'a> Body<'_, 'a> {
             Object::Written(e) => e.span,
             Object::SelfValue => this.span,
         };
+        if self.c.is_lending(func) {
+            let mut before = Vec::new();
+            let lent = self.lend(this, whole, name, &mut before);
+            let called = self.call_with(&callee, given, want);
+            self.called(func, given);
+            let Some(lent) = lent else {
+                return Expr::new(ExprKind::Error, called.ret, given.span);
+            };
+            return self.call_lending(func, This::Place(lent), called, before, given.span);
+        }
         // Behind a `?.` it can be read once more.
         let read = (!self.chain.is_empty()).then(|| this.clone());
         if self.is_in_part(&this) {
@@ -713,6 +727,7 @@ impl<'a> Body<'_, 'a> {
                 .map(|ty| ParamSig {
                     name: Symbol::EMPTY,
                     ty: *ty,
+                    is_mutating: false,
                     has_default: false,
                     span: given.name,
                 })
@@ -1027,6 +1042,7 @@ impl<'a> Body<'_, 'a> {
             .map(|p| ParamSig {
                 name: p.name,
                 ty: self.c.subst(p.ty, &args, None),
+                is_mutating: false,
                 has_default: true,
                 span: p.span,
             })
