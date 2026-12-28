@@ -173,7 +173,7 @@ impl Scene {
             };
             let (first, last) = geometry.visible(node, inner, &pixel);
             let children = &node.children.as_slice()[first as usize..last as usize];
-            inside.extend(children.iter().filter(|&&c| !self.nodes[c].is_layer()));
+            inside.extend(children.iter().filter(|&&c| !self.nodes[c].is_apart()));
             if node.has(Flags::HAS_Z) {
                 self.nodes.sort_by_z(&mut inside);
             }

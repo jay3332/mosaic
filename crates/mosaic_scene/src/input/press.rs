@@ -35,12 +35,14 @@ pub(super) enum Claim {
     Scroll(NodeId),
     /// A view whose text is being selected.
     Text(NodeId),
+    /// A view that is carried. It hears nothing of that.
+    Carry,
 }
 
 impl Claim {
     pub fn view(self) -> Option<NodeId> {
         match self {
-            Self::Taken => None,
+            Self::Taken | Self::Carry => None,
             Self::Drag(id) | Self::Gesture(id) | Self::Scroll(id) | Self::Text(id) => Some(id),
         }
     }
@@ -298,6 +300,15 @@ impl Scene {
         }
         press.track.add(now.time, now.position);
         press.now = now;
+        if press.claim == Some(Claim::Carry) {
+            // One that a finger has only held goes back.
+            let is_held = press.kind == PointerKind::Touch && !press.far;
+            self.carry_to(now.position);
+            self.let_carried_go(!is_held);
+            if is_held && !self.raise_first(at, EventId::LongPress) {
+                self.raise_first(at, EventId::ContextMenu);
+            }
+        }
         self.offer(at, EventId::PointerUp, host);
 
         // From here on nobody can claim it anymore.
@@ -323,6 +334,9 @@ impl Scene {
     }
 
     fn take_press(&mut self, at: usize, host: &mut dyn Host) {
+        if self.input.presses[at].claim == Some(Claim::Carry) {
+            self.let_carried_go(false);
+        }
         self.claim_press(at, Claim::Taken);
         // Also from the one that had claimed it before.
         let press = self.input.presses.remove(at);
@@ -525,6 +539,7 @@ impl Scene {
                     edit::drag(self, ix, self.point_in(ix, now.position));
                 }
             }
+            Some(Claim::Carry) => self.carry_to(now.position),
             _ => self.tell_drag(at, DragPhase::Moved, host),
         }
     }
@@ -547,8 +562,15 @@ impl Scene {
             true => Point::new(-by.x, 0.0),
             false => Point::new(0.0, -by.y),
         };
+        let start = press.start;
+        let may_carry = press.is_primary() && !self.is_path_off(&press.path);
+        let mut carried = None;
         let claim = press.path.chain().iter().find_map(|&id| {
             let ix = self.there(id)?;
+            carried = self.picked_by(ix, press.is_touch()).filter(|_| may_carry);
+            if carried.is_some() {
+                return Some(Claim::Carry);
+            }
             if press.drag.is_some_and(|drag| drag.view == id) {
                 return Some(Claim::Drag(id));
             }
@@ -565,6 +587,9 @@ impl Scene {
                 self.input.presses[at].beyond = self.pulled_beyond(ix);
             }
             self.claim_press(at, claim);
+            if let Some(ix) = carried {
+                self.want_carry(self.nodes.id(ix), start);
+            }
         }
         let rest = 1.0 - least / far;
         Point::new(by.x * rest, by.y * rest)
@@ -748,7 +773,9 @@ impl Scene {
                     let node = &self.nodes[ix];
                     node.listens(EventId::LongPress)
                         || press.is_touch()
-                            && (node.listens(EventId::ContextMenu) || edit::is_text(self, ix))
+                            && (node.carried() != 0
+                                || node.listens(EventId::ContextMenu)
+                                || edit::is_text(self, ix))
                 })
             })
     }
@@ -761,6 +788,9 @@ impl Scene {
                 continue;
             }
             self.input.presses[at].waits = false;
+            if self.hold_carried(at) {
+                continue;
+            }
             let press = &self.input.presses[at];
             let handler = self.first(press, EventId::LongPress).or_else(|| {
                 let menu = press.is_touch().then_some(EventId::ContextMenu)?;
@@ -778,6 +808,22 @@ impl Scene {
                 || self.input.presses[at].is_touch() && self.raise_first(at, EventId::ContextMenu);
             self.input.presses[at].long |= handled;
         }
+    }
+
+    /// A finger that rests on a view with `carry` picks it up.
+    fn hold_carried(&mut self, at: usize) -> bool {
+        let press = &self.input.presses[at];
+        if !press.is_touch() || self.is_path_off(&press.path) {
+            return false;
+        }
+        let mut chain = press.path.chain().iter().filter_map(|&id| self.there(id));
+        let Some(ix) = chain.find_map(|ix| self.picked_by(ix, false)) else {
+            return false;
+        };
+        let start = press.start;
+        self.claim_press(at, Claim::Carry);
+        self.want_carry(self.nodes.id(ix), start);
+        true
     }
 
     /// Closes layers for a press that hasn't ended.

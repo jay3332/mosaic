@@ -22,7 +22,7 @@ pub(crate) struct Old {
     pub stuck: Point,
     /// How far it was scrolled, in device pixels.
     pub scrolled: (i32, i32),
-    /// Where it was in the window and whether it was shown, if it is a layer.
+    /// Where it was in the window and whether it was shown, if it is a layer or carried.
     pub layer: (Point, bool),
     /// Whether it was an icon that was painted the other way round.
     pub mirrored: bool,
@@ -76,6 +76,8 @@ pub(crate) struct Geometry<'a> {
     /// Device pixels per px.
     pub scale: f32,
     pub grid: Grid,
+    /// A lifted node that is taken as if it were in its old place, or [`NIL`].
+    pub still: u32,
 }
 
 /// A node on the screen.
@@ -129,7 +131,17 @@ impl<'a> Geometry<'a> {
         }
     }
 
+    /// Whether a node isn't painted with what it is in.
+    pub fn is_apart(&self, ix: u32) -> bool {
+        self.nodes[ix].is_apart() && self.still != ix
+    }
+
     pub fn look(&self, ix: u32, when: When) -> &'a Look {
+        if self.still == ix
+            && let Some(lift) = self.nodes[ix].lift()
+        {
+            return &lift.look;
+        }
         match self.old(ix, when) {
             Some(old) => &old.look,
             None => &self.nodes[ix].look,
@@ -202,6 +214,15 @@ impl<'a> Geometry<'a> {
             let at = old.map_or(layer.at, |old| old.layer.0);
             pose.offset.x += at.x;
             pose.offset.y += at.y;
+        } else if self.still != ix
+            && node.is_lifted()
+            && let Some(lift) = node.lift()
+        {
+            let (at, rect) = (old.map_or(lift.at, |old| old.layer.0), self.rect(ix, when));
+            pose.offset.x += at.x - rect.x;
+            pose.offset.y += at.y - rect.y;
+            pose.scale *= lift.scale;
+            pose.rotate += lift.rotate;
         }
         if self.grid.is_cells() {
             // Cells are upright and have one size, so nothing in them is turned or scaled.
@@ -231,7 +252,7 @@ impl<'a> Geometry<'a> {
                 return false;
             }
             let node = &self.nodes[at];
-            if node.is_layer() || node.parent == NIL {
+            if self.is_apart(at) || node.parent == NIL {
                 return true;
             }
             at = node.parent;
@@ -283,7 +304,7 @@ impl<'a> Geometry<'a> {
             }
             path.push(at);
             let node = &self.nodes[at];
-            if node.kind == NodeKind::Layer {
+            if self.is_apart(at) {
                 break;
             }
             if node.parent == NIL {
@@ -512,7 +533,7 @@ impl<'a> Geometry<'a> {
             let mut by = (rect.x + pose.offset.x, rect.y + pose.offset.y);
             let node = &self.nodes[at];
             let parent = node.parent;
-            let last = node.kind == NodeKind::Layer || parent == NIL;
+            let last = self.is_apart(at) || parent == NIL;
             if !last && let Some(scroll) = self.nodes[parent].scroll() {
                 let (x, y) = match self.old(parent, when) {
                     Some(old) => old.scrolled,

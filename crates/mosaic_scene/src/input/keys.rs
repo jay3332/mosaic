@@ -52,6 +52,10 @@ impl Scene {
     /// True if a handler or something in the scene has used it.
     pub(super) fn key(&mut self, key: &Key, host: &mut dyn Host) -> bool {
         self.input.by_press = false;
+        if key.named == NamedKey::Escape && self.is_carrying() {
+            self.let_carried_go(false);
+            return true;
+        }
         if self.offer_key(key, host) {
             return true;
         }

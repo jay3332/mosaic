@@ -193,6 +193,7 @@ impl Scene {
         if !on {
             // Another window hears of what happens to them now.
             self.let_go_all();
+            self.let_carried_go(false);
         }
     }
 

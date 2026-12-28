@@ -4,7 +4,7 @@ use mosaic_abi::{Cursor, EventId, Interaction, PropId};
 
 use super::hit::Path;
 use crate::look::case;
-use crate::{Ask, DropItem, EventData, Host, NodeId, Point, Scene, edit};
+use crate::{Ask, DropItem, EventData, Host, NodeId, Point, Scene, Takes, edit};
 
 #[derive(Default)]
 pub(super) struct Hover {
@@ -23,7 +23,6 @@ pub(super) struct Hover {
 impl Scene {
     /// Finds out which views the pointer is on. Raises `hover` for those that it has entered or left.
     pub(super) fn update_hover(&mut self, now: f64) {
-        self.update_drop_target();
         let mut presses = self.input.presses.iter();
         if !presses.any(super::press::Press::is_claimed) {
             self.find_hovered();
@@ -53,9 +52,7 @@ impl Scene {
         // Those that were left hear of it from the inside out, then those that were entered from the outside in.
         for id in old.iter().filter(|id| !new.contains(id)) {
             let Some(ix) = self.there(*id) else { continue };
-            if self.input.hover.target != Some(*id) {
-                self.set_state(ix, Interaction::Hovered, false);
-            }
+            self.set_state(ix, Interaction::Hovered, false);
             self.raise(ix, EventId::Hover, EventData::Hover(false));
         }
         for id in new.iter().rev().filter(|id| !old.contains(id)) {
@@ -128,34 +125,47 @@ impl Scene {
     }
 
     /// Something is dragged over the window, or no longer.
-    pub(super) fn drag_over(&mut self, position: Option<Point>) {
+    pub(super) fn drag_over(&mut self, position: Option<Point>, host: &mut dyn Host) {
         self.input.hover.over = position;
-        self.update_drop_target();
+        self.update_drop_target(host);
     }
 
     /// The view that something dropped at a point goes to.
-    fn drop_target(&self, point: Point) -> Option<u32> {
+    fn drop_target(&mut self, point: Point, host: &mut dyn Host) -> Option<u32> {
         let ix = self.hit(point)?;
         if self.is_off(ix) {
             return None;
         }
-        self.chain(ix)
-            .find(|&ix| self.nodes[ix].listens(EventId::Drop))
+        let listens = |ix: &u32| self.nodes[*ix].listens(EventId::Drop);
+        let around: Vec<u32> = self.chain(ix).filter(listens).collect();
+        around.into_iter().find(|&ix| self.takes_files(ix, host))
     }
 
-    fn update_drop_target(&mut self) {
-        let new = self.input.hover.over.and_then(|at| self.drop_target(at));
+    /// Whether a view that listens to `drop` takes something from outside now.
+    fn takes_files(&mut self, ix: u32, host: &mut dyn Host) -> bool {
+        let id = self.nodes.id(ix);
+        let takes = self.nodes[ix].takes().to_vec();
+        let mut files = (takes.iter().enumerate()).filter(|(_, takes)| takes.what == Takes::FILES);
+        takes.is_empty()
+            || files.any(|(at, takes)| !takes.is_asked || host.may_drop(self, id, at, None))
+    }
+
+    pub(super) fn update_drop_target(&mut self, host: &mut dyn Host) {
+        let over = self.input.hover.over;
+        if over.is_none() && self.input.hover.target.is_none() {
+            return;
+        }
+        let new = over.and_then(|at| self.drop_target(at, host));
         let id = new.map(|ix| self.nodes.id(ix));
         let old = std::mem::replace(&mut self.input.hover.target, id);
         if let Some(old) = old
             && Some(old) != id
-            && !self.input.hover.chain.contains(&old)
             && let Some(ix) = self.nodes.find(old)
         {
-            self.set_state(ix, Interaction::Hovered, false);
+            self.set_state(ix, Interaction::Targeted, false);
         }
         if let Some(ix) = new {
-            self.set_state(ix, Interaction::Hovered, true);
+            self.set_state(ix, Interaction::Targeted, true);
         }
     }
 
@@ -165,8 +175,8 @@ impl Scene {
         items: Vec<DropItem>,
         host: &mut dyn Host,
     ) -> bool {
-        self.drag_over(None);
-        let Some(ix) = self.drop_target(position) else {
+        self.drag_over(None, host);
+        let Some(ix) = self.drop_target(position, host) else {
             return false;
         };
         let id = self.nodes.id(ix);
@@ -197,10 +207,13 @@ impl Scene {
     pub(crate) fn expected_state(&self, ix: u32) -> u16 {
         use crate::node::bit;
         let id = self.nodes.id(ix);
-        let mut state = 0;
+        let mut state = self.state_by_carrying(id);
         let hover = &self.input.hover;
-        if hover.chain.contains(&id) || hover.target == Some(id) {
+        if hover.chain.contains(&id) {
             state |= bit(Interaction::Hovered);
+        }
+        if hover.target == Some(id) {
+            state |= bit(Interaction::Targeted);
         }
         if self.input.focus.chain.contains(&id) {
             state |= bit(Interaction::Focused);

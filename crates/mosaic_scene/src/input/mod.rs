@@ -5,6 +5,7 @@
 //! | `hit` | Which view is at a point, and where a point is in a view |
 //! | `hover` | `hovered`, `hover`, the cursor, and things dragged over the window |
 //! | `hint` | When layers with `hover_only` are shown |
+//! | `carry` | Views that are carried to another place |
 //! | `press` | Buttons, fingers and pens that are down: who gets their events, and who claims them |
 //! | `click` | What the end of a press does: clicks, links, closing layers |
 //! | `track` | How fast a pointer moves |
@@ -20,6 +21,7 @@
 //! The scene calls the functions here that aren't methods: see `README.md`.
 
 mod bars;
+mod carry;
 mod click;
 mod focus;
 mod hint;
@@ -42,6 +44,10 @@ use crate::{
 };
 
 pub(crate) use bars::{Bars, bars_in_cells, over_scroll, paint_over, update_bars};
+pub(crate) use carry::{
+    changed_lists, is_being_dropped, land, lifted, out_of_layout, pictured, places_moved, room_in,
+    styles_without,
+};
 pub(crate) use hint::layer_is_open;
 
 /// What is known about pointers and the keyboard.
@@ -49,6 +55,7 @@ pub(crate) use hint::layer_is_open;
 pub(crate) struct InputState {
     /// Where a pointer was last, in px.
     pub pointer: Point,
+    carrying: carry::Carrying,
     hover: hover::Hover,
     hint: hint::Hint,
     /// Those that are down now, in the order in which they came.
@@ -121,6 +128,9 @@ impl Scene {
         // Handlers may have removed or disabled what has the focus.
         self.check_focus();
         self.check_keys();
+        self.deliver(host);
+        self.update_carry(host);
+        self.update_drop_target(host);
         self.deliver(host);
         used
     }
@@ -203,9 +213,10 @@ impl Scene {
                 if !on {
                     // Nobody presses them for what can't be seen.
                     self.let_go_all();
+                    self.let_carried_go(false);
                 }
             }
-            Input::DragOver(position) => self.drag_over(position.map(finite)),
+            Input::DragOver(position) => self.drag_over(position.map(finite), host),
             Input::Drop { position, items } => {
                 return self.drop_at(finite(position), items, host);
             }
@@ -369,6 +380,8 @@ pub(crate) fn detached(scene: &mut Scene, ix: u32) {
         Interaction::Pressed,
         Interaction::Focused,
         Interaction::FocusVisible,
+        Interaction::Carried,
+        Interaction::Targeted,
     ] {
         scene.nodes[ix].state &= !bit(what);
     }
@@ -380,7 +393,7 @@ pub(crate) fn detached(scene: &mut Scene, ix: u32) {
 
 /// Called in every frame once everything is laid out: other things may be under the pointer now, new layers take the
 /// focus, and something may be due. If that changes something, it is called again after the next layout, up to 3 times.
-pub(crate) fn after_layout(scene: &mut Scene) {
+pub(crate) fn after_layout(scene: &mut Scene, host: &mut dyn Host) {
     let now = scene.now;
     scene.hold_presses(now);
     scene.end_lost_presses();
@@ -397,6 +410,8 @@ pub(crate) fn after_layout(scene: &mut Scene) {
     }
     scene.update_hints(now);
     scene.update_cursor();
+    scene.update_carry(host);
+    scene.update_drop_target(host);
 }
 
 /// Called when a frame doesn't look again, although the program changed something after the last time. What it took out

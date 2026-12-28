@@ -33,7 +33,7 @@ impl Scene {
         let own = geometry.pose(ix, When::Now);
         let mut opacity = own.opacity;
         let mut at = ix;
-        while !self.nodes[at].is_layer() && self.nodes[at].parent != NIL {
+        while !self.nodes[at].is_apart() && self.nodes[at].parent != NIL {
             at = self.nodes[at].parent;
             opacity *= geometry.pose(at, When::Now).opacity;
         }

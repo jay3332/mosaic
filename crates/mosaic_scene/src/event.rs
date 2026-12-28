@@ -349,10 +349,50 @@ pub enum EventData {
         /// Size of everything inside.
         content: Size,
     },
-    /// `drop`
+    /// `drop` of something from outside
     Drop(Vec<DropItem>),
+    /// `drop` of something that a view of the window carries
+    Carried(Carried),
     /// `change`
     Text(Str),
+}
+
+/// A view was let go where its value can go.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Carried {
+    /// The view that brings its value.
+    pub from: NodeId,
+    /// The view that carries the item behind the new place. Nothing at the end, and for what takes the value as a whole.
+    pub before: Option<NodeId>,
+    /// Which of the target's [`Takes`] it is.
+    pub handler: usize,
+}
+
+/// What a handler for `drop` takes: see [`Scene::set_drops`](crate::Scene::set_drops).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Takes {
+    /// The number of the type, or [`FILES`](Self::FILES).
+    pub what: i32,
+    /// The number of the type of `before`. 0 if the value goes onto the view as a whole.
+    pub before: i32,
+    /// There is a condition, which [`Host::may_drop`](crate::Host::may_drop) answers.
+    pub is_asked: bool,
+}
+
+impl Takes {
+    /// Files and text from other programs.
+    pub const FILES: i32 = -1;
+}
+
+/// The items between which a value can go.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Items {
+    /// The view that has them as children.
+    pub list: NodeId,
+    /// Each item, and the view in it that carries its value, in order.
+    pub items: Vec<(NodeId, NodeId)>,
+    /// What comes after the last item in the same view.
+    pub next: Option<NodeId>,
 }
 
 /// A pointer at a moment.

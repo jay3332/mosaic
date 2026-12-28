@@ -10,7 +10,7 @@ use mosaic_abi::NodeKind;
 use mosaic_layout::Rect;
 use mosaic_paint::{IRect, Point as PxPoint, Rect as PxRect};
 
-use crate::geometry::{Located, Pose, When, blur_reach, grown, reach};
+use crate::geometry::{Geometry, Located, Pose, When, blur_reach, grown, reach};
 use crate::node::{Content, Flags, NIL, Node, Order};
 use crate::place::union;
 use crate::{Move, Scene};
@@ -45,7 +45,7 @@ impl Finder {
     fn find(&mut self, scene: &Scene, ix: u32) -> Option<Located> {
         let geometry = scene.geometry();
         let parent = scene.nodes[ix].parent;
-        if parent == NIL || scene.nodes[ix].is_layer() {
+        if parent == NIL || scene.nodes[ix].is_apart() {
             return geometry.locate(ix, self.when, self.window);
         }
         if parent != self.parent {
@@ -73,7 +73,8 @@ impl Scene {
         }
         let mut list = std::mem::take(&mut self.repaint);
         list.retain(|&ix| self.nodes[ix].has(Flags::PAINT_QUEUED.and(Flags::ATTACHED)));
-        let moves = if self.damage.is_all() {
+        let lifted = crate::input::lifted(self);
+        let moves = if self.damage.is_all() || lifted.is_some() {
             Vec::new()
         } else {
             self.move_scrolls(&list, window)
@@ -81,6 +82,7 @@ impl Scene {
         self.add_areas(&list, When::Shown, window);
         self.update_extents(&list);
         self.add_areas(&list, When::Now, window);
+        self.add_picture(window);
         for &ix in &list {
             let node = &mut self.nodes[ix];
             node.is_painted();
@@ -139,6 +141,22 @@ impl Scene {
         }
     }
 
+    /// Adds the old place of a view that is carried, if a picture of it is there. What changes in the view changes there too.
+    fn add_picture(&mut self, window: IRect) {
+        let Some(ix) = crate::input::pictured(self) else {
+            return;
+        };
+        let geometry = Geometry {
+            still: ix,
+            ..self.geometry()
+        };
+        if let Some(found) = geometry.locate(ix, When::Now, window) {
+            let area = grown(found.edges, self.nodes[ix].over, self.window.scale);
+            let area = found.in_window(area);
+            self.damage.add(area);
+        }
+    }
+
     /// Whether what a node covers matters.
     fn has_area(&self, ix: u32, when: When) -> bool {
         let node = &self.nodes[ix];
@@ -161,7 +179,7 @@ impl Scene {
     /// Whether a node is repainted because of something around it. Counts the nodes it looks at.
     fn moves_with_parent(&self, ix: u32, steps: &mut usize) -> bool {
         let mut at = ix;
-        while !self.nodes[at].is_layer() {
+        while !self.nodes[at].is_apart() {
             at = self.nodes[at].parent;
             if at == NIL {
                 return false;
@@ -232,7 +250,7 @@ impl Scene {
             let node = &self.nodes[ix];
             let parent = node.parent;
             let moved = node.has(Flags::FRESH) || node.shown != node.rect();
-            if moved && parent != NIL && !node.is_layer() {
+            if moved && parent != NIL && !node.is_apart() {
                 let around = &mut self.nodes[parent];
                 // Those in the list are counted anyway.
                 if !around.any(Flags::RECOUNT.and(Flags::PAINT_QUEUED)) {
@@ -272,7 +290,11 @@ impl Scene {
         let many = children.len() > MANY;
         if !matches!(node.kind, NodeKind::Text) && (many || !node.clips()) {
             for &child in children {
-                if self.nodes[child].is_layer() {
+                if self.nodes[child].is_apart() {
+                    if self.nodes[child].is_lifted() {
+                        // Its box is the one that it had.
+                        order.unknown();
+                    }
                     continue;
                 }
                 if !geometry.is_shown(child, When::Now) {
@@ -418,7 +440,7 @@ impl Scene {
         loop {
             let node = &self.nodes[at];
             let parent = node.parent;
-            if parent == NIL || node.is_layer() || !self.geometry().is_shown(at, When::Now) {
+            if parent == NIL || node.is_apart() || !self.geometry().is_shown(at, When::Now) {
                 return;
             }
             let area = self.extent_in_parent(at);
