@@ -32,12 +32,19 @@ export struct Place {
 
 /// What stands for a value.
 export enum Kind {
+  /// A `bool`, whose name is enough.
   case flag
+  /// A whole number.
   case whole
+  /// A number that may have a fraction.
   case number
+  /// Any word. The type may refuse some.
   case text
+  /// A time with its unit: `1.5s`, `2h`.
   case duration
+  /// One of [Place.choices].
   case choice
+  /// One of [Place.commands], with all words after it.
   case commands
 }
 
