@@ -15,7 +15,7 @@ use crate::style::{Style, table};
 use crate::workspace::one_path;
 
 /// The names of the templates, the usual one first.
-pub const NAMES: &[&str] = &["app", "bare", "phone", "dashboard", "site", "terminal", "library"];
+pub const NAMES: &[&str] = &["app", "phone", "dashboard", "site", "terminal", "library"];
 
 /// Files that a package starts with. In texts, `__name__` is the name of the package, `__Name__` that of its app, and `__title__`
 /// the one for people.
@@ -37,14 +37,6 @@ fn template(name: &str) -> Option<Template> {
             &[
                 MANIFEST,
                 ("src/main.mos", include_str!("../templates/app.mos")),
-            ],
-        ),
-        "bare" => (
-            "an app from plain views",
-            "mosaic run",
-            &[
-                MANIFEST,
-                ("src/main.mos", include_str!("../templates/bare.mos")),
             ],
         ),
         "phone" => (
