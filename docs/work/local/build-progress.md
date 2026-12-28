@@ -1,6 +1,6 @@
 # Progress and times of commands
 Status: ready
-Updated: 2026-12-28 18:45 UTC
+Updated: 2026-12-28 23:55 UTC
 Paths: crates/mosaic_base/src/progress.rs, crates/mosaic_cli, crates/mosaic_tools, crates/mosaic_c/src/driver, crates/mosaic_c/src/whole, crates/mosaic_bundle, crates/mosaic_package/src/graph.rs, docs/design/tools.md
 
 `mosaic build` shows in a terminal what it is doing, and says afterwards how long each step took. Other commands that can take long show the same while they work.
@@ -46,7 +46,14 @@ After the answer, which is the same as before, a build adds this on standard err
 
 On Linux x86-64 only, with 4 threads.
 
-RESULTS
+- Tests of the lines as texts: widths down to one column, colors, numbers, what is written to redraw, and that nothing comes after a panic. Tests in a pseudo terminal: the lines go when the answer comes, Ctrl+C, a window that becomes narrow, and nothing moves with `--quiet`, `--json`, `TERM=dumb` or `CI`.
+- By hand in a pseudo terminal, reading every byte: `examples/mail` for three targets, for the first time and from the cache, a message in the middle, a mistake in the program, `NO_COLOR`.
+- Without a terminal, standard output of `build` is that of the program before this change, apart from the time, and standard error is empty.
+- Speed, 10 runs at a time, three times, before and after: building `examples/mail` for the web 433 to 435 ms and 436 to 446 ms, for all three targets from the cache 1064 to 1098 ms and 1068 to 1070 ms (without the first round, which filled the cache), checking it 76 to 77 ms and 76 to 78 ms.
+- `cargo fmt` and clippy are clean for the six crates. `mosaic_cli` type-checks for Windows, and `mosaic_play` for WebAssembly.
+- All tests of `mosaic_base`, `mosaic_bundle`, `mosaic_tools` and `mosaic_cli` pass, with `makes_programs` and `makes_libraries`, which are ignored otherwise. Of `mosaic_c`, those in the library, `driver` and `library` pass; the golden files and the other tests there weren't run.
+- In `mosaic_package`, up to three tests of the cache fail on the machine used, not always the same ones: `a_change_with_the_old_time`, `a_file_that_cannot_be_read` and `files_are_only_read_again_when_they_look_different`. They also fail with `graph.rs` as it was, which is the only file changed there. The reason isn't known.
+- `command_line::runs` fails if the tests are started in the background of a script (`cargo test &`): the shell has Ctrl+C ignored there, and programs keep it so. It was the same before.
 
 ## Open
 
