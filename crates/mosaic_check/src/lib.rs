@@ -3,6 +3,7 @@
 
 mod again;
 mod ahead;
+pub mod allow;
 mod apps;
 mod assets;
 mod background;

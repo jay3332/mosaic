@@ -1,0 +1,56 @@
+Warnings that the program allows.
+
+## a warning that is allowed
+func a() {
+  @allow(name.unused, "soon")
+  let b = 1
+  let c = 2
+}
+>> warning name.unused 4:7 `c`: nothing uses `c`
+>>   fix (likely): write `_`: 4:7 `c` -> `_`
+
+## not what stands in braces
+@allow(name.unused, "soon")
+func a() {
+  let b = 1
+}
+>> warning annotation.unused 1:1 `@allow(name.unused, "soon")`: nothing here gives `name.unused`, so there is nothing to allow
+>>   fix (certain): remove it: 1:1 `@allow(name.unused, "soon")⏎` -> ``
+>> warning name.unused 3:7 `b`: nothing uses `b`
+>>   fix (likely): write `_`: 3:7 `b` -> `_`
+
+## what it takes
+func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "" }
+@allow(call.unnamed)
+func a() -> string = save("a", true)
+@allow(call.unnamed, " ")
+func b() -> string = save("b", true)
+@allow("why", call.unnamed)
+func c() -> string = save("c", true)
+@allow
+func d() -> string = save("d", true)
+@allow(call.unamed, "why")
+func e() -> string = save("e", true)
+@allow(type.mismatch, "why")
+func f() -> string = save("f", true)
+@allow(call.unnamed, "why")
+func g() -> string = save("g", true)
+
+## inside of a component
+func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "" }
+component A {
+  @allow(call.unnamed, "one")
+  computed a = save("a", true)
+  Column {
+    @allow(call.unnamed, "two")
+    Text(
+      save("b", true),
+    )
+    Text(save("c", true))
+  }
+  @allow(call.unnamed, "three") Row { Text(save(a, true)) }
+}
+
+## nothing is unused while there are errors
+@allow(name.unused, "why")
+func a() -> int = "b"

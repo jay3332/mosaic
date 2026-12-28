@@ -10,13 +10,13 @@ use std::fmt;
 use mosaic_base::Span;
 
 use crate::ast::{
-    App, Arg, ArgKind, ArgMode, Block, Call, Case, Component, Condition, ConditionPart, Const,
-    Enum, Explore, Expr, ExprKind, Extend, Extern, ExternItem, Field, Func, FuncBody, Generic,
-    Gesture, Handler, Ident, Import, Item, ItemKind, Kernel, Lambda, Match, Member, MemberKind,
-    Module, Number, NumberValue, Param, Path, Pattern, PatternKind, Platform, Primitive,
-    Quantifier, Render, Service, Spec, SpecClauseKind, Stmt, StmtKind, StrLit, StrPart, Struct,
-    Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait, Type, TypeKind, TypeMember,
-    UnaryOp, Use,
+    Annotation, AnnotationPart, App, Arg, ArgKind, ArgMode, Block, Call, Case, Component,
+    Condition, ConditionPart, Const, Enum, Explore, Expr, ExprKind, Extend, Extern, ExternItem,
+    Field, Func, FuncBody, Generic, Gesture, Handler, Ident, Import, Item, ItemKind, Kernel,
+    Lambda, Match, Member, MemberKind, Module, Number, NumberValue, Param, Path, Pattern,
+    PatternKind, Platform, Primitive, Quantifier, Render, Service, Spec, SpecClauseKind, Stmt,
+    StmtKind, StrLit, StrPart, Struct, Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait,
+    Type, TypeKind, TypeMember, UnaryOp, Use,
 };
 
 /// A node: a label, where it is, and what is in it.
@@ -121,7 +121,26 @@ impl From<&Module> for Tree {
     fn from(module: &Module) -> Self {
         Tree::new("module")
             .docs(module.docs.as_ref())
+            .all(&module.annotations)
             .all(&module.items)
+    }
+}
+
+impl From<&Annotation> for Tree {
+    fn from(annotation: &Annotation) -> Self {
+        Tree::new("annotation")
+            .at(annotation.span)
+            .with(&annotation.name)
+            .all(&annotation.parts)
+    }
+}
+
+impl From<&AnnotationPart> for Tree {
+    fn from(part: &AnnotationPart) -> Self {
+        match part {
+            AnnotationPart::Name(name) => name.into(),
+            AnnotationPart::Text(text) => text.into(),
+        }
     }
 }
 

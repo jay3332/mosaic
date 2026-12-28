@@ -188,6 +188,7 @@ fn print_items<'a>(
         if i > 0 {
             walker.line_between(1);
         }
+        walker.annotations();
         walker.item(item);
         // What follows on the same line belongs to the item.
         walker.settle();

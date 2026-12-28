@@ -1,6 +1,7 @@
 Every kind of certain fix that a program in `cases` gets, by the code of its message. What `mosaic fix` does with it, it does
 without anybody looking. `certain.rs` says what to ask before a line is added.
 
+annotation.unused: remove it
 app.setting: put it in quotes
 asset.content: add the space
 asset.content: leave the comma out

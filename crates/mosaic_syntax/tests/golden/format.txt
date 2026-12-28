@@ -1273,3 +1273,77 @@ theme A {
     last = 1
   }
 }
+
+=== annotations
+/// About a.
+@allow( call.unnamed ,"one" , )
+const a: int = 1
+@allow(name.unused, "two")  @allow(call.swapped, "three") export func f() {
+  @allow(name.unused, "four")  let a = 1
+
+
+  @allow(name.unused, "five")
+
+  let b = 2
+  g(); @allow(name.unused, "six") let c = 3
+}
+struct A { @allow(style.literal, "b") a: int, b: int }
+enum B { case a, @allow(naming.case, "c") case b }
+component C {
+  // above
+  @allow(name.unused, "d") // behind
+  state a = 1
+  Row { @allow(layout.overflow, "e") Text("a") }
+}
+theme D { color { @allow(style.contrast, "f") text = #aaaaaa } }
+@allow(name.unused, "g")
+test "t" { }
+---
+/// About a.
+@allow(call.unnamed, "one")
+const a: int = 1
+
+@allow(name.unused, "two")
+@allow(call.swapped, "three")
+export func f() {
+  @allow(name.unused, "four")
+  let a = 1
+
+  @allow(name.unused, "five")
+  let b = 2
+  g()
+  @allow(name.unused, "six")
+  let c = 3
+}
+
+struct A {
+  @allow(style.literal, "b")
+  a: int
+  b: int
+}
+
+enum B {
+  case a
+  @allow(naming.case, "c")
+  case b
+}
+
+component C {
+  // above
+  @allow(name.unused, "d") // behind
+  state a = 1
+  Row {
+    @allow(layout.overflow, "e")
+    Text("a")
+  }
+}
+
+theme D {
+  color {
+    @allow(style.contrast, "f")
+    text = #aaaaaa
+  }
+}
+
+@allow(name.unused, "g")
+test "t" {}

@@ -62,6 +62,7 @@ impl<'a> Walker<'a> {
                 self.end_stmt(&stmts[i - 1]);
             }
             self.line_between(1);
+            self.annotations();
             self.stmt(stmt);
         }
     }
@@ -319,6 +320,7 @@ impl<'a> Walker<'a> {
             }
             for (i, item) in parts.iter().enumerate() {
                 w.line_between(1);
+                w.annotations();
                 part(w, item);
                 w.separate(sign, i + 1 < parts.len());
             }

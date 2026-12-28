@@ -94,6 +94,34 @@ impl<'a> Walker<'a> {
     pub fn part(&mut self) {
         self.skip_semis();
         self.line_between(1);
+        self.annotations();
+    }
+
+    /// The annotations of what follows, each on a line of its own.
+    pub fn annotations(&mut self) {
+        while self.next() == T::AtSign {
+            self.any();
+            self.any();
+            if self.next() == T::LParen {
+                self.any();
+                while !matches!(self.next(), T::RParen | T::Eof) {
+                    match (self.next(), self.nth(1)) {
+                        (T::Comma, T::RParen) => self.skip(T::Comma),
+                        (T::Comma, _) => {
+                            self.any();
+                            self.space();
+                        }
+                        (T::Str, _) => {
+                            self.plain_string();
+                        }
+                        _ => self.any(),
+                    }
+                }
+                self.tok(T::RParen);
+            }
+            self.doc.force();
+            self.line(1);
+        }
     }
 
     /// Adds parts as long as there are any. `part` adds one or returns false.
@@ -129,6 +157,7 @@ impl<'a> Walker<'a> {
             w.skip_semis();
             while !matches!(w.next(), T::RBrace | T::Eof) {
                 w.line_between(1);
+                w.annotations();
                 if let Some(inner) = field
                     && inner.name.span.start == w.start_of(usize::from(inner.is_private))
                 {
@@ -203,6 +232,7 @@ impl<'a> Walker<'a> {
             w.skip_semis();
             while !matches!(w.next(), T::RBrace | T::Eof) {
                 w.line_between(1);
+                w.annotations();
                 if w.next() == T::Case
                     && let Some(case) = cases.next()
                 {

@@ -27,6 +27,30 @@ pub struct Module {
     pub items: Vec<Item>,
     /// `//!` lines at the top, without the markers.
     pub docs: Option<String>,
+    /// Every annotation in the file, in order.
+    pub annotations: Vec<Annotation>,
+}
+
+/// `@allow(layout.overflow, "why")` in front of a declaration, a member, a statement or a view.
+#[derive(Clone, Debug)]
+pub struct Annotation {
+    /// From the `@` to the last bracket.
+    pub span: Span,
+    /// The name behind the `@`.
+    pub name: Ident,
+    /// What stands in the brackets.
+    pub parts: Vec<AnnotationPart>,
+    /// What it is about: what follows, up to each `{` and from each `}`, without what is between these.
+    pub covers: Vec<Span>,
+}
+
+/// One part of an annotation.
+#[derive(Clone, Debug)]
+pub enum AnnotationPart {
+    /// A name, which can have dots.
+    Name(Ident),
+    /// A text.
+    Text(StrLit),
 }
 
 /// A top-level declaration.
@@ -36,7 +60,7 @@ pub struct Item {
     pub exported: bool,
     /// `///` lines before it, without the markers.
     pub docs: Option<String>,
-    /// Everything from `export` or the keyword to the end.
+    /// Everything from the first annotation, `export` or the keyword to the end.
     pub span: Span,
     /// What it declares.
     pub kind: ItemKind,

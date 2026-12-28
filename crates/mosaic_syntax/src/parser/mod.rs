@@ -3,6 +3,7 @@
 //! Recursive descent, with precedence climbing for operators. The parser looks ahead but never goes back, so
 //! its time is linear. It always gives a tree: see [`recover`] for how it continues after a mistake.
 
+mod annotation;
 mod args;
 mod component;
 mod condition;
@@ -28,7 +29,7 @@ mod types;
 use mosaic_base::{Diagnostic, FileId, Severity, Span, Symbol};
 
 pub use self::args::handler_like_property;
-use crate::ast::{Block, Expr, ExprKind, Ident, Module, Type, TypeKind};
+use crate::ast::{Annotation, Block, Expr, ExprKind, Ident, Module, Type, TypeKind};
 use crate::lexer::{BraceInString, Lexed, lex};
 use crate::token::{Comment, CommentKind, Token, TokenKind as T};
 
@@ -66,7 +67,13 @@ pub fn parse(file: FileId, text: &str) -> Parsed {
     let mut parser = Parser::new(file, text);
     let docs = parser.module_docs();
     let items = parser.items();
-    parser.finish(Module { items, docs })
+    let mut annotations = std::mem::take(&mut parser.annotations);
+    annotations.sort_by_key(|annotation| annotation.span.start);
+    parser.finish(Module {
+        items,
+        docs,
+        annotations,
+    })
 }
 
 /// Parses one expression, for tools such as `mosaic eval` and watch windows.
@@ -133,6 +140,9 @@ struct Parser<'a> {
     prev: Token,
     /// The first comment not yet passed.
     comment: usize,
+    annotations: Vec<Annotation>,
+    /// The `///` lines above the annotations of what is read next.
+    kept_docs: Option<String>,
     ctx: Ctx,
     /// In the block of a `test`.
     in_test: bool,
@@ -172,6 +182,8 @@ impl<'a> Parser<'a> {
             braces_in_strings,
             names_beyond_ascii,
             comment: 0,
+            annotations: Vec::new(),
+            kept_docs: None,
             in_test: false,
             ctx: Ctx::BLOCK,
             depth: 0,
@@ -411,7 +423,7 @@ impl<'a> Parser<'a> {
 
     /// The `///` lines between the previous token and the current one.
     fn docs(&mut self) -> Option<String> {
-        let mut docs = None;
+        let mut docs = self.kept_docs.take();
         // Where the comment before ends. With one on the same line, `///` documents nothing.
         let mut before = None;
         while let Some(comment) = self.comments.get(self.comment)

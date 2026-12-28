@@ -38,6 +38,12 @@ impl Parser<'_> {
                 }
                 continue;
             }
+            let start = self.tok.span.start;
+            let annotations = self.annotations();
+            if annotations.is_some() && self.at(T::Eof) {
+                self.expected("a declaration");
+                break;
+            }
             if self.at_loose_member() {
                 self.loose_member(body);
                 (body, loose) = (true, true);
@@ -46,7 +52,12 @@ impl Parser<'_> {
             let before = self.pos;
             // The next declaration ends such a list.
             let is_in_list = std::mem::take(&mut self.recovery.is_in_list);
-            if let Some(item) = self.item() {
+            if let Some(mut item) = self.item() {
+                self.annotated(annotations);
+                if annotations.is_some() {
+                    self.annotated_import(&item);
+                    item.span.start = start;
+                }
                 items.push(item);
                 self.end_item();
                 (body, loose) = (false, self.recovery.is_in_list);
@@ -57,6 +68,20 @@ impl Parser<'_> {
             }
         }
         items
+    }
+
+    /// Imports are sorted, and those of one module are joined, so nothing can stand in front of one.
+    #[cold]
+    fn annotated_import(&mut self, item: &Item) {
+        if let (ItemKind::Import(_), Some(last)) = (&item.kind, self.annotations.last()) {
+            let gap = last.span.to(item.span.at_start());
+            let message = "nothing can stand in front of an `import`";
+            self.report(
+                Diagnostic::error("annotation.place", last.span, message)
+                    .note("`mosaic fmt` sorts the imports, and joins those of one module.")
+                    .fix(FixStatus::Likely, "remove it", gap, ""),
+            );
+        }
     }
 
     fn end_item(&mut self) {
@@ -384,8 +409,10 @@ impl Parser<'_> {
                 let base = self.colon_opens();
                 self.deeper(|p| {
                     while p.in_colon_block(base, false) {
+                        let annotations = p.annotations();
                         let before = p.pos;
                         p.beside(|p| member(p, before));
+                        p.annotated(annotations);
                         if p.pos == before {
                             p.no_member(what);
                             p.skip_one();
@@ -397,8 +424,10 @@ impl Parser<'_> {
                 return;
             }
             self.no_brace("`{`", |p| {
+                let annotations = p.annotations();
                 let before = p.pos;
                 p.beside(|p| member(p, before));
+                p.annotated(annotations);
                 if p.pos == before {
                     p.no_member(what);
                     p.skip_one();
@@ -419,8 +448,10 @@ impl Parser<'_> {
                     p.odd_comma(open);
                     continue;
                 }
+                let annotations = p.annotations();
                 let before = p.pos;
                 p.beside(|p| member(p, open));
+                p.annotated(annotations);
                 if p.pos == before {
                     p.no_member(what);
                     p.skip_one();

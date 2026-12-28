@@ -4,6 +4,8 @@ name: Try
 # - a push whose newest message ends with `[test mosaic_media mosaic_solver]`
 # - `gh workflow run try.yml --ref local/look-media -f crates='mosaic_media mosaic_solver'`, also for other systems.
 #   `-f skip='gallery::sizes'` leaves tests out that are known to fail, or need more memory than there is. Say so in the report
+#   `-f update=true` writes the expected texts of the checker, of JavaScript and of `mosaic bind` anew. They are in the artifact `expected`,
+#   as a patch: read every line before you keep it
 on:
   push:
     branches: ["local/**"]
@@ -14,6 +16,9 @@ on:
         required: true
       skip:
         description: Names of tests that don't run, with spaces between them
+      update:
+        description: Whether expected texts are written anew
+        type: boolean
       system:
         description: Where the tests run
         default: ubuntu-latest
@@ -78,6 +83,16 @@ jobs:
           npm install --no-save --prefix crates/mosaic_js playwright
           npx --prefix crates/mosaic_js playwright install --with-deps chromium
           echo "MOSAIC_BROWSER=1" >> "$GITHUB_ENV"
+      - if: inputs.update
+        run: echo "UPDATE=1" >> "$GITHUB_ENV"
       - run: cargo test $PARTS $FEATURES --no-fail-fast $SKIP
+      - if: always() && inputs.update
+        run: git diff -- crates > expected.patch
+      - if: always() && inputs.update
+        uses: actions/upload-artifact@v4
+        with:
+          name: expected
+          path: expected.patch
+          retention-days: 3
       - if: always() && runner.os == 'Linux'
         run: cargo fmt $PARTS --check && cargo clippy $PARTS $FEATURES --all-targets --no-deps -- -D warnings

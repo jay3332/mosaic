@@ -4,6 +4,7 @@
 //! first part of the codes. A new code needs an entry in its file; `tests.rs` says so if it is missing, and
 //! checks the examples.
 
+mod annotations;
 mod app;
 mod components;
 mod declarations;
@@ -44,6 +45,7 @@ pub struct Entry {
 
 /// The entries of each file here.
 const AREAS: &[&[Entry]] = &[
+    annotations::ENTRIES,
     app::ENTRIES,
     components::ENTRIES,
     declarations::ENTRIES,

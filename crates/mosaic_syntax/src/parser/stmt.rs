@@ -62,8 +62,10 @@ impl Parser<'_> {
     /// One statement and the end of its line, added to the pool of statements. Always makes progress unless a bracket
     /// closes here.
     pub(super) fn stmt_line(&mut self) {
+        let annotations = self.annotations();
         let before = self.pos;
         let read = self.beside(Self::stmt);
+        self.annotated(annotations);
         if self.pos == before {
             self.expected("a statement");
             if !is_closer(self.tok.kind) {

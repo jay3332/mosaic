@@ -3,6 +3,10 @@
 /// Codes with what they mean and how the right form looks, sorted.
 pub const CODES: &[(&str, &str)] = &[
     (
+        "annotation.place",
+        "An annotation such as `@allow(code, \"why\")` stands in front of a declaration, a member, a statement or a view, and not of an import.",
+    ),
+    (
         "naming.case",
         "Types, components, traits, themes and templates are named in UpperCamelCase, everything else in snake_case.",
     ),
@@ -20,7 +24,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "syntax.attribute",
-        "There are no attributes or decorators such as `@State`; members of a component start with their own words.",
+        "The only annotation is `@allow(code, \"why\")`, without spaces before its name and its `(`. Members of a component start with their own words, not with `@State`.",
     ),
     (
         "syntax.bare_block",

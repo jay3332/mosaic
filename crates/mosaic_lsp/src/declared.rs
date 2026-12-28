@@ -60,6 +60,7 @@ pub fn declaration(project: &Project, name: Span) -> Option<Declaration> {
     let module = mosaic_syntax::ast::Module {
         items: vec![item.clone()],
         docs: None,
+        annotations: Vec::new(),
     };
     let found = declarations(project.sources(), name.file, &module);
     found.into_iter().find(|declaration| {

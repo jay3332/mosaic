@@ -4219,3 +4219,30 @@ enum A { case a, func b() -> int = 1; case c }
 theme T { color { a = #ffffff, func b() -> Color = #000000 } }
 ---
 1:32 error syntax.misplaced at `func`: the functions of a theme stand directly in it, not in a group
+
+=== annotations with spaces
+@ allow (name.unused, "a")
+const a = 1
+---
+1:2 error syntax.attribute at ` `: `@` and its name stand together
+    fix (Certain): remove the space
+1:8 error syntax.attribute at ` `: the name and its `(` stand together
+    fix (Certain): remove the space
+---
+@allow(name.unused, "a")
+const a = 1
+
+=== an annotation in front of nothing
+func f() {
+  @allow(name.unused, "a")
+}
+---
+3:1 error syntax.expected at `}`: expected a statement, but found `}`
+
+=== an annotation in front of an import
+@allow(import.unused, "a")
+import a
+---
+1:1 error annotation.place at `@allow(import.unused, "a")`: nothing can stand in front of an `import`
+    note: `mosaic fmt` sorts the imports, and joins those of one module.
+    fix (Likely): remove it
