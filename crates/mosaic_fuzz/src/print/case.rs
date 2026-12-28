@@ -7,9 +7,8 @@ use crate::ast::Program;
 use crate::make::{Case, Watch};
 use crate::ui::Action;
 
-/// What stands before a line that says what is on the screen. It is too large for `char.from_code` of the numbers that
-/// programs count with, which do find the small ones.
-pub const SEEN: char = '\u{e002}';
+/// What stands before a line that says what is on the screen. No program prints it.
+pub const SEEN: char = '\u{f8f2}';
 
 /// Says everything that a test can know about each view, on one line. What has no role of its own is found as `generic`.
 const LOOK_AROUND: &str = r#"
@@ -22,7 +21,7 @@ func look_around<E>(view: TestView<E>) needs {} {
       all.push("${role.name} $words $flags ${json.encode(found.bounds)} ${json.encode(found.shown)}")
     }
   }
-  print("\u{e002}${all.join(" | ")}")
+  print("\u{f8f2}${all.join(" | ")}")
 }
 "#;
 
@@ -77,7 +76,7 @@ fn watched(program: &Program, app: usize, script: &[Action], watch: Watch) -> St
         Watch::Nothing => String::new(),
         _ => format!(
             "  print(\"{}picture ${{view.matches_picture(\"{name}\")}}\")\n",
-            "\\u{e002}"
+            "\\u{f8f2}"
         ),
     };
     out.push_str(&picture("first"));
