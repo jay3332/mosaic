@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 19;
+pub const INTERFACE: u32 = 20;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -297,20 +297,63 @@ pub struct Shadow {
 
 /// `mos_motion`
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Motion {
-    /// `instant`, `curve` or `spring`.
+    /// Which part of `value` counts. 0 is `instant`, without any.
     pub tag: u8,
-    /// `curve`: duration, x1, y1, x2, y2, delay. `spring`: stiffness, damping, mass, delay.
-    pub parts: [f64; 6],
+    /// The payload.
+    pub value: MotionValue,
 }
 
-/// `mos_opt_motion`
+/// The payload of [`Motion`].
 #[repr(C)]
-pub struct OptMotion {
+#[derive(Clone, Copy)]
+pub union MotionValue {
+    /// Tag 1: duration, x1, y1, x2, y2, delay.
+    pub curve: [f64; 6],
+    /// Tag 2: stiffness, damping, mass, delay.
+    pub spring: [f64; 4],
+    /// Tag 3.
+    pub steps: Steps,
+}
+
+/// `steps` of [`Motion`].
+#[repr(C)]
+#[derive(Clone, Copy)]
+#[allow(missing_docs)] // As in `std/core/style.mos`.
+pub struct Steps {
+    pub count: i32,
+    pub duration: f64,
+    pub delay: f64,
+}
+
+/// `T?`, for types without a spare value.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Opt<T> {
     /// Only means something if there is one.
-    pub value: Motion,
+    pub value: T,
     /// Whether there is one.
     pub has: bool,
+}
+
+impl<T> Opt<T> {
+    /// The value, if there is one.
+    pub const fn get(&self) -> Option<&T> {
+        if self.has { Some(&self.value) } else { None }
+    }
+}
+
+/// `mos_motions`
+#[repr(C)]
+#[derive(Clone, Copy)]
+#[allow(missing_docs)] // As in `std/core/style.mos`.
+pub struct Motions {
+    pub all: Opt<Motion>,
+    pub place: Opt<Motion>,
+    pub size: Opt<Motion>,
+    pub color: Opt<Motion>,
+    pub opacity: Opt<Motion>,
 }
 
 /// `mos_transition`
@@ -323,7 +366,7 @@ pub struct Transition {
     pub scale: f64,
     pub rotate: f64,
     pub collapse: bool,
-    pub motion: OptMotion,
+    pub motion: Opt<Motions>,
     pub delay: f64,
     pub repeats: u8,
     pub with_parent: bool,

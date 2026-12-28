@@ -1,6 +1,6 @@
 //! Views that change their place: among their siblings, or because they stand for another view with the same `shared`.
 
-use mosaic_abi::PropId;
+use mosaic_abi::{Part, PropId};
 use mosaic_layout::Rect;
 use mosaic_paint::{Affine, Point as PxPoint, Rect as PxRect};
 
@@ -123,7 +123,7 @@ pub(super) fn start_shifts(scene: &mut Scene) {
             if by.iter().all(|by| by.abs() < LEAST) {
                 continue;
             }
-            let motion = scene.motion_of(ix, PropId::Animate);
+            let motion = scene.motion_of(ix, Part::Place);
             let old = super::moving(scene, ix).and_then(|moving| moving.shift.as_ref());
             let moment = old.map(|old| old.flight.moment(now));
             let mut legs = by.map(|by| Leg::new(by, 0.0, 0.0));
@@ -213,7 +213,7 @@ pub(super) fn start_links(scene: &mut Scene) {
             continue;
         };
         let mut legs = legs;
-        let motion = match scene.motion_of(ix, PropId::Animate) {
+        let motion = match scene.motion_of(ix, Part::Place) {
             Motion::Instant => scene.motion.settle,
             motion => motion,
         };

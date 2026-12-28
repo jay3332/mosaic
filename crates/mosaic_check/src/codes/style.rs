@@ -19,6 +19,21 @@ theme Office {
 "#,
     ),
     error(
+        "motion.part",
+        "A motion is for a part of a view, not for one property",
+        "`Motions` has a motion for each of four parts: `place` for where a view is painted, `size` for what layout works with, `color` for what it is filled and drawn with, and `opacity`. What belongs to one part moves together, because it is seen as one change. The motion without a name is for all parts that aren't named. A `Motion` by itself is the same for all of them.",
+        r#"
+component Panel {
+  Box(animate: Motions(motion.settle, background: motion.quick), background: color.surface) { "One" }
+}
+"#,
+        r#"
+component Panel {
+  Box(animate: Motions(motion.settle, color: motion.quick), background: color.surface) { "One" }
+}
+"#,
+    ),
+    error(
         "style.condition",
         "This is only known in a `when`",
         "Whether the pointer is over a view, or the view is pressed or has the focus, is only known to the rules of its look: `when hovered { set background = color.hover }`. For anything else, listen to the event and keep a state.",

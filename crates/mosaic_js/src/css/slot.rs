@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use mosaic_abi::PropId;
 use mosaic_ir::{Expr, ExprKind, Program, StmtKind, Ty, TyId};
 
-use super::motion::Motion;
+use super::motion::{Motion, Motions};
 use super::text::{color, number, percent, px};
 use super::value::{self, Longer, bare, case, float, int, positive};
 
@@ -60,6 +60,8 @@ pub enum Format {
     Flip,
     /// Time, easing and delay.
     Motion,
+    /// The same of a part of `Motions`.
+    PartMotion(mosaic_abi::Part),
 }
 
 impl Format {
@@ -190,6 +192,7 @@ impl Reading {
             Format::Rows => value::rows(e),
             Format::Flip => if value::boolean(e) { FLIPPED } else { "1" }.into(),
             Format::Motion => Motion::new(e).text(),
+            Format::PartMotion(part) => Motions::new(e, None).of(*part).text(),
         })
     }
 
@@ -236,6 +239,7 @@ impl Reading {
             Format::Rows => call("rowsText", ""),
             Format::Flip => format!("{v}?'{FLIPPED}':1"),
             Format::Motion => call("motionText", ""),
+            Format::PartMotion(part) => call("motionText", &format!(",{}", *part as u8)),
         }
     }
 }

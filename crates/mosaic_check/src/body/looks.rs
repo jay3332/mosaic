@@ -52,7 +52,7 @@ impl Body<'_, '_> {
                 .or_else(|| self.corners(from, span)),
             "Insets" => self.edges(from, "Insets", span),
             "Font" => self.font(from, span),
-            "Motion" => Some(self.motion(from, span)),
+            "Motion" | "Motions" => Some(self.motion(from, span)),
             "Stop" if from == TypeTable::COLOR => Some(Instead {
                 note: "`gradient([…], angle: 90deg)` spreads colors evenly, and a `Stop` says where one of them is".into(),
                 fix: None,

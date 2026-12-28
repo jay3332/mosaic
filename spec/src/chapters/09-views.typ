@@ -232,8 +232,11 @@ A `Motion` turns the time $t$ since its start into a progress $p(t)$, which goes
 - *`.instant`*: $p(t) = 1$.
 - *`.curve(`$D, x_1, y_1, x_2, y_2$`)`*: $p(t) = 1$ for $t >= D$. Before, it is the $y$ of the point with $x = t\/D$ on the Bézier curve with the control points $(0, 0)$, $(x_1, y_1)$, $(x_2, y_2)$, $(1, 1)$. $x_1$ and $x_2$ are first limited to 0 to 1.
 - *`.spring(`$k, c, m$`)`*: $p(t) = 1 - x(t)$, where $x$ solves $m x'' + c x' + k x = 0$ with $x(0) = 1$ and $x'(0) = -v_0$. It ends, with $p = 1$, at the first time after which $|x|$ stays below 0.001. $v_0$ is the speed at the start, in distances per second, and is 0 unless the motion replaces another.
+- *`.steps(`$n, D$`)`*: $p(t) = floor(n t\/D)\/n$ for $t < D$, and 1 after that. Between two steps nothing changes.
 
-A motion with $D <= 0$, $k <= 0$, $c <= 0$ or $m <= 0$, or with a number in it that isn't finite, is `.instant`.
+A motion with $D <= 0$, $n <= 0$, $k <= 0$, $c <= 0$ or $m <= 0$, or with a number in it that isn't finite, is `.instant`.
+
+`m.length` is the time from the start of `m` to its end, with its delay, and 0 for one that is `.instant`. `m.after(d)` is `m` with $d$ added to its delay.
 
 The value shown at progress $p$ between $a$ and $b$ is:
 
@@ -249,9 +252,27 @@ The value shown at progress $p$ between $a$ and $b$ is:
   [everything else], [$b$ at once],
 )
 
+=== Parts of a view <views-motion-parts>
+
+What moves belongs to one of four parts:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Part][What belongs to it],
+  [`place`], [`offset_x`, `offset_y`, `scale`, `rotate`, the way of a view to another place within its parent, and that of `shared`],
+  [`size`], [`width`, `height` and their limits, `pad`, `gap`, `line_gap`, the thickness of borders, `radius`, and `collapse`],
+  [`color`], [`background`, `color`, the colors of borders, and `shadow`],
+  [`opacity`], [`opacity`, `blur` and `backdrop_blur`],
+)
+
+A value of the type `Motions` has a `Motion?` for each part, and one for `all`. The motion of a part is its own, or else that for `all`. If both are `none`, a part of `animate` is `.instant`, and a part of a transition has the motion of the theme.
+Where `Motions` are expected, a `Motion` $m$ becomes `Motions(`$m$`)`, which is the same for every part.
+
+#error-rule("motion.part")[An argument of `Motions(…)` has the name of a property and not of a part, or a `Motion(…)` is written with parts. The message names the part.]
+
 === Changes of a view <views-motion-animate>
 
-`animate: m` makes changes to the view itself gradual, with the motion $m$:
+`animate: m` makes changes to the view itself gradual, each with the motion that $m$ has for its part:
 
 - A change of a property that "moves" (#sec("appendix-properties-views")), whatever its cause: another argument, a `when` rule that starts or stops to hold, or another theme. If it is a property that affects layout, layout uses the value of the moment, and neighbors move along.
 - A change of the view's place within its parent, when siblings came, went or changed their order. The view is painted displaced by the distance to its old place, and the distance goes to 0. This doesn't change any layout. If a sibling only changes its size, the view moves with it at once. The sibling's own `animate` makes that gradual.
@@ -294,13 +315,13 @@ A `Transition` describes a look: `opacity` and `scale` are multiplied with the v
 The code of `exit` runs once more when the view leaves, with the values that the cells have then. So one handler can say how a view goes and take it away: the view knows it already. The names that a `for`, an `if` or a `match` binds keep the values that they had last, because there is no new item for them. So do the properties of a component that leaves, because its call doesn't run again: only a state that the code of `exit` reads itself, or through a computed value, is the new one.
 The conditions around the view may no longer hold then, so they prove nothing in this code (#sec("types-facts")). If it stops, the program goes on, and the view leaves with the value from before.
 
-- The motion is `motion` of the transition. If that is `none`, it is the token `motion.enter` or `motion.exit`. `delay` is added to the motion's own.
+- The motion is `motion` of the transition, where each part can have its own. If that is `none`, it is the token `motion.enter` or `motion.exit`. `delay` is added to the motion's own.
 - With `collapse: true`, the view's size along the main axis of its parent, and one gap next to it, are multiplied by the progress, and its contents are clipped. A leaving view with `collapse` keeps its place among its siblings until it is gone. In a parent without a main axis this is the height.
 - With `.forever`, `enter` starts over as soon as it ends. With `.back_and_forth`, it runs forward and backward in turn. The delay counts only before the first run. It stops when the view is removed.
 - If a view is made that has the same identity as one that is still leaving, the leaving one disappears, and `enter` starts from the look of the moment. The instance is new, with new state.
 
 *`shared`* links two places. If a view with the name $s$ is removed, and in the same frame another one with the name $s$ is made, neither `exit` nor `enter` runs for the two.
-Instead the new view is painted moved and scaled so that its box is where the old one was, and from there it goes to its own box. The motion is its `animate`, or `motion.settle` if that is `.instant`.
+Instead the new view is painted moved and scaled so that its box is where the old one was, and from there it goes to its own box. The motion is that of its `animate` for `place`, or `motion.settle` if that is `.instant`.
 If several views have the same name, the last one removed and the first one made are linked. Of the views that one statement of a view block removes, the last one in the order of the tree counts as the last. An empty name links nothing.
 
 *Reduced motion.* While `reduced_motion` is on, only opacity changes gradually. The offsets, `scale`, `rotate` and `collapse` of a transition are left out, so a leaving view fades where it is. All other changes are made at once, and nothing repeats: a repeating `enter` shows the view's normal look.

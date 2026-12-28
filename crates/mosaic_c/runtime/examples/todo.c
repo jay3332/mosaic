@@ -38,12 +38,12 @@ static MOS_LITERAL(s_circle_exclamation_point, 24, 24, "circle-exclamation-point
 static MOS_LITERAL(s_circle_exclamation_point_path, 67, 67, "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0zM12 8L12 12M12 16L12.01 16");
 
 static const mos_shadow no_shadow = {MOS_LIST_OF(mos_shadow_layers, mos_no_items)};
-static const mos_transition tooltip_enter = {0, 0, 4, 1, 0, false, {{MOS_MOTION_CURVE, {.curve = {120, 0, 0, 0.58, 1, 0}}}, true}, 0, MOS_REPEAT_ONCE, true};
-static const mos_transition tooltip_exit = {0, 0, 0, 1, 0, false, {{MOS_MOTION_CURVE, {.curve = {120, 0, 0, 0.58, 1, 0}}}, true}, 0, MOS_REPEAT_ONCE, true};
+static const mos_transition tooltip_enter = {0, 0, 4, 1, 0, false, {{.all = {{MOS_MOTION_CURVE, {.curve = {120, 0, 0, 0.58, 1, 0}}}, true}}, true}, 0, MOS_REPEAT_ONCE, true};
+static const mos_transition tooltip_exit = {0, 0, 0, 1, 0, false, {{.all = {{MOS_MOTION_CURVE, {.curve = {120, 0, 0, 0.58, 1, 0}}}, true}}, true}, 0, MOS_REPEAT_ONCE, true};
 static const mos_icon list_checks = {MOS_STR(s_list_checks), 24, MOS_STR(s_list_checks_path), 2, 0, false};
-static const mos_transition check_enter = {0, 0, 0, 0.4, 0, false, {{MOS_MOTION_CURVE, {.curve = {120, 0, 0, 0.58, 1, 0}}}, true}, 0, MOS_REPEAT_ONCE, true};
+static const mos_transition check_enter = {0, 0, 0, 0.4, 0, false, {{.all = {{MOS_MOTION_CURVE, {.curve = {120, 0, 0, 0.58, 1, 0}}}, true}}, true}, 0, MOS_REPEAT_ONCE, true};
 static const mos_icon check = {MOS_STR(s_check), 24, MOS_STR(s_check_path), 2, 0, false};
-static const mos_transition toast_enter = {0, 0, 16, 0.96, 0, false, {{MOS_MOTION_SPRING, {.spring = {420, 38, 1, 0}}}, true}, 0, MOS_REPEAT_ONCE, true};
+static const mos_transition toast_enter = {0, 0, 16, 0.96, 0, false, {{.all = {{MOS_MOTION_SPRING, {.spring = {420, 38, 1, 0}}}, true}}, true}, 0, MOS_REPEAT_ONCE, true};
 static const mos_transition toast_exit = {0, 0, 0, 0.96, 0, false, {.has = false}, 0, MOS_REPEAT_ONCE, true};
 static const mos_icon circle_check = {MOS_STR(s_circle_check), 24, MOS_STR(s_circle_check_path), 2, 0, false};
 static const mos_icon circle_exclamation_point = {MOS_STR(s_circle_exclamation_point), 24, MOS_STR(s_circle_exclamation_point_path), 2, 0, false};

@@ -468,6 +468,16 @@ test('from right to left: a view that stays on the screen does not seem to move'
 });
 test('motions and transitions that the program computes', () => {
   same(m.motionOf({ _tag: 0 }), { _ease: 'linear', _ms: 0, _wait: 0, _spring: undefined });
+  same(m.motionOf({ _tag: 3, _0: 4, _1: 200, _2: 10 }), { _ease: 'steps(4)', _ms: 200, _wait: 10, _spring: undefined });
+  same(m.motionOf({ _tag: 3, _0: 0, _1: 200, _2: 0 })._ms, 0);
+  // Each part has its own, or that for all, or none.
+  const steps = { _tag: 3, _0: 4, _1: 200, _2: 10 };
+  const color = { $color: steps }, all = { $all: steps, $color: { _tag: 0 } };
+  same([0, 2].flatMap(i => [m.motionOf(all, i)._ms, m.motionOf(color, i)._ms, m.motionOf({}, i)._ms]), [200, 0, 0, 0, 200, 0]);
+  same(m.motionsOf(color, slow, 5)._parts.map(p => [p._ms, p._wait]), [0, 1, 2, 3].map(i => i === 2 ? [200, 15] : [slow._ms, slow._wait + 5]));
+  const both = { ...slow, _parts: [slow, slow, slow, { ...slow, _ms: 100 }] }, view = document.body.appendChild(document.createElement('i'));
+  same(m.playParts(view, { opacity: 0, transform: 'scale(.5)' }, {}, both, {}).map(a => [['transform', 'opacity'].filter(name => name in a.effect.getKeyframes()[0]).join(), a.effect.getTiming().duration]), [['transform', 1000], ['opacity', 100]]);
+  same(m.playParts(view, { opacity: 0, transform: 'scale(.5)' }, {}, slow, {}).length, 1), view.remove();
   const t = m.transitionOf({ $opacity: 0, $scale: .9, $offset_x: 4, $offset_y: 0, $rotate: 0, $motion: undefined, $delay: 50, $collapse: false, $with_parent: true }, slow);
   same([t._look.opacity, t._motion._wait, t._collapse], [0, 50, false]);
   const el = document.body.appendChild(document.createElement('i'));

@@ -41,6 +41,17 @@ The theme has motions for the usual cases:
 | `motion.enter`, `motion.exit` | What comes and goes |
 | `motion.page` | Large parts of the screen |
 
+A `Motion` is the same for everything that changes. If the color should answer at once while the rest takes its time, give each part its own: `animate: Motions(motion.settle, color: motion.quick)`. There are four parts:
+
+| Part | What moves with it |
+|---|---|
+| `place` | `offset_x`, `offset_y`, `scale`, `rotate`, and the way to another place in a list |
+| `size` | `width`, `height`, `pad`, `gap`, `radius`, and how thick a border is |
+| `color` | `background`, `color`, the color of a border, and `shadow` |
+| `opacity` | `opacity` and `blur` |
+
+The first motion, without a name, is for all parts that you don't name.
+
 ## Come and go
 
 `enter` says from where a view comes, `exit` where it goes. The view is written as usual, behind an `if` or in a `for`:
@@ -98,6 +109,8 @@ export component App {
 
 A view that leaves can't be clicked any more, and if it comes back in the meantime, it turns around where it is.
 
+In a list that appears as a whole, let each row wait a little longer than the one before it: `enter: .slide_up.after(30ms * index)`. `after` works on motions too, and `motion.settle.length` says how long one takes.
+
 You can write your own way of coming in: `enter: Transition(opacity: 0%, scale: 0.9, rotate: -3deg, motion: spring(stiffness: 200.0, damping: 14.0))`. It says how the view looks *before* it is there. The less a spring is damped, the more it swings.
 
 ## From one place to another
@@ -136,7 +149,7 @@ The line slides from one title to the next, although each title has a line of it
 
 ## All the time
 
-For something that never stops, repeat the way in: `enter: Transition(rotate: -360deg, motion: linear(1s), repeats: .forever)`. No code of the program runs for that, so it costs almost nothing. `Spinner` and `Skeleton` in the library are made like this.
+For something that never stops, repeat the way in: `enter: Transition(rotate: -360deg, motion: linear(1s), repeats: .forever)`. No code of the program runs for that, so it costs almost nothing. `Spinner` and `Skeleton` in the library are made like this. With `motion: steps(8, 800ms)` it jumps from place to place instead, like the hand of a clock.
 
 ## Less is more
 

@@ -21,6 +21,8 @@ pub(crate) enum Way {
     Curve { duration: f64, points: [f64; 4] },
     /// How fast it would swing without damping, in radians per second, and how fast that dies away.
     Spring { swing: f64, damping: f64 },
+    /// This many, all of the same size and length.
+    Steps { count: f64, duration: f64 },
 }
 
 /// Where a motion is at a time.
@@ -96,6 +98,23 @@ impl Way {
                 };
                 (way, f64::from(delay))
             }
+            Motion::Steps {
+                count,
+                duration,
+                delay,
+            } => {
+                if count == 0 || duration.is_nan() || duration <= 0.0 {
+                    return (Self::Jump, 0.0);
+                }
+                if !duration.is_finite() || !delay.is_finite() {
+                    return (Self::Jump, 0.0);
+                }
+                let way = Self::Steps {
+                    count: f64::from(count),
+                    duration: f64::from(duration) / 1000.0,
+                };
+                (way, f64::from(delay))
+            }
         }
     }
 
@@ -127,6 +146,26 @@ impl Way {
                 }
             }
             Self::Spring { swing, damping } => spring(swing, damping, t),
+            Self::Steps { count, duration } => {
+                let done = steps_done(count, duration, t);
+                if t >= duration || done >= count {
+                    return Self::Jump.at(0.0);
+                }
+                Moment {
+                    left: 1.0 - done / count,
+                    ..Moment::START
+                }
+            }
+        }
+    }
+
+    /// When it is somewhere else than `t` seconds after its start. Nothing for one that moves all the time.
+    pub fn next_step(&self, t: f64) -> Option<f64> {
+        match *self {
+            Self::Steps { count, duration } => {
+                Some((steps_done(count, duration, t) + 1.0) / count * duration)
+            }
+            _ => None,
         }
     }
 
@@ -134,10 +173,15 @@ impl Way {
     pub fn length(&self, distance: f64, speed: f64) -> f64 {
         match *self {
             Self::Jump => 0.0,
-            Self::Curve { duration, .. } => duration,
+            Self::Curve { duration, .. } | Self::Steps { duration, .. } => duration,
             Self::Spring { swing, damping } => rest(swing, damping, distance, speed),
         }
     }
+}
+
+/// How many steps are behind it. One counts at its own time, whatever the rounding.
+fn steps_done(count: f64, duration: f64, t: f64) -> f64 {
+    (count * t / duration + 1e-9).floor()
 }
 
 /// The y of the point of a `cubic-bezier` with this x, and how steep it is there.
@@ -461,6 +505,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn steps() {
+        let way = |count, duration| {
+            let motion = Motion::Steps {
+                count,
+                duration,
+                delay: 30.0,
+            };
+            Way::of(&motion)
+        };
+        let (four, delay) = way(4, 800.0);
+        assert_eq!((delay, four.length(1.0, 0.0)), (30.0, 0.8));
+        let left = [-0.1, 0.0, 0.19, 0.2, 0.39, 0.6, 0.79, 0.8, 2.0].map(|t| four.at(t).left);
+        assert_eq!(left, [1.0, 1.0, 1.0, 0.75, 0.75, 0.25, 0.25, 0.0, 0.0]);
+        assert_eq!(four.at(0.5).left_speed, 0.0);
+        assert!(!four.keeps_speed());
+        assert_eq!(four.next_step(0.25), Some(0.4));
+        assert_eq!(way(0, 800.0), (Way::Jump, 0.0));
+        assert_eq!(way(4, 0.0), (Way::Jump, 0.0));
+        assert_eq!(way(4, f32::NAN), (Way::Jump, 0.0));
     }
 
     #[test]

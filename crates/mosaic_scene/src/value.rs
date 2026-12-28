@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{Blend, Extent, PropId, Repeat, ValueKind};
+use mosaic_abi::{Blend, Extent, Part, PropId, Repeat, ValueKind};
 use mosaic_paint::FillRule;
 
 use crate::Str;
@@ -35,8 +35,10 @@ pub enum Value {
     Paint(Rc<Paint>),
     /// Shadow layers.
     Shadow(Rc<[ShadowLayer]>),
-    /// How changes move.
+    /// How changes move, the same for all parts.
     Motion(Rc<Motion>),
+    /// How changes move, for each part.
+    Motions(Rc<Motions>),
     /// How a view comes or goes.
     Transition(Rc<Transition>),
     /// Grid columns.
@@ -160,6 +162,62 @@ pub enum Motion {
         /// Wait before it starts, in ms.
         delay: f32,
     },
+    /// In steps of the same size and length, the last at the end. Times in ms.
+    Steps {
+        /// How many. Without one, it is at once.
+        count: u32,
+        /// How long all of them take.
+        duration: f32,
+        /// Wait before it starts.
+        delay: f32,
+    },
+}
+
+/// How each part of a view moves. The program fills in what counts for a part that the source leaves out.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct Motions {
+    /// Where it is painted.
+    pub place: Motion,
+    /// How large it is.
+    pub size: Motion,
+    /// What it is filled and drawn with.
+    pub color: Motion,
+    /// How much of it can be seen.
+    pub opacity: Motion,
+}
+
+impl Motions {
+    /// The motion of one part.
+    pub fn of(&self, part: Part) -> Motion {
+        match part {
+            Part::Place => self.place,
+            Part::Size => self.size,
+            Part::Color => self.color,
+            Part::Opacity => self.opacity,
+        }
+    }
+
+    /// The same, to give it another one.
+    pub const fn of_mut(&mut self, part: Part) -> &mut Motion {
+        match part {
+            Part::Place => &mut self.place,
+            Part::Size => &mut self.size,
+            Part::Color => &mut self.color,
+            Part::Opacity => &mut self.opacity,
+        }
+    }
+}
+
+impl From<Motion> for Motions {
+    /// The same for all parts.
+    fn from(motion: Motion) -> Self {
+        Self {
+            place: motion,
+            size: motion,
+            color: motion,
+            opacity: motion,
+        }
+    }
 }
 
 /// How a view comes or goes: how it differs from its normal look at the far end.
@@ -178,7 +236,7 @@ pub struct Transition {
     /// Takes no room there, so its neighbors move gradually.
     pub collapse: bool,
     /// How it gets there. The program fills in the theme's choice when the source leaves it out.
-    pub motion: Motion,
+    pub motion: Motions,
     /// Wait before it starts, in ms, added to the motion's own.
     pub delay: f32,
     /// Whether it runs again.
@@ -251,7 +309,7 @@ impl Value {
                 | (Self::Font(_), ValueKind::Font)
                 | (Self::Paint(_), ValueKind::Paint)
                 | (Self::Shadow(_), ValueKind::Shadow)
-                | (Self::Motion(_), ValueKind::Motion)
+                | (Self::Motion(_) | Self::Motions(_), ValueKind::Motion)
                 | (Self::Transition(_), ValueKind::Transition)
                 | (Self::Tracks(_), ValueKind::Tracks)
                 | (Self::Image(_), ValueKind::Image)
@@ -309,6 +367,7 @@ impl PartialEq for Value {
             (Self::Paint(a), Self::Paint(b)) => Rc::ptr_eq(a, b) || a == b,
             (Self::Shadow(a), Self::Shadow(b)) => Rc::ptr_eq(a, b) || a == b,
             (Self::Motion(a), Self::Motion(b)) => Rc::ptr_eq(a, b) || a == b,
+            (Self::Motions(a), Self::Motions(b)) => Rc::ptr_eq(a, b) || a == b,
             (Self::Transition(a), Self::Transition(b)) => Rc::ptr_eq(a, b) || a == b,
             (Self::Tracks(a), Self::Tracks(b)) => Rc::ptr_eq(a, b) || a == b,
             (Self::Image(a), Self::Image(b)) => a == b,
@@ -343,7 +402,7 @@ impl Default for Transition {
             scale: 1.0,
             rotate: 0.0,
             collapse: false,
-            motion: Motion::Instant,
+            motion: Motions::default(),
             delay: 0.0,
             repeats: Repeat::Once,
             with_parent: false,

@@ -79,7 +79,7 @@ impl<'p> Gen<'p> {
                         }
                         None => {
                             self.hears(Listener::Springs);
-                            self.call("motionOf", vec![value], Span::default())
+                            self.call("motionsOf", vec![value], Span::default())
                         }
                     };
                     let value = js::Expr::cond(is_none, js::Expr::Undefined, made);
@@ -197,7 +197,7 @@ impl<'p> Gen<'p> {
         stmts.extend(more);
         let made = if name == "_motion" {
             self.hears(Listener::Springs);
-            self.call("motionOf", vec![value.clone()], Span::default())
+            self.call("motionsOf", vec![value.clone()], Span::default())
         } else {
             let usual = self.usual_motion(name);
             self.call("transitionOf", vec![value.clone(), usual], Span::default())
