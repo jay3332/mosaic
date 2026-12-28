@@ -382,8 +382,12 @@ impl Terms {
                     let count = items.len() as i32;
                     return self.int(count.into());
                 }
-                // It stops for a number below 0.
-                ("List.filled", [count, _]) => return *count,
+                // It gives an empty list for a number below 0.
+                ("List.filled", [count, _]) => {
+                    let count = *count;
+                    let none = self.int(0);
+                    return self.max(count, none);
+                }
                 (name, [list, ..]) if KEEP_COUNT.contains(&name) => {
                     let list = *list;
                     return self.count(list);

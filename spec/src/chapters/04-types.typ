@@ -825,7 +825,7 @@ What is true for another reason, for example by a product of two variables or th
 `T[n]` is the refinement type `List<T> where self.count == n`, the same one wherever it is written with the same `T` and `n`. In `T[m][n]`, `m` lists have `n` items each.
 
 - `n` is written as a whole number from 0 to 2147483647. `T` mentions no type parameter.
-- For the question whether a condition follows, `count` of a list literal is the number of its items, `count` of `List.filled(k, x)` is `k`, and `count` of `xs.map(f)`, `xs.reversed()`, `xs.sorted()`, `xs.sorted(by: f)` and `xs.enumerated()` is `xs.count`.
+- For the question whether a condition follows, `count` of a list literal is the number of its items, `count` of `List.filled(k, x)` is `max(k, 0)`, and `count` of `xs.map(f)`, `xs.reversed()`, `xs.sorted()`, `xs.sorted(by: f)` and `xs.enumerated()` is `xs.count`.
 - In a place, `xs[i] = e`, `xs[i] += e` and changes of a part of `xs[i]` are allowed, and so is `xs.swap(i, j)`, although `xs` has a refinement type: they keep the count. This holds for `T[n]` itself, and not for a type that has another condition on top of it.
 
 #error-rule("type.fixed")[The number isn't a whole number in this range, or the type of the items mentions a type parameter.]
