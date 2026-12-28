@@ -139,7 +139,7 @@ extend int: «Beta» { func b() -> int = 2 }
 === type.unknown_member
 trait Alpha { type Beta; func a() -> Beta }
 func alpha<T: Alpha>(b: T) -> T.«‹Beta¦Elem›» = b.a()
-=== trait.parameter
+=== trait.parameter warning
 trait Alpha‹¦<Beta>› { func a() -> ‹int¦Beta› }
 === trait.unclear_type
 trait Alpha { type Key; func a() -> Key }
@@ -349,7 +349,7 @@ struct Alpha { a: int; func +(other: Alpha) -> ‹Alpha¦float› = ‹other¦1.
 === operator.twice
 struct Alpha { a: int; func *(by: int) -> Alpha = self; func ‹+¦*›(by: float) -> Alpha = self }
 === operator.lost_part warning
-struct Alpha { a: int; b: int; func +(other: Alpha) -> Alpha = Alpha(a + other.a, ‹b + other.b¦b›) }
+struct Alpha { a: int; b: int; func «+»(other: Alpha) -> Alpha = Alpha(a + other.a, ‹b + other.b¦b›) }
 === operator.foreign
 struct Alpha { a: int }
 extend int { func ‹alpha¦*›(by: float) -> Alpha = Alpha(1) }
