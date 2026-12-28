@@ -488,7 +488,12 @@ mod tests {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std/core");
         let mut missing = Vec::new();
         for file in std::fs::read_dir(folder).expect("the library") {
-            let text = std::fs::read_to_string(file.expect("a file").path()).expect("a text");
+            let file = file.expect("a file");
+            // Only who imports `std.cli` has its names, and no file of bindings does.
+            if file.file_name().to_string_lossy().starts_with("cli") {
+                continue;
+            }
+            let text = std::fs::read_to_string(file.path()).expect("a text");
             for line in text.lines() {
                 let words: Vec<&str> = line.split([' ', '<', '(', '{', ':']).collect();
                 let name = match words.as_slice() {

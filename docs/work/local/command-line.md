@@ -1,6 +1,6 @@
 # Programs for the command line
-Status: working
-Updated: 2026-12-28 11:13 UTC
+Status: ready
+Updated: 2026-12-28 11:33 UTC
 Paths: std/core/cli.mos, std/core/cli_options.mos, `run` in `app` (mosaic_check, mosaic_ir, mosaic_interp, mosaic_c, mosaic_rt, mosaic_preview, mosaic_tools, mosaic_cli), examples/command_line, docs/guide/21-command-line.md, the chapter on apps in `spec`
 
 The first step of the section on the command line in [reach.md](../../design/reach.md): `app Names { run = main }` with `main(args: List<string>) -> int`, and `std.cli` with typed arguments and a service to print, complain and read. Views below the prompt (`cli.show`) are the second step and not a part of this branch.
@@ -30,6 +30,8 @@ The tests ran with a limit of 4 GB of address space for each program, and some n
 - "functions that call themselves" in the golden cases of `const_funcs` needs a stack of 1 GB and fails. It does so without this branch too.
 - `mosaic_c`: the unit tests and `driver`, `golden` and `library` pass. **`tasks`, `blocks`, `callbacks`, `externs`, `kernels`, `later` and `std` failed and say nothing about this branch**, because the address sanitizer can't start or a thread has no room. One test of `locale` failed for the same reason. The job "Native" has to run them.
 - `mosaic_c --test core` fails with gcc, which refuses `edges.c` ("might be clobbered by longjmp"). This branch doesn't change that file. With clang all 21 programs are right.
+
+On GitHub, *Whole* (run 52283731545) found three lists that didn't know the new module: a wrong program for `app.run` and for `cli.options`, the components of the library that show nothing, and the names that only an import brings. They are corrected and pass. What else fails there fails without this branch, too: `everything_in_the_library_fits` and `edges_do_the_same`.
 
 Not run: anything on macOS and Windows, `tools/libraries.py`, `crates/mosaic_rt/tools/notices.py --check`, and `crates/mosaic_c/runtime/tests/run.py` by itself. The specification wasn't built, because there was no Typst; its scripts for the grammar and the tables pass.
 

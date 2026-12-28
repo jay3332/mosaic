@@ -29,6 +29,9 @@ fn is_left_out(name: &str) -> bool {
         "int.padded",
         "string.pad_",
         "string.repeated",
+        // The help of programs for the command line, whose columns are as wide as `cells` says.
+        "help",
+        "table",
         "Reader.this",
         "other_cases",
         // The two stand-ins for a system are in different time zones.
