@@ -41,8 +41,7 @@ export extend Editor {
       if let handle = handle_at(frame, place, camera.zoom, touch.hold) {
         if !is_on_point {
           grab.next = next_under(touch, under(place))
-          act =
-            if handle == .rotation { .turning } else { .stretching(handle, place.minus(grip(frame, handle))) }
+          act = if handle == .rotation { .turning } else { .stretching(handle, place - grip(frame, handle)) }
           return
         }
       }
@@ -134,13 +133,13 @@ export extend Editor {
         Selection.of(names).with(open: if let group = open { copies.names[group] ?? group } else { none }),
       )
     }
-    let way = camera.on_board(touch.place).minus(camera.on_board(grab.touch.place))
+    let way = camera.on_board(touch.place) - camera.on_board(grab.touch.place)
     let ids = chosen
     let corner = corner_of(grab.board.bounds_of(grab.board.some(Set.from(ids))))
     let free = if touch.held.shift { straightened(way) } else { way }
     var by = free
     if let grid = grid_for(touch.held) {
-      let near = on_grid(corner.plus(free), grid).minus(corner)
+      let near = on_grid(corner + free, grid) - corner
       by = Vec(if free.x == 0.0 { 0.0 } else { near.x }, if free.y == 0.0 { 0.0 } else { near.y })
     }
     board = grab.board.moved(ids, by: by)
@@ -180,7 +179,7 @@ export extend Editor {
     let is_far = touch.place.distance(grab.touch.place) >= 10.0
     if touch.held.alt && !grab.has_moved && !is_far { return }
     grab.has_moved = true
-    let place = near(camera.on_board(touch.place).minus(offset), touch.held)
+    let place = near(camera.on_board(touch.place) - offset, touch.held)
     let by = Stretch(handle, keeps_ratio: touch.held.shift, is_centered: touch.held.alt)
     if let next = grab.board.stretched(chosen, place, by) { board = next }
   }

@@ -62,6 +62,16 @@ pub fn ty(program: &Program, id: TyId) -> String {
     out
 }
 
+/// The type arguments that are written: those behind them follow from them.
+fn written_args<'a>(generics: &[GenericParam], args: &'a [TyId]) -> &'a [TyId] {
+    let hidden = generics
+        .iter()
+        .rev()
+        .take_while(|g| !g.is_written())
+        .count();
+    &args[..args.len().saturating_sub(hidden)]
+}
+
 fn write_ty(program: &Program, id: TyId, out: &mut String) {
     let list = |out: &mut String, items: &[TyId]| {
         for (i, item) in items.iter().enumerate() {
@@ -108,8 +118,14 @@ fn write_ty(program: &Program, id: TyId, out: &mut String) {
         Ty::List(item) => named(out, "List", &[*item]),
         Ty::Map(key, value) => named(out, "Map", &[*key, *value]),
         Ty::Set(item) => named(out, "Set", &[*item]),
-        Ty::Struct(id, args) => named(out, program.structs[*id].name.as_str(), args),
-        Ty::Enum(id, args) => named(out, program.enums[*id].name.as_str(), args),
+        Ty::Struct(id, args) => {
+            let of = &program.structs[*id];
+            named(out, of.name.as_str(), written_args(&of.generics, args));
+        }
+        Ty::Enum(id, args) => {
+            let of = &program.enums[*id];
+            named(out, of.name.as_str(), written_args(&of.generics, args));
+        }
         Ty::Refined(id) => out.push_str(program.refined[*id].name.as_str()),
         Ty::Func {
             is_async,

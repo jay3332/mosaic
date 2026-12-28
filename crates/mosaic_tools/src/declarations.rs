@@ -85,6 +85,8 @@ pub enum PartKind {
     State,
     /// A computed value.
     Computed,
+    /// A type that belongs to a trait, or what a type gives for one.
+    Type,
     /// A constant in a type.
     Const,
     /// A function.
@@ -103,6 +105,7 @@ impl PartKind {
             Self::Case => "case",
             Self::State => "state",
             Self::Computed => "computed",
+            Self::Type => "type",
             Self::Const => "const",
             Self::Func => "func",
             Self::Token => "token",
@@ -326,7 +329,11 @@ impl Source<'_> {
             ItemKind::Trait(t) => {
                 found = Declaration::new(Kind::Trait, t.name);
                 found.head.push_str(&self.generics(&t.generics));
-                found.parts = t.funcs.iter().map(|f| self.func_part(f)).collect();
+                if !t.above.is_empty() {
+                    let above: Vec<String> = t.above.iter().map(|ty| self.text(ty.span)).collect();
+                    found.head.push_str(&format!(": {}", above.join(" + ")));
+                }
+                found.parts = t.members.iter().map(|m| self.trait_part(m)).collect();
             }
             ItemKind::Extend(e) => {
                 let ty = self.text(e.ty.span);
@@ -569,6 +576,30 @@ impl Source<'_> {
         part(PartKind::Case, case.name, text, &case.docs)
     }
 
+    fn trait_part(&self, member: &ast::TraitMember) -> Part {
+        match member {
+            ast::TraitMember::Type(of) => {
+                let mut text = format!("type {}", of.name.name);
+                if !of.bounds.is_empty() {
+                    let bounds: Vec<String> = of.bounds.iter().map(|b| self.text(b.span)).collect();
+                    text.push_str(&format!(": {}", bounds.join(" + ")));
+                }
+                if let Some(ty) = &of.default {
+                    text.push_str(&format!(" = {}", self.text(ty.span)));
+                }
+                part(PartKind::Type, of.name, text, &of.docs)
+            }
+            ast::TraitMember::Const(of) => {
+                let mut text = format!("const {}: {}", of.name.name, self.text(of.ty.span));
+                if let Some(value) = &of.value {
+                    text.push_str(&format!(" = {}", self.value(value.span)));
+                }
+                part(PartKind::Const, of.name, text, &of.docs).with_value(of.value.as_ref())
+            }
+            ast::TraitMember::Func(f) => self.func_part(f),
+        }
+    }
+
     fn members<'a>(&'a self, members: &'a [TypeMember]) -> impl Iterator<Item = Part> + 'a {
         members.iter().map(|member| {
             let part = match member {
@@ -587,6 +618,10 @@ impl Source<'_> {
                     part(PartKind::Computed, *name, text, docs).with_value(value.as_ref())
                 }
                 TypeMember::Func(f) => self.func_part(f),
+                TypeMember::Type { docs, name, ty } => {
+                    let text = format!("type {} = {}", name.name, self.text(ty.span));
+                    part(PartKind::Type, *name, text, docs)
+                }
             };
             part.private(member.is_private())
         })
@@ -733,11 +768,14 @@ impl Source<'_> {
         }
         let generics = generics.iter().map(|generic| {
             let bounds: Vec<_> = generic.bounds.iter().map(|b| self.text(b.span)).collect();
-            if bounds.is_empty() {
-                generic.name.name.to_string()
-            } else {
-                format!("{}: {}", generic.name.name, bounds.join(" + "))
+            let mut text = generic.name.name.to_string();
+            if !bounds.is_empty() {
+                text.push_str(&format!(": {}", bounds.join(" + ")));
             }
+            if let Some(default) = &generic.default {
+                text.push_str(&format!(" = {}", self.text(default.span)));
+            }
+            text
         });
         format!("<{}>", generics.collect::<Vec<_>>().join(", "))
     }

@@ -11,7 +11,7 @@ export struct Moment {
     Moment(Date.at(instant, offset), time: Time.at(instant, offset))
 
   func instant(offset: Duration) -> Instant =
-    day.start(offset).plus(1h * time.hour + 1min * time.minute + 1s * time.second)
+    day.start(offset) + 1h * time.hour + 1min * time.minute + 1s * time.second
 
   /// `2026-03-31 09:05`.
   computed text: string = "${day.iso} ${time.iso.slice(0, 5)}"
@@ -93,7 +93,7 @@ export struct Maintenance {
     let start = Moment(day, time: from).instant(offset)
     let limit = last?.instant(offset)
     if let end = limit, start.ms >= end.ms { return none }
-    let slot = Slot(start, end: start.plus(shortened(duration, start, limit)))
+    let slot = Slot(start, end: start + shortened(duration, start, limit))
     let begin = first?.instant(offset) ?? start
     if slot.end.ms <= begin.ms { return none }
     return if start.ms < begin.ms { slot.with(start: begin) } else { slot }
@@ -109,7 +109,7 @@ func is_inside(now: Instant, slot: Slot) -> bool = now.ms > slot.start.ms && now
 
 /// How long something goes on that must be over at `limit`.
 func shortened(duration: Duration, start: Instant, limit: Instant?) -> Duration =
-  if let end = limit { min(duration, end.since(start)) } else { duration }
+  if let end = limit { min(duration, end - start) } else { duration }
 
 /// The order of the list: what goes on comes first, and then what will.
 export func in_order(all: List<Maintenance>, now: Instant, offset: Duration) -> List<Maintenance> =
@@ -144,10 +144,10 @@ const morning: Moment = Moment(Date(2024, 3, 7), time: Time(10, 0))
 /// A Thursday, at ten where clocks are an hour ahead.
 const thursday: Instant = Instant(1709802000000.0)
 
-func stage_of(m: Maintenance, later: Duration = 0s) -> Stage = m.stage(thursday.plus(later), 1h)
+func stage_of(m: Maintenance, later: Duration = 0s) -> Stage = m.stage(thursday + later, 1h)
 
 func once(starts: Duration, ends: Duration) -> Maintenance =
-  Maintenance(first: Moment.at(thursday.plus(starts), 1h), last: Moment.at(thursday.plus(ends), 1h))
+  Maintenance(first: Moment.at(thursday + starts, 1h), last: Moment.at(thursday + ends, 1h))
 
 test "a moment is read with the clocks of a place" {
   expect morning.instant(1h) == thursday
@@ -164,8 +164,8 @@ test "calculates the duration of a time range" {
 
 test "infers the duration from the end" {
   expect shortened(60s, thursday, none) == 60s
-  expect shortened(60s, thursday, thursday.plus(30s)) == 30s
-  expect shortened(60s, thursday, thursday.plus(90s)) == 60s
+  expect shortened(60s, thursday, thursday + 30s) == 30s
+  expect shortened(60s, thursday, thursday + 90s) == 60s
 }
 
 test "get status" {
@@ -195,13 +195,13 @@ test "by days of the week" {
   expect stage_of(nights, later: 62h) is .scheduled
 
   let next = nights.upcoming(thursday, 1h)
-  expect next?.start == thursday.plus(13h)
-  expect next?.end == thursday.plus(15h)
+  expect next?.start == thursday + 13h
+  expect next?.end == thursday + 15h
   // On Saturday, the next one is on Thursday
-  expect nights.upcoming(thursday.plus(48h), 1h)?.start == thursday.plus(7 * 24h + 13h)
+  expect nights.upcoming(thursday + 48h, 1h)?.start == thursday + 7 * 24h + 13h
   // On the day itself after its beginning, too
   let thursdays = nights.with(weekdays: [.thursday])
-  expect thursdays.upcoming(thursday.plus(13h + 30min), 1h)?.start == thursday.plus(7 * 24h + 13h)
+  expect thursdays.upcoming(thursday + 13h + 30min, 1h)?.start == thursday + 7 * 24h + 13h
 }
 
 test "by days of the week, between two dates" {
@@ -210,15 +210,15 @@ test "by days of the week, between two dates" {
     weekdays: Weekday.cases,
     from: Time(9, 0),
     to: Time(11, 0),
-    first: Moment.at(thursday.plus(24h), 1h),
-    last: Moment.at(thursday.plus(48h), 1h),
+    first: Moment.at(thursday + 24h, 1h),
+    last: Moment.at(thursday + 48h, 1h),
   )
   expect stage_of(week, later: 30min) is .scheduled
   // Friday at ten is when it begins, so nothing is left of the first hour. Saturday at ten is the end.
-  expect week.upcoming(thursday, 1h) == Slot(thursday.plus(24h), end: thursday.plus(25h))
+  expect week.upcoming(thursday, 1h) == Slot(thursday + 24h, end: thursday + 25h)
   expect stage_of(week, later: 24h + 30min) is .under_maintenance
   expect stage_of(week, later: 25h + 30min) is .scheduled
-  expect week.upcoming(thursday.plus(26h), 1h) == Slot(thursday.plus(47h), end: thursday.plus(48h))
+  expect week.upcoming(thursday + 26h, 1h) == Slot(thursday + 47h, end: thursday + 48h)
   expect stage_of(week, later: 47h + 30min) is .under_maintenance
   expect stage_of(week, later: 49h) is .ended
 }

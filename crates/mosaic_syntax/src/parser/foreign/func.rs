@@ -1,6 +1,6 @@
 //! Functions and parameters from other languages.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 
 use super::super::Parser;
 use super::super::naming::to_snake;
@@ -86,14 +86,51 @@ impl Parser<'_> {
         );
     }
 
+    /// `S.Item: Hashable`, `S.Item == int` or `S.Item = int` behind a `where`: `S`, and what stands in the `< >` of its trait.
+    fn bound_of_part(&mut self) -> Option<(Ident, String)> {
+        let is_part = self.tok.kind.is_name() && self.nth(1) == T::Dot && self.nth(2).is_name();
+        let sign = self.nth(3);
+        if !is_part || !matches!(sign, T::Colon | T::EqEq | T::Eq) {
+            return None;
+        }
+        let of = self.ident();
+        self.bump();
+        let item = self.ident();
+        self.bump();
+        let first = self.tok.span.start;
+        self.beside(|p| p.ty_after("the name"));
+        while sign == T::Colon && self.eat(T::Plus) {
+            self.beside(|p| p.ty_after("`+`"));
+        }
+        let text = self.text.get(first as usize..self.prev.span.end as usize)?;
+        let sign = match sign {
+            T::Colon => ":",
+            _ => " =",
+        };
+        Some((of, format!("{}{sign} {text}", item.name)))
+    }
+
     /// `where T: A`, from Swift and Rust, after the head of a function.
     #[cold]
     pub(in super::super) fn bounds_after(&mut self, generics: &mut [Generic]) {
         let (word, before) = (self.tok.span, self.prev.span.end);
         self.bump();
         let mut edits = Vec::new();
+        let mut moved: Vec<(Symbol, u32, String)> = Vec::new();
         let mut all = true;
-        while self.tok.kind.is_name() && self.nth(1) == T::Colon {
+        // `S.Item: Hashable` and `S.Item == int` go into the `< >` of the trait of `S`.
+        let mut inside: Vec<(Ident, String)> = Vec::new();
+        loop {
+            if let Some(found) = self.bound_of_part() {
+                inside.push(found);
+                if !self.eat(T::Comma) {
+                    break;
+                }
+                continue;
+            }
+            if !(self.tok.kind.is_name() && self.nth(1) == T::Colon) {
+                break;
+            }
             let name = self.ident();
             self.bump();
             let first = self.tok.span.start;
@@ -108,7 +145,7 @@ impl Parser<'_> {
             match generics.find(|g| g.name.name == name.name).zip(text) {
                 Some((generic, text)) if generic.bounds.is_empty() => {
                     let at = generic.name.span.end;
-                    edits.push(self.edit(at, at, format!(": {text}")));
+                    moved.push((name.name, at, text.to_owned()));
                     generic.bounds = bounds;
                 }
                 _ => all = false,
@@ -116,6 +153,33 @@ impl Parser<'_> {
             if !self.eat(T::Comma) {
                 break;
             }
+        }
+        for (name, asked) in inside {
+            let bound = moved.iter_mut().find(|(of, ..)| *of == name.name);
+            match bound {
+                // `Source` becomes `Source<Item: Hashable>`, and `Source<int>` gets it as well.
+                Some((_, _, text)) if !text.contains('+') => match text.strip_suffix('>') {
+                    Some(before) => *text = format!("{before}, {asked}>"),
+                    None => *text = format!("{text}<{asked}>"),
+                },
+                Some(_) => all = false,
+                None => {
+                    let mut generics = generics.iter().take(64);
+                    let generic = generics.find(|g| g.name.name == name.name);
+                    match generic.map(|g| &g.bounds[..]) {
+                        Some([only]) if !self.slice(only.span).ends_with('>') => {
+                            let at = only.span.end;
+                            edits.push(self.edit(at, at, format!("<{asked}>")));
+                            // Another one would need the same place.
+                            all &= edits.iter().filter(|e| e.span.start == at).count() == 1;
+                        }
+                        _ => all = false,
+                    }
+                }
+            }
+        }
+        for (_, at, text) in moved {
+            edits.push(self.edit(at, at, format!(": {text}")));
         }
         let mut diagnostic = Diagnostic::error(
             "syntax.type",
@@ -245,7 +309,7 @@ impl Parser<'_> {
     pub(in super::super) fn and_between_bounds(&mut self) -> bool {
         let span = self.tok.span;
         self.bump();
-        let message = "traits that a type parameter must have are joined with `+`";
+        let message = "several traits are joined with `+`";
         self.report(Diagnostic::error("syntax.operator", span, message).fix(
             FixStatus::Certain,
             "write `+`",

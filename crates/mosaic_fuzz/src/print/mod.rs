@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::fmt::Write;
 
 use crate::ast::*;
+use crate::program::SELF_TYPE;
 use crate::ui::View;
 
 pub use case::{SEEN, case, script};
@@ -71,6 +72,8 @@ struct Printer<'p> {
     is_flat: bool,
     /// What stands before the first `?.` of a chain, with the name that means it.
     chains: Vec<(Id, &'p Expr)>,
+    /// The trait whose declaration or `extend` is written.
+    inside: Option<usize>,
     /// Texts of all names that are local somewhere. A member with one of them is written with
     /// `self.`.
     locals: HashSet<&'p str>,
@@ -88,6 +91,7 @@ impl<'p> Printer<'p> {
             depth: 0,
             is_flat: false,
             chains: Vec::new(),
+            inside: None,
             locals,
         }
     }
@@ -113,7 +117,12 @@ impl<'p> Printer<'p> {
     }
 
     /// `{ … }` with something for each of the items on a line of its own. On one line, `sign` is between them.
-    fn braces<T>(&mut self, sign: &str, items: &'p [T], mut each: impl FnMut(&mut Self, &'p T)) {
+    fn braces<'t, T>(
+        &mut self,
+        sign: &str,
+        items: &'t [T],
+        mut each: impl FnMut(&mut Self, &'t T),
+    ) {
         if items.is_empty() {
             self.put("{}");
             return;
@@ -189,6 +198,21 @@ impl<'p> Printer<'p> {
                 }
             }
             Type::Param(id) => self.name(*id),
+            Type::Of(on, id) => {
+                // In the trait and in an `extend` with it, half of the names stand alone.
+                let is_own = |of: usize| {
+                    let mut types = self.program.traits[of].types.iter();
+                    types.any(|(name, _)| name == id)
+                };
+                let is_short = **on == Type::Param(SELF_TYPE)
+                    && id % 2 == 0
+                    && self.inside.is_some_and(is_own);
+                if !is_short {
+                    self.ty(on);
+                    self.put(".");
+                }
+                self.name(*id);
+            }
             Type::Text(text) => self.put(text),
         }
     }

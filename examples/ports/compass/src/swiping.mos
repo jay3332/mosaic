@@ -15,14 +15,14 @@ struct Track {
 
   mutating func add(x: px, at: Instant) {
     points.push((at, x))
-    points.remove_where(p => at.since(p.0) > 100ms)
+    points.remove_where(p => at - p.0 > 100ms)
   }
 
   /// In px per second.
   func speed() -> px {
     let first = points.first else { return 0px }
     let last = points.last else { return 0px }
-    let time = last.0.since(first.0)
+    let time = last.0 - first.0
     return if time > 0s { (last.1 - first.1) / (time / 1s) } else { 0px }
   }
 }
@@ -45,7 +45,7 @@ gesture Push {
   }
   when pressed {
     on pointer_move(p) {
-      let way = p.position.minus(start)
+      let way = p.position - start
       if way.x.abs() > 10px && way.x.abs() > way.y.abs() {
         claim()
         go pushing

@@ -4,7 +4,7 @@ use mosaic_base::source::without_ending;
 use mosaic_base::{FileId, Span, Symbol};
 use mosaic_syntax::ast::{
     Const, Func, FuncBody, Import, Item, ItemKind, Member, MemberKind, Module, Param, ThemeEntry,
-    TypeKind, TypeMember,
+    TraitMember, TypeKind, TypeMember,
 };
 
 use crate::hash::{Map, Set};
@@ -211,7 +211,15 @@ fn code_of(item: &Item, out: &mut Vec<Span>) {
         ItemKind::Struct(of) => type_members(&of.members, out),
         ItemKind::Enum(of) => type_members(&of.members, out),
         ItemKind::Extend(of) => type_members(&of.members, out),
-        ItemKind::Trait(of) => of.funcs.iter().for_each(|f| func(f, out)),
+        ItemKind::Trait(of) => {
+            for member in &of.members {
+                match member {
+                    TraitMember::Type(_) => {}
+                    TraitMember::Const(of) => out.extend(of.value.iter().map(|e| e.span)),
+                    TraitMember::Func(f) => func(f, out),
+                }
+            }
+        }
         ItemKind::Component(of) => members(&of.members, false, out),
         ItemKind::Platform(of) => members(&of.members, false, out),
         ItemKind::Service(of) => members(&of.members, true, out),
@@ -275,6 +283,7 @@ fn type_members(members: &[TypeMember], out: &mut Vec<Span>) {
             TypeMember::Const { decl: of, .. } => constant(of, out),
             TypeMember::Computed { value, .. } => out.extend(value.iter().map(|v| v.span)),
             TypeMember::Func(of) => func(of, out),
+            TypeMember::Type { .. } => {}
         }
     }
 }

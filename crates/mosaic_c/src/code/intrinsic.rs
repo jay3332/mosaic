@@ -167,6 +167,9 @@ impl<'p> Fun<'_, 'p> {
             "int64.to_float" => self.cast("double", &args[0]),
             "float.to_float32" => self.cast("float", &args[0]),
             "list.count" | "map.count" | "set.count" => {
+                if let Some((_, count)) = self.held(&args[0]).and_then(|ty| self.held_items(ty)) {
+                    return self.held_count(&args[0], count);
+                }
                 if let Some(part) = self.lent_part(&args[0]) {
                     return Val::new(format!("(int32_t){}", part.count), prec::UNARY, Fx::NONE);
                 }
@@ -286,6 +289,13 @@ impl<'p> Fun<'_, 'p> {
 
     /// `xs[i]`
     fn list_at(&mut self, args: &'p [Expr], e: &'p Expr) -> Val {
+        if self.held(&args[0]).is_some() {
+            let item = self.held_at(args, e);
+            return match self.held(e) {
+                Some(ty) => self.listed(&item, ty),
+                None => item,
+            };
+        }
         if let Some(part) = self.lent_part(&args[0])
             && let Some(spot) = Spot::of(&args[0])
         {
@@ -368,11 +378,15 @@ impl<'p> Fun<'_, 'p> {
 
     /// `xs.get(i)`
     fn list_get(&mut self, args: &'p [Expr], e: &'p Expr) -> Val {
-        let vals = self.looked(args);
-        let [list, index] = vals.as_slice() else {
+        let Repr::List(of) = self.cx.layouts.get(args[0].ty).repr else {
             return Val::constant("0", Own::Plain);
         };
-        let Repr::List(of) = self.cx.layouts.get(args[0].ty).repr else {
+        if let Some(ty) = self.held_flat(&args[0]) {
+            let (pointer, list, fx) = self.held_get(args, ty);
+            return self.behind(pointer, &list, of, e.ty, fx);
+        }
+        let vals = self.looked(args);
+        let [list, index] = vals.as_slice() else {
             return Val::constant("0", Own::Plain);
         };
         let is_simple = |val: &Val| {
@@ -498,6 +512,11 @@ impl<'p> Fun<'_, 'p> {
             })
             .collect();
         let (to, vals) = self.target(place, &wants);
+        if self.cx.layouts.is_held(to.ty) {
+            // All of these change how many items there are, which the type doesn't allow.
+            self.problem(e.span, format!("`{name}` on a list with a fixed count"));
+            return Val::constant("0", Own::Plain);
+        }
         if self.is_dead {
             return Val::constant("0", Own::Plain);
         }

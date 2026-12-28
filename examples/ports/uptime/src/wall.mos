@@ -15,12 +15,12 @@ export struct Zone {
     var zone = Zone(offset(start))
     var known = zone.first
     for day in 0..<days {
-      var before = start.plus(24h * day)
-      var after = before.plus(24h)
+      var before = start + 24h * day
+      var after = before + 24h
       let next = offset(after)
       if next == known { continue }
-      while after.since(before) > 1min {
-        let between = before.plus(after.since(before) / 2.0)
+      while after - before > 1min {
+        let between = before + (after - before) / 2.0
         if offset(between) == known { before = between } else { after = between }
       }
       zone.changes.push((after, next))
@@ -35,7 +35,7 @@ export service wall {
   /// Close enough to the real time for everything that is shown in minutes.
   state now: Instant = clock.now()
   /// Two years back and one ahead: this is as far as anything here is likely to reach.
-  state zone: Zone = Zone.from(now.plus(-24h * 730), days: 1100, offset: at => clock.utc_offset(at: at))
+  state zone: Zone = Zone.from(now - 24h * 730, days: 1100, offset: at => clock.utc_offset(at: at))
 
   computed today: Date = Date.at(now, zone.offset(now))
 
@@ -57,8 +57,8 @@ test "the clocks change twice a year" {
   let zone = Zone.from(Instant(1750000000000.0), days: 400, offset: real)
   expect zone.changes.count == 2
   for change in [winter, summer] {
-    expect zone.offset(change.plus(-1min)) == real(change.plus(-1min))
-    expect zone.offset(change.plus(1min)) == real(change.plus(1min))
+    expect zone.offset(change - 1min) == real(change - 1min)
+    expect zone.offset(change + 1min) == real(change + 1min)
   }
 }
 

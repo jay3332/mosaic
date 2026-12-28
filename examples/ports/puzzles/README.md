@@ -26,13 +26,13 @@ Counted the same way on both sides: no blank lines and no comments. In character
 
 | Original | Mosaic | Why it has another shape |
 | --- | --- | --- |
-| `struct game` in `puzzles.h`, a table of 42 functions and some flags | the traits `Puzzle<P, U>` and `Params` in `frame/puzzle.mos` | Two traits, because parameters are a type with functions of its own. 10 of the 30 functions have a default, because not every game needs them. |
+| `struct game` in `puzzles.h`, a table of 42 functions and some flags | the traits `Puzzle` and `Params` in `frame/puzzle.mos` | Two traits, because parameters are a type with functions of its own. 10 of the 30 functions have a default, because not every game needs them. |
 | `game_params`, `game_state`, `game_ui` | `NetParams`, `Net`, `NetHand`, and the same three for each game | The same three parts. The position is what undo brings back. The hand is what the player holds, and undo leaves it alone. |
 | `free_params`, `dup_params`, `dup_game`, `free_game`, `free_ui`, reference counts | nothing | They are values. A move is `var next = self`, a change and `return next`. |
 | `game_drawstate`, `redraw`, `draw_update`, `blitter` | `func picture(scene) -> View`, and a `draw` for each game | The original remembers what stands on the screen and paints only the rest. Here the runtime knows what has changed. |
-| `midend` with `states`, `statepos`, `oldstate`, `anim_time` | the generic struct `Midend<P, S, U>` in `frame/midend.mos` | It is a value without a clock and without a window. A test presses keys and lets time pass by calling `tick(100ms)`. |
-| `newgame_undo`: the old game as a text in memory, and a check while it is read | `earlier: List<Midend<P, S, U>>` | Keeping the old game is one assignment. |
-| `interpret_move`, which gives a move as text, or one of `MOVE_UI_UPDATE`, `MOVE_NO_EFFECT`, `MOVE_UNUSED` | `press(hand, input) -> (U, Reply)` | The special pointers are the cases of an enum. The changed hand is given back, because the function doesn't change its arguments. |
+| `midend` with `states`, `statepos`, `oldstate`, `anim_time` | the generic struct `Midend<S>` in `frame/midend.mos` | It is a value without a clock and without a window. A test presses keys and lets time pass by calling `tick(100ms)`. |
+| `newgame_undo`: the old game as a text in memory, and a check while it is read | `earlier: List<Midend<S>>` | Keeping the old game is one assignment. |
+| `interpret_move`, which gives a move as text, or one of `MOVE_UI_UPDATE`, `MOVE_NO_EFFECT`, `MOVE_UNUSED` | `press(hand, input) -> (Hand, Reply)` | The special pointers are the cases of an enum. The changed hand is given back, because the function doesn't change its arguments. |
 | `int button` with `LEFT_DRAG`, `CURSOR_UP`, `MOD_SHFT` and so on | `enum Input` | Each case has what belongs to it: `press(button, spot)`, `arrow(way, shift:, control:)`. |
 | `execute_move` | `after(move) -> Self?` | The same: moves are texts, so they can be saved and played again. `none` for a text that is no move. |
 | `config_item`, `configure`, `custom_params`, `get_prefs`, `set_prefs` | `Setting` in `frame/settings.mos`, `SettingsDialog` in `forms.mos` | The same idea. One dialog shows any list of settings. |

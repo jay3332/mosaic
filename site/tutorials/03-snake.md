@@ -654,7 +654,7 @@ People leave in other ways too: the phone rings, they go to another tab, or they
       let asked = clock.now()
       await clock.sleep(game.pace)
       // Much too late: the program was asleep, and nobody has seen the snake.
-      if clock.now().since(asked) > game.pace + 500ms { is_running = false }
+      if clock.now() - asked > game.pace + 500ms { is_running = false }
       if is_running { tick() }
     }
   }
@@ -846,7 +846,7 @@ export component App {
       let asked = clock.now()
       await clock.sleep(game.pace)
       // Much too late: the program was asleep, and nobody has seen the snake.
-      if clock.now().since(asked) > game.pace + 500ms { is_running = false }
+      if clock.now() - asked > game.pace + 500ms { is_running = false }
       if is_running { tick() }
     }
   }

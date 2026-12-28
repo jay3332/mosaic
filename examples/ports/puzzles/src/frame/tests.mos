@@ -49,7 +49,10 @@ struct Count {
   is_helped: bool = false
 }
 
-extend Count: Puzzle<CountParams, CountHand> {
+extend Count: Puzzle {
+  type Params = CountParams
+  type Hand = CountHand
+
   static func about() -> About = About(name: "Count", word: "count", short: "", goal: "", controls: [])
 
   static func invent(params: CountParams, random: Random) -> Invented {
@@ -98,12 +101,12 @@ extend Count: Puzzle<CountParams, CountHand> {
   func motion(hand: CountHand, to: Self, forward: bool) -> Duration = if forward { 100ms } else { 50ms }
   func flash(to: Self) -> Duration = if !is_done && to.is_done { 200ms } else { 0s }
   func extent() -> (float, float) = (1.0, 1.0)
-  func picture(scene: Scene<Self, CountHand>) -> View { Text("$value") }
+  func picture(scene: Scene<Self>) -> View { Text("$value") }
 }
 
 /// A game that starts at 0.
-func game(goal: int = 3) -> Midend<CountParams, Count, CountHand> {
-  var game: Midend<CountParams, Count, CountHand> = made(CountParams(), CountParams(), "x")
+func game(goal: int = 3) -> Midend<Count> {
+  var game: Midend<Count> = made(CountParams(), CountParams(), "x")
   game.open("$goal:0", fresh: "")
   return game
 }
@@ -240,7 +243,7 @@ test "a description may be of a size for which nothing can be made" {
   var g = game()
   expect g.open("100:98", fresh: "") == none
   g.press(plus())
-  let opened: Result<Midend<CountParams, Count, CountHand>, SaveError> = game_from(save_text(g))
+  let opened: Result<Midend<Count>, SaveError> = game_from(save_text(g))
   let .ok(same) = opened else { panic("it can be read") }
   expect same.position.value == 99
   // Whoever asks for a new one is told, and nothing is lost.
@@ -343,7 +346,7 @@ test "a saved game has its undone moves, too" {
   g.undo()
   g.undo()
   let text = save_text(g)
-  let opened: Result<Midend<CountParams, Count, CountHand>, SaveError> = game_from(text)
+  let opened: Result<Midend<Count>, SaveError> = game_from(text)
   let .ok(same) = opened else { panic("it can be read") }
   expect same.turns == g.turns && same.at == 2
   expect same.id == g.id && same.seed_id == g.seed_id && same.solution == g.solution
@@ -354,7 +357,7 @@ test "a file may ask for next games of another size" {
   var g = game()
   g.press(plus())
   g.params = CountParams(goal: 9)
-  let opened: Result<Midend<CountParams, Count, CountHand>, SaveError> = game_from(save_text(g))
+  let opened: Result<Midend<Count>, SaveError> = game_from(save_text(g))
   let .ok(read) = opened else { panic("it can be read") }
   var same = read
   expect same.position == Count(value: 1, goal: 3)

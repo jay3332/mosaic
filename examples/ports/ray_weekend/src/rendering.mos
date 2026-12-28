@@ -47,7 +47,7 @@ export struct Rendering {
     let end = min(next + pixels, sums.count)
     while next < end {
       let ray = random.ray(viewport, next % camera.image_width, next / camera.image_width)
-      sums[next] = sums[next].plus(random.ray_color(ray, camera.max_depth, world))
+      sums[next] += random.ray_color(ray, camera.max_depth, world)
       develop(next)
       next += 1
     }
@@ -59,7 +59,7 @@ export struct Rendering {
 
   /// Makes bytes of the sum of a pixel that just got its sample.
   mutating func develop(pixel: int) {
-    let color = sums[pixel].scaled(1.0 / float(samples + 1))
+    let color = sums[pixel] / float(samples + 1)
     bytes[pixel * 3] = to_byte(color.x)
     bytes[pixel * 3 + 1] = to_byte(color.y)
     bytes[pixel * 3 + 2] = to_byte(color.z)
@@ -76,9 +76,9 @@ func render_at_once<W: Hittable>(camera: Camera, samples_per_pixel: int, world: 
       var sum = Vec3.zero
       for _ in 0..<samples_per_pixel {
         let ray = dice.ray(viewport, i, j)
-        sum = sum.plus(dice.ray_color(ray, camera.max_depth, world))
+        sum += dice.ray_color(ray, camera.max_depth, world)
       }
-      let color = sum.scaled(1.0 / float(samples_per_pixel))
+      let color = sum / float(samples_per_pixel)
       bytes.append([to_byte(color.x), to_byte(color.y), to_byte(color.z)])
     }
   }

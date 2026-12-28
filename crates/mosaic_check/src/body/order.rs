@@ -163,7 +163,7 @@ impl Body<'_, '_> {
 
     /// Proves some values once more, when the facts from before them that are about `changes` no longer hold.
     fn prove_again(&mut self, which: Range<usize>, old: &Facts, changes: &Changes, why: Ended) {
-        let changed = self.changed_terms(changes);
+        let changed = self.changed_parts(changes);
         for i in which {
             let proved = &mut self.flow.proved[i];
             let terms = &mut self.c.terms;

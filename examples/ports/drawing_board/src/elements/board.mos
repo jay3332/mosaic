@@ -72,11 +72,11 @@ export struct Board {
 
   /// A place that counts from the corner of an element, as a place on the board.
   func on_board(element: Element, point: Vec) -> Vec =
-    point.plus(element.at).turned(center(element), element.angle)
+    (point + element.at).turned(center(element), element.angle)
 
   /// A place on the board, as it counts from the corner of an element.
   func in_element(element: Element, place: Vec) -> Vec =
-    place.turned(center(element), -element.angle).minus(element.at)
+    place.turned(center(element), -element.angle) - element.at
 
   /// Half of the way between two points of a line.
   func middle_of_piece(element: Element, piece: int) -> Vec =
@@ -135,7 +135,7 @@ export struct Board {
       case freehand => if angle == 0.0 {
         box
       } else {
-        Bounds.around(element.points.map(p => p.plus(element.at).turned(center, angle)))
+        Bounds.around(element.points.map(p => (p + element.at).turned(center, angle)))
       }
       case ellipse {
         let (w, h) = (box.width / 2.0, box.height / 2.0)
@@ -154,7 +154,7 @@ export struct Board {
       case _ {
         if angle == 0.0 { return with_label(element, box) }
         if element.kind.is_linear && !element.points.is_empty {
-          let turned = line_ops(element).map(op => op.changed(p => p.plus(element.at).turned(center, angle)))
+          let turned = line_ops(element).map(op => op.changed(p => (p + element.at).turned(center, angle)))
           return with_label(element, reach_of(turned))
         }
         return Bounds.around(box.corners.map(p => p.turned(center, angle)))

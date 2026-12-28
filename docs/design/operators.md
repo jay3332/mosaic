@@ -1,6 +1,6 @@
 # Operators for types of one's own, and bits
 
-> Part of [one proposal](proposal.md) of December 2026. Steps 1, 3 and 4 of [section 11](#11-order-of-building) are built, and step 2 mostly; steps 5 and 6 aren't. [traits.md 6](traits.md#6-operators) adds traits that generic code can ask for, and lists what changes here.
+> Part of [one proposal](proposal.md) of December 2026. Steps 1, 3 and 4 of [section 11](#11-order-of-building) are built, step 2 mostly, and step 5; of step 6, `operator.lost_part` and the skill. [traits.md 6](traits.md#6-operators) adds traits that generic code can ask for, and lists what changes here.
 
 Before this, `a + b` worked on numbers, lengths, times, texts, `Point` and `float2` to `float4`, and on nothing else. This document says how a type of a program gets it, and what was missing for working with bits. "Today" is the state before it was built.
 

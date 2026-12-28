@@ -184,6 +184,8 @@ pub struct Generic {
     pub name: Ident,
     /// `Comparable + Describable`
     pub bounds: Vec<Type>,
+    /// `Self` in `trait Multiply<By = Self>`. Only traits have it.
+    pub default: Option<Type>,
 }
 
 /// Whether a function of a type can have this sign as its name, as in `func +(other: Money) -> Money`.
@@ -326,6 +328,15 @@ pub enum TypeMember {
     },
     /// `func`, `static func` or `mutating func`
     Func(Func),
+    /// `type Item = string`, what a type gives for one of a trait.
+    Type {
+        /// `///` lines.
+        docs: Option<String>,
+        /// Its name in the trait.
+        name: Ident,
+        /// What it is.
+        ty: Type,
+    },
 }
 
 impl TypeMember {
@@ -333,7 +344,7 @@ impl TypeMember {
     pub fn name(&self) -> Ident {
         match self {
             Self::Const { decl, .. } => decl.name,
-            Self::Computed { name, .. } => *name,
+            Self::Computed { name, .. } | Self::Type { name, .. } => *name,
             Self::Func(func) => func.name,
         }
     }
@@ -343,6 +354,7 @@ impl TypeMember {
         match self {
             Self::Const { is_private, .. } | Self::Computed { is_private, .. } => *is_private,
             Self::Func(func) => func.is_private,
+            Self::Type { .. } => false,
         }
     }
 }
@@ -412,8 +424,68 @@ pub struct Trait {
     pub name: Ident,
     /// Type parameters.
     pub generics: Vec<Generic>,
+    /// `: Named + Counted`, the traits that a type needs before it can have this one.
+    pub above: Vec<Type>,
+    /// What a type with the trait has.
+    pub members: Vec<TraitMember>,
+}
+
+impl Trait {
     /// Required functions, and functions with a default body.
-    pub funcs: Vec<Func>,
+    pub fn funcs(&self) -> impl Iterator<Item = &Func> + Clone {
+        self.members.iter().filter_map(|member| match member {
+            TraitMember::Func(func) => Some(func),
+            _ => None,
+        })
+    }
+}
+
+/// Something that belongs to a trait.
+#[derive(Clone, Debug)]
+pub enum TraitMember {
+    /// `type Item: Hashable`
+    Type(TraitType),
+    /// `const limit: int = 1000`
+    Const(TraitConst),
+    /// `func next() -> Item?`
+    Func(Func),
+}
+
+impl TraitMember {
+    /// Its name.
+    pub fn name(&self) -> Ident {
+        match self {
+            Self::Type(of) => of.name,
+            Self::Const(of) => of.name,
+            Self::Func(of) => of.name,
+        }
+    }
+}
+
+/// A type that each type with the trait says.
+#[derive(Clone, Debug)]
+pub struct TraitType {
+    /// `///` lines.
+    pub docs: Option<String>,
+    /// Its name.
+    pub name: Ident,
+    /// What it must have.
+    pub bounds: Vec<Type>,
+    /// What it is for types that say nothing.
+    pub default: Option<Type>,
+}
+
+/// A constant of which each type with the trait says the value.
+#[derive(Clone, Debug)]
+pub struct TraitConst {
+    /// `///` lines.
+    pub docs: Option<String>,
+    /// Its name.
+    pub name: Ident,
+    /// Its type, always written.
+    pub ty: Type,
+    /// Its value for types that say none.
+    pub value: Option<Expr>,
 }
 
 /// `extend T: Trait { … }`
@@ -945,6 +1017,10 @@ pub enum TypeKind {
         /// Result type.
         ret: Box<Type>,
     },
+    /// `Item = int` in `Source<Item = int>`: which type one of a trait is. Only between the `<` and `>` of a trait.
+    Given(Ident, Box<Type>),
+    /// `Item: Hashable` in `Source<Item: Hashable>`: what one of a trait must have. Only between the `<` and `>` of a trait.
+    Asked(Ident, Vec<Type>),
     /// Didn't parse.
     Error,
 }

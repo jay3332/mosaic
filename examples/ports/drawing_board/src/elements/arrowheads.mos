@@ -67,7 +67,7 @@ func corner_of(element: Element, at_start: bool) -> Corner? {
     length -= round
     past -= round
   }
-  let cosine = tip.minus(corner).dot(corner.minus(before)) / (length * past)
+  let cosine = (tip - corner).dot(corner - before) / (length * past)
   return Corner(length, past, cosine.clamp(-1.0, 1.0).acos().radians())
 }
 
@@ -130,13 +130,9 @@ export func head_shape(
   // A place a bit away from the tip says more about the direction than the tip itself.
   let t = 0.3
   let u = 1.0 - t
-  let near = end
-    .times(u * u * u)
-    .plus(into.times(3.0 * t * u * u))
-    .plus(out.times(3.0 * t * t * u))
-    .plus(from.times(t * t * t))
+  let near = u * u * u * end + 3.0 * t * u * u * into + 3.0 * t * t * u * out + t * t * t * from
   let tip = if at_start { from } else { end }
-  let way = tip.minus(near).unit()
+  let way = (tip - near).unit()
 
   let points = if at_start { element.points } else { element.points.reversed() }
   let next = points.get(1) ?? .zero
@@ -146,8 +142,8 @@ export func head_shape(
     size = min(head.size, max(size, size_past_corner(element, at_start, head)))
   }
 
-  let top = tip.minus(way.times(size * offset))
-  let back = top.minus(way.times(size))
+  let top = tip - size * offset * way
+  let back = top - size * way
   if head.is_circle {
     return Head.circle(top, back.distance(top) + element.look.width - 2.0)
   }
@@ -160,8 +156,8 @@ export func head_shape(
   if head == .one { return Head.across(left, right) }
   if head.is_triangle { return Head.corners([top, left, right]) }
   if head.is_diamond {
-    let toward = next.minus(top).unit()
-    return Head.corners([top, left, top.plus(toward.times(size * 2.0)), right])
+    let toward = (next - top).unit()
+    return Head.corners([top, left, top + size * 2.0 * toward, right])
   }
   return Head.sides(top, left, right)
 }

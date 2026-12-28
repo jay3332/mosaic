@@ -1,14 +1,10 @@
 //! Services that come with every target. Replace any of them in tests with `render … with { … }`.
 
-/// A moment in time: milliseconds since 1970-01-01 00:00 UTC.
+/// A moment in time: milliseconds since 1970-01-01 00:00 UTC. `began + 5min` and `began - 5min` are other moments, and
+/// `clock.now() - began` is the time between two, as for a stopwatch.
 export struct Instant {
   /// The number of milliseconds, less than 0 before 1970.
   ms: float
-
-  /// The moment `time` later, or earlier if that is less than `0s`.
-  func plus(time: Duration) -> Instant = Instant(ms + time / 1ms)
-  /// The time from `earlier` until this moment, such as `clock.now().since(began)` for a stopwatch.
-  func since(earlier: Instant) -> Duration = 1ms * (ms - earlier.ms)
 }
 
 /// Time and timers.
@@ -22,8 +18,8 @@ export service clock {
   /// Continues after `time` has passed.
   async intrinsic func sleep(time: Duration)
   /// Continues at the moment `moment`, or at once when it has passed. For a beat that doesn't come later each time:
-  /// `next = next.plus(1s)`, then `await clock.until(next)`.
-  async func until(moment: Instant) { await sleep(moment.since(now())) }
+  /// `next += 1s`, then `await clock.until(next)`.
+  async func until(moment: Instant) { await sleep(moment - now()) }
   /// Continues at the next frame, and gives the time from the call to that frame. For a game, a loop in `mount` that moves everything on
   /// by this time.
   async intrinsic func frame() -> Duration

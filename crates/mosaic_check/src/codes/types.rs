@@ -133,9 +133,9 @@ extend Place: Describable {
 "#,
     ),
     error(
-        "trait.missing_function",
-        "The functions don't match the trait",
-        "An `extend` with a trait has every function of the trait, with the same parameters and result, and no others. Functions that don't belong to the trait go into an `extend` without one.",
+        "trait.missing_member",
+        "The members don't match the trait",
+        "An `extend` with a trait has every type, constant and function of the trait, with the same parameters and result, and no others. What has a default there can be left out. Members that don't belong to the trait go into an `extend` without one.",
         r#"
 struct Track { title: string }
 
@@ -147,6 +147,22 @@ struct Track { title: string }
 
 extend Track: Describable {
   func describe() -> string = title
+}
+"#,
+    ),
+    error(
+        "trait.cycle",
+        "The trait or the type needs itself",
+        "A trait can't ask for itself, neither with a trait above it nor with a trait of its types, because then nothing could have it. What an `extend` gives for a type of a trait can't need itself either. For values that contain others of their kind, a function that gives a `List<Self>` does.",
+        r#"
+trait Tree {
+  type Child: Tree
+  func children() -> List<Child>
+}
+"#,
+        r#"
+trait Tree {
+  func children() -> List<Self>
 }
 "#,
     ),
@@ -171,6 +187,49 @@ struct Track { title: string, year: int }
 extend Track: Describable {
   func describe() -> string = "$title, $year"
 }
+"#,
+    ),
+    warning(
+        "trait.parameter",
+        "What follows from the type is no type parameter",
+        "A type has a trait once, because it can't have two functions with the same name. So whatever differs between the types that have the trait follows from the type, and belongs into the trait: `type Item` there, `type Item = string` in the `extend`, and `S.Item` where it is used. Otherwise everything that has to do with the trait names one more type parameter. Only a trait whose functions are all signs needs one, because a type can have `*` for several operands.",
+        r#"
+trait Source<Item> {
+  mutating func next() -> Item?
+}
+
+func first<S: Source<Item>, Item>(of: S) -> Item? {
+  var source = of
+  return source.next()
+}
+"#,
+        r#"
+trait Source {
+  type Item
+  mutating func next() -> Item?
+}
+
+func first<S: Source>(of: S) -> S.Item? {
+  var source = of
+  return source.next()
+}
+"#,
+    ),
+    error(
+        "trait.unclear_type",
+        "Two traits have a type with this name",
+        "A type parameter with two traits that both have a type `Key` has two of them, so `T.Key` could mean either. A type parameter of its own gives one of them a name, and is found by itself when the function is called.",
+        r#"
+trait Stored { type Key; func stored() -> Key }
+trait Cached { type Key; func cached() -> Key }
+
+func key<T: Stored + Cached>(of: T) -> T.Key = of.stored()
+"#,
+        r#"
+trait Stored { type Key; func stored() -> Key }
+trait Cached { type Key; func cached() -> Key }
+
+func key<K, T: Stored<Key = K> + Cached>(of: T) -> K = of.stored()
 "#,
     ),
     error(

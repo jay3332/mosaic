@@ -105,9 +105,9 @@ export component BeatBar {
         color: color.text_muted,
         hidden: true,
       ) {
-        Text(reach(wall.now.since(first.at)), overflow: .clip)
+        Text(reach(wall.now - first.at), overflow: .clip)
         if times is .with_line { Box(fill: true, height: 1px, background: color.line) }
-        Text(since_last(wall.now.since(Instant(newest)), interval), overflow: .clip)
+        Text(since_last(wall.now - Instant(newest), interval), overflow: .clip)
       }
     }
   }

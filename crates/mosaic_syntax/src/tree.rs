@@ -16,7 +16,7 @@ use crate::ast::{
     Lambda, Match, Member, MemberKind, Module, Number, NumberValue, Param, Path, Pattern,
     PatternKind, Platform, Primitive, Quantifier, Render, Service, Spec, SpecClauseKind, Stmt,
     StmtKind, StrLit, StrPart, Struct, Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait,
-    Type, TypeKind, TypeMember, UnaryOp, Use, is_key_view,
+    TraitMember, Type, TypeKind, TypeMember, UnaryOp, Use, is_key_view,
 };
 
 /// A node: a label, where it is, and what is in it.
@@ -238,10 +238,13 @@ fn constant(label: &'static str, c: &Const) -> Tree {
 
 impl From<&Generic> for Tree {
     fn from(generic: &Generic) -> Self {
-        if generic.bounds.is_empty() {
+        if generic.bounds.is_empty() && generic.default.is_none() {
             return (&generic.name).into();
         }
-        Tree::new("bound").with(&generic.name).all(&generic.bounds)
+        Tree::new("bound")
+            .with(&generic.name)
+            .all(&generic.bounds)
+            .group("=", &generic.default)
     }
 }
 
@@ -345,6 +348,9 @@ impl From<&TypeMember> for Tree {
                 .with(ty)
                 .group("=", value),
             TypeMember::Func(f) => f.into(),
+            TypeMember::Type { docs, name, ty } => {
+                Tree::new("type").with(name).docs(docs.as_ref()).with(ty)
+            }
         }
     }
 }
@@ -395,7 +401,26 @@ impl From<&Trait> for Tree {
         Tree::new("trait")
             .with(&item.name)
             .group("generics", &item.generics)
-            .all(&item.funcs)
+            .group(":", &item.above)
+            .all(&item.members)
+    }
+}
+
+impl From<&TraitMember> for Tree {
+    fn from(member: &TraitMember) -> Self {
+        match member {
+            TraitMember::Type(of) => Tree::new("type")
+                .with(&of.name)
+                .docs(of.docs.as_ref())
+                .group(":", &of.bounds)
+                .group("=", &of.default),
+            TraitMember::Const(of) => Tree::new("const")
+                .with(&of.name)
+                .docs(of.docs.as_ref())
+                .with(&of.ty)
+                .group("=", &of.value),
+            TraitMember::Func(func) => func.into(),
+        }
     }
 }
 
@@ -740,6 +765,8 @@ impl From<&Type> for Tree {
                     _ => ty.into(),
                 }))
                 .with(&**ret),
+            TypeKind::Given(name, ty) => Tree::new("given").with(name).with(&**ty),
+            TypeKind::Asked(name, bounds) => Tree::new("asked").with(name).all(bounds),
             TypeKind::Error => Tree::new("<error>"),
         }
         .at(ty.span)

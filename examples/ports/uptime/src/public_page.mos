@@ -253,11 +253,11 @@ test "a name on a page leads somewhere only if somebody wants it" {
 }
 
 test "past incidents stand under their day" {
-  let day = (n: int) => Date(2026, 3, n).start().plus(12h)
+  let day = (n: int) => Date(2026, 3, n).start() + 12h
   let all = [
     Incident(1, created: day(1)),
     Incident(2, created: day(3)),
-    Incident(3, created: day(3).plus(1h)),
+    Incident(3, created: day(3) + 1h),
     Incident(4, created: day(2)),
   ]
   let past = past_incidents(all, count: 3, offset: 0s)

@@ -190,7 +190,7 @@ export service desk {
 
   func is_space_held() -> bool {
     let since = self.space else { return false }
-    return clock.now().since(since) < space_lasts
+    return clock.now() - since < space_lasts
   }
 
   func press(p: Pointer) {

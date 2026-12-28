@@ -6,7 +6,7 @@ use mosaic_base::json::Json;
 use mosaic_base::{Span, obj};
 use mosaic_syntax::ast::{
     Case, ExternItem, Field, Func, Ident, Item, ItemKind, Member, MemberKind, Param, ThemeEntry,
-    TypeMember,
+    TraitMember, TypeMember,
 };
 
 use crate::answers::Answers;
@@ -123,7 +123,10 @@ fn symbols_of(item: &Item) -> Vec<Symbol> {
             one(kind::ENUM, parts)
         }
         ItemKind::Alias(_) | ItemKind::IntrinsicType(..) => one(kind::STRUCT, Vec::new()),
-        ItemKind::Trait(it) => one(kind::INTERFACE, it.funcs.iter().map(method).collect()),
+        ItemKind::Trait(it) => one(
+            kind::INTERFACE,
+            it.members.iter().map(trait_member).collect(),
+        ),
         ItemKind::Extend(it) => {
             let parts = it.members.iter().map(type_member).collect();
             // It has no name of its own.
@@ -244,6 +247,15 @@ fn type_member(member: &TypeMember) -> Symbol {
             value.as_ref().map_or(ty.span, |v| v.span),
         ),
         TypeMember::Func(func) => method(func),
+        TypeMember::Type { name, ty, .. } => Symbol::new(name, kind::CLASS, ty.span),
+    }
+}
+
+fn trait_member(member: &TraitMember) -> Symbol {
+    match member {
+        TraitMember::Type(of) => Symbol::new(&of.name, kind::CLASS, of.name.span),
+        TraitMember::Const(of) => Symbol::new(&of.name, kind::CONSTANT, of.ty.span),
+        TraitMember::Func(func) => method(func),
     }
 }
 
@@ -361,7 +373,7 @@ fn symbols_in(package: &Package, query: &str) -> Vec<(i32, Symbol, String)> {
 fn members_of(item: &Item, found: &mut dyn FnMut(Ident)) {
     let type_member = |member: &TypeMember| match member {
         TypeMember::Const { decl: it, .. } => it.name,
-        TypeMember::Computed { name, .. } => *name,
+        TypeMember::Computed { name, .. } | TypeMember::Type { name, .. } => *name,
         TypeMember::Func(func) => func.name,
     };
     match &item.kind {
@@ -381,7 +393,7 @@ fn members_of(item: &Item, found: &mut dyn FnMut(Ident)) {
             .members
             .iter()
             .for_each(|member| found(type_member(member))),
-        ItemKind::Trait(it) => it.funcs.iter().for_each(|func| found(func.name)),
+        ItemKind::Trait(it) => it.members.iter().for_each(|member| found(member.name())),
         ItemKind::Component(it) => components(&it.members, found),
         ItemKind::Service(it) => components(&it.members, found),
         _ => {}

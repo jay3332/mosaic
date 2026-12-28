@@ -629,6 +629,8 @@ func net() -> string = shown(Net(width: 5), n => "$n columns")
 The argument gives `S` = `Net`. `Puzzle<int>` is the only `Puzzle` that `Net` has, so `P` is `int`, and the lambda takes an `int`.
 ]
 
+What a trait says about its types is found in this way, too: with `S: Source<Item = T>`, `T` is what the type of `S` gives for `Item`. An argument whose parameter has the type `S.Item` never says what `S` is, because several types can give the same `Item`.
+
 The type arguments of a generic struct, enum or component are found in the same way, with the fields, the payload or the properties as parameters, and so are those of a generic function that is used as a value, from the expected type.
 A type that is written, as in `let g: Game<int, Net>`, lists all its type arguments.
 For a function of a value, the type parameters of its type are known from the value before the dot.
@@ -653,35 +655,96 @@ So `min(x, 0.5)` is a `float32` if `x` is one, as `x * 0.5` is. Nothing else is 
 
 == Traits <types-traits>
 
-A #term[trait] is a set of functions that a type can have.
+A #term[trait] is a set of functions, constants and types that a type can have.
 
 ```mosaic
 trait Shape {
+  const sides: int
   func area() -> float
   func is_larger(than: Self) -> bool = area() > than.area()
 }
 
 struct Square { side: float }
-extend Square: Shape { func area() -> float = side * side }
+extend Square: Shape {
+  const sides = 4
+  func area() -> float = side * side
+}
 ```
 
-- `Self` is the type that has the trait. A function with a body is a default, for types that don't write their own.
-- `extend T: A { … }` gives the type `T` the trait `A`. It has every function of the trait that has no default, with the same parameters, labels, result and `needs`, and nothing else. A sign that the type has already is left out (#sec("declarations-signs")). Its type parameters can't have bounds that those of the trait don't have.
+- `Self` is the type that has the trait, and has the trait itself. A function with a body is a default, for types that don't write their own, and so is a constant with a value.
+- `extend T: A { … }` gives the type `T` the trait `A`. It has every type of the trait that has no default, every constant that has no value there, and every function that has no body, with the same parameters, labels, result and `needs`, and nothing else. A sign that the type has already is left out (#sec("declarations-signs")). Its type parameters can't have bounds that those of the trait don't have.
 - `extend<X: B> List<X>: A { … }` gives it to every such type whose arguments have the bounds.
-- A trait has no types of its own. What differs between its implementations is a type parameter of the trait: `trait Puzzle<P>`.
-- A trait isn't a type. It can stand only after `:` in a bound or an `extend`.
-- The functions of a trait are used like others: `square.area()`, and on types and type parameters `T.zero()` for a `static` one.
+- A constant has the type that the trait says, so the `extend` can leave it out. Its value is a constant expression, worked out for each type that it is used with. In a value that the trait gives, `Self` is that type.
+- A trait isn't a type. It can stand only after `:` in a bound, an `extend` or another trait.
+- The members of a trait are used like others: `square.area()`, and on types and type parameters `T.sides` for a constant and `T.zero()` for a `static` function.
+
+*Traits above.* With `trait Ranked: Named`, a type can have `Ranked` only if it has `Named`, which is given apart. A type parameter with the bound `Ranked` has everything of `Named`, too. In `Ranked`, what comes from `Named` is used with `self.` or `Self.` in front.
 
 *Who may.* An `extend T: A` must be in the package that declares `A` or the package that declares `T`. So no two packages can disagree.
 
-#error-rule("trait.missing_function")[An `extend` with a trait lacks a function of the trait, or has one with another signature, or one that the trait doesn't have.]
+#error-rule("trait.missing_member")[An `extend` with a trait lacks a type, a constant or a function of the trait, or has one with another type or signature, or one that the trait doesn't have.]
 #error-rule("trait.foreign")[A package gives a type a trait, and neither is its own.]
 #error-rule("trait.overlap")[Two `extend`s give the same trait, with the same type arguments of its own, to the same type, or could for some type arguments. No type is a part of itself, so `extend<A> P<A, A>: T` and `extend<A> P<A, List<A>>: T` never do.]
 #error-rule("generic.missing")[A type is used where a trait is needed that it doesn't have.]
 
+#error-rule("trait.cycle")[A trait asks for itself, by a trait above it or a bound of one of its types, or what is given for a type of a trait needs itself.]
+
 *Added functions.* `extend T { … }` adds members to a type of any package. They can have the kinds of members that structs have, except fields and cases.
 #Sec("declarations-extend") says where they can be seen.
 A type may have two functions with the same name if two `extend` blocks have added them and no call fits both: the numbers of arguments that they take don't overlap, or a parameter without a default in one has a label that the other doesn't have. Such a function is always called with that label: a call without it is #code-ref("call.arguments"), also where the other function doesn't fit. So a function that is added somewhere else can make a call an error, but it never changes which function is called.
+
+=== Types that belong to a trait <types-of-traits>
+
+`type X` in a trait asks for a type, and `type X: B` for one that has the trait `B`. Every `extend` with the trait says what it is, with `type X = U`.
+
+```mosaic
+/// Something that gives one item after the other.
+trait Source {
+  type Item
+  mutating func next() -> Item?
+}
+
+struct Countdown { from: int }
+extend Countdown: Source {
+  type Item = int
+  mutating func next() -> int? {
+    if from == 0 { return none }
+    from -= 1
+    return from + 1
+  }
+}
+
+func collect<S: Source>(from: S) -> List<S.Item> {
+  var source = from
+  var all: List<S.Item> = []
+  while let item = source.next() { all.push(item) }
+  return all
+}
+```
+
+- `T.X` is a type if `T` is a type parameter, `Self`, a type without type arguments or another `U.Y`, and exactly one trait of `T` has a type `X`. If `T` is a known type, `T.X` is what its `extend` gives. If a bound of `T` says `X = U`, it is `U`. Otherwise it is only the same type as itself, and has the traits that the trait and the bounds of `T` ask for.
+- `X` alone stands for `Self.X` in the trait and in an `extend` with it. In the `U` of `type X = U`, names mean what they mean outside of the block, and the name of a trait in a bound is never that of a type.
+- In a bound, `<S: Source<Item = int>>` asks for a certain type, and `<S: Source<Item: Hashable>>` for one with a trait. They stand behind the type arguments of the trait, if it has any.
+- A trait that has different operands for the same type has a type for each: with `T: Multiply<float> + Multiply<Rate>`, where `Multiply` has an `Output`, `T.Output` would be two types. A name in the bound tells them apart: `Multiply<Rate, Output = R>`.
+
+*Defaults.* `type X = U` in a trait says what `X` is in an `extend` that doesn't, and `trait A<P = U>` what its type parameter is where the trait stands without it. In such a `U`, `Self` is the type that has the trait, and the type parameters and types in front of it can be named.
+A default says nothing about others: the functions of the trait, and code with a type parameter that has it, only know that `T.X` is a type.
+
+```mosaic
+trait Parted<By = Self> {
+  type Output = Self
+  func /(by: By) -> Output
+}
+
+extend Duration: Parted<float> { }
+extend Duration: Parted { type Output = float }
+func halved<T: Parted<float>>(x: T) -> T.Output = x / 2.0
+```
+
+A type of a trait has no type parameters.
+
+#error-rule("trait.parameter", severity: "warning")[A trait has a type parameter, and a constant or a function that isn't a sign. A type can have such a trait only once, so the type parameter follows from the type.]
+#error-rule("trait.unclear_type")[`T.X` is written, and two traits of `T` have a type `X` that aren't known to be the same.]
 
 === Built-in traits <types-built-in-traits>
 
@@ -701,6 +764,32 @@ A struct with a private field is `Codable` only if its module says so (#sec("dec
 The library itself writes some of the rows above as `extend`s, for example `extend int: Comparable`. That can't be observed: a second one for the same type is the error #code-ref("trait.overlap") in either case.
 For the types in the table, `compare` agrees with `<` of #sec("expressions-operators"). For `float`, `float32` and dimensions it also orders NaN: it is equal to itself and greater than everything else. `false` is less than `true`.
 A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A map whose keys have the type of a type parameter isn't `Codable`, whatever bounds the parameter has, because it can stand for a type that isn't among the keys above. A refinement type has every trait of its base, except those with functions that give or change a `Self`, and may have its own `Describable`. Where such a trait is needed, its values count as values of the base, and so do the items of a list on which a function is called: `percents.sum()` is an `int`.
+
+*Signs.* The module `std.num` has a trait for each of four signs, for generic code that asks for them, and one for sums. A type has them when an `extend` says so. As with every trait, that `extend` leaves out a sign that the type has (#sec("declarations-signs")). For the types of the library, the traits say what #sec("expressions-operators") says about two values of this type, about a dimension or a vector and a `float`, and about a dimension and a `Ratio`.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Trait][What it asks of a type $T$],
+  [`Add`], [`func +(other: Self) -> Self`],
+  [`Subtract`], [`func -(other: Self) -> Self`],
+  [`Multiply<By = Self>`], [`func *(by: By) -> Output`, with `type Output = Self`],
+  [`Divide<By = Self>`], [`func /(by: By) -> Output`, with `type Output = Self`],
+  [`Summable`], [`Add`, and `const zero: Self`, the sum of nothing],
+)
+
+```mosaic
+import std.num.{Add, Multiply, Subtract}
+
+struct Velocity {
+  x: float
+  y: float
+  func +(other: Velocity) -> Velocity = Velocity(x + other.x, y + other.y)
+}
+extend Velocity: Add { }
+
+/// `by` is the part of the way from `a` to `b`.
+func mixed<T: Add + Subtract + Multiply<float, Output = T>>(a: T, b: T, by: float) -> T = a + (b - a) * by
+```
 
 `extend T: Comparable` should describe a total order that agrees with `==`. Nothing checks this. `sorted_with` and the others give the result that their source defines, whatever `compare` does.
 
@@ -809,7 +898,7 @@ A #term[fact] is a condition that holds whenever a place in the program is reach
 + In a branch chosen by `is` or a pattern with literals or ranges: what the pattern says about the numbers in it.
 + `xs.count >= 0` for every list, set, map and text.
 
-A fact that mentions a variable ends where the variable is assigned, where a mutating function is called on it, and at the start of the body of a loop or quantifier that does either. If the variable is a state, it also ends at every call that has effects, and at `await`, and at the start of the body of a loop with one of these. What a `defer` does, it does at the end of its block. The parts of an expression count one after the other as they are written, arguments too: in `n > 0 && take(&n) > 1`, the second part ends the fact of the first, and in `f(xs.pop(), xs.count)`, a fact about `xs` holds in the first argument and not in the second. An assignment such as `t[t[0]] = 1` gives no fact, because it can change its own position.
+A fact that mentions a variable ends where the variable is assigned, where a mutating function is called on it, and at the start of the body of a loop or quantifier that does either. If the variable is a state, it also ends at every call that has effects, and at `await`, and at the start of the body of a loop with one of these. For a field, this counts only for the field: `stock.sold += 1` ends the facts that mention `stock` as a whole, `stock.sold`, or a part of that, and those that mention `stock.left` still hold. An assignment to an item, and a mutating function, change the whole list, map or value that they are called on. What a `defer` does, it does at the end of its block. The parts of an expression count one after the other as they are written, arguments too: in `n > 0 && take(&n) > 1`, the second part ends the fact of the first, and in `f(xs.pop(), xs.count)`, a fact about `xs` holds in the first argument and not in the second. An assignment such as `t[t[0]] = 1` gives no fact, because it can change its own position.
 
 === What follows <types-entailment>
 
