@@ -25,6 +25,7 @@ mod page;
 mod provide;
 mod render;
 mod root;
+mod routes;
 mod sheet;
 mod sized;
 mod style;
@@ -40,6 +41,7 @@ use mosaic_syntax::ast::Ident;
 
 pub(super) use app::InRoute;
 pub(super) use dead::Written;
+pub(crate) use routes::{Found, Shows};
 pub(crate) use sheet::Styling;
 pub(super) use sheet::moved;
 pub(crate) use sized::AllSized;

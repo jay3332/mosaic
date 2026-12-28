@@ -4,15 +4,14 @@ use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    BlockId, Cell, CellId, CellKind, CompId, CompKind, Expr, ExprKind, Prop, Provided, ServiceId,
-    TypeTable,
+    BlockId, CellId, CompId, CompKind, Expr, ExprKind, Provided, ServiceId, TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident};
 
 use super::super::members::Target;
 use super::super::{Body, Ret};
 use crate::checker::Checker;
-use crate::comps::{CellInfo, CodeRole, Sort};
+use crate::comps::Sort;
 use crate::decl::{Def, ModuleId, TypeParams};
 use crate::members::Env;
 use crate::text::similar;
@@ -25,6 +24,16 @@ pub(in crate::body) struct InRoute {
     pattern: Span,
     /// A mistake in the pattern was reported, so its names aren't sure.
     is_unclear: bool,
+}
+
+impl InRoute {
+    pub(super) fn new(names: Vec<(Symbol, CellId)>, pattern: Span, is_unclear: bool) -> Self {
+        Self {
+            names: names.into(),
+            pattern,
+            is_unclear,
+        }
+    }
 }
 
 impl<'a> Checker<'a> {
@@ -43,46 +52,14 @@ impl<'a> Checker<'a> {
         comp
     }
 
-    /// Makes the component for a route, which has the names in the pattern as its properties. There are none if a mistake
-    /// in the pattern was reported.
-    pub fn route_content(
+    /// Makes an empty component for something in an app.
+    pub(super) fn part_of_app(
         &mut self,
         app: Symbol,
         name: Ident,
         module: ModuleId,
-        names: Option<&[Symbol]>,
-        view: &'a ast::Expr,
+        sort: Sort,
     ) -> CompId {
-        let comp = self.part_of_app(app, name, module, Sort::Made);
-        let mut cells = Vec::new();
-        for param in names.unwrap_or_default() {
-            let cell = Cell {
-                name: *param,
-                ty: TypeTable::STR,
-                kind: CellKind::Prop,
-                block: None,
-                span: name.span,
-            };
-            let cell = self.new_cell(comp, cell, CellInfo::done(module));
-            self.program.comps[comp].props.push(Prop {
-                cell,
-                default: None,
-            });
-            cells.push((*param, cell));
-        }
-        let mut body = self.comp_body(comp, module);
-        body.role = Some(CodeRole::View);
-        body.route = Some(InRoute {
-            names: cells.into(),
-            pattern: name.span,
-            is_unclear: names.is_none(),
-        });
-        body.route_view(view);
-        body.end_names(0);
-        comp
-    }
-
-    fn part_of_app(&mut self, app: Symbol, name: Ident, module: ModuleId, sort: Sort) -> CompId {
         let name = Ident {
             name: Symbol::new(&format!("{app}.{}", name.name)),
             span: name.span,
@@ -115,7 +92,8 @@ impl<'a> Checker<'a> {
 }
 
 impl<'a> Body<'_, 'a> {
-    fn route_view(&mut self, view: &'a ast::Expr) {
+    /// Makes the view that a route shows, in a block of its component.
+    pub(super) fn route_view(&mut self, block: BlockId, view: &'a ast::Expr) {
         let mut inner = view;
         while let ast::ExprKind::Paren(e) = &inner.kind {
             inner = e;
@@ -125,7 +103,7 @@ impl<'a> Body<'_, 'a> {
         }
         let is_call = matches!(&inner.kind, ast::ExprKind::Call(call) if self.is_view_called(call));
         let reported = self.c.diagnostics.len();
-        self.fill(BlockId(0), |b, out| b.view(inner, out));
+        self.fill(block, |b, out| b.view(inner, out));
         if !is_call && self.c.diagnostics.len() == reported {
             let mut diagnostic = Diagnostic::error(
                 "view.type",
