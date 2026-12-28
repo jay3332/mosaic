@@ -1,0 +1,92 @@
+// The members for bits, compared with what they mean, bit by bit.
+
+func ones(bits: uint64, width: int) -> int = (0..<width).filter(i => bits >> i & 1 == 1).count
+func before(bits: uint64, width: int) -> int {
+  for i in 0..<width { if bits >> width - 1 - i & 1 == 1 { return i } }
+  return width
+}
+func behind(bits: uint64, width: int) -> int {
+  for i in 0..<width { if bits >> i & 1 == 1 { return i } }
+  return width
+}
+func turned(bits: uint64, by: int, width: int) -> uint64 {
+  var out: uint64 = 0
+  for i in 0..<width { if bits >> i & 1 == 1 { out |= 1 << (i + by).modulo(width) } }
+  return out
+}
+
+test "small numbers, all of them" {
+  for i in 0..<256 {
+    let n = uint8.wrapping(int64(i))
+    let bits = uint64(n)
+    expect int(n) == i && uint8.wrapping(int64(i) - 256) == n && uint8.wrapping(int64(i) + 512) == n
+    expect n.count_ones() == ones(bits, 8)
+    expect n.leading_zeros() == before(bits, 8) && n.trailing_zeros() == behind(bits, 8)
+    let signed = int8.from_bits(n)
+    expect signed.to_bits() == n && int(signed) == if i < 128 { i } else { i - 256 }
+    expect signed == int8.wrapping(int64(i)) && signed.count_ones() == n.count_ones()
+    expect signed.leading_zeros() == n.leading_zeros() && signed.trailing_zeros() == n.trailing_zeros()
+    for by in [-9, -1, 0, 1, 3, 7, 8, 13] {
+      expect uint64(n.rotate_left(by)) == turned(bits, by, 8) && n.rotate_right(by) == n.rotate_left(-by)
+      expect signed.rotate_left(by).to_bits() == n.rotate_left(by)
+      expect signed.rotate_right(by).to_bits() == n.rotate_right(by)
+    }
+  }
+}
+
+test "16 bits" {
+  for i in 0..<65536 {
+    if i % 251 != 0 && i > 300 && i < 65500 { continue }
+    let n = uint16.wrapping(int64(i))
+    let bits = uint64(n)
+    let signed = int16.from_bits(n)
+    expect int(n) == i && n.count_ones() == ones(bits, 16)
+    expect n.leading_zeros() == before(bits, 16) && n.trailing_zeros() == behind(bits, 16)
+    expect int(signed) == (if i < 32768 { i } else { i - 65536 }) && signed.to_bits() == n
+    expect signed.leading_zeros() == n.leading_zeros() && signed.trailing_zeros() == n.trailing_zeros()
+    expect uint64(n.rotate_left(5)) == turned(bits, 5, 16) && n.rotate_right(5).rotate_left(5) == n
+    expect signed.rotate_left(20).to_bits() == n.rotate_left(4)
+  }
+}
+
+test "32 and 64 bits" {
+  var state: uint64 = 0x9e37_79b9_7f4a_7c15
+  for i in 0..<200 {
+    state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+    // Few bits, many bits, and those at the ends.
+    let n = match i % 4 {
+      case 0 => state
+      case 1 => state >> i % 64
+      case 2 => state << i % 64
+      case _ => state & state << 13 & state >> 7
+    }
+    expect n.count_ones() == ones(n, 64)
+    expect n.leading_zeros() == before(n, 64) && n.trailing_zeros() == behind(n, 64)
+    expect n.rotate_left(i - 100) == turned(n, i - 100, 64)
+    expect n.rotate_right(i) == n.rotate_left(-i)
+    let signed = int64.from_bits(n)
+    expect signed.to_bits() == n && signed.count_ones() == n.count_ones() && uint64.wrapping(signed) == n
+    expect (signed < 0) == (n >> 63 == 1) && signed.rotate_left(9).to_bits() == n.rotate_left(9)
+
+    let half = uint32.wrapping(signed)
+    let bits = uint64(half)
+    expect bits == n & 0xffff_ffff
+    expect half.count_ones() == ones(bits, 32)
+    expect half.leading_zeros() == before(bits, 32) && half.trailing_zeros() == behind(bits, 32)
+    expect uint64(half.rotate_left(i - 50)) == turned(bits, i - 50, 32)
+    let whole = int.wrapping(signed)
+    expect whole == int.from_bits(half) && whole.to_bits() == half
+    expect whole.leading_zeros() == half.leading_zeros() && whole.trailing_zeros() == half.trailing_zeros()
+    expect whole.rotate_right(i).to_bits() == half.rotate_right(i)
+  }
+}
+
+test "numbers at the ends" {
+  expect 0.count_ones() == 0 && 0.leading_zeros() == 32 && 0.trailing_zeros() == 32
+  expect (-1).count_ones() == 32 && int.least.trailing_zeros() == 31 && int.greatest.leading_zeros() == 1
+  expect int64.least.to_bits() == 1 << 63 && int64.from_bits(1 << 63) == int64.least
+  expect (-1).to_bits() == 4294967295 && int.from_bits(4294967295) == -1 && int8.wrapping(200) == -56
+}
+
+const ones_in_ten: int = 10.count_ones()
+test "in a constant" { expect ones_in_ten == 2 }

@@ -1985,6 +1985,10 @@
           "name": "keyword.operator.range.mosaic"
         },
         {
+          "match": "(?:<<|>>|[&|^])=",
+          "name": "keyword.operator.assignment.compound.mosaic"
+        },
+        {
           "match": "<<|>>|[&|^]",
           "name": "keyword.operator.bitwise.mosaic"
         },

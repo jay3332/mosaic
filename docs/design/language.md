@@ -235,6 +235,7 @@ func label(load: Load<int, HttpError>) -> string = match load {
 - Stopping (overflow, bad index, `panic("…")`) ends the program with the message and source location. It cannot be caught. `on stop(problem) { … }` in the `app` (18) is a last moment to save something, not a way back.
 - `xs[i]` stops when `i` is out of range, `xs.get(i)` gives `T?`. `i` can have any whole number type, such as `uint32`, and so can the positions of `slice`, `insert` and `remove`. `map[key]` gives `V?`. `map[key] = v` adds or replaces, keeping the position of an existing key; there is no `map[key] += 1`, since the entry may be missing. `map[key]?.n += 1` changes a part of an entry that is there.
 - `wrapping_add`, `wrapping_sub`, `wrapping_mul`, `saturating_add`, `saturating_sub` are the explicit alternatives to checked arithmetic, as members of all whole numbers: `h.wrapping_mul(31)`.
+- For bits, all whole numbers have `count_ones()`, `leading_zeros()`, `trailing_zeros()`, `rotate_left(n)` and `rotate_right(n)`. `uint8.wrapping(x)` takes the lowest bits of a larger number. `x.to_bits()` and `int.from_bits(b)` go between a signed number and the same bits without a sign.
 
 ## 5 Statements and functions
 

@@ -33,13 +33,13 @@ a in b && c
     (identifier))
   (binary_expression
     (binary_expression
+      (identifier)
+      (integer))
+    (binary_expression
       (binary_expression
-        (binary_expression
-          (identifier)
-          (integer))
+        (identifier)
         (identifier))
-      (identifier))
-    (identifier))
+      (identifier)))
   (binary_expression
     (unary_expression
       (member_expression

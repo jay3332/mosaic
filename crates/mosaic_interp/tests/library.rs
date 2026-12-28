@@ -1167,6 +1167,15 @@ fn contexts_of_function_values() {
 }
 
 #[test]
+fn members_for_bits() {
+    check_functions(
+        "bit_members.mos",
+        include_str!("library/bit_members.mos"),
+        "",
+    );
+}
+
+#[test]
 fn bits_of_literals() {
     check_functions("bits.mos", include_str!("library/bits.mos"), "");
 }

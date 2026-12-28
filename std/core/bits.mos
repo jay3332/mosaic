@@ -1,0 +1,188 @@
+//! Working with the bits of whole numbers. All of it is written in Mosaic, and the compilers of C know these forms and use the one
+//! instruction that a processor has for them.
+
+export extend uint8 {
+  /// The lowest 8 bits of a whole number: `uint8.wrapping(257)` is 1.
+  static const func wrapping(value: int64) -> uint8 = uint8.from(value & 255) ?? 0
+  /// How many of its bits are 1.
+  const func count_ones() -> int = uint32(self).count_ones()
+  /// How many zeros stand before its first 1. 8 for 0.
+  const func leading_zeros() -> int = uint32(self).leading_zeros() - 24
+  /// How many zeros stand behind its last 1. 8 for 0.
+  const func trailing_zeros() -> int = min(uint32(self).trailing_zeros(), 8)
+  /// Moves all bits up by `by`, and those that drop out come in at the bottom. Any number goes, also a negative one.
+  const func rotate_left(by: int) -> uint8 {
+    let up = by & 7
+    return if up == 0 { self } else { self << up | self >> 8 - up }
+  }
+  /// Moves all bits down by `by`, and those that drop out come in at the top. Any number goes, also a negative one.
+  const func rotate_right(by: int) -> uint8 = rotate_left(8 - (by & 7))
+}
+
+export extend int8 {
+  /// The lowest 8 bits of a whole number: `int8.wrapping(128)` is -128.
+  static const func wrapping(value: int64) -> int8 = int8.from((value & 255 ^ 128) - 128) ?? 0
+  /// The number with these bits: `int8.from_bits(255)` is -1.
+  static const func from_bits(bits: uint8) -> int8 = int8.wrapping(int64(bits))
+  /// Its bits as a number without a sign: -1 becomes 255.
+  const func to_bits() -> uint8 = uint8.wrapping(int64(self))
+  /// How many of its bits are 1.
+  const func count_ones() -> int = to_bits().count_ones()
+  /// How many zeros stand before its first 1. 8 for 0. None before a negative number.
+  const func leading_zeros() -> int = to_bits().leading_zeros()
+  /// How many zeros stand behind its last 1. 8 for 0.
+  const func trailing_zeros() -> int = to_bits().trailing_zeros()
+  /// Moves all bits up by `by`, and those that drop out come in at the bottom. Any number goes, also a negative one.
+  const func rotate_left(by: int) -> int8 = int8.from_bits(to_bits().rotate_left(by))
+  /// Moves all bits down by `by`, and those that drop out come in at the top. Any number goes, also a negative one.
+  const func rotate_right(by: int) -> int8 = int8.from_bits(to_bits().rotate_right(by))
+}
+
+export extend uint16 {
+  /// The lowest 16 bits of a whole number: `uint16.wrapping(65537)` is 1.
+  static const func wrapping(value: int64) -> uint16 = uint16.from(value & 65535) ?? 0
+  /// How many of its bits are 1.
+  const func count_ones() -> int = uint32(self).count_ones()
+  /// How many zeros stand before its first 1. 16 for 0.
+  const func leading_zeros() -> int = uint32(self).leading_zeros() - 16
+  /// How many zeros stand behind its last 1. 16 for 0.
+  const func trailing_zeros() -> int = min(uint32(self).trailing_zeros(), 16)
+  /// Moves all bits up by `by`, and those that drop out come in at the bottom. Any number goes, also a negative one.
+  const func rotate_left(by: int) -> uint16 {
+    let up = by & 15
+    return if up == 0 { self } else { self << up | self >> 16 - up }
+  }
+  /// Moves all bits down by `by`, and those that drop out come in at the top. Any number goes, also a negative one.
+  const func rotate_right(by: int) -> uint16 = rotate_left(16 - (by & 15))
+}
+
+export extend int16 {
+  /// The lowest 16 bits of a whole number: `int16.wrapping(32768)` is -32768.
+  static const func wrapping(value: int64) -> int16 = int16.from((value & 65535 ^ 32768) - 32768) ?? 0
+  /// The number with these bits: `int16.from_bits(65535)` is -1.
+  static const func from_bits(bits: uint16) -> int16 = int16.wrapping(int64(bits))
+  /// Its bits as a number without a sign: -1 becomes 65535.
+  const func to_bits() -> uint16 = uint16.wrapping(int64(self))
+  /// How many of its bits are 1.
+  const func count_ones() -> int = to_bits().count_ones()
+  /// How many zeros stand before its first 1. 16 for 0. None before a negative number.
+  const func leading_zeros() -> int = to_bits().leading_zeros()
+  /// How many zeros stand behind its last 1. 16 for 0.
+  const func trailing_zeros() -> int = to_bits().trailing_zeros()
+  /// Moves all bits up by `by`, and those that drop out come in at the bottom. Any number goes, also a negative one.
+  const func rotate_left(by: int) -> int16 = int16.from_bits(to_bits().rotate_left(by))
+  /// Moves all bits down by `by`, and those that drop out come in at the top. Any number goes, also a negative one.
+  const func rotate_right(by: int) -> int16 = int16.from_bits(to_bits().rotate_right(by))
+}
+
+export extend uint32 {
+  /// The lowest 32 bits of a whole number: `uint32.wrapping(4294967297)` is 1.
+  static const func wrapping(value: int64) -> uint32 = uint32.from(value & 4294967295) ?? 0
+  /// How many of its bits are 1.
+  const func count_ones() -> int {
+    let pairs = self - (self >> 1 & 0x55555555)
+    let fours = (pairs & 0x33333333) + (pairs >> 2 & 0x33333333)
+    let bytes = fours + (fours >> 4) & 0x0f0f0f0f
+    // The byte at the top gets the sum of all.
+    return counted(bytes.wrapping_mul(0x01010101) >> 24)
+  }
+  /// How many zeros stand before its first 1. 32 for 0.
+  const func leading_zeros() -> int {
+    // Everything below the first 1 becomes 1.
+    var filled = self
+    filled |= filled >> 1
+    filled |= filled >> 2
+    filled |= filled >> 4
+    filled |= filled >> 8
+    filled |= filled >> 16
+    return 32 - filled.count_ones()
+  }
+  /// How many zeros stand behind its last 1. 32 for 0.
+  const func trailing_zeros() -> int = (!self & self.wrapping_sub(1)).count_ones()
+  /// Moves all bits up by `by`, and those that drop out come in at the bottom. Any number goes, also a negative one.
+  const func rotate_left(by: int) -> uint32 {
+    let up = by & 31
+    return if up == 0 { self } else { self << up | self >> 32 - up }
+  }
+  /// Moves all bits down by `by`, and those that drop out come in at the top. Any number goes, also a negative one.
+  const func rotate_right(by: int) -> uint32 = rotate_left(32 - (by & 31))
+}
+
+export extend int {
+  /// The lowest 32 bits of a whole number: `int.wrapping(2147483648)` is -2147483648.
+  static const func wrapping(value: int64) -> int = ((value & 4294967295 ^ 2147483648) - 2147483648).to_int() ?? 0
+  /// The number with these bits: `int.from_bits(4294967295)` is -1.
+  static const func from_bits(bits: uint32) -> int = int.wrapping(int64(bits))
+  /// Its bits as a number without a sign: -1 becomes 4294967295.
+  const func to_bits() -> uint32 = uint32.wrapping(int64(self))
+  /// How many of its bits are 1.
+  const func count_ones() -> int = to_bits().count_ones()
+  /// How many zeros stand before its first 1. 32 for 0. None before a negative number.
+  const func leading_zeros() -> int = to_bits().leading_zeros()
+  /// How many zeros stand behind its last 1. 32 for 0.
+  const func trailing_zeros() -> int = to_bits().trailing_zeros()
+  /// Moves all bits up by `by`, and those that drop out come in at the bottom. Any number goes, also a negative one.
+  const func rotate_left(by: int) -> int = int.from_bits(to_bits().rotate_left(by))
+  /// Moves all bits down by `by`, and those that drop out come in at the top. Any number goes, also a negative one.
+  const func rotate_right(by: int) -> int = int.from_bits(to_bits().rotate_right(by))
+}
+
+export extend uint64 {
+  /// The bits of an `int64`: `uint64.wrapping(-1)` is the greatest `uint64`.
+  static const func wrapping(value: int64) -> uint64 = value.to_bits()
+  /// How many of its bits are 1.
+  const func count_ones() -> int {
+    let pairs = self - (self >> 1 & 0x5555555555555555)
+    let fours = (pairs & 0x3333333333333333) + (pairs >> 2 & 0x3333333333333333)
+    let bytes = fours + (fours >> 4) & 0x0f0f0f0f0f0f0f0f
+    // The byte at the top gets the sum of all.
+    return counted(uint32.wrapping(int64.from_bits(bytes.wrapping_mul(0x0101010101010101) >> 56)))
+  }
+  /// How many zeros stand before its first 1. 64 for 0.
+  const func leading_zeros() -> int {
+    // Everything below the first 1 becomes 1.
+    var filled = self
+    filled |= filled >> 1
+    filled |= filled >> 2
+    filled |= filled >> 4
+    filled |= filled >> 8
+    filled |= filled >> 16
+    filled |= filled >> 32
+    return 64 - filled.count_ones()
+  }
+  /// How many zeros stand behind its last 1. 64 for 0.
+  const func trailing_zeros() -> int = (!self & self.wrapping_sub(1)).count_ones()
+  /// Moves all bits up by `by`, and those that drop out come in at the bottom. Any number goes, also a negative one.
+  const func rotate_left(by: int) -> uint64 {
+    let up = by & 63
+    return if up == 0 { self } else { self << up | self >> 64 - up }
+  }
+  /// Moves all bits down by `by`, and those that drop out come in at the top. Any number goes, also a negative one.
+  const func rotate_right(by: int) -> uint64 = rotate_left(64 - (by & 63))
+}
+
+export extend int64 {
+  /// The number with these bits. It is -1 if all of them are 1.
+  static const func from_bits(bits: uint64) -> int64 {
+    let low = (bits & 9223372036854775807).to_int64() ?? 0
+    return if bits >> 63 == 0 { low } else { low + int64.least }
+  }
+  /// Its bits as a number without a sign: -1 becomes the greatest `uint64`.
+  const func to_bits() -> uint64 {
+    let low = uint64.from(self & int64.greatest) ?? 0
+    return if self < 0 { low | 1 << 63 } else { low }
+  }
+  /// How many of its bits are 1.
+  const func count_ones() -> int = to_bits().count_ones()
+  /// How many zeros stand before its first 1. 64 for 0. None before a negative number.
+  const func leading_zeros() -> int = to_bits().leading_zeros()
+  /// How many zeros stand behind its last 1. 64 for 0.
+  const func trailing_zeros() -> int = to_bits().trailing_zeros()
+  /// Moves all bits up by `by`, and those that drop out come in at the bottom. Any number goes, also a negative one.
+  const func rotate_left(by: int) -> int64 = int64.from_bits(to_bits().rotate_left(by))
+  /// Moves all bits down by `by`, and those that drop out come in at the top. Any number goes, also a negative one.
+  const func rotate_right(by: int) -> int64 = int64.from_bits(to_bits().rotate_right(by))
+}
+
+/// A small number as an `int`.
+const func counted(bits: uint32) -> int = int64(bits).to_int() ?? 0

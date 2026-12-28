@@ -866,6 +866,8 @@ contexts:
       scope: keyword.operator.comparison.mosaic
     - match: '\.\.<?'
       scope: keyword.operator.range.mosaic
+    - match: '(?:<<|>>|[&|^])='
+      scope: keyword.operator.assignment.compound.mosaic
     - match: '<<|>>|[&|^]'
       scope: keyword.operator.bitwise.mosaic
     - match: '[<>]'
