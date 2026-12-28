@@ -271,17 +271,6 @@ MOS_INLINE bool mos_same_f64(double a, double b) {
   return x == y || (a != a && b != b);
 }
 
-// The bits of a number, and the number with these bits.
-MOS_INLINE uint32_t mos_f32_bits(float x) {
-  uint32_t bits;
-  memcpy(&bits, &x, sizeof bits);
-  return bits;
-}
-MOS_INLINE float mos_f32_from_bits(uint32_t bits) {
-  float x;
-  memcpy(&x, &bits, sizeof x);
-  return x;
-}
 // The upper half of a product.
 MOS_INLINE int32_t mos_mul_high(int32_t a, int32_t b) { return (int32_t)((int64_t)a * b >> 32); }
 

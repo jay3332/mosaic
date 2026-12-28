@@ -116,6 +116,11 @@ fn check_functions(path: &str, source: &str, printed: &str) {
                 what = format!("{what}\n{more}");
             }
             changed += &format!("if !({what}) {{ panic(\"not as expected\") }}");
+        } else if let Some((before, what)) = line.split_once("{ expect ")
+            && let Some(what) = what.strip_suffix(" }")
+        {
+            // `for x in xs { expect … }`
+            changed += &format!("{before}{{ if !({what}) {{ panic(\"not as expected\") }} }}");
         } else {
             changed += line;
         }

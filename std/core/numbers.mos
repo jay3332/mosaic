@@ -238,7 +238,7 @@ export extend float {
   intrinsic func floored() -> float
   /// The nearest `float32`. Numbers that are too large become an infinity.
   intrinsic func to_float32() -> float32
-  /// Its 64 bits in the form of IEEE 754, for hashes and formats: `1.0.to_bits()` is `0x3ff0000000000000`. NaN has one pattern.
+  /// Its 64 bits in the form of IEEE 754, for hashes and files: `1.0.to_bits()` is `0x3ff0000000000000`. NaN has one pattern.
   intrinsic func to_bits() -> uint64
   /// The number with these bits.
   static intrinsic func from_bits(bits: uint64) -> float
