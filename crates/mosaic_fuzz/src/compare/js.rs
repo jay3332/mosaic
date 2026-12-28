@@ -115,15 +115,16 @@ for (let i = +process.argv[2]; i < runs.length; i++) {
 /// A stand-in for `Worker`, which the generator's own tests use too.
 const WORKER: &str = include_str!("../../../mosaic_js/tests/workers/worker.mjs");
 
-/// The same as [`DRIVER`] for programs that run in workers. A page is over when something stops, so what follows gets a new one.
+/// The same as [`DRIVER`] for programs that run in workers. A page is over when something stops, so the process ends too, and the next one goes on with
+/// what follows.
 const APART_DRIVER: &str = r#"
 import { endOf, quoted, say } from './report.mjs';
-import { endAll, install, seen } from './worker.mjs';
+import { install, seen } from './worker.mjs';
 install('.');
 let printed, failed;
 console.log = text => { printed.push(`prints ${quoted(text)}\n`) };
 for (const event of ['uncaughtException', 'unhandledRejection']) process.on(event, error => failed(error));
-let page = await import('./app.js');
+const page = await import('./app.js');
 for (let i = +process.argv[2]; i < page.runs.length; i++) {
   printed = [];
   say(`=== ${i}\n`);
@@ -139,7 +140,7 @@ for (let i = +process.argv[2]; i < page.runs.length; i++) {
   if (seen.works === before.works) end = `breaks "it runs in the page"`;
   else if (end === 'ends' && seen.failed > before.failed) end = `breaks "it stops only in the worker"`;
   say(printed.join('') + end + '\n');
-  if (end !== 'ends') endAll(), page = await import(`./app.js?${i}`);
+  if (end !== 'ends') break;
 }
 process.exit();
 "#;

@@ -22,10 +22,6 @@ export const seen = { made: 0, there: 0, most: 0, works: 0, pieces: 0, forgotten
 // The same number everywhere.
 Object.defineProperty(globalThis, 'navigator', { value: { hardwareConcurrency: 5 }, configurable: true });
 
-/** Ends all that are there. */
-export const endAll = () => all.forEach(worker => worker.terminate());
-const all = new Set;
-
 /** Puts it where the page looks for it. `folder` has the script. */
 export const install = folder => {
   globalThis.Worker = class {
@@ -36,7 +32,6 @@ export const install = folder => {
       this._thread.on('messageerror', () => { if (!this._gone) this.onmessageerror({}) });
       this._thread.on('error', error => { if (!this._gone) this.onerror({ error, preventDefault() {} }) });
       this._thread.unref();
-      all.add(this);
       seen.made++, seen.most = Math.max(seen.most, ++seen.there);
     }
     postMessage(data) {
@@ -44,7 +39,6 @@ export const install = folder => {
       seen[data.length === 1 ? 'forgotten' : data.length === 2 ? 'pieces' : 'works']++;
     }
     terminate() {
-      if (!all.delete(this)) return;
       this._gone = true, seen.there--;
       this._thread.terminate();
     }
