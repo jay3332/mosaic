@@ -346,7 +346,11 @@ impl<'a> Checker<'a> {
             )
         };
         let mut diagnostic = Diagnostic::error("type.arguments", span, message);
-        if wanted == 0 && given > 0 {
+        if name.name == sym().self_type {
+            diagnostic = diagnostic.note(
+                "a trait can't say \"the same type with other items\", so each type has a function of its own for that",
+            );
+        } else if wanted == 0 && given > 0 {
             let args = Span::new(span.file, name.span.end, span.end);
             diagnostic = diagnostic.fix(FixStatus::Likely, "remove the types in `< >`", args, "");
         }
@@ -539,6 +543,13 @@ impl<'a> Checker<'a> {
                             "to take every type that has the trait, use a type parameter: `func f<T: {}>(value: T)`",
                             name.name
                         ));
+                        // `List<Shape>`
+                        let text = &self.project.sources.file(name.span.file).text;
+                        let is_item = text[..name.span.start as usize].ends_with('<')
+                            && text[name.span.end as usize..].starts_with('>');
+                        if is_item {
+                            diagnostic = diagnostic.note("for values of several types side by side, declare an enum with a case for each: `case circle(Circle)`");
+                        }
                     }
                     Def::Other(id) if self.others[id].is_view() => {
                         let text = &self.project.sources.file(name.span.file).text;

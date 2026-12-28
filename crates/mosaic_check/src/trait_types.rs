@@ -12,7 +12,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{GenericParam, Origin, TraitId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, ItemKind, TraitMember, TypeKind, TypeMember};
 
-use crate::checker::Checker;
+use crate::checker::{Checker, each_part};
 use crate::decl::{Def, ExtendId, ModuleId, TypeParams};
 use crate::hash::Set;
 use crate::index::{DefinitionId, DefinitionKind};
@@ -1264,6 +1264,35 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Why a function of an `extend` must have a type that the trait writes with types of its own.
+    pub fn because_of_types(
+        &self,
+        params: &[GenericParam],
+        ty: TyId,
+        args: &[TyId],
+    ) -> Option<String> {
+        let mut said = Vec::new();
+        for (i, param) in params.iter().enumerate() {
+            if param.origin == Origin::Own && self.names_param(ty, i) {
+                let shown = self.show(*args.get(i)?);
+                said.push(format!("`{}` is `{shown}` here", param.name));
+            }
+        }
+        (!said.is_empty()).then(|| said.join(", and "))
+    }
+
+    /// Whether a type of a declaration has its type parameter with this number in it.
+    pub fn names_param(&self, ty: TyId, param: usize) -> bool {
+        if let Ty::Param(i, _) = self.kind(ty) {
+            return *i as usize == param;
+        }
+        let mut found = false;
+        each_part(self.kind(ty), &mut |part| {
+            found = found || self.names_param(part, param);
+        });
+        found
+    }
+
     fn has_default_type(&self, of: TraitId, name: Symbol) -> bool {
         self.traits[of].is_some_and(|place| {
             place.ast.members.iter().any(|member| {
@@ -1303,7 +1332,17 @@ impl<'a> Checker<'a> {
             let text = &self.project.sources.file(file).text;
             if let Some(brace) = text[from as usize..].find('{') {
                 let at = from + brace as u32 + 1;
-                let line = format!("\n  type {} = {found}", ty.path);
+                let rest = text[at as usize..]
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .trim();
+                let line = match rest {
+                    "" => format!("\n  type {} = {found}", ty.path),
+                    "}" => format!(" type {} = {found}", ty.path),
+                    _ if rest.starts_with("//") => format!("\n  type {} = {found}\n ", ty.path),
+                    _ => format!(" type {} = {found};", ty.path),
+                };
                 diagnostic = diagnostic.fix(
                     FixStatus::Certain,
                     format!("write `type {} = {found}`", ty.path),

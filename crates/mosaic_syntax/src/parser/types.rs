@@ -41,6 +41,7 @@ impl Parser<'_> {
                 self.tok.kind,
                 T::LParen | T::Async | T::LBracket | T::Amp | T::Star | T::None
             )
+            || self.at_type_as_trait()
     }
 
     fn ty_here(&mut self) -> Type {
@@ -192,6 +193,7 @@ impl Parser<'_> {
                 }
             }
             kind if kind.is_name() => self.named_type(),
+            T::Lt if self.at_type_as_trait() => self.type_as_trait(),
             _ => {
                 self.expected("a type");
                 self.missing_type()

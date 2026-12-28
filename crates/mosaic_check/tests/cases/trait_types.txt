@@ -117,3 +117,46 @@ struct Net { width: int }
 extend Net: Puzzle { type Params = int; func size() -> Params = width }
 func f<P: Puzzle>(x: P) -> List<P.Params> = [x.size(), P.Params.standard]
 const a: List<int> = f(Net(1))
+
+## a function whose type follows from what is given
+trait Source { type Item; func next() -> Item?; func put(item: Item) }
+extend string: Source { type Item = int; func next() -> string? = self; func put(item: int) { } }
+extend int: Source { type Item = int; func next() -> int? = self; func put(item: string) { } }
+
+## what isn't given goes behind the brace
+trait Source { type Item; func next() -> Item? }
+extend int: Source { func next() -> int? = self }
+
+## a value whose type others can have too
+trait Params { func title() -> string }
+trait Puzzle { type Params: Params; static func start(params: Params) -> Self }
+extend int: Params { func title() -> string = "a" }
+extend string: Puzzle { type Params = int; static func start(params: int) -> string = "" }
+func made<S: Puzzle>(params: S.Params) -> S = S.start(params)
+const a = made(1)
+const b = made<string>(1)
+const c: string = made(1)
+
+## a member of a trait that isn't asked for
+trait Named { const kind: string; func name() -> string }
+trait Ranked { func rank() -> int }
+func f<T: Ranked>(x: T) -> string = x.name()
+func g<T>(x: T) -> string = T.kind
+
+## a trait that is given twice
+struct Id { text: string }
+trait From<T> { static func from(value: T) -> Self }
+extend Id: From<int> { static func from(value: int) -> Id = Id("$value") }
+extend Id: From<string> { static func from(value: string) -> Id = Id(value) }
+
+## a trait as the type of values
+trait Shape { func area() -> float }
+func f(all: List<Shape>) -> int = all.count
+func g(one: Shape) -> float = one.area()
+
+## the same type with other items
+trait Mapped { func map<U>(f: (int) -> U) -> Self<U> }
+
+## lifetimes and types behind a trait, from Rust
+trait Source { type Item<'a>; func next<'a>() -> Self::Item? }
+func f<'a, T: Source>(x: &'a T) -> <T as Source>::Item? = x.next()
