@@ -355,3 +355,15 @@ trait Lines: Source<Item = int> {
 func f<L: Lines<Other: Lines>>(x: L) -> int = x.other().next() + L.Other.first
 func g<L: Source + Lines>(x: L) -> int = x.next()
 func h<L: Lines + Source>(x: L) -> L.Item = x.next() + 1
+
+## literals for the type of another literal
+trait Kept { type Item }
+extend int: Kept { type Item = string }
+extend string: Kept { type Item = int }
+struct Shelf<T: Kept> { first: T, all: List<T.Item>, last: T.Item? }
+const a = Shelf(3, [], none)
+const b = Shelf(3, ["a"], "b")
+const c = Shelf(last: 4, all: [1, 2], first: "x")
+const d = Shelf(3, [1], none)
+func f<T: Kept>(all: List<T.Item>, of: T) -> int = all.count
+const e = f([], 1)
