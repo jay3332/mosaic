@@ -425,7 +425,9 @@ impl<'p> Gen<'p> {
     /// Puts the value of an expression somewhere.
     pub(super) fn into(&mut self, e: &'p Expr, dest: Dest) {
         match &e.kind {
-            ExprKind::Block(stmts, value) => self.block(stmts, value.as_deref(), dest),
+            ExprKind::Block(stmts, value) if !self.is_settled(e) => {
+                self.block(stmts, value.as_deref(), dest);
+            }
             ExprKind::If(cond, then, None) if dest == Dest::Discard => {
                 self.placed(e, |g| g.when(cond, |g| g.into(then, dest)));
             }
