@@ -39,7 +39,7 @@ export trait Amount {
   func mixed(with: Self, by: float) -> Self = self + (with - self) * by
 }
 
-export extend float: Amount { }
+export extend float: Amount {}
 
 /// A value for each cell of a grid. The first row is at the bottom, as in the original.
 export struct Field<T> {
