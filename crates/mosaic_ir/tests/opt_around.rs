@@ -274,6 +274,7 @@ fn a_default_that_is_not_constant_keeps_it() {
             func: asked,
             foreign: None,
             outs: vec![],
+            memory: vec![],
             is_const: false,
         }],
         span: Span::default(),
