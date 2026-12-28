@@ -16,6 +16,8 @@ pub(super) enum Leads {
     Anywhere,
     /// `window.open_url`, which doesn't show the program itself.
     Outside,
+    /// `Redirect`, which shows another place of the program.
+    Inside,
 }
 
 /// Ends of names that look like those of sites and are files.
@@ -71,9 +73,23 @@ impl<'a> Body<'_, 'a> {
     /// `text` is the address, or what it begins with.
     fn written_address(&mut self, text: &str, is_whole: bool, span: Span, leads: Leads) {
         let is_inside = matches!(Address::read(text), Some(Address::Inside(_)));
-        if is_whole && is_inside && leads == Leads::Anywhere && !self.c.project.is_std(span.file) {
+        if is_whole && is_inside && leads != Leads::Outside && !self.c.project.is_std(span.file) {
             let address = text.to_owned();
             self.c.apps.links.push(Link { address, span });
+        }
+        if leads == Leads::Inside {
+            // Anything else is relative to the place that is shown, as for the router.
+            if is_outside(text) {
+                let shown = self.c.text(span);
+                let message = format!(
+                    "`{shown}` is outside of the program, and `Redirect` only leads to its places"
+                );
+                self.report(
+                    Diagnostic::warning("link.nowhere", span, message)
+                        .note("a `Link` can lead there, and so can the server that has the pages"),
+                );
+            }
+            return;
         }
         // Without an address there is no link.
         if text.trim().is_empty() || !leads_nowhere(text, is_whole, leads) {
@@ -92,20 +108,23 @@ impl<'a> Body<'_, 'a> {
             false => what_is_meant(text).filter(|better| {
                 let found = Address::read(better);
                 match leads {
-                    Leads::Anywhere => found.is_some(),
+                    Leads::Anywhere | Leads::Inside => found.is_some(),
                     Leads::Outside => matches!(found, Some(Address::Outside(_))),
                 }
             }),
         };
         diagnostic = diagnostic.note(match leads {
             Leads::Outside if is_inside => "`router.push(…)` shows a place in the program",
+            _ if text.trim().len() > 1 && text.trim().starts_with('#') => {
+                "a part of a page is named behind the address of the page, as in `/menu#rice`, and a `Button` with `on click` does something without leading anywhere"
+            }
             _ if text.trim().starts_with('#') || is_script(text) => {
                 "a `Button` with `on click` does something without leading anywhere"
             }
             Leads::Outside => {
                 "an address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`"
             }
-            Leads::Anywhere => {
+            Leads::Anywhere | Leads::Inside => {
                 "a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`"
             }
         });
@@ -132,9 +151,8 @@ impl<'a> Body<'_, 'a> {
 /// Whether no target follows an address that begins with `text`, whatever comes after it.
 fn leads_nowhere(text: &str, is_whole: bool, leads: Leads) -> bool {
     match (Address::read(text), leads) {
-        (Some(Address::Outside(_)), _) | (Some(Address::Inside(_)), Leads::Anywhere) => {
-            return false;
-        }
+        (Some(Address::Outside(_)), _)
+        | (Some(Address::Inside(_)), Leads::Anywhere | Leads::Inside) => return false,
         (Some(Address::Inside(_)), Leads::Outside) => return true,
         (None, _) if is_whole => return true,
         (None, _) => {}
@@ -146,6 +164,12 @@ fn leads_nowhere(text: &str, is_whole: bool, leads: Leads) -> bool {
         rest.is_empty() && Address::read(&format!("{scheme}:x")).is_some()
     });
     !(can_be_scheme || is_known)
+}
+
+/// Whether an address that begins with `text` is one of those that the system opens: it begins with `https:`, or with another scheme that links can have.
+fn is_outside(text: &str) -> bool {
+    let scheme = text.split_once(':').map(|(scheme, _)| scheme);
+    scheme.is_some_and(|scheme| Address::is_outside(&format!("{scheme}:x")))
 }
 
 fn is_script(text: &str) -> bool {

@@ -6,10 +6,10 @@ use mosaic_base::diagnostic::closest;
 use mosaic_base::{SourceMap, Span, Symbol};
 use mosaic_ir::visit::Visitor;
 use mosaic_ir::visit::read as walk;
-use mosaic_ir::{Const, Expr, ExprKind, Program};
+use mosaic_ir::{Const, Expr, ExprKind, Program, Route};
 
 use super::address;
-use super::pages::{Places, Shown};
+use super::pages::{ELSEWHERE, Places, Shown};
 use crate::code::needs::nearest;
 
 /// An address on some pages that leads to nothing.
@@ -30,12 +30,13 @@ pub struct Broken {
 /// The pages by their paths, as [`address::plain`] has them.
 type ByPath<'a> = HashMap<String, &'a Shown<'a>>;
 
-/// Looks at every address on the pages.
+/// Looks at every address on the pages, and on `elsewhere`, the page for all places that aren't there.
 pub(crate) fn broken(
     program: &Program,
     sources: Option<&SourceMap>,
     places: &Places<'_>,
     pages: &[Shown<'_>],
+    elsewhere: Option<&Shown<'_>>,
 ) -> Vec<Broken> {
     // A program that has only `/*rest` decides itself what is there.
     let mut routes = program.app.iter().flat_map(|app| &app.routes);
@@ -45,7 +46,7 @@ pub(crate) fn broken(
     let by_path = pages.iter().map(|page| (address::plain(page.place), page));
     let by_path: ByPath<'_> = by_path.collect();
     let mut wrong: BTreeMap<(String, bool), Vec<String>> = BTreeMap::new();
-    for page in pages {
+    for page in pages.iter().chain(elsewhere) {
         let Ok(screen) = &page.screen else {
             continue;
         };
@@ -65,7 +66,7 @@ pub(crate) fn broken(
         }
     }
     let found = wrong.into_iter().map(|((address, is_part), on)| Broken {
-        at: place_of(program, sources, &address, &on),
+        at: place_of(program, sources, places.site, &address, &on),
         near: similar(&address, is_part, places, pages),
         address,
         is_part,
@@ -143,10 +144,18 @@ fn similar(
     Some(format!("{near}{rest}"))
 }
 
-/// Where the program has an address, or else a text such as `"/menu/$name"` that can become it, or the route whose page has it.
-fn place_of(program: &Program, sources: Option<&SourceMap>, address: &str, on: &[String]) -> Span {
+/// Where the program has an address, with the site in front or without, or else a text such as `"/menu/$name"` that can become it, or the route whose page
+/// has it.
+fn place_of(
+    program: &Program,
+    sources: Option<&SourceMap>,
+    site: Option<&str>,
+    address: &str,
+    on: &[String],
+) -> Span {
     struct Find {
-        text: Symbol,
+        /// The ways to write it.
+        texts: Vec<Symbol>,
         found: Vec<Span>,
         /// Texts with values in them that begin and end like the address.
         alike: Vec<Span>,
@@ -163,17 +172,21 @@ fn place_of(program: &Program, sources: Option<&SourceMap>, address: &str, on: &
     }
     impl Visitor for Find {
         fn expr(&mut self, e: &Expr) {
-            if matches!(&e.kind, ExprKind::Const(Const::Str(text)) if *text == self.text) {
+            if matches!(&e.kind, ExprKind::Const(Const::Str(text)) if self.texts.contains(text)) {
                 self.found.push(e.span);
             }
-            if matches!(&e.kind, ExprKind::Concat(parts) if is_like(parts, self.text.as_str())) {
+            if let ExprKind::Concat(parts) = &e.kind
+                && self.texts.iter().any(|text| is_like(parts, text.as_str()))
+            {
                 self.alike.push(e.span);
             }
             walk::walk_expr(self, e);
         }
     }
     let mut find = Find {
-        text: Symbol::new(address),
+        texts: std::iter::once(Symbol::new(address))
+            .chain(site.map(|site| Symbol::new(&format!("{site}{address}"))))
+            .collect(),
         found: Vec::new(),
         alike: Vec::new(),
     };
@@ -182,7 +195,10 @@ fn place_of(program: &Program, sources: Option<&SourceMap>, address: &str, on: &
         find.found = find.alike;
     }
     let mut routes = program.app.iter().flat_map(|app| &app.routes);
-    let route = routes.find(|route| on.iter().any(|place| route.places.contains(place)));
+    let is_on = |route: &Route, place: &String| {
+        route.places.contains(place) || place == ELSEWHERE && route.pattern.starts_with("/*")
+    };
+    let route = routes.find(|route| on.iter().any(|place| is_on(route, place)));
     let windows = program.app.iter().flat_map(|app| &app.windows);
     let comps = route.map(|route| route.comp).into_iter();
     let comps = comps.chain(windows.map(|window| window.comp));

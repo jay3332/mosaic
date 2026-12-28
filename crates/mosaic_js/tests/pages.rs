@@ -478,6 +478,60 @@ fn a_redirect_needs_no_script() {
     }
 }
 
+/// The address of a `Link` is a property, so what it is stands in the page only.
+#[test]
+fn links_that_lead_out_of_a_site_need_no_script() {
+    let output = build(
+        "component Home {
+  Column {
+    Link(\"rice\", href: \"/rice\")
+    Link(\"other\", href: \"https://ben.example/menus\")
+    Link(\"mail\", href: \"mailto:ana@ana.example\")
+  }
+}
+app Restaurant {
+  route \"/\" => Home()
+  route \"/rice\" => Home()
+  route \"/old\" => Redirect(to: \"/rice\")
+}",
+    );
+    assert_eq!(output.text("app.js"), None, "{:?}", output.needs);
+}
+
+/// A redirect is a page without a script, so it isn't what asks for one.
+#[test]
+fn a_redirect_is_no_reason_for_a_script() {
+    let output = build(
+        "component Home { state n = 0; Text(\"$n\", on click => n += 1) }
+app Restaurant {
+  route \"/\" => Home()
+  route \"/old\" => Redirect(to: \"/\")
+}",
+    );
+    let needs: Vec<&str> = output.needs.iter().map(|need| &*need.what).collect();
+    assert!(!needs.is_empty());
+    assert!(
+        !needs.iter().any(|what| what.contains("mount")),
+        "{needs:?}"
+    );
+}
+
+/// Servers give `404.html` for the address that a redirect in it leads to, so nobody would get anywhere.
+#[test]
+fn the_page_for_other_places_leads_to_places_too() {
+    for lost in [
+        "Redirect(to: \"/start\")",
+        "Text(\"start\", href: \"/start\")",
+    ] {
+        let output = build(&format!(
+            "app Restaurant {{\n  route \"/\" => Text(\"rice\")\n  route \"/*rest\" => {lost}\n}}"
+        ));
+        let found: Vec<&str> = output.broken.iter().map(|link| &*link.address).collect();
+        assert_eq!(found, ["/start"], "{lost}");
+        assert_eq!(output.broken[0].pages, ["/404.html"]);
+    }
+}
+
 #[test]
 fn links_that_lead_nowhere_are_found() {
     let output = build(

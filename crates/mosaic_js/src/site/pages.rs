@@ -16,6 +16,9 @@ use crate::first::{self, Screen, Wait};
 use crate::js::Script;
 use crate::output::{Made, Options, Output, START, files_of, make_small, script};
 
+/// The page for all places that aren't there, as [`Shown::place`] has it.
+pub(crate) const ELSEWHERE: &str = "/404.html";
+
 /// The places of an app, by how their pages can be made.
 pub(crate) struct Places<'p> {
     /// What stands before all addresses of the program, without a `/` at the end.
@@ -165,7 +168,7 @@ impl<'a, 'p> Looks<'a, 'p> {
         let screen = first::show(self.script, &path).ok()?;
         let other = first::show(self.script, &self.places.path("/-/1")).ok()?;
         (screen == other).then(|| Shown {
-            place: "/404.html",
+            place: ELSEWHERE,
             said: self.said(Some(rest), &path),
             goes_to: (screen.goes_to.clone()).filter(|_| files::only_redirects(self.program, rest)),
             screen: Ok(screen),
@@ -214,6 +217,13 @@ pub(crate) fn with_screens(
         && made.needs.stays.is_empty()
         && lost.is_empty()
         && pages.iter().chain(&elsewhere).all(Shown::is_still);
+    // What only leads on is a page without a script, so it isn't the reason for one.
+    let routes = program.app.iter().flat_map(|app| &app.routes);
+    let redirects = routes.filter_map(|route| files::way_to_redirect(program, route));
+    let redirects: Vec<Span> = redirects.flatten().collect();
+    made.needs
+        .live
+        .retain(|need| !redirects.contains(&need.at) || need.at == Span::default());
     let needs = reasons(&pages, sources, &made, &open, &lost);
     if !has_screens {
         // Then it doesn't need what finds its nodes in a page.
@@ -225,7 +235,7 @@ pub(crate) fn with_screens(
     }
     let mut page = made.page.take().expect("an app has pages");
     let mut output = Output {
-        broken: links::broken(program, sources, &places, &pages),
+        broken: links::broken(program, sources, &places, &pages, elsewhere.as_ref()),
         ..Output::default()
     };
     for shown in &pages {
@@ -251,7 +261,7 @@ pub(crate) fn with_screens(
         );
     }
     let has_routes = program.app.iter().any(|app| !app.routes.is_empty());
-    if has_routes && !places.has_file("/404.html") {
+    if has_routes && !places.has_file(ELSEWHERE) {
         // Where a server gives this page for all places without a file, the program can still show those that it knows.
         let elsewhere = elsewhere.as_ref().filter(|_| places.named.is_empty());
         let html = write.for_others(elsewhere, open.is_empty(), &pages);
