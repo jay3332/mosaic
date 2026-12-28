@@ -440,8 +440,13 @@ impl Parser<'_> {
     pub(in super::super) fn colon_block(&mut self) -> Block {
         let start = self.tok.span.start;
         let stmts = self.deeper(Self::colon_block_stmts);
+        // `||=` begins no statement, so nothing may have been read.
+        let is_empty = self.prev.span.end < start;
         Block {
-            span: self.span_from(start),
+            span: match is_empty {
+                true => self.missing(),
+                false => self.span_from(start),
+            },
             stmts: stmts.unwrap_or_default(),
         }
     }
