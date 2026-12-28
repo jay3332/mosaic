@@ -9,11 +9,11 @@ use objc2::runtime::{AnyObject, Bool};
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 use objc2::{ClassType, DeclaredClass, declare_class, mutability};
 use objc2::{class, msg_send, msg_send_id};
-use objc2_foundation::{MainThreadMarker, NSObject};
-use objc2_foundation::{NSArray, NSBundle, NSError, NSString, NSURL};
 #[cfg(all(feature = "desktop", target_os = "macos"))]
+use objc2_foundation::{MainThreadMarker, NSObject};
 #[cfg(feature = "desktop")]
 use objc2_foundation::{NSArray, NSURL};
+use objc2_foundation::{NSBundle, NSError, NSString};
 
 #[cfg(feature = "desktop")]
 use crate::ops::{Answer, Arrival, Sharing, Ticket, arrive};
