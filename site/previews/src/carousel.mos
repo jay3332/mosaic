@@ -1,0 +1,11 @@
+//! paint 354 170
+
+export component Preview {
+  Column(pad_x: space.xl) {
+    Carousel("Rooms", item_width: 140px) {
+      for room in ["Kitchen", "Hall", "Attic", "Cellar", "Garden"] {
+        Card { Text(room) }
+      }
+    }
+  }
+}

@@ -1,7 +1,7 @@
 # More controls
 
 Status: working
-Updated: 2026-12-28 21:25 UTC
+Updated: 2026-12-28 21:56 UTC
 Paths: std/ui/{pickers,dates,overlays,navigation}.mos, std/core/dates.mos, site/previews/src/{chip_field,date_range_field}.mos
 
 By the ninth machine: a part of entry 21 in [additions.md](../../design/additions.md#what-is-still-missing).
@@ -11,6 +11,8 @@ By the ninth machine: a part of entry 21 in [additions.md](../../design/addition
 - `ChipField`: several things in one field. It finds them among `options`, or makes new ones with `make`; a comma ends one, so several can be pasted. Backspace takes the last one away, and the arrow keys reach each chip.
 - `DateRangeField` and `DateRange`: two presses in one calendar, with buttons for `presets`. The month view is the one of `Calendar` and `DateField`.
 - `ColorField`: usual colors with a name, and tracks for hue, strength and lightness, which work with the arrow keys. It keeps the hue of a gray while it is open.
+- `Carousel`: things of the same width in a row, with arrows and points below. Nothing moves by itself, and a swipe ends anywhere, not at the next item: `Scroll` has nothing for that.
+- `SwipeRow` and `SwipeAction`: a short swipe shows buttons, a long one does the last action, and a menu at the end has the same ones for everybody who can't swipe. The examples *compass* and *jetsnack* have their own, which delete at once and could use this.
 - `Submenu`, and `Menu(at_pointer: true)` for `on context_menu`. A submenu opens under the pointer or with the arrow key that leads on, and stays for a moment while the pointer crosses another entry.
 - `SidebarLayout(main_places: Row { NavItem(…) … })`: a bar at the bottom where the window is narrow.
 
@@ -24,5 +26,8 @@ By the ninth machine: a part of entry 21 in [additions.md](../../design/addition
 - `DateRangeField` has no `allowed`, as `DateField` has: may a range go over days that can't be chosen?
 
 ## For others
+
+- `Bar`, `Pagination` and `ChartPanel` are repaired (found by the prover), and left its exceptions on `local/profile`. `Items` in Markdown stays: with letters wider than the room, nothing fits.
+- A `Scroll` with `position: bind place` tells nothing at the start while it is at 0, so `place.viewport` is 0 until somebody scrolls. The documentation says that the state always says where it is. Either could change.
 
 - `Menu` is now `MenuPanel` inside, which `Submenu` shares.

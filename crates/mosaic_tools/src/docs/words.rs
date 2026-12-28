@@ -42,6 +42,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "ChipField",
         "tags tag input token multiselect multiple select chips labels recipients",
     ),
+    ("Carousel", "slider slideshow swiper gallery pager pageview"),
     (
         "ColorField",
         "colorpicker color picker input swatch palette",
@@ -194,6 +195,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("SplitPane", "resizable splitter divider panels"),
     ("Stat", "metric kpi number figure"),
     ("Steps", "stepper wizard progress"),
+    (
+        "SwipeRow",
+        "dismissible swipeactions swipeable swipetodelete",
+    ),
     ("Switch", "toggle on off"),
     ("Table", "grid data spreadsheet"),
     ("Tabs", "tab bar view"),
