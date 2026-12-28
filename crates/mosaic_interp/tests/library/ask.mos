@@ -22,7 +22,7 @@ component Picker {
   }
 }
 
-struct Order: Equatable, Codable {
+struct Order {
   name: string
   count: int
 }
