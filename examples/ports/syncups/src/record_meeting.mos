@@ -42,8 +42,8 @@ export component RecordMeeting {
     var due = clock.now()
     while true {
       // Waiting for a moment and not for a second: timers come a little late, and in half an hour that adds up.
-      due = due.plus(1s)
-      let wait = due.since(clock.now())
+      due += 1s
+      let wait = due - clock.now()
       if wait > 0s { await clock.sleep(wait) } else { due = clock.now() }
       if question != none { continue }
       match time.tick() {

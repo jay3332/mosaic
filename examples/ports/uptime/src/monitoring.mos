@@ -68,7 +68,7 @@ export service monitoring {
     var at = clock.now()
     for monitor in config.monitors.filter(m => config.tree.is_running(m.id)) {
       start(monitor, at)
-      at = at.plus(1ms * random.int(300, 1000))
+      at += 1ms * random.int(300, 1000)
     }
   }
 
@@ -77,9 +77,9 @@ export service monitoring {
     asking.remove(monitor.id)
     due[monitor.id] = match monitor.kind {
       // Whoever should call gets the time to do it
-      case push => at.plus(1s * monitor.pace.interval)
+      case push => at + 1s * monitor.pace.interval
       // What was added together with its group has said something by then
-      case group => at.plus(2s)
+      case group => at + 2s
       case _ => at
     }
   }
@@ -126,13 +126,13 @@ export service monitoring {
     let previous = record(monitor.id).last
     let outcome = match finding {
       case nothing_new {
-        due[monitor.id] = begin.plus(1s * monitor.pace.interval)
+        due[monitor.id] = begin + 1s * monitor.pace.interval
         return
       }
       case maintained => next_beat(monitor, previous, none, begin)
       case answered(answer) => next_beat(monitor, previous, answer, begin)
     }
-    due[monitor.id] = begin.plus(outcome.wait)
+    due[monitor.id] = begin + outcome.wait
     write(monitor, outcome)
   }
 
@@ -159,7 +159,7 @@ export service monitoring {
     }
     let begin = clock.now()
     let result = await http.send(question)
-    let took = float((clock.now().since(begin) / 1ms).round())
+    let took = float(((clock.now() - begin) / 1ms).round())
     return match result {
       case ok(response) => judge(monitor, Reply(response.status, body: response.body), took)
       // To a monitor, a code such as 404 is an answer like any other

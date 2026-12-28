@@ -27,14 +27,14 @@ export struct Vec3 {
   func cross(v: Vec3) -> Vec3 = Vec3(y * v.z - z * v.y, z * v.x - x * v.z, x * v.y - y * v.x)
 
   /// This direction after a mirror whose surface looks to `normal`.
-  func reflected(normal: Vec3) -> Vec3 = self - normal * (2.0 * dot(normal))
+  func reflected(normal: Vec3) -> Vec3 = self - 2.0 * dot(normal) * normal
 
   /// This direction, which has the length 1, after it goes from one material into another. `ratio` is the refractive index of the first
   /// one over that of the second.
   func refracted(normal: Vec3, ratio: float) -> Vec3 {
     let cos_theta = min((-self).dot(normal), 1.0)
-    let across = (self + normal * cos_theta) * ratio
-    let along = normal * -(1.0 - across.length_squared).abs().sqrt()
+    let across = ratio * (self + cos_theta * normal)
+    let along = -(1.0 - across.length_squared).abs().sqrt() * normal
     return across + along
   }
 }
@@ -71,24 +71,24 @@ export extend Random {
       let p = vec3_between(-1.0, 1.0)
       let length_squared = p.length_squared
       // Shorter ones would become infinitely long.
-      if 1e-160 < length_squared && length_squared <= 1.0 { return p.divided(by: length_squared.sqrt()) }
+      if 1e-160 < length_squared && length_squared <= 1.0 { return p / length_squared.sqrt() }
     }
   }
 }
 
 test "vec3 adds, scales and multiplies as the operators do" {
   let (a, b) = (Vec3(1.0, -2.0, 3.0), Vec3(4.0, 5.0, -6.0))
-  expect a.plus(b) == Vec3(5.0, 3.0, -3.0)
-  expect a.minus(b) == Vec3(-3.0, -7.0, 9.0)
-  expect a.times(b) == Vec3(4.0, -10.0, -18.0)
-  expect a.scaled(2.0) == Vec3(2.0, -4.0, 6.0)
+  expect a + b == Vec3(5.0, 3.0, -3.0)
+  expect a - b == Vec3(-3.0, -7.0, 9.0)
+  expect a * b == Vec3(4.0, -10.0, -18.0)
+  expect a * 2.0 == Vec3(2.0, -4.0, 6.0)
   expect -a == Vec3(-1.0, 2.0, -3.0)
 }
 
 test "dividing multiplies by 1 over the number, as the original does" {
   // A division would give 0.6 here.
-  expect Vec3(3.0, 0.0, 0.0).divided(by: 5.0).x == 0.6000000000000001
-  expect Vec3(1.0, -2.0, 3.0).divided(by: 3.0) == Vec3(0.3333333333333333, -0.6666666666666666, 1.0)
+  expect (Vec3(3.0, 0.0, 0.0) / 5.0).x == 0.6000000000000001
+  expect Vec3(1.0, -2.0, 3.0) / 3.0 == Vec3(0.3333333333333333, -0.6666666666666666, 1.0)
 }
 
 test "dot, cross and length" {
@@ -139,7 +139,7 @@ test "refract follows the law of Snell" {
 
 test "random vectors are drawn from the last number to the first" {
   var random = Random()
-  expect random.vec3() == Vec3(6334.0, 18467.0, 41.0).scaled(1.0 / 32768.0)
+  expect random.vec3() == Vec3(6334.0, 18467.0, 41.0) / 32768.0
   expect random.vec3_between(-1.0, 3.0) == Vec3(0.91943359375, 1.3399658203125, 2.23486328125)
 }
 
@@ -161,7 +161,7 @@ test "random_unit_vector has the length 1 and no favorite direction" {
   for _ in 0..<2000 {
     let v = random.unit_vector()
     expect (v.length - 1.0).abs() < 1e-12
-    sum = sum.plus(v)
+    sum += v
   }
   expect sum.length / 2000.0 < 0.05
 }

@@ -58,7 +58,7 @@ export func read_time(text: string) -> Instant? {
     case "-" => -clock_time(rest.slice(mark + 1))?
     case _ => clock_time(rest.slice(mark + 1))?
   }
-  return day.start(offset: offset).plus(time)
+  return day.start(offset: offset) + time
 }
 
 /// `09:30`, `09:30:15` or `09:30:15.250`, as the time since midnight.
@@ -138,9 +138,9 @@ test "reads times" {
   let day = Date(2018, 2, 14).start()
   expect read_time("2018-02-14") == day
   expect read_time("2018-02-14T00:00:00Z") == day
-  expect read_time("2018-02-14T09:30:15.250Z") == day.plus(9h + 30min + 15s + 250ms)
-  expect read_time("2018-02-14T09:30:00+01:30") == day.plus(8h)
-  expect read_time("2018-02-14T23:30:00-01:00") == day.plus(24h + 30min)
+  expect read_time("2018-02-14T09:30:15.250Z") == day + 9h + 30min + 15s + 250ms
+  expect read_time("2018-02-14T09:30:00+01:30") == day + 8h
+  expect read_time("2018-02-14T23:30:00-01:00") == day + 24h + 30min
   for bad in [
     "", "yesterday", "2018-02-30", "2018-02-14 09:30:00Z", "2018-02-14T", "2018-02-14Tab:cdZ",
     "2018-02-14T-9:30",
@@ -156,7 +156,7 @@ test "writes a time so that it can be read" {
 }
 
 test "shows a date where the reader is" {
-  let late = Date(2018, 2, 14).start().plus(23h + 30min)
+  let late = Date(2018, 2, 14).start() + 23h + 30min
   expect long_date(late) == "February 14, 2018"
   expect long_date(late, offset: 1h) == "February 15, 2018"
   expect long_date(Date(2019, 12, 1).start(), offset: -5h) == "November 30, 2019"

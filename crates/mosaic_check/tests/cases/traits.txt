@@ -452,6 +452,51 @@ func g<T: Summable>(x: T, y: T) -> T = x.adding(y)
 >>   note: a `T` has `+`
 >>   fix (certain): write `x + y`: 12:40 `x.adding(y)` -> `x + y`
 
+## names for what a sign does, changed as one would write it by hand
+type Radius = float where self >= 0.0
+struct Vec {
+  x: float
+  func +(other: Vec) -> Vec = Vec(x + other.x)
+  func *(by: float) -> Vec = Vec(x * by)
+  func /(by: float) -> Vec = Vec(x / by)
+}
+func a(v: Vec, r: Radius) -> Vec = v.divided(by: r)
+func b(v: Vec, w: Vec) -> Vec = v + w.scaled(2.0)
+func c(v: Vec) -> Vec = v.scaled(-1.0)
+func d(at: Instant) -> Instant = at.plus(-3h)
+func e(at: Instant, days: float) -> Instant = at.plus(-24h * days)
+func f(at: Instant) -> Instant = at.plus(-3h - 5min)
+func g(from: Instant) -> Instant {
+  var at = from
+  at = at.plus(1s)
+  at = at.plus(1h + 2s)
+  return at
+}
+>> type.unknown_member 8:38 `divided`: `Vec` has no member `divided`
+>>   note: a `Vec` has `/`
+>>   fix (likely): write `v / r`: 8:36 `v.divided(by: r)` -> `v / r`
+>> type.unknown_member 9:39 `scaled`: `Vec` has no member `scaled`
+>>   note: a `Vec` has `*`
+>>   fix (likely): write `w * 2.0`: 9:37 `w.scaled(2.0)` -> `w * 2.0`
+>> type.unknown_member 10:27 `scaled`: `Vec` has no member `scaled`
+>>   note: a `Vec` has `*`
+>>   fix (likely): write `v * -1.0`: 10:25 `v.scaled(-1.0)` -> `v * -1.0`
+>> type.unknown_member 11:37 `plus`: `Instant` has no member `plus`
+>>   note: an `Instant` has `-`
+>>   fix (certain): write `at - 3h`: 11:34 `at.plus(-3h)` -> `at - 3h`
+>> type.unknown_member 12:50 `plus`: `Instant` has no member `plus`
+>>   note: an `Instant` has `-`
+>>   fix (certain): write `at - 24h * days`: 12:47 `at.plus(-24h * days)` -> `at - 24h * days`
+>> type.unknown_member 13:37 `plus`: `Instant` has no member `plus`
+>>   note: an `Instant` has `+`
+>>   fix (certain): write `at + (-3h - 5min)`: 13:34 `at.plus(-3h - 5min)` -> `at + (-3h - 5min)`
+>> type.unknown_member 16:11 `plus`: `Instant` has no member `plus`
+>>   note: an `Instant` has `+`
+>>   fix (certain): write `at += 1s`: 16:3 `at = at.plus(1s)` -> `at += 1s`
+>> type.unknown_member 17:11 `plus`: `Instant` has no member `plus`
+>>   note: an `Instant` has `+`
+>>   fix (certain): write `at += 1h + 2s`: 17:3 `at = at.plus(1h + 2s)` -> `at += 1h + 2s`
+
 ## types of the library and traits of the library
 func newest(all: List<Instant>) -> Instant? = all.max()
 func newer(a: Instant, b: Instant) -> Instant = max(a, b)

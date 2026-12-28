@@ -94,8 +94,7 @@ func monitors() -> List<Monitor> = [
 ]
 
 func maintenances(now: Instant, offset: Duration) -> List<Maintenance> {
-  let around =
-    (from: Duration, to: Duration) => (Moment.at(now.plus(from), offset), Moment.at(now.plus(to), offset))
+  let around = (from: Duration, to: Duration) => (Moment.at(now + from, offset), Moment.at(now + to, offset))
   let dock = around(-5h, 19h)
   let move = around(6 * 24h, 6 * 24h + 3h)
   let past = around(-33 * 24h, -33 * 24h + 2h)
@@ -183,16 +182,16 @@ func incidents(now: Instant) -> List<Incident> = [
     401,
     title: "Slow connection on board Aurora",
     content: "The satellite dish loses its aim now and then. Tickets on paper are always valid.",
-    created: now.plus(-3h - 5min),
-    updated: now.plus(-40min),
+    created: now - 3h - 5min,
+    updated: now - 40min,
   ),
   Incident(
     402,
     title: "Tickets couldn't be bought",
     content: "The booking was down for half an hour because a disk was full. Everybody who paid has a ticket.",
     style: .danger,
-    created: now.plus(-26h),
-    updated: now.plus(-25h),
+    created: now - 26h,
+    updated: now - 25h,
     is_active: false,
   ),
   Incident(
@@ -200,8 +199,8 @@ func incidents(now: Instant) -> List<Incident> = [
     title: "Office without files",
     content: "Lost and found could only be asked by phone.",
     style: .info,
-    created: now.plus(-9 * 24h),
-    updated: now.plus(-9 * 24h + 3h),
+    created: now - 9 * 24h,
+    updated: now - 9 * 24h + 3h,
     is_active: false,
   ),
 ]

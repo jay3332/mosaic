@@ -29,7 +29,7 @@ Counted the same way on both sides: no blank lines, and no lines that are only a
 | Original | Mosaic | Why it has another shape |
 | --- | --- | --- |
 | `random_double` with `std::rand` | `struct Random` in `rtweekend.mos` | A generator that everybody shares is a hidden state. Here it is a value, so the same seed gives the same picture, and a test can begin in the middle. |
-| `vec3` with operators | `struct Vec3` with `plus`, `minus`, `times`, `scaled` | Types of one's own have no operators. Formulas get longer and have to be read from the inside to the outside. |
+| `vec3` with operators | `struct Vec3` with `func +`, `-`, `*` and `/` | The same formulas. `t * direction` needs no function of its own: it means `direction * t`. |
 | `degrees_to_radians` | the type `deg` | `20deg` can't be taken for a number, and `tan()` takes it as it is. |
 | `random_in_unit_disk`, `random_unit_vector`, `scatter`, `get_ray`, `ray_color` | `extend Random { … }` in the file where each belongs | Arguments can't be changed, so what uses up random numbers is a function of `Random`. |
 | `class hittable` with `virtual bool hit(…, hit_record& rec)` | `trait Hittable` with `hit(…) -> HitRecord?` | One result instead of a yes or no and a place to write to. Nobody can read a record that wasn't filled. |

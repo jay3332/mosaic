@@ -18,8 +18,8 @@ export func bloom(dye: Field<Light>, settings: Settings, aspect: float) -> Field
   if levels.count < 2 { return grid.filled(.zero()) }
   let back = levels.reversed()
   // And larger again. On its way, the far glow takes the nearer ones with it.
-  let glow = back.drop(1).fold(back[0], (glow, level) => bloom_blur(glow, level.grid).adding(level))
-  return bloom_blur(glow, grid).map(it => it.multiplied(settings.bloom_intensity))
+  let glow = back.drop(1).fold(back[0], (glow, level) => bloom_blur(glow, level.grid) + level)
+  return bloom_blur(glow, grid).map(it => it * settings.bloom_intensity)
 }
 
 /// Half as many cells each time, as long as there are two.
@@ -32,12 +32,8 @@ func bloom_blur(field: Field<Light>, grid: Raster) -> Field<Light> {
   let across = 1.0 / float(field.grid.width)
   let up = 1.0 / float(field.grid.height)
   return grid.from(
-    (x, y) => field
-      .at(x - across, y)
-      .adding(field.at(x + across, y))
-      .adding(field.at(x, y + up))
-      .adding(field.at(x, y - up))
-      .multiplied(0.25),
+    (x, y) =>
+      (field.at(x - across, y) + field.at(x + across, y) + field.at(x, y + up) + field.at(x, y - up)) * 0.25,
   )
 }
 

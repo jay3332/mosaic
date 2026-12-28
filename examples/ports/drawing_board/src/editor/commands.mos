@@ -104,7 +104,7 @@ export extend Editor {
       || (e.kind == .arrow
         && [e.start, e.end].any(b => if let binding = b { !ids.contains(binding.to) } else { false }))
     let moving = selected.filter(e => !stays(e)).map(e => e.id)
-    board = board.moved(moving, by: way.times(step))
+    board = board.moved(moving, by: way * step)
     commit()
   }
 

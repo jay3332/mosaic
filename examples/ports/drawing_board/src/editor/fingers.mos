@@ -46,7 +46,7 @@ export struct Fingers {
     if first == id { return .move }
     if !is_pinching || places.count != 2 { return .nothing }
     let (now, center) = measured()
-    return .pinch(now / distance, middle, center.minus(middle))
+    return .pinch(now / distance, middle, center - middle)
   }
 
   /// After two fingers, the one that is still there does nothing until it is gone too.

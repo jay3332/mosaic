@@ -17,12 +17,12 @@ export struct Sphere {
 
   func bounding_box() -> Aabb {
     let corner = Vec3(radius, radius, radius)
-    return Aabb(center.minus(corner), center.plus(corner))
+    return Aabb(center - corner, center + corner)
   }
 
   /// The `t` of the first hit in `within`.
   func root(ray: Ray, within: Interval) -> float? {
-    let oc = center.minus(ray.origin)
+    let oc = center - ray.origin
     let a = ray.direction.length_squared
     let h = ray.direction.dot(oc)
     let c = oc.length_squared - radius * radius
@@ -38,7 +38,7 @@ export struct Sphere {
   /// What there is to know about the hit at `t`.
   func record(ray: Ray, t: float) -> HitRecord {
     let p = ray.at(t)
-    let outward_normal = p.minus(center).divided(by: radius)
+    let outward_normal = (p - center) / radius
     let front_face = ray.direction.dot(outward_normal) < 0.0
     return HitRecord(
       t: t,

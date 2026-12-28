@@ -22,7 +22,7 @@ export extend Editor {
   /// Shift makes squares and circles, and Alt draws around the place that was pressed.
   mutating func shape(touch: Touch) {
     let origin = near(camera.on_board(grab.touch.place), touch.held)
-    let pull = near(camera.on_board(touch.place), touch.held).minus(origin)
+    let pull = near(camera.on_board(touch.place), touch.held) - origin
     let way = if touch.held.shift { squared(pull) } else { pull }
     if way.x == 0.0 || way.y == 0.0 { return }
     let (width, height) = (way.x.abs(), way.y.abs())
@@ -70,10 +70,10 @@ export extend Editor {
   mutating func ink(touch: Touch, is_last: bool = false) {
     let element = board.get(new) else { return }
     let first = element.points.first ?? .zero
-    var place = camera.on_board(touch.place).minus(element.at)
+    var place = camera.on_board(touch.place) - element.at
     if is_last {
       // A click makes a dot.
-      if place == first { place = place.plus(Vec(0.0001, 0.0001)) }
+      if place == first { place += Vec(0.0001, 0.0001) }
     } else {
       if place == element.points.last { return }
     }

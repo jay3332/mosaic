@@ -54,9 +54,7 @@ export struct Fluid {
     var cells: List<T> = []
     for y in middles(field.grid.height) {
       let up = shaders.splat(0.0, y - splat.y, size)
-      for part in across {
-        cells.push(field.cells[cells.count].adding(amount.multiplied(part * up)))
-      }
+      for part in across { cells.push(field.cells[cells.count] + amount * (part * up)) }
     }
     return Field(field.grid, cells: cells)
   }
@@ -97,7 +95,7 @@ export struct Fluid {
     let kept = 1.0 / shaders.decay(dissipation, dt)
     return field.grid.from((x, y) => {
       let speed = velocity.at(x, y)
-      return field.at(x - speed.x * across, y - speed.y * up).multiplied(kept)
+      return field.at(x - speed.x * across, y - speed.y * up) * kept
     })
   }
 }
