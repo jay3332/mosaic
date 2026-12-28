@@ -181,7 +181,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Sheet", "drawer panel slide bottom side modal"),
     (
         "SidebarLayout",
-        "app shell navigation drawer appbar scaffold",
+        "app shell navigation drawer appbar scaffold bottomnavigation navigationbar navigationrail",
     ),
     ("Skeleton", "loading placeholder shimmer"),
     ("Slider", "range track volume"),
