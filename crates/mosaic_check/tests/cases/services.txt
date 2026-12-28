@@ -1278,3 +1278,17 @@ test "keeps" {
 >>   note: `storage.save` belongs to the service and not to what implements it: components that get this one from a `with` can call it
 >> type.unknown_member 4:15 `load`: `TestStorage` has no member `load`
 >>   note: `storage.load` belongs to the service and not to what implements it: components that get this one from a `with` can call it
+
+## a default that does nothing says nothing about the others
+service sounds {
+  func play(name: string) { }
+  func next() -> int needs { } { return 1 }
+  func count() -> int { return 1 }
+}
+component App {
+  consume sounds
+  computed a = sounds.next()
+  computed b = sounds.count()
+  Column(on click { sounds.play("click"); sounds.next() }, label: "Play") { "$a $b" }
+}
+>> effect.not_pure 8:16 `sounds.next()`: `sounds.next` has effects, which a `computed` can't have
