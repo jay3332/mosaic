@@ -44,6 +44,7 @@ service todos {
 
 export component App {
   consume todos, toasts
+  page(description: "A list of what is to be done. It stays in this browser, and nobody else sees it.")
   state draft = ""
   state show: Show = .all
   computed shown = todos.items.filter(t => show.accepts(t))

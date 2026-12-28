@@ -55,4 +55,4 @@ They come before anything new. While they fail, nobody sees what else breaks.
 
 **5. New goals of Jay's**, written down on the same day and not begun: programs for the command line, phones as complete as with Flutter, games in 2D and 3D, small devices. [reach.md](../design/reach.md) has the decisions, the steps with a proof for each, what a first release needs, and the order. Its small part, a failed `expect forall` that names the item, can go with the repairs.
 
-**6. Standards on request**: WCAG 2.2 AA, pages that search and answer engines can read, and Lighthouse. [standards.md](../design/standards.md) has measurements, ten findings with their places, and the steps. **The ten findings can go with the repairs**: five of them are about WCAG, three of these are wrong in `examples/mail` today.
+**6. Standards on request**: WCAG 2.2 AA, pages that search and answer engines can read, and Lighthouse. [standards.md](../design/standards.md) has measurements, ten findings with their places, and the steps. The ten findings are corrected, with a test for each: [work/local/standards-findings.md](local/standards-findings.md). The steps are open.
