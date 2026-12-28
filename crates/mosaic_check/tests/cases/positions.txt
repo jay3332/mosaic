@@ -70,6 +70,19 @@ const a: int8 = -1
 const b = [1, 2][a]
 >> const.stops 2:11 `[1, 2][a]`: the constant `b` can't be computed, because an index isn't in its list
 
+## counted from the end
+struct Table { rows: List<int> }
+func a(xs: List<int>, table: Table, text: string) -> int {
+  var ys = xs
+  ys[-1] = 2
+  ys[-0] += 1
+  let part = xs[0..<-2]
+  let end = text.slice(-3)
+  print("${part.count} $end ${table.rows[-1]} ${ys.sorted()[-1]} ${xs.get(-1) ?? 0} ${xs.last ?? 0}")
+  let back = -1
+  return ys.remove(at: -1) + xs[back + 2]
+}
+
 ## what comes out
 func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
 const xs = ["a", "b", "c"]

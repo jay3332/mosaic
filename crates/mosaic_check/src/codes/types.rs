@@ -79,6 +79,17 @@ const people: int64 = 8_000_000_000
 "#,
     ),
     warning(
+        "list.negative",
+        "A position is counted from the end",
+        "The first item of a list and the first character of a text are at 0, and a negative number is outside. In Python and in `slice` of JavaScript it counts from the end. Here that is written out, `xs[xs.count - 1]`. `xs.last` gives the last item, or `none` if the list is empty.",
+        r#"
+func newest(names: List<string>) -> string = names[-1]
+"#,
+        r#"
+func newest(names: List<string>) -> string = names[names.count - 1]
+"#,
+    ),
+    warning(
         "number.whole_share",
         "The share of two whole numbers has no fraction",
         "A division of two whole numbers gives a whole number, as `7 / 2` is `3`. So `done / count` is `0` as long as anything is missing, and `done / count * 1x` is 0% or 100%, but nothing between them. Make them `float` first. To count whole percents, write `done * 100 / count * 1%`.",
