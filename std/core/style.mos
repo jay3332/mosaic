@@ -676,6 +676,10 @@ export enum Anchor {
   case before
   /// At the pointer, as the menu of `on context_menu`. It doesn't follow the pointer.
   case pointer
+  /// The upper left corner of the window.
+  case window_top_start
+  /// The lower left corner of the window.
+  case window_bottom_start
 }
 
 /// What a view is, for screen readers, tests and tools. It changes neither how the view looks nor what it does. The finished

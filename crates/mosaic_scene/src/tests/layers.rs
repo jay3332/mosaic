@@ -79,6 +79,8 @@ fn in_the_window() {
         (Anchor::WindowEnd, [172.0, 35.0]),
         (Anchor::WindowBottomEnd, [172.0, 62.0]),
         (Anchor::WindowTopEnd, [172.0, 8.0]),
+        (Anchor::WindowTopStart, [8.0, 8.0]),
+        (Anchor::WindowBottomStart, [8.0, 62.0]),
     ];
     for (anchor, [x, y]) in cases {
         let spec = layer(anchor)

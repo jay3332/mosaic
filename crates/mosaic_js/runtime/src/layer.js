@@ -218,7 +218,7 @@ export const placeLayer = el => {
       at = after ^ flipped ? to + gap : from - gap - length;
     }
     return Math.max(Math.min(at, limit - length), 0);
-  }, [x, y] = 'mmmsmesmemeeesSaEaCaSbCbaSbSaS'.slice(anchor * 2);
+  }, [x, y] = 'mmmsmesmemeeesSaEaCaSbCbaSbSaSssse'.slice(anchor * 2);
   const start = place(x, left, right, wide, w);
   set('left', (mirrored ? w - wide - start : start) + 'px');
   set('top', place(y, top, bottom, tall, h) + 'px');
