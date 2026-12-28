@@ -1,0 +1,112 @@
+//! Lists of a fixed length: `T[4]` is `List<T> where self.count == 4`.
+
+import std.binary.{BinaryError, Reader, decode, encode, encode_items, size}
+
+struct Matrix {
+  at: float[4]
+
+  func times(other: Matrix) -> Matrix {
+    var out = Matrix(at: List.filled(4, 0.0))
+    for row in 0..<2 {
+      for column in 0..<2 {
+        for k in 0..<2 { out.at[row * 2 + column] += at[row * 2 + k] * other.at[k * 2 + column] }
+      }
+    }
+    return out
+  }
+}
+
+struct Board {
+  cells: int[3][2]
+
+  func mutate mark(row: int, column: int) { cells[row][column] += 1 }
+}
+
+enum Kind: uint8 { case note = 1, case end = 2 }
+struct Header { magic: uint8[4], kinds: Kind[2], sizes: (uint16, uint8)[2] }
+
+func total(numbers: List<int>) -> int {
+  var sum = 0
+  for n in numbers { sum += n }
+  return sum
+}
+
+func why<T>(result: Result<T, BinaryError>) -> string = match result {
+  case ok(_) => "no mistake"
+  case error(e) => "${e.at}: ${e.message}"
+}
+
+test "one goes wherever a list goes" {
+  let three: int[3] = [1, 2, 3]
+  expect total(three) == 6
+  expect three.count == 3
+  expect three[2] == 3
+  let any: List<int> = three
+  expect any == [1, 2, 3]
+}
+
+test "what keeps the count keeps the type" {
+  var three: int[3] = [3, 1, 2]
+  three[0] = 7
+  three[1] += 4
+  expect three == [7, 5, 2]
+  three.swap(0, 2)
+  expect three == [2, 5, 7]
+  let turned: int[3] = three.reversed()
+  expect turned == [7, 5, 2]
+  let sorted: int[3] = turned.sorted()
+  expect sorted == [2, 5, 7]
+  let texts: string[3] = sorted.map((n) => "$n!")
+  expect texts == ["2!", "5!", "7!"]
+}
+
+test "a list of any length has to be asked" {
+  let some = [4, 5]
+  var found: int[2] = [0, 0]
+  if some.count == 2 { found = some }
+  expect found == [4, 5]
+}
+
+test "in a struct" {
+  let turn = Matrix(at: [0, 1, -1, 0])
+  let twice = turn.times(turn)
+  expect twice.at == [-1, 0, 0, -1]
+  expect turn.at == [0, 1, -1, 0]
+}
+
+test "lists of lists" {
+  // Three lists of two, as in C.
+  var board = Board(cells: List.filled(3, List.filled(2, 0)))
+  let before = board
+  board.mark(2, 1)
+  board.mark(2, 1)
+  expect board.cells == [[0, 0], [0, 0], [0, 2]]
+  expect before.cells[2] == [0, 0]
+}
+
+test "optional lists, and lists of optionals" {
+  let none_yet: int[2]? = none
+  let gaps: int?[2] = [none, 1]
+  expect none_yet == none
+  expect gaps[1] == 1
+}
+
+test "bytes" {
+  expect size<uint8[4]>() == 4
+  expect size<Header>() == 12
+  let header = Header(magic: [77, 84, 104, 100], kinds: [.note, .end], sizes: [(1, 2), (3, 4)])
+  let bytes = encode(header, order: .big)
+  expect bytes == [77, 84, 104, 100, 1, 2, 0, 1, 2, 0, 3, 4]
+  expect decode<Header>(bytes, order: .big) == .ok(header)
+  expect why(decode<Header>([77, 84, 104, 100, 1, 9, 0, 1, 2, 0, 3, 4], order: .big)) == "5: kinds is 9, and `Kind` has no case with this number"
+  let words: uint16[2] = [1, 2]
+  expect encode(words, order: .little) == [1, 0, 2, 0]
+}
+
+test "the items of any list as bytes" {
+  let words: List<uint16> = [1, 2, 3]
+  let bytes = encode_items(words, order: .big)
+  expect bytes == [0, 1, 0, 2, 0, 3]
+  var reader = Reader(bytes, order: .big)
+  expect reader.items<uint16>(3) == .ok(words)
+}

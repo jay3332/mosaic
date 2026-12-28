@@ -99,7 +99,90 @@ impl<'a> Checker<'a> {
                     ret,
                 })
             }
+            TypeKind::Fixed(of) => {
+                let item = self.written(&of.item, scope);
+                let count = of.count.whole_number().unwrap_or_default();
+                self.fixed(item, of.item.span, count, &of.alias, scope.module)
+            }
             TypeKind::Named(path, args) => self.named(ty.span, path, args, scope),
+        }
+    }
+
+    /// `T[4]`: `List<T> where self.count == 4`, the same type wherever it is written.
+    fn fixed(
+        &mut self,
+        item: TyId,
+        at: Span,
+        count: i128,
+        alias: &'a ast::Alias,
+        module: ModuleId,
+    ) -> TyId {
+        if item == TypeTable::ERROR {
+            return item;
+        }
+        if matches!(item, TypeTable::VOID | TypeTable::NEVER) {
+            self.void_part(at, item, "a list");
+            return TypeTable::ERROR;
+        }
+        if let Some(known) = self.fixed_lists.get(&(item, count)) {
+            return *known;
+        }
+        let shown = self.show(item);
+        if self.has_params(item) {
+            self.report(
+                Diagnostic::error(
+                    "type.fixed",
+                    at,
+                    format!("a list of `{shown}` can't have a fixed length, because `{shown}` stands for different types"),
+                )
+                .note(format!(
+                    "`List<{shown}>` can have any length, and `T[{count}]` a type that is known, such as `float32[{count}]`"
+                )),
+            );
+            return TypeTable::ERROR;
+        }
+        let name = match self.kind(item) {
+            Ty::Func { .. } => Symbol::new(&format!("({shown})[{count}]")),
+            _ => Symbol::new(&format!("{shown}[{count}]")),
+        };
+        let base = self.ty(Ty::List(item));
+        let place = Place {
+            ast: alias,
+            module,
+            exported: true,
+            def: self.index.define(
+                name,
+                DefinitionKind::Refinement,
+                alias.name.span,
+                None,
+                None,
+            ),
+        };
+        let condition = alias.condition.as_ref().map_or(at, |c| c.span);
+        let ty = self.push_refined(place, name, base, condition, u32::try_from(count).ok());
+        self.fixed_lists.insert((item, count), ty);
+        ty
+    }
+
+    /// How many items the lists of a type have, if the type says it: 4 for `int[4]`, also below other conditions.
+    pub fn fixed_count(&self, mut ty: TyId) -> Option<i128> {
+        while let Ty::Refined(id) = self.kind(ty) {
+            let refined = &self.program.refined[*id];
+            if let Some(count) = refined.count {
+                return Some(count.into());
+            }
+            ty = refined.base;
+        }
+        None
+    }
+
+    /// The condition of a refinement type as text.
+    pub fn condition_text(&self, id: RefinedId) -> String {
+        let condition = self.refined[id].ast.condition.as_ref();
+        let text = condition.map_or("", |c| self.text(c.span));
+        match self.program.refined[id].count {
+            Some(count) => format!("self.count == {count}"),
+            None => text.to_owned(),
         }
     }
 
@@ -316,27 +399,39 @@ impl<'a> Checker<'a> {
 
     fn new_refined(&mut self, alias: AliasId, base: TyId, condition: &'a ast::Expr) -> TyId {
         let decl = &self.aliases[alias];
-        let (ast, module, exported, def) = (decl.ast, decl.module, decl.exported, decl.def);
+        let place = Place {
+            ast: decl.ast,
+            module: decl.module,
+            exported: decl.exported,
+            def: decl.def,
+        };
+        self.push_refined(place, place.ast.name.name, base, condition.span, None)
+    }
+
+    fn push_refined(
+        &mut self,
+        place: Place<&'a ast::Alias>,
+        name: Symbol,
+        base: TyId,
+        condition: Span,
+        count: Option<u32>,
+    ) -> TyId {
         self.follow_facts = true;
         let next = RefinedId(self.program.refined.len() as u32);
         let func = self.new_func(
-            Symbol::new(&format!("{}.condition", ast.name.name)),
-            condition.span,
-            FuncInfo::made(module, Owner::Condition(next), TypeParams::from([])),
+            Symbol::new(&format!("{name}.condition")),
+            condition,
+            FuncInfo::made(place.module, Owner::Condition(next), TypeParams::from([])),
         );
         let refined = self.program.refined.push(mosaic_ir::Refined {
-            name: ast.name.name,
+            name,
             base,
             condition: func,
-            span: ast.name.span,
+            count,
+            span: place.ast.name.span,
         });
         assert_eq!(refined, next);
-        self.refined.push(Place {
-            ast,
-            module,
-            exported,
-            def,
-        });
+        self.refined.push(place);
         self.ty(Ty::Refined(refined))
     }
 

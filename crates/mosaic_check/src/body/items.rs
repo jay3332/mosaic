@@ -57,6 +57,10 @@ impl<'a> Checker<'a> {
             self.context_effects.push(effects);
         }
         self.private_types_of_constants();
+        // Those of `int[4]` that were found in the code.
+        for id in (0..self.refined.len()).map(|i| mosaic_ir::RefinedId(i as u32)) {
+            self.function_body(self.program.refined[id].condition);
+        }
     }
 
     /// Defines the parameters of functions that have no body here, for editors. Those of others are defined with their code.

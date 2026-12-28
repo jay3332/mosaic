@@ -19,7 +19,7 @@ export struct BinaryError {
   at: int
 }
 
-/// What takes the same number of bytes for every value: numbers, `bool`, enums with numbers, and structs and tuples of these. They have it by themselves,
+/// What takes the same number of bytes for every value: numbers, `bool`, enums with numbers, and structs, tuples and lists of a fixed length of these. They have it by themselves,
 /// and nothing else can. Its functions are for this module: use `encode`, `decode` and `Reader`.
 export trait Binary {
   /// How many bytes a value takes.
@@ -33,10 +33,34 @@ export trait Binary {
   /// The mistake for a number that stands for nothing.
   static func no_such_number(name: string, number: string, reason: string, at: int) -> BinaryError? =
     BinaryError("$name is $number, and $reason", at)
+  /// The bytes with those of all these values behind them.
+  static func write_items(items: List<Self>, out: Bytes, order: ByteOrder) -> Bytes {
+    var all = out
+    for item in items { all = item.write_binary(all, order) }
+    return all
+  }
+  /// What is wrong with the first of so many values at this place that has something wrong.
+  static func check_items(name: string, count: int, data: Bytes, at: int, order: ByteOrder) -> BinaryError? {
+    let size = Self.binary_size()
+    for i in 0..<count {
+      if let error = Self.check_binary(name, data, at + i * size, order) { return error }
+    }
+    return none
+  }
+  /// So many values from this place on.
+  static func read_items(count: int, data: Bytes, at: int, order: ByteOrder) -> List<Self> {
+    let size = Self.binary_size()
+    var all: List<Self> = []
+    for i in 0..<count { all.push(Self.read_binary(data, at + i * size, order)) }
+    return all
+  }
 }
 
 /// The bytes of one value.
 export func encode<T: Binary>(value: T, order: ByteOrder) -> Bytes = value.write_binary([], order)
+
+/// The bytes of all values of a list, one after the other. How many there are isn't among them: most formats have a number for it in front.
+export func encode_items<T: Binary>(items: List<T>, order: ByteOrder) -> Bytes = T.write_items(items, [], order)
 
 /// The value that these bytes are, no more and no less. For one after the other there is `Reader`.
 export func decode<T: Binary>(data: Bytes, order: ByteOrder) -> Result<T, BinaryError> {
@@ -90,12 +114,8 @@ export struct Reader {
         at: from,
       ))
     }
-    var all: List<T> = []
-    for i in 0..<count {
-      let place = from + i * size
-      if let error = T.check_binary("this", data, place, order) { return .error(error) }
-      all.push(T.read_binary(data, place, order))
-    }
+    if let error = T.check_items("this", count, data, from, order) { return .error(error) }
+    let all = T.read_items(count, data, from, order)
     at = from + count * size
     return .ok(all)
   }
@@ -119,6 +139,8 @@ extend uint8: Binary {
     return all
   }
   static func read_binary(data: Bytes, at: int, order: ByteOrder) -> uint8 = data[at]
+  static func write_items(items: List<uint8>, out: Bytes, order: ByteOrder) -> Bytes = out + items
+  static func read_items(count: int, data: Bytes, at: int, order: ByteOrder) -> List<uint8> = data.slice(at, at + count)
 }
 
 extend int8: Binary {

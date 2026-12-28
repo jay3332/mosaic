@@ -8,7 +8,7 @@ use mosaic_ir::{
 use super::proof::{has_errors, is_never};
 use crate::checker::Checker;
 use crate::hash::Map;
-use crate::refine::{Compare, Kind, Refinement, Term};
+use crate::refine::{Compare, ITEMS, KEEP_COUNT, Kind, Refinement, Term};
 
 /// Reads lowered expressions.
 pub(super) struct Reader<'r, 'a> {
@@ -228,8 +228,13 @@ impl Reader<'_, '_> {
             | ExprKind::Struct(parts)
             | ExprKind::List(parts)
             | ExprKind::Concat(parts) => {
+                let is_list = matches!(e.kind, ExprKind::List(_))
+                    && matches!(self.c.kind(self.c.underlying(ty)), Ty::List(_));
                 let parts = self.all(parts);
-                let name = self.c.show(ty);
+                let name = match is_list {
+                    true => ITEMS.to_owned(),
+                    false => self.c.show(ty),
+                };
                 self.unknown(&name, &parts, ty)
             }
             ExprKind::Variant(case, parts) => {
@@ -342,6 +347,9 @@ impl Reader<'_, '_> {
             _ => {}
         }
         let name = self.c.func_name(func);
+        if self.c.is_std_func(func) && KEEP_COUNT.contains(&name.as_str()) {
+            return self.result(name.as_str(), args, ty);
+        }
         let is_member = self.c.funcs[func]
             .sig
             .as_ref()

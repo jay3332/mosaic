@@ -10,8 +10,16 @@ impl<'a> Walker<'a> {
 
     pub fn ty(&mut self, ty: &'a Type) {
         let mut inner = ty;
-        while let TypeKind::Optional(of) = &inner.kind {
-            inner = of;
+        let mut counts = 0;
+        loop {
+            inner = match &inner.kind {
+                TypeKind::Optional(of) => of,
+                TypeKind::Fixed(of) => {
+                    counts += 1;
+                    &of.item
+                }
+                _ => break,
+            };
         }
         let mut open = self.open_parens(inner.span.start);
         self.plain_type(inner);
@@ -19,6 +27,13 @@ impl<'a> Walker<'a> {
         loop {
             match self.next() {
                 T::Question | T::QuestionQuestion => self.any(),
+                // `[4]` stands right behind its type.
+                T::LBracket if counts > 0 => {
+                    counts -= 1;
+                    self.any();
+                    self.any();
+                    self.tok(T::RBracket);
+                }
                 T::RParen if open > 0 => {
                     self.close_parens(1);
                     open -= 1;
@@ -62,7 +77,7 @@ impl<'a> Walker<'a> {
                 self.space();
                 self.ty(ret);
             }
-            TypeKind::Optional(_) | TypeKind::Error => self.lost = true,
+            TypeKind::Optional(_) | TypeKind::Fixed(_) | TypeKind::Error => self.lost = true,
         }
     }
 

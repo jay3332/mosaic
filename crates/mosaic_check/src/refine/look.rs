@@ -3,7 +3,9 @@
 use std::collections::HashSet;
 
 use super::constant::Number;
-use super::term::{Arith, Compare, Info, Kind, Node, Refinement, Stability, Term, Terms, operands};
+use super::term::{
+    Arith, Compare, ITEMS, Info, Kind, Node, Refinement, Stability, Term, Terms, operands,
+};
 
 impl Terms {
     pub(super) fn info(&self, term: Term) -> &Info {
@@ -219,9 +221,17 @@ impl Terms {
                     self.write(out, *index, 0, depth - 1);
                     out.push(']');
                 }
-                (member, [of, arguments @ ..]) if member.starts_with('.') => {
+                (ITEMS, items) => {
+                    out.push('[');
+                    list(out, items);
+                    out.push(']');
+                }
+                (member, [of, arguments @ ..])
+                    if member.starts_with('.')
+                        || member.starts_with("List.") && member != "List.filled" =>
+                {
                     self.write(out, *of, 9, depth - 1);
-                    out.push_str(member);
+                    out.push_str(member.trim_start_matches("List"));
                     if !arguments.is_empty() {
                         out.push('(');
                         list(out, arguments);

@@ -467,8 +467,7 @@ impl<'a> Body<'_, 'a> {
     /// What to say about a constant for which the condition is false.
     fn not_one(&self, id: RefinedId, value: &Expr) -> String {
         let name = self.c.program.refined[id].name;
-        let condition = self.c.refined[id].ast.condition.as_ref();
-        let condition = condition.map_or("", |c| self.c.text(c.span));
+        let condition = self.c.condition_text(id);
         let text = self.c.text(value.span);
         let text = if text.contains('\n') {
             "this"
@@ -481,8 +480,7 @@ impl<'a> Body<'_, 'a> {
     fn unproved(&self, id: RefinedId, misfit: &Misfit, value: &Expr, span: Span) -> Diagnostic {
         let refined = &self.c.program.refined[id];
         let name = refined.name;
-        let condition = self.c.refined[id].ast.condition.as_ref();
-        let condition = condition.map_or("", |c| self.c.text(c.span));
+        let condition = self.c.condition_text(id);
         // `n += 1` stores `n + 1`.
         let written = self.c.text(span);
         let (into, text) = match compound(written) {

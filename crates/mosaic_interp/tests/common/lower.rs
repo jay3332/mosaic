@@ -217,6 +217,7 @@ impl Lower {
                 }
             }
             TypeKind::Optional(inner) => Ty::Optional(self.ty(inner)),
+            TypeKind::Fixed(of) => Ty::List(self.ty(&of.item)),
             TypeKind::Tuple(parts) => Ty::Tuple(parts.iter().map(|part| self.ty(part)).collect()),
             TypeKind::Func {
                 is_async,

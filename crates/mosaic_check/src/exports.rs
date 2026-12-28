@@ -188,6 +188,7 @@ impl<'a> Checker<'a> {
                 }
             }
             TypeKind::Optional(inner) => self.no_private(inner, scope, generics),
+            TypeKind::Fixed(of) => self.no_private(&of.item, scope, generics),
             TypeKind::Tuple(parts) => {
                 for part in parts {
                     self.no_private(part, scope, generics);

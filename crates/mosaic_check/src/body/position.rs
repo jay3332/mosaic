@@ -14,6 +14,28 @@ use crate::text::is_inside;
 impl<'a> Body<'_, 'a> {
     /// `a[i]`
     pub(super) fn index(&mut self, of: Expr, index: &'a ast::Expr, span: Span) -> Expr {
+        let count = self.c.fixed_count(of.ty);
+        if let (Some(count), Some(at)) = (count, index.whole_number())
+            && !(0..count).contains(&at)
+        {
+            let shown = self.show(of.ty);
+            let mut diagnostic = Diagnostic::error(
+                "list.outside",
+                index.span,
+                format!("a `{shown}` has no item {at}"),
+            );
+            if count > 0 {
+                let last = count - 1;
+                diagnostic = diagnostic.note(format!("its items are 0 to {last}"));
+                if at == count || at == -1 {
+                    let title = format!("take the last one, {last}");
+                    diagnostic =
+                        diagnostic.fix(FixStatus::Likely, title, index.span, last.to_string());
+                }
+            }
+            self.report(diagnostic);
+            return self.error(span);
+        }
         let of = self.without_refinement(of);
         if let ast::ExprKind::Range { .. } = index.kind
             && matches!(self.c.kind(of.ty), Ty::List(_) | Ty::Str)

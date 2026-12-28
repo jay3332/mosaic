@@ -415,6 +415,7 @@ fn across_functions() {
         base: T::INT,
         condition: is_small,
         span: Span::default(),
+        count: None,
     });
     let small = b.ty(Ty::Refined(small));
     // An export gets any `int`, but no `Small` that isn't one.

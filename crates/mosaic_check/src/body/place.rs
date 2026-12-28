@@ -455,6 +455,11 @@ impl<'a> Body<'_, 'a> {
         })
     }
 
+    /// Whether a type is `T[4]`: a list with no other condition than how many items it has.
+    fn only_counts(&self, ty: TyId) -> bool {
+        matches!(self.c.kind(ty), Ty::Refined(id) if self.c.program.refined[*id].count.is_some())
+    }
+
     /// Adds the steps of a place from the last to the first, and gives the variable.
     fn steps_to(
         &mut self,
@@ -511,6 +516,16 @@ impl<'a> Body<'_, 'a> {
                 path.push(PlaceStep::Key(key));
                 *ty = args[1];
                 self.steps_to(map, whole, how, false, path, ty)
+            }
+            // One item, or the order of them, says nothing about how many there are.
+            ExprKind::Convert(Conversion::Refine, of)
+                if self.only_counts(of.ty)
+                    && match path.last() {
+                        Some(step) => matches!(step, PlaceStep::Index(_)),
+                        None => matches!(how, Use::Mutate(name) if name == "swap"),
+                    } =>
+            {
+                self.steps_to(*of, whole, how, false, path, ty)
             }
             ExprKind::Convert(Conversion::Refine, of) => {
                 let shown = self.show(of.ty);

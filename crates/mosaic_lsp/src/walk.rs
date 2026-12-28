@@ -197,6 +197,10 @@ pub fn parts<'a>(node: Node<'a>, v: Visitor<'_, 'a>) {
                 args.iter().for_each(|ty| v(Node::Type(ty)));
             }
             TypeKind::Optional(ty) => v(Node::Type(ty)),
+            TypeKind::Fixed(of) => {
+                v(Node::Type(&of.item));
+                v(Node::Expr(&of.count));
+            }
             TypeKind::Tuple(parts) => parts.iter().for_each(|ty| v(Node::Type(ty))),
             TypeKind::Func {
                 params, names, ret, ..

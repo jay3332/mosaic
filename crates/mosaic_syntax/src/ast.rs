@@ -29,6 +29,8 @@ pub struct Module {
     pub docs: Option<String>,
     /// Every annotation in the file, in order.
     pub annotations: Vec<Annotation>,
+    /// Whether a type such as `int[4]` is somewhere in it.
+    pub has_fixed: bool,
 }
 
 impl Module {
@@ -834,6 +836,8 @@ pub enum TypeKind {
     Optional(Box<Type>),
     /// `(A, B)`
     Tuple(Vec<Type>),
+    /// `T[4]`
+    Fixed(Box<Fixed>),
     /// `(A) -> B`, `async (A) -> B`, `(a: A) -> B`
     Func {
         /// Has `async`.
@@ -847,6 +851,17 @@ pub enum TypeKind {
     },
     /// Didn't parse.
     Error,
+}
+
+/// `T[4]`: a list with a number of items that its type says.
+#[derive(Clone, Debug)]
+pub struct Fixed {
+    /// The type of the items.
+    pub item: Type,
+    /// How many there are: a whole number.
+    pub count: Expr,
+    /// What it stands for, as if somebody had written it: `type … = … where self.count == 4`.
+    pub alias: Alias,
 }
 
 /// `{ … }` or, for `=> s`, one statement without braces.

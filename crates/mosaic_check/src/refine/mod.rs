@@ -81,3 +81,4 @@ pub use constant::Number;
 pub use facts::Facts;
 pub use obligation::Obligation;
 pub use term::{Compare, Kind, Refinement, Stability, Term, Terms};
+pub(crate) use term::{ITEMS, KEEP_COUNT};

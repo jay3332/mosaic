@@ -316,6 +316,7 @@ impl Small {
             base,
             condition,
             span: alias.name.span,
+            count: None,
         });
         let ty = self.b.ty(Ty::Refined(id));
         self.types.insert(name, ty);

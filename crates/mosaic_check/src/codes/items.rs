@@ -4,6 +4,28 @@ use super::{Entry, error, warning};
 
 pub const ENTRIES: &[Entry] = &[
     error(
+        "list.outside",
+        "This position isn't in a list of this length",
+        "`float32[4]` has four items, at the positions 0 to 3. Its type says so, and an index that is written as a number is compared with that. Without a known length, the same mistake stops the program.",
+        r#"
+func last(corner: float32[4]) -> float32 = corner[4]
+"#,
+        r#"
+func last(corner: float32[4]) -> float32 = corner[3]
+"#,
+    ),
+    error(
+        "type.fixed",
+        "A list can't have this length, or not of these items",
+        "In `float32[16]`, the number of items is written as a whole number, and the type of the items is known. For any number of items, or items of a type parameter, there is `List<T>`.",
+        r#"
+struct Grid<T> { cells: T[9] }
+"#,
+        r#"
+struct Grid<T> { cells: List<T> }
+"#,
+    ),
+    error(
         "binary.type",
         "This type has no fixed size in bytes",
         "`encode`, `decode` and `Reader` of `std.binary` take what has the same size for every value: numbers, `bool`, enums with numbers, and structs and tuples of these. A text or a list has none, so formats write its length before it.",

@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span};
 use super::Parser;
 use super::naming::Case;
 use super::recover::is_closer;
-use crate::ast::{Generic, Ident, Path, Type, TypeKind};
+use crate::ast::{Alias, BinaryOp, Expr, ExprKind, Fixed, Generic, Ident, Path, Type, TypeKind};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
@@ -67,6 +67,9 @@ impl Parser<'_> {
                 T::LBracket if self.touching() && self.nth(1) == T::RBracket => {
                     ty = self.array_suffix(ty, start);
                 }
+                T::LBracket if self.touching() && self.is_count(self.pos) => {
+                    ty = self.fixed(ty, start);
+                }
                 T::LBracket
                     if self.touching()
                         && self.prev.kind.is_name()
@@ -83,6 +86,79 @@ impl Parser<'_> {
                 }
                 _ => return ty,
             }
+        }
+    }
+
+    /// Whether `[4]` stands at a token.
+    fn is_count(&self, at: usize) -> bool {
+        let kind = |i: usize| self.tokens.get(i).map_or(T::Eof, |token| token.kind);
+        [kind(at), kind(at + 1), kind(at + 2)] == [T::LBracket, T::Number, T::RBracket]
+    }
+
+    /// `T[4]`, and `T[4][3]`: four lists of three.
+    fn fixed(&mut self, mut ty: Type, start: u32) -> Type {
+        let mut counts = Vec::new();
+        while self.at(T::LBracket) && self.touching() && self.is_count(self.pos) {
+            self.bump();
+            let count = self.primary();
+            self.bump();
+            counts.push(count);
+        }
+        let span = self.span_from(start);
+        for count in counts.into_iter().rev() {
+            if !self.wrap() {
+                return ty;
+            }
+            if !count.whole_number().is_some_and(|n| n <= i32::MAX.into()) {
+                self.report(
+                    Diagnostic::error(
+                        "type.fixed",
+                        count.span,
+                        "the number of items is a whole number from 0 to 2147483647",
+                    )
+                    .note("`float32[16]` is a list of 16 numbers, and `List<float32>` one of any length"),
+                );
+                return Type {
+                    span,
+                    kind: TypeKind::Error,
+                };
+            }
+            self.has_fixed = true;
+            let alias = self.count_is(&count);
+            ty = Type {
+                span,
+                kind: TypeKind::Fixed(Box::new(Fixed {
+                    item: ty,
+                    count,
+                    alias,
+                })),
+            };
+        }
+        ty
+    }
+
+    /// `type T = … where self.count == 4`. Nobody has written that, so its places are empty.
+    fn count_is(&mut self, count: &Expr) -> Alias {
+        let at = count.span.at_start();
+        let e = |kind| Expr { span: at, kind };
+        let member = ExprKind::Member {
+            object: Box::new(e(ExprKind::SelfValue)),
+            name: Ident {
+                name: self.names.get("count"),
+                span: at,
+            },
+            optional: false,
+        };
+        let number = e(count.kind.clone());
+        let same = ExprKind::Binary(BinaryOp::Eq, Box::new(e(member)), Box::new(number));
+        Alias {
+            name: Ident {
+                name: self.names.get("List"),
+                span: at,
+            },
+            generics: Vec::new(),
+            ty: None,
+            condition: Some(e(same)),
         }
     }
 
@@ -577,10 +653,13 @@ impl Parser<'_> {
         } else {
             return None;
         }
-        while matches!(kind(i), T::Question | T::QuestionQuestion) {
-            i += 1;
+        loop {
+            match kind(i) {
+                T::Question | T::QuestionQuestion => i += 1,
+                T::LBracket if self.is_count(i) => i += 3,
+                _ => return Some(i),
+            }
         }
-        Some(i)
     }
 
     /// If `<A, B>` starts at token `at`, the index after it: that of the `>=` in `List<int>= …`, whose `=` comes after it.

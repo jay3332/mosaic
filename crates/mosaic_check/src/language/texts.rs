@@ -272,6 +272,7 @@ fn strings(ty: &ast::Type, found: &mut Vec<Span>) {
     match &ty.kind {
         TypeKind::Error => {}
         TypeKind::Optional(inner) => strings(inner, found),
+        TypeKind::Fixed(of) => strings(&of.item, found),
         TypeKind::Tuple(parts) => parts.iter().for_each(|part| strings(part, found)),
         TypeKind::Func { params, ret, .. } => {
             params.iter().for_each(|part| strings(part, found));

@@ -61,6 +61,7 @@ pub fn declaration(project: &Project, name: Span) -> Option<Declaration> {
         items: vec![item.clone()],
         docs: None,
         annotations: Vec::new(),
+        has_fixed: false,
     };
     let found = declarations(project.sources(), name.file, &module);
     found.into_iter().find(|declaration| {

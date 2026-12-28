@@ -1,0 +1,64 @@
+Lists with a number of items that their type says: `T[4]`.
+
+## what fits
+struct Matrix { at: float32[16] }
+func a() -> int[3] = [1, 2, 3]
+func b() -> Matrix = Matrix(at: List.filled(16, 0.0))
+func c(xs: int[3]) -> List<int> = xs
+func d(xs: int[3]) -> string[3] = xs.map((x) => "$x")
+func e(xs: int[3]) -> int[3] = xs.reversed()
+func f(xs: int[3]) -> int[3] = xs.sorted()
+func g(xs: List<int>) -> int[2]? {
+  if xs.count == 2 { return xs }
+  return none
+}
+
+## another number of items
+func a() -> int[3] = [1, 2]
+func b(xs: int[4]) -> int[3] = xs
+func c(xs: List<int>) -> int[3] = xs
+func d() -> int[3] = List.filled(4, 0)
+func e(xs: int[3]) -> int[3] = xs.filter((x) => x > 0)
+
+## places
+func a() {
+  var xs: int[3] = [1, 2, 3]
+  xs[0] = 4
+  xs[1] += 4
+  xs.swap(0, 1)
+  xs = [4, 5, 6]
+}
+func b() {
+  var xs: int[3] = [1, 2, 3]
+  xs.push(4)
+}
+func c() {
+  var xs: int[3] = [1, 2, 3]
+  xs = [1, 2]
+}
+
+## an index outside
+func a(xs: int[3]) -> int = xs[3]
+func b(xs: int[3]) -> int = xs[-1]
+func c(xs: int[3]) -> int = xs[7]
+func d(xs: int[2][3]) -> int = xs[1][2] + xs[2][1]
+func e() {
+  var xs: int[3] = [1, 2, 3]
+  xs[3] = 1
+}
+func f(xs: int[0]) -> int = xs[0]
+
+## what can't be counted
+func a<T>(xs: T[4]) -> int = 4
+struct Grid<T> { cells: T[9] }
+func b(xs: int[4294967296]) -> int = 4
+func c(xs: void[2]) -> int = 2
+
+## more conditions
+type Rising = int[3] where self[0] < self[1]
+func a(xs: Rising) -> int[3] = xs
+func b(xs: Rising) -> int = xs[3]
+func c() {
+  var xs: Rising = [1, 2, 3]
+  xs[0] = 5
+}

@@ -796,8 +796,7 @@ impl<'a> Body<'_, 'a> {
         self.convert(left, ret, mark);
         // What is returned isn't written anywhere, so the usual message has nothing to show.
         let name = self.c.program.refined[id].name;
-        let condition = self.c.refined[id].ast.condition.as_ref();
-        let condition = condition.map_or("", |c| self.c.text(c.span));
+        let condition = self.c.condition_text(id);
         let message = format!(
             "`?` returns {what}, and {} gives a `{name}`, which is only for `{condition}`",
             self.lambda_or_function()

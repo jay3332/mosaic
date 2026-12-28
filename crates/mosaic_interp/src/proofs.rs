@@ -116,6 +116,7 @@ mod tests {
             base,
             condition,
             span: Span::default(),
+            count: None,
         });
         b.ty(Ty::Refined(refined))
     }

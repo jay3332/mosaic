@@ -275,6 +275,7 @@ fn refinements() {
                 base: T::INT,
                 condition,
                 span: Span::default(),
+                count: None,
             });
             let ty = b.ty(Ty::Refined(refined));
             let maybe = b.optional(ty);

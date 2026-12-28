@@ -178,6 +178,9 @@ impl<'a> Checker<'a> {
                 Mark::of_parts(vec![mark])
             }
             TypeKind::Tuple(parts) => Mark::of_parts(all(parts)),
+            TypeKind::Fixed(of) => {
+                Mark::of_parts(vec![self.mark_in(&of.item, module, params, depth + 1)])
+            }
             TypeKind::Func { params, ret, .. } => {
                 let mut marks = all(params);
                 marks.extend(all(std::slice::from_ref(ret)));

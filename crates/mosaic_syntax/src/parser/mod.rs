@@ -74,6 +74,7 @@ pub fn parse(file: FileId, text: &str) -> Parsed {
         items,
         docs,
         annotations,
+        has_fixed: parser.has_fixed,
     })
 }
 
@@ -142,6 +143,7 @@ struct Parser<'a> {
     /// The first comment not yet passed.
     comment: usize,
     annotations: Vec<Annotation>,
+    has_fixed: bool,
     /// The `///` lines above the annotations of what is read next.
     kept_docs: Option<String>,
     ctx: Ctx,
@@ -184,6 +186,7 @@ impl<'a> Parser<'a> {
             names_beyond_ascii,
             comment: 0,
             annotations: Vec::new(),
+            has_fixed: false,
             kept_docs: None,
             in_test: false,
             ctx: Ctx::BLOCK,

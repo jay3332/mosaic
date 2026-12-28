@@ -335,6 +335,8 @@ pub struct Refined {
     pub base: TyId,
     /// Condition: a pure function from the base type to `bool`.
     pub condition: FuncId,
+    /// For `T[4]`, how many items there are. The condition says the same.
+    pub count: Option<u32>,
     /// Where it is declared.
     pub span: Span,
 }

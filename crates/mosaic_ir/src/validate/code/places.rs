@@ -1,6 +1,7 @@
 //! Checks locals, cells, places and patterns.
 
 use super::*;
+use crate::types_util::underlying;
 
 impl<'v, 'a> Body<'v, 'a> {
     pub(super) fn read_local(&mut self, id: LocalId) {
@@ -75,8 +76,10 @@ impl<'v, 'a> Body<'v, 'a> {
             }
         };
         for step in &place.path {
+            // The parts of a value of a refinement type are those of its base.
+            let base = self.ty(underlying(program, ty));
             let next = match step {
-                PlaceStep::Field(i) => match self.ty(ty) {
+                PlaceStep::Field(i) => match base {
                     Ty::Tuple(parts) => parts.get(*i as usize).copied(),
                     Ty::Struct(id, args) => {
                         let field = program.structs[*id].fields.get(*i as usize);
@@ -86,14 +89,14 @@ impl<'v, 'a> Body<'v, 'a> {
                 },
                 PlaceStep::Index(e) => {
                     self.typed(e, TypeTable::INT, "an index");
-                    match self.ty(ty) {
+                    match base {
                         Ty::List(item) => Some(*item),
                         _ => None,
                     }
                 }
                 PlaceStep::Key(e) => {
                     self.expr(e);
-                    match self.ty(ty) {
+                    match base {
                         Ty::Map(key, value) => {
                             self.has_type(e, *key, "a key");
                             Some(*value)

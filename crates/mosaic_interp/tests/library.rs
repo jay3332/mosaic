@@ -1295,6 +1295,12 @@ fn values_as_bytes() {
 }
 
 #[test]
+fn lists_of_a_fixed_length() {
+    let source = include_str!("library/fixed_lists.mos");
+    check_functions("fixed_lists.mos", source, "");
+}
+
+#[test]
 fn numbers_of_cases() {
     let source = include_str!("library/case_numbers.mos");
     check_functions("case_numbers.mos", source, "");

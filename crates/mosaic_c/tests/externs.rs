@@ -152,6 +152,7 @@ fn a_library_in_c() {
         base: int8,
         condition: is_percent,
         span: Span::default(),
+        count: None,
     });
     let percent_ty = b.ty(Ty::Refined(percent));
     let [maybe_text, maybe_box, bytes, floats] = [

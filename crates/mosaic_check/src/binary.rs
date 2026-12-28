@@ -19,6 +19,14 @@ impl Checker<'_> {
                         .all(|part| self.implements(*part, of, &[], env))
             }
             Ty::Enum(id, _) => self.program.enums[*id].numbers.is_some(),
+            // `uint8[4]`
+            Ty::Refined(id) => {
+                let refined = &self.program.refined[*id];
+                match (self.kind(refined.base), refined.count) {
+                    (Ty::List(item), Some(1..)) => self.implements(*item, of, &[], env),
+                    _ => false,
+                }
+            }
             _ => false,
         }
     }
@@ -100,13 +108,16 @@ impl Checker<'_> {
                     .to_owned()
             }
             Ty::List(_) => {
-                "write how many there are, and read them with `items` of a `Reader`".to_owned()
+                "write how many there are and then `encode_items(…)`, and read them with `items` of a `Reader`".to_owned()
+            }
+            Ty::Refined(id) if self.program.refined[id].count.is_some() => {
+                "its items have none, or there are no items".to_owned()
             }
             Ty::Refined(id) => {
                 let base = self.show(self.program.refined[id].base);
                 format!("bytes can hold any `{base}`: read that, and check it with `{inner}.from`")
             }
-            _ => "numbers, `bool`, enums with numbers, and structs and tuples of these have one"
+            _ => "numbers, `bool`, enums with numbers, and structs, tuples and lists of a fixed length of these have one"
                 .to_owned(),
         };
         Some(Diagnostic::error("binary.type", at, message).note(note))

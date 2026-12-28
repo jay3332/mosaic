@@ -499,12 +499,14 @@ impl<'a> Mono<'a> {
         let old = &self.old.refined[id];
         // The base is needed as soon as the type is mentioned, to look up implementations.
         let (base, name, span, condition) = (old.base, old.name, old.span, old.condition);
+        let count = old.count;
         let base = self.ty(base, &Args::default(), span);
         let new = self.new.refined.push(Refined {
             name,
             base,
             condition,
             span,
+            count,
         });
         self.origins.refined.push(id);
         self.refined.insert(id, new);

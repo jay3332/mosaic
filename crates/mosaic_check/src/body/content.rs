@@ -413,8 +413,7 @@ impl Reader<'_, '_, '_, '_> {
         let checker = &mut *self.body.c;
         let refined = &checker.program.refined[id];
         let name = refined.name;
-        let condition = checker.refined[id].ast.condition.as_ref();
-        let condition = condition.map_or("", |c| checker.text(c.span));
+        let condition = checker.condition_text(id);
         let message = format!("{subject} has to be a `{name}`, which is only for `{condition}`");
         checker.pending_proofs.push(PendingProof {
             conditions: vec![refined.condition],

@@ -292,6 +292,7 @@ fn tuples_and_refined_types_can_be_compared() {
         base: T::INT,
         condition: positive,
         span: Span::default(),
+        count: None,
     });
     let percent = b.ty(Ty::Refined(percent));
     let byte = b.ty(Ty::Int(IntTy::U16));
@@ -649,6 +650,7 @@ fn pressed(refined: bool) -> Result<Program, Box<mosaic_base::Diagnostic>> {
             base: T::INT,
             condition: small,
             span: Span::default(),
+            count: None,
         });
         ty = b.ty(Ty::Refined(small));
     }

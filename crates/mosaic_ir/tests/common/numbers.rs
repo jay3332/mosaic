@@ -77,6 +77,7 @@ pub fn numbers(seed: u64) -> Numbers {
         base: T::INT,
         condition: is_small,
         span: mosaic_base::Span::default(),
+        count: None,
     });
     let small_ty = b.ty(Ty::Refined(small));
     let byte = b.ty(Ty::Int(IntTy::U8));

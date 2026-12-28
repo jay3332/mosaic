@@ -694,6 +694,7 @@ impl From<&Type> for Tree {
             TypeKind::Named(path, args) => Tree::new("<>").with(path).all(args),
             TypeKind::Optional(inner) => Tree::new("?").with(&**inner),
             TypeKind::Tuple(parts) => Tree::new("tuple").all(parts),
+            TypeKind::Fixed(of) => Tree::new("[]").with(&of.item).with(&of.count),
             TypeKind::Func {
                 is_async,
                 params,

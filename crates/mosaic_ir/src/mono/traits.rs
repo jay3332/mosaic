@@ -47,6 +47,11 @@ impl Mono<'_> {
             };
             return (self.func_id(own, &args, at), self_ty);
         }
+        if self.is_binary(of)
+            && let Some(made) = self.built_in(of, method, self_ty, at)
+        {
+            return (made, self_ty);
+        }
         if let Ty::Refined(id) = self.new.types.get(self_ty) {
             let base = self.new.refined[*id].base;
             return self.implementation(of, args, method, base, type_args, at);

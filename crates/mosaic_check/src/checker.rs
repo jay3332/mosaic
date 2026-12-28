@@ -157,6 +157,8 @@ pub(crate) struct Checker<'a> {
     /// The declaration and type arguments of each opaque type.
     pub opaques: IndexVec<OpaqueId, (OpaqueDeclId, Vec<TyId>)>,
     pub opaque_ids: Map<(OpaqueDeclId, Vec<TyId>), OpaqueId>,
+    /// `T[4]`, by the type of the items and how many there are.
+    pub fixed_lists: Map<(TyId, i128), TyId>,
     /// Conditions of refinement types, with the module that they are in.
     pub refined: IndexVec<mosaic_ir::RefinedId, Place<&'a ast::Alias>>,
     pub funcs: IndexVec<FuncId, FuncInfo<'a>>,
@@ -335,6 +337,7 @@ impl<'a> Checker<'a> {
             opaque_decls: IndexVec::new(),
             opaques: IndexVec::new(),
             opaque_ids: Map::default(),
+            fixed_lists: Map::default(),
             refined: IndexVec::new(),
             funcs: IndexVec::new(),
             globals: IndexVec::new(),
@@ -494,7 +497,9 @@ impl<'a> Checker<'a> {
 
     /// Facts at each place cost time, and only proofs for refinement types ask for them.
     pub fn prepare_facts(&mut self) {
-        self.follow_facts = !self.refined.is_empty();
+        // Lists of a fixed length can come later, in the code.
+        let mut modules = self.modules.iter();
+        self.follow_facts = !self.refined.is_empty() || modules.any(|module| module.ast.has_fixed);
         if !self.follow_facts {
             return;
         }

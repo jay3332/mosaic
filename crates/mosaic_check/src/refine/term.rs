@@ -8,6 +8,19 @@ use mosaic_ir::types::{Dim, IntTy, Ty};
 use super::constant::{Number, fold};
 use crate::hash::Map;
 
+/// The operation of `[a, b]`, a list with these items.
+pub(crate) const ITEMS: &str = "[,]";
+
+/// Functions of the library that give a list with as many items as the one they get.
+pub(crate) const KEEP_COUNT: [&str; 6] = [
+    "List.enumerated",
+    "List.filled",
+    "List.map",
+    "List.reversed",
+    "List.sorted",
+    "List.sorted_with",
+];
+
 /// An expression. Equal expressions of one [`Terms`] are the same `Term`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub struct Term(pub(super) u32);
@@ -363,6 +376,21 @@ impl Terms {
 
     /// The number of items of a collection, or of characters of a text.
     pub fn count(&mut self, of: Term) -> Term {
+        if let Node::Unknown(operation, operands) = self.node(of) {
+            match (operation.as_str(), &operands[..]) {
+                (ITEMS, items) => {
+                    let count = items.len() as i32;
+                    return self.int(count.into());
+                }
+                // It stops for a number below 0.
+                ("List.filled", [count, _]) => return *count,
+                (name, [list, ..]) if KEEP_COUNT.contains(&name) => {
+                    let list = *list;
+                    return self.count(list);
+                }
+                _ => {}
+            }
+        }
         self.add(Node::Count(of), Kind::Int(IntTy::I32), None)
     }
 

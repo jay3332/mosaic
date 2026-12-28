@@ -15,6 +15,11 @@ const WRITE: u32 = 1;
 const CHECK: u32 = 2;
 const READ: u32 = 3;
 const NO_SUCH_NUMBER: u32 = 4;
+const WRITE_ITEMS: u32 = 5;
+const CHECK_ITEMS: u32 = 6;
+const READ_ITEMS: u32 = 7;
+/// How many there are. Those from the fifth on have a body in the trait.
+const COUNT: usize = 8;
 
 /// What a type consists of.
 enum Shape {
@@ -22,6 +27,8 @@ enum Shape {
     Simple(i128),
     /// The fields of a struct, with their names, or the parts of a tuple.
     Parts(Vec<(Option<Symbol>, TyId)>),
+    /// `T[4]`: the type of its items, and how many there are.
+    Items(TyId, u32),
     /// An enum: its name, the type of its numbers, and these.
     Numbers(Symbol, IntTy, Vec<i128>),
 }
@@ -31,7 +38,7 @@ impl Mono<'_> {
     pub(super) fn is_binary(&self, of: TraitId) -> bool {
         let declared = &self.old.traits[of];
         declared.name == "Binary"
-            && declared.methods.len() == 5
+            && declared.methods.len() == COUNT
             && self.old.funcs[declared.methods[0]].name == "Binary.binary_size"
     }
 
@@ -63,6 +70,13 @@ impl Mono<'_> {
                 let (kind, numbers) = old.numbers.clone()?;
                 Shape::Numbers(old.name, kind, numbers)
             }
+            Ty::Refined(id) => {
+                let refined = &self.new.refined[id];
+                match (self.new.types.get(refined.base), refined.count) {
+                    (Ty::List(item), Some(count)) => Shape::Items(*item, count),
+                    _ => return None,
+                }
+            }
             _ => return None,
         })
     }
@@ -72,6 +86,7 @@ impl Mono<'_> {
         match self.shape(ty, at)? {
             Shape::Simple(size) => Some(size),
             Shape::Numbers(_, kind, _) => Some(i128::from(kind.bits() / 8)),
+            Shape::Items(item, count) => Some(self.binary_size(item, at)? * i128::from(count)),
             Shape::Parts(parts) => parts
                 .into_iter()
                 .map(|(_, ty)| self.binary_size(ty, at))
@@ -84,6 +99,7 @@ impl Mono<'_> {
         match self.shape(ty, at) {
             Some(Shape::Simple(_)) => *self.new.types.get(ty) == Ty::Bool,
             Some(Shape::Parts(parts)) => parts.into_iter().any(|(_, ty)| self.can_be_wrong(ty, at)),
+            Some(Shape::Items(item, _)) => self.can_be_wrong(item, at),
             Some(Shape::Numbers(..)) | None => true,
         }
     }
@@ -103,7 +119,7 @@ impl Mono<'_> {
             params: Vec::new(),
             self_ty: Some(ty),
         };
-        if method == NO_SUCH_NUMBER {
+        if method >= NO_SUCH_NUMBER {
             return Some(self.func_id(declared, &args, at));
         }
         let old = &self.old.funcs[declared];
@@ -173,6 +189,11 @@ impl Mono<'_> {
                     out = self.binary_call(make, WRITE, ty, values, make.ret);
                 }
             }
+            Shape::Items(item, _) => {
+                let base = self.new.types.intern(Ty::List(item));
+                let values = vec![self.unrefined(value, base), out, make.param(2)];
+                out = self.binary_call(make, WRITE_ITEMS, item, values, make.ret);
+            }
             Shape::Numbers(_, kind, numbers) => {
                 let ty = self.new.types.intern(Ty::Int(kind));
                 let arms = numbers.into_iter().enumerate().map(|(i, number)| Arm {
@@ -193,6 +214,13 @@ impl Mono<'_> {
         let nothing = make.e(ExprKind::None, make.ret);
         match shape {
             Shape::Simple(_) => nothing,
+            Shape::Items(item, _) if !self.can_be_wrong(item, make.at) => nothing,
+            Shape::Items(item, count) => {
+                let count = ExprKind::Const(Const::Int(count.into()));
+                let mut values = vec![make.param(0), make.e(count, TypeTable::INT)];
+                values.extend((1..4).map(|i| make.param(i)));
+                self.binary_call(make, CHECK_ITEMS, item, values, make.ret)
+            }
             Shape::Parts(parts) => {
                 let mut places = Vec::new();
                 let mut place = 0;
@@ -267,6 +295,17 @@ impl Mono<'_> {
                     false => ExprKind::Tuple(values),
                 };
                 make.e(kind, make.ty)
+            }
+            Shape::Items(item, count) => {
+                let base = self.new.types.intern(Ty::List(item));
+                let count = ExprKind::Const(Const::Int(count.into()));
+                let mut values = vec![make.e(count, TypeTable::INT)];
+                values.extend((0..3).map(|i| make.param(i)));
+                let items = self.binary_call(make, READ_ITEMS, item, values, base);
+                make.e(
+                    ExprKind::Convert(Conversion::Refine, Box::new(items)),
+                    make.ty,
+                )
             }
             Shape::Numbers(_, kind, numbers) => {
                 let ty = self.new.types.intern(Ty::Int(kind));
