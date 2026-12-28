@@ -195,6 +195,13 @@ impl Runtime {
         self.call_from_outside(FromOutside::Travelled, 0, &mut []);
     }
 
+    /// Whether anything has asked for the clocks of this place, so that it matters when another day begins.
+    pub fn uses_clocks(&self) -> bool {
+        let found = FromOutside::Travelled.find(&self.program);
+        let (_, defaults) = self.root.defaults();
+        found.is_some_and(|(service, _)| service_in(&defaults.borrow(), service).is_some())
+    }
+
     /// The cell with the value of a context, as an instance sees it.
     pub(super) fn context_for(
         &mut self,

@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-28 16:10 UTC
+Updated: 2026-12-28 18:14 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -17,9 +17,15 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 
 ### For the ninth machine
 - The fix for an unknown `nme` beside a state `name` also adds `import std.paths.{name}` (case *events, what can't be bound*).
-- `views_with_a_key` in the library of the interpreter gave one `-b` too many in *Whole* 52324710647, and `types_of_the_library` in `mosaic_bind` doesn't know `Add`, `Subtract`, `Multiply`, `Divide` and `Quantity`.
-- `library::tests::every_name_gets_its_import` (`Danger` for a `Box`), `no_type_has_two_modules` (`markdown`) and `the_modules_of_the_library` (`Equatable` is missing) failed there, too.
-- `random_programs_have_no_wrong_value`: program 59, `view_names`, `let seen: T0 = stock2`. And program 9-10.3 of `facts/open.txt` is right now.
+- *Whole* 52342281593 (at 46729f4f0), in `mosaic_tools`: no example shows `PageScroll`; `position` now leads to `Scroll.position` and `router.position` too; "wait a second" finds `ScrollPosition` before `clock.sleep`; a template isn't formatted as `every_template_is_right` wants it.
+- In `mosaic_fuzz` there: `every_mistake_of_the_tables_is_found` (a warning in place of an error for `trait.parameter`) and `random_programs_have_no_wrong_value`.
+
+### Repaired here since then, so that nobody does it again
+- `clock.advance` in tests of pages never came to its end: `today` was the first cell of `TestClock`, and `at` was meant.
+- The small lowering of programs in the tests of the interpreter and the prover knows `Point.zero`, `Offset`, `change` of a `Scroll`, `TestClock.advance` and `direction`.
+- A preview wakes at midnight only if its program uses the clocks of the place.
+- `const` without `export` in a module of the page's runtime is allowed.
+- Random programs offer each typed character to `on key(…) if …`, as the implementations do.
 
 ## Where the two lines met
 - **Handles of libraries** (`foreign.c`): one that keeps others open has the lines of those at its top. A work on another thread takes all lines of its handles, and never waits while it runs. The list of open handles and what is closed change only with a lock, and `close` of a library is never called with it. At its end a program waits for the calls that have a line before it closes anything.
@@ -41,4 +47,5 @@ Each has a program in `mosaic_fuzz/corpus`.
 - The generator writes headings whose levels jump.
 
 ## Tested here
-The core programs in three ways, all tests of handles, callbacks, works and tasks with Clang and GCC, the checker, the binder and the tables of wrong programs. *Whole* on GitHub is running: 52313899102.
+- All tests of `mosaic_interp`, `mosaic_js` with a browser, and the tests of the prover on small programs. Native programs without sanitizers.
+- `NO_SANITIZER=1` runs the native programs without the sanitizers of Clang, for computers where they don't get their memory.
