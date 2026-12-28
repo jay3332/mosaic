@@ -85,6 +85,11 @@ pub(crate) fn shown(place: &str) -> String {
     decoded(place).unwrap_or_else(|| place.to_owned())
 }
 
+/// The same without a `/` at the end, to compare places.
+pub(crate) fn plain(place: &str) -> String {
+    shown(place).trim_end_matches('/').to_owned()
+}
+
 /// The address of the page of a place. Servers find it in a folder, so it ends with `/`.
 pub(crate) fn of_page(place: &str) -> String {
     let path = shown(place);

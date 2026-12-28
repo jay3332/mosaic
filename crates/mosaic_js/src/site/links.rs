@@ -1,6 +1,6 @@
 //! Whether the links on the pages lead to something.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{SourceMap, Span, Symbol};
@@ -27,6 +27,9 @@ pub struct Broken {
     pub near: Option<String>,
 }
 
+/// The pages by their paths, as [`address::plain`] has them.
+type ByPath<'a> = HashMap<String, &'a Shown<'a>>;
+
 /// Looks at every address on the pages.
 pub(crate) fn broken(
     program: &Program,
@@ -35,10 +38,12 @@ pub(crate) fn broken(
     pages: &[Shown<'_>],
 ) -> Vec<Broken> {
     // A program that has only `/*rest` decides itself what is there.
-    let has_places = program.app.iter().any(|app| !app.routes.is_empty());
-    if !has_places || places.fixed.len() == 1 && places.named.is_empty() && places.rest.is_some() {
+    let mut routes = program.app.iter().flat_map(|app| &app.routes);
+    if routes.all(|route| route.pattern.starts_with("/*")) {
         return Vec::new();
     }
+    let by_path = pages.iter().map(|page| (address::plain(page.place), page));
+    let by_path: ByPath<'_> = by_path.collect();
     let mut wrong: BTreeMap<(String, bool), Vec<String>> = BTreeMap::new();
     for page in pages {
         let Ok(screen) = &page.screen else {
@@ -47,10 +52,10 @@ pub(crate) fn broken(
         // What a page shows that sends people on is what is there.
         let links = match &page.goes_to {
             Some(to) => std::slice::from_ref(to),
-            None => &screen.links,
+            None => &screen.links[..],
         };
         for link in links {
-            let Some((own, is_part)) = leads_nowhere(link, places, pages) else {
+            let Some((own, is_part)) = leads_nowhere(link, places, &by_path) else {
                 continue;
             };
             let on = wrong.entry((own, is_part)).or_default();
@@ -71,7 +76,7 @@ pub(crate) fn broken(
 
 /// The address as the program has it, if it leads to nothing, and whether only its part behind the `#` is wrong. One that leads out of the program isn't looked
 /// at.
-fn leads_nowhere(link: &str, places: &Places<'_>, pages: &[Shown<'_>]) -> Option<(String, bool)> {
+fn leads_nowhere(link: &str, places: &Places<'_>, pages: &ByPath<'_>) -> Option<(String, bool)> {
     let is_end = |rest: &str| rest.is_empty() || rest.starts_with(['/', '?', '#']);
     let from_site = places.site.and_then(|site| link.strip_prefix(site));
     let own = match from_site.filter(|rest| is_end(rest)) {
@@ -91,8 +96,7 @@ fn leads_nowhere(link: &str, places: &Places<'_>, pages: &[Shown<'_>]) -> Option
         return nowhere(false);
     };
     let path = path.trim_end_matches('/');
-    let is_it = |page: &&Shown<'_>| address::shown(page.place).trim_end_matches('/') == path;
-    let Some(page) = pages.iter().find(is_it) else {
+    let Some(page) = pages.get(path) else {
         let is_named = places.named.iter().any(|route| {
             let path = if path.is_empty() { "/" } else { path };
             address::fits(&route.pattern, path)
@@ -103,12 +107,11 @@ fn leads_nowhere(link: &str, places: &Places<'_>, pages: &[Shown<'_>]) -> Option
             nowhere(false)
         };
     };
-    // Something that only the browser adds could have the name.
-    let screen = page
-        .screen
-        .as_ref()
-        .ok()
-        .filter(|screen| screen.still.is_some())?;
+    // Browsers take the name along to where a redirect leads, and something that only they add could have it.
+    let screen = page.screen.as_ref().ok()?;
+    if page.goes_to.is_some() || screen.still.is_none() {
+        return None;
+    }
     let part = address::decoded(part).unwrap_or_else(|| part.to_owned());
     if part.is_empty() || part == "top" || screen.parts.contains(&part) {
         return None;

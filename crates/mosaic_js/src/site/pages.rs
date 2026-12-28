@@ -1,5 +1,7 @@
 //! The pages of an app: one for each place that is known now, with what it shows at first.
 
+use std::collections::HashSet;
+
 use mosaic_base::json::Json;
 use mosaic_base::{SourceMap, Span};
 use mosaic_ir::{CompId, PageFact, Program, Route};
@@ -27,6 +29,8 @@ pub(crate) struct Places<'p> {
     pub rest: Option<&'p Route>,
     /// The files that the program writes itself.
     pub files: Vec<&'p str>,
+    /// The paths of all pages and files as people read them, without a `/` at the end.
+    paths: HashSet<String>,
 }
 
 impl<'p> Places<'p> {
@@ -42,16 +46,18 @@ impl<'p> Places<'p> {
         let fixed = fixed.into_iter().flat_map(|route| &route.places);
         places.extend(fixed.map(|place| &**place).filter(|place| *place != "/"));
         let files = app.into_iter().flat_map(|app| &app.files);
+        let files = files.flat_map(|file| &file.places);
+        let files: Vec<&str> = files.map(|place| &**place).collect();
+        let mut paths: HashSet<String> = places.iter().map(|place| address::plain(place)).collect();
+        paths.extend(files.iter().map(|file| (*file).to_owned()));
         Self {
             home: options.base_path.trim_end_matches('/').to_owned(),
             site: app.and_then(|app| app.site.as_deref()),
             fixed: places,
             named,
             rest: rest.first().copied(),
-            files: files
-                .flat_map(|file| &file.places)
-                .map(|place| &**place)
-                .collect(),
+            files,
+            paths,
         }
     }
 
@@ -73,10 +79,7 @@ impl<'p> Places<'p> {
         let Some(path) = self.inside(path) else {
             return false;
         };
-        let path = path.trim_end_matches('/');
-        let is_it = |place: &str| place.trim_end_matches('/') == path;
-        let mut fixed = self.fixed.iter();
-        fixed.any(|place| is_it(&address::shown(place))) || self.files.iter().any(|f| is_it(f))
+        self.paths.contains(path.trim_end_matches('/'))
     }
 
     fn has_file(&self, place: &str) -> bool {
@@ -164,8 +167,8 @@ impl<'a, 'p> Looks<'a, 'p> {
         (screen == other).then(|| Shown {
             place: "/404.html",
             said: self.said(Some(rest), &path),
+            goes_to: (screen.goes_to.clone()).filter(|_| files::only_redirects(self.program, rest)),
             screen: Ok(screen),
-            goes_to: None,
         })
     }
 
@@ -251,7 +254,8 @@ pub(crate) fn with_screens(
     if has_routes && !places.has_file("/404.html") {
         // Where a server gives this page for all places without a file, the program can still show those that it knows.
         let elsewhere = elsewhere.as_ref().filter(|_| places.named.is_empty());
-        output.add("404.html", write.for_others(elsewhere, open.is_empty()));
+        let html = write.for_others(elsewhere, open.is_empty(), &pages);
+        output.add("404.html", html);
     }
     for (path, text) in files::about_the_site(&places, &pages, program) {
         if !places.has_file(&format!("/{path}")) {
@@ -292,8 +296,16 @@ impl Write<'_, '_> {
     }
 
     /// The page for all places without a file.
-    fn for_others(&self, elsewhere: Option<&Shown<'_>>, is_known: bool) -> String {
+    fn for_others(
+        &self,
+        elsewhere: Option<&Shown<'_>>,
+        is_known: bool,
+        all: &[Shown<'_>],
+    ) -> String {
         if let Some(shown) = elsewhere {
+            if let Some(to) = &shown.goes_to {
+                return self.redirect(to, all);
+            }
             let mut head = self.head(shown, None);
             if shown.said.is_listed {
                 head.push_str(head::NOT_LISTED);
@@ -362,11 +374,8 @@ impl Write<'_, '_> {
     fn redirect(&self, to: &str, all: &[Shown<'_>]) -> String {
         let path = to.split(['?', '#']).next().unwrap_or_default();
         let inside = self.places.inside(path);
-        let is_it = |page: &&Shown<'_>| {
-            let place = address::shown(page.place);
-            inside.as_deref().map(|path| path.trim_end_matches('/'))
-                == Some(place.trim_end_matches('/'))
-        };
+        let path = inside.as_deref().map(|path| path.trim_end_matches('/'));
+        let is_it = |page: &&Shown<'_>| Some(&*address::plain(page.place)) == path;
         let found = all.iter().find(is_it);
         let title = self.title(found.and_then(|page| page.screen.as_ref().ok()));
         let mut tags = head::NOT_LISTED.to_owned();
