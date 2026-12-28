@@ -28,7 +28,7 @@
   ("syntax.parens", true, [Conditions need no parentheses.]),
   ("syntax.payload", false, [What a case holds stands in parentheses: #raw("case failed(error: E)").]),
   ("syntax.range", false, [Ranges are written #raw("0..<n"), without the end, and #raw("1..n"), with it.]),
-  ("syntax.reference", false, [There are no pointers or references; values are passed as they are.]),
+  ("syntax.reference", false, [There are no pointers or references; values are passed as they are. #raw("&") only lends a variable to a #raw("mutating") parameter.]),
   ("syntax.set", false, [Styles set a property with #raw("set name = value").]),
   ("syntax.spread", false, [There is no #raw("..."). Lists are joined with #raw("a.concat(b)"), and #raw("a.with(name: value)") changes parts of a struct.]),
   ("syntax.struct", false, [A type with fields is #raw("struct Name { field: T }").]),

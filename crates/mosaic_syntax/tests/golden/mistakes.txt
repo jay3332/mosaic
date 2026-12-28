@@ -1304,17 +1304,22 @@ func f() { let x = Point(1, 2) }
 === references
 func f() { g(&x, &mut y, *z) }
 ---
-1:14 error syntax.reference at `&`: there are no references or pointers
-    note: Every value is passed by value; copies are cheap.
-    fix (Likely): remove it
-1:18 error syntax.reference at `&`: there are no references or pointers
-    note: Every value is passed by value; copies are cheap.
-    fix (Likely): remove it
+1:19 error syntax.reference at `mut`: `&` alone lends a variable to a function that may change it
+    fix (Certain): remove `mut`
 1:26 error syntax.reference at `*`: there are no references or pointers
     note: Every value is passed by value; copies are cheap.
     fix (Likely): remove it
 ---
-func f() { g(x, y, z) }
+func f() { g(&x, &y, z) }
+
+=== a reference outside of a call
+func f() { let r = &x }
+---
+1:20 error syntax.reference at `&`: `&` stands only in front of a variable, or a part of one, that a call may change
+    note: there are no references: values are passed and stored without a sign
+    fix (Likely): remove it
+---
+func f() { let r = x }
 
 === references as types
 func f(a: &string, b: &mut List<int>, c: *int) {}
@@ -1323,7 +1328,7 @@ func f(a: &string, b: &mut List<int>, c: *int) {}
     note: Every value is passed by value; copies are cheap.
     fix (Certain): remove it
 1:23 error syntax.reference at `&mut`: there are no references or pointers
-    note: Every value is passed by value; copies are cheap.
+    note: a parameter that changes what the caller has is written `mutating name: T`
     fix (Likely): remove it
 1:42 error syntax.reference at `*`: there are no references or pointers
     note: Every value is passed by value; copies are cheap.

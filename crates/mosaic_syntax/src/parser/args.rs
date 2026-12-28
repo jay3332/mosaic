@@ -192,12 +192,16 @@ impl Parser<'_> {
             T::Bind => ArgMode::Bind,
             T::Raw => ArgMode::Raw,
             T::Dollar if self.nth(1).is_name() => return self.dollar_binding(),
-            // `&mut x` is from Rust.
             T::Amp if self.nth(1).is_name() || self.nth(1) == T::SelfWord => {
-                if self.nth(1) == T::Ident && self.nth_word(1) == "mut" {
-                    return ArgMode::Plain;
-                }
                 self.bump();
+                let next = self.nth(1);
+                if self.at(T::Ident)
+                    && self.word() == "mut"
+                    && (next.is_name() || next == T::SelfWord)
+                    && !self.nth_token(1).newline_before
+                {
+                    self.lent_as_in_rust();
+                }
                 return ArgMode::Lent;
             }
             _ => return ArgMode::Plain,
@@ -207,6 +211,23 @@ impl Parser<'_> {
         }
         self.bump();
         mode
+    }
+
+    /// `&mut x`, at `mut`.
+    #[cold]
+    #[inline(never)]
+    fn lent_as_in_rust(&mut self) {
+        let span = self.tok.span;
+        let edit = self.edit(span.start, self.nth_token(1).span.start, "");
+        self.bump();
+        self.report(
+            Diagnostic::error(
+                "syntax.reference",
+                span,
+                "`&` alone lends a variable to a function that may change it",
+            )
+            .fix_edits(FixStatus::Certain, "remove `mut`", vec![edit]),
+        );
     }
 
     /// True when the current contextual keyword is followed by a value of its own rather than being a name itself:
