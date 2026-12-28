@@ -29,6 +29,11 @@ the first has the keyboard: visible, active
 the second is behind it: visible, active
 the first is minimized: visible, not active
 both are: hidden, not active
+a field in the first, and no window is in front: typing
+the second is in front: keys
+a field in it: typing
+it goes back: typing
+the first is in front, without a field: keys
 the next program: visible
 heard by gesture second handler outer
   / is /
