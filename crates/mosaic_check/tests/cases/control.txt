@@ -968,3 +968,11 @@ func main() {
 >>   note: `x in a..b` tests whether a value is between two others
 >> type.range 3:12 `"a".."c"`: a range of `string` has no list of values, only one of integers has
 >>   note: `x in a..b` tests whether a value is between two others
+
+## a map behind forall
+func f(m: Map<string, int>) {
+  expect forall (k, v) in m { v > 0 }
+  expect exists (k, v) in m where k != "" { v > 0 }
+  expect forall v in m { v > 0 }
+  expect forall v in m.values { v > 0 }
+}

@@ -232,3 +232,10 @@ func c(p: (int, string)) -> int { let (n, s, x) = p; return n }
 >>   note: `append` adds all items of another list
 >>   fix (certain): add one item with `push`: 3:32 `append` -> `push`
 >> match.pattern_type 7:39 `(n, s, x)`: this pattern has 3 parts, and the value is a `(int, string)`
+
+## hashes by other names
+import std.hash
+import std.hash.{sha256}
+func a() -> string = hash.sha256("abc").hex()
+func b(text: string) -> string = sha256(text).hex()
+func c(data: Bytes) -> string = hash.md5(data).hex()
