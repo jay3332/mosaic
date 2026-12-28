@@ -10,14 +10,14 @@ pub const ENTRIES: &[Entry] = &[
         r#"
 func greeting(name: string) -> string {
   @allow(name.unused)
-  let length = name.length
+  let length = name.count
   return "Hello $name"
 }
 "#,
         r#"
 func greeting(name: string) -> string {
   @allow(name.unused, "the next version cuts long names")
-  let length = name.length
+  let length = name.count
   return "Hello $name"
 }
 "#,
