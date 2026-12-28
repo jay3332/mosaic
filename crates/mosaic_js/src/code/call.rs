@@ -148,7 +148,10 @@ impl<'p> Gen<'p> {
             let is_own = matches!(capture.kind, ExprKind::Local(id)
                 if self.body.locals[id.index()].owns && !self.is_changed(id));
             // Nobody can change what an immutable variable has for itself.
-            let want = if outlives && !is_own {
+            let is_changed = self.types.owns(capture.ty)
+                && (self.body.meanwhile.as_ref())
+                    .is_some_and(|changes| self.is_from(capture, changes));
+            let want = if outlives && !is_own || is_changed {
                 Want::Keep
             } else {
                 Want::Read
