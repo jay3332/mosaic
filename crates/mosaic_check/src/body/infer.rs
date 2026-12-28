@@ -256,7 +256,7 @@ impl<'a> Body<'_, 'a> {
 
         let marks = self.c.diagnostics.len();
         let from_want = self.use_expected(ret, want, &mut known);
-        let mut parts = self.parts();
+        let mut parts = self.parts_begin();
         self.plain_arguments(&sig, &mut args, &types, &mut known, &mut failed, &mut parts);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
         let mut without_none = None;
@@ -602,13 +602,13 @@ impl<'a> Body<'_, 'a> {
             }
             let value = arg.value;
             let Some(param) = arg.param else {
-                arg.found = Some(self.part(parts, value.span, |b| b.value(value, None)));
+                arg.found = Some(self.ordered(parts, value.span, |b| b.value(value, None)));
                 continue;
             };
             let ty = self.c.fill(types[param], known);
             let is_open = self.c.is_open(ty);
             if arg.lent.is_some() {
-                let found = self.part(parts, value.span, |b| b.lent_value(value));
+                let found = self.ordered(parts, value.span, |b| b.lent_value(value));
                 if is_open && !self.unify_argument(ty, found.ty, known) {
                     *failed = true;
                     self.wrong_argument(sig, param, types[param], known, &found, arg.value);
@@ -635,7 +635,7 @@ impl<'a> Body<'_, 'a> {
                 is_work: std::mem::take(&mut self.starts_work),
             });
             if !is_open {
-                let found = self.part(parts, value.span, |b| {
+                let found = self.ordered(parts, value.span, |b| {
                     b.check_argument(sig, param, value, ty)
                 });
                 arg.found = Some(found);
@@ -657,7 +657,7 @@ impl<'a> Body<'_, 'a> {
             // The name of a function can be generic itself, so it needs to see what is expected.
             let found = match found {
                 Some(found) => found,
-                None => self.part(parts, value.span, |b| b.value(value, Some(ty))),
+                None => self.ordered(parts, value.span, |b| b.value(value, Some(ty))),
             };
             self.passing = None;
             match unknown {
@@ -789,7 +789,7 @@ impl<'a> Body<'_, 'a> {
             }
             let value = arg.value;
             let Some(param) = arg.param else {
-                let found = self.part(parts, value.span, |b| {
+                let found = self.ordered(parts, value.span, |b| {
                     b.value(value, Some(TypeTable::ERROR))
                 });
                 arg.found = Some(found);
@@ -839,7 +839,7 @@ impl<'a> Body<'_, 'a> {
                 let arg = &mut args[i];
                 if let Some(param) = arg.param {
                     let value = arg.value;
-                    let found = self.part(parts, value.span, |b| {
+                    let found = self.ordered(parts, value.span, |b| {
                         b.check_argument(sig, param, value, ty)
                     });
                     arg.found = Some(found);
@@ -862,7 +862,7 @@ impl<'a> Body<'_, 'a> {
         let value = arg.value;
         let ty = self.c.fill(declared, known);
         if !self.c.is_open(ty) {
-            let found = self.part(parts, value.span, |b| {
+            let found = self.ordered(parts, value.span, |b| {
                 b.check_argument(sig, param, value, ty)
             });
             arg.found = Some(found);
@@ -871,7 +871,7 @@ impl<'a> Body<'_, 'a> {
         }
         // What has a type by itself keeps it.
         let want = self.lacks_type(value, None).then_some(ty);
-        let found = self.part(parts, value.span, |b| b.value(value, want));
+        let found = self.ordered(parts, value.span, |b| b.value(value, want));
         let fits = self.unify_argument(ty, found.ty, known);
         if !fits {
             self.wrong_argument(sig, param, declared, known, &found, value);
@@ -913,7 +913,7 @@ impl<'a> Body<'_, 'a> {
         for arg in args.iter_mut().filter(|a| a.class == Class::Lambda) {
             let value = arg.value;
             let Some(param) = arg.param else {
-                let found = self.part(parts, value.span, |b| {
+                let found = self.ordered(parts, value.span, |b| {
                     b.value(value, Some(TypeTable::ERROR))
                 });
                 arg.found = Some(found);
@@ -924,7 +924,7 @@ impl<'a> Body<'_, 'a> {
                 must_be_pure: must_be_pure(self.c, sig, param),
                 is_work: std::mem::take(&mut self.starts_work),
             });
-            let found = self.part(parts, value.span, |b| b.value(value, Some(ty)));
+            let found = self.ordered(parts, value.span, |b| b.value(value, Some(ty)));
             if !self.c.is_open(ty) {
                 arg.found = Some(self.convert(found, ty, arg.value.span));
                 arg.done = true;
