@@ -640,7 +640,7 @@ In this order, each after two real programs have used what comes before it.
 
 ## 17 What five translated programs asked for
 
-*Missing* of the rules: `needs {}` for a function that gives a value (20) and tokens of libraries (27). Of the small additions: lambdas that take a tuple apart (32), `{ … }` for any `View` (68), `focus.back()` (43), the two corners of `Anchor` (50), and in tests `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40). Under other names: `insert_all` (55), and `ease(…)` and `curve(…)` without `Motion.` (51); `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. `Motions` (28) and `watch` of a part of a struct (60) are built.
+*Missing* of the rules: `needs {}` for a function that gives a value (20) and tokens of libraries (27). Of the small additions: lambdas that take a tuple apart (32), `{ … }` for any `View` (68), `focus.back()` (43), the two corners of `Anchor` (50), and in tests `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40). `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. `Motions` (28) and `watch` of a part of a struct (60) are built.
 
 Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`local/ports.md`](../work/local/ports.md), entries 1 to 71 with the smallest example of each). What is a plain mistake is on the board. These are the decisions about the language. A number in brackets is the entry there.
 
@@ -666,7 +666,7 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 - `Drag.claimed`: the drag has taken the press, so no click will follow (34).
 - `focus.back()`: to where the focus was before this component took it (43).
 - `clock.until(moment)`, for a beat that doesn't come later each time (42).
-- `x.rounded(to: 5)`, and a `float32` prints its own shortest text (44). `int.parse(text, base: 16)` and `n.text(base: 16)` (54). `float.parse` reads `5.` and `.5`, because people type them (53). `text.has("//", at: i)` (46). `list.insert(items, at:)` and `list.remove(from:, to:)` (55). `FileError.message` (47). `Motion.ease` and `Motion.curve(…)` with a `delay` that can be left out (51). The two missing corners of `Anchor` (50).
+- `x.rounded(to: 5)`, and a `float32` prints its own shortest text (44). `int.parse(text, base: 16)` and `n.text(base: 16)` (54). `float.parse` reads `5.` and `.5`, because people type them (53). `text.has("//", at: i)` (46). `list.insert_all(items, at:)` and `list.remove(from:, to:)` (55). `FileError.message` (47). `ease(…)` and `curve(…)` with a `delay` that can be left out (51). The two missing corners of `Anchor` (50).
 - Tests: `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40).
 
 **To be designed**, in this order:
@@ -744,7 +744,7 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 
 ## 19 What the web site and a second look at the library asked for
 
-*Missing* of the rules: `blur` of what is around (76), `focusable: false` in a `focus_group` (L 8), `focus.to` in the components around (66), `drag_axis` (35), `#part` in a scene (39), `min_height` in a `Scroll` (60), weights in a row as wide as its content (L 12), the smaller limit that wins (72), `min_width: .hug` in a row (L 13), `gap` below 0 (44), and the error for `null` in place of a number (10). Of the language: `TextPart` and components in a text (65), and `system.platform()` in a constant (69). Of the designs: 12 and 13. Not shown by a program: 37, 38, 58, 21, L 2, L 6, L 17, L 20, 15, 40, 41, 43 and 46.
+*Missing* of the rules: `blur` of what is around (76), `focusable: false` in a `focus_group` (L 8), `focus.to` in the components around (66), `drag_axis` (35), `#part` in a scene (39), `min_height` in a `Scroll` (60), weights in a row as wide as its content (L 12), `gap` below 0 (44), and the error for `null` in place of a number (10). Of the language: `TextPart` and components in a text (65), and `system.platform()` in a constant (69). Of the designs: 12 and 13. Not shown by a program: 37, 38, 58, 21, L 2, L 6, L 17, L 20, 15, 40, 41, 43 and 46.
 
 One program is now the web site of Mosaic itself, with 77 previews and five tutorials ([`local/site.md`](../work/local/site.md), entries 1 to 79, here with their number alone). And all 75 components were redrawn by somebody who looked at each of them as a designer ([`local/look.md`](../work/local/look.md), entries L 1 to L 27). What is a plain mistake is on the board. Entries that 17 and 18 have decided aren't repeated.
 
@@ -764,8 +764,8 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 | Lengths from the own size (59) | A component that uses `self.width` counts for the widths around it as if it showed nothing, only with its padding, border and limits. The same for `self.height` and heights | Otherwise the first guess about the width confirms itself, and a week shows only its Monday |
 | `min_height` where space is unlimited (60) | What fills in a `Scroll` is at least as high as its content needs. `min_height` can only add to that. The same sideways | "At least" must not hide the end of a page. In CSS it is the same |
 | Weights in a row as wide as its content (L 12) | Its natural width is the largest `natural width / weight` of the children that fill, times all their weights, and the others beside it | Two halves of equal width need twice the wider one |
-| Limits (72, L 14) | `min_width` and the others also take percentages. The larger limit gives way to the smaller one: `min_width: 256px, max_width: 100%` is "256px, but never more than there is" | It changes the case where both are set and contradict each other. Until now the least size won, and nobody has asked for that |
-| Children that stay whole (L 13) | `min_width: .hug` in a row is the natural width. `Button`, `Badge` and `Switch` have it | A button never breaks because the sentence beside it is long |
+| Limits (72, L 14) | `min_width` and the others also take percentages. Where the two contradict each other, the minimum wins, as in chapter 11: `min_width: 256px, max_width: 100%` is never narrower than 256px | It is what CSS does, and one rule for all sizes |
+| Children that stay whole (L 13) | `min_width: .hug` in a row means what chapter 11 says | A button never breaks because the sentence beside it is long |
 | `gap` below 0 (44) | Works in a `Row` and a `Column` if it is a constant or a token, as faces that overlap need it. Everything else counts as 0 | |
 | Size of an `Icon` (L 17) | Without a `size`, it is as high as a line of the text around it: 24px as today, 20px beside a label | An icon in a small button was much too large in nearly every program |
 | Links in a text (15, L 15) | A `Span` with an `href` has `color.text_accent` and a line below it, unless it says something else | |
