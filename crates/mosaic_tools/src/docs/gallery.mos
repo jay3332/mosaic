@@ -1,7 +1,17 @@
 //! What `mosaic docs` shows as the example of a component. Each one stands under a line with its name, or several names, and
 //! ends at the next empty line.
 
-import markdown.{Markdown}
+import std.input.{Command, DropItem, Shortcut}
+import std.markdown.{Markdown}
+import std.style.{oklch}
+import std.time.{Date, Time}
+import std.ui.{
+  Avatar, Badge, Bar, Breadcrumbs, Button, Calendar, Card, CardButton, Chart, Checkbox, Code, Combobox,
+  CommandPalette, Countdown, DateField, DetailLayout, Dialog, Disclosure, DropZone, Field, Heading, ListBox,
+  ListRow, Menu, MenuButton, MenuItem, MenuLine, NavItem, NumberField, Page, Pagination, Photo, PhotoViewer,
+  Popover, Progress, Rating, Redirect, RowList, SelectionBar, Series, SidebarLayout, SplitPane, Steps, Table,
+  TableColumn, Tabs, TextField, TileList, TimeField, Tree, TreeItem,
+}
 
 struct Person {
   name: string

@@ -149,6 +149,7 @@ component Waits {
     is_busy = true
   })
 }
+import std.ui.{Button}
 >> name.unknown 4:11 `until`: there is no name `until` here
 >>   note: the module `std.tasks` of the library exports it
 >>   fix (likely): import it from `std.tasks`: 1:1 `` -> `import std.tasks.{until}\n\n`

@@ -130,6 +130,8 @@ One view has the **focus**, and gets what is typed. Tab goes to the next one, in
 Mostly a handler is for some keys only. Then say which with `if`, as many times as you like. If the condition holds, the key is used, and there is no `true` to forget. If it doesn't, the next handler is asked:
 
 ```mosaic
+import std.input.{Key}
+
 export component Counter {
   state at = 0
   Box(

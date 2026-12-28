@@ -43,8 +43,8 @@ This is all of it, with a feed:
 ```mosaic
 //! A blog: one file for each post, in `posts`.
 
-import facts
-import feed
+import std.facts
+import std.feed
 import std.markdown.{Markdown}
 import std.markdown
 import std.time.{Date}
@@ -372,7 +372,7 @@ The script of a page has the button in the bar, the search and its shortcut. The
 ```mosaic
 //! A shop. What it sells is in `articles.json`, and the cart stays in the browser.
 
-import facts
+import std.facts
 import std.url
 import std.ui.{Button, Card, Link, Page, Redirect}
 
@@ -489,7 +489,7 @@ The texts of the program itself are translated in `languages/de.toml`, as everyw
 ```mosaic
 //! A restaurant: what there is to eat, when it is open, and where it is.
 
-import facts
+import std.facts
 import std.time.{Time}
 import std.ui.{Badge, Button, Heading, Link, Page}
 

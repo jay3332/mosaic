@@ -180,6 +180,8 @@ component StoryEditor {
 There is no text to have a caret in, only cells. So the program draws, says where the cursor is, and gets what is typed.
 
 ```mosaic
+import std.ui.{Base}
+
 component Terminal {
   consume shell
 

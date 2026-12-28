@@ -10,6 +10,7 @@
 /// If `to` isn't later than `from`, it is on the next day: from 18:00 to 1:00, or the whole day and night with the same time twice.
 ///
 /// ```mosaic
+/// import std.facts
 /// import std.time.{Time}
 ///
 /// const hours = [
