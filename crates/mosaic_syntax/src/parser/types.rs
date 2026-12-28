@@ -225,7 +225,12 @@ impl Parser<'_> {
 
     fn named_type(&mut self) -> Type {
         let start = self.tok.span.start;
-        let path = self.path();
+        let mut path = self.path();
+        while self.at(T::Colon) && self.touching() && self.nth(1) == T::Colon {
+            if !self.colons_for_dot(&mut path) {
+                break;
+            }
+        }
         let args = if self.at(T::Lt) && self.same_line() {
             self.type_args()
         } else {

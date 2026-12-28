@@ -791,6 +791,19 @@ func f() { let x = if c { b } else { d }
     fix (Likely): add the comma
 7:18 error syntax.expected at `else`: expected an expression, but found `else`
 
+=== types of traits after `where`
+func f<S>(s: S) -> int where S: Source, S.Item: Hashable { 1 }
+func g<S: Source>(s: S) -> int where S.Item == int { 1 }
+func h<A: Source, B>(a: A, b: B) where A.Item: Hashable + Codable, B: Keyed<int>, B.Key = A.Item { }
+func i<S: A + B>(s: S) where S.Item: Hashable { }
+---
+
+=== types behind `::`
+func f<T: Source>(a: T) -> T::Item? { none }
+func g<T: Source>(a: List<T::Item::Key>) { }
+extend int: Source { func next() -> Self::Item { 1 } }
+---
+
 === bounds after `where`
 func f<T>(a: T) where T: Show { }
 func g<K, V: A>(a: T) -> int where K: Show + B<V>, V: C { 1 }

@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, FixStatus};
 use super::super::Parser;
 use super::super::func::Modifiers;
 use super::super::naming::Case;
-use crate::ast::{CasePart, TraitMember};
+use crate::ast::{CasePart, Path, TraitMember};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
@@ -188,5 +188,28 @@ impl Parser<'_> {
             self.bump();
             self.skip_line();
         }
+    }
+
+    /// `T::Item`, from Rust and C++, at the first colon. False if it is something else.
+    #[cold]
+    pub(in super::super) fn colons_for_dot(&mut self, path: &mut Path) -> bool {
+        let (first, second, name) = (self.tok, self.nth_token(1), self.nth_token(2));
+        let touch = first.span.end == second.span.start && second.span.end == name.span.start;
+        if !touch || !name.kind.is_name() {
+            return false;
+        }
+        self.bump();
+        self.bump();
+        let span = first.span.to(second.span);
+        self.report(
+            Diagnostic::error(
+                "syntax.type",
+                span,
+                "a type that belongs to another one stands behind a `.`",
+            )
+            .fix(FixStatus::Certain, "write `.`", span, "."),
+        );
+        path.parts.push(self.path_part());
+        true
     }
 }
