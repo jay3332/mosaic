@@ -436,7 +436,9 @@ component D {
   event open(at: int)
   event close?()
   for open in list { A(on open(a) => open(a), on close) }
-  if close != none { A(on close) { "x" } }
+  if close != none {
+    A(on close) { "x" }
+  }
 }
 func f() -> View = A(on open(a) => open(a))
 

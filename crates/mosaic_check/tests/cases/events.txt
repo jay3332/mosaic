@@ -1085,3 +1085,17 @@ component Page {
 >> event.duplicate 10:36 `key`: `key` has a handler already
 >>   10:12 `key`: the first one is here
 >>   note: one handler can do both, one after the other
+
+## where a scroll is
+component Page {
+  state place: ScrollPosition = .item("b", align: .start)
+  state far = 0px
+  Column {
+    Scroll(position: bind place) { Box(id: "b", height: 500px) }
+    Scroll(position: .at(y: 480px), on change(p) => far = p.offset.y) { "$far" }
+    Scroll(on scroll(p) => far = p.offset.y) { "a" }
+    Button(on click => place = .end) { if place.at_end { "a" } else { "b" } }
+  }
+}
+>> event.unknown 7:15 `scroll`: neither `Scroll` nor views in general have an event `scroll`
+>>   fix (certain): use `change`: 7:15 `scroll` -> `change`

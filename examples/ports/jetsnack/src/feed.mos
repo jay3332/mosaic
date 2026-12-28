@@ -38,8 +38,8 @@ export component DestinationBar {
     align_self: .top,
     width: .fill,
     background: color.surface.faded(95%),
-    enter: Transition(offset_y: -2 * destination_height, motion: motion.settle),
-    exit: Transition(offset_y: -2 * destination_height, motion: motion.settle),
+    enter: Transition(offset_y: -200%, motion: motion.settle),
+    exit: Transition(offset_y: -200%, motion: motion.settle),
   ) {
     Row(height: destination_height - 1px, pad_start: space.lg, pad_end: space.xs) {
       Text(

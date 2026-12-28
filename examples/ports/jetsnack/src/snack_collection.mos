@@ -51,7 +51,7 @@ component HighlightedSnacks {
   property colors: List<Color>
   state scrolled = 0px
 
-  Scroll(axis: .horizontal, role: .list, label: collection.name, on scroll(to) => scrolled = to.offset.x) {
+  Scroll(axis: .horizontal, role: .list, label: collection.name, on change(to) => scrolled = to.offset.x) {
     Row(pad_x: space.xl, pad_top: space.xs, pad_bottom: space.lg, gap: card_step - card_width) {
       for (i, snack) in collection.snacks.enumerated() key snack.id {
         // The colors go over six cards, and scroll more slowly than these

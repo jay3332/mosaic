@@ -390,12 +390,14 @@ impl Gen {
             ".expand",
             ".grow",
             "Transition(collapse: true, delay: 50ms, with_parent: true)",
+            "Transition(offset_x: 100%, offset_y: Offset(-8px, -50%))",
         ]);
         let exit = self.one_of(&[
             ".fade",
             ".slide_down",
             ".expand",
             "Transition(scale: 0.5, rotate: 45deg)",
+            "Transition(offset_y: 100%)",
         ]);
         let shared = if self.chance(30) {
             format!(", shared: \"{id}$n\"")
@@ -658,7 +660,7 @@ impl Gen {
         let end = self.chance(30);
         let items = vec![format!(
             "component {name} {{\n  state {count} = {}\n  Column {{\n    \
-             Scroll(id: \"{id}\", height: {}, stick_to_end: {end}, on scroll(p) => print(\"{id} ${{p.offset.y}} ${{p.at_end}}\")) {{\n      {sticky}\
+             Scroll(id: \"{id}\", height: {}, stick_to_end: {end}, on change(p) => print(\"{id} ${{p.offset.y}} ${{p.at_end}}\")) {{\n      {sticky}\
              Column(lazy: {lazy}) {{\n        for {item} in 0..<{count} key {item} {{ Box(id: \"{id}_${item}\", height: 40px) }}\n      }}\n    }}\n    \
              Button(on click => {count} {}) {{ \"{count}\" }}\n  }}\n}}",
             self.rng.below(200) + 5,

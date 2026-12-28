@@ -779,7 +779,7 @@ component App {
     Button(on click => width = width * 2.0) { "wider" }
     Button(on click => open = !open) { "toggle" }
     if open { Text("text", on appear => print("appear"), on disappear => print("disappear")) }
-    Scroll(id: "scroll", height: 100px, on scroll(at) {
+    Scroll(id: "scroll", height: 100px, on change(at) {
       if at.offset.y > 0px { print("scroll ${(at.offset.y / 1px).round()}") }
     }) {
       Column { for i in numbers(0, 20) { Text("row $i", height: 30px) } }

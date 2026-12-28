@@ -504,6 +504,9 @@ pub struct ScrollPosition {
     pub offset: Point,
     pub viewport: Size,
     pub content: Size,
+    pub goal: u8,
+    pub name: TextRef,
+    pub align: u8,
 }
 
 /// `mos_drop_item`: a text, or a file with name and data.

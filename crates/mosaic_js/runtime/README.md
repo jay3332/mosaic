@@ -404,7 +404,7 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `increment`, `decrement` | `_more`, `_less` | |
 | `wheel` | `onWheel(n0, w => …)` | the `Wheel` |
 | `drop` | `onDrop(n0, items => …)` | |
-| `scroll` | `onScroll(n0, p => …)` | |
+| `change` of a `Scroll` | `onScroll(n0, p => …)` | the `ScrollPosition` |
 | `resize`, `appear`, `disappear` | `watchSize`, `mount`, `gone` | |
 
 If only a part of `Pointer` is used, take that part: `placeOf(e, n0)`, `e.shiftKey`.
@@ -480,6 +480,7 @@ n0._motion = settle;                               // animate
 ## 13. Scroll, `lazy`, `layout`, `draw`
 
 - `stickToEnd(n0)` when it is made. `n0` is the element that scrolls, the one with `Sy` or `Sx`; the same for `onScroll`. Every change of the size of something directly in it counts.
+- `position`: `const place = placeScroll(n0)` when it is made, and `place([goal, x, y, name, align])` in `_u`, with the parts of `ScrollPosition`. Only a new value does something, and not one that the element has told. It goes there in the first phase after the views are in the page, and again whenever something in it has grown, until it is there or a `scroll` comes that it didn't make.
 - `Column(lazy: true)` with a `for`: `eachLazy(r, items, d)` instead of `eachKeyed` or `each`. The place is all of its element. Blocks are made less than one screen away, and removed with their state when they are more than two away, unless they have the focus or are held: by a press, a gesture, or as the place where a drag began. A scroll that brings or takes blocks plays no `enter` or `exit`; the program adding or removing an item does. The space for the others is a margin of the block behind them and the padding of the element, so neither can be set by the program while it runs. `b._v` is the pair of the item and its number here.
 - `layout`: `const again = arranging(n0, fixed, (children, limits) => size)`. `fixed` is 1 if nothing around it asks how wide it wants to be (the width is given, or everything up to something with a given width stretches or fills), 2 if the height is given, 3 for both. Without 1, `arrange` runs once more with all the room there is. A child has `$measure(width)`, `$place(x, y, width, height)`, `$width`, `$height`, `$natural_width`. Call `again()` in `_u` when something that it reads has changed. Changes in the children are noticed. The CSS is in CSS.md.
 - `draw`: `const again = drawing(n0, (c, size) => { fillRect(c, …) })`, and `again()` the same way. Functions of the canvas have their names in `canvas.js`, with `c` first.

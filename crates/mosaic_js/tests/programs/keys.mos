@@ -14,15 +14,15 @@ component App {
         return true
       }
     }) {
-      Scroll(height: 100px, on scroll(p) => shown("first", p)) { Box(height: 300px) }
-      Scroll(height: 100px, on scroll(p) => shown("second", p)) {
+      Scroll(height: 100px, on change(p) => shown("first", p)) { Box(height: 300px) }
+      Scroll(height: 100px, on change(p) => shown("second", p)) {
         Column {
           Box(id: "inside", focusable: true, height: 20px)
           Box(height: 480px)
         }
       }
     }
-    Scroll(axis: .horizontal, height: 40px, on scroll(p) => shown("wide", p)) {
+    Scroll(axis: .horizontal, height: 40px, on change(p) => shown("wide", p)) {
       Row {
         Box(id: "far", focusable: true, width: 100px, height: 20px)
         Box(width: 900px)

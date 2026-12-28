@@ -86,6 +86,7 @@ mod text;
 mod theme;
 mod tree;
 mod value;
+mod wish;
 
 pub use access::{
     AccessActions, AccessField, AccessNode, AccessRange, AccessRun, AccessText, AccessTree,

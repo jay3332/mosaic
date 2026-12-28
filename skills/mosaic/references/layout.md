@@ -52,6 +52,8 @@ component Header {
 - A head, columns that scroll, and a foot: `Grid(columns: [200px, 1fr], rows: [.hug, 1fr, .hug], width: .fill, height: 100%) { … }`. A `Scroll` in the row with `1fr` scrolls. A child with `column_span: .all` goes across.
 - Parts as wide as the window: for each, a `Column(width: .fill, align: .center)` with the ground, and in it a `Column(width: .fill, max_width: 1080px, pad_x: space.lg)`.
 - Messages that come in at the bottom, as in a chat: `Scroll(fill: true, stick_to_end: true)`.
+- Going to a place: `state place: ScrollPosition = .start`, `Scroll(position: bind place)`, and in a handler `place = .item("prices", align: .start)`, `.end`, `.start` or `.at(y: 400px)`. The name is the `id` of a view in the `Scroll`. `place.at_end`, `place.at_start` and `place.offset.y` say where it is now. Content that is loaded later is waited for. Without a state, `position: .at(y: 480px)` is only where it begins.
+- An item of a `Column(lazy: true)` that is far away isn't there, so `.item` waits for it. Use `.at` if all rows have the same height.
 
 [`screens/`](../screens) has them in full.
 

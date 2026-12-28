@@ -372,7 +372,7 @@ component TimeMarks {
       let x = self.width * ((at.ms - first.ms) / max(last.ms - first.ms, 1.0))
       // Those at the edges would stick out
       if x >= 16px && x <= self.width - 16px {
-        Text(text(at), offset_x: x - 45px, width: 90px, text_align: .center, overflow: .clip)
+        Text(text(at), offset_x: Offset(x, -50%), width: 90px, text_align: .center, overflow: .clip)
       }
     }
   }

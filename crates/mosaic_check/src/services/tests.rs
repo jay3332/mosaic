@@ -12,7 +12,7 @@ service PaidStore for store { consume pay; func save(text: string) { pay.charge(
 service DoubleStore for store { consume store; func save(text: string) { store.save(text + text) } }
 service OldPay for pay { func charge(cents: int) { } }
 context day: int
-component Today { consume day; Text(day) }
+component Today { consume day; Text(\"$day\") }
 component Week { property children: View; provide day = 1 { Column { children } } }
 component Save { consume store; Box(on click => store.save(\"a\"), label: \"Save\") }
 component Card { property children: View; Column { children } }

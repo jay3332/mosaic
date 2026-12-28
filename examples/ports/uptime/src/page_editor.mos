@@ -155,7 +155,7 @@ export component GroupsEditor {
 
 component DropLine {
   Box(height: 0px, z: 2) {
-    Box(height: 3px, width: .fill, offset_y: -1.5px, radius: radius.full, background: color.accent)
+    Box(height: 3px, width: .fill, offset_y: -50%, radius: radius.full, background: color.accent)
   }
 }
 

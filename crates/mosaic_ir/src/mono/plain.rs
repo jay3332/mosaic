@@ -43,8 +43,9 @@ pub(super) fn leave_out(program: &mut Program) {
             id.0 -= 1;
         }
     }
-    let mut opaques = program.opaques.iter_enumerated();
-    let theme = opaques.find(|(_, ty)| ty.name == "Theme").map(|(id, _)| id);
+    let theme = (program.opaques.iter_enumerated())
+        .find(|(_, ty)| ty.name == "Theme")
+        .map(|(id, _)| id);
     program.themes.raw.remove(plain.index());
     let types = std::mem::take(&mut program.types);
     let mut without = Without {

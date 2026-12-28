@@ -57,8 +57,8 @@ export const rest = () => {
     placeLayers();
     scrolls.forEach(el => {
       const top = el.scrollTop;
-      el._follow?.();
-      if (el.scrollTop !== top) el.dispatchEvent(new Event('scroll'));
+      const isMoved = el._follow?.();
+      if (isMoved || el.scrollTop !== top) el.dispatchEvent(new Event('scroll'));
     });
     const sizes = [...measured, ...scrolls].map(el => el.clientWidth + 'x' + el.scrollHeight + ' ' + el.scrollTop).join();
     if (sizes === old && !isMoved
