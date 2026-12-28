@@ -3,8 +3,9 @@
 use mosaic_abi::Part;
 use mosaic_ir::{Const, Expr, ExprKind};
 
+use super::look::distance;
 use super::slot::{each_result, icon_degrees};
-use super::text::{number, px, seconds};
+use super::text::{number, percent, px, seconds};
 use super::value::{bare, boolean, case, float, int, parts};
 
 /// Whether a transition that a program computes can run together with what is around the view.
@@ -234,7 +235,10 @@ impl Default for Normal {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Transition {
     pub opacity: f64,
+    /// To the end and down, in px.
     pub offset: [f64; 2],
+    /// The same as parts of its own width and height, which are added.
+    pub share: [f64; 2],
     pub scale: f64,
     pub rotate: f64,
     pub collapse: bool,
@@ -271,9 +275,13 @@ impl Transition {
             let v = float(e);
             if v.is_finite() { v } else { usual }
         };
+        // An `Offset` is a length and a part.
+        let offset =
+            |of: usize| [x, y].map(|e| parts(e).get(of).map_or(0.0, |part| number(part, 0.0)));
         Some(Self {
             opacity: number(opacity, 1.0).clamp(0.0, 1.0),
-            offset: [number(x, 0.0), number(y, 0.0)],
+            offset: offset(0),
+            share: offset(1),
             scale: number(scale, 1.0),
             rotate: number(rotate, 0.0),
             collapse: boolean(collapse),
@@ -305,6 +313,25 @@ impl Transition {
         (self.opacity != 1.0).then_some(text)
     }
 
+    /// The movement by lengths and parts. In a view that is turned, a part of the width would become one of the height too, so the turn is taken
+    /// back around the movement. Halfway this isn't quite the straight line of a length alone, but both ends are where they belong.
+    fn movement(&self, normal: &Normal, scale: f64, mirrored: bool) -> Vec<String> {
+        let axis = |n: usize, mirrored| {
+            let short = |v: f64| (v / scale * 1e4).round() / 1e4;
+            let (length, part) = (short(self.offset[n]), short(self.share[n]));
+            distance(&px(length), &percent(part), mirrored)
+        };
+        let moved = match (axis(0, mirrored), axis(1, false)) {
+            (x, y) if x == "0" => format!("translateY({y})"),
+            (x, y) => format!("translate({x},{y})"),
+        };
+        if normal.rotate == 0.0 {
+            return vec![moved];
+        }
+        let turn = |angle: f64| format!("rotate({}deg)", number(angle));
+        vec![turn(-normal.rotate), moved, turn(normal.rotate)]
+    }
+
     /// `transform`, if there is anything to it. The browser applies it before `scale` and `rotate` of the view, but its distance is one after these.
     pub fn transform(&self, normal: &Normal, mirrored: bool) -> Option<String> {
         let mut text = Vec::new();
@@ -334,6 +361,7 @@ impl Transition {
         };
         let (x, y) = (sum(x * cos, y * sin), sum(-x * sin, y * cos));
         match (x.as_str(), y.as_str()) {
+            _ if self.share != [0.0, 0.0] => text.extend(self.movement(normal, scale, mirrored)),
             ("0", "0") => {}
             ("0", y) => text.push(format!("translateY({y})")),
             (x, y) => text.push(format!("translate({x},{y})")),
@@ -484,7 +512,9 @@ mod tests {
     #[test]
     fn transitions() {
         let of = |x: f64, scale: f64, repeats, motion: Expr| {
-            let mut parts = numbers(&[0.0, x, 12.0, scale, 0.0]);
+            let offset = |length: f64| structure(numbers(&[length, 0.0]));
+            let mut parts = vec![float(0.0), offset(x), offset(12.0)];
+            parts.extend(numbers(&[scale, 0.0]));
             parts.extend([
                 boolean(false),
                 motion,
@@ -558,5 +588,25 @@ mod tests {
             "translate(6px,calc(-2px*var(--dir,1))) scale(.5)"
         );
         assert_eq!(look(Opacity::Varies, 1.0, 0.0).0, "calc(var(--fade)*.5)");
+        // Parts of its own size are written as such.
+        let mut parts = up;
+        (parts.offset, parts.share) = ([0.0, 0.0], [0.0, 1.0]);
+        let upright = Normal::default();
+        let shown = |t: &Transition, normal: &Normal| t.transform(normal, true).expect("it moves");
+        assert_eq!(shown(&parts, &upright), "translateY(100%)");
+        (parts.offset, parts.share) = ([8.0, -4.0], [-0.5, 0.0]);
+        assert_eq!(
+            shown(&parts, &upright),
+            "translate(calc((8px + -50%)*var(--dir,1)),-4px)"
+        );
+        let turned = Normal {
+            scale: 2.0,
+            rotate: 90.0,
+            ..upright
+        };
+        assert_eq!(
+            shown(&parts, &turned),
+            "rotate(-90deg) translate(calc((4px + -25%)*var(--dir,1)),-2px) rotate(90deg)"
+        );
     }
 }

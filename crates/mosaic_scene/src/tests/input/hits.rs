@@ -56,6 +56,25 @@ fn corners_clips_and_what_sticks_out() {
     assert_eq!(hovered(&mut stage, 20.0, 130.0), "ah", "can't be seen");
 }
 
+/// Half of its own width, all of its own height, and a length on top. The same from the other side.
+#[test]
+fn parts_of_its_own_size() {
+    let moved = block(40.0, 20.0, RED)
+        .f(PropId::OffsetX, 10.0)
+        .f(PropId::OffsetXPart, 0.5)
+        .f(PropId::OffsetYPart, 1.0);
+    let mut stage = Stage::new(row().with([moved]));
+    assert_eq!(hovered(&mut stage, 29.0, 25.0), "");
+    assert_eq!(hovered(&mut stage, 31.0, 25.0), "ab");
+    assert_eq!(hovered(&mut stage, 69.0, 39.0), "ab");
+    assert_eq!(hovered(&mut stage, 31.0, 19.0), "a");
+    let moved = stage.node("b");
+    assert_eq!(stage.at(moved), [30.0, 20.0, 40.0, 20.0]);
+    stage.scene.set_rtl(true);
+    stage.check();
+    assert_eq!(stage.at(moved), [330.0, 20.0, 40.0, 20.0]);
+}
+
 #[test]
 fn the_one_in_front_is_hit() {
     let over = |z: i32| {

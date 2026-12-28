@@ -87,6 +87,8 @@ struct Item {
     anchor: Anchor,
     /// Moves the node after layout.
     offset: Point,
+    /// The same as parts of its own size, which are added.
+    offset_part: Point,
     /// What is in it runs against the direction of the component.
     turned: bool,
     parent: Option<u32>,
@@ -295,6 +297,10 @@ impl Arena {
             style,
             anchor: *only(&node.style.anchor, "the anchor of a layer")?,
             offset: Point::new(offset(&node.style.offset_x)?, offset(&node.style.offset_y)?),
+            offset_part: Point::new(
+                offset(&node.style.offset_x_part)?,
+                offset(&node.style.offset_y_part)?,
+            ),
             turned: truth(&m.g.turned(id), "a view has another direction")?,
             parent,
             children: Vec::new(),
@@ -360,11 +366,10 @@ impl Arena {
         for (index, item) in self.items.iter().enumerate() {
             let own = item.cache.rect();
             let around = item.parent.map(|p| places[p as usize]);
-            let offset = if item.turned {
-                Point::new(-item.offset.x, item.offset.y)
-            } else {
-                item.offset
-            };
+            let (length, part) = (item.offset, item.offset_part);
+            let x = length.x + part.x * own.width;
+            let y = length.y + part.y * own.height;
+            let offset = Point::new(if item.turned { -x } else { x }, y);
             let at = match (item.kind, around) {
                 (NodeKind::Layer, around) => {
                     let placed = place_layer(

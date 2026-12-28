@@ -478,9 +478,9 @@ test('motions and transitions that the program computes', () => {
   const both = { ...slow, _parts: [slow, slow, slow, { ...slow, _ms: 100 }] }, view = document.body.appendChild(document.createElement('i'));
   same(m.playParts(view, { opacity: 0, transform: 'scale(.5)' }, {}, both, {}).map(a => [['transform', 'opacity'].filter(name => name in a.effect.getKeyframes()[0]).join(), a.effect.getTiming().duration]), [['transform', 1000], ['opacity', 100]]);
   same(m.playParts(view, { opacity: 0, transform: 'scale(.5)' }, {}, slow, {}).length, 1), view.remove();
-  const t = m.transitionOf({ $opacity: 0, $scale: .9, $offset_x: 4, $offset_y: 0, $rotate: 0, $motion: undefined, $delay: 50, $collapse: false, $with_parent: true }, slow);
+  const t = m.transitionOf({ $opacity: 0, $scale: .9, $offset_x: { $length: 4, $part: .5 }, $offset_y: { $length: 0, $part: 0 }, $rotate: 0, $motion: undefined, $delay: 50, $collapse: false, $with_parent: true }, slow);
   same([t._look.opacity, t._motion._wait, t._collapse], [0, 50, false]);
   const el = document.body.appendChild(document.createElement('i'));
-  el.style.display = 'block', el.animate([t._look, {}], 1000).pause(), same(getComputedStyle(el).transform, 'matrix(0.9, 0, 0, 0.9, 4, 0)');
-  el.style.cssText = 'opacity:.5;--fade:.5', el.animate([m.transitionOf({ ...t, $opacity: .5, $scale: 1, $offset_x: 0, $offset_y: 0, $rotate: 0, $delay: 0 }, slow)._look, {}], 1000).pause(), same(getComputedStyle(el).opacity, '0.25'), el.remove();
+  el.style.cssText = 'display:block;width:20px', el.animate([t._look, {}], 1000).pause(), same(getComputedStyle(el).transform, 'matrix(0.9, 0, 0, 0.9, 14, 0)');
+  el.style.cssText = 'opacity:.5;--fade:.5', el.animate([m.transitionOf({ ...t, $opacity: .5, $scale: 1, $offset_x: { $length: 0, $part: 0 }, $rotate: 0, $delay: 0 }, slow)._look, {}], 1000).pause(), same(getComputedStyle(el).opacity, '0.25'), el.remove();
 });
