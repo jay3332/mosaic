@@ -311,6 +311,7 @@ impl Lower {
             own_answer: None,
             site: None,
             on_stop: None,
+            is_command: false,
             provides,
             span,
         });

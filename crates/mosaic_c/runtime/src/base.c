@@ -70,6 +70,17 @@ void mos_free(void *block, size_t size) {
 }
 #endif
 
+void *mos_alloc_aside(size_t size) {
+#if defined(MOS_COUNT_BLOCKS)
+  MOS_UNUSED(size);
+  return NULL;
+#elif !defined(MOS_PLAIN_MALLOC)
+  return size > LARGEST ? calloc(1, size) : NULL; // small ones are from pools
+#else
+  return calloc(1, size);
+#endif
+}
+
 // Stopping -----------------------------------------------------------------------------------------------------------
 
 static bool stopping;
@@ -80,6 +91,9 @@ MOS_PER_THREAD const char *mos_stack_end;
 void mos_stack_ends(const char *end) { mos_stack_end = end; }
 
 #if defined(MOS_THREADS)
+MOS_PER_THREAD bool mos_is_main;
+MOS_PER_THREAD mos_stop_kept *mos_stop_keeps;
+
 bool mos_left_marked(uint32_t *owners) {
   if (mos_owners(owners) == MOS_STATIC) return false;
 #if defined(MOS_WRONG_COUNTS)
@@ -97,12 +111,25 @@ bool mos_left_marked(uint32_t *owners) {
 
 void mos_start(const mos_app *app) {
   mos_program = app;
+#if defined(MOS_THREADS)
+  mos_is_main = true;
+#endif
   stopping = false;
 }
 
 void mos_stop(const char *code, const char *message, size_t bytes, mos_at at) {
 #if !defined(__wasm__)
   if (mos_trying) longjmp(*mos_trying, 1);
+#endif
+#if defined(MOS_THREADS)
+  if (mos_stop_keeps) {
+    mos_stop_kept *kept = mos_stop_keeps;
+    kept->code = code, kept->at = at, kept->bytes = bytes;
+    kept->message = malloc(bytes + 1);
+    if (!kept->message) abort();
+    memcpy(kept->message, message, bytes);
+    longjmp(kept->goal, 1);
+  }
 #endif
   if (stopping) abort(); // while saying why it stops
   stopping = true;

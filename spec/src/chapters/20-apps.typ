@@ -36,6 +36,7 @@ Settings have the form `name = e`, with a constant expression:
   [`terminal_dark_theme`], [`Theme`], [made from `terminal_theme`], [The same for terminals that say that their background is dark. `dark` says there what the terminal says, and is true if it says nothing],
   [`fidelity`], [`Fidelity`], [`.balanced`], [See #sec("apps-fidelity")],
   [`optimize`], [`Optimize`], [`.balanced`], [See #sec("apps-optimize")],
+  [`run`], [a function], [windows], [The program is this function, for the command line: see #sec("apps-run")],
 )
 
 `provide s = e` gives the whole app an implementation of the service `s` (#sec("async-provide")).
@@ -159,6 +160,78 @@ An app without a `window` has one with `Router()` as its content.
 - Both are `true` when a window opens in front. They change in a turn of the window. If the window loses the keyboard with that, keys are let go (#sec("input-keys")) after this turn. Where the system stops programs in the background, as on phones, it does so after the turn in which `window.visible` becomes `false`: what a `watch` gives to `storage` there is kept.
 - In a terminal both are `true`, except while the terminal reports that it doesn't have the keyboard, or the program is suspended.
 - Closing a window removes its content (#sec("execution-life")). When the last one is closed, or the first one, the program ends.
+
+== Programs for the command line <apps-run>
+
+With `run = f`, the program has no window and no routes. $f$ is a function or a lambda of the type `async (List<string>) -> int` or `(List<string>) -> int`. It can have `needs`.
+
+- The program calls $f$ in its first turn. The list has the words that the program was called with, without its own name.
+- When $f$ has given a number, the program ends: running tasks are cancelled and their `defer`s run. The number is the exit code. If it is below 0 or above 255, the code is 1.
+- The app runs on `linux`, `macos` and `windows`. Without `targets`, these are all.
+- A relative path of `files` begins in the folder in which the program was started. `storage` is where it is for every app.
+- `print` and `log` write to the standard error, so that the output has only what `cli` writes.
+
+The program also ends, with the code that is the custom of the system, when it gets one of these signals or when nobody reads its output any more. Tasks are cancelled as above. If the program hasn't ended a second later, or if a second signal comes, it is ended at once.
+
+#table(
+  columns: (1fr, auto),
+  table.header[Cause][Code],
+  [Ctrl+C (`SIGINT`)], [130],
+  [`SIGTERM`], [143],
+  [`SIGHUP`], [129],
+  [The output is a pipe that is closed], [141],
+  [The output can't be written for another reason. The program says why], [1],
+)
+
+#error-rule("app.run")[The function takes or gives something else, an app with `run` has a window or a route too, or it names a target without a command line.]
+
+=== The module `std.cli` <apps-cli>
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Of the service `cli`][Meaning],
+  [`arguments`, `name`], [What $f$ gets, and how the program was called, without folders],
+  [`is_terminal`, `is_typed`], [Whether the output is a terminal, and whether the input is one],
+  [`print(s)`, `write(s)`], [Write to the output, with and without a line break at the end],
+  [`complain(s)`], [Writes a line to the standard error],
+  [`line()`], [Waits for the next line of the input, and gives it without its line break (`\n` or `\r\n`), or `none` at the end],
+  [`input()`], [Waits for all that is left of the input. Bytes that aren't UTF-8 become U+FFFD],
+  [`styled(s, ink, bold)`], [`s` in one of the colors of the terminal. It is `s` itself if the output isn't a terminal with colors or `NO_COLOR` is set],
+)
+
+In a program without `run`, there are no arguments and no input, `is_terminal` and `is_typed` are `false`, and what is written goes where `print` writes.
+
+`cli.parse<T>(args)` reads the arguments into a value of `T`, which is a struct, or an enum with a value in at least one case.
+
+- A field without a default is an argument by its position. It may be missing if its type is optional.
+- A field with a default is an option. `dry_run` is written `--dry-run`, with its value in the next word or after `=`. A `bool` has no value: `--dry-run` is `true` and `--no-dry-run` is `false`.
+- A list takes several arguments, or an option several times.
+- An enum with a value in at least one case is a subcommand: the name of the case, and then the arguments for its values. Options of what is around it come before that name.
+- After the word `--`, no word is an option.
+- `--help` writes the help, which is made from the documentation comments, to the output and gives `.error(0)`.
+- A mistake is written to the standard error, and gives `.error(2)`.
+
+#error-rule("cli.options")[`T` isn't such a type, or a field has a type that can't be written as one word, comes after an argument that takes all others, or is an option whose name is taken.]
+
+#example[`remind --count=3 "Water the plants"`
+```mosaic
+import std.cli.{cli}
+app Remind { run = main }
+struct Options {
+  /// What to say
+  text: string
+  /// How often
+  count: int = 1
+}
+func main(args: List<string>) -> int needs { cli } {
+  let options = match cli.parse<Options>(args) {
+    case ok(options) => options
+    case error(code) => return code
+  }
+  for _ in 0..<options.count { cli.print(options.text) }
+  return 0
+}
+```]
 
 == Targets <apps-targets>
 

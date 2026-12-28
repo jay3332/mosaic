@@ -260,6 +260,12 @@ export function* shareWith(text, title, url) {
 
 /** `log.info` and `print` */
 export const print = message => console.log(message);
+// `cli`. A page has no command line, so there are no arguments and no input, and what is written goes where `print` writes.
+export const noWords = () => [];
+export const notInLine = () => false;
+export const writeLine = text => print(text.replace(/\n$/, ''));
+export function* noInput() {}
+export const noEnd = () => {};
 /** `system.language`, `system.platform` */
 export const language = () => navigator.language;
 export const platform = () => 'web';

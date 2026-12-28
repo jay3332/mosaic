@@ -33,10 +33,10 @@ PATIENCE = 900
 
 def examples():
     folder = ROOT / "examples"
-    single = [path for path in folder.glob("*.mos")]
+    single = [*folder.glob("*.mos"), *folder.glob("command_line/*.mos")]
     packages = [path.parent for path in folder.glob("**/mosaic.toml")]
     grouped = [path for group in ("apps", "ports") for path in (folder / group).iterdir() if path.is_dir()]
-    others = [path for path in folder.iterdir() if path.is_dir() and path.name not in ("apps", "ports") and any(path.glob("*.mos"))]
+    others = [path for path in folder.iterdir() if path.is_dir() and path.name not in ("apps", "command_line", "ports") and any(path.glob("*.mos"))]
     return sorted({*single, *packages, *grouped, *others})
 
 
@@ -116,6 +116,15 @@ def in_window(program, home):
         return f"it ended by itself with {code}: {text[:200]}"
 
 
+def in_line(program, home):
+    """A program for the command line says how it is used, and ends."""
+    try:
+        ran = subprocess.run([program, "--help"], cwd=home, capture_output=True, stdin=subprocess.DEVNULL, timeout=ALIVE * 5)
+    except subprocess.TimeoutExpired:
+        return "it doesn't end"
+    return "" if ran.returncode == 0 and b"Usage: " in ran.stdout else f"it ended with {ran.returncode}: {ran.stderr[:200]}"
+
+
 def the_program(folder):
     if apps := list(folder.glob("*.app")):
         return next((apps[0] / "Contents/MacOS").iterdir())
@@ -125,6 +134,10 @@ def the_program(folder):
 
 def start(target, folder, windows):
     """What is wrong, nothing, or `None` if it wasn't started."""
+    if target == SYSTEM and folder.name.startswith("command_line-"):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
+            program = the_program(folder)
+            return in_line(str(program), home) if program else "there is no program"
     if target == "terminal" and SYSTEM == "windows" or target == SYSTEM and not windows or target not in ("terminal", SYSTEM):
         return None
     program = the_program(folder)

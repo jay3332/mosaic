@@ -270,8 +270,11 @@ impl<'c, 'p> Views<'c, 'p> {
             "(const void *const *)constants",
         );
         let themes = or_null(!program.themes.is_empty(), "themes");
+        let is_command = app.is_some_and(|app| app.is_command);
         let main = if has_tests {
             "mos_test_main(&app, &all_tests"
+        } else if is_command {
+            "mos_main_line(&app"
         } else {
             "mos_main(&app"
         };

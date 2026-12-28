@@ -104,6 +104,7 @@ const NEEDS: &[(&str, Part)] = {
         ("view", SLOT),
         ("viewWith", SLOT),
         ("eachKeyed", KEYS),
+        ("eachVarying", KEYS),
         ("gone", GONE),
         ("platformView", GONE),
         ("parked", PARK),

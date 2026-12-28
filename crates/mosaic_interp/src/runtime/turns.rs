@@ -265,7 +265,13 @@ impl Runtime {
         if !self.has_fresh() {
             return false;
         }
-        self.turn("the first frame of a view", |rt| {
+        let is_command = self.program.app.as_ref().is_some_and(|app| app.is_command);
+        let when = if is_command {
+            "the start of the program"
+        } else {
+            "the first frame of a view"
+        };
+        self.turn(when, |rt| {
             let mut fresh = Vec::new();
             rt.tops()
                 .iter()

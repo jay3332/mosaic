@@ -121,7 +121,7 @@ impl From<driver::Error> for Error {
 pub fn build(program: Program, sources: &SourceMap, whole: &Whole) -> Result<Built, Error> {
     let system = whole.options.target.system.name();
     let platform = match whole.fronts {
-        [Front::Window] => Some(system),
+        [Front::Window | Front::Line] => Some(system),
         [Front::Terminal] => Some("terminal"),
         // It turns out when it runs, or a test compares it with something else.
         _ => None,
@@ -242,6 +242,7 @@ pub fn app_of(program: &Program, comp: CompId) -> App {
         return App {
             windows,
             on_stop: None,
+            is_command: false,
             ..app.clone()
         };
     }
@@ -285,6 +286,7 @@ fn usual_app(program: &Program) -> App {
         site: None,
         provides: Vec::new(),
         on_stop: None,
+        is_command: false,
         span: Span::default(),
     }
 }

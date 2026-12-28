@@ -270,4 +270,4 @@ Some things that this program still lacks, from easy to hard:
 
 ---
 
-[Ship it](19-shipping.md) · [Contents](README.md)
+[Ship it](19-shipping.md) · [Contents](README.md) · Next: [The command line](21-command-line.md)

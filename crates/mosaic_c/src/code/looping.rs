@@ -162,10 +162,11 @@ impl<'p> Fun<'_, 'p> {
     // Loops --------------------------------------------------------------------------------------------------------------
 
     fn jump(&mut self, word: &str) {
-        self.same_as_before_loop();
         if let Some(depth) = self.scopes.iter().rposition(|s| s.loops.is_some()) {
             self.end_until(depth);
         }
+        // A `defer` can have read or written what the loop shares with what is around it.
+        self.same_as_before_loop();
         self.line(&format!("{word};"));
         self.is_dead = true;
     }

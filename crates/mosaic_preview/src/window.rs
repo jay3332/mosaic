@@ -147,6 +147,7 @@ impl Windows {
             place: Place {
                 name: std::env::consts::OS,
                 language,
+                files_in: None,
                 bell: self.bell.clone(),
             },
             dog,

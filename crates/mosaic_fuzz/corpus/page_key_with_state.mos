@@ -1,0 +1,29 @@
+// A key that a state changes makes a new view, also in a page.
+
+component Jetty { mount { print("mount") } "x" }
+component App {
+  state hazel = 0
+  Column {
+    for i in [1, 2] key (i * 10 + hazel) { Jetty() }
+    Button(on click => { hazel += 1 }) { "Go" }
+  }
+}
+test "script" {
+  let view = render App()
+  print("one")
+  view.find(.button, "Go").click()
+  print("two")
+  view.find(.button, "Go").click()
+  print("end")
+}
+
+// prints "mount"
+// prints "mount"
+// prints "one"
+// prints "mount"
+// prints "mount"
+// prints "two"
+// prints "mount"
+// prints "mount"
+// prints "end"
+// ends

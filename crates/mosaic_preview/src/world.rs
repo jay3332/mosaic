@@ -20,6 +20,8 @@ pub struct Place {
     pub name: &'static str,
     /// The language of the person.
     pub language: String,
+    /// Where the paths of files begin, if not in the folder of the program.
+    pub files_in: Option<PathBuf>,
     /// Rings when something has finished.
     pub bell: Bell,
 }
@@ -33,6 +35,7 @@ impl Place {
             language: self.language.clone(),
             utc_offset: mosaic_tui::utc_offset,
             folder,
+            files_in: self.files_in.clone(),
             // The time of a session begins with it.
             ago: 0.0,
             wake: Arc::new(move || ring(&bell)),
@@ -93,7 +96,7 @@ pub fn refused(request: &Request) -> Answer {
             tell::note("A program in a terminal can't ask where to save.");
             Answer::Agreed(false)
         }
-        Request::ReadClipboard => Answer::Text(None),
+        Request::ReadClipboard | Request::ReadInput => Answer::Text(None),
         Request::Foreign { function, .. } => {
             Answer::Foreign(Err(function.missing(Code::Unsupported)))
         }

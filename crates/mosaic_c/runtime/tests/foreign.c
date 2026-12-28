@@ -294,6 +294,34 @@ static void cancelled(void) {
   CHECK(stores_open == 0, "%d stores are open", (int)stores_open);
 }
 
+// What a handle kept is counted by the thread of the program, also if a work on another one closes it.
+#if defined(MOS_THREADS)
+static void *drop_there(void *f) {
+  mos_foreign_drop(f);
+  mos_thread_ends();
+  return NULL;
+}
+static void closed_by_a_work(void) {
+  mos_str text = mos_foreign_string("held");
+  store *s = store_open(mos_foreign_text(text, 0));
+  mos_foreign f = mos_foreign_new(s, close_store);
+  mos_foreign_hold_str(f, text);
+  is_quiet = true;
+  on_change(f, "there");
+  pthread_t thread;
+  if (pthread_create(&thread, NULL, drop_there, f)) CHECK(false, "no thread");
+  for (int i = 0; i < 1000; i++) mos_keep(text), mos_str_drop(text);
+  pthread_join(thread, NULL);
+  CHECK(stores_open == 0, "%d stores are open", (int)stores_open);
+  CHECK(mos_owners(text) == 2, "the other thread has let the text go");
+  mos_foreign_drop_left();
+  CHECK(mos_owners(text) == 1, "nobody has let the text go");
+  mos_str_drop(text);
+}
+#else
+static void closed_by_a_work(void) { printf("closed with \"held\"\n"); }
+#endif
+
 int main(void) {
   static const mos_app app = {.interface = MOS_INTERFACE};
   mos_start(&app);
@@ -302,6 +330,7 @@ int main(void) {
   too_late();
   from_another_thread();
   cancelled();
+  closed_by_a_work();
   mos_end();
   NO_BLOCKS_LEFT();
   return 0;

@@ -239,6 +239,7 @@ fn app(main: CompId, routes: Vec<CompId>) -> App {
         site: None,
         provides: vec![],
         on_stop: None,
+        is_command: false,
         span: Span::default(),
     }
 }

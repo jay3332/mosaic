@@ -72,9 +72,29 @@ app Greeter {
 "#,
     ),
     error(
+        "app.run",
+        "An app can't run this",
+        "`run = main` makes a program for the command line. `main` gets the arguments as a `List<string>` and gives the exit code, an `int`, and may be `async`. Such an app shows no views, so it has no `window` and no `route`, and it runs on `linux`, `macos` and `windows`.",
+        r#"
+func main() { }
+
+app Greeter { run = main }
+"#,
+        r#"
+import std.cli.{cli}
+
+func main(args: List<string>) -> int needs { cli } {
+  cli.print("Hello")
+  return 0
+}
+
+app Greeter { run = main }
+"#,
+    ),
+    error(
         "app.setting",
         "The app has no such setting, or it takes another value",
-        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`. Each is given once, with a constant value.",
+        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`. Each is given once, with a constant value, except for `run`, which names a function.",
         r#"
 component Hello { Text("Hello") }
 
@@ -631,6 +651,39 @@ test "greets" {
   let view = render Hello() with { clock: TestClock() }
   expect view.text == "Hello"
 }
+"#,
+    ),
+    error(
+        "cli.options",
+        "Arguments can't be read into this type",
+        "`cli.parse<T>` reads words, so `T` is a struct whose fields can be written as one word each, or an enum with values in its cases, which are subcommands. An argument that takes all others is the last one, and what comes after one that may be missing may be missing too. An option is a field with a default.",
+        r#"
+import std.cli.{cli}
+
+struct Options {
+  sizes: Map<string, int>
+}
+
+func main(args: List<string>) -> int needs { cli } = match cli.parse<Options>(args) {
+  case ok(options) => options.sizes.count
+  case error(code) => code
+}
+
+app Sizes { run = main }
+"#,
+        r#"
+import std.cli.{cli}
+
+struct Options {
+  sizes: List<int>
+}
+
+func main(args: List<string>) -> int needs { cli } = match cli.parse<Options>(args) {
+  case ok(options) => options.sizes.count
+  case error(code) => code
+}
+
+app Sizes { run = main }
 "#,
     ),
 ];

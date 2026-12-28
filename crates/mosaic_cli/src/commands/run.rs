@@ -83,6 +83,7 @@ pub fn run(call: &Call, _: &mut Output) -> Result<Exit, Failure> {
         json: call.json,
         color: call.color,
         is_hidden: call.has("hidden"),
+        arguments: call.for_program(),
     };
     crate::on_main_thread(move || mosaic_preview::run(run))
 }
