@@ -39,7 +39,7 @@ The work has four steps. The first two are built: the checker, the scene and the
 - *Up and Down* go by lines, and a line ends where the next corner isn't further along. So items of different heights on one line of a `Flow` are one line.
 - *Edges in tests.* A window without motion scrolls at edges too, when `clock.advance` lets time pass.
 - *Lists are never carried*, until several things can be.
-- *One thing at a time.* A second finger, or a key while the mouse carries something, picks nothing up.
+- *One thing at a time.* A second finger, or a key while the mouse carries something, picks nothing up. What it presses doesn't get the focus either: by rule 16 that would end carrying, which is meant for the program.
 - While something is carried, scrolls are painted anew and don't move their pixels.
 
 ## Missing
@@ -47,14 +47,14 @@ The work has four steps. The first two are built: the checker, the scene and the
 - `AssistAction::Move` isn't offered to the assistive technology of the systems: its name there would need a word in the language of the program. Pressing a grip does the same everywhere. A view with `carry` that has neither a role nor a label isn't an item for assistive technology.
 - Step 3: JavaScript, C, terminal. Until then, their programs compile, and nothing is picked up.
 - Step 4: `move` of `Table` and `Tree`, the board, guide and skill. The skill still shows `on drop(items)` without a type.
-- `editors/tree-sitter-mosaic/grammar.js` has the typed parameters. Its `parser.c` has to be generated.
 
 ## How it was tested
 
 - The whole branch compiles with both-next in it (Tool 52366143371). With its command, all programs in `mosaic_interp/tests/library` pass that need no other module, among them `carrying.mos` with 11 tests and `pressed_at.mos` with 4.
 - The first run of the Rust tests (Try 52352650031: `mosaic_abi`, `mosaic_scene`, `mosaic_check`) had 8 failures in the scene. Five came from one mistake: a big movement that picked something up forgot where the pointer was. One was a repaint that was missing, where the still picture had been. Two tests were wrong themselves, one of which was only understood after the second run.
 - The second run (Try 52362320109: `mosaic_scene`, `mosaic_check`, `mosaic_interp`) had 597 right tests of the scene and 2 failures: that test, which pressed beside its view, and a second finger that could pick something up while the mouse carried another thing. Both are corrected. Clippy and the format were right for these three.
-- `spec/check_grammar.py` found no problems before both-next was taken in.
+- The third (Try 52367895794, the same crates): `mosaic_interp` is right as a whole, with all of its library. `mosaic_scene` had 598 right tests and 2 failures. A press of a second finger moved the focus, which ended carrying; and the picture in the old place was missing in parts of the window if it lay beside its container, because nothing counted how far it reaches. Both are corrected. What failed in `mosaic_check` came from both-next and is corrected there.
+- `spec/check_grammar.py` finds no problems.
 - Programs with `click(at:)`, `context_menu` and `press_text` haven't run in JavaScript and C yet.
 
 To run: `mosaic_syntax`, `mosaic_check` (cases `carrying` and `events`: the order of the messages was written by hand, so look at them after `UPDATE=1`), `mosaic_ir`, `mosaic_scene`, `mosaic_interp` (library), `mosaic_js` (states in CSS, `event.page.js`), `mosaic_c` (`std`), `mosaic_rt`, `mosaic_fuzz`, `mosaic_tui`, the examples in the specification, and `mosaic fmt --check` on `std` and `carrying.mos`.
