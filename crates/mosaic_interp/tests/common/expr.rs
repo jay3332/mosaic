@@ -728,8 +728,11 @@ impl Lower {
             if let Some(token) = self.token(object, name) {
                 return token;
             }
-            // A case of an enum
+            // A constant or a case of a type
             if let Some(ty) = self.types.get(&object).copied() {
+                if let Some(value) = self.consts.get(&(object, name)).cloned() {
+                    return self.expr(&mut Env::new(None, T::VOID), &value, Some(ty));
+                }
                 return make(
                     ExprKind::Variant(self.case_number(ty, name), Vec::new()),
                     ty,
