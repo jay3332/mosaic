@@ -19,7 +19,7 @@ By the ninth machine. `if left < 10 { Text("open", on disappear => left = 100); 
 - The command of Tool 52347386915: all library programs and all 28 packages of `examples` and `site` pass.
 - Random programs with it: facts 9370–9489 (`during_updates` was there three times before, and is gone), ui 6000–6079, changed 1100–1149, mistakes 5300–5419, pure 700–739, nested 100–129: nothing new.
 - The model: 43 scenarios and 60 random programs.
-- All tests of the C runtime but `numbers`, `json`, `stops`, `text` with GCC, checked.
+- All tests of the C runtime with GCC, checked.
 
 ## Questions
 
