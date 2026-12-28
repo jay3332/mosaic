@@ -159,9 +159,7 @@ export component Menu {
     anchor: if at_pointer { .pointer } else { .below },
     on leave => close(),
     on choose => close(),
-  ) {
-    children
-  }
+  ) { children }
 }
 
 /// The entries of a `Menu` or a `Submenu`.
@@ -225,7 +223,11 @@ component MenuPanel {
     width: .hug,
     // A menu that has room on neither side of its button lies over it.
     max_width: min(400px, window.width - space.sm),
-    pad: if is_inner { Insets(0px) } else { free_around(min(length + 2px, highest), room: window.height) },
+    pad: if is_inner {
+      Insets(0px)
+    } else {
+      free_around(min(length + 2px, highest), room: window.height)
+    },
     // The entry of an inner one stays in reach.
     modal: !is_inner,
     // Its first entry stands beside the one that opens it.
@@ -477,9 +479,7 @@ export component Submenu {
         takes_focus: is_by_key,
         on leave => open = false,
         on choose => menu.close(),
-      ) {
-        children
-      }
+      ) { children }
     }
   }
 }

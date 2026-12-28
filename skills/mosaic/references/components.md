@@ -50,7 +50,7 @@
 | A program, a command, a file | `Code(text, block: true, language: "sh")` with colors, `Code("ls")` between words | `font.code` and spans by hand |
 | A frame around related things | `Card` | Cards in cards |
 | Where somebody is in a task of several steps | `Steps(titles: …, current: at)` above a form, with `numbered: true` on a page of its own, and `on select(i)` to go back | "Step 2 of 4" alone |
-| The page itself | `SidebarLayout`, `Page` with `actions` and `back`, `Section` and `Section(level: 3)` in it, both with `actions` | |
+| The page itself | `SidebarLayout`, with `main_places: Row { NavItem(…) … }` for a bar at the bottom on phones, `Page` with `actions` and `back`, `Section` and `Section(level: 3)` in it, both with `actions` | |
 | Text with headings, lists and links in it: the answer in a chat, a note, a page of help | `Markdown(answer)` after `import markdown.{Markdown}`, see below | A parser by hand |
 | A line at the top or the bottom | `Bar(title: …) { … }`, `Bar(edge: .bottom) { … }` | A `Row` with a height and a border |
 

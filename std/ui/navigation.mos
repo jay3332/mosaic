@@ -93,37 +93,48 @@ export component NavItem {
   computed here = router.path == href || (href != "/" && router.path.starts_with("$href/"))
   computed number = if count > 99 { "99+" } else { "$count" }
 
-  if in_bottom_bar { BottomItem(text, href: href, icon: icon, lead: lead, here: here, number: if count > 0 { number } else { "" }) } else { Row(
-    role: .link,
-    // What is written on it, without the name of a picture: who speaks to the computer says what they read.
-    label: if count > 0 { "$text $number" } else { text },
-    href: href,
-    selected: here,
-    height: control.height,
-    pad_x: space.lg,
-    gap: space.md,
-    radius: radius.md,
-    focus_ring: color.focus_edge,
-    font: font.label,
-    cursor: .pointer,
-    color: if here { color.text } else { color.text_muted },
-    background: if here { color.press } else { .clear },
-    animate: motion.quick,
-    when window.width < 800px { set height = control.large },
-    when hovered && !here && !disabled { set background = color.hover; set color = color.text },
-    when pressed && !here && !disabled { set background = color.press; set color = color.text },
-    when disabled { set opacity = 50%; set cursor = .not_allowed },
-    when focus_visible { set shadow = shadow.focus },
-  ) {
-    if let mark = icon { Icon(mark, size: control.icon) }
-    if let start = lead {
-      LeadPlace(most: control.height, width: control.icon) { start }
+  if in_bottom_bar {
+    BottomItem(
+      text,
+      href: href,
+      icon: icon,
+      lead: lead,
+      here: here,
+      number: if count > 0 { number } else { "" },
+    )
+  } else {
+    Row(
+      role: .link,
+      // What is written on it, without the name of a picture: who speaks to the computer says what they read.
+      label: if count > 0 { "$text $number" } else { text },
+      href: href,
+      selected: here,
+      height: control.height,
+      pad_x: space.lg,
+      gap: space.md,
+      radius: radius.md,
+      focus_ring: color.focus_edge,
+      font: font.label,
+      cursor: .pointer,
+      color: if here { color.text } else { color.text_muted },
+      background: if here { color.press } else { .clear },
+      animate: motion.quick,
+      when window.width < 800px { set height = control.large },
+      when hovered && !here && !disabled { set background = color.hover; set color = color.text },
+      when pressed && !here && !disabled { set background = color.press; set color = color.text },
+      when disabled { set opacity = 50%; set cursor = .not_allowed },
+      when focus_visible { set shadow = shadow.focus },
+    ) {
+      if let mark = icon { Icon(mark, size: control.icon) }
+      if let start = lead {
+        LeadPlace(most: control.height, width: control.icon) { start }
+      }
+      Text(text, overflow: .ellipsis)
+      if count > 0 {
+        Text(number, fill: true, text_align: .end, font: font.caption.medium.numeric, color: color.text_muted)
+      }
     }
-    Text(text, overflow: .ellipsis)
-    if count > 0 {
-      Text(number, fill: true, text_align: .end, font: font.caption.medium.numeric, color: color.text_muted)
-    }
-  } }
+  }
 }
 
 /// A `NavItem` in the bar at the bottom: its icon above its name.
@@ -156,14 +167,15 @@ component BottomItem {
     when disabled { set opacity = 50%; set cursor = .not_allowed },
     when focus_visible { set shadow = shadow.focus },
   ) {
-    Box(align: .top_start, width: control.icon) {
+    AtCorner {
       if let start = lead {
         LeadPlace(most: control.icon, width: control.icon) { start }
-      } else if let mark = icon {
-        Icon(mark, size: control.icon)
+      } else {
+        Box(size: control.icon) {
+          if let mark = icon { Icon(mark, size: control.icon) }
+        }
       }
       if number != "" {
-        // It begins at the corner of the icon, whatever its width is.
         Text(
           number,
           font: font.caption.medium.numeric,
@@ -171,12 +183,26 @@ component BottomItem {
           background: color.accent,
           radius: radius.full,
           pad_x: space.xs,
-          offset_x: control.icon * 0.6,
-          offset_y: -space.xs,
         )
       }
     }
     Text(text, overflow: .ellipsis)
+  }
+}
+
+/// An icon, and a number at its upper corner. There is as much room on the other side, so that the icon stays in the middle.
+layout AtCorner {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let icon = children[0].measure()
+    let wide = if children.count > 1 { children[1].natural_width } else { 0px }
+    let beside = max(wide - icon.width * 0.4, 0px)
+    // Icons without a number stand as high as those with one.
+    let above = icon.height * 0.3
+    children[0].place(x: beside, y: above)
+    if children.count > 1 {
+      children[1].place(x: beside + icon.width * 0.6, y: 0px, width: wide)
+    }
+    return Size(icon.width + 2 * beside, icon.height + above)
   }
 }
 
@@ -927,7 +953,7 @@ component Places {
         NavItem("Sent", href: "/sent", icon: .send)
         NavItem("Settings", href: "/settings", icon: .settings)
       },
-      main_places: Row(width: .fill) {
+      main_places: Row {
         NavItem("Inbox", href: "/", icon: .inbox, count: 120)
         NavItem("Sent", href: "/sent", icon: .send)
         NavItem("Search", href: "/search", icon: .search)

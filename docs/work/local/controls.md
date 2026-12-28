@@ -1,0 +1,27 @@
+# More controls
+
+Status: working
+Updated: 2026-12-28 21:24 UTC
+Paths: std/ui/{pickers,dates,overlays,navigation}.mos, std/core/dates.mos, site/previews/src/{chip_field,date_range_field}.mos
+
+By the ninth machine: a part of entry 21 in [additions.md](../../design/additions.md#what-is-still-missing).
+
+## Done
+
+- `ChipField`: several things in one field. It finds them among `options`, or makes new ones with `make`; a comma ends one, so several can be pasted. Backspace takes the last one away, and the arrow keys reach each chip.
+- `DateRangeField` and `DateRange`: two presses in one calendar, with buttons for `presets`. The month view is the one of `Calendar` and `DateField`.
+- `Submenu`, and `Menu(at_pointer: true)` for `on context_menu`. A submenu opens under the pointer or with the arrow key that leads on, and stays for a moment while the pointer crosses another entry.
+- `SidebarLayout(main_places: Row { NavItem(…) … })`: a bar at the bottom where the window is narrow.
+
+## How it was tested
+
+- Each with tests in its file of the library, run as a program with the command of Tool 52386407382. Pictures in light and dark were looked at, the menus also in a window 330px wide.
+- Not tried: a browser, a phone, native programs, a screen reader.
+
+## Questions
+
+- `DateRangeField` has no `allowed`, as `DateField` has: may a range go over days that can't be chosen?
+
+## For others
+
+- `Menu` is now `MenuPanel` inside, which `Submenu` shares.

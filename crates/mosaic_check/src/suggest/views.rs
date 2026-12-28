@@ -267,6 +267,11 @@ pub(super) const COMPONENTS: &[Foreign] = &[
     like("TabRow", "Tabs"),
     same("Breadcrumb", "Breadcrumbs"),
     like("Sidebar", "SidebarLayout"),
+    near(
+        "BottomNavigationBar",
+        "SidebarLayout(…, main_places: Row { NavItem(…) })",
+        "`SidebarLayout` has a bar at the bottom for `main_places` where the window is narrow.",
+    ),
     like("NavigationSplitView", "SidebarLayout"),
     like("Scaffold", "Page"),
     like("Splitter", "SplitPane"),

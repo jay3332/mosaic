@@ -102,7 +102,7 @@ component PlacePage {
 
 ![Three links, below them the title "Read" and the words "Emma, Dune"](places.png)
 
-For a program with several places, `SidebarLayout` has a column with `NavItem`s, which becomes a menu on a narrow screen. `Tabs` changes between parts of one page, `Breadcrumbs` shows the way back.
+For a program with several places, `SidebarLayout` has a column with `NavItem`s, which becomes a menu on a narrow screen. With `main_places: Row { NavItem(…) … }`, the most important ones also stand in a bar at the bottom there. `Tabs` changes between parts of one page, `Breadcrumbs` shows the way back.
 
 ## A page for each item
 
