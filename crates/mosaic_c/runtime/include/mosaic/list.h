@@ -21,6 +21,7 @@ void mos_list_free(mos_list *xs, const mos_type *type); // it has no owner any m
 // Gives a list with the same items, this caller as only owner, and room for `more`. Takes the owner that was given.
 mos_list *mos_list_own(mos_list *xs, uint32_t more, const mos_type *type);
 mos_list *mos_list_concat(mos_list *given, const mos_list *other, const mos_type *type);
+mos_list *mos_list_join(mos_list **lists, uint32_t n, const mos_type *type); // all items in one list; takes the owners
 mos_list *mos_list_slice(mos_list *given, int32_t start, int32_t end, const mos_type *type);
 mos_list *mos_list_repeat(const void *item, int32_t count, const mos_type *type); // borrows the item; empty when `count` is below 0
 void *mos_list_open(mos_list **xs, int32_t index, const mos_type *type, mos_at at);          // makes a gap for one item

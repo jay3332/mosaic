@@ -1,7 +1,7 @@
 //! What the platform does: the clock, files, the clipboard, … A service that no component of the program replaces is a few functions of the
 //! runtime library. Others belong to the [`crate::host::Host`].
 
-use mosaic_ir::{Expr, ExprKind, ServiceId, Ty, TyId, intrinsics};
+use mosaic_ir::{Expr, ExprKind, FuncId, ServiceId, Ty, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
@@ -14,7 +14,7 @@ use crate::items::{Item, Needs, Op};
 use crate::types::layout::Repr;
 
 /// Happens outside of the program, and gives what others can change.
-const ACTS: Fx = Fx {
+pub(super) const ACTS: Fx = Fx {
     acts: true,
     sees: true,
     ..Fx::NONE
@@ -144,6 +144,32 @@ impl Cx<'_> {
         out.push(&format!(
             "static void {name}_work(mos_fn *work, void *result) {{\n{body}}}\n\
              static const mos_work_kind {name}_work_kind = {kind};\n"
+        ));
+    }
+
+    /// `f_pieces`: how several threads do a loop.
+    pub(crate) fn define_pieces(&self, out: &mut Pieces, func: FuncId) {
+        let f = &self.program.funcs[func];
+        let mut needs = Needs::default();
+        let (name, list) = (&self.funcs[func], self.layouts.base(f.ret));
+        let function = self.analysis.values[&func];
+        let fn_name = self.ty(&mut needs, function).to_owned();
+        self.ty(&mut needs, list);
+        let Repr::List(item) = self.layouts.get(list).repr else {
+            unreachable!("a piece gives a list");
+        };
+        let kind = self.kind(&mut needs, item);
+        let mark = if f.captures > 0 {
+            needs.add(Item::WorkMark(func));
+            format!("{name}_mark")
+        } else {
+            "NULL".to_owned()
+        };
+        out.need_all(self, &needs);
+        out.push(&format!(
+            "static mos_list *{name}_part(mos_fn *fn, int32_t from, int32_t to) {{\n  \
+             return (mos_list *)(({fn_name})fn)->call(({fn_name})fn, from, to);\n}}\n\
+             static mos_pieces {name}_pieces = {{.call = {name}_part, .mark = {mark}, .type = &{kind}}};\n"
         ));
     }
 

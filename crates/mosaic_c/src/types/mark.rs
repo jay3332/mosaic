@@ -34,6 +34,15 @@ impl Cx<'_> {
         self.crosses(ty, may, true, &mut HashSet::default())
     }
 
+    /// Whether nothing of a type is a function or handle, so that any number of threads can have it at once.
+    pub(crate) fn is_data(&self, ty: TyId) -> bool {
+        let may = May {
+            functions: false,
+            handles: false,
+        };
+        self.crosses(ty, may, false, &mut HashSet::default())
+    }
+
     /// Whether another thread can give values of a type.
     pub(crate) fn can_come_out(&self, ty: TyId) -> bool {
         let may = May {

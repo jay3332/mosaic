@@ -102,6 +102,61 @@ static bool drop_work(const mos_op *op) {
   return found;
 }
 
+// Pieces of works: at most three more threads for each.
+typedef struct fake_help {
+  mos_help *help;
+  int inside;
+  struct fake_help *next;
+} fake_help;
+#if defined(__unix__) || defined(__APPLE__)
+static fake_help *helps;
+static void *run_help(void *of) {
+  fake_help *h = of;
+  h->help->run(h->help);
+  lock_works();
+  h->inside--;
+  tell_works();
+  unlock_works();
+  return NULL;
+}
+void mos_help_start(mos_help *help, uint32_t most) {
+  fake_help *h = more(NULL, sizeof *h);
+  int count = most < 3 ? (int)most : 3;
+  lock_works();
+  *h = (fake_help){help, count, helps};
+  helps = h;
+  unlock_works();
+  for (int i = 0; i < count; i++) {
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, run_help, h)) wrong("no thread", 0);
+    pthread_detach(thread);
+  }
+}
+void mos_help_end(mos_help *help) {
+  lock_works();
+  fake_help **at = &helps;
+  while ((*at)->help != help) at = &(*at)->next;
+  fake_help *h = *at;
+  while (h->inside) await_works();
+  at = &helps; // others may have come and gone meanwhile
+  while (*at != h) at = &(*at)->next;
+  *at = h->next;
+  unlock_works();
+  free(h);
+}
+#include <time.h>
+uint64_t mos_help_time(void) {
+  struct timespec now;
+  clock_gettime(CLOCK_MONOTONIC, &now);
+  return (uint64_t)now.tv_sec * 1000000000 + (uint64_t)now.tv_nsec;
+}
+#else
+void mos_help_start(mos_help *help, uint32_t most) { (void)help, (void)most; }
+void mos_help_end(mos_help *help) { (void)help; }
+uint64_t mos_help_time(void) { return 0; }
+#endif
+bool mos_help_stays(void) { return true; }
+
 // Waits until a work has run, and gives the program its result: a turn. False when there is none.
 bool fake_work_ends(void) {
   lock_works();

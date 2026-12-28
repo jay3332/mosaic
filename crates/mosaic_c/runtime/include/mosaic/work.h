@@ -60,6 +60,18 @@ MOS_INLINE void mos_mark_text(mos_str s) {
 void mos_mark_calls(void);
 void mos_mark_foreign(mos_foreign f);
 
+// Pieces: a loop that only adds to a list runs on several threads, if it takes long and is in a work. There is one of these for each such loop.
+typedef struct mos_pieces {
+  mos_list *(*call)(mos_fn *fn, int32_t first, int32_t last); // what a part of the loop adds
+  void (*mark)(const void *fn);                               // marks what the function value has captured; or null
+  const mos_type *type;                                       // of the items that it adds
+  uint32_t each; // how long an item took the last time, in ns and 1 more. 0 when nobody knows
+  uint32_t skip; // so many times it isn't worth asking, because the last time was short
+} mos_pieces;
+bool mos_may_split(mos_pieces *p, int64_t count);
+// What `call` gives for all from `first` to `last`. Takes the function value over. What it prints, and how it stops, is the same as without pieces.
+mos_list *mos_in_pieces(mos_pieces *p, int64_t first, int64_t last, mos_fn *given);
+
 // `print`: on another thread the line is kept until the work arrives.
 void mos_say(mos_str line);
 #else
@@ -73,6 +85,15 @@ MOS_INLINE void mos_mark_text(mos_str s) { MOS_UNUSED(s); }
 MOS_INLINE void mos_mark_calls(void) {}
 MOS_INLINE void mos_mark_foreign(mos_foreign f) { MOS_UNUSED(f); }
 MOS_INLINE void mos_say(mos_str line) { mos_print(line); }
+MOS_INLINE bool mos_may_split(mos_pieces *p, int64_t count) {
+  MOS_UNUSED(p), MOS_UNUSED(count);
+  return false;
+}
+MOS_INLINE mos_list *mos_in_pieces(mos_pieces *p, int64_t first, int64_t last, mos_fn *given) {
+  mos_list *all = p->call(given, (int32_t)first, (int32_t)last);
+  if (mos_left(given)) mos_fn_free(given);
+  return all;
+}
 #endif
 
 // An `async computed` that only computes: a run that is outdated may still arrive, but only for a while.

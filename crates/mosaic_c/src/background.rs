@@ -10,7 +10,7 @@ use mosaic_base::{BitSet, Symbol};
 use mosaic_ir::visit::{Visitor, VisitorMut, read, write};
 use mosaic_ir::{Expr, ExprKind, Func, FuncBody, FuncId, GlobalId, Local, Program, Ty, TyId};
 
-use crate::context::Cx;
+use crate::context::{Cx, Options};
 use crate::maps::{HashMap, HashSet};
 use crate::target::System;
 
@@ -18,13 +18,19 @@ use crate::target::System;
 pub(crate) const WORK: &str = "in_background";
 
 /// Changes a program that has works. What is [known](ExprKind::Known) of a cell is nothing: then the work finds it out itself.
-pub(crate) fn lower(program: Cow<'_, Program>) -> Cow<'_, Program> {
+pub(crate) fn lower<'p>(program: Cow<'p, Program>, options: &Options) -> Cow<'p, Program> {
     let mut found = Search(Vec::new());
     read::walk_program(&mut found, &program);
     if found.0.is_empty() {
         return program;
     }
     let mut program = program.into_owned();
+    let works = (found.0.iter())
+        .filter_map(|e| match e.kind {
+            ExprKind::Background(func, _) => Some(func),
+            _ => None,
+        })
+        .collect();
     let mut funcs = BTreeMap::new();
     for e in found.0 {
         let Ty::Task(ret) = *program.types.get(e.ty) else {
@@ -40,6 +46,9 @@ pub(crate) fn lower(program: Cow<'_, Program>) -> Cow<'_, Program> {
         });
     }
     write::walk_program(&mut Lower(funcs), &mut program);
+    if has_threads(options) {
+        crate::pieces::cut(&mut program, works);
+    }
     Cow::Owned(program)
 }
 
@@ -104,21 +113,47 @@ impl VisitorMut for Lower {
     }
 }
 
+/// Whether works can run on other threads at all.
+fn has_threads(options: &Options) -> bool {
+    let is_web = options.page || options.target.system == System::Wasm;
+    !options.tests && !is_web && options.library.is_none()
+}
+
 /// The works that run on another thread, by the functions that do them: what goes in and comes out is data, and everything that they reach is made for
 /// several threads. Tests run them in place, so that they are the same each time.
 pub(crate) fn apart(cx: &Cx) -> HashMap<FuncId, Apart> {
-    let options = cx.options;
-    let is_web = options.page || options.target.system == System::Wasm;
-    if options.tests || is_web || options.library.is_some() {
+    if !has_threads(cx.options) {
         return HashMap::default();
     }
     let mut works = Works {
         program: cx.program,
+        name: WORK,
         found: Vec::new(),
     };
     read::walk_program(&mut works, cx.program);
     (works.found.into_iter())
         .filter_map(|func| Some((func, can_be_apart(cx, func)?)))
+        .collect()
+}
+
+/// The loops that several threads do together, by the functions that do a piece: those that only compute, with nothing but data.
+pub(crate) fn pieces(cx: &Cx) -> HashSet<FuncId> {
+    if cx.apart.is_empty() {
+        return HashSet::default();
+    }
+    let mut pieces = Works {
+        program: cx.program,
+        name: crate::pieces::DO,
+        found: Vec::new(),
+    };
+    read::walk_program(&mut pieces, cx.program);
+    let is_data = |func: FuncId| {
+        let f = &cx.program.funcs[func];
+        let mut captures = f.locals.iter().take(f.captures as usize);
+        cx.is_data(f.ret) && captures.all(|local| cx.is_data(local.ty))
+    };
+    (pieces.found.into_iter())
+        .filter(|func| is_data(*func) && can_be_apart(cx, *func) == Some(Apart::Computes))
         .collect()
 }
 
@@ -131,17 +166,18 @@ pub(crate) enum Apart {
     Calls,
 }
 
-/// The functions that are given to [`WORK`].
+/// The functions that are given last to the one with this name.
 struct Works<'p> {
     program: &'p Program,
+    name: &'static str,
     found: Vec<FuncId>,
 }
 
 impl Visitor for Works<'_> {
     fn expr(&mut self, e: &Expr) {
         if let ExprKind::Call(func, _, args) = &e.kind
-            && matches!(&self.program.funcs[*func].body, FuncBody::Intrinsic(name) if name.as_str() == WORK)
-            && let [work] = &args[..]
+            && matches!(&self.program.funcs[*func].body, FuncBody::Intrinsic(name) if name.as_str() == self.name)
+            && let Some(work) = args.last()
             && let ExprKind::Closure(func, _) = &work.kind
         {
             self.found.push(*func);

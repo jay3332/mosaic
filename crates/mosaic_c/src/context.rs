@@ -141,6 +141,8 @@ pub struct Cx<'p> {
     pub analysis: Analysis,
     /// Works in the background that run on another thread, by their functions.
     pub(crate) apart: HashMap<FuncId, crate::background::Apart>,
+    /// The loops that several threads do together. See [`crate::background::pieces`].
+    pub(crate) pieces: HashSet<FuncId>,
     /// Services that are only functions.
     pub services: Services,
     /// Values that can refer to themselves.
@@ -326,6 +328,7 @@ impl<'p> Cx<'p> {
             effects,
             analysis,
             apart: HashMap::default(),
+            pieces: HashSet::default(),
             services,
             circles,
             wrappers,
@@ -335,6 +338,7 @@ impl<'p> Cx<'p> {
         };
         cx.values_fx = closure::values_fx(&cx);
         cx.apart = crate::background::apart(&cx);
+        cx.pieces = crate::background::pieces(&cx);
         if program.kernels.iter().any(|k| !k.impls.is_empty()) {
             cx.lane_names = program
                 .funcs

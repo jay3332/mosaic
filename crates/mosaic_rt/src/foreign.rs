@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::ptr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use crate::abi::Op;
 use crate::ops::{Arrival, Ticket, arrive};
@@ -191,15 +193,47 @@ pub(crate) fn cancel(ticket: Ticket) {
     }
 }
 
-/// Works of the program that wait for a thread, and how many threads there are.
+/// `mos_help`: something that several threads do together, in pieces.
+#[repr(C)]
+pub struct Help {
+    run: unsafe extern "C" fn(*mut Help) -> bool,
+}
+
+struct Shared {
+    help: *mut Help,
+    /// How many threads may still come.
+    room: u32,
+    /// How many are there.
+    inside: u32,
+    /// The thread that began it waits for them.
+    is_over: bool,
+}
+// SAFETY: it is made for several threads, and stays until `mos_help_end` has seen all of them leave.
+unsafe impl Send for Shared {}
+
+/// Works of the program that wait for a thread, what threads can help with, and how many threads there are.
 struct Works {
     waiting: VecDeque<(Ticket, Block)>,
+    helps: Vec<Shared>,
     threads: usize,
+    /// Threads that have nothing to do, or are about to begin. They stay for a moment, because the next pieces often come soon.
+    idle: usize,
 }
+
+/// How long.
+const PATIENCE: Duration = Duration::from_millis(50);
+/// There is something for those that have nothing to do.
+static MORE: Condvar = Condvar::new();
+/// A thread doesn't help any more.
+static HELPED: Condvar = Condvar::new();
+/// How many works wait.
+static WAITING: AtomicUsize = AtomicUsize::new(0);
 
 static WORKS: Mutex<Works> = Mutex::new(Works {
     waiting: VecDeque::new(),
+    helps: Vec::new(),
     threads: 0,
+    idle: 0,
 });
 
 fn works() -> MutexGuard<'static, Works> {
@@ -215,19 +249,83 @@ fn most_works() -> usize {
     })
 }
 
-/// Does what waits, one after the other, until nothing is left.
-fn do_works() {
+/// Does what waits, one after the other, and then helps others, until nothing is left. `stays`: and waits for a moment then.
+fn do_works(stays: bool) {
+    let mut all = works();
     loop {
-        let mut works = works();
-        let Some((ticket, Block(work))) = works.waiting.pop_front() else {
-            works.threads -= 1;
-            return;
-        };
-        drop(works);
-        // SAFETY: the program gave this block, and nothing else uses it until it arrives.
-        unsafe { ((*work).run)(work) };
-        arrive(Arrival::Called(ticket, Block(work)));
+        if let Some((ticket, Block(work))) = all.waiting.pop_front() {
+            WAITING.store(all.waiting.len(), Ordering::Relaxed);
+            drop(all);
+            // SAFETY: the program gave this block, and nothing else uses it until it arrives.
+            unsafe { ((*work).run)(work) };
+            arrive(Arrival::Called(ticket, Block(work)));
+            all = works();
+            continue;
+        }
+        if let Some(shared) = all.helps.iter_mut().find(|shared| shared.room > 0) {
+            shared.room -= 1;
+            shared.inside += 1;
+            let help = shared.help;
+            drop(all);
+            // SAFETY: it stays until nobody is inside.
+            let is_done = unsafe { ((*help).run)(help) };
+            all = works();
+            if let Some(shared) = all.helps.iter_mut().find(|shared| shared.help == help) {
+                shared.inside -= 1;
+                // A thread that goes for a work can come back, unless it is over.
+                shared.room = if is_done || shared.is_over {
+                    0
+                } else {
+                    shared.room + 1
+                };
+            }
+            HELPED.notify_all();
+            continue;
+        }
+        if stays {
+            all.idle += 1;
+            let (back, time) =
+                (MORE.wait_timeout(all, PATIENCE)).unwrap_or_else(PoisonError::into_inner);
+            all = back;
+            all.idle -= 1;
+            let is_empty =
+                all.waiting.is_empty() && all.helps.iter().all(|shared| shared.room == 0);
+            if !(time.timed_out() && is_empty) {
+                continue;
+            }
+        }
+        all.threads -= 1;
+        return;
     }
+}
+
+/// Lets threads come for everything that is there: those that have nothing to do, and new ones. False when there is none at all.
+fn call_threads(mut all: MutexGuard<'static, Works>) -> bool {
+    let rooms = all.helps.iter().map(|shared| shared.room as usize);
+    let count = all.waiting.len() + rooms.sum::<usize>();
+    let idle = all.idle.min(count);
+    let new = (count - idle).min(most_works().saturating_sub(all.threads));
+    all.threads += new;
+    all.idle += new;
+    let mut is_there = all.threads > new;
+    drop(all);
+    (0..idle).for_each(|_| MORE.notify_one());
+    for _ in 0..new {
+        let begun = crate::ops::work_with("background", FOREIGN_STACK, || {
+            crate::stop::behind_the_window();
+            know_the_stack();
+            works().idle -= 1;
+            do_works(true);
+        });
+        if begun {
+            is_there = true;
+        } else {
+            let mut all = works();
+            all.threads -= 1;
+            all.idle -= 1;
+        }
+    }
+    is_there
 }
 
 /// Starts a work of the program itself. They begin in their order.
@@ -237,21 +335,56 @@ fn do_works() {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mos_background_start(op: *mut Op, work: *mut Work) {
     let ticket = with(|rt| rt.ops.add(op));
-    let mut works = works();
-    works.waiting.push_back((ticket, Block(work)));
-    if works.threads == most_works() {
-        return;
+    let mut all = works();
+    all.waiting.push_back((ticket, Block(work)));
+    WAITING.store(all.waiting.len(), Ordering::Relaxed);
+    if !call_threads(all) {
+        works().threads += 1;
+        do_works(false);
     }
-    works.threads += 1;
-    drop(works);
-    let is_there = crate::ops::work_with("background", FOREIGN_STACK, || {
-        crate::stop::behind_the_window();
-        know_the_stack();
-        do_works();
+}
+
+/// Lets up to `most` threads help. Works that wait come first.
+///
+/// # Safety
+/// The block stays as it is until [`mos_help_end`] returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_help_start(help: *mut Help, most: u32) {
+    let mut all = works();
+    all.helps.push(Shared {
+        help,
+        room: most,
+        inside: 0,
+        is_over: false,
     });
-    if !is_there {
-        do_works();
+    call_threads(all);
+}
+
+/// Waits until nobody helps any more.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_help_end(help: *mut Help) {
+    let mut all = works();
+    while let Some(at) = all.helps.iter().position(|shared| shared.help == help) {
+        if all.helps[at].inside == 0 {
+            all.helps.remove(at);
+            return;
+        }
+        (all.helps[at].room, all.helps[at].is_over) = (0, true);
+        all = HELPED.wait(all).unwrap_or_else(PoisonError::into_inner);
     }
+}
+
+/// Whether no work waits for a thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_help_stays() -> bool {
+    WAITING.load(Ordering::Relaxed) == 0
+}
+
+/// The time in nanoseconds, from any start.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_help_time() -> u64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    u64::try_from(START.get_or_init(Instant::now).elapsed().as_nanos()).unwrap_or(u64::MAX)
 }
 
 /// Waits for all calls of a line, or of all lines for 0.
