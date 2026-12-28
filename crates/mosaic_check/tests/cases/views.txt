@@ -441,6 +441,31 @@ component Page {
 }
 component Kept { state part = { "a" }; Text(part) }
 func count(part: TextPart) -> int = 0
+>> text.children 4:13 `label: "wide"`: `Wide` is a part of a `Text`, which is read out as one text
+>>   note: the `Text` around it can have a meaning of its own
+>> text.children 5:11 `self.width`: `Wide` is a part of a `Text`, so it has no `self.width` of its own
+>> text.children 7:90 `view`: a value of the type `View` can't stand in a `Text`, which holds only strings and `Span`s
+>>   note: a `Row` or `Flow` puts views next to a text
+>> text.children 8:72 `"."`: a `TextPart` has no default: if nobody gives one, nothing is there
+>> text.children 8:86 `children`: `children` is a `TextPart`, and there is no `Text` around it
+>>   note: it can only stand in the braces of a `Text`, or be given to another `TextPart`
+>>   fix (likely): show it in a `Text`: 8:86 `children` -> `Text { children }`
+>> text.children 10:24 `TextPart`: only a property of a component can be a `TextPart`
+>>   note: it is what stands in the braces of a `Text`: strings and `Span`s
+>>   fix (likely): use `View`: 10:24 `TextPart` -> `View`
+>> text.children 12:18 `Boxed`: `Boxed` can't stand in a `Text`, because its outermost view isn't a `Span`
+>>   note: a `Row` or `Flow` puts views next to a text
+>> text.children 12:40 `pad`: `pad` does nothing for a `Span`, which has no box of its own
+>>   note: the outermost view of `Term` is a `Span`; the `Text` around it takes this
+>> text.children 13:25 `"text"`: `children` is a `TextPart`, which takes what a `Text` has in its braces
+>>   fix (certain): put the text into braces: 13:25 `"text"` -> `{ "text" }`
+>> text.children 14:28 `Row`: `Row` can't stand in a `Text`, which holds only strings and `Span`s
+>>   note: a `Row` or `Flow` puts views next to a text
+>> syntax.block_value 17:31 `{`: a block is not a value here
+>>   fix (likely): write the value without braces: 17:31 `{ "a" }` -> `"a"`
+>> text.children 18:18 `TextPart`: only a property of a component can be a `TextPart`
+>>   note: it is what stands in the braces of a `Text`: strings and `Span`s
+>>   fix (likely): use `View`: 18:18 `TextPart` -> `View`
 
 ## provide
 context size: int = 1

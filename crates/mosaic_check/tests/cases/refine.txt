@@ -825,6 +825,48 @@ func d(c: char) -> High = High.clamp(c)
 >> type.unknown_member 16:33 `clamp`: `Never` has no `clamp`, because no value fits its condition
 >>   note: `Never.from(…)` gives a `Never?`, which is `none` for other values
 
+## a field that gets a value ends what is known about functions that read it
+type Pos = int where self >= 1
+struct Stock {
+  left: int
+  sold: int
+  computed rest: int = left - sold
+  func size() -> int = left
+  mutating func sell() {
+    if size() > 0 {
+      let _: Pos = size()
+      left = 0
+      let _: Pos = size()
+    }
+    if rest > 0 {
+      left = 0
+      let _: Pos = rest
+    }
+    while size() > 0 {
+      let _: Pos = size()
+      left -= 1
+    }
+  }
+}
+struct Home {
+  stock: Stock
+  func size() -> int = stock.left
+  mutating func empty() {
+    if size() > 0 {
+      stock.left = 0
+      let _: Pos = size()
+    }
+    if stock.size() > 0 {
+      stock.left -= 1
+      let _: Pos = stock.size()
+    }
+  }
+}
+>> refine.unproved 11:20 `size()`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>> refine.unproved 15:20 `rest`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>> refine.unproved 29:20 `size()`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>> refine.unproved 33:20 `stock.size()`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+
 ## a field that gets a value keeps what is known about others
 type Pos = int where self >= 1
 struct Size { width: int, height: int }
@@ -895,6 +937,7 @@ func outside(given: Stock) {
 >> refine.unproved 41:20 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 51:18 `stock.total()`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >> refine.unproved 56:20 `stock.left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(stock.left)` gives a `Pos?`, which is `none` for other values

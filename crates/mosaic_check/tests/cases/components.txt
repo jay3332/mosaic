@@ -1735,3 +1735,6 @@ component App {
 import std.ui.{Button}
 >> syntax.block_value 14:18 `{`: a block is not a value here
 >>   fix (likely): write the value without braces: 14:18 `{ "h" }` -> `"h"`
+>> view.statement 15:34 `return`: every view in a block is shown, so there is nothing to return
+>> syntax.block_value 16:10 `{`: a block is not a value here
+>>   note: braces with views are for what takes a `View`
