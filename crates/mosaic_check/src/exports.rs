@@ -166,7 +166,10 @@ impl<'a> Checker<'a> {
     }
 
     fn no_private_bounds(&mut self, generics: &'a [ast::Generic], scope: &TypeScope) {
-        for bound in generics.iter().flat_map(|g| &g.bounds) {
+        for bound in generics
+            .iter()
+            .flat_map(|g| g.bounds.iter().chain(&g.default))
+        {
             self.no_private(bound, scope, generics);
         }
     }

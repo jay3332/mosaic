@@ -399,6 +399,6 @@ trait Keyed { func key() -> string }
 struct User { id: int }
 extend User: Keyed { func key() -> int = "user/$id" }
 func main() { print(User(1).key()) }
->> trait.missing_function 3:36 `int`: the result of `key` must be `string`
+>> trait.missing_member 3:36 `int`: the result of `key` must be `string`
 >>   1:20 `key`: `Keyed.key` is declared here
 >>   fix (likely): change it to `string`: 3:36 `int` -> `string`
