@@ -439,6 +439,16 @@ props! {
     Stagger = "stagger": F32, Meaning;
     /// The place in the program of a `shared` name with nothing worked out in it, 0 for any other. Compilers set it.
     SharedAt = "shared_at": I32, Meaning;
+    /// What the `position` of a scroll is about: a [`ScrollGoal`]. Unset, the program leaves the place to others.
+    ScrollGoal = "scroll_goal": Enum, Meaning;
+    /// How far that is from the start side.
+    ScrollX = "scroll_x": F32, Meaning;
+    /// How far that is from the top.
+    ScrollY = "scroll_y": F32, Meaning;
+    /// The `id` of the view that it is about.
+    ScrollName = "scroll_name": Str, Meaning;
+    /// Where that view goes: a [`ScrollAlign`].
+    ScrollAlign = "scroll_align": Enum, Meaning;
 }
 
 impl PropId {
@@ -605,6 +615,36 @@ named_enum! {
         /// Stays at the start edge.
         Start = "start",
         /// Stays at the end edge.
+        End = "end",
+    }
+}
+
+named_enum! {
+    /// What a `ScrollPosition` is about.
+    pub enum ScrollGoal {
+        /// Nothing: a scroll has told where it is.
+        Nowhere = "nowhere",
+        /// The start.
+        Start = "start",
+        /// The end.
+        End = "end",
+        /// A distance.
+        At = "at",
+        /// A view.
+        Item = "item",
+    }
+}
+
+named_enum! {
+    /// Where a view goes that a scroll moves to.
+    pub enum ScrollAlign {
+        /// As little as needed, so that all of it can be seen.
+        Nearest = "nearest",
+        /// To the start of the visible part.
+        Start = "start",
+        /// To its middle.
+        Center = "center",
+        /// To its end.
         End = "end",
     }
 }
@@ -1085,6 +1125,8 @@ mod tests {
     fn numbers_stay() {
         let new = [PropId::Loop, PropId::Stagger, PropId::SharedAt];
         assert_eq!(new.map(|prop| prop as u8 - PropId::Mirror as u8), [7, 8, 9]);
+        let scroll = [PropId::ScrollGoal, PropId::ScrollAlign];
+        assert_eq!(scroll.map(|p| p as u8 - PropId::SharedAt as u8), [1, 5]);
         let cues = [Cue::Alone, Cue::WithParent, Cue::InSight, Cue::ByScroll];
         assert_eq!(cues.map(|cue| cue as u8), [0, 1, 2, 3]);
     }

@@ -270,6 +270,7 @@ impl Scene {
             true => p.x - rail.bar.left as f32,
             false => p.y - rail.bar.top as f32,
         };
+        self.drop_wish(ix);
         motion::hold(self, ix);
         press.claim = Some(Claim::Taken);
         self.input.bars.held = Some(Held {

@@ -338,6 +338,8 @@ pub(super) fn value(random: &mut Random, prop: PropId, kind: NodeKind, any: bool
         P::Disabled | P::Hidden | P::Modal | P::Clip => Value::Bool(one_in(r, 4)),
         // Lists are made by hand.
         P::Lazy => Value::Unset,
+        // These do something when they change, so a new scene is somewhere else.
+        P::ScrollGoal | P::ScrollX | P::ScrollY | P::ScrollName | P::ScrollAlign => Value::Unset,
         P::Focusable | P::Autofocus | P::Selected | P::HoverOnly | P::StickToEnd => {
             Value::Bool(one_in(r, 2))
         }
