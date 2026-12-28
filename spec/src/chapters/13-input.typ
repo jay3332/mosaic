@@ -221,6 +221,7 @@ A key can so do one thing only. Left and Right are those of the keyboard, and Ri
 `command` is whether Command is held on Apple systems, and Control elsewhere.
 
 `k.shortcut(s)` is `true` if `command` holds, and $s$ is `base` while Alt isn't held, or $s$ is `text` and that is another character than `base`. So `"s"` is the same key with and without Shift, and `">"` is found on every keyboard, whatever has to be held to type it.
+`k.types(s)` is `true` if $s$ is `text`, and neither `command` holds nor Control or Meta is held.
 
 #note[Handlers come before typing. A handler around a text field that uses the letter "s" keeps it from being typed. `k.shortcut("s")` doesn't have this problem.]
 
