@@ -20,7 +20,7 @@ extend int: Sized {
   static func twice() -> int = Self.size() + 5
   static func made() -> int = 7
 }
-extend Pair {
+extend<A, B> Pair<A, B> {
   static func of(first: A, second: B) -> Pair<A, B> = Self(first, second)
   func again() -> Pair<A, B> = Self.of(first, second: second)
 }
