@@ -65,6 +65,7 @@ impl<'a> Body<'_, 'a> {
             ret: sources,
             given: vec![true],
             before: Vec::new(),
+            lent: Vec::new(),
         };
         let files = self.asset(found, Wanted::Texts, read, given);
         self.mention(Mention::Func(made), given.name);

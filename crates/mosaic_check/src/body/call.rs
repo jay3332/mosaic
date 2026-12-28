@@ -7,6 +7,7 @@ use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, JsonOp, StmtKind, StructId, Ty, 
 use mosaic_syntax::ast;
 
 use super::infer::{Called, Callee, Class, Defaults, Given};
+use super::lend::This;
 use super::members::{Object, Target};
 use super::private::without;
 use super::target::known_types;
