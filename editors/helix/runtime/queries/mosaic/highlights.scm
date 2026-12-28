@@ -63,7 +63,7 @@
   view: (type_identifier) @constructor)
 
 (named_argument
-  name: (identifier) @variable.other.member)
+  name: (_) @variable.other.member)
 
 (event_handler
   event: (identifier) @function)
@@ -114,7 +114,7 @@
   name: (_) @constant)
 
 (field_declaration
-  name: (identifier) @variable.other.member)
+  name: (_) @variable.other.member)
 
 (property_declaration
   name: (identifier) @variable.other.member)
@@ -280,6 +280,7 @@
 
 [
   "bind"
+  "private"
   "raw"
 ] @keyword.storage.modifier
 

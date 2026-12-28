@@ -283,6 +283,60 @@ fn a_key_that_stops() {
     }
 }
 
+/// What the library doesn't take stops the program, with a sentence that names it.
+#[test]
+fn arguments_that_stop() {
+    const SOURCE: &str = "func pieces(all: List<int>, size: int) -> int = all.chunked(size).count
+func lowest(all: List<int>, unused: int) -> int = all.index_of_min()
+func power(all: List<int>, exponent: int) -> int = all.count.pow(exponent)
+";
+    let project = Project::single("stops.mos", SOURCE);
+    let options = MonoOptions {
+        keep_all: true,
+        ..Default::default()
+    };
+    let program = compile(&project, &options);
+    let file = project.find("stops.mos").expect("it was added");
+    let needs_size = "chunked(size) needs a `size` of 1 or more, and it is";
+    let needs_exponent = "pow(exponent) of an `int` needs an `exponent` of 0 or more, and it is";
+    let cases = [
+        ("pieces", 3, 2, Ok(2)),
+        ("pieces", 0, 1, Ok(0)),
+        ("pieces", 3, 0, Err(format!("{needs_size} 0"))),
+        ("pieces", 3, -2, Err(format!("{needs_size} -2"))),
+        // It doesn't depend on whether there is anything to take apart.
+        ("pieces", 0, 0, Err(format!("{needs_size} 0"))),
+        ("lowest", 3, 0, Ok(0)),
+        (
+            "lowest",
+            0,
+            0,
+            Err("index_of_min() of an empty list".into()),
+        ),
+        ("power", 3, 2, Ok(9)),
+        ("power", 3, 0, Ok(1)),
+        ("power", 3, -1, Err(format!("{needs_exponent} -1"))),
+        ("power", 0, -1, Err(format!("{needs_exponent} -1"))),
+    ];
+    for (level, mut runtime) in runtimes(&program) {
+        for (name, count, number, wanted) in &cases {
+            let func = find(&program, file, name);
+            let items = Value::list((0..*count).map(Value::Int).collect());
+            let found = runtime.call(func, &mut [items, Value::Int(*number)]);
+            let found = found.map(|value| value.as_int());
+            let shown = format!("{level:?}: {name} of {count} with {number}");
+            match (found, wanted) {
+                (Ok(found), Ok(wanted)) => assert_eq!(found, *wanted, "{shown}"),
+                (Err(trap), Err(wanted)) => {
+                    let text = show(&project, &trap);
+                    assert!(text.contains(wanted.as_str()), "{shown}: {text}");
+                }
+                (found, _) => panic!("{shown}: {found:?}"),
+            }
+        }
+    }
+}
+
 /// Values whose code would stop the program, while nobody reads them.
 #[test]
 fn values_that_stop() {
@@ -692,6 +746,25 @@ fn background() {
     check("background.mos", source, BACKGROUND);
 }
 
+const ARRIVALS: &str = "works for one
+27
+works for two
+works for three
+6 27, and four was started
+works for four
+10
+nothing came
+mounted
+works for a mounted view
+computed 6
+sum 6";
+
+#[test]
+fn arrivals() {
+    let source = include_str!("library/arrivals.mos");
+    check("arrivals.mos", source, ARRIVALS);
+}
+
 /// A window keeps its pictures while a work runs that takes longer than one of them.
 #[test]
 fn a_long_work_leaves_time_for_pictures() {
@@ -1027,6 +1100,20 @@ fn seams() {
     );
 }
 
+#[test]
+fn guarded() {
+    check(
+        "guarded.mos",
+        include_str!("library/guarded.mos"),
+        "part of 2\npart of 50",
+    );
+}
+
+#[test]
+fn lazy() {
+    check("lazy.mos", include_str!("library/lazy.mos"), "");
+}
+
 /// Shows what the tests of any other program print, and why one fails, to look into something: `FILE=…`.
 #[test]
 #[ignore = "needs a file"]
@@ -1067,6 +1154,21 @@ const VIEWS: &str = "A form, heading level 1\nName, text field, Ada!\nSure, chec
 fn optional_views() {
     let source = include_str!("library/optional_views.mos");
     check("optional_views.mos", source, "text\nline\ntext\nline");
+}
+
+#[test]
+fn what_changes_meanwhile() {
+    check("meanwhile.mos", include_str!("library/meanwhile.mos"), "");
+}
+
+#[test]
+fn contexts_of_function_values() {
+    check("contexts.mos", include_str!("library/contexts.mos"), "");
+}
+
+#[test]
+fn bits_of_literals() {
+    check_functions("bits.mos", include_str!("library/bits.mos"), "");
 }
 
 #[test]
@@ -1117,6 +1219,11 @@ fn the_pointer_in_a_component() {
 #[test]
 fn what_goes_by_its_own_size() {
     check("own_sizes.mos", include_str!("library/own_sizes.mos"), "");
+}
+
+#[test]
+fn presses_that_end_early() {
+    check("presses.mos", include_str!("library/presses.mos"), "");
 }
 
 #[test]
@@ -1182,9 +1289,69 @@ fn simd() {
     check("simd.mos", include_str!("library/simd.mos"), "");
 }
 
+/// What an app shows for somebody with a language. As when a program is built, only what it uses of the library has code.
+fn shown(project: &Project, language: &str) -> String {
+    let checked = mosaic_check::check_for(project, &[]);
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
+        let shown = mosaic_base::render::text(project.sources(), found, false);
+        panic!("{shown}");
+    }
+    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+    let mut platform = Memory::default();
+    platform.language = language.to_owned();
+    let session = Session::start(
+        Rc::new(program),
+        Box::new(platform),
+        Setup::default(),
+        Options::default(),
+    );
+    let session = session.expect("an app that starts");
+    assert_eq!(session.stopped().map(ToString::to_string), None);
+    session.tree()
+}
+
+/// Nothing in this program names the router, which the window has that it doesn't write.
+#[test]
+fn an_app_with_routes_and_no_window() {
+    let source = "app Demo { route \"/\" => Home() }\ncomponent Home { Text(\"at home\") }\n";
+    let tree = shown(&Project::single("main.mos", source), "en");
+    assert!(tree.contains("at home"), "{tree}");
+}
+
+/// Only the forms of the translations call these functions of the library.
+#[test]
+fn forms_that_depend_on_a_real_number() {
+    let source = r#"
+app Stars { window Main { Sky() } }
+component Sky {
+  state size = 1.0
+  Column {
+    "${size.text(digits: 0)} stars"
+    "${size.compact()} moons"
+  }
+}
+"#;
+    let german = r#"
+"${size.text(digits: 0)} stars" = { one = "${size.text(digits: 0)} Stern", other = "${size.text(digits: 0)} Sterne" }
+"${size.compact()} moons" = { one = "${size.compact()} Mond", other = "${size.compact()} Monde" }
+"#;
+    let mut project = Project::new();
+    let package = project.add_package("example", "example/");
+    project.add_file(package, "main.mos", source);
+    project.add_translations(package, "de", "languages/de.toml", german);
+    for (language, wanted) in [
+        ("en", ["1 stars", "1 moons"]),
+        ("de-AT", ["1 Stern", "1 Mond"]),
+    ] {
+        let tree = shown(&project, language);
+        assert!(wanted.iter().all(|text| tree.contains(text)), "{tree}");
+    }
+}
+
 /// A function of a real number, as `math.mos` and as the compiler has it.
 type One = (&'static str, &'static str, fn(f64) -> f64);
 type Two = (&'static str, &'static str, fn(f64, f64) -> f64);
+type Three = (&'static str, &'static str, fn(f64, f64, f64) -> f64);
 
 const ONE: [One; 15] = [
     ("sin", "x.sin()", math::sin),
@@ -1216,6 +1383,52 @@ const TWO: [Two; 4] = [
         math::pow_float32(narrow(x), y)
     }),
 ];
+
+const THREE: [Three; 2] = [
+    ("multiply_add", "x.multiply_add(y, z)", f64::mul_add),
+    (
+        "multiply_add_float32",
+        "x.to_float32().multiply_add(y.to_float32(), z.to_float32())",
+        |x, y, z| f64::from((x as f32).mul_add(y as f32, z as f32)),
+    ),
+];
+
+/// Arguments for `multiply_add`: those of others, sums of which almost nothing is left, and sums a little below the middle between two numbers.
+fn sums(pairs: &[(f64, f64)]) -> Vec<(f64, f64, f64)> {
+    let near = |v: f64| f64::from_bits(v.to_bits() ^ 1);
+    let mut sums = Vec::new();
+    for (i, (x, y)) in pairs.iter().enumerate() {
+        let product = x * y;
+        for z in [
+            SPECIAL[i % SPECIAL.len()],
+            -product,
+            near(-product),
+            pairs[i / 2].1,
+        ] {
+            sums.push((*x, *y, z));
+        }
+    }
+    let two = |k: i32| 2_f64.powi(k);
+    let least = f64::from_bits(1);
+    // The last number of each is odd, so exactly in the middle the next one would be nearer.
+    for (half, digits, z) in [
+        (-53, 30, 1.0 + f64::EPSILON),
+        (-1001, 30, (1.0 + f64::EPSILON) * two(-948)),
+        (-1075, 30, least),
+        (-1075, 30, f64::MIN_POSITIVE - least),
+        (970, 30, f64::MAX),
+        // For `float32`.
+        (-24, 23, 1.0 + two(-23)),
+        (-100, 23, (1.0 + two(-23)) * two(-76)),
+        (-150, 23, two(-149)),
+        (103, 23, f64::from(f32::MAX)),
+    ] {
+        let x = two(half / 2) * (1.0 + two(-digits));
+        let y = two(half - half / 2) * (1.0 - two(-digits));
+        sums.extend([(x, y, z), (-x, y, z), (x, -y, -z), (-x, -y, -z)]);
+    }
+    sums
+}
 
 /// The nearest `float32`.
 fn narrow(x: f64) -> f64 {
@@ -1299,6 +1512,9 @@ fn math_has_the_same_bits_as_the_compiler() {
     for (name, body, _) in TWO {
         source += &format!("func {name}(x: float, y: float) -> float = {body}\n");
     }
+    for (name, body, _) in THREE {
+        source += &format!("func {name}(x: float, y: float, z: float) -> float = {body}\n");
+    }
     let project = Project::single("functions.mos", source);
     let file = project.find("functions.mos").expect("it was added");
     let options = MonoOptions {
@@ -1337,6 +1553,17 @@ fn math_has_the_same_bits_as_the_compiler() {
                 assert!(
                     same(a, b),
                     "{level:?}: {name}({x:e}, {y:e}) is {a:e}, and {b:e} in the compiler"
+                );
+            }
+        }
+        let sums = sums(&pairs);
+        for (name, _, of_compiler) in THREE {
+            let func = find(name);
+            for (x, y, z) in &sums {
+                let (a, b) = (call(func, &[*x, *y, *z]), of_compiler(*x, *y, *z));
+                assert!(
+                    same(a, b),
+                    "{level:?}: {name}({x:e}, {y:e}, {z:e}) is {a:e}, and {b:e} in the compiler"
                 );
             }
         }

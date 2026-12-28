@@ -32,8 +32,6 @@ pub struct Offstage {
     pub assets: Rc<HashMap<String, PathBuf>>,
     /// For a test, the folders of the modules, where the pictures are that it compares with.
     folders: Option<Rc<HashMap<FileId, PathBuf>>>,
-    /// The assets that a test has asked for, with what the scenes call them.
-    wanted: Vec<(ImageRef, String)>,
 }
 
 impl Offstage {
@@ -47,7 +45,6 @@ impl Offstage {
             unanswered: Vec::new(),
             assets: Rc::default(),
             folders: None,
-            wanted: Vec::new(),
         }
     }
 
@@ -63,15 +60,7 @@ impl Offstage {
             unanswered: Vec::new(),
             assets: Rc::default(),
             folders: Some(folders),
-            wanted: Vec::new(),
         }
-    }
-
-    /// The assets that a test has asked for. It runs without them, on every computer, but who looks at its end wants to see them.
-    pub(super) fn take_wanted(&mut self) -> Vec<(ImageRef, Option<Picture>)> {
-        let wanted = std::mem::take(&mut self.wanted).into_iter();
-        let read = wanted.map(|(image, name)| (image, self.asset(&name)));
-        read.collect()
     }
 
     fn asset(&mut self, name: &str) -> Option<Picture> {
@@ -207,10 +196,6 @@ impl Platform for Offstage {
                 None
             }
             // A text in Markdown has the names of its pictures in it.
-            Image::Url(name) | Image::Asset(name) if self.folders.is_some() => {
-                self.wanted.push((image, name.as_str().to_owned()));
-                None
-            }
             Image::Url(name) | Image::Asset(name) => self.asset(name.as_str()),
             _ => self.memory.picture(image, source),
         }

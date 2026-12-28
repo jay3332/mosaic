@@ -113,7 +113,7 @@ impl<'p> Fun<'_, 'p> {
             Item::FuncValue(func)
         });
         let fx = vals.iter().fold(Fx::NONE, |fx, v| fx.and(v.fx));
-        let mut parts: Vec<String> = vals.into_iter().map(|v| v.text).collect();
+        let mut parts: Vec<String> = vals.iter().map(|v| v.text.clone()).collect();
         if let Some((of, pointer)) = &instance {
             parts.insert(
                 0,
@@ -144,16 +144,49 @@ impl<'p> Fun<'_, 'p> {
         if keeps {
             return Val::given(format!("({ty})mos_fn_new(&{data}.fn.head)"), Fx::NONE);
         }
-        // It is only called until the statement ends, and nothing that it borrows changes before that.
-        let fx = Fx {
+        // It is only called until the statement ends. What it borrows can change before that, see `keep_captures`.
+        let only_reads = |fx: Fx| Fx {
             reads: fx.reads,
             sees: fx.sees,
             ..Fx::NONE
         };
+        let text = format!("&{data}.fn");
+        let lent = (vals.iter().zip(captures).zip(self.cx.capture_names(func)))
+            .filter(|((val, _), _)| val.own == Own::Lent)
+            .map(|((val, capture), name)| {
+                let place = Val::place(format!("{data}.{name}"), Own::Lent, only_reads(val.fx));
+                (place, capture.ty)
+            });
+        let (places, types): (Vec<Val>, Vec<TyId>) = lent.unzip();
+        if !places.is_empty() {
+            self.borrowed.push((text.clone(), places, types));
+        }
         Val {
             own: Own::Static,
-            fx,
-            ..Val::new(format!("&{data}.fn"), prec::UNARY, Fx::NONE)
+            fx: only_reads(fx),
+            ..Val::new(text, prec::UNARY, Fx::NONE)
+        }
+    }
+
+    /// Gives a second owner to what a function value on the stack borrows and `later` changes. Otherwise a list would be changed in place, and the
+    /// function would see that, though it has the values from before.
+    pub(super) fn keep_captures(&mut self, value: &str, later: Fx) {
+        let Some(at) = self.borrowed.iter().position(|(text, ..)| text == value) else {
+            return;
+        };
+        let (_, places, types) = &mut self.borrowed[at];
+        let mut held = Vec::new();
+        for i in (0..places.len()).rev() {
+            if later.moves(places[i].fx) {
+                held.push((places.remove(i), types.remove(i)));
+            }
+        }
+        for (place, ty) in held {
+            let place = Val {
+                fx: Fx::NONE,
+                ..place
+            };
+            self.hold(place, ty, false);
         }
     }
 }

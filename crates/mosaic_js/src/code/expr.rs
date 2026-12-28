@@ -305,6 +305,9 @@ impl<'p> Gen<'p> {
             {
                 self.started(e)
             }
+            ExprKind::Background(..) => self.started(e),
+            // Nobody says so, and the work finds it out itself.
+            ExprKind::Known(_) => js::Expr::Undefined,
             ExprKind::Call(id, _, args) => self.call_func(e, *id, args, want),
             ExprKind::CallMut(id, _, place, args) => {
                 let (value, held) = self.call_mut(e, *id, place, args, true);
@@ -329,11 +332,6 @@ impl<'p> Gen<'p> {
             }
             ExprKind::Reload(cell) => self.reload(*cell),
             ExprKind::Closure(id, captures) => self.closure(e, *id, captures),
-            ExprKind::Background(..) | ExprKind::Known(_) => {
-                let message = "`in_background` isn't supported on the web yet";
-                let args = vec![js::Expr::str("program.unsupported"), js::Expr::str(message)];
-                self.call("stop", args, at)
-            }
             ExprKind::Block(stmts, value) => match value {
                 Some(value) if stmts.is_empty() => self.value(value, want),
                 _ => self.block_value(stmts, value.as_deref(), want),
@@ -362,12 +360,7 @@ impl<'p> Gen<'p> {
                 let refined = &self.program.refined[*id];
                 let value = self.value(a, want);
                 let value = self.stable("v", value);
-                let test = self.call_with(
-                    refined.condition,
-                    vec![value.clone()],
-                    mosaic_ir::TypeTable::BOOL,
-                    at,
-                );
+                let test = self.meets(refined.condition, value.clone(), at);
                 let some = self.some(value, e.ty);
                 js::Expr::cond(test, some, js::Expr::Undefined)
             }
@@ -744,6 +737,7 @@ pub(super) fn needs_statements(e: &Expr) -> bool {
         | ExprKind::Token(_)
         | ExprKind::None
         | ExprKind::ServiceCell(..)
+        | ExprKind::Known(_)
         | ExprKind::Reload(_) => false,
         ExprKind::Unary(_, a)
         | ExprKind::Convert(_, a)
@@ -765,7 +759,8 @@ pub(super) fn needs_statements(e: &Expr) -> bool {
         | ExprKind::Call(_, _, parts)
         | ExprKind::CallService(_, _, parts)
         | ExprKind::Emit(_, parts)
-        | ExprKind::Closure(_, parts) => any(parts),
+        | ExprKind::Closure(_, parts)
+        | ExprKind::Background(_, parts) => any(parts),
         ExprKind::CallValue(f, args) => needs_statements(f) || any(args),
         ExprKind::Map(entries) => entries
             .iter()

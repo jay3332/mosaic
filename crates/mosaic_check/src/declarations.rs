@@ -7,9 +7,10 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{FuncId, Impl, TraitId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, TypeMember};
 
-use crate::checker::Checker;
+use crate::checker::{Checker, each_part};
 use crate::decl::{
-    ExtendId, Head, Member, MemberId, MemberKind, ModuleId, Sig, Structural, Visibility,
+    ExtendId, Head, Member, MemberId, MemberKind, ModuleId, Need, Needed, Sig, Structural,
+    Visibility,
 };
 use crate::hash::{Map, Set};
 use crate::index::DefinitionId;
@@ -127,7 +128,10 @@ impl<'a> Checker<'a> {
             };
             let known = methods.iter().any(|m| self.sig(*m).name == name.name);
             if !known || !matches!(member, TypeMember::Func(_)) {
-                let names = list_of_names(methods.iter().map(|m| self.sig(*m).name));
+                let names = match methods.is_empty() {
+                    true => "no functions".to_owned(),
+                    false => list_of_names(methods.iter().map(|m| self.sig(*m).name)),
+                };
                 self.report(
                     Diagnostic::error(
                         "trait.missing_function",
@@ -246,6 +250,11 @@ impl<'a> Checker<'a> {
     ) -> bool {
         let extend = &self.extends[block];
         let (this, outer) = (extend.ty, extend.generics.len());
+        let around = Env {
+            module: extend.module,
+            generics: extend.generics.clone().into(),
+            this_trait: None,
+        };
         let (want, have) = (self.sig(wanted), self.sig(given));
         let own = want.generics.len() - args.len();
         // The function's own type parameters come after those of its block.
@@ -288,6 +297,12 @@ impl<'a> Checker<'a> {
                 ));
             }
         }
+        if problem.is_none()
+            && let Some(other) = self.other_needs(wanted, given)
+        {
+            let at = have_ast.and_then(|have| have.needs_span);
+            problem = Some((at.unwrap_or(place), format!("`{}` {other}", want.name)));
+        }
         if problem.is_none() && have.generics.len() != outer + own {
             problem = Some((
                 place,
@@ -307,6 +322,14 @@ impl<'a> Checker<'a> {
                     crate::text::count_of(want.params.len(), "parameter")
                 ),
             ));
+        }
+        if problem.is_none()
+            && let Some((param, bound)) = self.bound_besides(&around, Some(this), &want, &have, &to)
+        {
+            let message = format!(
+                "`{param}` can't need `{bound}`, because `{trait_name}` takes types without it"
+            );
+            problem = Some((place, message));
         }
         let mut fix = None;
         if problem.is_none() {
@@ -371,6 +394,72 @@ impl<'a> Checker<'a> {
         false
     }
 
+    /// What is different in the `needs` of a function of a trait and of an implementation, if both have some.
+    fn other_needs(&self, wanted: FuncId, given: FuncId) -> Option<String> {
+        let (wanted, given) = (&self.funcs[wanted].needs, &self.funcs[given].needs);
+        let (wanted, given) = (wanted.as_ref()?, given.as_ref()?);
+        if wanted
+            .iter()
+            .chain(given)
+            .any(|need| need.what == Needed::Error)
+        {
+            return None;
+        }
+        let lacks = |of: &[Need], need: &Need| of.iter().all(|other| other.what != need.what);
+        if let Some(need) = wanted.iter().find(|need| lacks(given, need)) {
+            let name = need.name.name;
+            return Some(format!(
+                "must have the same `needs`, and `{name}` is missing"
+            ));
+        }
+        let more = given.iter().find(|need| lacks(wanted, need))?;
+        let name = more.name.name;
+        Some(format!(
+            "must have the same `needs`, and the trait has no `{name}` there"
+        ))
+    }
+
+    /// A type parameter of a function, and a trait that it needs although the function that is wanted takes types without it.
+    /// `to` has the types for the parameters of the wanted one, and `around` has those of the block that the function is in.
+    pub fn bound_besides(
+        &mut self,
+        around: &Env,
+        this: Option<TyId>,
+        want: &Sig,
+        have: &Sig,
+        to: &[TyId],
+    ) -> Option<(Symbol, String)> {
+        let outer = around.generics.len();
+        let own = have.generics.len() - outer;
+        let first = want.generics.len() - own;
+        if have.generics[outer..]
+            .iter()
+            .all(|param| param.bounds.is_empty())
+        {
+            return None;
+        }
+        let mut generics = have.generics.clone();
+        for (param, wanted) in generics[outer..].iter_mut().zip(&want.generics[first..]) {
+            param.bounds.clone_from(&wanted.bounds);
+            for ty in param.bounds.iter_mut().flat_map(|(_, args)| args) {
+                *ty = self.subst(*ty, to, this);
+            }
+        }
+        let env = Env {
+            module: around.module,
+            generics: generics.into(),
+            this_trait: None,
+        };
+        for (param, ty) in have.generics[outer..].iter().zip(&to[first..]) {
+            for (of, args) in &param.bounds {
+                if !self.implements(*ty, *of, args, &env) {
+                    return Some((param.name, self.show_trait(*of, args)));
+                }
+            }
+        }
+        None
+    }
+
     /// Finds blocks that give the same trait to the same type, and adds the later ones to `wrong`.
     fn overlaps(&mut self, wrong: &mut Set<ExtendId>) {
         let mut groups: Map<(TraitId, Head), Vec<u32>> = Map::default();
@@ -387,17 +476,12 @@ impl<'a> Checker<'a> {
                 for first in &group[..n] {
                     let a = &self.program.impls[*first as usize];
                     let b = &self.program.impls[*second as usize];
-                    let (a_ty, b_ty) = (a.ty, b.ty);
-                    let (a_args, b_args) = (a.args.clone(), b.args.clone());
+                    let b_ty = b.ty;
                     let (na, nb) = (a.generics.len(), b.generics.len());
-                    if !self.can_be_same(a_ty, na, b_ty, nb) {
-                        continue;
-                    }
-                    let mut same = true;
-                    for (a, b) in a_args.iter().zip(&b_args) {
-                        same &= self.can_be_same(*a, na, *b, nb);
-                    }
-                    if !same {
+                    // Together, as one type parameter can stand in the type and in the arguments of the trait.
+                    let args = a.args.iter().copied().zip(b.args.iter().copied());
+                    let pairs: Vec<_> = std::iter::once((a.ty, b_ty)).chain(args).collect();
+                    if !self.can_be_same(&pairs, na, nb) {
                         continue;
                     }
                     let (first, second) = (
@@ -424,14 +508,17 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Whether two types with type parameters of their own can stand for the same type.
-    fn can_be_same(&mut self, a: TyId, a_params: usize, b: TyId, b_params: usize) -> bool {
+    /// Whether the two types of each pair can stand for the same type, all at once. The first ones have type parameters of
+    /// their own, and so have the second ones.
+    fn can_be_same(&mut self, pairs: &[(TyId, TyId)], a_params: usize, b_params: usize) -> bool {
         let shifted: Vec<TyId> = (0..b_params)
             .map(|i| self.ty(Ty::Param((a_params + i) as u32, Symbol::EMPTY)))
             .collect();
-        let b = self.subst(b, &shifted, None);
         let mut bound = vec![None; a_params + b_params];
-        self.unify_both(a, b, &mut bound)
+        pairs.iter().all(|(a, b)| {
+            let b = self.subst(*b, &shifted, None);
+            self.unify_both(*a, b, &mut bound)
+        })
     }
 
     fn unify_both(&mut self, a: TyId, b: TyId, bound: &mut Vec<Option<TyId>>) -> bool {
@@ -453,12 +540,14 @@ impl<'a> Checker<'a> {
         };
         match (self.kind(a).clone(), self.kind(b).clone()) {
             (Ty::Param(i, _), _) => {
+                let is_inside = self.stands_in(i, b, bound);
                 bound[i as usize] = Some(b);
-                true
+                !is_inside
             }
             (_, Ty::Param(i, _)) => {
+                let is_inside = self.stands_in(i, a, bound);
                 bound[i as usize] = Some(a);
-                true
+                !is_inside
             }
             (Ty::Optional(a), Ty::Optional(b))
             | (Ty::List(a), Ty::List(b))
@@ -485,6 +574,25 @@ impl<'a> Checker<'a> {
             ) => x == y && all(self, &a, &b, bound) && self.unify_both(r, s, bound),
             _ => false,
         }
+    }
+
+    /// Whether a type parameter stands in a type, with what is known about others put in. No type contains itself, so the two
+    /// can't be the same.
+    fn stands_in(&self, param: u32, ty: TyId, bound: &[Option<TyId>]) -> bool {
+        let mut seen: Set<TyId> = Set::default();
+        let mut rest = vec![ty];
+        while let Some(ty) = rest.pop() {
+            if !seen.insert(ty) {
+                continue;
+            }
+            match self.kind(ty) {
+                Ty::Param(i, _) if *i == param => return true,
+                Ty::Param(i, _) => rest.extend(bound[*i as usize]),
+                Ty::Opaque(id) => rest.extend(&self.opaques[*id].1),
+                kind => each_part(kind, &mut |part| rest.push(part)),
+            }
+        }
+        false
     }
 
     // Bounds
@@ -586,14 +694,20 @@ impl<'a> Checker<'a> {
             let (own_a, own_b) = (on_a.own, on_b.own);
             let (ty_a, n_a) = (on_a.ty, on_a.generics.len());
             let (ty_b, n_b) = (on_b.ty, on_b.generics.len());
-            if a.of != b.of && !self.can_be_same(ty_a, n_a, ty_b, n_b) {
+            if a.of != b.of && !self.can_be_same(&[(ty_a, ty_b)], n_a, n_b) {
                 continue;
             }
             if !own_a && !own_b && a.of != b.of && self.can_tell_apart(&a, &b) {
                 continue;
             }
-            // The later one is reported, or the one that isn't in the type itself.
-            let (first, second) = if own_b && !own_a { (b, a) } else { (a, b) };
+            // The later one is reported, or the one that isn't in the type itself. A package can't know what those have that use it.
+            let package = |member: &Member| self.modules[self.extends[member.of].module].package;
+            let is_below = self.project.depends_on(package(&a), package(&b));
+            let (first, second) = if own_b && !own_a || !own_a && is_below {
+                (b, a)
+            } else {
+                (a, b)
+            };
             if !reported.insert(second.def) {
                 continue;
             }
@@ -701,19 +815,7 @@ impl<'a> Checker<'a> {
         let (Some(a), Some(b)) = (func(a), func(b)) else {
             return false;
         };
-        let (a, b) = (self.sig(a), self.sig(b));
-        let least = |s: &crate::decl::Sig| s.params.iter().filter(|p| !p.has_default).count();
-        if least(&a) > b.params.len() || least(&b) > a.params.len() {
-            return true;
-        }
-        let has_own_label = |s: &crate::decl::Sig, other: &crate::decl::Sig| {
-            s.params.iter().any(|p| {
-                !p.has_default
-                    && p.name != Symbol::EMPTY
-                    && !other.params.iter().any(|q| q.name == p.name)
-            })
-        };
-        has_own_label(&a, &b) || has_own_label(&b, &a)
+        self.sig(a).can_tell_apart(&self.sig(b))
     }
 
     /// Whether a function belongs to the standard library.

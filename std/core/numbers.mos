@@ -24,8 +24,11 @@ export extend int {
   }
   /// Moved to the nearest end when outside `low` to `high`.
   func clamp(low: int, high: int) -> int = max(low, min(self, high))
-  /// This number `exponent` times itself. `exponent` must not be negative.
+  /// This number `exponent` times itself. Stops when `exponent` is below 0. Call it on a `float` for that.
   const func pow(exponent: int) -> int {
+    if exponent < 0 {
+      panic("pow(exponent) of an `int` needs an `exponent` of 0 or more, and it is $exponent")
+    }
     var result = 1
     var base = self
     var left = exponent
@@ -50,11 +53,13 @@ export extend int {
   func padded(width: int) -> string = "$self".pad_start(width, '0')
 }
 
+/// How many different digits numbers are written with, from `0` to `z`: 2 to 36. 16 is a common one.
+export type NumberBase = int where self >= 2 && self <= 36
+
 export extend int {
   /// Parses a whole number with an optional sign and digits of another base from 2 to 36: `int.parse("ff", base: 16)` is 255.
   /// Upper and lower case are the same. Gives `none` for anything else, including values out of range.
-  static const func parse(text: string, base: int) -> int? {
-    if base < 2 || base > 36 { panic("a base has to be from 2 to 36") }
+  static const func parse(text: string, base: NumberBase) -> int? {
     let is_negative = text.has("-", at: 0)
     let digits = if is_negative || text.has("+", at: 0) { text.slice(1) } else { text }
     if digits.is_empty { return none }
@@ -78,8 +83,7 @@ export extend int {
     return if value == int.least { none } else { -value }
   }
   /// Its digits in another base from 2 to 36, in lower case: `255.text(base: 16)` is `"ff"`.
-  const func text(base: int) -> string {
-    if base < 2 || base > 36 { panic("a base has to be from 2 to 36") }
+  const func text(base: NumberBase) -> string {
     let digits = "0123456789abcdefghijklmnopqrstuvwxyz"
     var left = if self < 0 { self } else { -self }
     var out = ""

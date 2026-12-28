@@ -61,6 +61,25 @@ impl Tracer<'_> {
         self.finish(end.ok(), scope)
     }
 
+    /// Whether the condition of a refinement type is true for a value. It isn't where it stops, and the program goes on.
+    pub(super) fn holds(&mut self, condition: FuncId, value: Value) -> Result<Id> {
+        let (stops, gaps) = (self.stops.len(), self.gaps.len());
+        let (result, scope) = self.scoped(|t| t.call(condition, &[], vec![value]));
+        if self.gaps.len() > gaps {
+            return Err(self.gap("a condition with something that isn't followed"));
+        }
+        self.stops.truncate(stops);
+        let mut holds = match result {
+            Ok(value) => self.num(&value)?,
+            Err(Left) => self.g.truth(false),
+        };
+        for when in scope.dead {
+            let goes_on = self.g.not(when);
+            holds = self.g.and(holds, goes_on);
+        }
+        Ok(holds)
+    }
+
     /// Goes on after a call, with what it gives.
     fn finish(
         &mut self,

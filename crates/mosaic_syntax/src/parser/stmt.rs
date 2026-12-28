@@ -15,7 +15,12 @@ impl Parser<'_> {
             // Not the `:=` in `for i := range xs`, nor `for i in 0:3 {`.
             let is_block = !self.second_touches(T::Eq)
                 && !(self.nth(1) == T::Number && self.nth(2) == T::LBrace);
-            if self.at(T::Colon) && self.same_line() && is_block {
+            let is_sign = self.at(T::Colon) || self.at_then();
+            if is_sign && self.same_line() && self.nth(1) == T::LBrace {
+                self.colon_before_brace();
+                return self.block();
+            }
+            if self.at(T::Colon) && self.same_line() && is_block || self.at_bare_body() {
                 return self.colon_block();
             }
             let before = self.missing();
@@ -158,6 +163,9 @@ impl Parser<'_> {
     pub(super) fn end_stmt(&mut self) {
         if self.tok.newline_before || matches!(self.tok.kind, T::Semi | T::RBrace) {
             return;
+        }
+        if self.at(T::Comma) && self.thousands() {
+            return self.end_stmt();
         }
         if self
             .recovery
@@ -337,12 +345,16 @@ impl Parser<'_> {
     }
 
     /// True for tokens that may start a statement after `)`, `}` or a string on the same line.
-    fn may_share_line(&self) -> bool {
+    pub(super) fn may_share_line(&self) -> bool {
         match self.tok.kind {
             T::Str | T::StrStart => true,
             T::Else | T::Is | T::In | T::Case => false,
             T::Provide | T::Go => self.nth(1).is_name() && !self.nth_token(1).newline_before,
-            T::Expect => self.nth(1) == T::LParen || self.at_prefix(),
+            // `expect()` calls something with this name.
+            T::Expect => {
+                self.nth(1) == T::LParen && (self.nth(2) != T::RParen || self.nth(3) == T::FatArrow)
+                    || self.at_prefix()
+            }
             kind if kind.is_keyword() => true,
             kind if kind.is_name() => self.word().starts_with(char::is_uppercase),
             T::Lt => self.at_jsx(),
@@ -414,6 +426,10 @@ impl Parser<'_> {
     pub(super) fn stmt(&mut self) -> bool {
         let next = self.nth(1);
         if (next == T::Colon || self.tok.kind.is_contextual()) && self.at_stray_arg() {
+            if next == T::Colon && matches!(self.nth(2), T::For | T::While) {
+                self.loop_label();
+                return self.stmt();
+            }
             return self.add_some(Self::stray_arg);
         }
         if self
@@ -451,11 +467,11 @@ impl Parser<'_> {
                 StmtKind::While(cond, body)
             }),
             T::Break => self.add_kind(|p| {
-                p.bump();
+                p.leaves_loop();
                 StmtKind::Break
             }),
             T::Continue => self.add_kind(|p| {
-                p.bump();
+                p.leaves_loop();
                 StmtKind::Continue
             }),
             T::Defer => self.add_kind(|p| {
@@ -649,7 +665,7 @@ impl Parser<'_> {
         let is_alone = self.prev.kind == T::FatArrow;
         let mut mutable = self.at(T::Var);
         self.bump();
-        if self.at(T::Ident) && self.word() == "mut" && self.nth(1) != T::Eq {
+        if self.at(T::Ident) && self.word() == "mut" && !matches!(self.nth(1), T::Eq | T::Colon) {
             self.let_mut(start);
             mutable = true;
         }
@@ -682,6 +698,11 @@ impl Parser<'_> {
             } else {
                 first
             }
+        } else if self.at(T::LBrace)
+            && here
+            && let Some(stmt) = self.fields_apart(start, word, mutable)
+        {
+            return stmt;
         } else if self.tok.kind.is_keyword() && here {
             let name = self.reserved_name();
             crate::ast::Pattern {
@@ -727,7 +748,12 @@ impl Parser<'_> {
         };
         // In `f(() => let a = 1, b: 2)` and `while x => let a = 1, b` the comma belongs to what is around, also after an
         // arm or the value of a theme.
-        if self.at(T::Comma) && self.same_line() && !(self.ctx.free || self.ctx.head || is_alone) {
+        if self.at(T::Comma)
+            && self.same_line()
+            && !(self.ctx.free || self.ctx.head || is_alone)
+            && !matches!(self.nth(1), T::Case | T::RBrace)
+            && !self.thousands()
+        {
             self.second_let(start, word, mutable);
         }
         Stmt {
@@ -781,6 +807,7 @@ impl Parser<'_> {
         if self.at(T::Ident) && self.word() == "of" {
             self.foreign_of();
         } else {
+            self.type_in_pattern(T::In);
             self.expect(T::In);
         }
         self.for_rest(start, pattern)

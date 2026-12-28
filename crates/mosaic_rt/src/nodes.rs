@@ -2,7 +2,7 @@
 
 use std::ffi::c_void;
 
-use mosaic_abi::EventId;
+use mosaic_abi::{EventId, Part};
 use mosaic_scene::{NodeId, PointerKind, Transition};
 
 use crate::abi::{ArrangeFn, DrawFn, Handler, ItemsFn};
@@ -45,8 +45,8 @@ pub(crate) struct Press {
 /// A value that changes with the theme, in a slot.
 pub(crate) enum Themed {
     Use(Use),
-    /// A transition with the usual motion of a view that leaves or comes.
-    Transition(Transition, bool),
+    /// A transition that has the usual motion of a view that leaves or comes for these parts, in the order of [`Part::ALL`].
+    Transition(Transition, [bool; Part::ALL.len()], bool),
 }
 
 /// What only some nodes have.

@@ -209,7 +209,7 @@ impl Scene {
             || look.backdrop_blur > 0.0
             || look.blur > 0.0
             || self.has_border(ix)
-            || self.nodes[ix].has_ring()
+            || self.geometry().has_rings(node)
             || node.extra().is_some()
             || look.transforms()
             || !matches!(
@@ -321,7 +321,7 @@ impl Scene {
                 }
             }
         }
-        if self.nodes[ix].has_ring() {
+        if self.geometry().has_rings(node) {
             let by = RING.0.max(edge) + RING.1 + edge;
             all = union(&all, &own.inset(-by, -by, -by, -by));
         }

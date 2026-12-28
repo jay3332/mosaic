@@ -1,0 +1,29 @@
+// Functions that are named as values read a context when they run, as a lambda does.
+
+context times: int = 3
+
+func scaled(n: int) -> int needs { times } = n * times
+
+func all(of: List<int>) -> List<int> needs { times } = of.map(scaled)
+
+component Show {
+  consume times
+  state named: (int) -> int = scaled
+  state lambda: (int) -> int = n => scaled(n)
+  Text("${named(1)} ${lambda(1)} ${scaled(1)} ${all([1, 2]).sum()} ${[1, 2].map(scaled).sum()}")
+}
+
+component App {
+  state now = 10
+  Column {
+    Button("more", on click => now = 20)
+    provide times = now { Show() }
+  }
+}
+
+test "the value of now" {
+  let view = render App()
+  expect view.text == "more\n10 10 10 30 30"
+  view.find(.button).click()
+  expect view.text == "more\n20 20 20 60 60"
+}

@@ -91,6 +91,15 @@ impl Facts {
         });
     }
 
+    /// The same for code that runs later, when only what `keeps` names has the values from before.
+    pub fn later(&mut self, terms: &Terms, keeps: &[Term]) {
+        let keeps: Vec<u32> = keeps.iter().filter_map(|t| terms.variable(*t)).collect();
+        self.end(terms, |name| {
+            matches!(terms.stability(name), Stability::State | Stability::Derived)
+                && !keeps.contains(&name)
+        });
+    }
+
     /// What is known after an `if` or `match`: the facts from before it that ended in none of the branches. Branches
     /// that always leave are left out; if all do, what follows is never reached, and everything is kept.
     pub fn join(self, branches: &[Facts]) -> Facts {

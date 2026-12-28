@@ -116,13 +116,124 @@ service H for int { }
 >>   note: the service says `async func load()`
 >>   fix (likely): declare it as the service does: 10:69 `func load()` -> `async func load()`
 >> service.signature 11:29 `name`: `name` is a `string` in the service `store`, and an `int` here
->> service.signature 12:28 `name`: `name` is a value of the service `store`, and something else here
+>> service.signature 12:28 `name`: `name` is a value of the service `store`, and a function here
 >>   note: the service says `state name: string`
 >> service.signature 13:28 `set`: `set` isn't declared as in the service `store`
 >>   4:8 `set`: the service has it here
 >>   note: the service says `func set(to: string) -> bool`
 >> name.unknown 14:15 `nothing`: there is no service or context `nothing` here
 >> service.not_a_service 15:15 `int`: `int` is a type, not a service
+
+## members of another kind or type than in the service
+service prices { func today() -> int = 1; func tomorrow() -> int; func later() -> int = tomorrow() + today() }
+service Fixed for prices { state today = 5; func tomorrow() -> int = today + 1 }
+service list { property step: int = 1; property by: int = 1; func next() -> int = step + by }
+service Named for list { property step: string = "one"; state by = 2 }
+service Stepped for list { computed step = "a"; func by() -> int = 2 }
+>> service.signature 2:34 `today`: `today` is a function of the service `prices`, and a value here
+>>   note: the service says `func today() -> int`
+>> service.signature 4:35 `step`: `step` is an `int` in the service `list`, and a `string` here
+>> service.signature 5:37 `step`: `step` is an `int` in the service `list`, and a `string` here
+>> service.signature 5:54 `by`: `by` is a value of the service `list`, and a function here
+>>   3:49 `by`: the service has it here
+
+## functions that an implementation leaves open
+service store { func get() -> int; func put(n: int); func clear() { } }
+service Memory for store {
+  state kept = 0
+  func get() -> int = kept
+  func put(n: int)
+  func clear()
+  func more() -> int
+}
+>> service.incomplete 5:8 `put`: `put` needs a body, because an implementation leaves nothing open
+>>   1:41 `put`: `store` leaves it open here
+>> service.incomplete 6:8 `clear`: `clear` needs a body, because an implementation leaves nothing open
+>> service.incomplete 7:8 `more`: `more` needs a body, because an implementation leaves nothing open
+
+## defaults of an implementation and of its service
+const one = 1
+service store {
+  func a(by: int = 1) -> int = by
+  func b(by: int = one) -> int = by
+  func c(by: List<int> = []) -> int = by.count
+  func d(by: string = "a") -> string = by
+  func e(by: () -> int = () => 1) -> int = by()
+  func f(by: () -> int = () => 1) -> int = by()
+  func g(by: int = one) -> int = by
+}
+service Ten for store {
+  func a(by: int = 10) -> int = by
+  func b(by: int = 2 - 1) -> int = by
+  func c(by: List<int> = [one]) -> int = by.count
+  func d(by: string = "b") -> string = by
+  func e(by: () -> int = () => 1) -> int = by()
+  func f(by: () -> int = () => 2) -> int = by()
+  func g(by: int = one + 1) -> int = by
+}
+>> service.signature 12:20 `10`: `by` has another default in the service `store`
+>>   3:20 `1`: the service has this one
+>>   note: who calls `store` gets the default of the service, and code in the implementation this one
+>>   fix (likely): use the default of the service: 12:20 `10` -> `1`
+>> service.signature 14:26 `[one]`: `by` has another default in the service `store`
+>>   5:26 `[]`: the service has this one
+>>   note: who calls `store` gets the default of the service, and code in the implementation this one
+>>   fix (likely): use the default of the service: 14:26 `[one]` -> `[]`
+>> service.signature 15:23 `"b"`: `by` has another default in the service `store`
+>>   6:23 `"a"`: the service has this one
+>>   note: who calls `store` gets the default of the service, and code in the implementation this one
+>>   fix (likely): use the default of the service: 15:23 `"b"` -> `"a"`
+>> service.signature 17:26 `() => 2`: `by` has another default in the service `store`
+>>   8:26 `() => 1`: the service has this one
+>>   note: who calls `store` gets the default of the service, and code in the implementation this one
+>> service.signature 18:20 `one + 1`: `by` has another default in the service `store`
+>>   9:20 `one`: the service has this one
+>>   note: who calls `store` gets the default of the service, and code in the implementation this one
+
+## an implementation takes the types that its service takes
+trait Named { func name() -> string }
+service pay { func show<T>(x: T) -> string }
+service Mine for pay { func show<T: Named>(x: T) -> string = "a" }
+service Other for pay { func show<T>(x: T) -> string = "b" }
+service Third for pay { func show(x: int) -> string = "c" }
+>> service.signature 3:29 `show`: `show` isn't declared as in the service `pay`
+>>   2:20 `show`: the service has it here
+>>   note: the service says `func show<T>(x: T) -> string`
+>>   fix (likely): declare it as the service does: 3:24 `func show<T: Named>(x: T) -> string` -> `func show<T>(x: T) -> string`
+>> service.signature 5:30 `show`: `show` isn't declared as in the service `pay`
+>>   2:20 `show`: the service has it here
+>>   note: the service says `func show<T>(x: T) -> string`
+>>   fix (likely): declare it as the service does: 5:25 `func show(x: int) -> string` -> `func show<T>(x: T) -> string`
+
+## a service that a component makes for itself
+service store { state n = 1; func up() { n += 1 } }
+service Mine for store { property by: int = 1 }
+const one = Mine()
+component App {
+  state s = Mine(by: 2)
+  Column {
+    Button(on click => s.up()) { "${s.n}" }
+    Button(on click => { let own = store(); own.up() }) { "b" }
+  }
+}
+service Other for store { state inner = Mine(); func up() { n += inner.n } }
+component Named { let x = Mine; Text("a") }
+func fresh() -> int needs { } { let own = Mine(); own.up(); return own.n }
+test "a" {
+  let own = store()
+  own.up()
+  expect own.n == fresh()
+}
+>> name.not_a_value 3:13 `Mine`: `Mine` can only make a service for a place of the program, or in a test
+>>   note: `provide store = Mine(…) { … }` makes one for the views inside, and `app` one for the whole program
+>> name.not_a_value 5:13 `Mine`: `Mine` can only make a service for a place of the program, or in a test
+>>   note: `provide store = Mine(…) { … }` makes one for the views inside, and `app` one for the whole program
+>> name.not_a_value 8:36 `store`: `store` can only make a service for a place of the program, or in a test
+>>   note: `provide store = store(…) { … }` makes one for the views inside, and `app` one for the whole program
+>> name.not_a_value 11:41 `Mine`: `Mine` can only make a service for a place of the program, or in a test
+>>   note: `provide store = Mine(…) { … }` makes one for the views inside, and `app` one for the whole program
+>> name.not_a_value 12:27 `Mine`: `Mine` is an implementation of a service, not a value
+>>   note: `provide store = Mine(…) { … }` makes one for the views inside, and `app` one for the whole program
 
 ## an implementation may do no more than the service says
 service names {
@@ -300,14 +411,14 @@ component F { consume session; Text("${session.signed_in}", on click => session.
 >>   3:12 `signed_in`: declared here
 >>   note: it needs `state token: string?`, `computed signed_in: bool`
 >> service.signature 8:63 `signed_in`: `signed_in` is a `bool` in the service `session`, and an `int` here
->> service.signature 9:30 `token`: `token` is a value of the service `session`, and something else here
+>> service.signature 9:30 `token`: `token` is a value of the service `session`, and a function here
 >>   note: the service says `state token: string?`
 >> syntax.missing_value 10:45 ``: `state` needs a value: `token = …`
 >> syntax.missing_value 10:71 ``: `computed` needs a value: `signed_in = …`
 >> service.signature 11:34 `token`: `token` is a `state` of the service `session`, so it is one here, too
->>   note: functions of `session` can change a `state`. A `computed` of the service can be either here
+>>   note: functions of `session` can change it. A `computed` of the service can be any kind of value here
 >> service.signature 12:34 `token`: `token` is a `state` of the service `session`, so it is one here, too
->>   note: functions of `session` can change a `state`. A `computed` of the service can be either here
+>>   note: functions of `session` can change it. A `computed` of the service can be any kind of value here
 >> context.not_consumed 12:77 `clock`: the service `clock` is used, but nothing here says that it is needed
 >>   fix (certain): let `G` use `clock`: 5:3 `` -> `consume clock\n  `
 >> load.call 12:77 `clock.now()`: an `async computed` calls an `async` function, and this isn't such a call
@@ -608,9 +719,9 @@ service Functions for a {
 >>   note: the service says `func two(a: int) -> int`
 >> service.signature 12:12 `three`: `three` is a function of the service `a`, and a value here
 >>   note: the service says `func three() -> string`
->> service.signature 15:8 `count`: `count` is a value of the service `a`, and something else here
+>> service.signature 15:8 `count`: `count` is a value of the service `a`, and a function here
 >>   note: the service says `state count: int`
->> service.signature 16:8 `size`: `size` is a value of the service `a`, and something else here
+>> service.signature 16:8 `size`: `size` is a value of the service `a`, and a function here
 >>   note: the service says `computed size: int`
 
 ## the type of a value that an implementation takes over
@@ -741,10 +852,255 @@ component Tree {
 component Own { property content: View = Column { Own(); Shown() }; Row { content } }
 app Main { window Main { Column { Tree(label: "a"); Own(label: "b") } } }
 test "with a store" { let _ = render Tree() with { store: Kept() } }
+>> component.endless 9:51 `Own()`: without a value for `content`, `Own` always shows itself, so this never ends
+>>   note: show it in an `if`, or in a `for` over what is left to show
 >> service.missing 10:5 `Main`: `Shown` needs the service `store`, and nothing provides it
 >>   3:27 `store`: it is needed here
 >>   1:9 `store`: it has functions without a body, so it needs an implementation
 >>   fix (likely): provide `Kept` in the app: 10:11 `` -> `\n  provide store = Kept()\n `
+
+## a service has no tokens, so groups of them hide nothing there
+const space = 5
+service store {
+  state font = 1
+  func all() -> int = space + font
+  func larger() { font = space }
+}
+component Shown { consume store; Text("${store.all()}", on click => store.larger()) }
+
+## what an implementation adds isn't there for the code of the service
+func helper() -> string = "module"
+service greeter {
+  state count = 0
+  computed all: string = helper()
+  func hello() -> string = helper()
+  func other() -> string = "${extra()}"
+  mount { print(helper()) }
+}
+service Loud for greeter {
+  consume clock
+  func helper() -> int = 1 + count
+  func extra() -> int = helper() + clock.now().ms.round()
+}
+component Shown { consume greeter; Text(greeter.hello() + greeter.other() + greeter.all) }
+>> name.unknown 6:31 `extra`: there is no name `extra` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
+
+## a service that is provided for one of two slots
+service store { func get() -> int }
+service Memory for store { func get() -> int = 2 }
+component Panel {
+  property header: View
+  property children: View
+  Column { header; provide store = Memory() { Column { children } } }
+}
+component Child { consume store; Button("go", on click => print("${store.get()}")) }
+component Right { Panel(header: Text("Title")) { Child() } }
+component Wrong { Panel(header: Child()) { "a" } }
+test "the child finds the store" { let _ = render Right() }
+test "the header doesn't" { let _ = render Wrong() }
+test "what a test gives is shown too" {
+  let _ = render Panel(header: "a", children: Child())
+  let row = () => Child()
+  let _ = render Panel(header: row(), children: "a")
+}
+>> service.missing 12:37 `render Wrong()`: `Child` needs the service `store`, and nothing provides it
+>>   8:27 `store`: it is needed here
+>>   1:9 `store`: it has functions without a body, so it needs an implementation
+>>   note: give it one: `with { store: Memory() }`
+>> service.missing 16:11 `render Panel(header: row(), children: "a")`: `Child` needs the service `store`, and nothing provides it
+>>   8:27 `store`: it is needed here
+>>   1:9 `store`: it has functions without a body, so it needs an implementation
+>>   note: give it one: `with { store: Memory() }`
+
+## services that are provided together and need each other
+service a { func n() -> int }
+service b { func n() -> int = 1 }
+service c { consume a; func n() -> int = a.n() }
+service A2 for a { consume b; func n() -> int = b.n() }
+service A3 for a { consume c; func n() -> int = c.n() }
+service A4 for a { func n() -> int = 4 }
+service B2 for b { consume a; func n() -> int = a.n() }
+component App { consume a; Button("x", on click => print("${a.n()}")) }
+app Main { provide a = A2(); provide b = B2(); window Main { App() } }
+test "the same again" { let _ = render App() with { a: A2(), b: B2() } }
+test "the default one is no part of it" { let _ = render App() with { a: A2() } }
+test "through a default one" with { a: A3() } { let _ = render App() }
+test "on two levels" with { a: A4() } { let _ = render App() with { a: A2(), b: B2() } }
+test "one inside of the other" with { b: B2(), a: A4() } { let _ = render App() with { a: A2() } }
+>> service.cycle 4:28 `b`: `a` can't be made, because it needs itself
+>>   9:5 `Main`: with what is provided here
+>>   note: `a` uses `b`, which uses `a`
+>>   note: a service gets all others that it uses before it begins, so one of them has to do without
+>> service.cycle 5:28 `c`: `a` can't be made, because it needs itself
+>>   12:6 `"through a default one"`: with what is provided here
+>>   note: `a` uses `c`, which uses `a`
+>>   note: a service gets all others that it uses before it begins, so one of them has to do without
+
+## a service names itself in its own code
+service store {
+  state n = 0
+  state all: List<int> = []
+  computed twice = store.n * 2
+  func get() -> int = store.n + store.all.count
+  func set(n: int) { store.n = n }
+  func add() { store.n += 1; print("${store.n}") }
+  func told(text: string) -> string { return "$store $text" }
+}
+service Loud for store {
+  func add() { n += 1; print("$n") }
+}
+component Shown { consume store
+  Text("${store.get()} ${store.twice} ${store.told("!")}", on click { store.add(); store.set(5) }) }
+>> context.not_consumed 4:20 `store`: this is the code of `store` itself, which uses its members by their names
+>>   fix (certain): write `self`: 4:20 `store` -> `self`
+>> context.not_consumed 5:23 `store`: this is the code of `store` itself, which uses its members by their names
+>>   fix (certain): write `self`: 5:23 `store` -> `self`, 5:33 `store` -> `self`
+>> context.not_consumed 6:22 `store`: this is the code of `store` itself, which uses its members by their names
+>>   fix (certain): write `self`: 6:22 `store` -> `self`
+>> context.not_consumed 7:16 `store`: this is the code of `store` itself, which uses its members by their names
+>>   fix (certain): write `self`: 7:16 `store` -> `self`, 7:39 `store` -> `self`
+>> context.not_consumed 8:48 `store`: this is the code of `store` itself, which uses its members by their names
+
+## a service that uses itself
+service store { consume store; state n = 1; func get() -> int = store.n }
+service open { consume open; func get() -> int; func twice() -> int = open.get() * 2 }
+service Open for open { func get() -> int = 1 }
+service Louder for store { consume store; func get() -> int = store.get() + 1 }
+component App { consume store, open; Text("${store.get() + open.twice()}") }
+app Main { provide store = Louder(); provide open = Open(); window Main { App() } }
+>> service.cycle 1:25 `store`: `store` can't be made, because it needs itself
+>>   note: inside of `store`, its members are known without `store.`
+>> service.missing 6:5 `Main`: `Open` needs the service `open`, and nothing provides it
+>>   2:24 `open`: it is needed here
+>>   note: an implementation of `open` that uses `open` gets the one that is provided around it, and there is none; its own members are known without `open.`
+
+## two members of a service with one name
+service store {
+  state x = 1
+  state x = 2
+  property y: int = 1
+  func y() -> int = 2
+}
+service Own for store { state z = 1; state z = 2 }
+service open { func a() -> int; func a() -> int }
+>> component.duplicate_member 3:9 `x`: this service already has a member `x`
+>>   2:9 `x`: the first one is here
+>> service.signature 4:12 `y`: `y` is a function of the service `store`, and a value here
+>>   note: the service says `func y() -> int`
+>> component.duplicate_member 5:8 `y`: this service already has a member `y`
+>>   4:12 `y`: the first one is here
+>> component.duplicate_member 7:44 `z`: this service already has a member `z`
+>>   7:31 `z`: the first one is here
+>> component.duplicate_member 8:38 `a`: this service already has a member `a`
+>>   8:21 `a`: the first one is here
+
+## a member with the name of what is consumed
+context title: string = "from the context"
+service counter { func next() -> int = 1 }
+component First { consume title; state title = "the state"; Text(title) }
+component Second { state title = "the state"; consume title; Text(title) }
+service store { consume counter; func counter() -> int = 1 }
+service log { consume counter; func at() -> int = counter.next() }
+service Own for log { state counter = 5 }
+>> component.duplicate_member 3:40 `title`: this component already has a member `title`
+>>   3:27 `title`: the first one is here
+>> component.duplicate_member 4:55 `title`: this component already has a member `title`
+>>   4:26 `title`: the first one is here
+>> component.duplicate_member 5:39 `counter`: this service already has a member `counter`
+>>   5:25 `counter`: the first one is here
+>> component.duplicate_member 7:29 `counter`: this service already has a member `counter`
+>>   6:23 `counter`: the first one is here
+
+## what a `watch` needs is for its value too
+context title: string = "a"
+service store { state n = 1 }
+component App {
+  Button("up", on click => print("x"))
+  watch store.n needs { store } { print("n is ${store.n}") }
+  watch title needs { title } { print("now") }
+}
+
+## `self.name` finds what is consumed
+context title: string = "a"
+service store { state n = 1; func more() { n += 1 } }
+component App {
+  consume title, store
+  Text("${self.title} ${self.store.n}", on click => self.store.more())
+}
+component Wrong {
+  consume title, store
+  Text("${self.store} ${self.titel}")
+}
+>> warning needs.unused 8:11 `title`: the component `Wrong` doesn't use `title`
+>>   fix (certain): remove `title`: 8:11 `title, ` -> ``
+>> name.not_a_value 9:11 `self.store`: `self.store` is a service, not a value
+>>   note: its functions are called as `self.store.name(…)`
+>> type.unknown_member 9:30 `titel`: `Wrong` has no member `titel`
+
+## a `consume` behind the function that needs the same
+component Editor {
+  Button("save", on click => save())
+  async func save() needs { clock } { await clock.sleep(1s) }
+  consume clock
+}
+component Idle {
+  Button("save", on click => save())
+  func save() needs { clock } { print("saved") }
+  consume clock
+}
+component App { Column { Editor(); Idle() } }
+>> warning needs.unused 8:23 `clock`: `save` doesn't use `clock`
+>>   fix (certain): remove `clock`: 8:14 ` needs { clock }` -> ``
+
+## the code of a service that leaves something open is checked by itself
+service log { func write(line: string) { print(line) } }
+service store {
+  consume log
+  state n = 1
+  computed shown = n + 1
+  func next() -> int { n += 1; return n }
+  func go() -> int = "text" + missing
+  func save()
+}
+service File for store {
+  func next() -> int { n -= 1; print("$n"); return n }
+  func go() -> int = 1
+  func save() { log.write("$n") }
+}
+component App {
+  consume store
+  Column { Text("${store.next()}"); Button("$store.shown", on click => print("${store.next()}")) }
+}
+app Main { provide store = File(); window Main { App() } }
+>> name.unknown 7:31 `missing`: there is no name `missing` here
+>> effect.not_pure 17:26 `next`: `store.next` has effects, so it can't be called in pure code
+>>   note: views are made again whenever something changes; do this in a handler, `watch` or `mount`
+>> name.not_a_value 17:46 `store`: `store` is a service, not a value
+>>   note: its functions are called as `store.name(…)`
+
+## a service that consumes something for its implementations
+service log { func write(line: string) { print(line) } }
+service store { consume log; state n = 0; func save(text: string) { n += 1 } }
+service File for store { func save(text: string) { log.write(text) } }
+service cache { consume log; func save(text: string) }
+component App { consume store, cache; Button("Save", on click { store.save("a"); cache.save("a") }) }
+>> warning needs.unused 4:25 `log`: the service `cache` doesn't use `log`
+>>   fix (certain): remove `log`: 4:17 `consume log` -> ``
+
+## an async value stays one in an implementation
+service feed {
+  async computed all = load()
+  computed count = 1
+  func last() -> int = all.value ?? 0
+  func again() { all.reload() }
+  async func load() -> int { return 1 }
+}
+service Fixed for feed { state all: Load<int, never> = .ready(9); state count = 2 }
+service Other for feed { async computed all = twice(); async func twice() -> int { return 2 } }
+component App { consume feed; Button("${feed.last()} ${feed.count}", on click => feed.again()) }
+>> service.signature 8:32 `all`: `all` is an `async computed` of the service `feed`, so it is one here, too
+>>   note: functions of `feed` can use its `value` and reload it. A `computed` of the service can be any kind of value here
 
 ## a view asks a service that nothing implements yet
 service shelf {

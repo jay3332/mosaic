@@ -234,13 +234,7 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         let is_page = |part: &String| [false, true].map(Page::name).contains(&part.as_str());
         o.set.measures = !o.parts.iter().any(is_page);
     }
-    let targets = ["js", "js-dev", "page", "page-dev", "c", "c-gcc", "c-dev"];
-    let is_native = |part: &String| part.starts_with("native");
-    let is_target = |part: &String| targets.contains(&part.as_str()) || is_native(part);
-    o.set.watched = o.parts.iter().any(is_native);
-    if !o.backends.is_empty() || o.parts.iter().any(is_target) {
-        o.set.allowed.works = false;
-    }
+    o.set.watched = o.parts.iter().any(|part| part.starts_with("native"));
     Ok(o)
 }
 

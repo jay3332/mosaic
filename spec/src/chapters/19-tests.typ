@@ -125,7 +125,7 @@ A `TestRandom` has all functions of `random`. Outside of tests, the struct `Rand
 
 - The arguments are those of a normal call, evaluated once. No handler is needed for events, also not for those that the component demands.
 - The window has the size `w` by `h`, or 1280px by 800px. It has one device pixel per `px`, isn't dark, and goes from left to right. The theme is that of the app, or the one of a program without an `app`.
-- `with` lists services and contexts, and may stand before `at` or behind it. `name: value` gives one a value; `name` alone is short for `name: name`. `dark`, `reduced_motion`, `can_hover`, `direction` and `motion` can be given too. Without them, `can_hover` is `true` and the others are `false` or `.left_to_right`. `theme` sets the theme.
+- `with` lists services and contexts, and stands before `at`. `name: value` gives one a value; `name` alone is short for `name: name`. `dark`, `reduced_motion`, `can_hover`, `direction` and `motion` can be given too. Without them, `can_hover` is `true` and the others are `false` or `.left_to_right`. `theme` sets the theme.
 - An entry whose value is a call of a service makes a new instance, when it is first needed. One with an instance, such as `clock` above, uses this one.
 
 It has the type `TestView<C.Event>`. #term("event type")[`C.Event`] is an enum with one case for each event of `C`, in the order of declaration, whose payload has the parameters of the event. If `C` has type parameters, the enum has the ones that the call infers.
@@ -315,7 +315,7 @@ So a checkbox is `Buy milk, checkbox, not checked`. Real screen readers use othe
 `expect e` evaluates `e`, which has the type `bool`, once. If it is `false`, the test fails.
 The message shows the source of `e`. If `e` is a comparison, it also has the values of both sides, and for `&&` the first part that is `false`.
 
-*Pictures.* `matches_picture("name")` paints the window as with `.exact` fidelity and compares it with the file `name.png` in the folder of the module. The result is `true` if both have the same size and the same colors in all pixels.
+*Pictures.* `matches_picture("name")` paints the window as with `.exact` fidelity and compares it with the file `name.png` in the folder of the module. The result is `true` if both have the same size and the same colors in all pixels. Pictures that the program names with `asset` are there in a test, and those from addresses aren't.
 If there is no such file, it is written, and the result is `true`. If the result is `false`, the new picture is written to `name.new.png`.
 
 == Exploration <tests-explore>

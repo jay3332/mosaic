@@ -500,11 +500,17 @@ struct ContentView: View {
 ---
 1:1 error syntax.component at `struct`: a view is written `component ContentView { … }`
     fix (Certain): make it a component
-2:3 error syntax.attribute at `@State`: `@State` is written `state`
+2:3 error syntax.attribute at `@State private var`: `@State private var` is written `state`
     fix (Certain): write `state`
-2:18 error syntax.missing_value at `var`: `state` needs a value: `private = …`
 3:3 error syntax.component at `var body: some View`: a component shows its views directly in its braces
     fix (Certain): remove what is around them
+---
+component ContentView {
+  state count = 0
+  
+    Text("Hi")
+  
+}
 
 === interface with fields
 interface Props { title: string; size?: int; }
@@ -1984,7 +1990,7 @@ const b = [raw
 func f() { match x { case circle(radius: r) => g(r) } }
 ---
 1:34 error syntax.pattern at `radius:`: the parts of a case are matched in order, without their names
-    fix (Certain): remove the name
+    fix (Likely): remove the name
 ---
 func f() { match x { case circle(r) => g(r) } }
 
@@ -1996,7 +2002,7 @@ func f() { match x { case .rect(height: h, width: w) => g(w, h); case .circle(ra
 1:44 error syntax.pattern at `width:`: the parts of a case are matched in order, without their names
     fix (Likely): remove the name
 1:79 error syntax.pattern at `radius:`: the parts of a case are matched in order, without their names
-    fix (Certain): remove the name
+    fix (Likely): remove the name
 ---
 func f() { match x { case .rect(h, w) => g(w, h); case .circle(r) => g(r, r) } }
 
@@ -4017,6 +4023,45 @@ extern c "a.h" { private func f() -> int }
 ---
 theme T { color { accent = #00aaff } use Plain for Card }
 extern c "a.h" { func f() -> int }
+
+=== `?:` from Kotlin beside operators
+func f() -> bool {
+  let c = a ?: 1 == 2
+  let d = b && a + 1 ?: 1 > 0 || b
+  let e = 3 in a ?: 1 + 2
+  return c(d ?: 1) ?: 2 != e
+}
+---
+2:13 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Likely): write `(… ?? …)`
+3:22 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Likely): write `(… ?? …)`
+4:18 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Likely): write `(… ?? …)`
+5:14 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Certain): write `??`
+5:20 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Likely): write `(… ?? …)`
+---
+func f() -> bool {
+  let c = (a ?? 1) == 2
+  let d = b && (a + 1 ?? 1) > 0 || b
+  let e = 3 in (a ?? 1 + 2)
+  return (c(d ?? 1) ?? 2) != e
+}
+
+=== fields with a value and without a type
+struct A {
+  x = 1
+  name = "a"
+  b = size(2)
+}
+---
+2:3 error syntax.missing_type at `x`: a field needs its type: `x: T`
+    fix (Likely): add `: int`
+3:3 error syntax.missing_type at `name`: a field needs its type: `name: T`
+    fix (Likely): add `: string`
+4:3 error syntax.missing_type at `b`: a field needs its type: `b: T`
 
 === names in a tuple type
 type A = (a: int, b: int)

@@ -30,8 +30,8 @@ pub(crate) struct Used<'a> {
     open_comps: Vec<CompId>,
     /// Names of components and functions of the library that count as used.
     wanted: Set<Symbol>,
-    /// What the themes of the program need was looked for.
-    has_shaded: bool,
+    /// What the themes and the translations of the program need was looked for.
+    has_begun: bool,
     /// The files of the library that were read without some of their icons.
     pub icons: &'a [(FileId, Parsed)],
     /// A message needs the names of all icons, so this check stops, and another one has them.
@@ -111,7 +111,6 @@ pub(crate) fn check_with(
     let mut checker = Checker::new(project, Look::default());
     checker.used.is_on = true;
     checker.used.shown = shown;
-    checker.used.has_shaded = shown.is_some();
     checker.used.wanted = library.iter().map(|name| Symbol::new(name)).collect();
     checker.used.icons = icons;
     Some(checker.run()?.checked)
@@ -184,8 +183,12 @@ impl Checker<'_> {
 
     /// Checks the code of the library that was used so far, and what that uses in turn.
     pub fn used_code(&mut self) {
-        if self.used.is_on && !std::mem::replace(&mut self.used.has_shaded, true) {
-            self.uses_shaded();
+        if self.used.is_on && !std::mem::replace(&mut self.used.has_begun, true) {
+            // For one file, the look of the whole program isn't looked at.
+            if self.used.shown.is_none() {
+                self.uses_shaded();
+            }
+            self.uses_forms();
         }
         let wanted = std::mem::take(&mut self.used.wanted);
         if !wanted.is_empty() {

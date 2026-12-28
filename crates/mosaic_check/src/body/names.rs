@@ -116,7 +116,8 @@ impl<'a> Body<'_, 'a> {
 
     /// Whether a name means a variable or a member of the component around the code, before anything else.
     pub(super) fn is_near(&self, name: Symbol) -> bool {
-        self.names.iter().any(|(n, _)| *n == name) || self.instance_name(name).is_some()
+        let member = self.instance_name(name);
+        self.names.iter().any(|(n, _)| *n == name) || member.is_some_and(|m| !self.is_kept(&m))
     }
 
     /// Whether a name belongs to the standard library, and not to the code around.
@@ -226,10 +227,14 @@ impl<'a> Body<'_, 'a> {
                 return Some(Named::Instance(param));
             }
             // It can have the name of a group. `names_token` says when the group is meant.
-            if !is_default && let Some(found) = self.instance_name(name) {
+            if !is_default
+                && let Some(found) = self.instance_name(name)
+                && !self.is_kept(&found)
+            {
                 return Some(Named::Instance(found));
             }
-            if sort != Sort::Made && self.c.knows_group(module, name) {
+            // A service has no tokens, so they hide nothing there.
+            if self.has_facts() && self.c.knows_group(module, name) {
                 return Some(Named::Group(name));
             }
             if let Some(i) = self.consumed(name) {
@@ -245,7 +250,8 @@ impl<'a> Body<'_, 'a> {
                 return Some(Named::Member(var, found));
             }
         }
-        if self.has_facts() {
+        let own = self.c.lookup_own(module, name);
+        if own.is_none() && self.has_facts() {
             if let Some(fact) = FACTS.iter().find(|f| name == **f) {
                 return Some(Named::Fact(fact));
             }
@@ -253,29 +259,38 @@ impl<'a> Body<'_, 'a> {
                 return Some(Named::Window);
             }
         }
-        if let Some(entry) = self.c.lookup(module, name) {
+        if let Some(entry) = own.or_else(|| self.c.prelude.get(&name).copied()) {
             return Some(Named::Entry(entry));
         }
         // Functions see the tokens of the place that calls them.
-        let is_group = self.c.knows_group(module, name);
-        is_group.then_some(Named::Group(name))
+        if self.c.knows_group(module, name) {
+            return Some(Named::Group(name));
+        }
+        // Nobody sees the private names of another module, so they take nothing away from the ones here.
+        let kept = self.instance_name(name).filter(|found| self.is_kept(found));
+        kept.map(Named::Instance)
     }
 
-    /// Whether `group.name` is a token, also if a member of the component has the name of the group.
+    /// Whether `group.name` is a token, also if a member of the component has the name of the group. A service has no tokens, so its own members are meant.
     pub(super) fn names_token(&mut self, group: Symbol, name: Symbol) -> bool {
         let tokens = self.c.tokens.groups.get(&group);
         tokens.is_some_and(|tokens| tokens.contains_key(&name))
             && self.c.knows_group(self.env.module, group)
-            && matches!(self.find(group), Some(Named::Group(_) | Named::Instance(_)))
+            && match self.find(group) {
+                Some(Named::Group(_)) => true,
+                Some(Named::Instance(_)) => self.has_facts(),
+                _ => false,
+            }
     }
 
-    /// Whether the code belongs to something that is shown.
+    /// Whether the code belongs to something that is shown, so that it has tokens and knows its surroundings.
     pub(super) fn has_facts(&self) -> bool {
         self.comp()
             .is_some_and(|c| !matches!(self.c.comps[c].sort, Sort::Service(_) | Sort::Made))
     }
 
     /// What a name stands for that is called. `int(2.5)` stays a conversion after `let int = 1`, which is wrong by itself.
+    /// A call of a service makes one, so it doesn't need a `consume`.
     pub(super) fn named_in_call(&mut self, name: Ident) -> Target<'a> {
         if crate::collect::is_reserved(name.name)
             && let Some(Named::Var(var)) = self.find(name.name)
@@ -284,7 +299,7 @@ impl<'a> Body<'_, 'a> {
         {
             return self.entry(entry, name);
         }
-        self.named(name)
+        self.meaning(name, true)
     }
 
     /// The type before the `.` in `int.parse(text)` after `let int = 1`, if only the type has the member.
@@ -323,6 +338,10 @@ impl<'a> Body<'_, 'a> {
 
     /// What a name by itself stands for.
     pub(super) fn named(&mut self, name: Ident) -> Target<'a> {
+        self.meaning(name, false)
+    }
+
+    fn meaning(&mut self, name: Ident, is_called: bool) -> Target<'a> {
         if name.name == Symbol::EMPTY {
             return Target::Error;
         }
@@ -356,30 +375,7 @@ impl<'a> Body<'_, 'a> {
                     }
                 }
             }
-            Some(Named::Consumed(i)) => {
-                let Some(comp) = self.comp() else {
-                    return Target::Error;
-                };
-                let found = &mut self.c.comps[comp].consumed[i];
-                found.used = true;
-                let what = found.what;
-                match what {
-                    Needed::Error => Target::Error,
-                    Needed::Context(id) => {
-                        let def = self.c.contexts[id].def;
-                        self.c.index.refer(name.span, def);
-                        match self.consumed_context(what, name.span) {
-                            Some(value) => Target::Value(value),
-                            None => Target::Error,
-                        }
-                    }
-                    Needed::Service(id) => {
-                        let def = self.c.services[id].place.def;
-                        self.c.index.refer(name.span, def);
-                        Target::NotAValue(Def::Service(id))
-                    }
-                }
-            }
+            Some(Named::Consumed(i)) => self.consumed_value(i, name),
             Some(Named::Fact(fact)) => Target::Value(self.fact(fact, name.span)),
             Some(Named::Group(group)) => {
                 self.group_alone(group, name.span);
@@ -413,7 +409,10 @@ impl<'a> Body<'_, 'a> {
                 if let Some(def) = self.c.definition_of(entry.def) {
                     self.c.index.refer(name.span, def);
                 }
-                self.entry(entry, name)
+                match entry.def {
+                    Def::Service(_) if is_called => Target::NotAValue(entry.def),
+                    _ => self.entry(entry, name),
+                }
             }
         }
     }
@@ -606,8 +605,10 @@ impl<'a> Body<'_, 'a> {
                 None => Target::Other(id),
             },
             Def::Service(_) if self.test.is_some() => Target::NotAValue(entry.def),
-            Def::Service(_) => {
-                self.not_consumed(name, "service");
+            Def::Service(id) => {
+                if !self.names_itself(id, name, None) {
+                    self.not_consumed(name, "service");
+                }
                 Target::Error
             }
             Def::Context(id) => {
@@ -643,6 +644,44 @@ impl<'a> Body<'_, 'a> {
         Expr::new(ExprKind::Global(id), ty, span)
     }
 
+    /// What a component consumes, as a value.
+    pub(super) fn consumed_value(&mut self, i: usize, name: Ident) -> Target<'a> {
+        let Some(comp) = self.comp() else {
+            return Target::Error;
+        };
+        let found = &mut self.c.comps[comp].consumed[i];
+        found.used = true;
+        let what = found.what;
+        match what {
+            Needed::Error => Target::Error,
+            Needed::Context(id) => {
+                let def = self.c.contexts[id].def;
+                self.c.index.refer(name.span, def);
+                match self.consumed_context(what, name.span) {
+                    Some(value) => Target::Value(value),
+                    None => Target::Error,
+                }
+            }
+            Needed::Service(id) => {
+                let def = self.c.services[id].place.def;
+                self.c.index.refer(name.span, def);
+                Target::NotAValue(Def::Service(id))
+            }
+        }
+    }
+
+    /// What a component consumes, in front of a `.`.
+    fn consumed_service(&mut self, i: usize, at: Span) -> Option<Prefix> {
+        let comp = self.comp()?;
+        let found = &mut self.c.comps[comp].consumed[i];
+        let Needed::Service(id) = found.what else {
+            return None;
+        };
+        found.used = true;
+        self.c.index.refer(at, self.c.services[id].place.def);
+        Some(Prefix::Service(id))
+    }
+
     /// What stands before a `.`, if it isn't a value.
     pub(super) fn prefix(&mut self, e: &'a ast::Expr) -> Option<Prefix> {
         match &e.kind {
@@ -672,26 +711,22 @@ impl<'a> Body<'_, 'a> {
                             _ => None,
                         }
                     }
-                    Named::Consumed(i) => {
-                        let comp = self.comp()?;
-                        let found = &mut self.c.comps[comp].consumed[i];
-                        match found.what {
-                            Needed::Service(id) => {
-                                found.used = true;
-                                self.c.index.refer(e.span, self.c.services[id].place.def);
-                                Some(Prefix::Service(id))
-                            }
-                            _ => None,
-                        }
-                    }
+                    Named::Consumed(i) => self.consumed_service(i, e.span),
                     Named::Group(group) => Some(Prefix::Group(group)),
                     Named::Window => Some(Prefix::Window),
-                    Named::Entry(entry) => self.entry_prefix(entry, name),
+                    Named::Entry(entry) => self.entry_prefix(entry, name, e.span),
                     _ => None,
                 }
             }
             ast::ExprKind::SelfValue if self.self_var.is_none() && self.inside.is_some() => {
                 Some(Prefix::Instance)
+            }
+            // `self.store`
+            ast::ExprKind::Member { object, name, .. }
+                if matches!(object.kind, ast::ExprKind::SelfValue) && self.self_var.is_none() =>
+            {
+                let i = self.consumed(name.name)?;
+                self.consumed_service(i, name.span)
             }
             ast::ExprKind::Member {
                 object,
@@ -710,7 +745,7 @@ impl<'a> Body<'_, 'a> {
                     let Some(entry) = self.c.module_item(module, *name, self.env.module) else {
                         return Some(Prefix::Error);
                     };
-                    self.entry_prefix(entry, *name)
+                    self.entry_prefix(entry, *name, e.span)
                 }
                 _ => None,
             },
@@ -736,12 +771,16 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    fn entry_prefix(&mut self, entry: Entry, name: Ident) -> Option<Prefix> {
+    fn entry_prefix(&mut self, entry: Entry, name: Ident, whole: Span) -> Option<Prefix> {
         let prefix = match entry.def {
             Def::Module(module) => Prefix::Module(module),
             Def::Type(def) => Prefix::Type(self.type_named(def)),
             Def::Error => Prefix::Error,
             Def::Service(id) if self.test.is_some() => Prefix::Service(id),
+            Def::Service(id) if self.names_itself(id, name, Some(whole)) => {
+                // Then other mistakes in what the code does with it are found at once.
+                Prefix::Instance
+            }
             Def::Service(id) => {
                 self.not_consumed(name, "service");
                 // Then other mistakes in what the code does with it are found at once.

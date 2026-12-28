@@ -252,3 +252,54 @@ app A {
       (string
         (string_content))
       (type_identifier))))
+
+================================================================================
+A comment stands between a word and its name
+================================================================================
+
+component A {
+  property /* c */ a: int
+  state / 2
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    (type_identifier)
+    (component_body
+      (property_declaration
+        (block_comment)
+        (identifier)
+        (type_identifier))
+      (binary_expression
+        (identifier)
+        (integer)))))
+
+================================================================================
+What a watch needs, and names called like that
+================================================================================
+
+component A {
+  watch state needs { net } { }
+  watch needs { }
+  property needs: int
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    (type_identifier)
+    (component_body
+      (watch_declaration
+        (identifier)
+        (needs_clause
+          (identifier))
+        (block))
+      (watch_declaration
+        (identifier)
+        (block))
+      (property_declaration
+        (identifier)
+        (type_identifier)))))

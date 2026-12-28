@@ -815,6 +815,8 @@ WRONG = [
     (None, "component A { private state b = 1 }"),
     (None, "service a { private consume b }"),
     (None, "private func f() {}"),
+    (None, "const a = 0xff%16"),
+    (None, "const a = b.c(.failed(_))"),
     ("syntax.number", "const a = 99999999999999999999px"),
     ("syntax.number", "const a = 18446744073709551616%"),
     # A component is named by its path
@@ -906,6 +908,11 @@ RIGHT = [
     "theme A {\n  b {\n    c = 1,\n    d = 2,\n  }\n}",
     "theme A { b { c = () => let d = 1, e = 2 } }",
     "func f() { match a { case b => let c = 1, case d => return, case e => return f, } }",
+    "extern c \"a.h\" link \"a\" { type B = \"b*\" close: b_close  func b(out c: int, out: int) -> int }",
+    "component A { watch a => B { }\n  watch c needs { d } { } }",
+    "test \"a\" { let b = render C() with { } at (1px, 2px,) }",
+    "const a = s.reaches(.failed(_)) || s.reaches(b, c + 1) || s.reaches(b + 1)",
+    "component A { B(raw \"b\" + c, d: raw \"${e}\" + f, g: raw h + 1px) }",
 ]
 
 

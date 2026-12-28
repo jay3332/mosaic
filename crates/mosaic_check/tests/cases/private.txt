@@ -185,6 +185,27 @@ func j(token: Token) -> string = json.encode(token)
 >> generic.bound a.mos:18:39 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Token` doesn't have it
 >>   note: `Token` has the private field `secret`, which JSON would show; `extend Token: Codable { }` in its module allows it
 
+## a private map in JSON
+import json
+struct Store<K: Hashable, V> {
+  private entries: Map<K, V> = [:]
+}
+extend<K: Hashable + Codable, V: Codable> Store<K, V>: Codable { }
+struct Odd<V> {
+  private entries: Map<float, V> = [:]
+}
+extend<V: Codable> Odd<V>: Codable { }
+func a(s: Store<string, int>) -> string = json.encode(s)
+func b(s: Store<float, int>) -> string = json.encode(s)
+func c<K: Hashable + Codable>(s: Store<K, int>) -> string = json.encode(s)
+>> generic.bound 9:28 `Codable`: `Odd<V>` can't be `Codable`, because it holds a `Map<float, V>`
+>>   note: the keys of a map in JSON are strings, integers or enums without payloads
+>> generic.bound 11:47 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Store<float, int>` doesn't have it
+>>   note: the keys of a map in JSON are strings, integers or enums without payloads
+>> generic.bound 12:66 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Store<K, int>` doesn't have it
+>>   note: the keys of a map in JSON are strings, integers or enums without payloads
+>>   note: `K` can be another type; a function for one kind of key works, as for `Map<string, int>`
+
 ## private members of a service
 // file: main.mos
 import a.{session}
@@ -242,6 +263,26 @@ service Here for session {
 >>   a.mos:3:17 `token`: declared here
 >> export.private_member 26:19 `prefix`: `prefix` of `session` is private, so only the module `a` knows it
 >>   a.mos:2:20 `prefix`: declared here
+
+## private members of a service hide nothing in other modules
+// file: main.mos
+import a.{store}
+const limit = 5
+func helper() -> int = 2
+service Own for store {
+  func left() -> int = limit + helper()
+  func all() -> int = self.limit
+}
+component App { consume store; Text("${store.left()}") }
+// file: a.mos
+export service store {
+  private state limit = "100"
+  private func helper() -> string = limit
+  func left() -> int = limit.count
+  func all() -> int = helper().count
+}
+>> export.private_member 6:28 `limit`: `limit` of `store` is private, so only the module `a` knows it
+>>   a.mos:2:17 `limit`: declared here
 
 ## what a service keeps open and to itself
 // file: main.mos

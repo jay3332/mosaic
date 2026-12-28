@@ -9,6 +9,7 @@ use crate::checker::Mention;
 use crate::decl::Def;
 use crate::effects::EffectKind;
 use crate::members::TypeOrName;
+use crate::text::list_of_names;
 
 impl<'a> Body<'_, 'a> {
     /// A function that changes what it is called on, used as a value.
@@ -43,7 +44,9 @@ impl<'a> Body<'_, 'a> {
                 {
                     return self.generic_const(func, &known, want, span);
                 }
-                if self.is_out_of_place(func, span) {
+                if self.is_out_of_place(func, span)
+                    || this.is_none() && self.is_uncalled(func, function, span)
+                {
                     return self.error(span);
                 }
                 self.func_value(
@@ -61,15 +64,30 @@ impl<'a> Body<'_, 'a> {
                 mutating,
                 ..
             } => {
-                let wanted = function.map(|w| self.c.kind(w).clone());
-                let count = match &wanted {
-                    Some(Ty::Func { params, .. }) => Some(params.len()),
-                    _ => None,
+                let sigs: Vec<_> = funcs.iter().map(|(f, _)| self.c.sig(*f)).collect();
+                let fitting: Vec<usize> = match function.map(|w| self.c.kind(w)) {
+                    Some(Ty::Func { params, .. }) => {
+                        let fits = |i: &usize| sigs[*i].params.len() == params.len();
+                        (0..sigs.len()).filter(fits).collect()
+                    }
+                    None | Some(Ty::Infer(_)) => (0..sigs.len()).collect(),
+                    Some(_) => Vec::new(),
                 };
-                let fits = funcs
-                    .iter()
-                    .find(|(f, _)| Some(self.c.sig(*f).params.len()) == count);
-                let (func, known) = fits.unwrap_or(&funcs[0]).clone();
+                let first = fitting.first().copied().unwrap_or(0);
+                let meant = |i: &usize| *i == first || sigs[first].can_tell_apart(&sigs[*i]);
+                let meant: Vec<usize> = fitting.into_iter().filter(meant).collect();
+                if meant.len() > 1 {
+                    let heads = meant.iter().map(|i| self.c.show_head(&sigs[*i]));
+                    let message = format!(
+                        "there are {}, and nothing here says which one is meant",
+                        list_of_names(heads)
+                    );
+                    self.report(Diagnostic::error("type.unknown", span, message).note(
+                        "a call says it with its arguments, and so does a lambda with such a call",
+                    ));
+                    return self.error(span);
+                }
+                let (func, known) = funcs[first].clone();
                 if mutating.contains(&func) {
                     return self.changing_func(func, span);
                 }
@@ -202,6 +220,33 @@ impl<'a> Body<'_, 'a> {
         self.effect(EffectKind::Call(func), span);
         self.mention(Mention::Func(func), span);
         Expr::new(ExprKind::Call(func, args, Vec::new()), ty, span)
+    }
+
+    /// Reports a function such as `Motions.spring` that stands where what it gives is expected.
+    fn is_uncalled(&mut self, func: FuncId, want: Want, span: Span) -> bool {
+        let Some(want) = want else {
+            return false;
+        };
+        let sig = self.c.sig(func);
+        let is_made = matches!(self.c.kind(want), Ty::Struct(..)) && sig.ret == want;
+        if !is_made || sig.params.is_empty() {
+            return false;
+        }
+        let made = self.show(want);
+        let shown = self.c.show_params(&sig);
+        self.report(
+            Diagnostic::error(
+                "name.not_a_value",
+                span,
+                format!(
+                    "`{}` makes a `{made}` out of what it is given, so it needs that here",
+                    sig.name
+                ),
+            )
+            .label(sig.params[0].span, "declared here")
+            .note(format!("it takes {shown}")),
+        );
+        true
     }
 
     /// A case that is used without parentheses.

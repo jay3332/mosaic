@@ -314,8 +314,16 @@ impl Machine<'_> {
             ExprKind::CheckRefined(id, a) => {
                 let value = self.expr(a, frame);
                 let condition = self.program.refined[*id].condition;
+                let before = self.issues.len();
                 let holds = self.call(condition, vec![value.clone()], None);
-                let holds = self.truth(&holds);
+                let mut holds = self.truth(&holds);
+                // Where the condition stops, it isn't true, and the program goes on.
+                for issue in self.issues.split_off(before) {
+                    match issue.kind {
+                        IssueKind::Stop(_) => holds = holds & !issue.when,
+                        IssueKind::Outside(_) => self.issues.push(issue),
+                    }
+                }
                 Value::some_if(holds, value)
             }
             ExprKind::ViewBlock(block) => match frame.scope.clone() {

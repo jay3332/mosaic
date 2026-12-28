@@ -64,6 +64,35 @@ extend List<int>: Named { func title() -> string = "a" }
 >> trait.overlap 3:8 `List<int>`: `List<int>` gets the trait `Named` twice
 >>   2:11 `List<T>`: the first time here
 
+## once, because no type contains itself
+trait Marked { func mark() -> int = 1 }
+struct P<A, B> { a: A, b: B }
+extend<A> P<A, A>: Marked { }
+extend<C> P<C, List<C>>: Marked { }
+struct Q<A, B, C, D, E> { a: A, b: B, c: C, d: D, e: E }
+extend<A, B> Q<A, B, B, A, A>: Marked { }
+extend<C, D> Q<List<C>, List<D>, C, D, List<D>>: Marked { }
+struct R<A, B> { a: A, b: B }
+extend<A> R<A, () -> A>: Marked { }
+extend<C> R<(C, int), C>: Marked { }
+
+## twice for a list of lists
+trait Marked { func mark() -> int = 1 }
+struct P<A, B> { a: A, b: B }
+extend<A, B> P<A, List<B>>: Marked { }
+extend<C> P<C, C>: Marked { }
+>> trait.overlap 4:11 `P<C, C>`: `P<C, C>` gets the trait `Marked` twice
+>>   3:14 `P<A, List<B>>`: the first time here
+
+## a trait with other arguments isn't the same
+trait Source<T> { func read() -> T? = none }
+struct Box<T> { x: T }
+extend<T> Box<T>: Source<T> { }
+extend Box<int>: Source<string> { }
+extend Box<bool>: Source<bool> { }
+>> trait.overlap 5:8 `Box<bool>`: `Box<bool>` gets the trait `Source` twice
+>>   3:11 `Box<T>`: the first time here
+
 ## for types of others
 extend int: Describable { func describe() -> string = "" }
 extend Date: Describable { func describe() -> string = "" }
@@ -161,6 +190,63 @@ extend string { func upper() -> string = "" }
 >>   3:17 `y`: the other one is here
 >> extend.clash 5:22 `upper`: `string` already has a member with the name `upper`
 >>   text.mos `upper`: the other one is here
+
+## functions that only a label tells apart
+struct P { x: int }
+extend P { func to(x: int) -> int = 1 }
+extend P { func to(y: int) -> int = 2 }
+const a = P(1).to(5)
+const b = P(1).to(x: 5)
+const c = P(1).to(y: 5)
+func run(f: (int) -> int) -> int = f(1)
+const d = P(1).to
+const e: (int) -> int = P(1).to
+const f = run(P(1).to)
+const g = run(n => P(1).to(y: n))
+extend P { static func of(x: int) -> P = P(x) }
+extend P { static func of(y: int) -> P = P(y) }
+const h = [P.of(5), P.of(y: 5)]
+>> call.arguments 4:16 `to`: there are `to(x: int)` and `to(y: int)`, so this needs a label that says which one is meant
+>>   fix (likely): call `to(x: int)`: 4:19 `` -> `x: `
+>>   fix (likely): call `to(y: int)`: 4:19 `` -> `y: `
+>> type.unknown 8:11 `P(1).to`: there are `to(x: int)` and `to(y: int)`, and nothing here says which one is meant
+>>   note: a call says it with its arguments, and so does a lambda with such a call
+>> type.unknown 9:25 `P(1).to`: there are `to(x: int)` and `to(y: int)`, and nothing here says which one is meant
+>>   note: a call says it with its arguments, and so does a lambda with such a call
+>> type.unknown 10:15 `P(1).to`: there are `to(x: int)` and `to(y: int)`, and nothing here says which one is meant
+>>   note: a call says it with its arguments, and so does a lambda with such a call
+>> call.arguments 14:14 `of`: there are `of(x: int)` and `of(y: int)`, so this needs a label that says which one is meant
+>>   fix (likely): call `of(x: int)`: 14:17 `` -> `x: `
+>>   fix (likely): call `of(y: int)`: 14:17 `` -> `y: `
+
+## a label that is needed although only one function fits
+struct P { x: int }
+extend P { func to(first: int, last: int = 1) -> int = 1 }
+extend P { func to(only: int) -> int = 2 }
+const a = P(1).to(1, 2)
+const b = P(1).to(first: 1, last: 2)
+const c = P(1).to(first: 1)
+const d = P(1).to(only: 1)
+>> call.arguments 4:16 `to`: there are `to(first: int, last: int)` and `to(only: int)`, so this needs a label that says which one is meant
+>>   fix (certain): call `to(first: int, last: int)`: 4:19 `` -> `first: `, 4:22 `` -> `last: `
+
+## a function without its own label beside one that needs it
+struct P { x: int }
+extend P { func to(a: int = 0) -> int = 1 }
+extend P { func to(c: int) -> int = 2 }
+const a = P(1).to()
+const b = P(1).to(1)
+const c = P(1).to(a: 1)
+>> call.arguments 5:16 `to`: there are `to(a: int)` and `to(c: int)`, so this needs a label that says which one is meant
+>>   fix (likely): call `to(a: int)`: 5:19 `` -> `a: `
+>>   fix (likely): call `to(c: int)`: 5:19 `` -> `c: `
+
+## a file that nobody imports doesn't change what a call means
+// file: main.mos
+component App { Text("${1.to(5)}") }
+extend int { func to(y: int) -> int = 2 }
+// file: a.mos
+extend int { func to(x: int) -> int = 1 }
 
 ## what can't be extended
 extend (int) -> int { func f() { } }
@@ -265,6 +351,61 @@ trait Scaled { func times(factor: float) -> Self; func plus(a: float, b: float) 
 extend float: Scaled { func times(factor: float) -> float = self * factor; func plus(a: float, b: float) -> string = "" }
 const power = 3.0.pow(2.5)
 const own = 3.0.times(2.5)
+
+## an implementation with other `needs` than its trait
+context first: int = 1
+context second: int = 2
+trait Asks {
+  func one() -> int needs { first }
+  func nothing() -> int needs { }
+  func both() -> int needs { first, second }
+}
+extend int: Asks {
+  func one() -> int needs { second } = second
+  func nothing() -> int needs { first } = first
+  func both() -> int needs { second, first } = first + second
+}
+>> trait.missing_function 9:21 `needs { second }`: `one` must have the same `needs`, and `first` is missing
+>>   4:8 `one`: `Asks.one` is declared here
+>> trait.missing_function 10:25 `needs { first }`: `nothing` must have the same `needs`, and the trait has no `first` there
+>>   5:8 `nothing`: `Asks.nothing` is declared here
+
+## an implementation that asks more of its type parameters than its trait
+trait Named { func name() -> string }
+trait Paired<T> { func with(other: T) -> string }
+trait Shows {
+  func show<T>(x: T) -> string
+  func two<A: Named, B>(a: A, b: B) -> string
+  func pairs<A, B: Paired<A>>(a: A, b: B) -> string
+}
+extend int: Shows {
+  func show<T: Named>(x: T) -> string = x.name()
+  func two<C: Named, D>(a: C, b: D) -> string = a.name()
+  func pairs<C, D: Paired<C>>(a: C, b: D) -> string = b.with(a)
+}
+extend string: Shows {
+  func show<T>(x: T) -> string = "a"
+  func two<A: Named, B: Named>(a: A, b: B) -> string = b.name()
+  func pairs<A, B: Paired<B>>(a: A, b: B) -> string = b.with(b)
+}
+struct Of<N: Named> { value: N }
+extend<N: Named> Of<N>: Shows {
+  func show<T>(x: T) -> string = value.name()
+  func two<A: Named, B>(a: A, b: B) -> string = a.name() + value.name()
+  func pairs<A, B: Paired<A>>(a: A, b: B) -> string = b.with(a)
+}
+>> trait.missing_function 9:8 `show`: `T` can't need `Named`, because `Shows.show` takes types without it
+>>   4:8 `show`: `Shows.show` is declared here
+>> trait.missing_function 15:8 `two`: `B` can't need `Named`, because `Shows.two` takes types without it
+>>   5:8 `two`: `Shows.two` is declared here
+>> trait.missing_function 16:8 `pairs`: `B` can't need `Paired<B>`, because `Shows.pairs` takes types without it
+>>   6:8 `pairs`: `Shows.pairs` is declared here
+
+## another member in an implementation of a trait without functions
+trait Marker { }
+extend int: Marker { func half() -> int = self / 2 }
+>> trait.missing_function 2:27 `half`: the trait `Marker` has no function `half`
+>>   note: it has no functions; other members go into an `extend int` without a trait
 
 ## moments have no order, but there is something between them
 struct Shot { at: Instant }

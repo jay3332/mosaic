@@ -157,6 +157,10 @@ template Bravo for Row { use «Alpha» }
 === template.duplicate
 template Alpha for Row { set gap = space.md }
 template «‹Bravo¦Alpha›» for Row { set gap = space.sm }
+=== motion.part view
+Box(animate: Motions(motion.settle, ‹color¦background›: motion.quick), width: 40px)
+=== motion.part view
+Box(animate: ‹Motions¦Motion›(motion.settle, color: motion.quick), width: 40px)
 === style.condition view
 Row(when ‹hovered¦hovered == true› { set opacity = 50% }) { "alpha" }
 === style.condition view
@@ -195,8 +199,9 @@ component Bravo { Alpha(width: 20px, height: 20px) }
 === layout.no_component
 layout Alpha { func arrange(children: Children, limits: Limits) -> Size = Size(«‹limits¦self›.width», 10px) }
 component Bravo { Alpha { "a" } }
-=== style.none warning view
-Text("a", «max_lines»: ‹2¦none›)
+=== style.none warning
+template Alpha for Text { set max_lines = 1 }
+component Bravo { Text("a", use Alpha, max_lines: «‹2¦none›») }
 === style.limit view
 Row(min_width: ‹50%¦«.fill»›) { "a" }
 === layout.overflow warning prove

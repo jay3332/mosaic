@@ -297,19 +297,15 @@ impl<'p> Eval<'p> {
         }
     }
 
-    /// Everything that was started in the background arrives, each work in a turn of its own.
-    pub(super) fn arrive(&mut self) -> Result<(), Exit> {
-        let mut turns = 0;
-        while !self.tasks.works.is_empty() {
-            turns += 1;
-            if turns > 10_000 {
-                return Self::endless();
-            }
-            let (task, result) = self.tasks.works.remove(0);
-            let value = result?;
-            self.turn(|this| this.resume(task, Some(value)))?;
+    /// The first work that was started in the background arrives, in a turn of its own. False if there is none.
+    pub(super) fn arrive(&mut self) -> Result<bool, Exit> {
+        if self.tasks.works.is_empty() {
+            return Ok(false);
         }
-        Ok(())
+        let (task, result) = self.tasks.works.remove(0);
+        let value = result?;
+        self.turn(|this| this.resume(task, Some(value)))?;
+        Ok(true)
     }
 
     /// A new timer for the task that runs.

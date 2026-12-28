@@ -183,6 +183,10 @@ impl<'a> Body<'_, 'a> {
                 let kind = ExprKind::Variant(list, vec![whole.clone()]);
                 set(1, P::Rows, Expr::new(kind, tracks, whole.span));
             }
+            "animate" => {
+                let plain = self.c.plain_motions().and_then(|plain| plain.of(whole));
+                set(1, P::Animate, plain.unwrap_or_else(|| whole.clone()));
+            }
             other => {
                 if let Some(prop) = PropId::from_name(other) {
                     set(1, prop, whole.clone());
@@ -418,7 +422,11 @@ impl<'a> Body<'_, 'a> {
         value: &'a ast::Expr,
         ty: TyId,
     ) -> Code {
-        let code = self.code(|b| b.check(value, ty));
+        let code = if name.as_str() == PropId::Exit.name() {
+            self.when_leaving(|b| b.code(|b| b.check(value, ty)))
+        } else {
+            self.code(|b| b.check(value, ty))
+        };
         if raw {
             self.c.notes.raw(value);
         } else {

@@ -20,9 +20,11 @@ const NATIVE: &[(&str, &str)] = &[
     ("float.pow", "mo_pow"),
     ("float.cbrt", "mo_cbrt"),
     ("float.hypot", "mo_hypot"),
+    ("float.multiply_add", "mo_multiply_add"),
     ("float32.sin", "mo_sin"),
     ("float32.exp", "mo_exp"),
     ("float32.pow", "mo_pow"),
+    ("float32.multiply_add", "mo_multiply_add_float32"),
 ];
 
 /// What CUDA has instead: functions of `float32` that are exact, and more of the card's own, which are faster and closer than what the library
@@ -75,7 +77,6 @@ impl<'a> Body<'a, '_> {
         let program = self.cx.program;
         let decl = &program.funcs[func];
         let func = match decl.body {
-            FuncBody::Intrinsic(name) => return self.intrinsic(name.as_str(), args),
             FuncBody::Kernel(kernel) => program.kernels[kernel].reference,
             _ => func,
         };
@@ -93,6 +94,9 @@ impl<'a> Body<'a, '_> {
             }
             let all: Vec<_> = args.iter().collect();
             return Val::of(call_text(native, &args), Shape::Float, &all);
+        }
+        if let FuncBody::Intrinsic(name) = decl.body {
+            return self.intrinsic(name.as_str(), args);
         }
         let shapes = args.iter().map(|a| a.shape).collect();
         match self.cx.instance(What::Func(func), shapes, span) {
@@ -240,15 +244,16 @@ impl<'a> Body<'a, '_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{NATIVE, intrinsics};
+    use std::collections::BTreeSet;
+
+    use super::{NATIVE, NATIVE_CUDA, intrinsics};
 
     #[test]
     fn the_optimizer_knows_the_same_functions() {
-        assert!(
-            NATIVE
-                .iter()
-                .map(|(name, _)| name)
-                .eq(&intrinsics::ON_CARDS)
+        let here = NATIVE.iter().chain(NATIVE_CUDA).map(|(name, _)| *name);
+        assert_eq!(
+            here.collect::<BTreeSet<_>>(),
+            BTreeSet::from(intrinsics::ON_CARDS)
         );
     }
 }

@@ -77,7 +77,7 @@ In words: an expression fits an expected type if its own type can be converted t
 $Gamma tack e : T$ is short for $e arrow.l.double T$ above the line and for $e => T$ below it.
 
 #error-rule("type.mismatch")[An expression doesn't fit the type that its place expects.]
-#error-rule("type.unknown")[The type of an expression can't be found: `[]`, `[:]`, `none` or a name with a `.` in front stands where no type is expected, a parameter of a lambda has no type, or a type parameter can't be inferred.]
+#error-rule("type.unknown")[The type of an expression can't be found: `[]`, `[:]`, `none` or a name with a `.` in front stands where no type is expected, or for a type parameter that nothing else determines; a parameter of a lambda has no type; a type parameter can't be inferred; or the name of several functions is used as a value, and more than one of them fits.]
 
 These places have an expected type: an argument, if the type of its parameter is known; the value of anything with a written type; what is assigned; the value of `return` and of a body with `=`; a condition; and parts of expressions where #sec("expressions") says so.
 
@@ -128,7 +128,7 @@ const wrong = 9_000_000_000            // error number.range: an int
 const wrong: uint8 = -1                // error number.range
 ```]
 
-*`float` is the same everywhere.* Every operation gives the exact result rounded to the nearest value of the type, to the even one of two that are equally near. No operation is computed with more precision, two are never joined into one that rounds once, and values close to zero aren't replaced by zero. So nothing that a program computes with `float` can differ between targets.
+*`float` is the same everywhere.* Every operation gives the exact result rounded to the nearest value of the type, to the even one of two that are equally near. No operation is computed with more precision, two are never joined into one that rounds once, and values close to zero aren't replaced by zero. `x.multiply_add(y, z)` is one operation: the exact $x y + z$, rounded once. So nothing that a program computes with `float` can differ between targets.
 An operation on `float32` gives the result of the same operation on binary64, rounded to binary32.
 
 *Functions of numbers.* The library declares these as `intrinsic`. $x$ is the value before the dot. All others, such as `sin` and `pow`, are written in Mosaic.
@@ -151,10 +151,12 @@ An operation on `float32` gives the result of the same operation on binary64, ro
   [`a.wrapping_add(b)` `_sub` `_mul`], [`I`], [for every integer type `I`: the number of `I` that differs from the exact result by a multiple of $2^n$, for a type with $n$ bits],
   [`a.saturating_add(b)` `_sub`], [`I`], [for every integer type `I`: the exact result, or the nearest end of `I`],
   [`int.parse(s)` `int64.parse(s)`], [optional], [the number if $s$ is an optional `+` or `-` and then only digits `0` to `9`, at least one, and in range],
-  [`int.parse(s, base: b)`], [`int?`], [the same with digits of the base $b$ from 2 to 36, whose letters may be upper or lower case],
+  [`int.parse(s, base: b)`], [`int?`], [the same with digits of the base $b$, a `NumberBase`, whose letters may be upper or lower case],
   [`n.text(base: b)`], [`string`], [for an `int`: the shortest text that `parse` reads as $n$ with this base, with lower case letters and without `+`],
   [`float.parse(s)`], [`float?`], [the nearest `float` if $s$ is an optional sign, digits with an optional `.` before, between or after them, and an optional `e` or `E` with an optional sign and digits; too large a number gives an infinity],
 )
+
+`NumberBase` is a refinement type (#sec("types-refinements")), an `int` from 2 to 36.
 
 `x.fixed(d)` takes the exact value of $x$, rounds it to $d$ decimals with halves away from zero, and writes it with `.` and without an exponent. The result has no `-` if all its digits are 0. NaN and the infinities give the same text as in an interpolation (#sec("expressions-interpolation")).
 
@@ -208,9 +210,10 @@ A `ByteSize` counts whole bytes. `+`, `-`, `%` and unary `-` work and stop like 
 
 #stop-rule("int.overflow")[The result of `+`, `-`, `*`, `/` or unary `-` isn't in the range of an integer type, or that of a computation with a `ByteSize` isn't a number of bytes in the range of `int64`.]
 
-A share of two whole numbers needs a `float` first, `float(done) / float(count) * 1x`, because `int / int` is a whole number.
+*Lost rests.* `int / int` is a whole number: `2 / 3` is 0. Where a number with a fraction is needed, that is nearly always a mistake. So a quotient of integers isn't converted to `float`, `float32` or `Ratio`, and neither is a sum, a difference, a product or a negative of integers with such a quotient in it. `float(done) / float(count)` divides with a fraction, and `float(done) / float(count) * 1x` is the share. `float(i / columns)` says that the whole number is meant.
+This is not about quotients of literals, which are computed exactly (`let half: float = 1 / 2`), and not about dimensions: `row_height * (i / columns)` is right.
 
-#error-rule("type.whole_division")[The quotient of two values of an integer type is an operand beside a `float` or `float32`, or stands where a `float32` or a `Ratio` is expected. A percentage such as `done * 100 / count` in place of a `Ratio` is #code-ref("type.mismatch").]
+#error-rule("type.whole_division")[A quotient of integers that has lost its rest, by itself or in a sum, a difference, a product or a negative of integers, is an operand beside a `float` or `float32`, or stands where a `float`, a `float32` or a `Ratio` is expected. A percentage such as `done * 100 / count` in place of a `Ratio` is #code-ref("type.mismatch").]
 #error-rule("number.whole_share", severity: "warning")[The quotient of two values of an integer type, also after a conversion to `float`, is multiplied by the literal `1x` or `100%`.]
 
 To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and `abs` are functions of the library.
@@ -410,6 +413,7 @@ This order is what `for`, `keys`, `values`, `to_list()` and `json.encode` follow
   [`xs.remove(at: i)`], [takes out the item at $i$ and gives it],
   [`xs.insert_all(ys, at: i)`], [puts the items of $y s$ before the item at $i$; $i$ may be the count],
   [`xs.remove(from: a, to: b)`], [takes out what `xs.slice(a, b)` gives],
+  [`xs.chunked(n)`], [a list of lists with $n$ items each, in order, of which the last can have fewer; stops for $n < 1$],
   [`m.keys` `m.values`], [the keys and the values as lists, in order],
   [`m.remove(k)`], [takes out the entry for $k$ and gives its value, or `none`],
   [`Set.from(xs)`], [the set made by adding the items of a list from first to last],
@@ -542,7 +546,7 @@ Type arguments that are written are used. Otherwise they are inferred from the c
 
 *Unification.* $P tilde.equiv A$ makes a type $P$ with unknowns equal to a type $A$: an unknown gets the type it meets, or must equal the one it already has. Two types with the same head and number of arguments are compared argument by argument. Anything else fails.
 
-*Flexible arguments.* These have no type of their own, or take on another easily: integer literals and arithmetic made only of them, `none`, `[]`, `[:]`, and implied members such as `.done`. An `if`, a `match`, a tuple and a collection are flexible if all their branches or items are.
+*Flexible arguments.* These have no type of their own, or take on another easily: integer literals and arithmetic made only of them, also with operators on bits, `none`, `[]`, `[:]`, and implied members such as `.done`. An `if`, a `match`, a tuple and a collection are flexible if all their branches or items are.
 
 *What follows from a trait.* Let $X$ be a type parameter with the bound $B#code("<")Q_1, …, Q_k#code(">")$, where $X$ is known. If the type of $X$ has the trait $B$ with exactly one list of type arguments $A_1, …, A_k$, then $Q_1 tilde.equiv A_1, …, Q_k tilde.equiv A_k$. What an unknown gets in this way replaces what arguments or $E$ said about it, because no other type has the bound, and the arguments for it are checked against the new type. Only a written type argument stays. This is repeated until nothing changes, at most once for each type parameter.
 
@@ -622,7 +626,7 @@ extend Square: Shape { func area() -> float = side * side }
 ```
 
 - `Self` is the type that has the trait. A function with a body is a default, for types that don't write their own.
-- `extend T: A { … }` gives the type `T` the trait `A`. It has every function of the trait that has no default, with the same parameters, labels and result, and nothing else.
+- `extend T: A { … }` gives the type `T` the trait `A`. It has every function of the trait that has no default, with the same parameters, labels, result and `needs`, and nothing else. Its type parameters can't have bounds that those of the trait don't have.
 - `extend<X: B> List<X>: A { … }` gives it to every such type whose arguments have the bounds.
 - A trait has no types of its own. What differs between its implementations is a type parameter of the trait: `trait Puzzle<P>`.
 - A trait isn't a type. It can stand only after `:` in a bound or an `extend`.
@@ -632,12 +636,12 @@ extend Square: Shape { func area() -> float = side * side }
 
 #error-rule("trait.missing_function")[An `extend` with a trait lacks a function of the trait, or has one with another signature, or one that the trait doesn't have.]
 #error-rule("trait.foreign")[A package gives a type a trait, and neither is its own.]
-#error-rule("trait.overlap")[Two `extend`s give the same trait to the same type, or could for some type arguments.]
+#error-rule("trait.overlap")[Two `extend`s give the same trait, with the same type arguments of its own, to the same type, or could for some type arguments. No type is a part of itself, so `extend<A> P<A, A>: T` and `extend<A> P<A, List<A>>: T` never do.]
 #error-rule("generic.missing")[A type is used where a trait is needed that it doesn't have.]
 
 *Added functions.* `extend T { … }` adds members to a type of any package. They can have the kinds of members that structs have, except fields and cases.
 #Sec("declarations-extend") says where they can be seen.
-A type may have two functions with the same name if two `extend` blocks have added them and no call fits both: the numbers of arguments that they take don't overlap, or a parameter without a default in one has a label that the other doesn't have. Such a function is always called with that label.
+A type may have two functions with the same name if two `extend` blocks have added them and no call fits both: the numbers of arguments that they take don't overlap, or a parameter without a default in one has a label that the other doesn't have. Such a function is always called with that label: a call without it is #code-ref("call.arguments"), also where the other function doesn't fit. So a function that is added somewhere else can make a call an error, but it never changes which function is called.
 
 === Built-in traits <types-built-in-traits>
 
@@ -656,7 +660,7 @@ These types have the trait without an `extend`:
 A struct with a private field is `Codable` only if its module says so (#sec("declarations-private")). Apart from that, `Equatable`, `Hashable` and `Codable` can't be given with `extend`, because they always mean the same. `Comparable` and `Describable` can, for structs and enums.
 The library itself writes some of the rows above as `extend`s, for example `extend int: Comparable`. That can't be observed: a second one for the same type is the error #code-ref("trait.overlap") in either case.
 For the types in the table, `compare` agrees with `<` of #sec("expressions-operators"). For `float`, `float32` and dimensions it also orders NaN: it is equal to itself and greater than everything else. `false` is less than `true`.
-A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A refinement type has every trait of its base, and may have its own `Describable`.
+A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A map whose keys have the type of a type parameter isn't `Codable`, whatever bounds the parameter has, because it can stand for a type that isn't among the keys above. A refinement type has every trait of its base, and may have its own `Describable`.
 
 `extend T: Comparable` should describe a total order that agrees with `==`. Nothing checks this. `sorted_with` and the others give the result that their source defines, whatever `compare` does.
 
@@ -725,7 +729,7 @@ An error gives the first problem in the order of the text. `path` leads there, w
 - The condition is pure, has the type `bool`, and may use constants and functions, but doesn't print. If it stops, the value isn't in the type.
 - The base may be any type, also another refinement type. A refinement type can't have type parameters.
 - Everything that works on the base works on the refinement type, and the result has the type that it has for the base: `p + 1` is an `int`.
-- `Percent.from(e)` has the type `Percent?`. `e` fits the base; the result is `none` if the condition doesn't hold.
+- `Percent.from(e)` has the type `Percent?`. `e` fits the base; the result is `none` if the condition doesn't hold, also if it stops.
 
 A value goes from the base to the refinement type without a word where the condition is _proved_, as below. A constant expression proves it by its value.
 
@@ -780,6 +784,18 @@ What is true for another reason, for example by a product of two variables or th
 
 `type Handler = (Track) -> void` gives a type a second name. Both are the same type everywhere. An alias can have type parameters: `type Pairs<T> = List<(T, T)>`.
 
+The alias of a struct makes values like the struct, with its own type parameters, and the fields have the types that they have in the type it stands for. Everything else that is written after its name and a `.` is that of the type itself.
+
+#example[
+```mosaic
+struct Pair<A, B> { a: A, b: B }
+type Swap<A, B> = Pair<B, A>
+type Both<T> = Pair<T, T>
+const a: Pair<float, string> = Swap<string, float>(1, "a")
+const b = Both(1, 2.5)
+const c = Both(1, "a")    // error type.mismatch
+```]
+
 #error-rule("type.alias_cycle")[An alias or the base of a refinement type is defined by itself, directly or through others.]
 
 == Implicit conversions <types-conversions>
@@ -809,6 +825,7 @@ $Gamma tack A arrow.r.squiggly B$ is decided by the first of these steps that ap
   [`int`], [`ColumnSpan`], [`.count(v)`],
   [`px`], [`Insets`, `Corners`], [`.all(v)`],
   [`Color`], [`Paint`, `Border`], [`.solid(v)` #h(0.4em) `Border(v)`, which is 1px wide],
+  [`Motion`], [`Motions`], [`Motions(v)`, the same for all parts],
   [`bool`], [`Tristate`], [`.on` or `.off`],
   [`bool?`], [`Tristate`], [`.on` or `.off`, and `.unset` for `none`],
   [`bool`], [`fr`], [`1fr` or `0fr`],

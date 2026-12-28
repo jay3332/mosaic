@@ -80,6 +80,9 @@ impl<'a> Body<'a, '_> {
     /// `let local = value`
     fn set(&mut self, local: LocalId, value: &Val) {
         self.shapes[local] = Some(value.shape);
+        if !self.locals[local].mutable {
+            self.known[local] = value.known;
+        }
         self.data[local] = value.is_data;
         if value.is_there() && value.shape != Shape::Void {
             let name = self.name(local);

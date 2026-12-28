@@ -70,7 +70,7 @@ const EMPTY_WORDS: &[&str] = &[
 ];
 
 impl Parser<'_> {
-    pub(super) fn word_in(&self, list: &[&str]) -> bool {
+    pub(in super::super) fn word_in(&self, list: &[&str]) -> bool {
         self.at(T::Ident) && list.contains(&self.word())
     }
 
@@ -81,6 +81,38 @@ impl Parser<'_> {
 
     pub(in super::super) fn func_word_at(&self, n: usize) -> bool {
         self.nth(n) == T::Ident && FUNC_WORDS.contains(&self.nth_word(n))
+    }
+
+    /// `init(…) { … }` in the struct `name`, from Swift and others.
+    pub(in super::super) fn at_constructor(&mut self, name: Ident) -> bool {
+        let word = self.word();
+        let is_word = self.at(T::Ident) && matches!(word, "init" | "constructor" | "new")
+            || self.tok.kind.is_name() && word == name.name.as_str();
+        is_word
+            && self.nth(1) == T::LParen
+            && self
+                .pair(self.pos + 1)
+                .is_some_and(|close| self.tokens[close + 1].kind == T::LBrace)
+    }
+
+    #[cold]
+    pub(in super::super) fn constructor(&mut self, name: Ident, field: Option<&Field>) {
+        let word = self.tok.span;
+        let field = field.map_or("field", |f| f.name.name.as_str());
+        self.bump();
+        self.skip_one();
+        self.skip_one();
+        let name = name.name;
+        self.report(
+            Diagnostic::error(
+                "syntax.struct",
+                word,
+                format!("a struct has no constructor; `{name}({field}: value)` makes one"),
+            )
+            .note(format!(
+                "A function outside of it that gives a `{name}` can compute the values first."
+            )),
+        );
     }
 
     /// Reads `fn`, `def` and the like as `func` when a name follows.
@@ -463,7 +495,8 @@ impl Parser<'_> {
             }
             "extension" => self.read_as(T::Extend),
             "typealias" | "newtype" | "alias" => self.read_as(T::Type),
-            "val" => self.read_as(T::Const),
+            "concept" => self.read_as(T::Trait),
+            "val" | "constexpr" => self.read_as(T::Const),
             "view" | "widget" | "screen" | "page" if upper => self.read_as(T::Component),
             "action" | "procedure" | "method" if !upper => self.read_as(T::Func),
             _ => {
@@ -630,12 +663,14 @@ impl Parser<'_> {
         );
         if named {
             // `struct S(a: T) { … }`: the fields go into the braces that are there.
+            let next = self.nth_token(1);
+            let between = &self.text[self.tok.span.end as usize..next.span.start as usize];
             let (end, close) = if !self.at(T::LBrace) {
                 (self.prev.span.end, "\n}")
-            } else if self.nth_token(1).newline_before {
+            } else if next.newline_before {
                 (self.tok.span.end, "")
-            } else if self.nth(1) == T::RBrace {
-                (self.tok.span.end, "\n")
+            } else if next.kind == T::RBrace && between.trim().is_empty() {
+                (next.span.start, "\n")
             } else {
                 (self.tok.span.end, "\n ")
             };

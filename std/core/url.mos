@@ -250,7 +250,7 @@ func parsed_ip4(labels: List<string>) -> string? {
 /// A decimal number, a hexadecimal one behind `0x`, or an octal one behind `0`.
 func ip4_number(text: string) -> float? {
   if text == "" { return none }
-  let (base, digits) = if text.starts_with("0x") {
+  let (base, digits): (NumberBase, string) = if text.starts_with("0x") {
     (16, text.slice(2))
   } else if text.count > 1 && text.starts_with("0") {
     (8, text.slice(1))

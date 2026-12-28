@@ -19,6 +19,59 @@ const d = g(1)
 >> const.cycle 6:11 `g`: the constant `d` needs its own value
 >>   5:37 `d`: `g` uses `d` here
 
+## constants that need themselves through a default or a test
+func f(x: int = start) -> int = x + 1
+const start: int = f()
+struct Place { x: int = left, y: int = 0 }
+const left: int = Place().y
+enum Way { case to(steps: int = far) case stay }
+const far: int = if Way.to() is .stay { 1 } else { 2 }
+func pair(p: (int, int) = (one, 2)) -> int = p.0
+const one: int = pair()
+type Small = int where self < limit
+const limit: int = if Small.from(3) is none { 4 } else { 5 }
+component App { Text("$start $left $far $one $limit") }
+>> const.cycle 2:20 `f()`: the constant `start` can't be made from itself
+>> const.cycle 4:19 `Place()`: the constant `left` can't be made from itself
+>> const.cycle 6:21 `Way.to()`: the constant `far` can't be made from itself
+>> const.cycle 8:18 `pair()`: the constant `one` can't be made from itself
+>> const.cycle 10:23 `Small.from(3)`: the constant `limit` needs its own value
+>>   9:31 `limit`: `Small.condition` uses `limit` here
+
+## constants of types with type parameters that need themselves
+struct Pair<T> {
+  first: T?
+  const a: Pair<T> = .b
+  const b: Pair<T> = .a
+  const bad: int = 1 / 0
+}
+func is_empty(pair: Pair<int>) -> bool = pair.first is none
+component App { Text("${is_empty(.a)}") }
+>> const.cycle 3:22 `.b`: the constant `Pair.a` needs its own value
+>>   4:22 `.a`: `Pair.b` uses `Pair.a` here
+
+## constants of types with type parameters that stop or have effects
+struct Crate<T> {
+  first: T?
+  const bad: int = 1 / 0
+  const far: int = checked([1].count)
+  const loud: int = told()
+  const changed: int = saved()
+  const empty: Crate<T> = Crate(first: none)
+  const size: int = Crate<int>(first: none).count()
+  func count() -> int = if first is none { 0 } else { 1 }
+}
+func checked(n: int) -> int { if n > 0 { panic("too many") }; return n }
+func told() -> int { print("a"); return 1 }
+func saved() -> int needs { } { return 1 }
+func is_empty(of: Crate<int>) -> bool = of.first is none
+component App { Text("${is_empty(.empty)}") }
+>> const.stops 3:20 `1 / 0`: the constant `Crate.bad` can't be computed, because it divides by zero
+>> const.stops 4:20 `checked([1].count)`: the constant `Crate.far` can't be computed, because it panics with "too many"
+>>   11:42 `panic("too many")`: it stops here
+>> const.not_pure 5:21 `told`: `told` prints, so a constant can't use it
+>>   note: constants are evaluated while compiling
+
 ## what stops
 const a = 2_000_000_000 + 2_000_000_000
 const b = 1 / 0
@@ -34,6 +87,20 @@ const g = 1.0 / 0.0
 >> const.stops 4:16 `panic("no way")`: the constant `d` can't be computed, because it panics with "no way"
 >> const.stops 7:11 `half(5)`: the constant `f` can't be computed, because it panics with "odd"
 >>   5:59 `panic("odd")`: it stops here
+
+## a condition of a refinement type that stops isn't true
+type Far = int where 10 / self > 1
+type Rising = List<int> where self[0] < self[1]
+const a = Far.from(0) == none && Rising.from([]) == none
+const b = Far.from(3)
+const c: List<Far> = [1, 0]
+>> refine.unproved 5:26 `0`: this can be 0, and `Far` is only for `10 / self > 1`
+>>   note: for example, 0 doesn't fit
+
+## pieces of a list without an item
+const a = [1, 2].chunked(1)
+const b = [1, 2].chunked(0)
+>> const.stops 2:11 `[1, 2].chunked(0)`: the constant `b` can't be computed, because it panics with "chunked(size) needs a `size` of 1 or more, and it is 0"
 
 ## what isn't known while compiling
 const a = random.id()

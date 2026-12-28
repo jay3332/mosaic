@@ -237,3 +237,38 @@ if a { b() } if c { d() }
       (call_expression
         (identifier)
         (arguments)))))
+
+================================================================================
+Semicolons where nothing is before them
+================================================================================
+
+app A {;}
+component A {; Text("a");; Text("b") }
+func f() {
+  ;
+  a;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (app_declaration
+    (type_identifier))
+  (component_declaration
+    (type_identifier)
+    (component_body
+      (call_expression
+        (type_identifier)
+        (arguments
+          (string
+            (string_content))))
+      (call_expression
+        (type_identifier)
+        (arguments
+          (string
+            (string_content))))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (identifier))))

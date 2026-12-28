@@ -165,7 +165,10 @@ impl Sheet {
 
     fn value(&self, name: &str, kind: ValueKind, value: &Expr) -> String {
         if !is_small(kind, value) {
-            return format!("MOS_PROP_LARGE({name}, {})", self.constant(value));
+            let is_motions =
+                kind == ValueKind::Motion && matches!(bare(value).kind, ExprKind::Struct(_));
+            let how = if is_motions { "MOTIONS" } else { "LARGE" };
+            return format!("MOS_PROP_{how}({name}, {})", self.constant(value));
         }
         match kind {
             ValueKind::F32 => format!("MOS_PROP_F32({name}, {})", float32(float_of(value))),
@@ -280,7 +283,7 @@ impl Sheet {
         }
         let mut text = String::new();
         let mut all = Vec::new();
-        // Kinds whose type was compared with that of the library.
+        // The library's types that one of the program was compared with.
         let mut compared = Vec::new();
         for (i, (value, kind)) in self.constants.iter().enumerate() {
             let e = value.expr();
@@ -294,11 +297,11 @@ impl Sheet {
             }
             let c_type = cx.ty(needs, e.ty);
             _ = writeln!(text, "static const {c_type} {name} = {initial};");
-            if let Some((_, library)) = super::nodes::by_pointer(*kind)
+            if let Some((_, library)) = super::nodes::by_pointer(*kind, &cx.layouts.get(e.ty).repr)
                 && is_aggregate(cx.program, e.ty)
-                && !compared.contains(kind)
+                && !compared.contains(&library)
             {
-                compared.push(*kind);
+                compared.push(library);
                 _ = writeln!(text, "MOS_SAME_LAYOUT({}, {library});", c_type.trim_end());
             }
             all.push(format!("&{name}"));
@@ -338,6 +341,7 @@ pub(crate) fn kind_of(program: &Program, ty: mosaic_ir::TyId) -> ValueKind {
             Some("Font") => ValueKind::Font,
             Some("Shadow") => ValueKind::Shadow,
             Some("Transition") => ValueKind::Transition,
+            Some("Motions") => ValueKind::Motion,
             Some("IconData") => ValueKind::Icon,
             _ => ValueKind::F32,
         },

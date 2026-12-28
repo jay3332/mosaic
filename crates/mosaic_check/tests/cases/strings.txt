@@ -104,8 +104,6 @@ const same: bool = pattern == "\\d+ \"\$name\" \${name}"
 const count: int = #"{name}"#
 component A { Text(#"C:\new"#); Text(on: #"a"#); let a = #"b"# }
 func path(of: string) -> bool = match of { case #"C:\"# => true case #"C:\"# => false case _ => false }
->> warning syntax.interpolation 3:50 `{name}`: `{name}` is plain text here; interpolation is `${name}`
->>   fix (likely): add `$`: 3:50 `` -> `$`
 >> type.mismatch 4:20 `#"{name}"#`: this is a `string`, and an `int` is expected
 >>   note: `int.parse(#"{name}"#)` reads a number, and gives `none` for other texts
 >> component.root 5:33 `Text(on: #"a"#)`: a component has one root view, and this is another one
@@ -135,3 +133,25 @@ func main() {
 >>   fix (likely): put its items in a row: 7:17 `` -> `.join(", ")`
 >> type.not_describable 8:11 `points`: a `List<Point>` has no text
 >>   note: `.map(item => …).join(", ")` puts something of each item in a row
+
+## a fix for a name in a text writes `{ }`, because more than a name needs them there
+struct Money {
+  cents: int
+  const least = 1
+  func shown() -> string = "$cents of $least"
+}
+component Sized { Text("$width x $height") }
+component Spaced { property space: string; Text("$space and ${space}") }
+enum Mood { case calm; case busy }
+func shown(mood: Mood, name: string?) -> string = "$mood$name"
+>> name.unknown 4:40 `least`: `least` is a constant of the type, so it needs the type before it
+>>   fix (certain): use `Money.least`: 4:40 `least` -> `{Money.least}`
+>> name.unknown 6:26 `width`: there is no name `width` here
+>>   fix (likely): use `self.width`, the width of the component: 6:26 `width` -> `{self.width}`
+>> name.unknown 6:35 `height`: there is no name `height` here
+>>   fix (likely): use `self.height`, the height of the component: 6:35 `height` -> `{self.height}`
+>> type.not_describable 9:53 `mood`: a `Mood` has no text
+>>   fix (likely): use the name of the case: 9:53 `mood` -> `{mood.name}`
+>> type.not_describable 9:58 `name`: a `string?` can be `none`, which has no text
+>>   note: `??` gives a value for that case: `${x ?? …}`
+>>   fix (likely): use an empty text for `none`: 9:58 `name` -> `{name ?? ""}`

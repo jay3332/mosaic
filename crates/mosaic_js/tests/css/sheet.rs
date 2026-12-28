@@ -350,6 +350,62 @@ fn motions_are_played_by_the_sheet_where_they_can_be() {
 }
 
 #[test]
+fn each_part_has_its_own_motion() {
+    let program = Program::default();
+    let linear = |ms: f64| variant(1, [ms, 0.0, 0.0, 1.0, 1.0, 0.0].map(float).to_vec());
+    let none = || make(ExprKind::None, TypeTable::VOID);
+    let view = |animate: Expr| {
+        let base = vec![(PropId::Animate, value(&animate))];
+        // Only what changes is moved.
+        let hovered = vec![
+            (PropId::Background, StyleValue::Token(TokenId(2))),
+            (PropId::Opacity, value(&float(0.5))),
+        ];
+        let rules = vec![when(Cond::Interaction(Interaction::Hovered), hovered)];
+        (NodeKind::Column, Style { base, rules })
+    };
+    let views = [
+        view(structure(vec![
+            linear(120.0),
+            none(),
+            none(),
+            linear(60.0),
+            none(),
+        ])),
+        view(structure(vec![
+            none(),
+            none(),
+            none(),
+            none(),
+            linear(60.0),
+        ])),
+        // The same as without parts.
+        view(structure(vec![
+            linear(120.0),
+            none(),
+            none(),
+            none(),
+            none(),
+        ])),
+    ];
+    let sheet = sheet(&program, Options::default(), &views);
+    let text = own(&sheet);
+    for wanted in [
+        "background .06s linear",
+        "opacity .12s linear",
+        "background 0s",
+        "opacity .06s linear",
+        "transition:.12s linear;transition-property:",
+    ] {
+        assert!(text.contains(wanted), "{wanted} isn't in {text}");
+    }
+    let Some(Played::Script { text, .. }) = &sheet.views.raw[0].animate else {
+        panic!("the runtime moves its place")
+    };
+    assert!(text.starts_with("{_ease:'linear',_ms:120,") && text.contains("_parts:[{"));
+}
+
+#[test]
 fn equal_rules_are_shared() {
     let program = Program::default();
     let style = |list: &[(PropId, f64)]| Style {

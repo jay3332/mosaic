@@ -28,8 +28,25 @@ static inline void skip(TSLexer *lexer) { lexer->advance(lexer, true); }
 
 static inline bool is_break(int32_t c) { return c == '\n' || c == '\r'; }
 
+// What is no letter outside of ASCII: signs, punctuation, arrows and shapes, their forms for East Asian text, and emoji.
+static const int32_t NO_LETTERS[][2] = {
+    {0x80, 0xa9},     {0xab, 0xb4},     {0xb6, 0xb9},     {0xbb, 0xbf},     {0xd7, 0xd7},
+    {0xf7, 0xf7},     {0x2000, 0x2bff}, {0x3000, 0x3004}, {0x3008, 0x3020}, {0xe000, 0xf8ff},
+    {0xff00, 0xff20}, {0xff3b, 0xff40}, {0xff5b, 0xff65}, {0x1f000, 0x1faff},
+};
+
+// `iswalpha` knows the others only if the program has set a locale.
+static bool is_other_letter(int32_t c) {
+    for (size_t i = 0; i < sizeof(NO_LETTERS) / sizeof(NO_LETTERS[0]); i++) {
+        if (c >= NO_LETTERS[i][0] && c <= NO_LETTERS[i][1]) {
+            return false;
+        }
+    }
+    return c > 0x7f;
+}
+
 static inline bool is_name_start(int32_t c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (c > 0x7f && iswalpha((wint_t)c));
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || is_other_letter(c);
 }
 
 static inline bool is_name_part(int32_t c) { return is_name_start(c) || (c >= '0' && c <= '9'); }
@@ -136,6 +153,21 @@ static bool skip_string(TSLexer *lexer, unsigned depth) {
     return false;
 }
 
+// After an opening `'`: moves past the character. False when it isn't closed on its line.
+static bool skip_character(TSLexer *lexer) {
+    while (!lexer->eof(lexer) && !is_break(lexer->lookahead)) {
+        int32_t c = lexer->lookahead;
+        advance(lexer);
+        if (c == '\'') {
+            return true;
+        }
+        if (c == '\\') {
+            advance(lexer);
+        }
+    }
+    return false;
+}
+
 // After an opening bracket: moves past the one that closes it. False when there is none, on the same line unless
 // `multiline`, or when another kind of bracket is closed first.
 static bool skip_code(TSLexer *lexer, int32_t close, bool multiline, unsigned depth) {
@@ -158,6 +190,19 @@ static bool skip_code(TSLexer *lexer, int32_t close, bool multiline, unsigned de
                 break;
             case '"':
                 closed = skip_string(lexer, depth + 1);
+                break;
+            case '\'':
+                closed = skip_character(lexer);
+                break;
+            case '/':
+                if (lexer->lookahead == '*') {
+                    advance(lexer);
+                    skip_block_comment(lexer);
+                } else if (lexer->lookahead == '/') {
+                    while (!lexer->eof(lexer) && !is_break(lexer->lookahead)) {
+                        advance(lexer);
+                    }
+                }
                 break;
             case '#':
                 // The first one is behind already.
@@ -348,8 +393,17 @@ static enum Follower follower_of(const char *word) {
 // `raw (a + b)` and `raw -1` have keywords; `state = 1`, `raw(a)`, `raw.a` and `raw - 1` have names.
 static bool is_followed(TSLexer *lexer, enum Follower follower, bool is_expect) {
     bool spaced = false;
-    while (lexer->lookahead == ' ' || lexer->lookahead == '\t') {
+    while (lexer->lookahead == ' ' || lexer->lookahead == '\t' || lexer->lookahead == '/') {
         spaced = true;
+        if (lexer->lookahead == '/') {
+            advance(lexer);
+            if (lexer->lookahead != '*') {
+                return false;
+            }
+            advance(lexer);
+            skip_block_comment(lexer);
+            continue;
+        }
         advance(lexer);
     }
     int32_t c = lexer->lookahead;
@@ -370,12 +424,13 @@ static bool is_followed(TSLexer *lexer, enum Follower follower, bool is_expect) 
         if (follower == NAME_FOLLOWS && strcmp(next, "if") == 0) {
             return false;
         }
-        // `for x in state key x.id`, but `property key: string`
-        if (strcmp(next, "key") == 0 || strcmp(next, "where") == 0) {
+        // `for x in state key x.id` and `watch state needs { net } { … }`, but `property key: string`
+        bool is_needs = follower == NAME_FOLLOWS && strcmp(next, "needs") == 0;
+        if (is_needs || strcmp(next, "key") == 0 || strcmp(next, "where") == 0) {
             while (lexer->lookahead == ' ') {
                 advance(lexer);
             }
-            return !is_name_start(lexer->lookahead);
+            return is_needs ? lexer->lookahead != '{' : !is_name_start(lexer->lookahead);
         }
         return true;
     }

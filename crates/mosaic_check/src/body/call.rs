@@ -13,11 +13,12 @@ use super::target::known_types;
 use super::{Body, Direct, Ret, VarKind, Want};
 use crate::assets::Wanted;
 use crate::checker::Mention;
+use crate::comps::{Sort, ViewSig};
 use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
 use crate::members::TypeOrName;
 use crate::syms::sym;
-use crate::text::is_inside;
+use crate::text::{is_inside, list_of_names};
 
 impl<'a> Body<'_, 'a> {
     /// `f(a, b: c)`
@@ -97,7 +98,10 @@ impl<'a> Body<'_, 'a> {
                 object,
                 mutating,
             } => {
-                let (func, known) = self.choose(&funcs, given);
+                let Some((func, known)) = self.choose(&funcs, given) else {
+                    self.quietly(given);
+                    return self.error(given.span);
+                };
                 match (this, object) {
                     (Some(this), Some(object)) if mutating.contains(&func) => {
                         self.call_mutating(func, known, *this, object, given, want)
@@ -204,7 +208,7 @@ impl<'a> Body<'_, 'a> {
                 if self.c.services[id].made.is_some() =>
             {
                 match self.c.services[id].made.clone() {
-                    Some(sig) => self.make_service(&sig, given),
+                    Some(sig) => self.service_alone(&sig, given),
                     None => self.error(given.span),
                 }
             }
@@ -285,7 +289,7 @@ impl<'a> Body<'_, 'a> {
         }
         if let ast::ItemKind::Service(_) = self.c.others[id].item.kind {
             return match self.c.view_sig(id) {
-                Some(sig) => self.make_service(&sig, given),
+                Some(sig) => self.service_alone(&sig, given),
                 None => {
                     self.quietly(given);
                     self.error(given.span)
@@ -295,6 +299,42 @@ impl<'a> Body<'_, 'a> {
         self.quietly(given);
         self.not_a_value(Def::Other(id), given.name);
         self.error(given.span)
+    }
+
+    /// `let clock = TestClock()`: a service that belongs to no place of the program. Nothing runs its `mount` and nobody hears
+    /// what it changes, so only tests and what they call can make one.
+    fn service_alone(&mut self, sig: &Arc<ViewSig>, given: Given<'a>) -> Expr {
+        if !self.is_of_program() {
+            return self.make_service(sig, given);
+        }
+        self.quietly(given);
+        let name = self.c.text(given.name);
+        let mut diagnostic = Diagnostic::error(
+            "name.not_a_value",
+            given.name,
+            format!("`{name}` can only make a service for a place of the program, or in a test"),
+        );
+        if let Some(note) = self.how_to_provide(sig, name) {
+            diagnostic = diagnostic.note(note);
+        }
+        self.report(diagnostic);
+        self.error(given.span)
+    }
+
+    /// Whether the code belongs to an instance of the program or is evaluated before it starts, and isn't a function that a
+    /// test could call.
+    pub(super) fn is_of_program(&self) -> bool {
+        let sort = self.inside.map(|(comp, _)| self.c.comps[comp].sort);
+        self.is_constant || matches!(sort, Some(Sort::Component | Sort::Service(_)))
+    }
+
+    /// How an implementation of a service gets its place, for messages.
+    pub(super) fn how_to_provide(&self, sig: &ViewSig, name: &str) -> Option<String> {
+        let implements = self.c.program.comps[sig.comp()?].implements.as_ref()?;
+        let service = self.c.program.services[implements.service].name;
+        Some(format!(
+            "`provide {service} = {name}(…) {{ … }}` makes one for the views inside, and `app` one for the whole program"
+        ))
     }
 
     /// Checks the arguments of something that takes none.
@@ -393,6 +433,9 @@ impl<'a> Body<'_, 'a> {
         self.called(func, given);
         if callee.sig.name == "types" {
             self.shortcut_given(called.ret, given);
+        }
+        if called.ret == TypeTable::VIEW {
+            self.c.gives_types(&called.type_args);
         }
         let value = self.finish_call(func, this, called, &callee.sig, given);
         if is_map {
@@ -568,6 +611,8 @@ impl<'a> Body<'_, 'a> {
             Object::Written(e) => e.span,
             Object::SelfValue => this.span,
         };
+        // Behind a `?.` it can be read once more.
+        let read = (!self.chain.is_empty()).then(|| this.clone());
         let place = self.place(this, object, how);
         let place = place.and_then(|p| Some((self.behind(&p, whole, how)?, p)));
         let called = self.call_with(&callee, given, want);
@@ -576,8 +621,8 @@ impl<'a> Body<'_, 'a> {
             return Expr::new(ExprKind::Error, called.ret, given.span);
         };
         debug_assert_eq!(place.ty, this_ty);
-        if let Some(behind) = behind {
-            return self.call_behind(place, &behind, func, called, given.span);
+        if let (Some(behind), Some(read)) = (behind, read) {
+            return self.call_behind(place, read, &behind, func, called, given.span);
         }
         self.changed(&place, given.name);
         let expr = Expr::new(
@@ -737,12 +782,13 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Of functions with the same name, the one that the arguments are for.
+    /// Of functions with the same name, the one that the arguments are for. If only a label could say which one that is, and
+    /// there is none, this is reported.
     fn choose(
         &mut self,
         funcs: &[(FuncId, Vec<Option<TyId>>)],
         given: Given<'a>,
-    ) -> (FuncId, Vec<Option<TyId>>) {
+    ) -> Option<(FuncId, Vec<Option<TyId>>)> {
         let fits = |sig: &Sig| {
             let mut has = vec![false; sig.params.len()];
             let mut next = 0;
@@ -765,34 +811,84 @@ impl<'a> Body<'_, 'a> {
             let mut params = sig.params.iter().zip(&has);
             params.all(|(p, has)| *has || p.has_default)
         };
-        let found = funcs.iter().find(|(f, _)| fits(&self.c.sig(*f)));
+        let sigs: Vec<Arc<Sig>> = funcs.iter().map(|(f, _)| self.c.sig(*f)).collect();
+        let found = sigs.iter().position(|sig| fits(sig));
+        if let Some(found) = found.filter(|_| sigs.len() > 1) {
+            let labels = given.args.iter().filter_map(|arg| match &arg.kind {
+                ast::ArgKind::Value { name, .. } => name.map(|name| name.name),
+                _ => None,
+            });
+            let labels: Vec<Symbol> = labels.collect();
+            let sig = &sigs[found];
+            // Also if this one doesn't fit: a function that is added elsewhere must not change what a call means.
+            let could_be = |other: &Arc<Sig>| {
+                sig.takes_as_many(other)
+                    && (sig.has_own_label(other) || other.has_own_label(sig) && fits(other))
+                    && labels.iter().all(|label| other.has_label(*label))
+            };
+            if sigs.iter().any(could_be) {
+                let meant = |s: &&Arc<Sig>| Arc::ptr_eq(*s, sig) || could_be(s);
+                let meant: Vec<&Sig> = sigs.iter().filter(meant).map(|s| &**s).collect();
+                let fitting = meant.iter().copied().filter(|sig| fits(sig)).collect();
+                self.lacks_label(&meant, fitting, given);
+                return None;
+            }
+        }
         // With wrong arguments, one with a similar number of them is most likely meant.
-        let found = found.or_else(|| {
-            funcs
-                .iter()
-                .min_by_key(|(f, _)| self.c.sig(*f).params.len().abs_diff(given.args.len()))
-        });
-        let found = found.unwrap_or(&funcs[0]).clone();
+        let near = |sig: &Arc<Sig>| sig.params.len().abs_diff(given.args.len());
+        let nearest = || (0..sigs.len()).min_by_key(|i| near(&sigs[*i]));
+        let found = funcs[found.or_else(nearest).unwrap_or(0)].clone();
         if let Some(def) = self.c.funcs[found.0].def {
             self.c.index.refer(given.name, def);
         }
-        found
+        Some(found)
+    }
+
+    /// Reports a call that could be meant for each of these functions, of which some fit.
+    fn lacks_label(&mut self, meant: &[&Sig], fitting: Vec<&Sig>, given: Given<'a>) {
+        let heads = meant.iter().map(|sig| self.c.show_head(sig));
+        let mut diagnostic = Diagnostic::error(
+            "call.arguments",
+            given.name,
+            format!(
+                "there are {}, so this needs a label that says which one is meant",
+                list_of_names(heads)
+            ),
+        );
+        let status = match fitting.len() {
+            1 => FixStatus::Certain,
+            _ => FixStatus::Likely,
+        };
+        let is_unnamed =
+            |arg: &&ast::Arg| matches!(&arg.kind, ast::ArgKind::Value { name: None, .. });
+        for sig in fitting {
+            let unnamed = given.args.iter().filter(is_unnamed);
+            let edits = unnamed.zip(&sig.params).map(|(arg, param)| Edit {
+                span: arg.span.at_start(),
+                text: format!("{}: ", param.name),
+            });
+            let title = format!("call `{}`", self.c.show_head(sig));
+            diagnostic = diagnostic.fix_edits(status, title, edits.collect());
+        }
+        self.report(diagnostic);
     }
 
     // Making values
 
+    /// Makes a struct with its own signature, or with that of an alias.
     pub(super) fn make_struct(
         &mut self,
         id: StructId,
+        sig: Arc<Sig>,
         known: Vec<Option<TyId>>,
         given: Given<'a>,
         want: Want,
     ) -> Expr {
         if self.c.hidden_fields(id, self.env.module).next().is_some() {
-            return self.make_elsewhere(id, known, given, want);
+            return self.make_elsewhere(id, &sig, known, given, want);
         }
         let callee = Callee {
-            sig: self.c.struct_sig(id),
+            sig,
             known,
             this: None,
             defaults: Defaults::Struct(id),

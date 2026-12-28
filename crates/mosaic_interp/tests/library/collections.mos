@@ -169,3 +169,43 @@ test "two items change places" {
   list.swap(1, 1)
   expect list == [3, 2, 1]
 }
+
+struct Job { name: string, done: bool = false }
+
+struct Board {
+  jobs: List<Job>
+  names: List<string> = []
+
+  mutating func each(change: (Job) -> Job) {
+    for i in jobs.indices { jobs[i] = change(jobs[i]) }
+  }
+  mutating func note(name: () -> string) {
+    for _ in 1..2 { names.push(name()) }
+  }
+}
+
+func board() -> Board = Board([Job("a", done: true), Job("b", done: true), Job("c", done: true)])
+
+test "a function has the values from before, also while they are changed in place" {
+  var one = board()
+  one.each(job => job.with(done: !one.jobs.all(j => j.done)))
+  expect one.jobs.map(j => j.done) == [false, false, false]
+
+  // The list alone, a list in a list, and a text that grows.
+  var jobs = one.jobs
+  var boards = [board(), board()]
+  boards[0].each(job => job.with(name: "${job.name}${boards[0].jobs.filter(j => j.done).count}"))
+  boards[1].each(job => job.with(done: false, name: "${boards[1].jobs.filter(j => j.done).count}"))
+  expect boards[0].jobs.map(j => j.name) == ["a3", "b3", "c3"]
+  expect boards[1].jobs.map(j => j.name) == ["3", "3", "3"]
+
+  one.note(() => "${one.names.count}")
+  one.note(() => "${one.names.count}")
+  expect one.names == ["0", "0", "2", "2"]
+
+  var numbers = [3, 1, 2]
+  numbers.remove_where(x => x < numbers[0])
+  expect numbers == [3]
+  expect jobs.count == 3
+  jobs = []
+}

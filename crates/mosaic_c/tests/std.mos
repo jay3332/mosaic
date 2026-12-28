@@ -10,6 +10,8 @@ enum Shape { case dot, case box(w: int, h: int), case named(string, Color3?), ca
 enum Task2 { case open(Row), case done(at: float, by: string?), case none_yet }
 type Even = int where self % 2 == 0
 type Short = string where self.count <= 5
+type Far = int where 10 / self > 1
+type Rising = List<int> where self[0] < self[1]
 
 // Whole numbers.
 func ints(a: int, b: int) -> (int, int, int) = (a + b, a - b, a * b)
@@ -123,6 +125,11 @@ func numbered(xs: List<string>) -> List<(int, string)> = xs.enumerated().reverse
 func flat(xs: List<List<int>>) -> List<int> = xs.flat_map(x => x)
 func groups(rows: List<Row>) -> Map<int, List<Row>> = rows.grouped(r => r.n.modulo(3))
 func chunks(xs: List<int>, n: int) -> List<List<int>> = xs.chunked(n)
+func no_chunks(xs: List<int>) -> List<List<int>> = xs.chunked(0)
+func lowest(xs: List<int>) -> int = xs.index_of_min()
+func powers(a: int, n: int) -> int = (a % 5).pow(n % 14)
+func less_than_no_power(a: int) -> int = a.pow(-1)
+func in_base(a: int, base: NumberBase) -> (string, int?) = (a.text(base: base), int.parse(a.text(base: base), base: base))
 func found(rows: List<Row>, n: int) -> (Row?, int?) = (rows.find(r => r.n > n), rows.find_index(r => r.n == n))
 func uniques(xs: List<string>) -> List<string> = xs.unique()
 func total(xs: List<float>) -> float = xs.sum()
@@ -284,6 +291,8 @@ func as_even(x: int) -> Even? = Even.from(x)
 func half(x: Even) -> int = x / 2
 func use_even(x: int) -> int = if let e = Even.from(x) { half(e) } else { 0 }
 func as_short(s: string) -> Short? = Short.from(s)
+func far_ones(a: int, b: List<int>) -> (bool, bool) = (Far.from(a) == none, Rising.from(b) == none)
+func not_far(a: int) -> int = if Far.from(a) == none { 10 / a } else { a }
 
 // JSON.
 func row_json(r: Row, pretty: bool) -> string = json.encode(r, pretty: pretty)
@@ -582,4 +591,34 @@ func vector_steps(a: float3, b: float3, n: float) -> List<float3> {
 func vector_points(a: Point, b: Point, n: int) -> (Point, float2, float4) {
   let v = float2(a.x / 1px, b.y / 1px)
   return ((a + b) * 0.5 - a * n, v * v - v / n, float4(v.x, v.y, 1, 0).mix(float4.zero, 25%))
+}
+
+// A lambda has the values from before, also while a function that calls it changes them in place.
+struct Job { name: string, done: bool }
+struct Board {
+  jobs: List<Job>
+  names: List<string> = []
+  mutating func each_job(change: (Job) -> Job) { for i in jobs.indices { jobs[i] = change(jobs[i]) } }
+  mutating func note(name: () -> string) { for _ in 1..2 { names.push(name()) } }
+}
+func own_jobs(names: List<string>, done: bool) -> List<Job> {
+  var board = Board(names.map(name => Job(name, done: done)))
+  board.each_job(job => job.with(done: !board.jobs.all(j => j.done)))
+  return board.jobs
+}
+func own_jobs_in_a_list(names: List<string>) -> List<Job> {
+  var boards = [Board(names.map(name => Job(name, done: true))), Board([])]
+  boards[0].each_job(job => job.with(done: false, name: "${job.name}${boards[0].jobs.filter(j => j.done).count}"))
+  return boards[0].jobs
+}
+func own_names(names: List<string>) -> List<string> {
+  var board = Board([], names: names)
+  board.note(() => "${board.names.count}")
+  board.note(() => board.names.last ?? "none")
+  return board.names
+}
+func own_numbers(numbers: List<int>) -> List<int> {
+  var all = numbers
+  all.remove_where(x => x < all[0])
+  return all
 }

@@ -5,16 +5,15 @@ use std::collections::BTreeSet;
 use mosaic_base::{BitSet, Idx, IndexVec};
 
 use crate::{
-    BinaryOp, BlockId, Cell, CellId, CellKind, CompId, Const, Expr, ExprKind, FuncBody, FuncId,
-    Iter, LocalId, Pattern, PlaceStep, Program, ServiceId, Stmt, StmtKind, Ty, TyId, UnaryOp,
-    intrinsics,
-    types_util::underlying,
+    BlockId, Cell, CellId, CellKind, CompId, Const, Expr, ExprKind, FuncBody, FuncId, Iter,
+    LocalId, Pattern, PlaceStep, Program, ServiceId, Stmt, StmtKind, Ty, TyId, UnaryOp, intrinsics,
+    stops::{is_float, never_stops},
     visit::{Visitor, read},
 };
 
 /// Facts about one function.
 #[derive(Clone, Copy, Default, Debug)]
-pub(super) struct FuncFacts {
+pub(crate) struct FuncFacts {
     /// It has no effects, always ends, and never stops the program.
     pub droppable: bool,
     /// It has no effects.
@@ -53,7 +52,7 @@ struct Failing {
 }
 
 /// Facts about every function of a program.
-pub(super) struct Facts {
+pub(crate) struct Facts {
     pub funcs: IndexVec<FuncId, FuncFacts>,
     /// Functions, each after those it calls, as far as that is possible.
     pub order: Vec<FuncId>,
@@ -337,20 +336,6 @@ impl Facts {
 
 fn has_index(path: &[PlaceStep]) -> bool {
     path.iter().any(|step| !matches!(step, PlaceStep::Field(_)))
-}
-
-fn is_float(program: &Program, ty: TyId) -> bool {
-    match program.types.get(underlying(program, ty)) {
-        Ty::Float | Ty::Float32 => true,
-        Ty::Dim(dim) => *dim != crate::Dim::Bytes,
-        _ => false,
-    }
-}
-
-/// Whether `a op b` with an `a` of this type never stops the program.
-pub(super) fn never_stops(program: &Program, op: BinaryOp, ty: TyId) -> bool {
-    use BinaryOp::*;
-    matches!(op, Eq | Ne | Lt | Le | Gt | Ge | BitAnd | BitOr | BitXor) || is_float(program, ty)
 }
 
 /// Number of expressions and statements.

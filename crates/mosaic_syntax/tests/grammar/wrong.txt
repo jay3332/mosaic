@@ -382,6 +382,14 @@ private func f() {}
 ---
 struct A { private private a: int }
 ---
+const a = "${"""x
+y"""} b"
+---
+const a = "${/* one
+two */ 1}"
+---
+func g() { f() expect() }
+---
 component C { self.Card { } }
 ---
 component C { self.Card(1) { "a" } }

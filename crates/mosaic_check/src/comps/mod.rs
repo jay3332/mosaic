@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use gesture::Phase;
 use mosaic_abi::{Interaction, NodeKind};
-use mosaic_base::{IndexVec, Span, Symbol};
+use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
 use mosaic_ir::{
     BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, Component, Expr, ExprKind, FuncId,
     ServiceId, TyId, TypeTable,
@@ -284,6 +284,13 @@ impl CellInfo<'_> {
             def: None,
         }
     }
+}
+
+/// The error about a member with the name of another one.
+pub(crate) fn second_member(of: &str, name: Ident, first: Span) -> Diagnostic {
+    let text = format!("this {of} already has a member `{}`", name.name);
+    let diagnostic = Diagnostic::error("component.duplicate_member", name.span, text);
+    diagnostic.label(first, "the first one is here")
 }
 
 /// Code that is replaced later, or stays after a mistake.

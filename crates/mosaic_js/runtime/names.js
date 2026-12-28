@@ -2,7 +2,7 @@
 
 /** Every module. The names that they export are different from each other, so that all can be put into one scope. */
 export const modules = [
-  'stop', 'number', 'text', 'value', 'color', 'json', 'moment', 'tree', 'block', 'task', 'watch', 'env', 'event', 'state', 'focus', 'layer', 'field', 'scroll', 'motion', 'style', 'router', 'canvas', 'shader', 'effect', 'ruler', 'arrange', 'service', 'outside', 'test', 'hands', 'extern', 'locale', 'again',
+  'stop', 'number', 'text', 'value', 'color', 'json', 'moment', 'tree', 'block', 'task', 'work', 'watch', 'env', 'event', 'state', 'focus', 'layer', 'field', 'scroll', 'motion', 'style', 'router', 'canvas', 'shader', 'effect', 'ruler', 'arrange', 'service', 'outside', 'test', 'hands', 'extern', 'locale', 'again',
 ];
 
 /**
@@ -19,7 +19,7 @@ export const parts = {
   THEME: 'code that reads values of the theme in force (`startThemes`)',
   WAYS: 'views with a `direction` of their own',
   DIRECTION: 'texts in several languages, one of which is written from right to left',
-  TASKS: 'async functions (`start`)',
+  TASKS: 'async functions (`start`), or ASYNC',
   WATCH: '`watch`, or `followHistory`',
   ASYNC: '`async computed`',
   SETTLE: 'WATCH or ASYNC',
@@ -66,5 +66,6 @@ export const parts = {
   PROBLEM: '`storage.problem`',
   TITLE: '`page` with a `title` (`titled`)',
   STATE: '`self.hovered`, `self.pressed`, `self.focused` (`statesOf`)',
+  LATE: 'an `async computed` that only computes, and so may arrive when it is outdated',
   DEV: 'development builds',
 };

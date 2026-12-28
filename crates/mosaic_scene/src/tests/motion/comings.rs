@@ -463,7 +463,8 @@ fn delays_add_up() {
             duration: 100.0,
             points: [0.0, 0.0, 1.0, 1.0],
             delay: 50.0,
-        },
+        }
+        .into(),
         delay: 30.0,
         ..fade(0.0)
     };

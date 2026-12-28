@@ -217,6 +217,55 @@ fn wrong_estimates_do_not_move_what_is_visible() {
 }
 
 #[test]
+fn upward_from_the_end() {
+    let mut random = Random::new(7);
+    for _ in 0..20 {
+        let gap = random.below(3) as f32 * 2.0;
+        // Those at the start decide what is assumed for the others, and are higher or lower.
+        let (first, others) = (10 + random.below(300), 10 + random.below(90));
+        let height = |n: u32, random: &mut Random| {
+            let most = if n < 20 { first } else { others };
+            5.0 + random.below(most) as f32
+        };
+        let items: Vec<(u32, f32)> = (0..200).map(|n| (n, height(n, &mut random))).collect();
+        let mut l = list(items.clone(), gap);
+        for _ in 0..5 {
+            l.scroll_to(1e9);
+        }
+        let mut up = 0.0;
+        loop {
+            let by = 1.0 + random.below(180) as f32;
+            if l.offset() < by {
+                break;
+            }
+            l.scroll_to(l.offset() - by);
+            up += by;
+            // The end of the last item, and from there upward.
+            let mut y = 200.0 - 3.0 + up;
+            let mut expected = (0, 0.0);
+            for &(n, height) in items.iter().rev() {
+                if y <= 0.0 {
+                    break;
+                }
+                y -= height;
+                expected = (n, y);
+                y -= gap;
+            }
+            if expected.0 == 0 {
+                break;
+            }
+            let found = l.first();
+            assert_eq!(found.0, expected.0, "{up} above the end");
+            assert!(
+                (found.1 - expected.1).abs() < 0.02,
+                "{found:?} {expected:?}"
+            );
+        }
+        assert!(up > 500.0, "{up}");
+    }
+}
+
+#[test]
 fn items_come_and_go_above() {
     let mut random = Random::new(9);
     let r = &mut random;

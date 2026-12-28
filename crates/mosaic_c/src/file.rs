@@ -263,6 +263,7 @@ impl<'a> Pieces<'a> {
                 }
             }
             Item::MapAsync(ty) => cx.define_map_async(self, ty),
+            Item::Work(ty) => cx.define_work(self, ty),
             Item::ResultDrop(ty) => {
                 if self.shared.insert(cx.result_drop_name(ty)) {
                     cx.define_result_drop(self, ty);

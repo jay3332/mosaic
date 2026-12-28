@@ -383,52 +383,6 @@ type High = char where self > '\u{D7FF}'
 func f(c: char) -> High = High.clamp(c)
 test "0" { let _ = f('a') }
 
-=== 5-6.5
-type Fine = Result<int, string> where self is .ok
-func read(n: int) -> Result<int, string> = if n > 0 { .ok(n) } else { .error("nothing to read") }
-func fine(n: int) -> Fine { return Fine.from(.ok(read(n)?)) ?? panic("this is a number") }
-test "0" { let _ = fine(0) }
-
-=== 5-6.6 quantifiers
-type Small = int where self < 10
-struct Stock {
-  left: int
-  mutating func refill() -> bool { left = 100; return true }
-}
-func f(s: Stock) -> Small {
-  var t = s
-  if t.left >= 10 { return 1 }
-  let _ = forall x in [1, 2] { t.refill() }
-  return t.left
-}
-test "0" { let _ = f(Stock(5)) }
-
-=== 5-6.6 quantifiers
-type Small = int where self < 10
-func need(it: Small) -> bool = true
-component App {
-  state left: int = 5
-  func spoil() -> bool { left = 100; return true }
-  func work() -> bool {
-    if left >= 10 { return false }
-    let any = exists x in [1, 2] where spoil() { x > 2 }
-    return any || need(left)
-  }
-  mount { let _ = work() }
-  Text("")
-}
-test "0" { let _ = render App() }
-
-=== 5-6.6 quantifiers
-type Small = int where self < 10
-func need(it: Small) -> bool = true
-func f(n: int) -> bool {
-  var left = n
-  if left >= 10 { return false }
-  return forall x in [1, 2] { if need(left) { left = 100; true } else { false } }
-}
-test "0" { let _ = f(5) }
-
 === 9-10.2 exits
 type Small = int where self < 10
 func leaving(it: Small) -> Transition = .fade

@@ -33,8 +33,10 @@ const SAME: &[(&str, &str)] = &[
     ("date_iso", "mos_date_iso"),
     ("date_parse", "mos_date_parse"),
     ("float.floored", "mos_floor"),
+    ("float.multiply_add", "mos_fma"),
     ("float.parse", "mos_f64_parse"),
     ("float.sqrt", "mos_sqrt"),
+    ("float32.multiply_add", "mos_fmaf"),
     ("image.bytes", "mos_image_bytes"),
     ("image.pixels", "mos_image_pixels"),
     ("image.url", "mos_image_url"),
@@ -126,6 +128,10 @@ impl<'p> Fun<'_, 'p> {
             let vals = self.looked(args);
             let at = format!(", {}", self.cx.at(e.span));
             return self.call_of(function, &vals, &at, e.ty, STOPS);
+        }
+        // Finding a value out again is slower, but right.
+        if name == mosaic_ir::background::ONCE {
+            return self.wanted(&args[0], Want::Own);
         }
         if let Some(val) = self.locale_intrinsic(name, args, e) {
             return val;

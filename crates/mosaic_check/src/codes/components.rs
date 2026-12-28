@@ -285,7 +285,7 @@ component Name {
     error(
         "component.endless",
         "A component that never ends",
-        "The component always shows itself, directly or through others, so there would be no end to what is shown. Something has to decide whether there is one more: an `if`, or a `for` over the parts that are left.",
+        "The component always shows itself, directly or through others, so there would be no end to what is shown. Something has to decide whether there is one more: an `if`, or a `for` over the parts that are left. A `Router` in the view of a `route` would show this view again, so it belongs to what a window shows.",
         r#"
 component Comment {
   property text: string
@@ -791,7 +791,7 @@ component Names {
     error(
         "view.key",
         "The items need a key",
-        "Something in the loop has a memory: a state, a text field, or a transition. When the list changes, a key tells which item is which. Write one that stays the same: `for item in items key item.id { … }`.",
+        "Something in the loop has a memory: a state, a text field, a transition, or a gesture or service with a state. When the list changes, a key tells which item is which. Write one that stays the same: `for item in items key item.id { … }`.",
         r#"
 component Names {
   property names: List<string>
@@ -805,6 +805,31 @@ component Names {
   property names: List<string>
   Column {
     for name in names key name { Text(name, enter: .fade) }
+  }
+}
+"#,
+    ),
+    warning(
+        "view.lazy",
+        "All items are made at once",
+        "A column with `lazy` makes only the items that can be seen, if each of them is exactly one view. Put a `Column` or `Row` around everything that belongs to an item.",
+        r#"
+component Names {
+  property names: List<string>
+  Scroll {
+    Column(lazy: true) {
+      for name in names { Text(name); Divider() }
+    }
+  }
+}
+"#,
+        r#"
+component Names {
+  property names: List<string>
+  Scroll {
+    Column(lazy: true) {
+      for name in names { Column { Text(name); Divider() } }
+    }
   }
 }
 "#,

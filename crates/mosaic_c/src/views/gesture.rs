@@ -261,10 +261,15 @@ impl<'c, 'p> Views<'c, 'p> {
         args: &'q [Expr],
         e: &'q Expr,
     ) -> Option<Val> {
-        if site.is_some()
-            && let Some(done) = of_instance("&self->inst", fun, name, args, e)
-        {
-            return Some(done);
+        if let Some(site) = site {
+            // A gesture has no views itself.
+            let of = match site.plan.comp.kind {
+                CompKind::Gesture { .. } => "mos_user(&self->inst)",
+                _ => "&self->inst",
+            };
+            if let Some(done) = of_instance(of, fun, name, args, e) {
+                return Some(done);
+            }
         }
         match name {
             "claim" if site.is_some() => {

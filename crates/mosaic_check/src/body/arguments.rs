@@ -19,7 +19,7 @@ impl<'a> Body<'_, 'a> {
         }
         let parens = given.parens?;
         let open = Span::new(parens.file, given.name.start, parens.start + 1);
-        let close = Span::new(parens.file, parens.end - 1, parens.end);
+        let close = self.c.closing(parens, ')');
         (self.c.text(open) == format!("{name}(")).then(|| {
             vec![
                 Edit {
@@ -347,6 +347,9 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn unknown_argument(&mut self, sig: &Sig, name: Ident, given: &[Option<Span>]) {
+        if let Some(diagnostic) = self.motion_of_property(sig, name) {
+            return self.report(diagnostic);
+        }
         let free = sig.params.iter().zip(given).filter(|(_, g)| g.is_none());
         let free: Vec<&str> = free
             .map(|(p, _)| p.name.as_str())

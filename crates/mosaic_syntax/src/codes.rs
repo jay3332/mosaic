@@ -250,7 +250,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "syntax.too_deep",
-        "Code may be nested up to 256 levels deep.",
+        "Code may be nested up to 250 levels deep.",
     ),
     (
         "syntax.try",

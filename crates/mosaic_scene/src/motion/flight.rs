@@ -69,6 +69,11 @@ impl Flight {
         self.end = self.start + most * 1000.0;
     }
 
+    /// Makes it end no earlier than this, for one that belongs together with others.
+    pub fn lasts_until(&mut self, end: f64) {
+        self.end = self.end.max(end);
+    }
+
     /// Whether it takes any time at all.
     pub fn is_over(&self, now: f64) -> bool {
         now >= self.end
@@ -107,6 +112,14 @@ impl Flight {
 
     /// When something is different from now, if ever.
     pub fn next(&self, now: f64) -> Option<f64> {
-        (now < self.end).then(|| now.max(self.start.min(self.end)))
+        if now >= self.end {
+            return None;
+        }
+        if now < self.start {
+            return Some(self.start.min(self.end));
+        }
+        let step = self.way.next_step((now - self.start) / 1000.0);
+        let step = step.map_or(now, |step| self.start + step * 1000.0);
+        Some(step.clamp(now, self.end))
     }
 }

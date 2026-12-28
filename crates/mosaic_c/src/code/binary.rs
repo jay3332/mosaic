@@ -74,10 +74,9 @@ impl<'p> Fun<'_, 'p> {
         let val = self.expr(a);
         let at_line = self.cx.at(whole.span);
         match (op, &self.cx.layouts.get(a.ty).repr) {
-            (UnaryOp::Not, Repr::Bool) => match val.text.strip_prefix('!') {
-                Some(inner) if val.prec == prec::UNARY => Val::new(inner, prec::UNARY, val.fx),
-                _ => Val::new(format!("!{}", val.at(prec::UNARY)), prec::UNARY, val.fx),
-            },
+            (UnaryOp::Not, Repr::Bool) => val.without_not().unwrap_or_else(|| {
+                Val::new(format!("!{}", val.at(prec::UNARY)), prec::UNARY, val.fx)
+            }),
             (UnaryOp::Not, Repr::Int(ty)) => {
                 let text = format!("~{}", val.at(prec::UNARY));
                 let text = if is_small(*ty) {

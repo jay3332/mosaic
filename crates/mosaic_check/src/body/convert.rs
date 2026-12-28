@@ -21,7 +21,7 @@ enum Step {
     Case(TyId, u32),
     /// By a function of the library with one parameter, such as `Insets.all`.
     Call(FuncId, TyId),
-    /// Into a struct whose first field is the value, and the others have their defaults.
+    /// Into a struct whose first field is the value, which can be optional there, and the others have their defaults.
     First(TyId),
     /// `true` and `false` become these cases or numbers.
     Bool(TyId),
@@ -104,6 +104,7 @@ impl Checker<'_> {
                         Some(Step::Call(func, to))
                     }
                     (TypeTable::COLOR, "Border") => Some(Step::First(to)),
+                    (_, "Motions") if self.is_motion(from) => Some(Step::First(to)),
                     _ => None,
                 }
             }
@@ -143,6 +144,13 @@ impl Checker<'_> {
         }
     }
 
+    fn is_motion(&self, ty: TyId) -> bool {
+        match self.kind(ty) {
+            Ty::Enum(id, _) => self.lang.enums.get(&Symbol::new("Motion")) == Some(id),
+            _ => false,
+        }
+    }
+
     /// The number of a case by its name.
     pub(crate) fn case_number(&self, ty: TyId, name: &str) -> Option<u32> {
         let Ty::Enum(id, _) = self.kind(ty) else {
@@ -178,8 +186,17 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Converts a value, or gives it back.
+    /// Converts a value, or gives it back. Reports a whole number that has lost its rest in a division and becomes a `float`.
     pub(super) fn try_convert(&mut self, value: Expr, to: TyId) -> Result<Expr, Expr> {
+        if let Some(lost) = self.lost_fraction(&value, self.c.below_optionals(to)) {
+            self.report(lost);
+            return Ok(Expr::new(ExprKind::Error, to, value.span));
+        }
+        self.convert_whole(value, to)
+    }
+
+    /// The same where the whole number is meant, as in `float(i / columns)` and `height * (i / columns)`.
+    pub(super) fn convert_whole(&mut self, value: Expr, to: TyId) -> Result<Expr, Expr> {
         if value.ty == to || self.c.is_open(to) {
             return Ok(value);
         }
@@ -218,7 +235,17 @@ impl<'a> Body<'_, 'a> {
                 };
                 let fields = &self.c.program.structs[id].fields;
                 let types: Vec<TyId> = fields.iter().map(|f| f.ty).collect();
-                let mut values = vec![value];
+                let first = types.first().copied().unwrap_or(value.ty);
+                let is_there = matches!(self.c.kind(first), Ty::Optional(of) if *of == value.ty);
+                let mut values = vec![if is_there {
+                    Expr::new(
+                        ExprKind::Convert(Conversion::Wrap, Box::new(value)),
+                        first,
+                        span,
+                    )
+                } else {
+                    value
+                }];
                 for (i, ty) in types.into_iter().enumerate().skip(1) {
                     let of = crate::decl::DefaultOf::Field(id, i as u32);
                     values.push(self.use_default(of, &[], ty, span));

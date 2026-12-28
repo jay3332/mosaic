@@ -92,6 +92,9 @@ const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/views.mos",
     "crates/mosaic_js/tests/programs/windows.mos",
     "crates/mosaic_js/tests/programs/states.mos",
+    "crates/mosaic_interp/tests/library/background.mos",
+    "crates/mosaic_interp/tests/library/arrivals.mos",
+    "crates/mosaic_c/tests/programs/works.mos",
     "crates/mosaic_interp/tests/library/direction.mos",
     "crates/mosaic_interp/tests/library/own_sizes.mos",
     "crates/mosaic_js/tests/programs/defaults.mos",
@@ -198,6 +201,25 @@ fn test_blocks_in_node() {
             .iter()
             .any(|name| wrong.contains(&format!("{name:?}")))
     });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Any other program, or all in a folder, to look into something: `FILE=…`.
+#[test]
+#[ignore = "needs a file"]
+fn test_blocks_of_a_file_in_node() {
+    let file = std::env::var("FILE").expect("FILE is the path of a program");
+    let mut files = vec![file.clone()];
+    if let Ok(folder) = std::fs::read_dir(&file) {
+        let paths = folder.map(|file| file.expect("a file").path());
+        let paths = paths.filter(|path| path.extension().is_some_and(|end| end == "mos"));
+        files = paths.map(|path| path.display().to_string()).collect();
+        files.sort();
+    }
+    let all = files.iter();
+    let wrong: Vec<String> = all
+        .flat_map(|path| differences(path, true, run_tests_in_node, &[]))
+        .collect();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 

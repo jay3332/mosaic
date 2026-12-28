@@ -11,7 +11,7 @@ use crate::instance::{Level, Outdated, Scope};
 use crate::plan::{LayerPlan, SlotValue};
 use crate::task::{Body, Task};
 use crate::views::{Item, NodeView, Root, Shown, add_scopes_in, nodes_of};
-use crate::{Trap, Value};
+use crate::{Code, Trap, Value};
 
 impl Runtime {
     /// Removes what some items show while the program goes on without it. How it leaves depends on what is so now.
@@ -75,7 +75,12 @@ impl Runtime {
     ) -> Result<(), Trap> {
         for slot in plan.slots.iter().filter(|slot| slot.leaves) {
             if let SlotValue::Code(part) = &slot.source {
-                let value = self.run_part(part, scope, root)?;
+                // What was true while the view was there may no longer be. If the code stops, the value from before counts.
+                let value = match self.run_part(part, scope, root) {
+                    Ok(value) => value,
+                    Err(trap) if trap.code() == Code::Interrupted => return Err(trap),
+                    Err(_) => continue,
+                };
                 self.set_slot(window, node, layer, slot, &value, scope)?;
             }
         }

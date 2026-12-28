@@ -86,6 +86,42 @@ impl<'a> Body<'_, 'a> {
         });
     }
 
+    /// Reports `go(held)`, `go("held")` and `go .held`, if nothing is called `go`.
+    pub(super) fn report_go(&mut self, go: Ident) -> bool {
+        let Some(comp) = self.gesture().filter(|_| go.name == "go") else {
+            return false;
+        };
+        let after = self.after(go.span);
+        let name = after.trim_start_matches([' ', '(', '.', '"']);
+        let end = name.find(|c: char| !c.is_alphanumeric() && c != '_');
+        let (name, mut rest) = name.split_at(end.unwrap_or(name.len()));
+        if after.trim_start().starts_with('(') {
+            let Some(behind) = rest.trim_start_matches('"').strip_prefix(')') else {
+                return false;
+            };
+            rest = behind;
+        }
+        let phase = Symbol::new(name);
+        if self.c.reach_phase(comp, phase).is_none() {
+            return false;
+        }
+        // It is no name of a value either, which this says already.
+        self.unknown.insert(phase);
+        let end = go.span.end + (after.len() - rest.len()) as u32;
+        let between = Span::new(go.span.file, go.span.end, end);
+        let unknown = Diagnostic::error("name.unknown", go.span, "there is no name `go` here");
+        let text = &self.c.project.sources.file(go.span.file).text[..go.span.start as usize];
+        let before = text.trim_end_matches([' ', '\t']);
+        let is_step = before.ends_with(['{', ';', '\n']) || before.ends_with("=>");
+        self.report(if is_step {
+            let title = format!("write `go {name}`, which changes the phase");
+            unknown.fix(FixStatus::Certain, title, between, format!(" {name}"))
+        } else {
+            unknown.note(format!("`go {name}` changes the phase, and is a statement"))
+        });
+        true
+    }
+
     fn set_phase(&mut self, phase: CellId, number: usize, span: Span) -> Stmt {
         self.effect(EffectKind::Write(Symbol::new("phase")), span);
         let place = Place {

@@ -17,8 +17,8 @@ use crate::comps::specs::Takes;
 use crate::comps::{CompInfo, ViewSig};
 use crate::decl::{
     AliasDecl, AliasId, DefaultOf, Entry, Extend, ExtendId, FuncInfo, Head, Member, MemberId,
-    Module, ModuleId, OpaqueDecl, OpaqueDeclId, Other, OtherId, Owner, Place, Sig, Structural,
-    TypeParams,
+    Module, ModuleId, OpaqueDecl, OpaqueDeclId, Other, OtherId, Owner, ParamSig, Place, Sig,
+    Structural, TypeParams,
 };
 use crate::effects::Effect;
 use crate::externs::ExternInfo;
@@ -99,10 +99,9 @@ pub(crate) struct ServiceInfo<'a> {
     pub members: Map<Symbol, ServiceMember>,
     /// How its own implementation is made, if it has code for everything. Its properties may lack values.
     pub made: Option<Arc<ViewSig>>,
-    /// Where the code of each member is checked, by the places of the members. Other implementations that take it over don't
-    /// report its mistakes again.
-    pub homes: Map<usize, CompId>,
-    /// Stands for the missing implementation, so that the code of the service is checked. It isn't in the program.
+    /// Where its own code is checked: what `made` makes, or `shape`. What takes it over doesn't report its mistakes again.
+    pub home: Option<CompId>,
+    /// Stands for the missing implementation if the service leaves something open. It isn't in the program.
     pub shape: Option<CompId>,
 }
 
@@ -274,6 +273,8 @@ pub(crate) struct Checker<'a> {
     pub unbound: Set<(ModuleId, Symbol)>,
     /// Names of a `let` or `var` with a written type, the types and the values.
     pub typed_lets: Vec<(Span, Span, &'a ast::Expr)>,
+    /// Something with type parameters that shows views is given a type with a `View` for one of them.
+    pub gives_views: bool,
     flags: Vec<Flags>,
 }
 
@@ -392,6 +393,7 @@ impl<'a> Checker<'a> {
             without_trait: Vec::new(),
             unbound: Set::default(),
             typed_lets: Vec::new(),
+            gives_views: false,
             flags: Vec::new(),
         }
     }
@@ -505,6 +507,12 @@ impl<'a> Checker<'a> {
         file.text
             .get(span.start as usize..span.end as usize)
             .unwrap_or("")
+    }
+
+    /// The `}` or `)` at the end of something. It is an empty place where nobody has written it yet.
+    pub fn closing(&self, whole: Span, close: char) -> Span {
+        let is_there = self.text(whole).ends_with(close);
+        Span::new(whole.file, whole.end - u32::from(is_there), whole.end)
     }
 
     /// A type as it is written.
@@ -719,6 +727,21 @@ impl<'a> Checker<'a> {
         ty
     }
 
+    /// The conditions of a refinement type: its own, and those of the types that it is based on.
+    pub fn conditions(&self, id: RefinedId) -> Vec<FuncId> {
+        let mut all = Vec::new();
+        let mut at = Some(id);
+        while let Some(id) = at {
+            let refined = &self.program.refined[id];
+            all.push(refined.condition);
+            at = match self.program.types.get(refined.base) {
+                Ty::Refined(base) => Some(*base),
+                _ => None,
+            };
+        }
+        all
+    }
+
     /// The type below every `?` at the end.
     pub fn below_optionals(&self, mut ty: TyId) -> TyId {
         while let Ty::Optional(inner) = self.program.types.get(ty) {
@@ -864,20 +887,31 @@ impl<'a> Checker<'a> {
             .expect("signatures are resolved before code")
     }
 
+    /// A parameter as it is declared: `x: int`.
+    fn show_param(&self, param: &ParamSig) -> String {
+        let ty = self.show(param.ty);
+        if param.name == Symbol::EMPTY {
+            ty
+        } else {
+            format!("{}: {ty}", param.name)
+        }
+    }
+
     /// The parameters of a function as they are declared.
     pub fn show_params(&self, sig: &Sig) -> String {
-        let params = sig.params.iter().map(|p| {
-            let ty = self.show(p.ty);
-            if p.name == Symbol::EMPTY {
-                format!("`{ty}`")
-            } else {
-                format!("`{}: {ty}`", p.name)
-            }
-        });
+        let params = sig
+            .params
+            .iter()
+            .map(|p| format!("`{}`", self.show_param(p)));
         params.collect::<Vec<_>>().join(", ")
     }
 
-    /// The name of a function for messages: `Track.rename`.
+    /// A function with its parameters: `to(x: int)`.
+    pub fn show_head(&self, sig: &Sig) -> String {
+        let params: Vec<String> = sig.params.iter().map(|p| self.show_param(p)).collect();
+        format!("{}({})", sig.name, params.join(", "))
+    }
+
     /// Whether an enum is `Load`, the type of an `async computed`.
     pub fn is_load(&self, id: EnumId) -> bool {
         self.lang.enums.get(&Symbol::new("Load")) == Some(&id)

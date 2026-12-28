@@ -217,12 +217,8 @@ impl<'c, 'p> Fun<'c, 'p> {
 
     /// `!a`
     pub(crate) fn not(&self, val: &Val) -> Val {
-        if let Some(inner) = val
-            .text
-            .strip_prefix('!')
-            .filter(|_| val.prec == prec::UNARY)
-        {
-            return Val::one(inner, val.fx);
+        if let Some(inner) = val.without_not() {
+            return inner;
         }
         if val.prec == prec::EQUAL {
             // The last operator of such a text is the one that joins it.
