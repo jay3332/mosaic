@@ -91,6 +91,8 @@ pub(crate) struct TypesOfTraits<'a> {
     pub givers: Vec<Giver<'a>>,
     of_trait: crate::hash::Map<TraitId, Vec<usize>>,
     by_place: crate::hash::Map<Span, usize>,
+    /// What a trait says that its type parameters and types are when nobody else does, by the place of the type.
+    defaults: crate::hash::Map<Span, TyId>,
     /// Traits whose bounds are done, or being done.
     bounded: crate::hash::Set<TraitId>,
     /// The traits that a trait needs, with their type arguments.
@@ -369,6 +371,9 @@ impl<'a> Checker<'a> {
             of: Some(of),
         };
         self.bounds(&place.ast.generics, &mut params, &scope);
+        for at in 0..place.ast.generics.len() {
+            self.default_param(of, at);
+        }
         for member in &place.ast.members {
             let TraitMember::Type(ast) = member else {
                 continue;
@@ -377,6 +382,9 @@ impl<'a> Checker<'a> {
             let Some(at) = scope.names.iter().position(|(n, _)| *n == name) else {
                 continue;
             };
+            if let Some(default) = &ast.default {
+                self.default_of(of, default, at);
+            }
             let root = (place.def, "Self");
             self.bounds_at(at, root, name, &ast.bounds, &mut params, &scope);
         }
@@ -452,7 +460,11 @@ impl<'a> Checker<'a> {
         params: &mut [GenericParam],
         scope: &TypeScope,
     ) -> Option<(TraitId, Vec<TyId>)> {
-        let (id, mut args) = self.trait_ref(bound, scope)?;
+        let own = match at {
+            Some(at) => self.ty(Ty::Param(at as u32, name)),
+            None => self.ty(Ty::SelfTy),
+        };
+        let (id, mut args) = self.trait_ref(bound, scope, Some(own))?;
         let types = self.types_of_trait(id);
         let said = said(bound);
         self.are_types_of(id, &said, &types);
@@ -461,10 +473,6 @@ impl<'a> Checker<'a> {
         }
         self.bounds_of_trait(id);
         let written = args.len();
-        let own = match at {
-            Some(at) => self.ty(Ty::Param(at as u32, name)),
-            None => self.ty(Ty::SelfTy),
-        };
         // The path behind the name of the written one: `Item` of `S.Item`.
         let before = name.as_str().strip_prefix(root.1).unwrap_or_default();
         let before = before.trim_start_matches('.').to_owned();
@@ -752,7 +760,9 @@ impl<'a> Checker<'a> {
             of: None,
         };
         let implements = ast.implements.as_ref().expect("it gives types for it");
-        let args = self.trait_ref(implements, &scope).map(|(_, args)| args);
+        let args = self
+            .trait_ref(implements, &scope, Some(head.ty))
+            .map(|(_, args)| args);
         let mut args = args.unwrap_or_else(|| vec![TypeTable::ERROR; written]);
         let given = said(implements);
         for name in given
@@ -824,15 +834,39 @@ impl<'a> Checker<'a> {
             TraitMember::Type(own) if own.name.name == ty.path => own.default.as_ref(),
             _ => None,
         })?;
+        let known = args.len();
+        let default = self.default_of(of, default, known);
+        Some(self.subst(default, args, scope.this))
+    }
+
+    /// What a type parameter of a trait is when nobody writes it, with the type parameters in front of it and `Self`.
+    pub fn default_param(&mut self, of: TraitId, at: usize) -> Option<TyId> {
+        let default = self.traits[of]?.ast.generics.get(at)?.default.as_ref()?;
+        Some(self.default_of(of, default, at))
+    }
+
+    /// A type that a trait gives itself. It can name the first `known` type parameters.
+    fn default_of(&mut self, of: TraitId, default: &'a ast::Type, known: usize) -> TyId {
+        if let Some(ty) = self.trait_types.defaults.get(&default.span) {
+            return *ty;
+        }
+        self.trait_types
+            .defaults
+            .insert(default.span, TypeTable::ERROR);
+        let place = self.traits[of].expect("it is written");
         let this = self.ty(Ty::SelfTy);
-        let of_trait = TypeScope {
+        let names = &self.trait_names[of];
+        let scope = TypeScope {
             module: place.module,
-            names: self.trait_names[of].clone(),
+            names: TypeParams::from(&names[..known.min(names.len())]),
             this: Some(this),
             of: Some(of),
         };
-        let default = self.written(default, &of_trait);
-        Some(self.subst(default, args, scope.this))
+        let outer = std::mem::take(&mut self.obligations);
+        let ty = self.written(default, &scope);
+        self.obligations = outer;
+        self.trait_types.defaults.insert(default.span, ty);
+        ty
     }
 
     /// The type arguments with which a type has a trait, the types of the trait last. For the heads of declarations, where the
