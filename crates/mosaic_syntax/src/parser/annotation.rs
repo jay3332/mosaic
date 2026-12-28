@@ -84,13 +84,17 @@ impl Parser<'_> {
             return None;
         }
         let start = self.tok.span.start;
+        let mut name = self.slice(self.tok.span).to_owned();
         self.bump();
+        // Spaces and comments between the words don't belong to the name.
         while self.at(T::Dot) && self.nth(1).is_word() {
             self.bump();
+            name.push('.');
+            name.push_str(self.slice(self.tok.span));
             self.bump();
         }
         let span = self.span_from(start);
-        let name = Symbol::new(self.slice(span));
+        let name = Symbol::new(&name);
         Some(AnnotationPart::Name(Ident { name, span }))
     }
 
