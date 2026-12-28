@@ -21,6 +21,7 @@
 | One of many, always in sight, beside its details | `ListBox` | |
 | A date, a time of day | `DateField`, `Calendar`, `TimeField`, which also takes "930" or "9:30 pm" from the keyboard. `clear: () => due = none` lets people take it away, `allowed: d => …` leaves days out | Number fields |
 | From one day to another | `DateRangeField("Period", value: bind period)` with a `DateRange?`; `presets:` for "Last 7 days" | Two `DateField`s that can contradict each other |
+| A color | `ColorField("Label", value: bind tint, swatches: [("Red", #dc2626), …])`; `only_swatches: true` for a fixed choice | A `TextField` for the code alone |
 | An amount where the exact number doesn't matter | `Slider`, for an `int`, a `float`, a `px` or a `Duration` | |
 | Several actions behind one button | `MenuButton(icon: .ellipsis, label: "More", hide_label: true)` with `MenuItem`s; `shows:` for something else than the label | |
 | Actions for what is under the pointer | `on context_menu => open = true` and `if open { Menu(at_pointer: true, on close => open = false) { … } }`; `Submenu("Move to") { … }` in it. Offer the same in a `MenuButton` | |

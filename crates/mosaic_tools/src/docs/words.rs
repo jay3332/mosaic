@@ -42,6 +42,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "ChipField",
         "tags tag input token multiselect multiple select chips labels recipients",
     ),
+    (
+        "ColorField",
+        "colorpicker color picker input swatch palette",
+    ),
     ("Column.align", "alignitems crossaxisalignment alignment"),
     ("Column.gap", "margin sizedbox space spacing items"),
     (

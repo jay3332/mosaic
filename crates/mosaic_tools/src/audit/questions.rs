@@ -44,6 +44,7 @@ const FIELDS: &[&str] = &[
     "Select",
     "Combobox",
     "ChipField",
+    "ColorField",
     "Checkbox",
     "RadioGroup",
 ];

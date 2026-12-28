@@ -64,6 +64,7 @@ fn questions_find_what_they_mean() {
         ("tag input", "ChipField"),
         ("date range", "DateRangeField"),
         ("submenu", "Submenu"),
+        ("color picker", "ColorField"),
         ("hstack", "Row"),
         ("vertical stack", "Column"),
         ("accordion", "Disclosure"),

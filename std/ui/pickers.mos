@@ -916,6 +916,267 @@ component Chip {
   }
 }
 
+/// A color: one of some usual ones, or any other by its hue, its strength and its lightness, or by its code, such as `#2563eb`.
+///
+/// `ColorField("Label", value: bind tint, swatches: [("Red", #dc2626), ("Blue", #2563eb)])`
+export component ColorField {
+  /// What gets the color, above the field.
+  property label: Words
+  /// The chosen color, or `none`.
+  property value: Color?
+  /// Colors with a button of their own, and their names, which a screen reader says.
+  property swatches: List<(Words, Color)> = []
+  /// Only the `swatches` can be chosen.
+  property only_swatches: bool = false
+  /// Shown while there is no value.
+  property placeholder: Words = "Choose"
+  /// A line of help below it.
+  property hint: Words = ""
+  /// What is wrong with the value; empty when it is fine. It replaces the hint.
+  property error: Words = ""
+  /// Keeps the label for assistive technology only.
+  property hide_label: bool = false
+  /// Another color was chosen. `value: bind tint` stores it.
+  event change(value: Color)
+  consume focus
+  state open = false
+  computed words: string = run(() => {
+    let tint = value else { return "" }
+    return swatches.find(it => it.1 == tint).map(it => it.0) ?? tint.hex()
+  })
+
+  Field(
+    label: if hide_label { "" } else { label },
+    hint: hint,
+    error: error,
+    named: true,
+    width: if hide_label { .auto } else { .fill },
+    on label_click => focus.to("choice"),
+  ) {
+    Row(
+      id: "choice",
+      use Outline(wrong: error != "", opens: true, open: open),
+      height: control.height,
+      pad_x: space.md,
+      gap: space.sm,
+      role: .button,
+      label: label,
+      hint: if error == "" { hint } else { error },
+      value_text: if value == none { "No color" } else { words },
+      expanded: open,
+      on click => open = !open,
+      on key(k) {
+        if !k.is(.down) || open { return false }
+        open = true
+        return true
+      },
+    ) {
+      if let tint = value { Swatch(tint: tint) }
+      Text(
+        if value == none { placeholder } else { words },
+        overflow: .ellipsis,
+        fill: true,
+        color: if value == none { color.text_muted } else { color.text },
+      )
+      Icon(.chevron_down, size: control.icon, color: color.text_muted)
+      if open {
+        Popover(on close => open = false) {
+          if !swatches.is_empty {
+            Flow(
+              gap: space.xs,
+              role: .radio_group,
+              label: label,
+              focus_group: .horizontal,
+              max_width: 264px,
+            ) {
+              for (name, tint) in swatches key name {
+                Box(
+                  role: .radio,
+                  label: name,
+                  checked: value == tint,
+                  size: max(control.small, 24px),
+                  radius: radius.full,
+                  align: .center,
+                  background: tint,
+                  border: color.line,
+                  color: tint.readable(),
+                  cursor: .pointer,
+                  focus_ring: color.focus_edge,
+                  when focus_visible { set shadow = shadow.focus },
+                  on click {
+                    change(tint)
+                    if only_swatches { open = false }
+                  },
+                ) {
+                  if value == tint { Icon(.check, size: 14px) }
+                }
+              }
+            }
+          }
+          if !only_swatches { ColorParts(value: value ?? #2563eb, on change) }
+        }
+      }
+    }
+  }
+}
+
+/// A small sample of a color.
+component Swatch {
+  property tint: Color
+  Box(size: control.icon, radius: radius.xs, background: tint, border: color.line)
+}
+
+/// The strongest color that the slider goes to. Few screens can show more.
+const most_chroma = 0.3
+
+/// Hue, strength and lightness, each with a track of its own, and the code.
+component ColorParts {
+  property value: Color
+  event change(value: Color)
+  // They are kept here, because a gray has no hue, and white no strength.
+  state hue: float = value.hue
+  state strength: float = value.chroma
+  state light: float = value.lightness
+  state typed: string? = none
+  computed made: Color = oklch(light, strength, hue)
+
+  func put() {
+    typed = none
+    change(made)
+  }
+  watch value {
+    if value != made {
+      hue = value.hue
+      strength = value.chroma
+      light = value.lightness
+    }
+  }
+
+  Column(gap: space.md, width: 264px) {
+    ColorTrack(
+      label: "Hue",
+      value: hue,
+      most: 360.0,
+      name: v => "${v.round()}°",
+      stops: (0..12).map(i => oklch(0.7, 0.15, float(i) * 30.0)),
+      on change(v) {
+        hue = v
+        put()
+      },
+    )
+    ColorTrack(
+      label: "Strength",
+      value: strength,
+      most: most_chroma,
+      name: v => "${(v / most_chroma * 100.0).round()}%",
+      stops: (0..6).map(i => oklch(light, most_chroma * float(i) / 6.0, hue)),
+      on change(v) {
+        strength = v
+        put()
+      },
+    )
+    ColorTrack(
+      label: "Lightness",
+      value: light,
+      most: 1.0,
+      name: v => "${(v * 100.0).round()}%",
+      stops: (0..6).map(i => oklch(float(i) / 6.0, strength, hue)),
+      on change(v) {
+        light = v
+        put()
+      },
+    )
+    TextField(
+      label: "Code",
+      value: typed ?? value.hex(),
+      placeholder: "#2563eb",
+      error: if typed != none && Color.parse(typed ?? "") == none { "Such as #2563eb" } else { "" },
+      on change(text) {
+        typed = text
+        if let tint = Color.parse(text.trim()) { change(tint) }
+      },
+      on blur => typed = none,
+    ) { Swatch(tint: value) }
+  }
+}
+
+/// A slider whose track shows the colors that it leads to.
+component ColorTrack {
+  property label: Words
+  property value: float
+  property most: float
+  property name: (float) -> Words
+  property stops: List<Color>
+  event change(value: float)
+  state held = false
+  computed part = (value / most).clamp(0.0, 1.0)
+
+  func put(to: float) {
+    let next = to.clamp(0.0, most)
+    if next != value { change(next) }
+  }
+
+  Column(gap: space.xs, color: color.text) {
+    Row(hidden: true, font: font.caption) {
+      Text(label, fill: true)
+      Text(name(value), font: font.caption.numeric, color: color.text_muted)
+    }
+    Row(
+      role: .slider,
+      label: label,
+      value_now: value,
+      value_min: 0.0,
+      value_max: most,
+      value_text: name(value),
+      focusable: true,
+      height: control.track,
+      cursor: .pointer,
+      radius: radius.full,
+      pad_x: space.xxs,
+      background: gradient(stops, angle: if direction is .right_to_left { 270deg } else { 90deg }),
+      border: color.line,
+      focus_ring: color.focus_edge,
+      when focus_visible { set shadow = shadow.focus },
+      on drag(d) {
+        held = d.phase is .started | .moved
+        put(most * ((d.position.x - control.thumb / 2.0) / max(d.size.width - control.thumb, 1px)))
+      },
+      on increment => put(value + most / 100.0),
+      on decrement => put(value - most / 100.0),
+      on key(k) {
+        if k.leads_on(direction) || k.is(.up) {
+          put(value + most / 100.0)
+        } else if k.leads_back(direction) || k.is(.down) {
+          put(value - most / 100.0)
+        } else if k.is(.page_up) {
+          put(value + most / 10.0)
+        } else if k.is(.page_down) {
+          put(value - most / 10.0)
+        } else if k.is(.home) {
+          put(0.0)
+        } else if k.is(.end) {
+          put(most)
+        } else {
+          return false
+        }
+        return true
+      },
+    ) {
+      Box(fill: 1fr * part)
+      Box(
+        width: control.thumb,
+        height: control.thumb,
+        radius: radius.full,
+        border: raw Border(#ffffff, 3px),
+        shadow: shadow.md,
+        scale: if held { 1.12 } else { 1.0 },
+        animate: motion.quick,
+      )
+      Box(fill: 1fr * (1.0 - part))
+    }
+  }
+}
+
 /// Every command of an app, found by typing. Show it with `if`, usually after `k.shortcut("k")`.
 export component CommandPalette {
   /// All that can be found.
@@ -1205,4 +1466,43 @@ test "chips are reached with arrow keys" {
   expect view.find(.button, "Remove Good first issue").focused
   view.press(.delete)
   expect view.find(.text_field, "Labels").focused
+}
+
+component Painted {
+  state tint: Color? = #2563eb
+  Column(pad: space.xl, gap: space.lg, width: 340px) {
+    ColorField(
+      "Label",
+      value: bind tint,
+      swatches: [("Red", #dc2626), ("Green", #16a34a), ("Blue", #2563eb), ("Gray", #64748b)],
+    )
+    Text(tint.map(t => t.hex()) ?? "none")
+  }
+}
+
+test "a color is chosen by its button, a track or its code" {
+  let view = render Painted()
+  view.find(.button, "Label").click()
+  view.find(.radio, "Green").click()
+  expect view.has(.text, "#16a34a")
+  view.find(.slider, "Lightness").focus()
+  view.press(.home)
+  expect view.has(.text, "#000000")
+  view.press(.end)
+  expect view.has(.text, "#ffffff")
+  let code = view.find(.text_field, "Code")
+  code.focus()
+  code.type("x")
+  expect view.has(.text, "#ffffff")
+}
+
+test "a gray keeps its hue" {
+  let view = render Painted()
+  view.find(.button, "Label").click()
+  view.find(.slider, "Strength").focus()
+  view.press(.home)
+  expect Color.parse(view.find(.text_field, "Code").value).map(t => t.red == t.green) == true
+  view.press(.end)
+  let tint = Color.parse(view.find(.text_field, "Code").value)
+  expect tint.map(t => t.blue > t.red) == true
 }

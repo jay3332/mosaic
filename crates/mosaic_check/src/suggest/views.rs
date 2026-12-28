@@ -213,6 +213,8 @@ pub(super) const COMPONENTS: &[Foreign] = &[
     like("SeekBar", "Slider"),
     like("DatePicker", "DateField"),
     like("DateRangePicker", "DateRangeField"),
+    like("ColorPicker", "ColorField"),
+    like("ColorInput", "ColorField"),
     like("RangePicker", "DateRangeField"),
     like("CalendarPicker", "Calendar"),
     near(

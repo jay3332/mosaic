@@ -1,7 +1,7 @@
 # More controls
 
 Status: working
-Updated: 2026-12-28 21:24 UTC
+Updated: 2026-12-28 21:25 UTC
 Paths: std/ui/{pickers,dates,overlays,navigation}.mos, std/core/dates.mos, site/previews/src/{chip_field,date_range_field}.mos
 
 By the ninth machine: a part of entry 21 in [additions.md](../../design/additions.md#what-is-still-missing).
@@ -10,6 +10,7 @@ By the ninth machine: a part of entry 21 in [additions.md](../../design/addition
 
 - `ChipField`: several things in one field. It finds them among `options`, or makes new ones with `make`; a comma ends one, so several can be pasted. Backspace takes the last one away, and the arrow keys reach each chip.
 - `DateRangeField` and `DateRange`: two presses in one calendar, with buttons for `presets`. The month view is the one of `Calendar` and `DateField`.
+- `ColorField`: usual colors with a name, and tracks for hue, strength and lightness, which work with the arrow keys. It keeps the hue of a gray while it is open.
 - `Submenu`, and `Menu(at_pointer: true)` for `on context_menu`. A submenu opens under the pointer or with the arrow key that leads on, and stays for a moment while the pointer crosses another entry.
 - `SidebarLayout(main_places: Row { NavItem(…) … })`: a bar at the bottom where the window is narrow.
 

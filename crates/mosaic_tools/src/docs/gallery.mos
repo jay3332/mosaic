@@ -16,6 +16,7 @@ component Gallery {
   state wants_plan = false
   state day: Date? = none
   state days: DateRange? = none
+  state tint: Color? = #2563eb
   state invited: List<string> = ["Ana"]
   state time: Time? = none
   state city: string? = none
@@ -134,6 +135,9 @@ component Gallery {
 
     // ChipField
     ChipField(label: "Guests", name: g => g, make: text => text, value: bind invited)
+
+    // ColorField
+    ColorField(label: "Cover", value: bind tint, swatches: [("Red", #dc2626), ("Blue", #2563eb)])
 
     // ListBox
     ListBox(label: "City", items: ["Lisbon", "Oslo", "Rome"], name: c => c, value: bind city)
