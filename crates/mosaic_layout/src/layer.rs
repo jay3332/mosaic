@@ -76,6 +76,8 @@ pub fn place_layer(
         Anchor::WindowEnd => Point::new(last.x, middle.y),
         Anchor::WindowBottomEnd => last,
         Anchor::WindowTopEnd => Point::new(last.x, gap),
+        Anchor::WindowTopStart => Point::new(gap, gap),
+        Anchor::WindowBottomStart => Point::new(gap, last.y),
         Anchor::Below => Point::new(parent.x, below(true)),
         Anchor::BelowEnd => Point::new(parent.right() - size.width, below(true)),
         Anchor::BelowCenter => Point::new(centered, below(true)),

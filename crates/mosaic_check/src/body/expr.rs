@@ -332,6 +332,7 @@ impl<'a> Body<'_, 'a> {
                 let want = self.closed(want);
                 self.block_value(block, want)
             }
+            K::Views(block) => self.braces_as_argument(block, want),
             K::Quantifier(q) => self.quantifier(q, span),
             K::Render(render) => self.render(render, span),
             K::Raw(inner) => {

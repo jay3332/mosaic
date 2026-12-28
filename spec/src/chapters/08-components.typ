@@ -106,6 +106,7 @@ Implicit conversions apply (#sec("types-conversions")).
 *Children and slots.* A property whose type is `View`, `View?`, or a function that returns `View` is a #term[slot].
 
 - What stands in braces after the call is the argument for the property named `children`, whose type must be `View` or `View?`.
+- Braces can also be the argument for any other property or parameter of the type `View` or `View?`, as in `Panel(actions: { Edit(); Delete() })`. What is in them is shown as in the braces after a call. For another type, this is the error `syntax.block_value`.
 - A slot of type `View` without an argument and without a default is empty: it shows nothing. All other types need a default or an argument, also `View?`.
 - A slot of type `View?` with the default `none` tells whether something was given.
 - A slot is shown by naming it where a view can stand: `children`, or `row(track)` for a function.

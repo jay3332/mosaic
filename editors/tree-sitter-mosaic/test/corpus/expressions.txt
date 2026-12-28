@@ -672,3 +672,32 @@ func add(mutating into: Bytes) { add(into: &all[0].x) }
                   (identifier)
                   (integer))
                 (identifier)))))))))
+
+================================================================================
+Braces as arguments
+================================================================================
+
+func a() { Panel(actions: { b(); c() }, { "d" }) }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (call_expression
+        (type_identifier)
+        (arguments
+          (named_argument
+            (identifier)
+            (block
+              (call_expression
+                (identifier)
+                (arguments))
+              (call_expression
+                (identifier)
+                (arguments))))
+          (block
+            (string
+              (string_content))))))))

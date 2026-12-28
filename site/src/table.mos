@@ -59,7 +59,8 @@ export component Table {
   computed columns = max(head.count, rows.map(r => r.count).max())
   computed is_small = window.width < tablet
   /// The name that a row is about stays in one line.
-  computed cells = rows.map(row => row.enumerated().map((i, cell) => if i == 0 { unbroken(cell) } else { cell }))
+  computed cells =
+    rows.map(row => row.enumerated().map((i, cell) => if i == 0 { unbroken(cell) } else { cell }))
 
   if is_long && is_small {
     Entries(head: head, rows: rows, width: .fill)

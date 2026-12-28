@@ -233,8 +233,12 @@ impl<'a> Checker<'a> {
         };
         let needs = info.needs.is_some();
         match info.owner {
+            // A default that does nothing is what one writes first for sounds, so it says nothing about the others.
             Owner::Service(_) => Does {
-                effects: !has_code && self.may_do_more(id) && !self.is_platform(id),
+                effects: match has_code {
+                    true => needs || self.program.funcs[id].ret == TypeTable::VOID,
+                    false => self.may_do_more(id) && !self.is_platform(id),
+                },
                 prints: false,
                 reads: true,
             },

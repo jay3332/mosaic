@@ -124,6 +124,7 @@ fn boxes_are_where_the_engine_puts_them() {
                     (Anchor::WindowTop, 0.0, 1.0),
                     (Anchor::WindowEnd, 1.0, 0.0),
                     (Anchor::WindowTopEnd, 1.0, 1.0),
+                    (Anchor::WindowBottomStart, 1.0, 1.0),
                     (Anchor::Below, 0.0, 0.0),
                 ]);
                 around = Size::new(gap * x, gap * y);
