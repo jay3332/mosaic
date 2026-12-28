@@ -12,7 +12,7 @@ From `local/green`, by the eighth machine. Join `green` first.
 
 ## Being done
 
-- **Repair 5, lists are copied without need.** `xs.push(i - (xs.last ?? 0))` copied the whole list, because the `self` of `last` counted as needed until `push` was done. A call begins when its arguments are there, and a number doesn't point into a list. So names that were declared to make a number are over by then: `each_local_of_numbers` in `uses/keep.rs`.
+- **Repair 5, lists are copied without need.** `xs.push(i - (xs.last ?? 0))` copied the whole list, because the `self` of `last` counted as needed until `push` was done. A call begins when its arguments are there, and a number doesn't point into a list. So the reads for a number are over by then: `arguments` in `uses/last.rs`.
 
 ## To do
 

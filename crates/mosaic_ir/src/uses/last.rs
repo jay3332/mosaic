@@ -7,7 +7,7 @@ use mosaic_base::{BitSet, Idx, IndexVec};
 use super::{
     Changes,
     effect::{Effect, Look, Table},
-    keep::{each_local, each_local_of_numbers, each_name},
+    keep::{each_local, each_name},
     origin::Origins,
 };
 use crate::{
@@ -48,8 +48,6 @@ pub(super) struct Walk<'a, 'p> {
     /// The same reads in a row, to take them back.
     in_flight: Vec<LocalId>,
     exits: Exits,
-    /// Locals that nobody can reach any more when the operation acts whose operands are being held.
-    over: BitSet,
     /// Everything that the `defer`s change that run when the function is left from here.
     deferred: Changes,
     /// The answers are for good. When false, this only finds what is needed at the start of a loop.
@@ -70,7 +68,6 @@ impl<'a, 'p> Walk<'a, 'p> {
             live: BitSet::new(),
             held: (0..count).map(|_| 0).collect(),
             in_flight: Vec::new(),
-            over: BitSet::new(),
             exits: Exits::default(),
             deferred: Changes::default(),
             is_sure: true,
@@ -96,7 +93,7 @@ impl<'a, 'p> Walk<'a, 'p> {
 
     /// Whether the value of a local is used after this point, or by an operation around it.
     fn is_needed(&self, id: LocalId) -> bool {
-        self.live.contains(id.index()) || self.held[id] > 0 && !self.over.contains(id.index())
+        self.live.contains(id.index()) || self.held[id] > 0
     }
 
     fn read(&mut self, id: LocalId, e: &Expr) {
@@ -198,27 +195,37 @@ impl<'a, 'p> Walk<'a, 'p> {
         }
     }
 
-    /// The same for a call. All arguments are evaluated before the function begins, and a number doesn't point to what it was made from. So
-    /// what was declared to make it is over by then: in `xs.push(xs.last ?? 0)`, that is the `self` of `last`.
+    /// The same for a call. All arguments are there before the function begins, and a number doesn't point to what it was made from. So
+    /// the reads in numbers are over by then: in `xs.push(xs.last ?? 0)`, those of the `self` of `last`. The `positions` of the place
+    /// that is changed can be used once more after the call.
     fn arguments<'x>(
         &mut self,
-        parts: impl IntoIterator<Item = &'x Expr>,
+        positions: impl IntoIterator<Item = &'x Expr>,
+        args: impl IntoIterator<Item = &'x Expr>,
         act: impl FnOnce(&mut Self),
     ) {
-        let parts: Vec<&Expr> = parts.into_iter().collect();
-        let mut over = BitSet::new();
-        if self.is_sure && self.can_borrow {
-            for part in &parts {
-                each_local_of_numbers(part, self.about.table, &mut |id| {
-                    over.insert(id.index());
-                });
-            }
-        }
+        let args: Vec<&Expr> = args.into_iter().collect();
+        let parts = positions.into_iter().chain(args.iter().copied());
         self.operands(parts, |walk| {
-            let outer = std::mem::replace(&mut walk.over, over);
+            let mut over = Vec::new();
+            if walk.is_sure && walk.can_borrow {
+                args.iter().for_each(|arg| walk.in_numbers(arg, &mut over));
+            }
+            over.iter().for_each(|id| walk.held[*id] -= 1);
             act(walk);
-            walk.over = outer;
+            over.iter().for_each(|id| walk.held[*id] += 1);
         });
+    }
+
+    /// The locals that are read for the numbers in a value.
+    fn in_numbers(&self, e: &Expr, out: &mut Vec<LocalId>) {
+        match &e.kind {
+            _ if self.is_plain(e.ty) => each_local(e, &mut |id| out.push(id)),
+            ExprKind::Struct(parts) | ExprKind::Tuple(parts) | ExprKind::Variant(_, parts) => {
+                parts.iter().for_each(|part| self.in_numbers(part, out));
+            }
+            _ => {}
+        }
     }
 
     /// The same for an operation that changes nothing itself.
@@ -289,15 +296,17 @@ impl<'a, 'p> Walk<'a, 'p> {
             | ExprKind::Emit(_, args)
             | ExprKind::Background(_, args)
             | ExprKind::CallService(_, _, args)
-            | ExprKind::CallTrait { values: args, .. } => self.arguments(args, |walk| walk.act(e)),
+            | ExprKind::CallTrait { values: args, .. } => {
+                self.arguments([], args, |walk| walk.act(e))
+            }
             ExprKind::CallValue(callee, args) => {
-                self.arguments([&**callee].into_iter().chain(args), |walk| walk.act(e));
+                self.arguments([&**callee], args, |walk| walk.act(e));
             }
             ExprKind::MakeService(_, props) => {
                 self.operands(props.iter().map(|(_, value)| value), |walk| walk.act(e));
             }
             ExprKind::CallMut(_, _, place, args) => {
-                self.arguments(positions(place).chain(args), |walk| {
+                self.arguments(positions(place), args, |walk| {
                     walk.act(e);
                     if let PlaceRoot::Local(id) = place.root {
                         walk.live.insert(id.index());

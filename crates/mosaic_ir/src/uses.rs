@@ -42,8 +42,8 @@
 //! **[`LocalUse::borrows`]** `false`, or `true`: the local can point into the place where its value comes from, without an
 //! owner of its own. From where it is set until its last read, and until the operation with that read and those around it have
 //! all their operands and are done, nothing changes that place or anything that the place is a part of, and the owner isn't
-//! given away. A call begins when all of its arguments are there, so a local that was declared in one of them in order to make a
-//! number is done before the function changes anything. When the value is a new one, there is no such place, and the answer is
+//! given away. A call begins when all of its arguments are there, so the reads for a number among them are over before the
+//! function changes anything. When the value is a new one, there is no such place, and the answer is
 //! `false`; but the names of a `for` point into what it goes through, which the loop has to keep until it ends, also when that
 //! is new.
 //!
