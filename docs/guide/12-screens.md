@@ -120,13 +120,13 @@ const dishes = [
 
 app Restaurant {
   site = "https://ana.example"
-  route "/" => Menu()
+  route "/" => MenuPage()
   for dish in dishes { route "/${url.slug(dish.name)}" => DishPage(dish: dish) }
   route "/cake" => Redirect(to: "/lemon-cake")
   route "/dishes.txt" => dishes.map(dish => url.full("/${url.slug(dish.name)}")).join("\n")
 }
 
-component Menu {
+component MenuPage {
   Page(title: "Menu") {
     for dish in dishes { Link(dish.name, href: "/${url.slug(dish.name)}") }
   }

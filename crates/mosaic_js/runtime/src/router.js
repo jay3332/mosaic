@@ -4,10 +4,13 @@ import { turn } from './tree.js';
 import { watch } from './watch.js';
 import { viewWith } from './block.js';
 
-/** Where the program lives on its site, without the last slash, such as `/shop`. Places in the program don't have it, and addresses in the page do. */
+/**
+ * Where the program lives on its site, without the last slash, such as `/shop`: places in the program don't have it, and addresses in the page do. And the
+ * places of files that the program has written.
+ */
 export const site = {
   _path: '',
-  _files: [],   // places of files that the program has written //?FILES
+  _files: [],                                                 //?FILES
 };
 export const currentPlace = () => (location.pathname.slice(site._path.length) || '/') + location.search + location.hash;
 /** The first value of `router.history`. */

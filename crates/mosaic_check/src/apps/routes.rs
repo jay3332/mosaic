@@ -207,7 +207,7 @@ impl<'a> Checker<'a> {
             }
             let pattern = self.text(route.span).trim_matches('"').to_owned();
             routes.push(Route {
-                pattern: pattern.clone(),
+                pattern,
                 places: match route.values {
                     None => vec![address.shape.clone()],
                     Some(_) => Vec::new(),
@@ -567,11 +567,8 @@ fn texts_in(value: &Expr) -> Option<Vec<Vec<String>>> {
         ExprKind::Const(Const::Str(text)) => Some(text.to_string()),
         _ => None,
     };
-    let all = items(value)?;
-    let all = all
-        .iter()
-        .map(|item| items(item)?.iter().map(text).collect());
-    all.collect()
+    let texts = |e: &Expr| -> Option<Vec<String>> { items(e)?.iter().map(text).collect() };
+    items(value)?.iter().map(texts).collect()
 }
 
 /// Splits a pattern that is right.
