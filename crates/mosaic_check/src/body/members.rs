@@ -596,13 +596,10 @@ impl<'a> Body<'_, 'a> {
         } else {
             format!("`{whole}` has no member `{}`", name.name)
         };
-        let mut diagnostic = Diagnostic::error("type.unknown_member", name.span, message)
-            .note(self.how_to_read(object));
-        if is_there && let Some(new) = self.loaded_or_empty(loaded, object) {
-            let title = "use what is loaded, and something empty before that";
-            diagnostic = diagnostic.fix(FixStatus::Likely, title, object, format!("({new})"));
-        }
-        self.report(diagnostic);
+        self.report(
+            Diagnostic::error("type.unknown_member", name.span, message)
+                .note(self.how_to_read(object)),
+        );
     }
 
     fn tuple_part(&mut self, value: Expr, name: Ident) -> Target<'a> {

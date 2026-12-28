@@ -14,6 +14,10 @@ use crate::members::Candidate;
 use crate::suggest::font_weight;
 use crate::text::{char_as_text, has_word, in_text, is_inside};
 
+/// What to say when only the program can know what happens without a value. A fix that writes `?? 0` would hide the question.
+pub(super) const ASK_FIRST: &str =
+    "`if let n = …` or `let n = … else { … }` says what happens without one";
+
 /// The fix for a division that has lost its rest.
 const DIVIDE: &str = "divide with a fraction";
 
@@ -482,8 +486,7 @@ impl<'a> Body<'_, 'a> {
                         "`{new}` gives a `{name}?`, which is `none` for a number that doesn't fit"
                     ));
                         if target == to {
-                            let title = "use 0 for a number that doesn't fit".into();
-                            replace(diagnostic, FixStatus::Likely, title, format!("{new} ?? 0"))
+                            diagnostic.note(ASK_FIRST)
                         } else {
                             let title = "use `none` for a number that doesn't fit".into();
                             replace(diagnostic, FixStatus::Likely, title, new)
@@ -568,15 +571,7 @@ impl<'a> Body<'_, 'a> {
                 "a `draw` is a view and paints its own place; the first view in a `Box` is behind the others: `Box { Waves(); Text(title) }`",
             ),
             (Ty::Enum(id, _), _) if self.c.is_load(id) => {
-                let diagnostic = diagnostic.note(self.how_to_read(span));
-                let loaded = self.loaded_type(base).filter(|ty| self.fits(*ty, to));
-                match loaded.and_then(|ty| self.loaded_or_empty(ty, span)) {
-                    Some(new) => {
-                        let title = "use what is loaded, and something empty before that";
-                        replace(diagnostic, FixStatus::Likely, title.into(), new)
-                    }
-                    None => diagnostic,
-                }
+                diagnostic.note(self.how_to_read(span))
             }
             (Ty::Str, Ty::Int(_) | Ty::Float) => {
                 let before = &self.c.project.sources.file(span.file).text[..span.start as usize];

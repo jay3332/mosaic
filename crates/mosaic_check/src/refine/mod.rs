@@ -76,7 +76,7 @@ mod term;
 #[cfg(test)]
 mod tests;
 
-pub use answer::{Misfit, Range, Repair, Verdict, fits, follows};
+pub use answer::{Misfit, Range, Verdict, fits, follows};
 pub use constant::Number;
 pub use facts::Facts;
 pub use obligation::Obligation;

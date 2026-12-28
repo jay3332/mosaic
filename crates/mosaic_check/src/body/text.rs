@@ -131,21 +131,11 @@ impl<'a> Body<'_, 'a> {
                 format!("a `{shown}` can be `none`, which has no text"),
             )
             .note("`??` gives a value for that case: `${x ?? …}`");
-            if inner == TypeTable::STR {
-                diagnostic =
-                    self.wrap_in_string(diagnostic, at, "use an empty text for `none`", " ?? \"\"");
-            }
             self.report(diagnostic);
             return;
         }
-        if let Some(loaded) = self.loaded_type(ty) {
+        if self.loaded_type(ty).is_some() {
             diagnostic = diagnostic.note(self.how_to_read(at));
-            if self.c.underlying(loaded) == TypeTable::STR
-                && self.loaded_or_empty(loaded, at).is_some()
-            {
-                let title = "show what is loaded, and nothing before that";
-                diagnostic = self.wrap_in_string(diagnostic, at, title, ".value ?? \"\"");
-            }
             self.report(diagnostic);
             return;
         }

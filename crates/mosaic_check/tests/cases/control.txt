@@ -132,6 +132,34 @@ func pair(a: Size, b: Size) -> Size = match (a, b) {
 >> warning match.unreachable 24:8 `_`: no value gets here, because the arms before match all of them
 >>   22:8 `(s, m)`: this matches them
 
+## a new name that is called like a constant
+const hello = 1
+const text = "a"
+type Small = int where self < 9
+func arm(n: int) -> string = match n {
+  case hello => "one"
+  case _ => "other"
+}
+func parts(n: (Small, int)) -> string = match n {
+  case (hello, 2) => "one"
+  case (_, text) => "other"
+}
+func used(n: int?) -> int {
+  if let hello = n { return hello }
+  let (hello, _) = (1, 2)
+  return 0
+}
+>> warning match.constant 5:8 `hello`: `hello` is a new name here, not the constant, so it fits every value
+>>   note: `case x if x == hello` compares with the constant
+>> warning match.unreachable 6:8 `_`: no value gets here, because the arms before match all of them
+>>   5:8 `hello`: this matches them
+>> warning match.constant 9:9 `hello`: `hello` is a new name here, not the constant, so it fits every value
+>>   note: `case x if x == hello` compares with the constant
+>> warning name.unused 10:12 `text`: nothing uses the name `text`
+>>   fix (certain): use `_` where a value isn't needed: 10:12 `text` -> `_`
+>> warning name.unused 14:8 `hello`: nothing uses the name `hello`
+>>   fix (certain): use `_` where a value isn't needed: 14:8 `hello` -> `_`
+
 ## cases that are called like nothing in another language
 enum Token { case null; case number(x: int); case part(of: Token2) }
 enum Token2 { case nil; case end }

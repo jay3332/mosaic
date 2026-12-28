@@ -3,7 +3,7 @@
 //! [`Flow`] holds the facts of the path that is being checked, and [`Reader`] says what they are about: it turns lowered
 //! expressions into terms of [`crate::refine`]. Nothing of this runs in projects without refinement types.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::{
     CellId, Const, Conversion, Expr, ExprKind, Iter, LocalId, Pattern, PatternVar, Place,
     PlaceRoot, PlaceStep, RefinedId, StmtKind, Ty, TyId, TypeTable,
@@ -16,9 +16,7 @@ use super::{Body, LocalName, VarId};
 use crate::comps::Change;
 use crate::consts::PendingProof;
 use crate::hash::Map;
-use crate::refine::{
-    Compare, Facts, Kind, Misfit, Number, Range, Repair, Stability, Term, Verdict, fits,
-};
+use crate::refine::{Compare, Facts, Kind, Misfit, Number, Range, Stability, Term, Verdict, fits};
 
 /// The facts at the place that is being checked.
 pub(super) struct Flow {
@@ -59,8 +57,8 @@ impl Flow {
     }
 }
 
-/// The place that `n += 1` changes, and what it stores there: `n + 1`.
-fn compound(statement: &str) -> Option<(&str, String)> {
+/// What `n += 1` stores: `n + 1`.
+fn compound(statement: &str) -> Option<String> {
     let at = statement.find("= ")?;
     let (target, op) = statement[..at].split_at_checked(at.checked_sub(1)?)?;
     let target = target.trim_end();
@@ -74,7 +72,7 @@ fn compound(statement: &str) -> Option<(&str, String)> {
     } else {
         value.to_string()
     };
-    Some((target, format!("{target} {op} {value}")))
+    Some(format!("{target} {op} {value}"))
 }
 
 impl<'a> Body<'_, 'a> {
@@ -458,10 +456,7 @@ impl<'a> Body<'_, 'a> {
         let condition = condition.map_or("", |c| self.c.text(c.span));
         // `n += 1` stores `n + 1`.
         let written = self.c.text(span);
-        let (into, text) = match compound(written) {
-            Some((target, sum)) => (format!("{target} = "), sum),
-            None => (String::new(), written.to_string()),
-        };
+        let text = compound(written).unwrap_or_else(|| written.to_string());
         let unit = self.unit_of(value.ty);
         let is_same = matches!(
             misfit.known,
@@ -526,40 +521,10 @@ impl<'a> Body<'_, 'a> {
                 ));
             }
         }
-        let literal = |n: Number| self.number_literal(n, value.ty);
-        let mut can_check = false;
-        for repair in &misfit.repairs {
-            let (title, new) = match repair {
-                Repair::Clamp(low, high) => match (literal(*low), literal(*high)) {
-                    (Some(low), Some(high)) => (
-                        format!("bring it into the range from {low} to {high}"),
-                        format!("clamp({text}, {low}, {high})"),
-                    ),
-                    _ => continue,
-                },
-                Repair::AtLeast(low) => match literal(*low) {
-                    Some(low) => (format!("use at least {low}"), format!("max({text}, {low})")),
-                    None => continue,
-                },
-                Repair::AtMost(high) => match literal(*high) {
-                    Some(high) => (
-                        format!("use at most {high}"),
-                        format!("min({text}, {high})"),
-                    ),
-                    None => continue,
-                },
-                Repair::From => {
-                    can_check = true;
-                    continue;
-                }
-            };
-            let new = format!("{into}{new}");
-            diagnostic = diagnostic.fix(FixStatus::Likely, title, span, new);
-        }
-        if can_check {
+        if misfit.can_fit {
             let text = if text.contains('\n') { "…" } else { &text };
             diagnostic = diagnostic.note(format!(
-                "`{name}.from({text})` gives a `{name}?`, which is `none` for other values; an `if` with the condition shows it too"
+                "an `if` with the condition shows it, and `{name}.from({text})` gives a `{name}?`, which is `none` for other values"
             ));
         }
         diagnostic
@@ -595,24 +560,6 @@ impl<'a> Body<'_, 'a> {
             }
             TypeTable::BYTES => " bytes",
             _ => "",
-        }
-    }
-
-    /// How a number of a type is written in the program.
-    fn number_literal(&self, number: Number, ty: TyId) -> Option<String> {
-        let ty = self.c.underlying(ty);
-        match (number, self.c.kind(ty)) {
-            (Number::Whole(n), Ty::Int(_)) => Some(n.to_string()),
-            (Number::Whole(n), Ty::Char) => {
-                let c = char::from_u32(u32::try_from(n).ok()?)?;
-                (!c.is_control() && c != '\'' && c != '\\').then(|| format!("'{c}'"))
-            }
-            (Number::Whole(n), Ty::Dim(_)) if n % 1000 == 0 => Some(format!("{}kb", n / 1000)),
-            (Number::Float(f), Ty::Float | Ty::Float32) if f.is_finite() => Some(format!("{f:?}")),
-            (Number::Float(f), Ty::Dim(_)) if f.is_finite() => {
-                Some(format!("{f}{}", self.unit_of(ty)))
-            }
-            _ => None,
         }
     }
 

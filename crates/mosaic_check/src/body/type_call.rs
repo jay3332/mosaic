@@ -303,7 +303,7 @@ impl<'a> Body<'_, 'a> {
                     diagnostic = diagnostic.note(format!(
                         "`{new}` gives a `{to}?`, which is `none` for a number that doesn't fit"
                     ));
-                    diagnostic = or_zero(diagnostic, new, whole, needs_value);
+                    diagnostic = or_none(diagnostic, new, whole, needs_value);
                 }
             }
             (Ty::Dim(_), Ty::Float | Ty::Float32 | Ty::Int(_)) => {
@@ -336,7 +336,7 @@ impl<'a> Body<'_, 'a> {
                 .note(format!(
                     "`{to}.parse({text})` gives a `{to}?`, which is `none` for other texts"
                 ));
-                diagnostic = or_zero(
+                diagnostic = or_none(
                     diagnostic,
                     format!("{to}.parse({text})"),
                     whole,
@@ -388,11 +388,11 @@ impl<'a> Body<'_, 'a> {
     }
 }
 
-/// The fix for a conversion that can fail: `new`, whose value can be `none`.
-fn or_zero(diagnostic: Diagnostic, new: String, whole: Span, needs_value: bool) -> Diagnostic {
+/// What to do about a conversion that can fail: `new`, whose value can be `none`. Which value stands for `none` is for the program to say, so no
+/// fix writes one.
+fn or_none(diagnostic: Diagnostic, new: String, whole: Span, needs_value: bool) -> Diagnostic {
     if needs_value {
-        let title = "use 0 where there is no such number";
-        diagnostic.fix(FixStatus::Likely, title, whole, format!("{new} ?? 0"))
+        diagnostic.note(super::mismatch::ASK_FIRST)
     } else {
         let title = "use `none` where there is no such number";
         diagnostic.fix(FixStatus::Likely, title, whole, new)

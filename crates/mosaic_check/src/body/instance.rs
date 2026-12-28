@@ -367,19 +367,6 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// `names.value ?? []`: what is loaded, or something empty as long as there is nothing.
-    pub(super) fn loaded_or_empty(&self, loaded: TyId, span: Span) -> Option<String> {
-        let text = self.c.text(span);
-        let empty = match self.c.kind(self.c.underlying(loaded)) {
-            Ty::List(_) | Ty::Set(_) => "[]",
-            Ty::Map(..) => "[:]",
-            Ty::Str => "\"\"",
-            _ => return None,
-        };
-        self.has_last_value(text)
-            .then(|| format!("{text}.value ?? {empty}"))
-    }
-
     /// `async computed x = f(…)`
     fn load(&mut self, value: &'a ast::Expr, want: Want) -> Loaded {
         let mut inner = value;

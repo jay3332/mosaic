@@ -36,13 +36,13 @@ func at(xs: List<int>, index: int) -> int = xs[index]
 func g(xs: List<int>, b: int64) -> int = at(xs, index: b)
 >> type.mismatch 2:28 `b`: this is an `int64`, and an `int` is expected
 >>   note: `b.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
->>   fix (likely): use 0 for a number that doesn't fit: 2:28 `b` -> `b.to_int() ?? 0`
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 >> type.mismatch 3:40 `b`: this is an `int64`, and an `int` is expected
 >>   note: `b.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
->>   fix (likely): use 0 for a number that doesn't fit: 3:40 `b` -> `b.to_int() ?? 0`
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 >> type.mismatch 4:23 `b`: this is an `int64`, and an `int` is expected
 >>   note: `b.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
->>   fix (likely): use 0 for a number that doesn't fit: 4:23 `b` -> `b.to_int() ?? 0`
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 >> type.mismatch 6:13 `a`: this is a `float`, and an `int` is expected
 >>   note: `round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes
 >>   fix (likely): round to the nearest whole number: 6:13 `a` -> `a.round()`
@@ -58,7 +58,7 @@ func g(xs: List<int>, b: int64) -> int = at(xs, index: b)
 >>   fix (likely): round to the nearest whole number: 6:72 `a` -> `a.round()`
 >> type.mismatch 9:56 `b`: this is an `int64`, and an `int` is expected
 >>   note: `b.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
->>   fix (likely): use 0 for a number that doesn't fit: 9:56 `b` -> `b.to_int() ?? 0`
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 
 ## a constant outside of the list
 const a: int64 = 4294967296

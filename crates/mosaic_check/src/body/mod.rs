@@ -136,6 +136,8 @@ struct Variable {
     instead: Option<(Span, String)>,
     /// A pattern that needn't match binds it, and its type is an enum with a case of this name.
     like_case: bool,
+    /// The same with a constant of this name and type. That only says something if nothing uses the name.
+    like_constant: bool,
     /// It is the whole pattern of an arm, for the value in an optional: `_` would match `none`, too.
     opened: bool,
     /// The list that it is a copy of an item of, in a loop.
@@ -144,6 +146,13 @@ struct Variable {
     start: Option<Span>,
     /// The place that it is a copy of, if that can change itself.
     copy_of: Option<Span>,
+}
+
+impl Variable {
+    /// Whether whoever wrote this name in a pattern seems to have meant something that is there already.
+    fn is_mistaken(&self) -> bool {
+        self.like_case || self.like_constant && !self.used
+    }
 }
 
 /// A list that a loop goes through, for messages about changing its items.

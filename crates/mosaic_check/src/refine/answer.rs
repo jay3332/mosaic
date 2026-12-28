@@ -78,19 +78,6 @@ pub enum Verdict {
     Undecided,
 }
 
-/// Something that makes the value fit, to be offered as a fix.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Repair {
-    /// `clamp(value, low, high)`
-    Clamp(Number, Number),
-    /// `max(value, low)`
-    AtLeast(Number),
-    /// `min(value, high)`
-    AtMost(Number),
-    /// `T.from(value)`, which gives an optional.
-    From,
-}
-
 /// Why a value doesn't fit a refinement type.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Misfit {
@@ -104,8 +91,8 @@ pub struct Misfit {
     pub value: Option<Number>,
     /// What the unknown parts of the expression are in that case: names, fields, calls. [`Terms::show`] writes them.
     pub example: Vec<(Term, Number)>,
-    /// Ways to make it fit, best first. Each one is certain to be accepted. Empty for a constant.
-    pub repairs: Vec<Repair>,
+    /// Whether a condition can make it fit. A constant is what it is.
+    pub can_fit: bool,
 }
 
 /// Whether `value`, which was just evaluated, fits the refinement type `into`.
@@ -118,9 +105,9 @@ pub fn fits(
     let goal = terms.condition(into, value);
     match decide(terms, facts, Some(value), goal) {
         Decision::Follows => Ok(()),
-        Decision::Open(question, undecided) => Err(Box::new(explain(
-            terms, facts, value, into, &question, undecided,
-        ))),
+        Decision::Open(question, undecided) => {
+            Err(Box::new(explain(terms, value, into, &question, undecided)))
+        }
     }
 }
 
@@ -295,7 +282,6 @@ fn unknowns(terms: &Terms, roots: &[Term]) -> Vec<Term> {
 /// Finds out more about a value that doesn't fit, for the message.
 fn explain(
     terms: &mut Terms,
-    facts: &Facts,
     value: Term,
     into: Refinement,
     question: &Question,
@@ -312,7 +298,7 @@ fn explain(
         allowed,
         value: None,
         example: Vec::new(),
-        repairs: Vec::new(),
+        can_fit: false,
     };
     let asked = question.value.unwrap_or(value);
     let mut known = Vec::new();
@@ -361,7 +347,7 @@ fn explain(
         .value
         .is_some_and(|value| terms.number(value).is_none())
     {
-        misfit.repairs = repairs(terms, facts, value, into, allowed);
+        misfit.can_fit = true;
     }
     misfit
 }
@@ -506,53 +492,6 @@ impl Range {
         }
         Some(())
     }
-}
-
-/// What makes the value fit, tried out.
-fn repairs(
-    terms: &mut Terms,
-    facts: &Facts,
-    value: Term,
-    into: Refinement,
-    allowed: Option<Range>,
-) -> Vec<Repair> {
-    let mut repairs = Vec::new();
-    if let Some(range) = allowed {
-        let low = range.low.filter(|_| !range.above_low);
-        let high = range.high.filter(|_| !range.below_high);
-        let simple = match (range.low, low, range.high, high) {
-            (Some(_), Some(low), Some(_), Some(high)) => Some(Repair::Clamp(low, high)),
-            (Some(_), Some(low), None, _) => Some(Repair::AtLeast(low)),
-            (None, _, Some(_), Some(high)) => Some(Repair::AtMost(high)),
-            _ => None,
-        };
-        if let Some(repair) = simple {
-            let kind = terms.kind(value);
-            let mut end = |number| match number {
-                Number::Whole(value) => terms.whole(value, kind),
-                Number::Float(value) => terms.float(value),
-            };
-            let (low, high) = match repair {
-                Repair::Clamp(low, high) => (Some(end(low)), Some(end(high))),
-                Repair::AtLeast(low) => (Some(end(low)), None),
-                Repair::AtMost(high) => (None, Some(end(high))),
-                Repair::From => (None, None),
-            };
-            let mut fixed = value;
-            if let Some(high) = high {
-                fixed = terms.min(fixed, high);
-            }
-            if let Some(low) = low {
-                fixed = terms.max(low, fixed);
-            }
-            let goal = terms.condition(into, fixed);
-            if matches!(decide(terms, facts, Some(fixed), goal), Decision::Follows) {
-                repairs.push(repair);
-            }
-        }
-    }
-    repairs.push(Repair::From);
-    repairs
 }
 
 impl fmt::Display for Number {
