@@ -8,7 +8,7 @@
 
 ## Events
 
-`click(p)`, `double_click`, `long_press`, `context_menu`, `hover(inside)`, `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)`, `drag(d)`, `wheel(w)`, `key(k)`, `key_up(k)`, `focus`, `blur`, `appear`, `resize(size)`, `drop(items)`.
+`click(p)`, `double_click`, `long_press`, `context_menu`, `hover(inside)`, `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)`, `drag(d)`, `wheel(w)`, `key(k)`, `key_up(k)`, `focus`, `blur`, `appear`, `resize(size)`, `drop(items: List<DropItem>)`.
 
 A card that opens with a click, and moves with a pointer or with Alt and an arrow key:
 
