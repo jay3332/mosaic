@@ -19,7 +19,7 @@ MOS_OPTIONAL(Opt_Point_2, Point_2);
 
 Opt_Point_2 f_nearest(List_Point_2 points, int32_t limit) {
 #line 7 "lines.mos"
-  Opt_Point_2 found = {0};
+  Opt_Point_2 found = {.has = false};
   int32_t least = limit;
   MOS_EACH(Point_2, p, points) {
     int32_t size = f_squared(*p);
