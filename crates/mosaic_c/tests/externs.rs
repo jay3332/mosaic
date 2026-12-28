@@ -504,7 +504,7 @@ fn handles_keep_others_open() {
     let [base, query] = ["Base", "Query"].map(|name| {
         b.program.opaques.push(Opaque {
             name: name.into(),
-            foreign: Some(format!("{name} *").into()),
+            foreign: Some(format!("{name} *")),
             close: None,
         })
     });
