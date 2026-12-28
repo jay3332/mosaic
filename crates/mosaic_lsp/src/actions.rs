@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, SourceFile, Span, obj};
+use mosaic_check::add_import;
 use mosaic_ir::TypeTable;
 use mosaic_syntax::ast::{Call, Expr, ExprKind, ItemKind, MemberKind, Stmt, StmtKind};
 use mosaic_syntax::format::format_range;
@@ -62,6 +63,14 @@ pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
     Ok(actions.out.into())
 }
 
+/// The module from which an import cures an error, if that is certain.
+fn lacks(diagnostic: &Diagnostic) -> Option<&str> {
+    let fix = diagnostic.fixes.first()?;
+    let path = fix.title.strip_prefix("import it from `")?;
+    let path = path.strip_suffix('`')?;
+    (fix.status == FixStatus::Certain).then_some(path)
+}
+
 struct Actions<'a> {
     question: &'a Question<'a>,
     analysis: &'a Analysis,
@@ -116,6 +125,37 @@ impl Actions<'_> {
                 }
                 self.add(&capital(&fix.title), "quickfix", edit, more);
             }
+        }
+        if self.question.project.has_small_prelude() && found.iter().any(|d| lacks(d).is_some()) {
+            self.all_imports();
+        }
+    }
+
+    /// Writes all imports that the file certainly lacks, if there are several.
+    fn all_imports(&mut self) {
+        let old = self.question.text();
+        let mut lacking: Vec<(&str, &str)> = Vec::new();
+        for diagnostic in self.own_diagnostics() {
+            let name = &old[diagnostic.span.start as usize..diagnostic.span.end as usize];
+            if let Some(path) = lacks(diagnostic)
+                && !lacking.contains(&(path, name))
+            {
+                lacking.push((path, name));
+            }
+        }
+        if lacking.len() < 2 {
+            return;
+        }
+        let mut text = old.to_owned();
+        for (path, name) in lacking {
+            let file = self.question.file();
+            let edit = add_import(&text, &mosaic_syntax::parse(file, &text), file, path, name);
+            let place = edit.span.start as usize..edit.span.end as usize;
+            text.replace_range(place, &edit.text);
+        }
+        if let Json::Arr(edits) = edits(self.question, &text) {
+            let edit = self.here(edits);
+            self.add("Add all missing imports", "quickfix", edit, Vec::new());
         }
     }
 
