@@ -19,7 +19,7 @@ struct Matrix {
 struct Board {
   cells: int[3][2]
 
-  func mutate mark(row: int, column: int) { cells[row][column] += 1 }
+  mutating func mark(row: int, column: int) { cells[row][column] += 1 }
 }
 
 enum Kind: uint8 { case note = 1, case end = 2 }

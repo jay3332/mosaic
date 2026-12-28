@@ -139,7 +139,7 @@ extend uint8: Binary {
     return all
   }
   static func read_binary(data: Bytes, at: int, order: ByteOrder) -> uint8 = data[at]
-  static func write_items(items: List<uint8>, out: Bytes, order: ByteOrder) -> Bytes = out + items
+  static func write_items(items: List<uint8>, out: Bytes, order: ByteOrder) -> Bytes = out.concat(items)
   static func read_items(count: int, data: Bytes, at: int, order: ByteOrder) -> List<uint8> = data.slice(at, at + count)
 }
 
