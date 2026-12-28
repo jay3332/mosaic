@@ -2,7 +2,9 @@
 
 import std.cli.{TestCli, cli}
 
-app Main { run = main }
+app Main {
+  run = main
+}
 
 component Picker {
   property names: List<string>
@@ -13,10 +15,13 @@ component Picker {
       Text("You have chosen $chosen.")
     } else {
       for name in names key name {
-        Button(name, on click {
-          chosen = name
-          choose(name)
-        })
+        Button(
+          name,
+          on click {
+            chosen = name
+            choose(name)
+          },
+        )
       }
     }
   }
@@ -51,7 +56,7 @@ async func main(args: List<string>) -> int needs { cli } {
 
 test "it asks, one after the other" with { cli: TestCli(at_terminal: true) } {
   let view = render cli.Shown()
-  let code = main(["Ada", "Bob"])
+  let code = spawn main(["Ada", "Bob"])
   expect view.text == "Ada\nBob"
   view.find(.button, "Bob").click()
   expect view.text == "One more\nOrder 0"
@@ -65,7 +70,7 @@ test "it asks, one after the other" with { cli: TestCli(at_terminal: true) } {
 
 test "the first control has the focus" with { cli: TestCli(at_terminal: true) } {
   let view = render cli.Shown()
-  let name = pick(["Ada", "Bob"])
+  let name = spawn pick(["Ada", "Bob"])
   view.press(.down)
   view.press(.enter)
   expect await name == "Bob"
@@ -73,13 +78,11 @@ test "the first control has the focus" with { cli: TestCli(at_terminal: true) } 
 
 test "Escape gives nothing" with { cli: TestCli(at_terminal: true) } {
   let view = render cli.Shown()
-  let code = main(["Ada", "Bob"])
+  let code = spawn main(["Ada", "Bob"])
   view.press(.escape)
   expect await code == 1
   expect cli.complaints == "Nothing was chosen.\n"
   expect view.text == ""
 }
 
-test "where nobody can be asked" with { cli: TestCli() } {
-  expect await main(["Ada", "Bob"]) == 1
-}
+test "where nobody can be asked" with { cli: TestCli() } { expect await main(["Ada", "Bob"]) == 1 }

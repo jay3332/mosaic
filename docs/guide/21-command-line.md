@@ -4,6 +4,8 @@ Not every program needs a window. A tool that counts, renames or converts gets a
 
 ## A function instead of a window
 
+`mosaic new greet --template tool` makes a package for one, with options, a question and tests. The smallest is this:
+
 ```mosaic
 import std.cli.{cli}
 
@@ -138,7 +140,7 @@ In a test, `render cli.Shown()` is what is shown at the moment. `TestCli(at_term
 ```mosaic
 test "the second one" with { cli: TestCli(at_terminal: true) } {
   let view = render cli.Shown()
-  let name = pick(["Ada", "Bob"])
+  let name = spawn pick(["Ada", "Bob"])
   view.find(.button, "Bob").click()
   expect await name == "Bob"
 }

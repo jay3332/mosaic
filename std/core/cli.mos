@@ -252,11 +252,13 @@ export async func show<T: Codable>(view: ((T) -> void) -> View) -> T? needs { cl
 /// What `show` shows at the moment. A program doesn't need it, but its tests can show it: `render cli.Shown()`.
 export component Shown {
   consume cli
-  Column(on key(k) => {
-    if !k.is(.escape) { return false }
-    cli.leave()
-    return true
-  }) {
+  Column(
+    on key(k) {
+      if !k.is(.escape) { return false }
+      cli.leave()
+      return true
+    },
+  ) {
     if let shown = cli.shown {
       Column(autofocus: true) { shown() }
     }
