@@ -27,3 +27,6 @@ MOSAIC_GPU_LIBRARY names no library
 # Two tests of `mosaic_gpu` that only a graphics card made of software can do. The tests for Linux have one.
 a real graphics processor may find that much memory
 only software has everything in the memory of the process
+
+# Vulkan with a card made of software takes the memory of the system, which gives more than there is and only notices when it is used.
+the driver says that it has that much memory

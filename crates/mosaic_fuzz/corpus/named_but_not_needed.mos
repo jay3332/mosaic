@@ -1,0 +1,45 @@
+/// What the text of an `async computed` names counts, also if the optimizer finds out that nothing needs it: a value behind `??`, and one of a
+/// service behind `false`.
+service store {
+  state name = "a"
+  func rename() {
+    name += "b"
+  }
+}
+
+func same<T>(value: T) -> T = value
+
+component App {
+  consume store
+  state list = [73.0, 37.0]
+  async func first() -> List<float> {
+    print("first runs")
+    return same<List<float>?>([1.0]) ?? list
+  }
+  async func second() -> bool {
+    print("second runs")
+    return if false { store.name == "a" } else { true }
+  }
+  async computed one = first()
+  async computed two = second()
+  Column {
+    Button("list", on click => list.push(0.0))
+    Button("name", on click => store.rename())
+  }
+}
+
+test "script" {
+  let view = render App()
+  for name in ["list", "name"] {
+    print(name)
+    view.find(.button, name).click()
+  }
+}
+
+// prints "first runs"
+// prints "second runs"
+// prints "list"
+// prints "first runs"
+// prints "name"
+// prints "second runs"
+// ends

@@ -107,6 +107,18 @@ impl Calls {
         for func in comp.implements.iter().flat_map(|of| &of.methods) {
             found.extend(self.by_func.get(func).into_iter().flatten());
         }
+        // The optimizer may have found out that nothing needs what the text of an `async computed` names. It counts all the same.
+        for cell in &comp.cells {
+            if let CellKind::Async {
+                text: Some(text), ..
+            } = &cell.kind
+            {
+                found.extend(text.inputs.iter().filter_map(|id| match comp.cells[*id].kind {
+                    CellKind::Service(service, n) => Some(Used::Cell(service, n)),
+                    _ => None,
+                }));
+            }
+        }
         self.with_bits(&found)
     }
 
