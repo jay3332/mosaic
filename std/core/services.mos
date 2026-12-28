@@ -452,18 +452,18 @@ export service router {
   func scrolled(position: ScrollPosition) { self.position = position }
 
   // Those of `history`, and behind them those that the person has gone back from. A browser can go forward to these.
-  private state places: List<Visited> = history.map(path => Visited(path, .start))
+  private state visits: List<Visited> = history.map(path => Visited(path, .start))
   /// The number of the one that is shown.
   private state shown = history.count - 1
   watch history {
     let last = history.count - 1
-    let before = if let place = places.get(shown) { place.path } else { "" }
-    if shown >= 0 && shown < places.count { places[shown] = Visited(before, position) }
+    let before = if let place = visits.get(shown) { place.path } else { "" }
+    if shown >= 0 && shown < visits.count { visits[shown] = Visited(before, position) }
     var same = 0
-    while same <= last && same < places.count && places[same].path == history[same] { same += 1 }
+    while same <= last && same < visits.count && visits[same].path == history[same] { same += 1 }
     if same > last {
       if last >= 0 && last != shown {
-        let old = places[last].position
+        let old = visits[last].position
         // As a wish, so that it waits for a page that is loaded again.
         position = if old.goal is .nowhere { .at(x: old.offset.x, y: old.offset.y) } else { old }
       }
@@ -476,7 +476,7 @@ export service router {
         && !path.contains("#")
         && until("?", of: path) == until("?", of: until("#", of: before))
       if !stays { position = beginning(path, before: before) }
-      places = places.slice(0, same).concat(history.slice(same).map(path => Visited(path, .start)))
+      visits = visits.slice(0, same).concat(history.slice(same).map(path => Visited(path, .start)))
     }
     shown = last
   }
@@ -489,7 +489,7 @@ export service router {
           let place = place_of(path, from: self.path)
           if place != self.path {
             // Nobody can go forward from here anymore.
-            places = places.slice(0, min(history.count, places.count))
+            visits = visits.slice(0, min(history.count, visits.count))
             history.push(place)
           } else if place.contains("#") {
             position = beginning(place, before: place)
