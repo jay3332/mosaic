@@ -98,3 +98,5 @@ component Ask {
     assert forall c in self.controls { c.left >= self.left && c.right <= self.right }
   }
 }
+import std.test.{accessible, fits}
+import std.ui.{Button}

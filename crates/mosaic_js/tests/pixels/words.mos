@@ -1,5 +1,7 @@
 //! Texts behind an effect that the page says little about: in fields, cut off, with lines, and selected. The effect shows them as they are.
 
+import std.drawing.{Point, Size}
+
 draw Same() {
   func pixel(at: Point, size: Size, behind: Layer) -> Color = behind.at(at)
 }

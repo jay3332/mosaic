@@ -1,5 +1,8 @@
 //! What tests can do with a view.
 
+import std.drawing.{Canvas, Path, PathCommand, Point, Rect, Size, Stroke}
+import std.ui.{Button, Page, SidebarLayout, TextField}
+
 component Form {
   event saved(name: string)
   event moved(by: Point)

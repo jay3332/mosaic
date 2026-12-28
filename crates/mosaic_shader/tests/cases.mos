@@ -4,6 +4,10 @@
 // keeps numbers within 1000 and away from 0: `float` has 32 bits in shaders, so what is between can overflow or become 0, and sines of huge
 // numbers are the card's own.
 
+import std.drawing.{Point, Size}
+import std.num.{float2, float3, float4}
+import std.style.{oklch}
+
 type Weight = int where self >= 0 && self <= 256
 export struct Ball { at: Point, size: float32, on: bool }
 export struct Inner { a: int, b: uint8 }

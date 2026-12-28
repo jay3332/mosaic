@@ -1,6 +1,10 @@
 // What was proved once and isn't true, or the other way round, with the answers of today. A better answer may take the place of `unknown`, but
 // none of these except the ones that say so can ever be `proved`.
 
+import std.style.{Shadow, ShadowLayer}
+import std.test.{accessible, fits}
+import std.ui.{Button}
+
 component Tolerance {
   Column { Text("a"); Text("b"); Box(width: 10px, height: 10px) }
   spec {

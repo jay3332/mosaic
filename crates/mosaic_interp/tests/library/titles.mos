@@ -1,5 +1,7 @@
 //! `page(title: …)`: which component counts, whatever way it came to be there.
 
+import std.ui.{Button}
+
 component Chapter {
   property name: string
   page(title: name)

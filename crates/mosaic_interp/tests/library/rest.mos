@@ -1,5 +1,10 @@
 //! Where views are at rest, while what is around them moves.
 
+import std.drawing.{Point}
+import std.style.{TextDirection, linear}
+import std.test.{TestClock, TestView}
+import std.ui.{Button, Dialog, Disclosure, Popover, Select, Spinner, Tabs}
+
 component Linked {
   Column(pad: 20px) {
     Text {

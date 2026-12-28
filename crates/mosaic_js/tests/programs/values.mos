@@ -1,5 +1,7 @@
 //! Views that are values: whether they fill decides how wide what is around them gets, however they come there.
 
+import std.ui.{Button}
+
 struct Entry {
   name: string
   content: () -> View

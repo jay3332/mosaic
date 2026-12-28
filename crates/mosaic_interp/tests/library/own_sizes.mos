@@ -1,5 +1,7 @@
 //! What a component shows for its size doesn't decide that size. So everything comes to rest, and the same window gives the same places.
 
+import std.ui.{Base}
+
 /// Shows something narrow where there is much room, and something wide where there is little.
 component Flip {
   Box(width: .fill) {
@@ -88,7 +90,7 @@ component Words {
   }
 }
 
-theme Loose {
+theme Loose: Base {
   space { lg = 250px }
 }
 

@@ -2,6 +2,12 @@
 
 // A press belongs to the gesture that claims it.
 
+import std.drawing.{Point}
+import std.input.{Modifiers, claim}
+import std.json.{JsonError}
+import std.json
+import std.ui.{Base, Button}
+
 gesture Pull {
   event far(by: px)
   consume note

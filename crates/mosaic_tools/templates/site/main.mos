@@ -1,6 +1,7 @@
 //! A small site: a list of articles, and a page for each one with an address of its own.
 
 import articles.{articles}
+import std.ui.{EmptyState, Link, Page}
 
 app __Name__ {
   title = "__title__"

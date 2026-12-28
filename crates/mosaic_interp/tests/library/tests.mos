@@ -1,5 +1,9 @@
 //! What tests have in the place of services, time that passes in one step, and a program that is closed and opened again.
 
+import std.test.{TestClipboard, TestClock, TestNotifications, TestRandom, TestStorage}
+import std.time.{Instant}
+import std.ui.{Button}
+
 component Drafts {
   consume storage
   state text = storage.get("draft") ?? ""

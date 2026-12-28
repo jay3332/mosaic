@@ -1,5 +1,7 @@
 //! Entries that can be chosen: one of them, several, and in menus. What they say to assistive technology comes from what they are.
 
+import std.ui.{Tree, TreeItem}
+
 struct Fruit { id: string, name: string }
 
 const fruits = [Fruit(id: "a", name: "Apple"), Fruit(id: "b", name: "Pear"), Fruit(id: "c", name: "Plum")]

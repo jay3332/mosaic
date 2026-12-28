@@ -3,6 +3,10 @@
 //! A `Text` that wraps is as wide as its longest word, also with `fill: true`, so a link or a long name sticks out of a row. `min_width: 0px` lets
 //! such a word break. Some of the components here have it, and in the others `fits` is wrong.
 
+import std.style.{IconData}
+import std.test.{accessible, fits}
+import std.ui.{Avatar, Button}
+
 enum Tone { case neutral, case accent, case danger, case warning }
 struct Item { id: string, title: string, text: string, icon: IconData? = none, count: int }
 struct Toast { id: int, text: string, tone: Tone, action: string }

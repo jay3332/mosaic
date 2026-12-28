@@ -1,4 +1,6 @@
-theme Big { space { md = 40px } }
+import std.ui.{Base}
+
+theme Big: Base { space { md = 40px } }
 export component Card {
   Column { Box(width: space.md, height: 10px, background: color.accent) }
   spec { assert self.children[0].width <= 20px }  // refuted

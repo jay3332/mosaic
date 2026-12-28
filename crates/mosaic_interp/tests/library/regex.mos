@@ -1,5 +1,7 @@
 //! Patterns for texts.
 
+import std.regex.{Regex, RegexGroup, RegexMatch}
+
 /// The positions of all matches: `2-4 7-9`.
 func places(pattern: string, text: string) -> string =
   Regex.of(pattern).find_all(text).map(m => "${m.start}-${m.end}").join(" ")

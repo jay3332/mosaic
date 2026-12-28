@@ -53,7 +53,7 @@ const COMPILERS: &[(&str, &[&str], &str, bool)] = &[
 ];
 
 fn sources() -> Vec<PathBuf> {
-    let mut all = vec![Path::new(HERE).join("tests/std.mos")];
+    let mut all = vec![Path::new(HERE).join("tests/of_std.mos")];
     for folder in ["tests/golden", "../../examples"] {
         let files = std::fs::read_dir(Path::new(HERE).join(folder))
             .expect("a folder")

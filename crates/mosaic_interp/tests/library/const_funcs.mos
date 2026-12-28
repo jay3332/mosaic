@@ -1,5 +1,7 @@
 //! Calls that were computed when the program was checked give what they would have given, and so do those that run.
 
+import std.regex.{Regex}
+
 const func size(n: int) -> int = if n <= 1 { 1 } else { size(n - 1) + 1 }
 
 /// They call each other with constant arguments, so one of them can't be made from the other.

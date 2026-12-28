@@ -1,5 +1,11 @@
 //! What functions outside of components do for a component: they see the services around it, and what they start belongs to it.
 
+import std.files.{FileError}
+import std.style.{linear}
+import std.test.{TestClock}
+import std.time.{Instant}
+import std.ui.{Button}
+
 service box {
   state inside: List<string> = []
   func put(text: string) { inside.push(text) }

@@ -320,7 +320,7 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
     Ok(functions.len())
 }
 
-/// Another module with types that are called like those of `std.mos`, but are something else.
+/// Another module with types that are called like those of `of_std.mos`, but are something else.
 const SAME_NAMES: &str = r#"
 type Row = int where self >= -4 && self <= 92
 struct Even { row: Row, more: List<Row>, name: string }
@@ -335,7 +335,7 @@ func other_even(row: int, more: List<int>, name: string) -> string {
 fn functions_of_the_library() {
     let mut project = Project::new();
     let app = project.add_package("app", "");
-    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/std.mos"))
+    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/of_std.mos"))
         .expect("the file");
     project.add_file(app, "main.mos", source.as_str());
     project.add_file(app, "same_names.mos", SAME_NAMES);

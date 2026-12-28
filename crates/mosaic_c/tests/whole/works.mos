@@ -1,5 +1,8 @@
 //! Works in the background beside a window.
 
+import std.threads.{in_background}
+import std.ui.{Button}
+
 app Works {
   title = "Works"
   window Main(width: 320px, height: 240px) { Home() }

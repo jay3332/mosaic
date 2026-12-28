@@ -1,5 +1,8 @@
 //! Numbers of every kind, and colors.
 
+import std.json
+import std.style.{Motion, curve, ease, linear, oklch, rgb}
+
 test "numbers are read from texts" {
   expect int.parse("-2147483648") == int.least
   expect int.parse("2147483648") == none

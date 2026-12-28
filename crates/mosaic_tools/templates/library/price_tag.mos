@@ -1,6 +1,7 @@
 //! A component for others. Whatever has `export` can be used in other packages.
 
 import money.{Money}
+import std.ui.{Base}
 
 /// What something costs, and what it cost before.
 ///

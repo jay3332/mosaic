@@ -46,3 +46,5 @@ component Cut {
   property name: string
   Title(text: name, overflow: .clip)
 }
+import std.style.{Overflow}
+import std.ui.{Button}

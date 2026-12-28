@@ -133,7 +133,7 @@ The block that C holds for an instance is a `mos_guest` ([library.h](runtime/inc
 | | |
 |---|---|
 | `tests/golden.rs` | The C of small programs. `MOSAIC_BLESS=1` writes it again |
-| `tests/std.rs` | Every pure function of `std`, of the examples and of `std.mos`, with random arguments, against the interpreter |
+| `tests/std.rs` | Every pure function of `std`, of the examples and of `of_std.mos`, with random arguments, against the interpreter |
 | `tests/random.rs` | Random programs of `mosaic_fuzz` and `mosaic_ir`, against the interpreter |
 | `tests/tasks.rs` | Random async functions: waiting for several at once, `defer`, cancelling in every moment, stops |
 | `tests/kernels.rs` | Random kernels with every operation on lanes, on lists of every length around the number of lanes |

@@ -1,3 +1,5 @@
+import std.input.{Modifiers, ScrollPosition}
+
 /// Keys that nobody uses scroll, in `test` blocks as in a window.
 func shown(name: string, p: ScrollPosition) {
   print("$name ${(p.offset.x / 1px).round()} ${(p.offset.y / 1px).round()}")

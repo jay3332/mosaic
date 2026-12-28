@@ -1,3 +1,5 @@
+import std.http.{Request}
+
 struct Page { title: string, size: int }
 
 async func load(url: string) -> Result<Page, string> needs { http } {

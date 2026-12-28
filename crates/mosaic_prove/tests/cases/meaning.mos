@@ -1,5 +1,8 @@
 //! What assistive technology, the keyboard and the eye get.
 
+import std.test.{accessible}
+import std.ui.{Button}
+
 component Toolbar {
   property title: string
   property busy: bool = false
