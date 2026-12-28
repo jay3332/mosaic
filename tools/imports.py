@@ -286,9 +286,10 @@ def main():
     parser.add_argument("--mosaic", type=lambda path: str(Path(path).resolve()), default=str(ROOT / "target/debug/mosaic"))
     parser.add_argument("--last-line", action="store_true")
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count(), help="how many programs are checked at the same time")
     options = parser.parse_args()
     changed, left = 0, 0
-    with ThreadPoolExecutor(os.cpu_count()) as pool:
+    with ThreadPoolExecutor(options.jobs) as pool:
         for path in (inner for path in options.paths for inner in found_in(path.resolve())):
             if path.is_dir() or path.suffix == ".mos":
                 count, open_ = in_place(path, options)
