@@ -129,6 +129,8 @@ static const struct {
     {"shared_at", KIND_I32},
     {"offset_x_part", KIND_F32},
     {"offset_y_part", KIND_F32},
+    {"carry", KIND_I32},
+    {"grip", KIND_BOOL},
 };
 static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", 0};
 static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", "key_up", 0};
@@ -151,4 +153,4 @@ static const char *const role_names[] = {"generic", "button", "link", "heading",
 static const char *const tristate_names[] = {"unset", "off", "on", "mixed", 0};
 static const char *const live_names[] = {"off", "polite", "assertive", 0};
 static const char *const input_names[] = {"text", "email", "url", "phone", "number", "decimal", "search", "password", "new_password", "one_time_code", "name", 0};
-static const char *const is_names[] = {"hovered", "pressed", "focused", "focus_visible", "disabled", "selected", "checked", 0};
+static const char *const is_names[] = {"hovered", "pressed", "focused", "focus_visible", "disabled", "selected", "checked", "carried", "targeted", 0};

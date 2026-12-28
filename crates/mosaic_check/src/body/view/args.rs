@@ -12,6 +12,7 @@ use super::super::address::Leads;
 use super::super::arguments::name_them;
 use super::super::infer::Given;
 use super::block::is_path;
+use super::carry::is_drop;
 use crate::checker::Checker;
 use crate::comps::{Change, EventSig, InstanceKind, ViewSig, ViewTarget};
 use crate::decl::{Def, OtherId, ParamSig};
@@ -225,6 +226,15 @@ impl<'a> Body<'_, 'a> {
                         events.entry(name.name).or_insert(name.span);
                         continue;
                     }
+                    if is_drop(&call, event) {
+                        call.handlers.push(Handled {
+                            event,
+                            ast: handler,
+                        });
+                        events.entry(name.name).or_insert(name.span);
+                        continue;
+                    }
+                    self.c.no_types_here(handler);
                     self.c.guard_of_other(handler);
                     if let Some(first) = events.insert(name.name, name.span) {
                         self.report(

@@ -249,6 +249,8 @@ pub(crate) struct Checker<'a> {
     pub passed: Vec<crate::effects::Passed>,
     /// For each quantifier, what its condition and body do.
     pub quantified: Vec<Vec<Effect>>,
+    /// For each handler for `drop` with a condition, what that does.
+    pub asked: Vec<Vec<Effect>>,
     /// Calls of `in_background`.
     pub works: Vec<crate::background::Work>,
     /// The functions after `await` and `spawn` in works. The word before them is reported.
@@ -402,6 +404,7 @@ impl<'a> Checker<'a> {
             bodies: 0,
             passed: Vec::new(),
             quantified: Vec::new(),
+            asked: Vec::new(),
             works: Vec::new(),
             waited_in_works: Vec::new(),
             does: Vec::new(),

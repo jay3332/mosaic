@@ -82,6 +82,9 @@ impl<'a> Checker<'a> {
         let Some(written) = &param.ty else {
             return TypeTable::ERROR;
         };
+        if self.modules[scope.module].is_std && is_anything(written) {
+            return TypeTable::ERROR;
+        }
         let ty = self.written(written, scope);
         if matches!(ty, TypeTable::VOID | TypeTable::NEVER) {
             self.no_value(written.span, ty, what);
@@ -819,6 +822,17 @@ pub(super) struct Declared {
     pub prop_defs: Vec<DefinitionId>,
     pub cells: Vec<CellId>,
     pub events: Vec<EventSig>,
+}
+
+/// `carry` and `drop` of every view are for values of any type that is `Equatable`, which no type says. The handler or the value does.
+fn is_anything(ty: &ast::Type) -> bool {
+    match &ty.kind {
+        ast::TypeKind::Optional(inner) => is_anything(inner),
+        ast::TypeKind::Named(path, args) => {
+            matches!(&path.parts[..], [only] if only.name == "Equatable") && args.is_empty()
+        }
+        _ => false,
+    }
 }
 
 pub(super) fn view_sig(

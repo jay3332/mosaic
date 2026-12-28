@@ -416,7 +416,7 @@ impl<'a> Body<'_, 'a> {
         self.c.index.refer(name.span, of.every.prop_defs[prop]);
         let ty = of.every.sig.params[prop].ty;
         let value = self.styled(name.name, raw, value, ty);
-        if name.name == "theme" || name.name == "direction" {
+        if ["theme", "direction", "carry"].contains(&name.name.as_str()) {
             self.only_for_the_whole(name);
             return;
         }
@@ -447,12 +447,11 @@ impl<'a> Body<'_, 'a> {
     /// The theme decides which templates there are, so nothing that depends on it can choose one. And what code reads as `direction` in a view
     /// has to be known where the view is written.
     fn only_for_the_whole(&mut self, name: Ident) {
-        let is_theme = name.name == "theme";
         if self.is_template() {
-            let what = if is_theme {
-                "a template can't set the theme, which decides what tokens and templates mean"
-            } else {
-                "a template can't set the direction, which all code in the view reads"
+            let what = match name.name.as_str() {
+                "theme" => "a template can't set the theme, which decides what tokens and templates mean",
+                "carry" => "a template is about the look, and what a view carries is no part of it",
+                _ => "a template can't set the direction, which all code in the view reads",
             };
             self.report(
                 Diagnostic::error("template.property", name.span, what).note(format!(
@@ -516,6 +515,8 @@ impl<'a> Body<'_, 'a> {
             Interaction::Disabled => "whether this view is disabled",
             Interaction::Selected => "whether this view is selected",
             Interaction::Checked => "whether this view is checked",
+            Interaction::Carried => "whether this view is carried",
+            Interaction::Targeted => "whether what is carried would go to this view",
         };
         Some((found, what, asked))
     }
