@@ -91,12 +91,14 @@ import std.ui.{Button}
 component Remove { Button("Remove", use Primary, on click => {}) }
 
 ## behind words
+import std.test.{TestClock}
+
 component Page {
-  consume http
-  Text("Hello")
+  consume storage
+  Text("Hello", on click => storage.set("last", "Hello"))
 }
 component Shown {
-  provide http = http { Text("Hello") }
+  Column { provide clock = TestClock() { Page() } }
 }
 
 ## an own name wins
