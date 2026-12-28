@@ -49,14 +49,14 @@ impl<'a> Body<'_, 'a> {
                     FixStatus::Likely,
                     "wait for it in a function",
                     e.span.at_start(),
-                    "async () => await ".into(),
+                    "async () => await ",
                 )
         } else {
             diagnostic.fix(
                 FixStatus::Certain,
                 "write the call as a function",
                 e.span.at_start(),
-                "() => ".into(),
+                "() => ",
             )
         });
         self.error(e.span)
