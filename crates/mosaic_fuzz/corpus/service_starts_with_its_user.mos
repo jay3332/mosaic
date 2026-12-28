@@ -1,0 +1,48 @@
+/// A service is made together with who consumes it, so its states begin with what others have then, and not with what they have when somebody uses it
+/// for the first time.
+service store {
+  state name = "first"
+  func rename() {
+    name = "second"
+  }
+}
+
+service Notes for list {
+  consume store
+  property size: int
+  state from = store.name
+  state room = size
+  func say() {
+    print("$from in $room, now ${store.name} in $size")
+  }
+}
+
+service list {
+  func say()
+}
+
+component Inner {
+  consume list
+  Button("say", on click => list.say())
+}
+
+component App {
+  consume store
+  state n = 1
+  Column {
+    Button("change", on click {
+      store.rename()
+      n = 2
+    })
+    provide list = Notes(size: n) { Inner() }
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.button, "change").click()
+  view.find(.button, "say").click()
+}
+
+// prints "first in 1, now second in 2"
+// ends

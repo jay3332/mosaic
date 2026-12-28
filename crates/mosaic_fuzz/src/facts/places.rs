@@ -358,7 +358,7 @@ pub(super) fn read(rng: &mut Rng, vars: &[Var], var: usize) -> Place {
                 ..Place::new(text, base, vec![var])
             }
         }
-        Kind::Stock => match rng.weighted([8, 3, 3, 2, 3, 2, 2, 2, 3]) {
+        Kind::Stock => match rng.weighted([8, 3, 3, 2, 6, 2, 2, 2, 3]) {
             0 => place(".left", Base::Int),
             1 => place(".inner.level", Base::Int),
             2 => place(".rows[0]", Base::Int),

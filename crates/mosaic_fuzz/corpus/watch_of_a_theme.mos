@@ -1,0 +1,30 @@
+/// A `watch` hears of another theme around its instance, which only the update of the views sets.
+theme Cabin { space { md = 16px } }
+theme Kiln: Cabin { space { md = 32px } }
+
+component Nook {
+  property name: string
+  computed inside = space.md
+  mount { print("$name $inside") }
+  watch inside { print("$name $inside") }
+  Box(width: space.md, height: 16px)
+}
+
+component App {
+  state on = false
+  Column {
+    Nook("a", theme: if on { Kiln } else { Cabin })
+    Button("go", on click => on = !on)
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.button, "go").click()
+  view.find(.button, "go").click()
+}
+
+// prints "a 16px"
+// prints "a 32px"
+// prints "a 16px"
+// ends

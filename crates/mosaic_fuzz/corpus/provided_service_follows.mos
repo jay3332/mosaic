@@ -1,0 +1,63 @@
+/// What a `provide` in a view gives to a service follows its changes, and nothing is computed for one that nobody needs.
+service shop {
+  func name() -> string
+  func grow()
+}
+service Store for shop {
+  property size: int
+  property label: string = "store"
+  property more: () -> void
+  state sold = 0
+  computed title = "$label $size, sold $sold"
+  watch size { print("size $size") }
+  func name() -> string = title
+  func grow() {
+    sold += 1
+    more()
+  }
+}
+
+component Inner {
+  consume shop
+  Button(on click => shop.grow()) { "${shop.name()}" }
+}
+
+component App {
+  state n = 1
+  state is_shown = false
+  state name = "corner"
+  Column {
+    Button("more", on click => n += 1)
+    Button("show", on click => is_shown = !is_shown)
+    Button("name", on click => name = "market")
+    if n != 4 {
+      provide shop = Store(size: n * 10, label: "$name shop", more: () => n += 1) { if is_shown { Inner() } }
+    }
+    provide shop = Store(size: 7, more: () => name = "seven") { Inner() }
+    provide shop = Store(size: 1 / (n - n), more: () => {}) { Text("nobody needs it") }
+  }
+}
+
+test "script" {
+  let view = render App()
+  let press = (name: string) => view.find(.button, name).click()
+  print(view.text.words().join(" "))
+  for name in ["more", "show", "corner shop 20, sold 0", "name", "market shop 30, sold 1", "more", "store 7, sold 0", "show", "more"] {
+    press(name)
+    print("$name: ${view.text.words().join(" ")}")
+  }
+}
+
+// prints "more show name store 7, sold 0 nobody needs it"
+// prints "more: more show name store 7, sold 0 nobody needs it"
+// prints "show: more show name corner shop 20, sold 0 store 7, sold 0 nobody needs it"
+// prints "size 30"
+// prints "corner shop 20, sold 0: more show name corner shop 30, sold 1 store 7, sold 0 nobody needs it"
+// prints "name: more show name market shop 30, sold 1 store 7, sold 0 nobody needs it"
+// prints "market shop 30, sold 1: more show name store 7, sold 0 nobody needs it"
+// prints "more: more show name market shop 50, sold 0 store 7, sold 0 nobody needs it"
+// prints "store 7, sold 0: more show name seven shop 50, sold 0 store 7, sold 1 nobody needs it"
+// prints "show: more show name store 7, sold 1 nobody needs it"
+// prints "size 60"
+// prints "more: more show name store 7, sold 1 nobody needs it"
+// ends
