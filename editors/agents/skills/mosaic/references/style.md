@@ -18,7 +18,10 @@ Look comes from the theme through tokens. `mosaic docs tokens` says what each is
 ## A theme
 
 ```mosaic
-theme Orchard {
+import std.style.{oklch}
+import std.ui.{Base}
+
+theme Orchard: Base {
   look {
     hue = 140.0 // of grays and backgrounds
     accent_hue = 150.0 // of `color.accent`, and links and rings follow that
@@ -44,6 +47,8 @@ app Garden {
 ## States and variants
 
 ```mosaic
+import std.ui.{Button}
+
 template Pill(tint: Color) for Button {
   set radius = radius.full
   set background = tint
@@ -69,6 +74,8 @@ component Filter {
 ## Motion
 
 ```mosaic
+import std.ui.{Base}
+
 component Notice {
   property open: bool
   property text: string

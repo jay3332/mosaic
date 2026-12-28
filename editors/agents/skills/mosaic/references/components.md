@@ -48,7 +48,7 @@
 | A frame around related things | `Card` | Cards in cards |
 | Where somebody is in a task of several steps | `Steps(titles: …, current: at)` above a form, with `numbered: true` on a page of its own, and `on select(i)` to go back | "Step 2 of 4" alone |
 | The page itself | `SidebarLayout`, `Page` with `actions` and `back`, `Section` and `Section(level: 3)` in it, both with `actions` | |
-| Text with headings, lists and links in it: the answer in a chat, a note, a page of help | `Markdown(answer)` after `import markdown.{Markdown}`, see below | A parser by hand |
+| Text with headings, lists and links in it: the answer in a chat, a note, a page of help | `Markdown(answer)` after `import std.markdown.{Markdown}`, see below | A parser by hand |
 | A line at the top or the bottom | `Bar(title: …) { … }`, `Bar(edge: .bottom) { … }` | A `Row` with a height and a border |
 
 **Also there:** `Avatar`, `CommandPalette`, `DropZone` for files from outside, with its own button, `Rating` for stars, `SplitPane` for two parts side by side, not on a phone (`keep: .second` or `.share` when the first part should not be the one that keeps its size), `Tree` for folders.
@@ -77,8 +77,9 @@ A question without an answer yet is `state way: Way? = none` with `RadioGroup(la
 **Markdown.** `Markdown(text)` shows CommonMark with GitHub's tables, boxes and notes such as `> [!TIP]`, and takes text from strangers and text that is still arriving. In a bubble with a color it needs `color: color.on_accent`, in a wide window a `max_width` of about 680px. `link: to => …` says where links lead. For the text of a stranger, `pictures: .own` loads no picture from another place. `show:` puts components into the text: `::forecast{city="Lima"}` in a line of its own is a tag.
 
 ```mosaic
-import markdown
-import markdown.{Block, Markdown}
+import std.markdown
+import std.markdown.{Block, Markdown}
+import std.ui.{Badge}
 
 component Answer {
   property text: string
@@ -102,6 +103,8 @@ func tags(block: Block, usual: View) -> View = match block {
 **Choosing several.** The set holds keys, and the list draws the boxes. Shift and a press, Shift and the arrow keys, Control+A and Escape are there without another line.
 
 ```mosaic
+import std.ui.{Button, ListRow, RowList, SearchField, SelectionBar}
+
 struct Letter { id: string, from: string, subject: string }
 
 component Inbox {

@@ -9,6 +9,8 @@ This program has two files. `src/books.mos` knows what a book is and how it look
 ```mosaic src/books.mos
 //! Books, and how they look in a list.
 
+import std.ui.{Base}
+
 /// A book on the shelf.
 export struct Book {
   title: string
@@ -36,6 +38,7 @@ func size(book: Book) -> string = if book.pages > 500 { "long" } else { "short" 
 
 ```mosaic src/main.mos
 import books.{Book, BookLine}
+import std.ui.{Page}
 
 const shelf = [
   Book(title: "Emma", author: "Jane Austen", pages: 474),
@@ -117,6 +120,8 @@ A desert, two moons, and a boy who learns to ride a worm.
 And `src/notes.mos` shows all of them, also those that you write tomorrow:
 
 ```mosaic src/notes.mos
+import std.ui.{Base}
+
 const names = asset.names("notes")
 
 export component Notes {
@@ -166,8 +171,10 @@ Nobody in it means any harm, and that is what makes it so funny.
 What stands between the two lines `---` is the **head** of a file. Your program says what can be in it, with a struct. `src/reviews.mos` shows a list of all reviews, and a page for each:
 
 ```mosaic src/reviews.mos
-import markdown
-import markdown.{File, Markdown}
+import std.markdown
+import std.markdown.{Document as File, Markdown}
+import std.time.{Date}
+import std.ui.{Link, Page}
 
 /// What stands at the top of a review.
 struct Head {

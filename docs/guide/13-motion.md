@@ -7,6 +7,8 @@ Motion shows where something comes from and where it goes. A little of it makes 
 `animate` on a view makes every change of its own look and size gradual, and of its place when views beside it come, go or change their order:
 
 ```mosaic
+import std.ui.{Button}
+
 export component App {
   state page = 20
 
@@ -57,6 +59,8 @@ The first motion, without a name, is for all parts that you don't name.
 `enter` says from where a view comes, `exit` where it goes. The view is written as usual, behind an `if` or in a `for`:
 
 ```mosaic
+import std.ui.{Button, IconButton}
+
 struct Book {
   id: int
   title: string
@@ -118,6 +122,8 @@ You can write your own way of coming in: `enter: Transition(opacity: 0%, scale: 
 If two views have the same `shared` name, and one goes when the other comes, it looks like one view that moves:
 
 ```mosaic
+import std.ui.{Base}
+
 export component App {
   state chosen = "Emma"
 

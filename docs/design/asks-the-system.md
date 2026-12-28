@@ -62,6 +62,8 @@ They follow the rules of [`on stop`](../../spec/src/chapters/14-execution.typ), 
 ## Messages with an answer
 
 ```mosaic
+import std.locale.{Words}
+
 export enum Answer { case opened, case button(int), case closed, case refused }
 
 service notifications {
@@ -80,6 +82,8 @@ service notifications {
 ## Several forms on the clipboard
 
 ```mosaic
+import std.binary.{Bytes}
+
 export enum Clip { case text(string), case html(string), case picture(Bytes), case files(List<string>), case other(type: string, data: Bytes) }
 
 service clipboard {

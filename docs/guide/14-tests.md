@@ -7,6 +7,8 @@ A test uses your program like a person does, and says what should happen. It doe
 Tests stand in the same file as what they test:
 
 ```mosaic
+import std.ui.{Button}
+
 const pages = 100
 
 export component App {
@@ -61,6 +63,8 @@ Since a test looks for things by their role and name, it goes on working when yo
 A component is a promise: give me these properties, and I tell you these events. Test exactly that:
 
 ```mosaic
+import std.ui.{IconButton}
+
 export component PageStepper {
   property page: int
   property pages: int
@@ -98,6 +102,9 @@ Why 5 and then 3, and not 4? The component only asks for a change. Nobody in the
 In a test no time passes, unless you say so. So a test for something that takes an hour is as fast as any other, and has the same result every time:
 
 ```mosaic
+import std.test.{TestClock}
+import std.ui.{SearchField}
+
 const titles = ["Emma", "Dune", "Kindred", "Beloved"]
 
 async func search(words: string) -> List<string> needs { clock } {
@@ -138,6 +145,10 @@ test "searches when nobody types any more" {
 Things that move are at their end at once in a test, so it never has to wait for an animation. To look at one on its way, ask for `motion: true`:
 
 ```mosaic
+import std.style.{linear}
+import std.test.{TestClock}
+import std.ui.{Button}
+
 export component Notice {
   state is_open = true
 
@@ -168,6 +179,10 @@ test "fades away" {
 In the same way you put something else in the place of a server. A service that stands in for another is declared with `for`:
 
 ```mosaic
+import std.http.{HttpError, Request, Response}
+import std.json
+import std.ui.{ErrorNote, Skeleton}
+
 struct Book { title: string }
 
 async func load_book(isbn: string) -> Result<Book, HttpError> needs { http } {
@@ -215,6 +230,9 @@ Test what is hard to see when you try the program yourself: no connection, an em
 Storage, files and the clipboard need no other service. A test has its own, which are empty at the beginning and gone at the end, so it never touches those of your computer. If the program should find something there, put it in before `render`:
 
 ```mosaic
+import std.json
+import std.ui.{Button}
+
 struct Book { title: string }
 
 export component Shelf {

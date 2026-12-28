@@ -7,6 +7,9 @@ For most screens, the views that you know are enough. When you need a shape that
 A `draw` is a view that paints itself. Here is a ring that shows how much of a book is read:
 
 ```mosaic
+import std.drawing.{Canvas, Size, Stroke}
+import std.ui.{Button}
+
 draw Ring(part: Ratio, tint: Color, track: Color) {
   func paint(canvas: Canvas, size: Size) {
     let radius = size.shortest / 2 - 5px
@@ -47,6 +50,9 @@ export component App {
 The canvas can draw lines, circles, arcs, rectangles, text, pictures, and shapes of your own with a `Path`:
 
 ```mosaic
+import std.drawing.{Canvas, Path, Point, Size, Stroke}
+import std.ui.{Base}
+
 draw Waves(tint: Color) {
   func paint(canvas: Canvas, size: Size) {
     var path = Path()
@@ -76,6 +82,10 @@ For numbers over time you need none of this: there are `Chart`, `Sparkline` and 
 A map, a game or a cloud of sparks is made of hundreds of small pictures. They are parts of one large picture, a sheet, and one call paints them all:
 
 ```mosaic
+import std.binary.{Bytes}
+import std.drawing.{Canvas, Rect, Size, Sprite}
+import std.ui.{Base}
+
 draw Floor(tiles: List<int>) {
   func paint(canvas: Canvas, size: Size) {
     // Two tiles side by side, a dark and a light one, each with 2 × 2 pixels.
@@ -91,7 +101,9 @@ draw Floor(tiles: List<int>) {
 }
 
 export component App {
-  Box(pad: space.xl) { Floor(tiles: [0, 1, 1, 0, 1, 0, 0, 1], width: 96px, height: 48px) }
+  Box(pad: space.xl) {
+    Floor(tiles: [0, 1, 1, 0, 1, 0, 0, 1], width: 96px, height: 48px)
+  }
 }
 ```
 
@@ -106,6 +118,9 @@ In a real program the sheet is a file: `asset("tiles.png")`.
 Together with `drag`, a drawing becomes something to draw on:
 
 ```mosaic
+import std.drawing.{Canvas, Path, Point, Size, Stroke}
+import std.ui.{Button}
+
 draw Lines(lines: List<List<Point>>, tint: Color) {
   func paint(canvas: Canvas, size: Size) {
     for line in lines {
@@ -150,6 +165,9 @@ export component App {
 A drawing with words in it often needs to know how much room they take. Every font can say it, also outside of a drawing:
 
 ```mosaic
+import std.drawing.{Canvas, Point, Rect, Size}
+import std.ui.{Base}
+
 /// Words with a bubble that fits around them.
 draw Bubble(words: string, letters: Font, tint: Color, ink: Color) {
   func paint(canvas: Canvas, size: Size) {
@@ -179,6 +197,9 @@ export component App {
 `layout` is for places that rows, columns and grids can't describe. This one fills columns of cards like a wall of books: the next card always goes where there is most room.
 
 ```mosaic
+import std.drawing.{Children, Limits, Size}
+import std.ui.{Card}
+
 layout Shelves(columns: int, gap: px) {
   func arrange(children: Children, limits: Limits) -> Size {
     let width = (limits.width - gap * (columns - 1)) / columns

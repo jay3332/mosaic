@@ -22,7 +22,9 @@ You have used `color.accent` and `space.lg` since the first chapters. These name
 A few settings change everything at once:
 
 ```mosaic
-theme Library {
+import std.ui.{Base, Button, Card, Heading, Page, Progress}
+
+theme Library: Base {
   look {
     hue = 80.0
     accent_hue = 25.0
@@ -67,7 +69,10 @@ component Home {
 You can also set single tokens, and add new ones:
 
 ```mosaic
-theme Library {
+import std.style.{oklch}
+import std.ui.{Base}
+
+theme Library: Base {
   look { hue = 80.0 }
   color {
     accent = oklch(0.5, 0.14, 25.0)
@@ -104,7 +109,9 @@ If you write a color, a distance or a font in the middle of a program, `mosaic c
 Put the file of a font into a folder `fonts` beside `mosaic.toml`. Its family is then there under its name, in `mosaic run`, on pages and in apps, on every computer:
 
 ```mosaic
-theme Library {
+import std.ui.{Base}
+
+theme Library: Base {
   look { title_font = "Source Sans 3" }
 }
 ```
@@ -116,6 +123,8 @@ A `.ttf`, `.otf` or `.woff2` works everywhere, and one of them is enough. `mosai
 `when` changes arguments as long as something is true:
 
 ```mosaic
+import std.ui.{Base}
+
 component Cover {
   property title: string
   property chosen: bool
@@ -164,6 +173,8 @@ To change something *inside* of a card while the pointer is on the card, ask the
 If you write the same arguments for the second time, make a **template** of them:
 
 ```mosaic
+import std.ui.{Button}
+
 template Pill for Button {
   set radius = radius.full
   set height = control.small

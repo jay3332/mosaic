@@ -777,6 +777,8 @@ test "a line without a level belongs to the entry above it" {
 //! What one sees of a log: its entries, and all of the chosen one.
 
 import log.{Entry, Level, read_log}
+import std.input.{Key}
+import std.ui.{Badge, Button, EmptyState, Heading, IconButton, SearchField}
 
 /// The entries of a log, with a filter, and keys to move among them.
 export component Viewer {
@@ -986,8 +988,10 @@ test "makes only the rows that can be seen, and the chosen one is among them" {
 
 import log.{Entry, read_log}
 import viewer.{Viewer}
+import std.files.{FileError}
+import std.ui.{Base, Button, Heading, TextField}
 
-theme Console {
+theme Console: Base {
   look { hue = 220.0, accent_hue = 200.0, roundness = 0.6, density = 0.85 }
 }
 

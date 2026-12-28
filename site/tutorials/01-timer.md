@@ -17,6 +17,8 @@ mosaic run
 Replace what is in `src/main.mos` with this, and save:
 
 ```mosaic
+import std.ui.{Base}
+
 const length = 25min
 
 export component App {
@@ -35,6 +37,8 @@ Leave the window open, because it follows each time you save. For other commands
 Now the time should run, and stop when you want it to. For that, the program has to remember two things: how much time is left, and whether the clock is running.
 
 ```mosaic
+import std.ui.{Button}
+
 const length = 25min
 
 export component App {
@@ -196,6 +200,9 @@ If you like a ring better, the chapter about [drawing](../../docs/guide/16-drawi
 After the work comes a rest. It has another name and another length, and everything else is the same. Work or rest is a choice between two cases, so it is an `enum`. `App` remembers in which phase it is, and the constant `length` goes away. This is the whole program now:
 
 ```mosaic
+import std.test.{TestClock}
+import std.ui.{Button, Heading}
+
 /// What the time is for.
 enum Phase {
   case work
@@ -506,8 +513,13 @@ version = "0.1.0"
 ```mosaic src/main.mos
 //! A timer for concentration: 25 minutes of work, then 5 minutes of rest.
 
+import std.json
+import std.test.{TestClock}
+import std.time.{Date}
+import std.ui.{Base, Button, Callout, Heading}
+
 /// Warm colors, for work.
-theme Ember {
+theme Ember: Base {
   look {
     hue = 50.0
     accent_hue = 35.0

@@ -19,6 +19,9 @@ mosaic run
 Replace what is in `src/main.mos` with this:
 
 ```mosaic
+import std.drawing.{Canvas, Path, Point, Rect, Size, Stroke}
+import std.ui.{Base}
+
 export component App {
   Row(pad: space.xl, gap: space.sm) {
     Star(part: 0%, size: 44px)
@@ -97,6 +100,9 @@ The stars have the numbers 0 to 4. Of the rating 4.3, the first star gets 4.3 le
 Now a second component, for asking. `Stars` stays as it is, because a list of restaurants shows many ratings and asks for none. `StarField` uses `Stars` and adds a label, a press and words. `Page`, from the library, puts a title above it. This is the whole program so far:
 
 ```mosaic
+import std.drawing.{Canvas, Path, Point, Rect, Size, Stroke}
+import std.ui.{Page}
+
 export component App {
   state food = 0.0
 
@@ -270,6 +276,10 @@ There is one more reason to give up `click`. Enter counts as a click in the midd
 What does a person hear who can't see the stars? So far, that there is something called "Food". A screen reader should also say what it is, and which value it has now. Here is the whole program with that, and with tests:
 
 ```mosaic
+import std.drawing.{Canvas, Path, Point, Rect, Size, Stroke}
+import std.input.{Drag, Key}
+import std.ui.{Page}
+
 export component App {
   state food = 0.0
 
@@ -599,8 +609,14 @@ version = "1.0.0"
 //!
 //! The filled stars have the color `color.star`. The theme `StarLook` gives it a value, so extend that one, or add the token to yours.
 
+import std.drawing.{Canvas, Path, Point, Rect, Size, Stroke}
+import std.input.{Drag, Key}
+import std.style.{oklch}
+import std.test.{fits}
+import std.ui.{Base}
+
 /// The color of filled stars, beside everything that the theme of Mosaic has.
-export theme StarLook {
+export theme StarLook: Base {
   color {
     star: Color = if look.dark { oklch(0.8, 0.15, 85.0) } else { oklch(0.64, 0.14, 70.0) }
   }
@@ -796,6 +812,7 @@ test "nothing happens while it is disabled" {
 //! A place to look at the stars: a form after a dinner. Programs that use the package don't get it.
 
 import stars.{StarField, StarLook, Stars}
+import std.ui.{Button, Page}
 
 theme Bistro: StarLook {
   look {

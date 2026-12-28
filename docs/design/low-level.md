@@ -143,7 +143,7 @@ struct Matrix {
 ### Formats: `std.binary`
 
 ```mosaic
-import std.binary.{BinaryError, Reader}
+import std.binary.{BinaryError, Reader, Bytes}
 
 struct WavHead { riff: uint8[4], size: uint32, wave: uint8[4] }
 struct WavPart { name: uint8[4], size: uint32 }
@@ -191,6 +191,7 @@ It starts a thread and gives what `work` gives. It is an async function like oth
 //! A server for the files of a folder: the path goes in, the file comes back. All cores answer, and they share one cache.
 import std.os.{Handle, os}
 import std.threads.{Atomic, Channel, Shared, cores, in_thread}
+import std.binary.{Bytes}
 
 app Serve { run = main }
 

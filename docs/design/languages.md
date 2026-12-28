@@ -15,6 +15,8 @@ Contents: [1 An example](#1-an-example) · [2 Which texts are translated](#2-whi
 A program is written in one language, as always:
 
 ```mosaic
+import std.ui.{Button}
+
 component CartPage {
   consume cart
   computed total = cart.total.money("EUR")
@@ -45,6 +47,9 @@ Somebody with a German phone now sees `Dein Warenkorb` and `Zusammen 12,50 €, 
 **`Words` is the same type as `string`, and says that people read it.** A string literal is translated if `Words` is expected where it stands. In every other respect the two are one type: no conversion, no cost, no other methods.
 
 ```mosaic
+import std.http.{HttpError}
+import std.locale.{Words}
+
 component Card {
   property title: Words          // literals given to `title` are translated
   property id: string            // these aren't
@@ -188,6 +193,8 @@ Texts and dates are always in the same language: "24 Dezember" in an English pro
 **Changing it while the program runs** is a service:
 
 ```mosaic
+import std.locale.{Locale}
+
 service languages {
   /// What the program has, its own first.
   computed all: List<Locale>

@@ -52,6 +52,8 @@ A window opens. Leave it open, change the words in the file, and save. The windo
 A lonely text in a corner looks lost. Put it into a `Box` that fills the window and keeps what is inside in the middle:
 
 ```mosaic
+import std.ui.{Base}
+
 export component App {
   Box(width: .fill, height: .fill, align: .center) {
     Text("Hello, world", font: font.title, color: color.accent)

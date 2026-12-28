@@ -221,6 +221,8 @@ Precedence, loosest first. All binary operators are left-associative except comp
 - `match`:
 
 ```mosaic
+import std.http.{HttpError}
+
 func label(load: Load<int, HttpError>) -> string = match load {
   case loading => "Loading"
   case failed(.timeout) => "Timed out"
@@ -250,6 +252,8 @@ func label(load: Load<int, HttpError>) -> string = match load {
 ## 5 Statements and functions
 
 ```mosaic
+import std.json
+
 async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
   let started = clock.now()
   var tries = 0
@@ -353,6 +357,8 @@ Two incompatible major versions can be used side by side. `mosaic.lock` records 
 ## 7 Components
 
 ```mosaic
+import std.ui.{ErrorNote, Skeleton, TextField}
+
 context locale: string = "en"
 
 component TrackList {
@@ -431,6 +437,9 @@ component TrackList {
 A view block contains: component calls, string expressions (become `Text`), other `View` expressions, `if`/`else`, `match`, `for`, `let`, and `provide`.
 
 ```mosaic
+import std.markdown.{Item}
+import std.ui.{Base}
+
 component Rows {
   property items: List<Item>
   state open: int? = none
@@ -493,7 +502,10 @@ A component that declares a property or event with one of these names gets it in
 ## 9 Style
 
 ```mosaic
-theme Studio {
+import std.style.{oklch}
+import std.ui.{Base, Button}
+
+theme Studio: Base {
   color {
     accent = oklch(0.5, 0.19, 259)
     on_accent = #ffffff
@@ -621,6 +633,8 @@ Views under an `if`, `match` or `for` that depends on them are made after the fi
 ### Custom layout, drawing and embedding
 
 ```mosaic
+import std.drawing.{Canvas, Children, Limits, Size, Stroke}
+
 layout Masonry(columns: int, gap: px) {
   func arrange(children: Children, limits: Limits) -> Size {
     let column = (limits.width - gap * (columns - 1)) / columns
@@ -691,6 +705,9 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 **Gestures** are state machines the compiler can analyze, attached with `use`:
 
 ```mosaic
+import std.drawing.{Point}
+import std.input.{Direction, claim}
+
 gesture Swipe(threshold: px = 48px) {
   event end(direction: Direction)
   state origin: Point = .zero
@@ -725,6 +742,9 @@ A `drag` claims after 3px with a mouse and 10px with a finger, and so does a `Sc
 A **service** is a named capability with an interface, an optional default implementation, and possibly shared state.
 
 ```mosaic
+import std.json
+import std.ui.{Button}
+
 service cart {
   state items: List<Product> = []
   computed total = items.map(i => i.price).sum()
@@ -833,6 +853,8 @@ func half_way(old: List<uint8>, new: List<uint8>) -> List<uint8> = fade.over(old
 ## 16 Interop
 
 ```mosaic
+import std.binary.{Bytes}
+
 extern c "sqlite3.h" link "sqlite3" {
   type Database = "sqlite3*"
   func sqlite3_open(path: string, out db: Database) -> int needs { files }
@@ -858,6 +880,10 @@ extern js "marked" version "18" {
 ## 17 Tests and exploration
 
 ```mosaic
+import std.style.{palette}
+import std.test.{TestClock}
+import std.ui.{Base}
+
 test "searches once after typing stops" {
   let clock = TestClock()
   let view = render SearchBox() with { clock }

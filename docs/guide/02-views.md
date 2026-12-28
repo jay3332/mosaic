@@ -7,6 +7,8 @@ Whatever is on the screen is a **view**: a text, a picture, a button, a row of b
 `Column` puts its children below each other, `Row` side by side. `gap` is the space between them.
 
 ```mosaic
+import std.ui.{Badge}
+
 export component App {
   Column(pad: space.xl, gap: space.md) {
     Text("The Dispossessed", font: font.title)
@@ -43,6 +45,8 @@ Every view takes the same arguments for its look and its place:
 So a card needs no special component. It is a `Column` with a background, a border and round corners:
 
 ```mosaic
+import std.ui.{Base}
+
 export component App {
   Box(width: .fill, height: .fill, align: .center, background: color.surface_sunken) {
     Row(
@@ -99,13 +103,15 @@ You could make a button out of a `Box` and a text. But then you also have to thi
 | Something to fill in | `TextField`, `NumberField`, `Checkbox`, `Switch`, `Select`, `DateField` |
 | A frame around things that belong together | `Card` |
 | A note that stands out | `Callout("Only two left")` |
-| A text in Markdown, such as the answer in a chat | `Markdown(answer)`, after `import markdown.{Markdown}` at the top of the file |
+| A text in Markdown, such as the answer in a chat | `Markdown(answer)`, after `import std.markdown.{Markdown}` at the top of the file |
 | A list, a table, folders | `RowList`, `RowGroup`, `Table`, `Tree` |
 | Something in front of everything | `Dialog`, `Sheet`, `Menu`, `Popover`, `Tooltip` |
 
 Our card is shorter with `Card`:
 
 ```mosaic
+import std.ui.{Badge, Card, Heading}
+
 export component App {
   Box(width: .fill, height: .fill, align: .center, background: color.surface_sunken) {
     Card(width: 420px) {

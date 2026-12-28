@@ -5,6 +5,8 @@ Some things take time: an answer from a server, a file, a pause. A program must 
 ## Wait a moment
 
 ```mosaic
+import std.ui.{Button}
+
 export component App {
   consume clock
   state words = "Ready?"
@@ -42,6 +44,10 @@ If the component goes away while something is waiting, the waiting ends too. You
 What comes from a server can fail. A function that may fail says so in its result: `Result<Book, HttpError>` is either `.ok` with a book, or `.error` with what went wrong.
 
 ```mosaic
+import std.http.{HttpError}
+import std.json
+import std.ui.{ErrorNote, Segments, Skeleton}
+
 struct Book {
   title: string
   number_of_pages: int = 0
@@ -97,6 +103,9 @@ Show gray bars, a `Skeleton`, where something will be, and not a wheel in the mi
 To send is something that you *do*, so it belongs into a handler:
 
 ```mosaic
+import std.json
+import std.ui.{Button, TextArea, Toasts, toasts}
+
 struct Review { isbn: string, text: string }
 
 component ReviewForm {
@@ -144,6 +153,8 @@ export component App {
 A search shouldn't ask the server for every letter. So its function begins with a pause:
 
 ```mosaic
+import std.ui.{EmptyState, SearchField}
+
 const titles = ["Emma", "Dune", "Kindred", "Beloved", "Middlemarch", "The Dispossessed"]
 
 async func search(words: string) -> List<string> needs { clock } {
@@ -229,6 +240,8 @@ If the program stops all the same, nothing goes on, and nobody can catch it. But
 While your code computes, the window can't move. For a sum of ten numbers nobody notices. For a file with a million lines, everything stands still. Then let the work happen in the background:
 
 ```mosaic
+import std.threads.{in_background}
+
 component Words {
   property text: string
   async computed count = in_background(() => count_words(text))

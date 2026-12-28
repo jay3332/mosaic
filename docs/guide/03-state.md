@@ -5,6 +5,8 @@ The card of the last chapter never changes. A program becomes one when it rememb
 ## Remember a number
 
 ```mosaic
+import std.ui.{Button}
+
 export component App {
   state page = 1
 
@@ -35,6 +37,8 @@ In a text, `$page` is replaced by the value of `page`. For anything longer than 
 A book has a number of pages, and you want to know how much is left. You could remember that too, and change it with every click. Don't: two things that must agree will disagree one day. Say how it is *calculated*:
 
 ```mosaic
+import std.ui.{Button, Progress}
+
 const pages = 387
 
 export component App {
@@ -69,6 +73,8 @@ The rule of thumb: **remember as little as possible, calculate the rest**.
 Handlers can do several things, in braces. If two of them do the same, give it a name with `func`:
 
 ```mosaic
+import std.ui.{Button}
+
 const pages = 387
 
 export component App {
@@ -106,6 +112,8 @@ export component App {
 A text field shows a value and tells you when it changes. `bind` connects it with a state in both directions:
 
 ```mosaic
+import std.ui.{TextField}
+
 export component App {
   state title = ""
   computed is_ready = title.trim() != ""

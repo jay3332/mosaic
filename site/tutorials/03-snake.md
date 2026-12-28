@@ -683,6 +683,9 @@ version = "0.1.0"
 ```mosaic src/game.mos
 //! The rules of Snake. Nothing in here knows about a screen, a key or a clock.
 
+import std.input.{Direction}
+import std.test.{TestRandom}
+
 /// How many cells the field has in each direction.
 export const cells = 16
 
@@ -804,8 +807,12 @@ test "a patient player fills the field" {
 //! What one sees of Snake, and how it is steered.
 
 import game.{Cell, Game, Stage, cells}
+import std.drawing.{Canvas, Point, Rect, Size, Stroke}
+import std.input.{Direction, Key}
+import std.test.{TestClock, TestRandom}
+import std.ui.{Base, Button, Card, Heading, IconButton}
 
-theme Meadow {
+theme Meadow: Base {
   look {
     hue = 125.0
     accent_hue = 145.0

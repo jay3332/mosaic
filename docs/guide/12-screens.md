@@ -7,6 +7,8 @@ Larger programs have places to go to, and things that come to the front.
 An `app` can have **routes**. Each has an address, as on a website, and says what is shown there:
 
 ```mosaic
+import std.ui.{Link, Page}
+
 struct Book {
   id: string
   title: string
@@ -60,6 +62,8 @@ component NotFound {
 With many places, the link, the address and the page of one of them easily get apart. A function is a value, so a list can keep the three together:
 
 ```mosaic
+import std.ui.{EmptyState, Link, Page}
+
 struct Place {
   name: string
   title: string
@@ -108,15 +112,15 @@ For a program with several places, `SidebarLayout` has a column with `NavItem`s,
 When you write the program, you may already know what there is: the dishes of a restaurant, the articles of a blog. Then a `for` makes a route for each of them:
 
 ```mosaic
+import std.ui.{Link, Page, Redirect}
+import std.url
+
 struct Dish {
   name: string
   text: string
 }
 
-const dishes = [
-  Dish("Rice with beans", "From the pot."),
-  Dish("Lemon cake", "With a thick crust."),
-]
+const dishes = [Dish("Rice with beans", "From the pot."), Dish("Lemon cake", "With a thick crust.")]
 
 app Restaurant {
   site = "https://ana.example"
@@ -172,6 +176,8 @@ The list has to be known when the program is built: a constant, or something in 
 A `Dialog` stands in front of everything until it is answered. Show it with `if`:
 
 ```mosaic
+import std.ui.{Button, Dialog, IconButton, Page}
+
 export component App {
   state books = ["Emma", "Dune"]
   state removing: string? = none
@@ -209,6 +215,8 @@ The dialog takes the keyboard, and Escape closes it, which is the event `close`.
 Buttons say what they do: "Remove", not "OK". And ask rarely. People who are asked all the time click without reading. Better do it, and offer a way back:
 
 ```mosaic
+import std.ui.{IconButton, Page, Toasts, toasts}
+
 export component App {
   state books = ["Emma", "Dune", "Kindred"]
   consume toasts
@@ -240,6 +248,8 @@ Undoing is easy because lists are values: `before` still is what it was.
 Menus, tooltips and popovers belong to the view that they are written in, and appear beside it:
 
 ```mosaic
+import std.ui.{Button, MenuButton, MenuItem, MenuLine, Popover}
+
 enum Order { case title, case author }
 
 export component App {

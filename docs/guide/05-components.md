@@ -5,6 +5,8 @@ As soon as a program does more than one thing, you split it into components of y
 ## A row for a book
 
 ```mosaic
+import std.ui.{Avatar, Badge}
+
 struct Book {
   title: string
   author: string
@@ -45,6 +47,8 @@ Each component shows exactly one view. If you need two, put them into a `Column`
 `BookRow` can't change its book. But it can say that something has happened, with an **event**:
 
 ```mosaic
+import std.ui.{Button, Checkbox, IconButton}
+
 struct Book {
   title: string
   is_read: bool = false
@@ -89,6 +93,8 @@ So values go down, and events go up. The state is in one place, here in `App`, a
 A component for a number has to show it and to change it. If the event for the change is called `change`, or `…_change` after the property, the parent can use `bind`, as for a text field:
 
 ```mosaic
+import std.ui.{IconButton}
+
 component PageStepper {
   property page: int
   property pages: int
@@ -120,6 +126,8 @@ export component App {
 Many components are a frame around something. They take it as `children`, and whoever uses them writes it in braces:
 
 ```mosaic
+import std.ui.{Button}
+
 component Panel {
   property title: string
   property actions: View
@@ -163,6 +171,8 @@ The button is written in `App`, so its handler changes the state of `App`, altho
 If a piece of interface has no state and no events, a function that returns a `View` does it too:
 
 ```mosaic
+import std.ui.{Base}
+
 func fact(name: string, value: string) -> View = Column {
   Text(name, font: font.caption, color: color.text_muted)
   Text(value, font: font.body.semibold)

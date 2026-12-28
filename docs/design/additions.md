@@ -95,6 +95,8 @@ Built, but for the words in `mosaic run` and in tests when a computed `id` finds
 - **Test.** `expect view.find(.text_field, "Email").focused`
 
 ```mosaic
+import std.ui.{Button, TextField}
+
 component SignIn {
   event done(email: string)
   consume focus
@@ -166,6 +168,9 @@ for placed in arranged(events) key placed.event.id {
 **What for.** `board` reads the date once, and after midnight marks cards by the date of yesterday. `calendar` has a loop for it. `Calendar` in the library has the mistake too.
 
 ```mosaic
+import std.time.{Date}
+import std.ui.{Base}
+
 component Due {
   property day: Date
   consume clock
@@ -264,6 +269,9 @@ Today it depends on the last character of the first statement, which nobody can 
 **What for.** A calendar opens at eight o'clock, a chat goes to the message that was quoted, a list keeps the chosen entry in sight, a page is where it was when one comes back.
 
 ```mosaic
+import std.input.{ScrollPosition}
+import std.ui.{Button}
+
 component Thread {
   property messages: List<Message>
   /// Loads older messages.
@@ -410,6 +418,8 @@ export component Option {
 A view says what it carries, another says what it takes, and the runtime does everything between. **Drag** stays a press that moves (`on drag`). **Carry** is new: a view brings a value to a place, by mouse, finger, pen, keys or a click.
 
 ```mosaic
+import std.ui.{Heading}
+
 service board {
   state tasks: List<Task> = []
   func place(task: Task, stage: Stage, before: Task?) {
@@ -568,6 +578,8 @@ component Game {
 **A player is an instance of a service.** So it has state that everybody can follow, functions, and `provide` for one of its own. No new syntax, no kind of view, no object to close.
 
 ```mosaic
+import std.ui.{IconButton}
+
 component SongRow {
   property song: Song
   property songs: List<Song>
@@ -787,6 +799,8 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 - **Parts of a text** (65, L 15). A component whose outermost view is a `Span` can stand in a `Text`: `Code("ls")`, `Link("guide", href: …)`, or one's own. And a property of the type `TextPart` takes what a `Text` takes, so that a paragraph of one's own is written like this:
 
   ```mosaic
+import std.ui.{Base}
+
   component Paragraph {
     property children: TextPart
     Text(color: color.text_muted) { children }

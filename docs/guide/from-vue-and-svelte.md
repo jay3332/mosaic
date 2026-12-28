@@ -43,6 +43,8 @@ const found = computed(() =>
 ```
 
 ```mosaic
+import std.ui.{Button, TextField}
+
 export struct Book { id: string, title: string }
 
 export component BookList {
@@ -103,6 +105,8 @@ export component BookList {
 **There is no CSS.** What a view looks like stands in its parentheses. There are no classes, no selectors and no `:deep`. Little more than `color`, `font` and `text_align` goes on to what is inside. There are no margins: space is `pad` inside of a view, and `gap` between the children of a container. What you want to use twice becomes a `template`:
 
 ```mosaic
+import std.ui.{Heading}
+
 template Tile for Column {
   set pad = space.lg
   set radius = radius.lg

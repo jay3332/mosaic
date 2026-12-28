@@ -29,6 +29,8 @@ export function BookList({ books, onOpen }) {
 ```
 
 ```mosaic
+import std.ui.{Button, TextField}
+
 export struct Book { id: string, title: string }
 
 export component BookList {

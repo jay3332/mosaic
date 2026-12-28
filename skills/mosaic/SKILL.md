@@ -28,6 +28,8 @@ The server `mosaic mcp` has most of this as tools.
 ## The language in one example
 
 ```mosaic
+import std.ui.{Button, Checkbox, EmptyState, Heading, TextField}
+
 struct Item {
   id: int
   text: string

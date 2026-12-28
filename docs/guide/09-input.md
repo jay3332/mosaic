@@ -5,6 +5,8 @@ People use programs with a mouse, a finger, a keyboard, their voice, or a device
 ## A form
 
 ```mosaic
+import std.ui.{Button, Checkbox, NumberField, Select, TextField}
+
 struct Draft {
   title: string = ""
   author: string = ""
@@ -79,6 +81,8 @@ If views stand in each other, only the innermost one with an `on click` is click
 A `drag` begins with the press, and tells where the pointer is, also as a part of the view. That is enough for a slider of your own:
 
 ```mosaic
+import std.ui.{Base}
+
 component PageSlider {
   property page: int
   property pages: int
@@ -126,6 +130,8 @@ One view has the **focus**, and gets what is typed. Tab goes to the next one, in
 A key that is held repeats. If something should go on for as long as a key is down, begin it in `on key` and end it in `on key_up`. The view that used the key gets `key_up` when the key is let go, and also when the window or the view loses the keyboard before that, so nothing goes on forever:
 
 ```mosaic
+import std.input.{Key}
+
 export component Horn {
   state is_loud = false
   Column(focusable: true, on key(k) => blow(k), on key_up(_) => is_loud = false) {
@@ -142,6 +148,8 @@ export component Horn {
 A game should also pause when nobody plays it. `window.active` says whether the window has the keyboard, and `window.visible` whether it can be seen: it isn't minimized, and not in a tab or an app in the background. Both work wherever `self.width` does, and in services:
 
 ```mosaic
+import std.ui.{Button}
+
 export component Game {
   state is_paused = false
   watch window.active {
@@ -161,6 +169,8 @@ On a phone, `window.visible` becomes false before the system stops your app. So 
 If nothing has the focus, the outermost view of the program gets the keys. So that is the place for shortcuts of the whole program:
 
 ```mosaic
+import std.ui.{Base}
+
 export component App {
   state books = ["Emma", "Dune", "Kindred"]
   state chosen = 0
@@ -225,6 +235,10 @@ To hear what a person hears who can't see the screen, look at `view.spoken` in a
 `drag` and `long_press` are enough most of the time. For anything else, a `gesture` describes step by step what counts:
 
 ```mosaic
+import std.drawing.{Point}
+import std.input.{claim}
+import std.ui.{IconButton}
+
 gesture SwipeAway(distance: px = 80px) {
   event done()
   state from: Point = .zero

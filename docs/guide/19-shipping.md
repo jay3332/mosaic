@@ -7,6 +7,8 @@
 ## Describe the program
 
 ```mosaic
+import std.ui.{EmptyState, Page}
+
 app Shelf {
   id = "com.example.shelf"
   title = "Shelf"

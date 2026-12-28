@@ -13,6 +13,10 @@
 A card that opens with a click, and moves with a pointer or with Alt and an arrow key:
 
 ```mosaic
+import std.drawing.{Point}
+import std.input.{Direction, Key}
+import std.ui.{Base}
+
 /// Where a key moves a card, or `none` if it is for somebody else.
 func way(k: Key) -> Direction? = match k.named {
   case left if k.modifiers.alt => .left

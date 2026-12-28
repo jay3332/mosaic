@@ -5,6 +5,8 @@ So far each state belonged to a component. When it goes away, the state is lost.
 ## A service of your own
 
 ```mosaic
+import std.ui.{Badge, Button, Checkbox, Heading}
+
 struct Book {
   id: int
   title: string
@@ -66,6 +68,9 @@ A service has `state`, `computed` and functions, like a component, but shows not
 `storage` is a service that comes with Mosaic. It keeps texts under a name, on this device, for the next start:
 
 ```mosaic
+import std.json
+import std.ui.{Button, Checkbox, IconButton, TextField}
+
 struct Book {
   id: string
   title: string
@@ -157,6 +162,9 @@ Everything that makes a program behave differently today than yesterday is a ser
 A function outside of a component says it with `needs`:
 
 ```mosaic
+import std.time.{Time}
+import std.ui.{Base}
+
 func greeting() -> string needs { clock } {
   let now = clock.now()
   let hour = Time.at(now, clock.utc_offset(now)).hour
@@ -181,6 +189,8 @@ export component App {
 Sometimes all views in one place should know something, but not the whole program: that they are in a narrow list, or which language is spoken here. You could hand it through every component on the way. A **context** saves you that:
 
 ```mosaic
+import std.ui.{Base}
+
 context compact: bool = false
 
 component BookLine {
