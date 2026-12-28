@@ -288,9 +288,8 @@ func b() { }
                 (string_content))
               (named_argument
                 name: (identifier)
-                value: (binary_expression
-                  left: (integer)
-                  right: (MISSING identifier)))))
+                value: (integer))
+              (ERROR)))
           (call_expression
             function: (type_identifier)
             arguments: (arguments

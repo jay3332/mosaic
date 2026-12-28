@@ -2944,6 +2944,10 @@
                           {
                             "type": "SYMBOL",
                             "name": "_line_break"
+                          },
+                          {
+                            "type": "STRING",
+                            "value": ","
                           }
                         ]
                       },
@@ -6646,6 +6650,10 @@
                           {
                             "type": "SYMBOL",
                             "name": "_line_break"
+                          },
+                          {
+                            "type": "STRING",
+                            "value": ","
                           }
                         ]
                       },
