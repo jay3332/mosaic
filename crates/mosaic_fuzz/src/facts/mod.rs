@@ -123,7 +123,7 @@ ways! {
     waits,
     /// A function gives views, or a lambda does for a component, and its parameter gets another value while they are there.
     view_functions,
-    /// The same with a component and its property.
+    /// The same with a component and its property. Or all code is in such a component, whose events ask its owner to change something.
     properties,
     /// A handler changes a state and then reads a `let` of the view, which is evaluated only now.
     view_names,

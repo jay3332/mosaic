@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::expr::{Changing, Flag, Gives, Route};
 use super::known::{Facts, Known};
-use super::places::{Base, Home, Kind, Place, Refined, SAFE, Var, read};
+use super::places::{Base, DEPOT, Home, Kind, Place, Refined, SAFE, Var, read};
 use super::{Ask, Ways, Written};
 use crate::rng::Rng;
 
@@ -51,6 +51,17 @@ pub(super) struct Asked {
     pub is_early: bool,
 }
 
+/// Where the states are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Layout {
+    /// In the component or service that has the code.
+    Own,
+    /// In a service that the component uses. Only its functions change them.
+    Depot,
+    /// In the owner of the component, which has properties bound to them. Its events change them.
+    Owner,
+}
+
 /// Writes one program.
 pub(super) struct Writer {
     pub rng: Rng,
@@ -58,6 +69,7 @@ pub(super) struct Writer {
     pub ways: Ways,
     /// Where the function is that has all the code.
     pub home: Home,
+    pub layout: Layout,
     pub here: Here,
     pub vars: Vec<Var>,
     pub types: Vec<Refined>,
@@ -179,6 +191,11 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         1 => Home::Field,
         _ => Home::State,
     };
+    let layout = match rng.weighted([4, 1, 1]) {
+        1 if home == Home::State => Layout::Depot,
+        2 if home == Home::State => Layout::Owner,
+        _ => Layout::Own,
+    };
     let is_async = home == Home::State && rng.chance(60);
     let mut writer = Writer {
         here: Here {
@@ -195,6 +212,7 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         seed,
         ways,
         home,
+        layout,
         vars: Vec::new(),
         types: Vec::new(),
         foci: Vec::new(),
@@ -281,12 +299,20 @@ impl Writer {
             } else {
                 self.home
             };
+            let of = if home == Home::State && self.layout == Layout::Depot {
+                DEPOT
+            } else {
+                ""
+            };
             self.vars.push(Var {
-                name: format!("{}{number}", kind.name()),
+                name: format!("{of}{}{number}", kind.name()),
                 kind: *kind,
                 home,
                 changes: 0,
             });
+        }
+        if self.all_at(Home::State).is_empty() {
+            self.layout = Layout::Own;
         }
     }
 
@@ -333,7 +359,8 @@ impl Writer {
                 place.is_function_value = true;
                 place.is_computed = true;
             }
-            8..18 if is_own && self.home != Home::Local => {
+            // If it reads a service, the checker takes each call for one that may change something.
+            8..18 if is_own && self.layout != Layout::Depot => {
                 let name = self.fresh("size");
                 let base = ty.base_type();
                 let member = format!("  func {name}() -> {base} = {}\n", place.text);
@@ -387,7 +414,7 @@ impl Writer {
         self.readers.push((name.clone(), states.clone()));
         let form = self.rng.weighted([6, 3, 3, 3, 3, 1, 2]);
         let params = if form == 6 { "_: int" } else { "" };
-        if is_own && form != 6 && self.rng.chance(25) {
+        if is_own && self.layout != Layout::Depot && form != 6 && self.rng.chance(25) {
             let size = self.fresh("size");
             (self.members).push_str(&format!("  func {size}() -> {ty} = {}\n", place.text));
             self.readers.push((size.clone(), states));
@@ -521,6 +548,42 @@ impl Writer {
     /// Whether the text must not show what changes.
     pub fn is_hiding(&self) -> bool {
         self.here.route.is_some_and(|route| route != Route::Direct)
+    }
+
+    /// Whether a variable is a state of somebody else, so that only calls can change it.
+    pub fn is_told(&self, var: usize) -> bool {
+        self.layout != Layout::Own && self.vars[var].home == Home::State
+    }
+
+    fn is_in_depot(&self, var: usize) -> bool {
+        self.layout == Layout::Depot && self.is_told(var)
+    }
+
+    /// A statement that gives a variable a value.
+    pub fn setting(&self, var: usize, value: &str) -> String {
+        let (name, plain) = (&self.vars[var].name, self.vars[var].plain());
+        match self.layout {
+            Layout::Depot if self.is_told(var) => format!("{DEPOT}set_{plain}({value})"),
+            Layout::Owner if self.is_told(var) => format!("{plain}_change({value})"),
+            _ => format!("{name} = {value}"),
+        }
+    }
+
+    /// The same with a value for which something doesn't hold any more.
+    pub fn spoiling(&mut self, var: usize) -> String {
+        let value = self.spoil(self.vars[var].kind);
+        self.setting(var, &value)
+    }
+
+    /// The function without parameters and result that spoils a variable. In front of a service it is one of the module.
+    pub fn clearing(&mut self, var: usize) -> String {
+        self.clears.insert(var);
+        let start = if self.is_in_depot(var) {
+            "zap"
+        } else {
+            "clear"
+        };
+        format!("{start}_{}", self.vars[var].plain())
     }
 
     /// Whether a variable may be changed here.
@@ -669,7 +732,8 @@ impl Writer {
             Some(ty) => self.type_name(ty),
             None => "int".to_string(),
         };
-        let is_service = self.home == Home::State && self.rng.chance(35);
+        let is_service =
+            self.home == Home::State && self.layout == Layout::Own && self.rng.chance(35);
         let views = if self.home == Home::State && !is_service {
             self.views()
         } else {
@@ -681,9 +745,12 @@ impl Writer {
             format!("  Column {{\n{views}    Text(\"\")\n  }}\n")
         };
         let (mut outer, mut inner) = (String::new(), String::new());
+        // What the service or the owner has, and the functions of the module.
+        let (mut depot, mut above, mut beside) = (String::new(), String::new(), String::new());
+        let mut binds = vec!["a: a".to_string(), "b: b".to_string()];
         let mut starts = Vec::new();
-        for var in self.vars.clone() {
-            let (name, ty) = (var.name, var.kind.type_name());
+        for (at, var) in self.vars.clone().iter().enumerate() {
+            let (name, ty) = (var.plain(), var.kind.type_name());
             let numbers = *self.rng.pick(&[["a", "b"], ["b", "a"]]);
             let start = var.kind.start(&mut self.rng, numbers);
             let indent = "  ".repeat(self.top);
@@ -698,6 +765,20 @@ impl Writer {
                     let first = var.kind.start(&mut self.rng, ["1", "2"]);
                     outer.push_str(&format!("  state {name}: {ty} = {first}\n"));
                     inner.push_str(&format!("{indent}{name} = {start}\n"));
+                }
+                Home::State if self.layout == Layout::Depot => {
+                    let first = var.kind.start(&mut self.rng, ["1", "2"]);
+                    depot.push_str(&format!(
+                        "  state {name}: {ty} = {first}\n  func set_{name}(to: {ty}) {{ {name} = to }}\n"
+                    ));
+                    inner.push_str(&format!("{indent}{}\n", self.setting(at, &start)));
+                }
+                Home::State if self.layout == Layout::Owner => {
+                    outer.push_str(&format!(
+                        "  property {name}: {ty}\n  event {name}_change({name}: {ty})\n"
+                    ));
+                    above.push_str(&format!("  state {name}: {ty} = {start}\n"));
+                    binds.push(format!("{name}: bind {name}"));
                 }
                 Home::State => outer.push_str(&format!("  state {name}: {ty} = {start}\n")),
             }
@@ -714,31 +795,38 @@ impl Writer {
         }
         outer.push_str(&self.members);
         for ((var, gives, is_later), changing) in self.setters.clone() {
-            let Var {
-                name, kind, home, ..
-            } = self.vars[var].clone();
             let (function, result, end) = gives.function();
             let set = match changing {
-                Changing::Plain => format!("{name} = {}", self.spoil(kind)),
+                Changing::Plain => self.spoiling(var),
+                Changing::Called => format!("{}()", self.clearing(var)),
                 Changing::Lambda => {
-                    format!("let act = () => {{ {name} = {} }}; act()", self.spoil(kind))
+                    format!("let act = () => {{ {} }}; act()", self.spoiling(var))
                 }
-                Changing::Named => format!("let act = clear_{name}; act()"),
-                Changing::Handed => format!("let _ = run(clear_{name})"),
+                Changing::Named => format!("let act = {}; act()", self.clearing(var)),
+                Changing::Handed => format!("let _ = run({})", self.clearing(var)),
             };
-            let (start, later, wait) = match (home, is_later) {
-                (Home::Field, _) => ("mutating ", "", ""),
-                (_, true) => ("async ", "_later", "await clock.sleep(1ms); "),
-                _ => ("", "", ""),
+            let wait = "await clock.sleep(1ms)";
+            let (start, later, body) = match (self.vars[var].home, is_later) {
+                (Home::Field, _) => ("mutating ", "", set),
+                // A property has its new value only when the views were updated.
+                (_, true) if self.layout == Layout::Owner => {
+                    ("async ", "_later", format!("{set}; {wait}"))
+                }
+                (_, true) => ("async ", "_later", format!("{wait}; {set}")),
+                _ => ("", "", set),
             };
+            let name = self.vars[var].plain();
             outer.push_str(&format!(
-                "  {start}func {function}_{name}{later}() -> {result} {{ {wait}{set}; {end} }}\n"
+                "  {start}func {function}_{name}{later}() -> {result} {{ {body}; {end} }}\n"
             ));
         }
         for var in self.clears.clone() {
-            let Var { name, kind, .. } = self.vars[var].clone();
-            let value = self.spoil(kind);
-            outer.push_str(&format!("  func clear_{name}() {{ {name} = {value} }}\n"));
+            let (name, set) = (self.clearing(var), self.spoiling(var));
+            if self.is_in_depot(var) {
+                beside.push_str(&format!("func {name}() needs {{ depot }} {{ {set} }}\n"));
+            } else {
+                outer.push_str(&format!("  func {name}() {{ {set} }}\n"));
+            }
         }
         let lines = format!("{}{}", self.heads, self.lines);
         let (start, call) = if is_async {
@@ -759,9 +847,24 @@ impl Writer {
                 "service store {{\n  consume clock, shop\n{outer}  {start}func work(a: int, b: int) -> {result} {{\n{inner}{lines}{end}  }}\n}}\n\
                  component App {{\n  property a: int\n  property b: int\n  consume store\n  mount {{ let _ = {call}store.work(a, b) }}\n  Text(\"\")\n}}\n"
             ),
-            Home::State => format!(
-                "component App {{\n  property a: int\n  property b: int\n  consume clock, shop\n{outer}  {start}func work() -> {result} {{\n{inner}{lines}{end}  }}\n  mount {{ let _ = {call}work() }}\n{root}}}\n"
-            ),
+            Home::State => {
+                let (name, used) = match self.layout {
+                    Layout::Own => ("App", ""),
+                    Layout::Depot => ("App", ", depot"),
+                    Layout::Owner => ("Part", ""),
+                };
+                let part = format!(
+                    "component {name} {{\n  property a: int\n  property b: int\n  consume clock, shop{used}\n{outer}  {start}func work() -> {result} {{\n{inner}{lines}{end}  }}\n  mount {{ let _ = {call}work() }}\n{root}}}\n"
+                );
+                match self.layout {
+                    Layout::Own => part,
+                    Layout::Depot => format!("service depot {{\n{depot}}}\n{beside}{part}"),
+                    Layout::Owner => format!(
+                        "{part}component App {{\n  property a: int\n  property b: int\n{above}  Part({})\n}}\n",
+                        binds.join(", ")
+                    ),
+                }
+            }
         };
         for (i, (a, b)) in inputs.into_iter().enumerate() {
             let run = match self.home {

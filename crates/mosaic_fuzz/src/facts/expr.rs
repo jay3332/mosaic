@@ -4,7 +4,7 @@
 use super::Ways;
 use super::known::{Doubt, Facts, Known, joined};
 use super::places::{Base, Home, Kind, Var};
-use super::write::{Focus, Writer};
+use super::write::{Focus, Layout, Writer};
 
 /// A condition, and what is known after it.
 pub(super) struct Condition {
@@ -96,11 +96,13 @@ impl Gives {
 pub(super) enum Changing {
     /// It assigns it.
     Plain,
+    /// It calls another function of the component, or one of the module that uses a service.
+    Called,
     /// It calls a lambda by a name.
     Lambda,
-    /// It gives another function of the component a name, and calls it by that.
+    /// It gives such a function a name, and calls it by that.
     Named,
-    /// It hands another function of the component to one of the module.
+    /// It hands such a function to one of the module.
     Handed,
 }
 
@@ -594,16 +596,21 @@ impl Writer {
         let route = match self.here.route {
             Some(Route::Later) if !self.here.is_async => Route::Member,
             Some(route) => route,
+            None if self.is_told(var) => self.hidden_route(),
             None if home == Home::State && self.rng.chance(60) => self.hidden_route(),
             None if home == Home::Field && self.rng.chance(35) => Route::Member,
             None => Route::Direct,
         };
         let function = gives.function().0;
-        let member = format!("{function}_{name}()");
-        let mut ways = Ways::NONE;
+        let plain = self.vars[var].plain().to_string();
+        let member = format!("{function}_{plain}()");
+        let mut ways = Ways {
+            properties: self.layout == Layout::Owner && self.is_told(var),
+            ..Ways::NONE
+        };
         if matches!(route, Route::Member | Route::Library | Route::Later) {
             let changing = self.changing(var, gives, route == Route::Later);
-            ways.other_names = changing != Changing::Plain;
+            ways.other_names = !matches!(changing, Changing::Plain | Changing::Called);
         }
         let text = match route {
             Route::Direct if gives == Gives::Maybe && kind == Kind::List => {
@@ -646,7 +653,7 @@ impl Writer {
                 Gives::Bool => format!("[1].all(_ => {member})"),
                 Gives::Maybe => format!("[1].map(_ => {member} ?? 1).first"),
             },
-            Route::Later => format!("(await {function}_{name}_later())"),
+            Route::Later => format!("(await {function}_{plain}_later())"),
         };
         self.effect(var, ways);
         Some(text)
@@ -657,18 +664,15 @@ impl Writer {
         if let Some(changing) = self.setters.get(&(var, gives, is_later)) {
             return *changing;
         }
-        let others = if self.vars[var].home == Home::State {
-            1
-        } else {
-            0
-        };
-        let changing = match self.rng.weighted([3, others, others, others]) {
+        let others = u32::from(self.vars[var].home == Home::State);
+        let changing = match self.rng.weighted([4, others, others, others, others]) {
             0 => Changing::Plain,
-            1 => Changing::Lambda,
-            2 => Changing::Named,
+            1 => Changing::Called,
+            2 => Changing::Lambda,
+            3 => Changing::Named,
             _ => Changing::Handed,
         };
-        if matches!(changing, Changing::Named | Changing::Handed) {
+        if !matches!(changing, Changing::Plain | Changing::Lambda) {
             self.clears.insert(var);
         }
         self.setters.insert((var, gives, is_later), changing);
@@ -677,13 +681,11 @@ impl Writer {
 
     /// A function value that changes a state, and whether it is given by a name.
     fn acting(&mut self, var: usize) -> (String, bool) {
-        let Var { name, kind, .. } = self.vars[var].clone();
         let roll = self.rng.below(5);
         if roll == 0 {
-            self.clears.insert(var);
-            return (format!("clear_{name}"), true);
+            return (self.clearing(var), true);
         }
-        let lambda = format!("() => {{ {name} = {} }}", self.spoil(kind));
+        let lambda = format!("() => {{ {} }}", self.spoiling(var));
         if roll > 1 {
             return (lambda, false);
         }
@@ -694,7 +696,9 @@ impl Writer {
 
     /// A way to change a state whose text assigns nothing.
     pub fn hidden_route(&mut self) -> Route {
-        let later = u32::from(self.here.is_async);
+        // A property changes only while the function waits.
+        let often = if self.layout == Layout::Owner { 12 } else { 1 };
+        let later = if self.here.is_async { often } else { 0 };
         match self.rng.weighted([2, 1, 3, 3, 3, later]) {
             0 => Route::Member,
             1 => Route::Lambda,

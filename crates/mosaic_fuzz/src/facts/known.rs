@@ -137,7 +137,7 @@ impl Writer {
         let words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
         let mut vars = Vec::new();
         for word in words {
-            vars.extend(self.vars.iter().position(|var| var.name == word));
+            vars.extend(self.vars.iter().position(|var| var.plain() == word));
             let named = self.readers.iter().filter(|(name, _)| name == word);
             vars.extend(named.flat_map(|(_, vars)| vars));
         }

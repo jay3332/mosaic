@@ -4,7 +4,7 @@ use super::Ways;
 use super::expr::{Gives, Route};
 use super::known::{Doubt, Facts, Known, joined};
 use super::places::{Base, Home, Kind, Place, Refined, SAFE, Var};
-use super::write::{Focus, Writer};
+use super::write::{Focus, Layout, Writer};
 
 /// How a block was left: whether its end is never reached, and what is known there.
 type End = (bool, Facts);
@@ -196,7 +196,9 @@ impl Writer {
 
     /// A variable with a part whose own refinement type takes all values of this one, and that part.
     fn taker(&self, ty: usize) -> Option<(usize, String)> {
-        let is_safe = |var: &usize| self.vars[*var].kind == Kind::Safe && self.is_changeable(*var);
+        let is_safe = |var: &usize| {
+            self.vars[*var].kind == Kind::Safe && self.is_changeable(*var) && !self.is_told(*var)
+        };
         let var = (0..self.vars.len()).find(is_safe)?;
         let ty = self.types[ty];
         let takes = |part: &&(&str, Base, [i64; 2])| {
@@ -305,7 +307,7 @@ impl Writer {
         if is_state && self.here.route != Some(Route::Direct) && self.rng.chance(15) {
             return self.change_by_value(var);
         }
-        if self.is_hiding() || self.rng.chance(30) {
+        if self.is_hiding() || self.is_told(var) || self.rng.chance(30) {
             let gives = *self.rng.pick(&Gives::ALL);
             let text = self.change(gives).unwrap_or_else(|| self.number());
             return self.line(&format!("let _ = {text}"));
@@ -330,9 +332,8 @@ impl Writer {
     /// A function value changes a state, and is called by a name that the same block or loop declares. The checker collects what a loop
     /// changes before it knows such a name.
     fn change_by_value(&mut self, var: usize) {
-        let Var { name, kind, .. } = self.vars[var].clone();
-        let (act, value) = (self.fresh("act"), self.spoil(kind));
-        let lambda = format!("() => {{ {name} = {value} }}");
+        let (act, set) = (self.fresh("act"), self.spoiling(var));
+        let lambda = format!("() => {{ {set} }}");
         let mut ways = Ways::NONE;
         if self.rng.chance(50) {
             self.line(&format!("let {act}: () -> void = {lambda}"));
@@ -354,7 +355,8 @@ impl Writer {
     fn assign_good(&mut self) {
         let foci = (0..self.foci.len()).filter(|focus| {
             let place = &self.foci[*focus].place;
-            place.is_target && place.vars.iter().all(|var| self.is_changeable(*var))
+            let can_set = |var: &usize| self.is_changeable(*var) && !self.is_told(*var);
+            place.is_target && place.vars.iter().all(can_set)
         });
         let foci: Vec<usize> = foci.collect();
         if foci.is_empty() || self.is_hiding() {
@@ -407,7 +409,9 @@ impl Writer {
         let is_state = may.is_some_and(|var| self.vars[var].home == Home::State);
         let route = match self.here.route {
             Some(route) => route,
-            None if is_state && self.rng.chance(70) => self.hidden_route(),
+            None if is_state && (self.layout != Layout::Own || self.rng.chance(70)) => {
+                self.hidden_route()
+            }
             None => Route::Direct,
         };
         // The ends of a `for` are evaluated once, before its body.
@@ -722,6 +726,7 @@ impl Writer {
         self.here.is_async = false;
         let route = match here.route {
             Some(route) => route,
+            None if self.layout != Layout::Own => self.hidden_route(),
             None if self.home == Home::State && self.rng.chance(70) => self.hidden_route(),
             None => Route::Direct,
         };

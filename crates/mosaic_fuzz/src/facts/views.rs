@@ -384,9 +384,10 @@ impl Writer {
     fn other_value(&mut self, focus: usize, fits: bool) -> String {
         let Focus { place, ty, .. } = self.foci[focus].clone();
         let ty = self.types[ty];
-        if !place.is_target {
-            let Var { name, kind, .. } = self.vars[place.vars[0]].clone();
-            return format!("{name} = {}", self.spoil(kind));
+        let var = place.vars[0];
+        let is_whole = place.text == self.vars[var].name;
+        if !place.is_target || (self.is_told(var) && !is_whole) {
+            return self.spoiling(var);
         }
         let n = if fits {
             ty.good(&mut self.rng)
@@ -394,6 +395,9 @@ impl Writer {
             ty.bad(&mut self.rng)
         };
         let n = (place.within).map_or(n, |[first, last]| n.clamp(first, last));
+        if is_whole {
+            return self.setting(var, &ty.value(n));
+        }
         format!("{} = {}", place.text, ty.value(n))
     }
 }

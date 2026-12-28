@@ -281,6 +281,16 @@ pub(super) struct Var {
     pub changes: u32,
 }
 
+/// What stands before the state of a service in a component that uses it.
+pub(super) const DEPOT: &str = "depot.";
+
+impl Var {
+    /// Its name where it is declared.
+    pub fn plain(&self) -> &str {
+        self.name.strip_prefix(DEPOT).unwrap_or(&self.name)
+    }
+}
+
 /// An expression that reads variables, and maybe can be assigned to.
 #[derive(Clone, Debug)]
 pub(super) struct Place {
