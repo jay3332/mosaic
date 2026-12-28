@@ -85,7 +85,7 @@ impl<'a> Body<'_, 'a> {
             }
             // `a *= b + c` needs no parentheses.
             _ if again.is_some() && is_arithmetic => (op, self.c.text(value.span).to_owned()),
-            _ => (op, self.beside(value, op, true)),
+            _ => (op, self.written_side(value, op, true)),
         };
         let (place, instead) = match again {
             Some(place) => {
@@ -93,7 +93,7 @@ impl<'a> Body<'_, 'a> {
                 (place, format!("{left} {}= {right}", op.text()))
             }
             None => {
-                let left = self.beside(object, op, false);
+                let left = self.written_side(object, op, false);
                 let whole = format!("{left} {} {right}", op.text());
                 match self.stands_free(given.span, op) {
                     true => (given.span, whole),
@@ -141,12 +141,15 @@ impl<'a> Body<'_, 'a> {
 
     /// `a ∘ b` as it is written, with parentheses around what binds less than the sign.
     pub(super) fn signed(&self, a: &ast::Expr, op: Op, b: &ast::Expr) -> String {
-        let (left, right) = (self.beside(a, op, false), self.beside(b, op, true));
+        let (left, right) = (
+            self.written_side(a, op, false),
+            self.written_side(b, op, true),
+        );
         format!("{left} {} {right}", op.text())
     }
 
     /// One side of a sign, in parentheses if it needs them.
-    fn beside(&self, side: &ast::Expr, op: Op, is_right: bool) -> String {
+    fn written_side(&self, side: &ast::Expr, op: Op, is_right: bool) -> String {
         let inside: &ast::Expr = match &side.kind {
             ast::ExprKind::Paren(inside) => inside,
             _ => side,
