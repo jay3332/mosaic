@@ -611,7 +611,11 @@ impl<'a> Body<'_, 'a> {
             direct: Direct::To(func),
         };
         let this_ty = this.ty;
-        let how = super::place::Use::Mutate(name);
+        let how = super::place::Use::Mutate {
+            name,
+            // A program can have a `swap` of its own.
+            keeps_count: name == "swap" && self.c.is_std_func(func),
+        };
         let whole = match object {
             Object::Written(e) => e.span,
             Object::SelfValue => this.span,

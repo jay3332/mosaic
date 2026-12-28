@@ -101,3 +101,33 @@ func d(xs: List<int>) -> int[2] {
 >>   note: an `if` with the condition shows it: `if xs.count == 2 { … }`
 >> refine.unproved 2:35 `xs.take(2)`: nothing here shows that this is an `int[2]`, which is only for `self.count == 2`
 >>   note: an `if` with the condition shows it: `let list = xs.take(2)`, and then `if list.count == 2 { … }`
+
+## a name for the number of items
+const n: int = 4
+func a(xs: int[n]) -> int = 1
+func b(xs: string[n][2]) -> List<int[n * 2]> = []
+>> type.fixed 2:16 `n`: the number of items is written as a number from 0 to 2147483647, not as a name
+>>   note: `float32[16]` is a list of 16 numbers, and `List<float32>` one of any length
+>> type.fixed 3:19 `n`: the number of items is written as a number from 0 to 2147483647, not as a name
+>>   note: `float32[16]` is a list of 16 numbers, and `List<float32>` one of any length
+>> type.fixed 3:38 `n * 2`: the number of items is written as a number from 0 to 2147483647, not as a name
+>>   note: `float32[16]` is a list of 16 numbers, and `List<float32>` one of any length
+
+## only the swap of the library keeps the number of items
+extend<T> List<T> {
+  mutating func swap(keep: int) { while count > keep { let _ = pop() } }
+}
+struct Row { at: int[3] }
+func a(row: Row) -> Row {
+  var now = row
+  now.at.swap(0, 1)
+  now.at.swap(keep: 1)
+  return now
+}
+func b(xs: List<int>) -> List<int> {
+  var some = xs
+  some.swap(keep: 1)
+  return some
+}
+>> assign.refined 8:3 `now.at`: a part of an `int[3]` can't change alone, because its condition is about the whole value
+>>   note: give the whole a new value, as in `range = range.with(end: 5)`
