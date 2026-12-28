@@ -399,7 +399,7 @@ export component Post { Markdown(posts[0].text, show: shown) }
     warning(
         "link.nowhere",
         "The link leads nowhere",
-        "A place in the program begins with `/`, as in `/about`. An address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. No target follows anything else: not `example.org` without its `https://`, not `about` without its `/`, and not `#`. What does something without leading anywhere is a `Button` with `on click`.",
+        "A place in the program begins with `/`, as in `/about`, and a part of the page that is shown is `#` with the `id` of a view, as in `#prices`. An address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. No target follows anything else: not `example.org` without its `https://`, not `about` without its `/`, and not `#` alone. What does something without leading anywhere is a `Button` with `on click`.",
         r##"
 component Foot {
   Link("About us", href: "about")
