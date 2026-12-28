@@ -35,11 +35,12 @@ pub(in crate::code) struct Calls {
 impl Calls {
     /// Looks at all functions and services.
     pub fn of(program: &Program) -> Self {
+        let by_func = by_func(program);
         let mut out = Self {
-            by_func: by_func(program),
+            noticed: noticed(program, &by_func),
+            by_func,
             bits: HashMap::new(),
             followed: BitSet::new(),
-            noticed: noticed(program),
         };
         // An implementation can use other services, and those others again.
         loop {
@@ -76,7 +77,7 @@ impl Calls {
         self.followed.contains(id.index())
     }
 
-    /// Whether somebody can notice when an instance of a service is made: it has effects, or its first values depend on the time.
+    /// Whether somebody can notice when an instance of a service is made: it has effects, or its first values can be others at another time.
     pub fn is_noticed(&self, id: ServiceId) -> bool {
         self.noticed.contains(id.index())
     }
@@ -106,6 +107,22 @@ impl Calls {
         }
         for func in comp.implements.iter().flat_map(|of| &of.methods) {
             found.extend(self.by_func.get(func).into_iter().flatten());
+        }
+        // The optimizer may have found out that nothing needs what the text of an `async computed` names. It counts all the same.
+        for cell in &comp.cells {
+            if let CellKind::Async {
+                text: Some(text), ..
+            } = &cell.kind
+            {
+                found.extend(
+                    text.inputs
+                        .iter()
+                        .filter_map(|id| match comp.cells[*id].kind {
+                            CellKind::Service(service, n) => Some(Used::Cell(service, n)),
+                            _ => None,
+                        }),
+                );
+            }
         }
         self.with_bits(&found)
     }
@@ -236,7 +253,7 @@ pub(in crate::code) fn own_bits(of: &Component) -> Vec<u32> {
 }
 
 /// Services of which somebody can notice when an instance is made.
-fn noticed(program: &Program) -> BitSet {
+fn noticed(program: &Program, by_func: &HashMap<FuncId, BTreeSet<Used>>) -> BitSet {
     let mut out = BitSet::new();
     let mut goes_on = true;
     // Those that it uses are made together with it.
@@ -250,7 +267,9 @@ fn noticed(program: &Program) -> BitSet {
                 || comp.cells.iter().any(|cell| match &cell.kind {
                     CellKind::Async { .. } => true,
                     CellKind::State(code) => {
-                        does_something(program, &code.expr) || could_stop(program, &code.expr)
+                        does_something(program, &code.expr)
+                            || could_stop(program, &code.expr)
+                            || starts_from_outside(program, by_func, comp, code)
                     }
                     _ => false,
                 });
@@ -258,6 +277,37 @@ fn noticed(program: &Program) -> BitSet {
         }
     }
     out
+}
+
+/// Whether the first value of a state comes from something outside of the service, which can be another one later: what other services have or give, a
+/// property, a context, or something of the window.
+fn starts_from_outside(
+    program: &Program,
+    by_func: &HashMap<FuncId, BTreeSet<Used>>,
+    comp: &Component,
+    code: &Code,
+) -> bool {
+    let mut direct = Direct::default();
+    direct.expr(&code.expr);
+    let mut funcs = direct.funcs.iter();
+    let mut cells = cells_of(program, code);
+    // What a computed cell reads counts, too.
+    let mut waiting: Vec<usize> = cells.iter().collect();
+    while let Some(id) = waiting.pop() {
+        if let CellKind::Computed(code) = &comp.cells[CellId::new(id)].kind {
+            let more = cells_of(program, code);
+            waiting.extend(more.iter().filter(|id| cells.insert(*id)));
+        }
+    }
+    let is_outside = |id: usize| {
+        !matches!(
+            comp.cells[CellId::new(id)].kind,
+            CellKind::State(_) | CellKind::Computed(_)
+        )
+    };
+    !direct.used.is_empty()
+        || funcs.any(|id| by_func.contains_key(id))
+        || cells.iter().any(is_outside)
 }
 
 /// Whether evaluating a value could stop the program. Numbers that are known are computed already, so what is left of arithmetic with integers can.

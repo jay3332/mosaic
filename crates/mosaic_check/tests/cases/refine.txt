@@ -858,9 +858,17 @@ struct Home {
   }
 }
 >> refine.unproved 11:20 `size()`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(size())` gives a `Pos?`, which is `none` for other values
 >> refine.unproved 15:20 `rest`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(rest)` gives a `Pos?`, which is `none` for other values
 >> refine.unproved 29:20 `size()`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(size())` gives a `Pos?`, which is `none` for other values
 >> refine.unproved 33:20 `stock.size()`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(stock.size())` gives a `Pos?`, which is `none` for other values
 
 ## a field that gets a value keeps what is known about others
 type Pos = int where self >= 1
@@ -933,6 +941,162 @@ func outside(given: Stock) {
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
 >> refine.unproved 51:18 `stock.total()`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(stock.total())` gives a `Pos?`, which is `none` for other values
 >> refine.unproved 56:20 `stock.left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(stock.left)` gives a `Pos?`, which is `none` for other values
+
+## calls that only read keep what is known about states
+type Pos = int where self >= 1
+func need(it: Pos) -> int = it
+func twice(n: int) -> int = n * 2
+struct Box { rows: List<int> }
+component App {
+  state left = 5
+  state rows = [1, 2]
+  state box = Box([1])
+  func half() -> int = left / 2
+  func most() -> int {
+    var most = 0
+    for row in rows { most = max(most, row) }
+    return most + deeper(1)
+  }
+  func deeper(n: int) -> int = if n > 3 { n } else { half() + box.rows.map(row => row + left).count + twice(n) }
+  func calls() {
+    if left < 1 { return }
+    let a = half() + most()
+    let b = need(left)
+    let c = rows.map(row => row * 2).filter(row => row > half()).count
+    print("${a + b + c + need(left)}")
+  }
+  func same() -> int = if half() >= 1 { need(half()) } else { 0 }
+  func loops(names: List<string>, is_right: (int) -> bool) -> int {
+    if left < 1 { return 0 }
+    for name in names {
+      var sum = 0
+      for row in rows { sum += row + most() }
+      box.rows.push(sum)
+      rows = [sum]
+      if names.contains(name) && is_right(sum) { return need(left) }
+    }
+    return need(left)
+  }
+  func order() -> int = if left >= 1 { [need(left), half(), need(left)].count } else { 0 }
+  Text("${same() + loops(["a"], n => n > 1) + order()}", on click => calls())
+}
+
+## calls that may change a state end what is known about it
+type Pos = int where self >= 1
+func need(it: Pos) -> int = it
+service store { func size() -> int = 1 }
+component App {
+  consume store
+  event done()
+  property act: () -> void = () => {}
+  state left = 5
+  state other = 5
+  func set() { left = 0 }
+  func run(act: () -> void) { act() }
+  func through() { run(set) }
+  func held() { let f = () => { left = 0 }; run(f) }
+  func tells() { done() }
+  func acts() { act() }
+  func reads() -> int = store.size()
+  func circle(n: int) -> int { if n > 0 { set() }; return circle(n - 1) }
+  func calls() {
+    if left < 1 { return }
+    through()
+    let _ = need(left)
+    if left < 1 { return }
+    held()
+    let _ = need(left)
+    if left < 1 { return }
+    tells()
+    let _ = need(left)
+    if left < 1 { return }
+    acts()
+    let _ = need(left)
+    if left < 1 { return }
+    let _ = reads()
+    let _ = need(left)
+    if left < 1 { return }
+    let _ = circle(3)
+    let _ = need(left)
+  }
+  func loops() {
+    if left < 1 || other < 1 { return }
+    for _ in 0..3 {
+      let _ = need(left)
+      let _ = need(other)
+      left = 0
+    }
+    if left < 1 { return }
+    for _ in 0..3 {
+      let _ = need(left)
+      through()
+    }
+  }
+  Button("a", on click { calls(); loops() })
+}
+
+## the same place read twice is the same value
+type Small = int where self < 10
+type Smalls = List<int> where forall x in self { x < 10 }
+func need(it: Small) -> int = it
+func all(them: Smalls) -> int = them.count
+func entry(m: Map<string, int>) -> Small {
+  if (m["a"] ?? 0) < 10 { return m["a"] ?? 0 }
+  return 1
+}
+func other(m: Map<string, int>) -> Small {
+  if (m["a"] ?? 0) < 10 { return m["b"] ?? 0 }
+  return 1
+}
+func quantified(xs: List<int>, ys: List<int>) -> int {
+  if forall n in xs { n < 10 } { return all(xs) }
+  if exists n in xs { n < 10 } { return all(xs) }
+  if forall n in xs { n < 11 } { return all(xs) }
+  if forall n in ys { n < 10 } { return all(xs) }
+  return 0
+}
+func late(n: int) -> int {
+  if n >= 10 { return 0 }
+  var m = n
+  defer {
+    let _ = need(n)
+    let _ = need(m)
+  }
+  m = 100
+  return 1
+}
+service store {
+  state left = 5
+  func add() { left += 1 }
+}
+component App {
+  consume store
+  property most: int
+  state page = 0
+  func twice() -> Small {
+    if store.left < 10 { return store.left }
+    return 1
+  }
+  func changed() -> Small {
+    if store.left >= 10 { return 1 }
+    store.add()
+    return store.left
+  }
+  func given() -> Small {
+    if most >= 10 { return 1 }
+    page = 100
+    return most
+  }
+  func given_later() -> Small {
+    if most >= 10 { return 1 }
+    store.add()
+    return most
+  }
+  mount { let _ = twice() + changed() + given() + given_later() }
+  Text("$page")
+}

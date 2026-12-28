@@ -1,0 +1,26 @@
+// A function in a key runs before its item is there.
+func same<T>(value: T) -> T = value
+
+component App {
+  state n = 3
+  Column {
+    Button("go", on click => n += 1)
+    key same<List<int>>([1, 2, 3, 4]).any(i => i == n) { Text("keyed $n") }
+    for m in same<List<int>>([1, 2, 3, 4]).filter(i => i < n) key m { Text("item $m") }
+    for word in same<List<string>>(["a", "b"]) key same<List<string>>(["x", "y"]).map(w => w + word + "$n").join() { Text("word $word") }
+  }
+}
+
+test "script" {
+  let view = render App()
+  for _ in 0..<4 {
+    print(view.text.words().join(" "))
+    view.find(.button, "go").click()
+  }
+}
+
+// prints "go keyed 3 item 1 item 2 word a word b"
+// prints "go keyed 4 item 1 item 2 item 3 word a word b"
+// prints "go keyed 5 item 1 item 2 item 3 item 4 word a word b"
+// prints "go keyed 6 item 1 item 2 item 3 item 4 word a word b"
+// ends

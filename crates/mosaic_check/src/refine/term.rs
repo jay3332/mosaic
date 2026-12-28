@@ -136,8 +136,17 @@ pub enum Stability {
     Variable,
     /// Where it is assigned, at calls with effects and at `await`: states of components and services.
     State,
-    /// Whenever some state can change: computed values, properties, contexts.
+    /// At calls with effects and at `await`: properties. What a component assigns itself doesn't change them.
+    Given,
+    /// Whenever some state can change: computed values, contexts.
     Derived,
+}
+
+impl Stability {
+    /// Whether something that has effects can change it.
+    pub(super) fn follows_states(self) -> bool {
+        matches!(self, Self::State | Self::Given | Self::Derived)
+    }
 }
 
 /// A comparison.

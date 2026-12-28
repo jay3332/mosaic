@@ -1,0 +1,36 @@
+// Nobody computes a value of a service that isn't asked for, not even to find out whether it is another one: it could stop the program.
+service shop {
+  state stock = 2
+  computed each = 100 / stock
+  computed unread: (List<string>, int) = ("a b".words(), 7 % (stock - 1))
+  computed name = "each: $each"
+  func price() -> int = if stock > 0 { each } else { 0 }
+  func sell() {
+    stock -= 1
+  }
+}
+
+component App {
+  consume shop
+  state seen = 0
+  watch shop.price() { seen += 1 }
+  Column {
+    if shop.stock > 0 { Text("${shop.name} ${shop.each}") } else { Text("sold out") }
+    Text("price ${shop.price()} seen $seen")
+    Button("go", on click => shop.sell())
+  }
+}
+
+test "script" {
+  let view = render App()
+  for _ in 0..<4 {
+    print(view.text.words().join(" "))
+    view.find(.button, "go").click()
+  }
+}
+
+// prints "each: 50 50 price 50 seen 0 go"
+// prints "each: 100 100 price 100 seen 1 go"
+// prints "sold out price 0 seen 2 go"
+// prints "sold out price 0 seen 2 go"
+// ends

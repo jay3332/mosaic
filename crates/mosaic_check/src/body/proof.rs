@@ -14,7 +14,7 @@ use super::call::unit_word;
 use super::order::Proved;
 use super::terms::{Reader, Subject};
 use super::{Body, LocalName, VarId};
-use crate::comps::Change;
+use crate::comps::{Change, InstanceKind};
 use crate::consts::PendingProof;
 use crate::hash::Map;
 use crate::refine::{
@@ -141,13 +141,22 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let stability = match change {
-            Change::Derived | Change::Property => Stability::Derived,
+            Change::Derived => Stability::Derived,
+            Change::Property => Stability::Given,
             Change::Assigned => Stability::State,
         };
         let kind = self.c.kind_of(ty);
         let refinement = self.c.refinement_of(ty);
         let term = self.c.terms.declare(name, kind, stability, refinement);
         self.flow.cells.insert(cell, term);
+    }
+
+    /// The same for the cell by which a component follows a cell of a service: it stands for what functions outside of components read.
+    pub(super) fn track_service_cell(&mut self, own: CellId, read: Expr) {
+        if self.flow.on && !self.flow.cells.contains_key(&own) {
+            let term = self.reader().term(&read);
+            self.flow.cells.insert(own, term);
+        }
     }
 
     /// Views see a variable of the code around them as this cell.
@@ -377,6 +386,13 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// Only what is known about names that never get another value stays.
+    pub(super) fn only_fixed(&mut self) {
+        if self.flow.on {
+            self.flow.facts.fixed(&self.c.terms);
+        }
+    }
+
     /// Checks the code of `exit`, which runs once more when the view leaves. The conditions around the view may no longer hold then. Only the names
     /// that a view binds keep their values.
     pub(super) fn when_leaving<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
@@ -423,16 +439,55 @@ impl<'a> Body<'_, 'a> {
                     self.forget_named(self.self_var, fields);
                 }
                 // A field of `self`, or a state.
-                (Some(name), None) => {
-                    others = true;
+                (Some(name), None) if self.is_own_name(*name) => {
+                    others |= !self.forget_state(*name, fields);
                     let fields: Vec<Symbol> = [*name].into_iter().chain(fields.clone()).collect();
                     self.forget_named(self.self_var, &fields);
                 }
+                // The code there declares it itself.
+                (Some(_), None) => {}
             }
         }
         if self.inside.is_some() && (others || assigned.waits || self.calls_may_change(assigned)) {
             self.flow.facts.effect(&self.c.terms);
         }
+    }
+
+    /// Whether something with a name belongs to the component or the value that the code is in.
+    fn is_own_name(&self, name: Symbol) -> bool {
+        let is_field = |var: VarId| match self.c.kind(self.vars[var].ty) {
+            Ty::Struct(id, _) => {
+                let mut fields = self.c.program.structs[*id].fields.iter();
+                fields.any(|field| field.name == name)
+            }
+            // A new value for all of it has no name.
+            _ => false,
+        };
+        self.self_var.is_some_and(is_field)
+            || self.comp().is_some_and(|comp| {
+                let of = &self.c.comps[comp];
+                let mut consumed = of.consumed.iter();
+                of.members.contains_key(&name) || consumed.any(|it| it.name.name == name)
+            })
+    }
+
+    /// Ends the facts about a state, or a field of it, as the text of the program names it. False if there is no such state.
+    fn forget_state(&mut self, name: Symbol, fields: &[Symbol]) -> bool {
+        let Some(comp) = self.comp() else {
+            return false;
+        };
+        let Some(InstanceKind::Cell(cell, _)) = (self.instance_name(name)).map(|it| it.kind) else {
+            return false;
+        };
+        // Nothing is known about one that nobody has asked for.
+        if let Some(term) = self.flow.cell(cell) {
+            let ty = self.c.program.comps[comp].cells[cell].ty;
+            match self.part_named(term, ty, fields) {
+                Some(part) => self.flow.facts.forget(&self.c.terms, &part),
+                None => return false,
+            }
+        }
+        true
     }
 
     /// Ends the facts about a field of a variable, as the text of the program names it.
@@ -450,9 +505,33 @@ impl<'a> Body<'_, 'a> {
         if self.inside.is_none() {
             return false;
         }
+        // What is before a dot stands among these names, too.
         assigned.calls.iter().any(|name| {
-            if self.instance_name(*name).is_some() || self.names.iter().any(|(n, _)| n == name) {
-                return true;
+            if let Some((_, found)) = self.names.iter().rev().find(|(n, _)| n == name) {
+                let LocalName::Var(var) = *found else {
+                    return true;
+                };
+                let ty = self.vars[var].ty;
+                return match self.c.kind(ty) {
+                    Ty::Func { is_async, ret, .. } => *is_async || *ret == TypeTable::VOID,
+                    _ => self.c.holds_function(ty),
+                };
+            }
+            match self.instance_name(*name).map(|it| it.kind) {
+                Some(InstanceKind::Func(func)) => {
+                    self.c.look_whether_reads(func);
+                    return self.c.call_changes(func);
+                }
+                Some(InstanceKind::Cell(cell, _)) => {
+                    let Some(comp) = self.comp() else {
+                        return true;
+                    };
+                    let ty = self.c.program.comps[comp].cells[cell].ty;
+                    return self.c.holds_function(ty);
+                }
+                Some(InstanceKind::Event(..)) => return true,
+                None if self.is_own_name(*name) => return true,
+                None => {}
             }
             match self.c.lookup(self.env.module, *name).map(|e| e.def) {
                 Some(crate::decl::Def::Func(func)) => self.c.may_change_state(func),

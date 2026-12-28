@@ -1,0 +1,152 @@
+// More computed values than an instance has bits for: some share one, and each is still brought up to date by itself.
+service many {
+  state n = 1
+  state m = 1
+  computed c0 = m * 0 + 0
+  computed c1 = n * 1 + 1
+  computed c2 = m * 2 + 2
+  computed c3 = n * 3 + 3
+  computed c4 = m * 4 + 4
+  computed c5 = n * 5 + 5
+  computed c6 = m * 6 + 6
+  computed c7 = n * 7 + 7
+  computed c8 = m * 8 + 8
+  computed c9 = n * 9 + 9
+  computed c10 = m * 10 + 10
+  computed c11 = n * 11 + 11
+  computed c12 = m * 12 + 12
+  computed c13 = n * 13 + 13
+  computed c14 = m * 14 + 14
+  computed c15 = n * 15 + 15
+  computed c16 = m * 16 + 16
+  computed c17 = n * 17 + 17
+  computed c18 = m * 18 + 18
+  computed c19 = n * 19 + 19
+  computed c20 = m * 20 + 20
+  computed c21 = n * 21 + 21
+  computed c22 = m * 22 + 22
+  computed c23 = n * 23 + 23
+  computed c24 = m * 24 + 24
+  computed c25 = n * 25 + 25
+  computed c26 = m * 26 + 26
+  computed c27 = n * 27 + 27
+  computed c28 = m * 28 + 28
+  computed c29 = n * 29 + 29
+  computed c30 = m * 30 + 30
+  computed c31 = n * 31 + 31
+  computed c32 = m * 32 + 32
+  computed c33 = n * 33 + 33
+  computed c34 = m * 34 + 34
+  computed c35 = n * 35 + 35
+  computed c36 = m * 36 + 36
+  computed c37 = n * 37 + 37
+  computed c38 = m * 38 + 38
+  computed c39 = n * 39 + 39
+  func up() {
+    n += 1
+  }
+  func down() {
+    m -= 1
+  }
+}
+
+component App {
+  consume many
+  computed d0 = many.m * 0
+  computed d1 = many.n * 1
+  computed d2 = many.m * 2
+  computed d3 = many.n * 3
+  computed d4 = many.m * 4
+  computed d5 = many.n * 5
+  computed d6 = many.m * 6
+  computed d7 = many.n * 7
+  computed d8 = many.m * 8
+  computed d9 = many.n * 9
+  computed d10 = many.m * 10
+  computed d11 = many.n * 11
+  computed d12 = many.m * 12
+  computed d13 = many.n * 13
+  computed d14 = many.m * 14
+  computed d15 = many.n * 15
+  computed d16 = many.m * 16
+  computed d17 = many.n * 17
+  computed d18 = many.m * 18
+  computed d19 = many.n * 19
+  computed d20 = many.m * 20
+  computed d21 = many.n * 21
+  computed d22 = many.m * 22
+  computed d23 = many.n * 23
+  computed d24 = many.m * 24
+  computed d25 = many.n * 25
+  computed d26 = many.m * 26
+  computed d27 = many.n * 27
+  computed d28 = many.m * 28
+  computed d29 = many.n * 29
+  computed d30 = many.m * 30
+  computed d31 = many.n * 31
+  computed d32 = many.m * 32
+  computed d33 = many.n * 33
+  computed d34 = many.m * 34
+  computed d35 = many.n * 35
+  computed d36 = many.m * 36
+  computed d37 = many.n * 37
+  computed d38 = many.m * 38
+  computed d39 = many.n * 39
+  Column {
+    Button("up", on click => many.up())
+    Button("down", on click => many.down())
+    "${many.c0}/$d0"
+    "${many.c1}/$d1"
+    "${many.c2}/$d2"
+    "${many.c3}/$d3"
+    "${many.c4}/$d4"
+    "${many.c5}/$d5"
+    "${many.c6}/$d6"
+    "${many.c7}/$d7"
+    "${many.c8}/$d8"
+    "${many.c9}/$d9"
+    "${many.c10}/$d10"
+    "${many.c11}/$d11"
+    "${many.c12}/$d12"
+    "${many.c13}/$d13"
+    "${many.c14}/$d14"
+    "${many.c15}/$d15"
+    "${many.c16}/$d16"
+    "${many.c17}/$d17"
+    "${many.c18}/$d18"
+    "${many.c19}/$d19"
+    "${many.c20}/$d20"
+    "${many.c21}/$d21"
+    "${many.c22}/$d22"
+    "${many.c23}/$d23"
+    "${many.c24}/$d24"
+    "${many.c25}/$d25"
+    "${many.c26}/$d26"
+    "${many.c27}/$d27"
+    "${many.c28}/$d28"
+    "${many.c29}/$d29"
+    "${many.c30}/$d30"
+    "${many.c31}/$d31"
+    "${many.c32}/$d32"
+    "${many.c33}/$d33"
+    "${many.c34}/$d34"
+    "${many.c35}/$d35"
+    "${many.c36}/$d36"
+    "${many.c37}/$d37"
+    "${many.c38}/$d38"
+    "${many.c39}/$d39"
+  }
+}
+
+test "script" {
+  let view = render App()
+  for name in ["up", "down", "up"] {
+    view.find(.button, name).click()
+    print(view.text.words().join(" "))
+  }
+}
+
+// prints "up down 0/0 3/2 4/2 9/6 8/4 15/10 12/6 21/14 16/8 27/18 20/10 33/22 24/12 39/26 28/14 45/30 32/16 51/34 36/18 57/38 40/20 63/42 44/22 69/46 48/24 75/50 52/26 81/54 56/28 87/58 60/30 93/62 64/32 99/66 68/34 105/70 72/36 111/74 76/38 117/78"
+// prints "up down 0/0 3/2 2/0 9/6 4/0 15/10 6/0 21/14 8/0 27/18 10/0 33/22 12/0 39/26 14/0 45/30 16/0 51/34 18/0 57/38 20/0 63/42 22/0 69/46 24/0 75/50 26/0 81/54 28/0 87/58 30/0 93/62 32/0 99/66 34/0 105/70 36/0 111/74 38/0 117/78"
+// prints "up down 0/0 4/3 2/0 12/9 4/0 20/15 6/0 28/21 8/0 36/27 10/0 44/33 12/0 52/39 14/0 60/45 16/0 68/51 18/0 76/57 20/0 84/63 22/0 92/69 24/0 100/75 26/0 108/81 28/0 116/87 30/0 124/93 32/0 132/99 34/0 140/105 36/0 148/111 38/0 156/117"
+// ends

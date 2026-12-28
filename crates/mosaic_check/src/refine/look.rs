@@ -102,7 +102,7 @@ impl Terms {
         parts.iter().any(|part| self.touches(term, part))
             || states_change
                 && self.mentions(term, |name| match self.stability(name) {
-                    Stability::State => states,
+                    Stability::State | Stability::Given => states,
                     Stability::Derived => true,
                     Stability::Fixed | Stability::Variable => false,
                 })
@@ -278,6 +278,24 @@ impl Terms {
                         list(out, arguments);
                         out.push(')');
                     }
+                }
+                // The item that a `forall` is about, whatever its name is.
+                ("", []) => out.push_str("it"),
+                (word @ ("forall" | "exists"), [domain, conditions @ ..])
+                    if operation.as_str().contains(HIDDEN) =>
+                {
+                    out.push_str(word);
+                    out.push_str(" it in ");
+                    self.write(out, *domain, 0, depth - 1);
+                    if let [filter, _] = conditions {
+                        out.push_str(" where ");
+                        self.write(out, *filter, 0, depth - 1);
+                    }
+                    out.push_str(" { ");
+                    if let Some(body) = conditions.last() {
+                        self.write(out, *body, 0, depth - 1);
+                    }
+                    out.push_str(" }");
                 }
                 (sign, [a, b]) if !sign.starts_with(char::is_alphabetic) => {
                     binary(out, sign, 4, &[*a, *b]);

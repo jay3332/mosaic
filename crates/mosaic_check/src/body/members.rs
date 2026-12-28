@@ -393,7 +393,14 @@ impl<'a> Body<'_, 'a> {
                 let ty = self.c.service_cell_type(id, cell, name.span);
                 // An instance follows the cells of a service like its own.
                 let kind = match self.comp() {
-                    Some(comp) => ExprKind::Cell(self.c.service_cell(comp, id, cell)),
+                    Some(comp) => {
+                        let own = self.c.service_cell(comp, id, cell);
+                        self.track_service_cell(
+                            own,
+                            Expr::new(ExprKind::ServiceCell(id, cell), ty, name.span),
+                        );
+                        ExprKind::Cell(own)
+                    }
                     None => {
                         self.c.uses_service(id);
                         ExprKind::ServiceCell(id, cell)
