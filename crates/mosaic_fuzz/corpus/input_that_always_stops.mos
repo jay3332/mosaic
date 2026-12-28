@@ -1,0 +1,35 @@
+// The input of an `async computed` always stops the program, which the optimizer finds out.
+
+component App {
+  Column {
+    Button("save", on click => print("saved"))
+    Part()
+  }
+}
+
+component Part {
+  consume clock
+  property list: List<int> = []
+  state n = 1
+  async func ask(all: List<int>) -> Result<int, string> {
+    await clock.sleep(10ms)
+    print("$n")
+    return .ok(all.count)
+  }
+  mount { print("mounted") }
+  async computed answer = ask(list[0..<1])
+  match answer {
+    case .ready(v) => "$v"
+    case _ => "none"
+  }
+}
+
+test "script" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  print(view.text)
+  clock.advance(20ms)
+  print(view.text)
+}
+
+// stops with program.panic

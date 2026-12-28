@@ -17,6 +17,8 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 
 ### For the ninth machine
 - `random_programs_have_no_wrong_value` (`mosaic_fuzz`, `facts`) still finds something known that is refused: program 132, `kept2 = whole2` in line 45. It was so on 6074ac0ca, in *Whole* 52388130871, and is the only test there that fails for something in the checker.
+- Five cases in `refine.txt` have no expected messages, or older ones: *what a loop or a `defer` changes*, *calls that only read*, *calls that may change a state*, *the same place read twice*, *an assignment to a state*. In the second, `loops` in line 36 is also refused as `state.in_view`.
+- Round 137 of `nothing_makes_it_fail` failed in *Whole* 52388130871 and doesn't here on a later state: a `size<Pair<Kind, int64>>()` where `Pair<Kind, int64>` doesn't implement `Binary` came through to `mono`.
 - Mistakes in the library that the prover's report `prover-library.md` found: `Bar` with a title of several lines is lower than its title, `Pagination` cuts very large numbers without a sign, `ChartPanel` lets a long value stick out by 30 px, and the marks of a list in Markdown can be wider than their room.
 - The fix for an unknown `nme` beside a state `name` also adds `import std.paths.{name}` (case *events, what can't be bound*).
 - The order of a `watch` on a context. Chapter 14 says that `consume` of a context has what the provider's expression gives now. So with `provide level = n { … }` a `watch level` is due in the first round after `n` has changed. Native programs do that. The interpreter and pages set contexts only when the views are updated, one round later. This is close to `view-names`, so nothing was changed here.
@@ -59,6 +61,7 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 Each has a program in `mosaic_fuzz/corpus`.
 
 - **Optimizer:** a loop or an `exists` over a part of a list that surely stops became one over nothing (`invalid IR`). Parts of an `&&` in an `expect` stay as they are written, so failures say the same everywhere.
+- **Optimizer:** a call of an `async computed` whose input surely stops became a block that stops, which no implementation can start (`input_that_always_stops.mos`).
 - **Checker:** a call of a `const func` with a function value from a generic function was made a constant, which has no type parameters.
 - **Pages:** a `tab_index` made a view a stop of Tab that can't have the focus, and `focusable` that changes had no effect beside it. Tab comes back to the item of a focus group that had the focus last, also when a click took it away. A modal layer is a `dialog` only if the program says so. A fixed text can have a U+0000. Keys of a loop that depend on a state, and several timers of one moment.
 - **Native:** from a view with `tab_index: -1`, Tab goes on from its place and not from the first stop. Chapter 13 says so now.
