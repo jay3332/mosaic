@@ -71,7 +71,7 @@ context link_color: Color? = none
 export component Link {
   /// The words to press. They say where it leads, also when they are read alone.
   property text: Words
-  /// A route of the app such as `/settings`, or an address with `https:`, `mailto:` or `tel:`.
+  /// A route of the app such as `/settings`, a part of this page such as `#prices`, where `prices` is the `id` of a view, or an address with `https:`, `mailto:` or `tel:`.
   property href: string
   /// What happens if there isn't enough room, as in a `Text`.
   property overflow: Overflow = .wrap

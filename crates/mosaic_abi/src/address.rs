@@ -8,7 +8,7 @@ const SCHEMES: [&str; 5] = ["http", "https", "mailto", "tel", "sms"];
 /// Where an address leads.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Address<'a> {
-    /// To a place in the program, such as `/notes/7`. The router shows it.
+    /// To a place in the program, such as `/notes/7`, or to a part of the page that is shown, such as `#prices`. The router shows it.
     Inside(&'a str),
     /// To something that the system opens: a page, or a new mail, call or message.
     Outside(&'a str),
@@ -25,6 +25,10 @@ impl<'a> Address<'a> {
         if let Some(rest) = text.strip_prefix('/') {
             // `//a.b` and `/\a.b` are other sites to a browser.
             return (!rest.starts_with(['/', '\\'])).then_some(Self::Inside(text));
+        }
+        if let Some(part) = text.strip_prefix('#') {
+            // In the page that is shown.
+            return (!part.is_empty()).then_some(Self::Inside(text));
         }
         let (scheme, rest) = text.split_once(':')?;
         let is_known = SCHEMES.iter().any(|s| scheme.eq_ignore_ascii_case(s));

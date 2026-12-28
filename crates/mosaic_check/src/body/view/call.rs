@@ -25,8 +25,32 @@ use super::style::Ranked;
 use super::template::{has_use, place_of};
 use crate::checker::Checker;
 use crate::comps::{EventSig, ViewSig, ViewTarget};
-use crate::decl::OtherId;
+use crate::decl::{Def, OtherId};
 use crate::templates::Used;
+
+/// Whether `Router()` is written in these views, and not in another `Scroll` or a layer among them.
+fn shows_router(views: &ast::Block) -> bool {
+    use ast::{ExprKind, StmtKind};
+    fn in_expr(e: &ast::Expr) -> bool {
+        match &e.kind {
+            ExprKind::Call(call) => match &call.callee.kind {
+                ExprKind::Name(name) if name.as_str() == "Router" => true,
+                ExprKind::Name(name) if matches!(name.as_str(), "Scroll" | "Layer") => false,
+                _ => call.children.as_ref().is_some_and(shows_router),
+            },
+            ExprKind::If(when) => {
+                shows_router(&when.then) || when.or_else.as_ref().is_some_and(shows_router)
+            }
+            ExprKind::Block(views) => shows_router(views),
+            _ => false,
+        }
+    }
+    views.stmts.iter().any(|stmt| match &stmt.kind {
+        StmtKind::Expr(e) => in_expr(e),
+        StmtKind::For { body, .. } | StmtKind::Provide { body, .. } => shows_router(body),
+        _ => false,
+    })
+}
 
 impl<'a> Body<'_, 'a> {
     /// Shows something that has a name: a built-in view, a component, a layout, a drawing or a platform view.
@@ -36,6 +60,7 @@ impl<'a> Body<'_, 'a> {
         given: Given<'a>,
         out: &mut Vec<View>,
     ) {
+        let id = self.around_router(id, given).unwrap_or(id);
         let declared = self.c.index.definitions[self.c.others[id].def].span;
         self.c.broken.used(declared, given.head());
         let Some(sig) = self.c.view_sig(id) else {
@@ -637,6 +662,31 @@ impl<'a> Body<'_, 'a> {
             );
         }
         self.report(diagnostic);
+    }
+
+    /// `PageScroll` for a `Scroll` in which `Router()` is written: it scrolls the page, which begins at its top and is at its old place when
+    /// somebody goes back. One that says itself where it is stays as it is.
+    fn around_router(&self, id: OtherId, given: Given<'a>) -> Option<OtherId> {
+        let sig = self.c.view_sig(id)?;
+        if sig.target != ViewTarget::Node(NodeKind::Scroll)
+            || !given.children.is_some_and(shows_router)
+        {
+            return None;
+        }
+        let says_more = |arg: &ast::Arg| match &arg.kind {
+            ArgKind::Value { name, .. } => name.as_ref().is_none_or(|name| {
+                matches!(name.name.as_str(), "position" | "stick_to_end" | "axis")
+            }),
+            ArgKind::Use(_) => true,
+            ArgKind::On(_) | ArgKind::When(..) => false,
+        };
+        if given.args.iter().any(says_more) {
+            return None;
+        }
+        match self.c.library_item("PageScroll")?.def {
+            Def::Other(page) => Some(page),
+            _ => None,
+        }
     }
 
     // Events

@@ -429,6 +429,8 @@ A new value leads the scroll somewhere, after layout and before painting, in the
 - `.at(x: …, y: …)` is a distance from the start side and from the top. Across the axis it does nothing.
 - `.item(name)` is the first view in the order of the tree that is in the scroll, in no layer, and has this `id`. With `.nearest`, the scroll moves as little as needed to show all of the view, or its start if it is larger than the visible part. With `.start`, `.center` and `.end`, the view is there in the visible part. If it is larger, `.center` is `.start`. The visible part is without the height of what is `sticky: .top` and stands beside the view, or beside something around it, in the scroll.
 
+The value can also have the goal `.at` and a `name`. Then it is the distance until there is a view with this `id`, and the view from then on, as with `.item`.
+
 The position is limited as always. If the scroll gets less far than the value says, because there isn't so much content or no such view, it *waits*: after each layout it tries again. `.end` waits until something can be scrolled. The waiting ends when the scroll is there, when the program gives another value that does something, or when somebody scrolls: a person, or the focus that brings its view into sight. A value that does nothing doesn't end it.
 What a `Column` with `lazy: true` hasn't made isn't in the scroll.
 

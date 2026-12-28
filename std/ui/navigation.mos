@@ -306,6 +306,28 @@ layout TextAfter(gap: px) {
   }
 }
 
+/// The `Scroll` around the page that `Router()` shows. A new page begins at its top, or at the view whose `id` is behind the `#` of its
+/// address, and going back or forward leads to where the page was. `SidebarLayout` has one.
+///
+/// A vertical `Scroll` in which `Router()` is written is one by itself, unless it has a `position` or `stick_to_end`. So this is only for a
+/// component that gets the page as its `children`. There is one page, so there is one of these in a program.
+export component PageScroll {
+  /// The page, usually `Router()`.
+  property children: View
+  /// It has moved, or what is visible or inside has another size.
+  event change?(position: ScrollPosition)
+  consume router
+
+  Scroll(
+    position: router.position,
+    on change(position) {
+      // What fits has no place to remember. It can have another one of these in it, which moves instead.
+      if position.content.height > position.viewport.height { router.scrolled(position) }
+      change(position)
+    },
+  ) { children }
+}
+
 /// A column of places beside the content. On narrow screens it turns into a bar with a button that opens it.
 ///
 /// It is as high as the window, or as what is around it, and scrolls its content. Something with a height of `.fill` in it still gets as
@@ -348,7 +370,7 @@ export component SidebarLayout {
           },
         )
       }
-      Scroll(fill: true, role: .main) {
+      PageScroll(fill: true, role: .main) {
         provide in_pane = true { children }
       }
       if open && !is_wide {

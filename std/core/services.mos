@@ -1,5 +1,7 @@
 //! Services that come with every target. Replace any of them in tests with `render … with { … }`.
 
+import core.url.{decode}
+
 /// A moment in time: milliseconds since 1970-01-01 00:00 UTC. `began + 5min` and `began - 5min` are other moments, and
 /// `clock.now() - began` is the time between two, as for a stopwatch.
 export struct Instant {
@@ -398,6 +400,23 @@ func place_of(text: string, from: string) -> string {
   return "${parts.join("/")}${text.slice(way.count)}"
 }
 
+/// A place that was visited, and where its page was scrolled to when it was left.
+struct Visited {
+  path: string
+  position: ScrollPosition
+}
+
+/// Where the page of a new place begins: at the part that the place names, or else at its top. `before` is the place that was shown.
+func beginning(path: string, before: string) -> ScrollPosition {
+  let page = until("#", of: path)
+  let part = path.slice(min(page.count + 1, path.count))
+  if part == "" { return .start }
+  let name = decode(part) ?? part
+  // On the page that is shown already, nothing moves if there is no such part.
+  if page == until("#", of: before) { return .item(name, align: .start) }
+  return ScrollPosition(goal: .at, name: name, align: .start)
+}
+
 /// A text up to the first `mark`, or all of it.
 func until(mark: string, of: string) -> string = if let at = of.index_of(mark) { of.slice(0, at) } else { of }
 
@@ -426,13 +445,55 @@ export service router {
   /// the only place there is afterwards: `router.back(to: "/")` always ends at the start, with nothing to go back to.
   func back(to: string? = none) { wishes.push(.back(to)) }
 
+  /// Where the page is scrolled to: at the top of a new place, or at the view whose `id` is behind the `#`, and at the old place after going back.
+  /// `PageScroll` goes by it, and so does any other `Scroll(position: router.position, on change(p) => router.scrolled(p))`.
+  state position: ScrollPosition = beginning(history.last ?? "/", before: "")
+  /// Remembers where the page is scrolled to. The `Scroll` around the page tells it.
+  func scrolled(position: ScrollPosition) { self.position = position }
+
+  // Those of `history`, and behind them those that the person has gone back from. A browser can go forward to these.
+  private state places: List<Visited> = history.map(path => Visited(path, .start))
+  /// The number of the one that is shown.
+  private state shown = history.count - 1
+  watch history {
+    let last = history.count - 1
+    let before = if let place = places.get(shown) { place.path } else { "" }
+    if shown >= 0 && shown < places.count { places[shown] = Visited(before, position) }
+    var same = 0
+    while same <= last && same < places.count && places[same].path == history[same] { same += 1 }
+    if same > last {
+      if last >= 0 && last != shown {
+        let old = places[last].position
+        // As a wish, so that it waits for a page that is loaded again.
+        position = if old.goal is .nowhere { .at(x: old.offset.x, y: old.offset.y) } else { old }
+      }
+    } else {
+      let path = history[last]
+      // Another query in place of the last one, as for a search, shows more or less of the same page.
+      let stays =
+        last == shown
+        && same == last
+        && !path.contains("#")
+        && until("?", of: path) == until("?", of: until("#", of: before))
+      if !stays { position = beginning(path, before: before) }
+      places = places.slice(0, same).concat(history.slice(same).map(path => Visited(path, .start)))
+    }
+    shown = last
+  }
+
   private state wishes: List<Wish> = []
   watch wishes {
     for wish in wishes {
       match wish {
         case push(path) {
           let place = place_of(path, from: self.path)
-          if place != self.path { history.push(place) }
+          if place != self.path {
+            // Nobody can go forward from here anymore.
+            places = places.slice(0, min(history.count, places.count))
+            history.push(place)
+          } else if place.contains("#") {
+            position = beginning(place, before: place)
+          }
         }
         case replace(path) =>
           history = history.slice(0, history.count - 1).concat([place_of(path, from: self.path)])

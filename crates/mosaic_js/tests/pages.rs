@@ -585,6 +585,8 @@ fn links_that_lead_nowhere_are_found() {
     Text(\"whole\", href: \"https://ana.example/menus\")
     Text(\"part\", href: \"/menu#dishs\")
     Text(\"right\", href: \"/menu#dishes\")
+    Text(\"here\", id: \"here\", href: \"#here\")
+    Text(\"own\", href: \"#hero\")
     Text(\"file\", href: \"/all.txt\")
     Text(\"other\", href: \"https://ben.example/menus\")
   }
@@ -605,6 +607,7 @@ app Restaurant {
     assert_eq!(
         found,
         [
+            ("#hero", true, Some("#here")),
             ("/menu#dishs", true, Some("/menu#dishes")),
             ("/menu/soup", false, None),
             ("/menus", false, Some("/menu")),
