@@ -1,6 +1,8 @@
 //! A whole month. Arrow keys go from day to day.
 
 import agenda.{Event, agenda, time_text}
+import std.time.{Date, Weekday}
+import std.ui.{Dot}
 
 /// How many events a day shows before it counts the rest.
 const shown = 3

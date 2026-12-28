@@ -1,5 +1,10 @@
 //! Numbers at a glance: stats, charts and a sortable table that adapt to the width.
 
+import std.ui.{
+  Avatar, Badge, Base, Card, Chart, Donut, Heading, ListRow, NavItem, Page, Section, Segments, Series,
+  SidebarLayout, Sparkline, Stat, Table, TableColumn,
+}
+
 struct Account {
   name: string
   plan: string
@@ -22,7 +27,7 @@ const accounts: List<Account> = [
 func money(value: float) -> string = value.money("USD", digits: 0)
 func signed(value: float) -> string = "${if value > 0.0 { "+" } else { "" }}${(value * 100%).text(digits: 0)}"
 
-theme Harbor {
+theme Harbor: Base {
   look { hue = 230.0, accent_hue = 255.0, roundness = 1.2 }
 }
 

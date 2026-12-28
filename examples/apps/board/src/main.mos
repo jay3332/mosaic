@@ -1,8 +1,9 @@
 //! Quay, a board with cards for a small team. Cards are dragged, or moved with the keyboard.
 
 import columns.{Columns}
+import std.ui.{Base, Toasts}
 
-theme Quay {
+theme Quay: Base {
   look {
     hue = 200.0
     accent_hue = 195.0

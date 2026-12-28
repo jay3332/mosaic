@@ -1,5 +1,9 @@
 //! A conversation with an assistant that answers word by word.
 
+import std.style.{ease_in_out}
+import std.test.{TestClock}
+import std.ui.{Button, TextArea}
+
 enum Who { case me, case assistant }
 
 struct Message {

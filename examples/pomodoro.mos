@@ -1,5 +1,9 @@
 //! A timer: async work, custom drawing, and a test that controls time.
 
+import std.drawing.{Canvas, Size, Stroke}
+import std.test.{TestClock}
+import std.ui.{Badge, Button}
+
 enum Phase {
   case focus
   case rest

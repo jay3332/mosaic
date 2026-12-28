@@ -2,6 +2,10 @@
 
 import details.{Details}
 import model.{Area, Stage, Task, board}
+import std.drawing.{Point}
+import std.input.{Direction, Drag, Key, Modifiers}
+import std.time.{Date}
+import std.ui.{Avatar, Button, CardButton, Dot, Heading, IconButton, SearchField, TextField, Tone, toasts}
 
 const column_width = 288px
 const gap = 16px

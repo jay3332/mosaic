@@ -1,6 +1,10 @@
 //! Everything about one card, in a panel at the side.
 
 import model.{Area, Stage, Step, Task, board, team}
+import std.ui.{
+  Button, Checkbox, Combobox, DateField, Dialog, Heading, Progress, Segments, Select, Sheet, TextArea,
+  TextField,
+}
 
 export component Details {
   property task: Task

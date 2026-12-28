@@ -1,6 +1,10 @@
 //! Seven days side by side, with the hours from top to bottom.
 
 import agenda.{Event, Kind, Placed, agenda, arranged, time_of}
+import std.input.{Drag}
+import std.test.{TestClock}
+import std.time.{Date, Time}
+import std.ui.{Button, Tone}
 
 const hour = 48px
 /// Left of the days, for "12:00 PM".
