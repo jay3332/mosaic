@@ -716,6 +716,7 @@ impl Window {
             },
             fullscreen: old.fullscreen,
             hidden: kind == SIZE_MINIMIZED,
+            covered: false,
         };
         self.state.set(new);
         let resized = self.update_metrics();

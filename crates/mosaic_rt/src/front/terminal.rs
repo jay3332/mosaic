@@ -204,7 +204,8 @@ impl App for Program {
                 *scene.fonts() = cx.fonts();
                 scene.fonts_changed();
             }),
-            Notice::Suspended | Notice::Resumed => {}
+            Notice::Suspended => _ = turns::input(0, Input::WindowShown(false)),
+            Notice::Resumed => _ = turns::input(0, Input::WindowShown(true)),
         }
         cx.request_frame();
         self.after(cx);

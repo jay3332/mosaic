@@ -47,6 +47,7 @@ impl Window {
                 maximized: false,
                 fullscreen: options.fullscreen,
                 hidden,
+                covered: false,
             }),
             text: Text::default(),
             buttons: Cell::default(),
