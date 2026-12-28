@@ -889,6 +889,8 @@ pub struct Surroundings {
     pub can_hover: bool,
     pub fonts: i32,
     pub storage_problem: u8,
+    pub visible: bool,
+    pub active: bool,
 }
 
 /// A slice for a pointer and a count, where null is fine without items.
