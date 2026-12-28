@@ -227,3 +227,33 @@ test "pieces of an address" {
     expect url.decode(url.encode(text)) == text
   }
 }
+
+test "where a link leads" {
+  // From RFC 3986, 5.4, with the differences of browsers.
+  let links = [
+    ("g", "http://a/b/c/g"),
+    ("./g", "http://a/b/c/g"),
+    ("g/", "http://a/b/c/g/"),
+    ("/g", "http://a/g"),
+    ("//g", "http://g/"),
+    ("?y", "http://a/b/c/d;p?y"),
+    ("g?y", "http://a/b/c/g?y"),
+    ("#s", "http://a/b/c/d;p?q#s"),
+    ("g#s", "http://a/b/c/g#s"),
+    ("g?y#s", "http://a/b/c/g?y#s"),
+    ("", "http://a/b/c/d;p?q"),
+    (".", "http://a/b/c/"),
+    ("..", "http://a/b/"),
+    ("../g", "http://a/b/g"),
+    ("../../../g", "http://a/g"),
+    ("g?y/./x", "http://a/b/c/g?y/./x"),
+    ("mailto:ada@ada.dev", "mailto:ada@ada.dev"),
+  ]
+  for (link, whole) in links { expect url.join("http://a/b/c/d;p?q", link) == whole }
+  expect url.join("/guide/state", "effects#wait") == "/guide/effects#wait"
+  expect url.join("/guide/state/", "effects") == "/guide/state/effects"
+  expect url.join("/guide/state", "../crème brûlée") == "/cr%C3%A8me%20br%C3%BBl%C3%A9e"
+  expect url.join("/", "https://ada.dev") == "https://ada.dev"
+  expect url.join("/", "//ada.dev/a") == "http://ada.dev/a"
+  expect url.join("no address", "a") == "a"
+}

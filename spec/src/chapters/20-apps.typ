@@ -138,6 +138,8 @@ app Blog {
 
 `url.full(p)` is the setting `site` without a `/` at its end, followed by $p$, if $p$ begins with a single `/`, and otherwise $p$. For an address that begins with `/` and is that of no file, `http.get` and `http.post` ask the server that the page came from on the web, and elsewhere `url.full` of the address. Without `site`, the answer elsewhere is the error `status` with 404.
 
+`url.join(f, l)` is the address of the link $l$ on the page $f$, by the rules of the URL standard for an address with a base. If $f$ begins with a single `/`, so does the result, unless $l$ has a host of its own.
+
 #error-rule("route.kind")[The expression of a route is neither a view nor a `string` or `Bytes`.]
 #error-rule("route.file_name")[The pattern of a file has a part with `:` or `*`.]
 #error-rule("site.address")[`site` doesn't begin with `https://` or `http://` and the name of a host, or has a `?`, a `#` or white space.]
