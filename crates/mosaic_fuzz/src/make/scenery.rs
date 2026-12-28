@@ -390,12 +390,14 @@ impl Gen {
             ".expand",
             ".grow",
             "Transition(collapse: true, delay: 50ms, with_parent: true)",
+            "Transition(offset_x: 100%, offset_y: Offset(-8px, -50%))",
         ]);
         let exit = self.one_of(&[
             ".fade",
             ".slide_down",
             ".expand",
             "Transition(scale: 0.5, rotate: 45deg)",
+            "Transition(offset_y: 100%)",
         ]);
         let shared = if self.chance(30) {
             format!(", shared: \"{id}$n\"")

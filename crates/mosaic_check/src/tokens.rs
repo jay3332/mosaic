@@ -64,6 +64,7 @@ impl<'a> Checker<'a> {
     pub fn declare_tokens(&mut self) {
         let themes = (0..self.others.len()).map(|i| OtherId(i as u32));
         let themes = themes.filter(|id| matches!(self.others[*id].item.kind, ItemKind::Theme(_)));
+        let themes = themes.filter(|id| !self.is_left_out(*id));
         let mut themes: Vec<(usize, OtherId)> =
             themes.map(|id| (self.theme_depth(id), id)).collect();
         themes.sort_unstable();
@@ -315,6 +316,15 @@ impl<'a> Checker<'a> {
             id = base;
         }
         depth
+    }
+
+    /// Whether something is `Plain` of the library and files know the whole library. No theme extends it then, and no program can name it, so it
+    /// isn't in programs.
+    pub fn is_left_out(&self, id: OtherId) -> bool {
+        let other = &self.others[id];
+        !self.is_strict()
+            && self.modules[other.module].is_std
+            && matches!(&other.item.kind, ItemKind::Theme(theme) if theme.name.name == PLAIN)
     }
 
     /// The theme that one without a parent extends: `Plain`, or `Base` as long as files know the whole library. It has none itself.

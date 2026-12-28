@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
     BinaryOp, Const, Expr, ExprKind, IntTy, Iter, LocalId, Optimize, Pattern, PatternVar, Place,
-    PlaceStep, Stmt, StmtKind,
+    PlaceRoot, PlaceStep, Stmt, StmtKind, TyId,
 };
 
 use super::opened::Spot;
@@ -38,21 +38,31 @@ enum Reach {
     Range(Box<Reach>, Box<Reach>, bool),
 }
 
+/// The list that an index is for.
+#[derive(Clone, Debug)]
+enum Of {
+    /// One that is opened for the loop, so its number of items is known then.
+    Open(Spot),
+    /// One of this type that lies in a struct, with so many items: wherever that struct is, the number stays.
+    Held(u32),
+}
+
 /// What is checked before a loop.
 #[derive(Default)]
 pub(super) struct Plan {
     names: Vec<(LocalId, Reach)>,
     /// The index, its list, and the access.
-    checks: Vec<(Reach, Spot, *const Expr)>,
+    checks: Vec<(Reach, Of, *const Expr)>,
 }
 
 impl Plan {
     /// The lists whose number of items it needs.
     pub fn lists(&self) -> Vec<Spot> {
-        self.checks
-            .iter()
-            .map(|(_, list, _)| list.clone())
-            .collect()
+        let open = self.checks.iter().filter_map(|(_, list, _)| match list {
+            Of::Open(spot) => Some(spot.clone()),
+            Of::Held(_) => None,
+        });
+        open.collect()
     }
 }
 
@@ -168,7 +178,16 @@ impl Search<'_, '_, '_> {
         if self.is_list(&list)
             && let Some(reach) = self.reach(index)
         {
-            self.plan.checks.push((reach, list, access));
+            self.plan.checks.push((reach, Of::Open(list), access));
+        }
+    }
+
+    /// The same for a list that lies in a struct.
+    fn held_access(&mut self, ty: TyId, index: &Expr, access: *const Expr) {
+        if let Some((_, count)) = self.fun.held_items(ty)
+            && let Some(reach) = self.reach(index)
+        {
+            self.plan.checks.push((reach, Of::Held(count), access));
         }
     }
 }
@@ -177,11 +196,16 @@ impl Visitor for Search<'_, '_, '_> {
     /// Only goes where every round comes by. What stands behind a condition may rely on it.
     fn expr(&mut self, e: &Expr) {
         match &e.kind {
-            ExprKind::Call(..) => {
-                if let Some((id, [index])) = self.asks(e, "list.at")
+            ExprKind::Call(func, _, args) => {
+                if let [list, index] = &args[..]
+                    && self.fun.cx.is_intrinsic(*func, "list.at")
                     && !self.fun.cx.proofs.is_safe(e)
                 {
-                    self.access(id, index, e);
+                    if let Some(ty) = self.fun.held(list) {
+                        self.held_access(ty, index, e);
+                    } else if let Some(spot) = Spot::of(list) {
+                        self.access(spot, index, e);
+                    }
                 }
                 read::walk_expr(self, e);
             }
@@ -225,6 +249,18 @@ impl Visitor for Search<'_, '_, '_> {
     }
 
     fn place(&mut self, place: &Place) {
+        if let PlaceRoot::Local(id) = place.root {
+            let mut ty = self.fun.locals[id].ty;
+            for step in &place.path {
+                if let PlaceStep::Index(index) = step
+                    && self.fun.cx.layouts.is_held(ty)
+                    && !self.fun.cx.proofs.is_index_safe(index)
+                {
+                    self.held_access(ty, index, index);
+                }
+                ty = self.fun.ty_behind(ty, step);
+            }
+        }
         if let Some((spot, Some(PlaceStep::Index(index)))) = Spot::of_place(place)
             && !self.fun.cx.proofs.is_index_safe(index)
         {
@@ -284,8 +320,12 @@ impl<'p> Fun<'_, 'p> {
 
     /// Writes a loop with the checks of a plan, or as it is if there is nothing to gain. `write` writes the loop.
     pub(super) fn with_plan(&mut self, mut plan: Plan, write: impl FnOnce(&mut Self)) {
+        let count_of = |fun: &Self, list: &Of| match list {
+            Of::Open(spot) => fun.count_of(spot).map(str::to_owned),
+            Of::Held(count) => Some(count.to_string()),
+        };
         plan.checks
-            .retain(|(_, list, _)| self.count_of(list).is_some());
+            .retain(|(_, list, _)| count_of(self, list).is_some());
         if plan.checks.is_empty() {
             write(self);
             return;
@@ -322,7 +362,7 @@ impl<'p> Fun<'_, 'p> {
         }
         let mut checks: Vec<String> = Vec::new();
         for (reach, list, _) in &plan.checks {
-            let count = self.count_of(list).expect("only these are left");
+            let count = count_of(self, list).expect("only these are left");
             let check = format!("mos_span_within({}, {count})", spell(reach, &names));
             if !checks.contains(&check) {
                 checks.push(check);

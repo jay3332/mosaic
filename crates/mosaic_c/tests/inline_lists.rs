@@ -10,6 +10,7 @@ use mosaic_ir::{FuncId, Optimize};
 const SOURCE: &str = r#"
 struct Matrix { at: float32[4], turns: int[3][2], name: string }
 struct Large { many: int[300] }
+struct Table { at: int[64] }
 struct Texts { all: string[2] }
 
 func make(x: float32) -> Matrix = Matrix(at: [x, 1, 2, x], turns: [[1, 2], [3, 4], [5, 6]], name: "m")
@@ -25,6 +26,14 @@ func change(mutating m: Matrix, i: int) {
 }
 func as_list(m: Matrix) -> List<float32> = m.at
 func large(l: Large, i: int) -> int = l.many[i]
+func table(mutating f: Table, by: int) -> int {
+  var all = 0
+  for i in 0..<by {
+    f.at[i] += i
+    all += f.at[i + 1]
+  }
+  return all
+}
 func texts(t: Texts, i: int) -> string = t.all[i]
 "#;
 
@@ -64,6 +73,18 @@ fn numbers_lie_in_the_struct() {
     // Only `as_list` makes a list, and nothing is made of one: the other place is where the function stands.
     assert_eq!(text.matches("Fixed_float32_4_list(").count(), 2, "{text}");
     assert_eq!(text.matches("Fixed_float32_4_take(").count(), 1, "{text}");
+}
+
+#[test]
+fn a_loop_checks_its_indexes_once() {
+    let text = made(SOURCE);
+    let table = text.split("_table(").last().expect("the function");
+    let table = table.split("\n}\n").next().expect("its end");
+    // Once in front of the loop for both, and in the loop that runs if they don't fit.
+    assert!(table.contains("if (mos_span_within("), "{table}");
+    let (fast, slow) = table.split_once("else").expect("two loops");
+    assert_eq!(fast.matches("mos_sure_index(").count(), 2, "{table}");
+    assert!(!slow.contains("mos_sure_"), "{table}");
 }
 
 #[test]

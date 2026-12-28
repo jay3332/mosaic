@@ -31,4 +31,4 @@ None.
 
 - To run: `cargo test -p mosaic_c --test inline_lists --test blocks --test golden --test random --test std --test tasks --test externs`, and `cargo test -p mosaic_fuzz`.
 - Missing: passing `s.m` to a function that only looks at the list still allocates. A list on the stack, or a lent part as in `docs/work/local/slices.md`, would do.
-- A loop `for i in 0..<n` checks each index into such a field, unless the checker has proved it. For lists the loop plans can do that once.
+- A loop `for i in 0..<n` checks its indexes into such a field once before it starts, as for lists (`code/sure.rs`).

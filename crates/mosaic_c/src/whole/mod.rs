@@ -274,6 +274,7 @@ fn usual_app(program: &Program) -> App {
         fidelity: Fidelity::default(),
         optimize: Optimize::default(),
         windows: Vec::new(),
+        contexts: Vec::new(),
         routes: Vec::new(),
         files: Vec::new(),
         own_answer: None,
