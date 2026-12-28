@@ -298,6 +298,7 @@ n0._click = () => start(o, save());                // async handlers and calls w
 const t = start(o, save());                        // let t = spawn save()
 yield* join(t);                                    // await t
 yield* all([begin(o, f()), begin(o, g())]);        // await (f(), g())
+yield* first(o, [() => load(1), () => load(2)]);   // await first(() => load(1), () => load(2)), from std.tasks
 yield* mapAsync(o, items, x => load(x), 4);        // await items.map_async(load, at_once: 4)
 yield* sleep(300); yield* frame();                 // clock.sleep, clock.frame
 yield* work(() => sum(rows2));                     // await in_background(() => rows.sum())

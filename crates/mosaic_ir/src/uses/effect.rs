@@ -326,7 +326,9 @@ fn intrinsic(name: &str) -> Effect {
         return Effect::default();
     }
     let name = intrinsics::normalized(name);
-    if name == "list.map_async" || QUIET.iter().any(|start| name.starts_with(start)) {
+    if matches!(&*name, "first_of" | "list.map_async")
+        || QUIET.iter().any(|start| name.starts_with(start))
+    {
         return Effect::default();
     }
     if name == "claim" {

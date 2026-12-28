@@ -90,6 +90,18 @@ test('what a removed owner starts runs up to its first wait, and calls that are 
   time.advance(100), same([taken(), o._tasks.length], [[], 0]);
 });
 
+test('the first of several cancels the others, newest first, in the step in which it ends', () => {
+  const time = testClock(), o = root();
+  const part = (name, ms) => () => function* () { log.push('+' + name); try { if (ms) yield* sleep(ms); return name } finally { log.push('-' + name) } }();
+  const said = (...works) => function* () { log.push('is ' + (yield* m.first(o, works))) }();
+  turn(() => start(o, said(part('a', 5), part('b', 3), part('c', 3)))), same(taken(), ['+a', '+b', '+c']);
+  time.advance(3), same(taken(), ['-b', '-c', '-a', 'is b']);
+  turn(() => start(o, said(part('a', 5), part('b', 0), part('c', 3)))), same(taken(), ['+a', '+b', '-b', '-a', 'is b']);
+  turn(() => start(o, said(part('a', 5), () => m.first(o, [part('b', 9), part('c', 2)])))), taken();
+  time.advance(2), same(taken(), ['-c', '-b', '-a', 'is c']);
+  start(o, said(part('a', 5), part('b', 3))), taken(), kill(o), same(taken(), ['-b', '-a']);
+  time.advance(100), same([taken(), o._tasks.length], [[], 0]);
+});
 test('several wait for one task: they go on in the order in which they began to wait', () => {
   const time = testClock(), o = root();
   turn(() => {

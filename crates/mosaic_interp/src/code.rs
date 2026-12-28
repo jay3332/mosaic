@@ -935,6 +935,9 @@ pub(crate) enum Op {
     MapAsync {
         v: V,
     },
+    First {
+        v: V,
+    },
     Emit {
         event: u32,
         v: V,

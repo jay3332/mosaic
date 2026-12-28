@@ -92,6 +92,23 @@ export function* all(tasks) {
   };
   return tasks.map(t => t._value);
 }
+/**
+ * `first(a, b)` of `std.tasks`: what the first of the works gives that ends. The others are cancelled in the same step, the last one that was started
+ * first, and those that haven't started never do.
+ */
+export function* first(o, works) {
+  const calls = [];
+  const stop = () => { while (calls.length) cancel(calls.pop()) };
+  for (const work of works) {
+    const t = begin(o, work());
+    if (t._over) return stop(), t._value;
+    calls.push(t);
+  }
+  return yield me => {
+    calls.forEach(t => t._then.push(() => { ready.push([me, t._value]), stop() }));
+    return stop;
+  };
+}
 /** `items.map_async(change, at_once)`: as many tasks as may run at once, each of which takes the next item until there are none. */
 export function* mapAsync(o, items, change, atOnce) {
   const results = [];

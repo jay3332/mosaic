@@ -1,7 +1,7 @@
 //! What the platform does: the clock, files, the clipboard, … A service that no component of the program replaces is a few functions of the
 //! runtime library. Others belong to the [`crate::host::Host`].
 
-use mosaic_ir::{Expr, ServiceId, TyId, intrinsics};
+use mosaic_ir::{Expr, ServiceId, Ty, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
@@ -162,6 +162,28 @@ impl Cx<'_> {
             "static mos_task *{fn_name}_each(mos_fn *change, const void *item, void *result) {{\n  \
              {fn_name} fn = ({fn_name})change;\n  return fn->call(fn, {arg}, ({ret_name} *)result);\n}}\n\
              static const mos_map_kind {fn_name}_each_kind = {{&{item_kind}, &{ret_kind}, {fn_name}_each}};\n"
+        ));
+    }
+
+    /// `T_first_kind`: how `first` calls a function of this type.
+    pub(crate) fn define_first(&self, out: &mut Pieces, function: TyId) {
+        let Repr::Fn { ret, .. } = &self.layouts.get(function).repr else {
+            return;
+        };
+        let mut needs = Needs::default();
+        let fn_name = self.ty(&mut needs, function).to_owned();
+        let fn_kind = self.kind(&mut needs, function);
+        let ret_name = self.ty(&mut needs, *ret).to_owned();
+        let ret_kind = if self.is_unit(*ret) || self.is_never(*ret) {
+            "NULL".to_owned()
+        } else {
+            format!("&{}", self.kind(&mut needs, *ret))
+        };
+        out.need_all(self, &needs);
+        out.push(&format!(
+            "static mos_task *{fn_name}_first(mos_fn *work, void *result) {{\n  \
+             {fn_name} fn = ({fn_name})work;\n  return fn->call(fn, ({ret_name} *)result);\n}}\n\
+             static const mos_first_kind {fn_name}_first_kind = {{&{fn_kind}, {ret_kind}, {fn_name}_first}};\n"
         ));
     }
 }
@@ -335,6 +357,26 @@ impl<'p> Fun<'_, 'p> {
                 vals[2].text,
                 out.unwrap_or("NULL")
             );
+            return Some((text, fx));
+        }
+        if name == "first_of" {
+            let works = self.wanted(&args[0], Want::Own);
+            if self.is_dead {
+                return None;
+            }
+            let Ty::List(function) = self.cx.program.types.get(self.cx.layouts.base(args[0].ty))
+            else {
+                self.problem(e.span, "`first` needs a list of functions");
+                return None;
+            };
+            let function = self.cx.layouts.base(*function);
+            self.need(Item::First(function));
+            let fx = (works.fx.and(self.cx.value_fx(function)))
+                .and(STOPS)
+                .and(ACTS);
+            let kind = format!("{}_first_kind", self.cx.layouts.name(function));
+            let out = out.unwrap_or("NULL");
+            let text = format!("mos_first(&{kind}, (mos_list *){}, {out})", works.at(14));
             return Some((text, fx));
         }
         if name == crate::background::WORK {

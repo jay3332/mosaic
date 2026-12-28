@@ -3,6 +3,7 @@
 //! The loop does what takes few steps itself. Everything else is in functions that aren't inlined, so that the loop keeps its registers.
 
 mod arithmetic;
+mod first;
 mod map;
 mod parts;
 mod slow;
@@ -795,6 +796,7 @@ impl Runtime {
                         | Op::LibraryLater { .. }
                         | Op::Foreign { .. }
                         | Op::MapAsync { .. }
+                        | Op::First { .. }
                         | Op::Emit { .. }
                         | Op::Closure { .. }
                         | Op::Background { .. }

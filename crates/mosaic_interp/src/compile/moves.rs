@@ -318,6 +318,10 @@ fn each(chunk: &Chunk, op: &Op, call: Option<V>, f: &mut impl FnMut(V, Access)) 
             f(v, Write);
             f(v + 1, Write);
         }
+        Op::First { v } => {
+            f(v, Take);
+            f(v, Write);
+        }
         Op::MapAsync { v } => {
             row(v, 3).for_each(|v| f(v, Take));
             f(v, Write);

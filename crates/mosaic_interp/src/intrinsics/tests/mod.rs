@@ -36,6 +36,7 @@ fn names() {
 
 /// What the compiler has its own instructions for, and the functions of `asset.mos`, which it puts a constant in place of.
 const BUILT_IN: &[&str] = &[
+    "first_of",
     "in_background",
     "list.map_async",
     mosaic_ir::locale::CURRENT,

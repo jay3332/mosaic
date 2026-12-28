@@ -765,6 +765,75 @@ fn arrivals() {
     check("arrivals.mos", source, ARRIVALS);
 }
 
+const FIRST: &str = "slow begins
+fast begins
+other begins
+5ms
+fast ends
+fast is over
+other is over
+slow is over
+slow outside is over
+said fast
+10ms
+one begins
+two is there
+one is over
+said two
+limit:
+short begins
+short ends
+short is over
+long begins
+long is over
+long outside is over
+even begins
+even ends
+even is over
+short none even
+nested:
+x begins
+y begins
+z begins
+w begins
+w is over
+z is over
+y is over
+x is over
+none
+error:
+it failed, too long
+named:
+named begins
+none
+named ends
+named is over
+later named
+a2 begins
+b2 begins
+b2 is over
+a2 is over
+a3 begins
+b3 begins
+another one
+a3 ends
+a3 is over
+b3 is over
+watch a3
+a4 begins
+b4 begins
+b4 is over
+a4 is over
+q is over
+p is over
+q";
+
+#[test]
+fn first_and_within() {
+    let source = include_str!("../../mosaic_c/tests/programs/first.mos");
+    check("first.mos", source, FIRST);
+}
+
 /// A window keeps its pictures while a work runs that takes longer than one of them.
 #[test]
 fn a_long_work_leaves_time_for_pictures() {

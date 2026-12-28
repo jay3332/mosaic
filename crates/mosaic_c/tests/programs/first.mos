@@ -1,0 +1,158 @@
+//! The first of several works, and works with a limit. Every target runs it.
+
+import std.tasks.{first, within}
+
+async func load(name: string, time: Duration) -> string needs { clock } {
+  print("$name begins")
+  defer { print("$name is over") }
+  await clock.sleep(time)
+  print("$name ends")
+  return name
+}
+
+/// Doesn't wait at all.
+async func ready(name: string) -> string {
+  print("$name is there")
+  return name
+}
+
+async func outer(name: string, time: Duration) -> string needs { clock } {
+  defer { print("$name outside is over") }
+  return await load(name, time)
+}
+
+async func fails(time: Duration) -> Result<string, string> needs { clock } {
+  await clock.sleep(time)
+  return .error("it failed")
+}
+
+func text_of(it: Result<string, string>) -> string = match it { case ok(it) => it, case error(why) => why }
+
+component Page {
+  consume clock
+  state said = "nothing"
+  state id = 1
+  state is_open = true
+
+  Column {
+    Text(said)
+    Button(
+      "mirrors",
+      on click {
+        said = await first(() => outer("slow", 30ms), () => load("fast", 10ms), () => load("other", 20ms))
+        print("said $said")
+      },
+    )
+    Button(
+      "at once",
+      on click {
+        said = await first(() => load("one", 5ms), () => ready("two"), () => load("three", 5ms))
+        print("said $said")
+      },
+    )
+    Button(
+      "limit",
+      on click {
+        let in_time = await within(20ms, () => load("short", 10ms))
+        let late = await within(20ms, () => outer("long", 30ms))
+        let same = await within(20ms, () => load("even", 20ms))
+        print("${in_time ?? "none"} ${late ?? "none"} ${same ?? "none"}")
+      },
+    )
+    Button(
+      "nested",
+      on click {
+        let it = await within(
+          15ms,
+          () =>
+            first(() => load("x", 40ms), () => load("y", 30ms), () => load("z", 20ms), () => load("w", 50ms)),
+        )
+        print("${it ?? "none"}")
+      },
+    )
+    Button(
+      "error",
+      on click {
+        let it = (await within(20ms, () => fails(5ms))) ?? .error("too long")
+        let late = (await within(20ms, () => fails(50ms))) ?? .error("too long")
+        print("${text_of(it)}, ${text_of(late)}")
+      },
+    )
+    Button(
+      "named",
+      on click {
+        let task = spawn load("named", 30ms)
+        let early = await within(10ms, async () => await task)
+        print("${early ?? "none"}")
+        print("later ${await task}")
+      },
+    )
+    if is_open { Watching(id) }
+    Button("next", on click => id += 1)
+    Button("close", on click => is_open = false)
+  }
+}
+
+component Watching {
+  property id: int
+  consume clock
+  watch id {
+    if id > 1 {
+      print("watch ${await first(() => load("a$id", 10ms), () => load("b$id", 20ms))}")
+    }
+  }
+}
+
+test "the first one wins" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "mirrors").click()
+  clock.advance(5ms)
+  print("5ms")
+  clock.advance(5ms)
+  print("10ms")
+  clock.advance(100ms)
+  view.find(.button, "at once").click()
+  clock.advance(100ms)
+}
+
+test "limits" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  for name in ["limit", "nested", "error", "named"] {
+    print("$name:")
+    view.find(.button, name).click()
+    for _ in 0..<10 { clock.advance(10ms) }
+  }
+}
+
+test "whoever waits for it goes away" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "next").click()
+  clock.advance(5ms)
+  view.find(.button, "next").click()
+  clock.advance(5ms)
+  print("another one")
+  clock.advance(5ms)
+  view.find(.button, "next").click()
+  view.find(.button, "close").click()
+  clock.advance(100ms)
+}
+
+/// With the function that waits as an argument, because a test has no clock.
+async func soon(sleep: async (Duration) -> void, name: string, time: Duration) -> string needs {} {
+  defer { print("$name is over") }
+  await sleep(time)
+  return name
+}
+
+test "a test waits for it" {
+  let clock = TestClock()
+  let task = spawn first(
+    () => soon(async d => await clock.sleep(d), "p", 2ms),
+    () => soon(async d => await clock.sleep(d), "q", 1ms),
+  )
+  clock.advance(1ms)
+  print(await task)
+}

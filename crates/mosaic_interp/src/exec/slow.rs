@@ -185,6 +185,7 @@ impl Runtime {
                 set(self, v, value)
             }
             Op::MapAsync { v } => self.map_async(vb + v as usize),
+            Op::First { v } => self.first_of(vb + v as usize),
             Op::Emit { event, v, n } => {
                 let at = vb + v as usize;
                 let mut args: Vec<Value> = self.stack.values[at..at + n as usize]

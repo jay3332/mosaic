@@ -14,7 +14,7 @@ use crate::instance::{Flags, Outdated, Scope};
 use crate::intrinsics::Wait;
 use crate::platform::{Answer, OperationId};
 use crate::stack::Saved;
-use crate::task::{Body, Pending, State, Task, Told};
+use crate::task::{Body, First, Pending, State, Task, Told};
 use crate::value::{identical_in, unchanged};
 use crate::{Closure, Trap, Value};
 
@@ -92,18 +92,27 @@ impl Runtime {
             self.load_ended(&owner.clone(), at as usize, value)?;
         }
         for waiting in task.awaiters.take() {
+            if matches!(*waiting.first.borrow(), First::Waits) {
+                self.win(waiting, task.value.borrow().clone())?;
+                continue;
+            }
             waiting.left.set(waiting.left.get().saturating_sub(1));
             if waiting.left.get() == 0 && waiting.state.get() == State::Waiting {
-                waiting.state.set(State::Ready);
-                let queue = if waiting.is_outside.get() {
-                    &mut self.ready_outside
-                } else {
-                    &mut self.ready
-                };
-                queue.push_back(waiting);
+                self.make_ready(waiting);
             }
         }
         Ok(())
+    }
+
+    /// Puts a task into the queue of those that go on.
+    pub(crate) fn make_ready(&mut self, task: Rc<Task>) {
+        task.state.set(State::Ready);
+        let queue = if task.is_outside.get() {
+            &mut self.ready_outside
+        } else {
+            &mut self.ready
+        };
+        queue.push_back(task);
     }
 
     fn leave_owner(&self, task: &Rc<Task>) {
@@ -131,12 +140,9 @@ impl Runtime {
             State::Running | State::Waiting => {}
         }
         self.leave_owner(task);
-        loop {
-            let last = task.calls.borrow_mut().pop();
-            let Some(call) = last else { break };
-            self.cancel(&call)?;
-        }
+        self.cancel_calls(task)?;
         task.map.take();
+        task.first.take();
         task.awaiters.take();
         if let Some(pending) = task.pending.take() {
             self.drop_pending(&pending);

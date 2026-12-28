@@ -119,7 +119,14 @@ static void finish(mos_task *t) {
   } else if (awaiter) {
     if (kind->result_size) memcpy((char *)awaiter + t->place, result_of(t), kind->result_size);
     awaiter->got |= t->which;
-    if (!(t->flags & MOS_TASK_ASIDE) && --awaiter->waiting == 0) make_ready(awaiter);
+    if (awaiter->flags & MOS_TASK_FIRST) {
+      // What the others do at their end could cancel `awaiter`, so they are no longer in its list.
+      mos_task *others = awaiter->calls;
+      if (others) others->from = &others;
+      awaiter->calls = NULL, awaiter->waiting = 0;
+      make_ready(awaiter);
+      while (others) mos_task_cancel(others);
+    } else if (!(t->flags & MOS_TASK_ASIDE) && --awaiter->waiting == 0) make_ready(awaiter);
   } else {
     drop_result(t);
   }
@@ -366,6 +373,54 @@ mos_task *mos_map_async(const mos_map_kind *kind, mos_list *items, mos_fn *chang
   memcpy(out, &m->results, sizeof m->results);
   mos_free(m, sizeof *m);
   return NULL;
+}
+
+// The first of several ------------------------------------------------------------------------------------------------
+
+typedef struct {
+  mos_task task;
+  const mos_first_kind *kind;
+  mos_list *works;
+  mos_task_kind own; // with the size of the result, which follows
+} race;
+
+static void *race_result(race *r) { return (char *)r + aligned(sizeof *r); }
+static void race_dropped(void *result) {
+  const mos_type *type = ((race *)(void *)((char *)result - aligned(sizeof(race))))->kind->result;
+  if (type && type->drop) type->drop(result, 1);
+}
+static bool race_run(mos_task *task) {
+  race *r = (race *)task;
+  if (mos_left(r->works)) mos_list_free(r->works, r->kind->work);
+  return true;
+}
+static void race_cancel(mos_task *task) {
+  if (task->got) race_dropped(race_result((race *)task));
+  race_run(task);
+}
+
+mos_task *mos_first(const mos_first_kind *kind, mos_list *works, void *out) {
+  uint32_t size = kind->result ? kind->result->size : 0, place = (uint32_t)aligned(sizeof(race));
+  mos_task_kind own = {place + size, place, size, race_run, race_cancel, race_dropped};
+  race *r = (race *)mos_op_new(&own);
+  r->own = own, r->task.kind = &r->own;
+  r->kind = kind, r->works = works;
+  r->task.flags = MOS_TASK_FIRST;
+  mos_wait_start(&r->task, 1);
+  for (uint32_t i = 0; i < works->count; i++) {
+    mos_fn *work = *(mos_fn **)(void *)((char *)works + item_place(i, sizeof(mos_fn *)));
+    mos_task *call = kind->call(work, race_result(r));
+    if (call) {
+      mos_wait_link(&r->task, 0, place, call);
+      continue;
+    }
+    while (r->task.calls) mos_task_cancel(r->task.calls);
+    race_run(&r->task);
+    if (size) memcpy(out, race_result(r), size);
+    mos_free(r, own.size);
+    return NULL;
+  }
+  return &r->task;
 }
 
 // Timers --------------------------------------------------------------------------------------------------------------

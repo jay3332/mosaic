@@ -27,7 +27,7 @@ pub(super) struct Facts {
 type Direct = HashSet<(ServiceId, u32)>;
 
 /// Intrinsics that get the instance.
-const FOR_AN_INSTANCE: &[&str] = &["list.map_async", "focus.to"];
+const FOR_AN_INSTANCE: &[&str] = &["first_of", "focus.to", "list.map_async"];
 
 impl Facts {
     pub(super) fn of(program: &Program, defaults: &Defaults) -> Self {
@@ -184,7 +184,7 @@ impl Search<'_> {
         }
         if let FuncBody::Intrinsic(name) = &self.program.funcs[id].body {
             let name = mosaic_ir::intrinsics::normalized(name.as_str());
-            self.several |= name == "list.map_async";
+            self.several |= matches!(name.as_str(), "first_of" | "list.map_async");
             if FOR_AN_INSTANCE.contains(&name.as_str()) {
                 self.needs();
             }

@@ -475,6 +475,123 @@ static void map_program(void) {
   NO_BLOCKS_LEFT();
 }
 
+// first(a, b) ---------------------------------------------------------------------------------------------------------
+
+typedef struct { uint8_t count; bool is_first; job jobs[3]; } work; // a job, or a `first` of some
+static work works[5];
+static uint32_t work_count;
+typedef struct { mos_fn head; mos_str kept; uint8_t work; int8_t job; } work_fn; // starts like job_fn
+typedef struct { mos_task task; mos_str result; } first_frame;
+
+static mos_task *work_call(mos_fn *fn, void *result);
+static void drop_works(void *items, uint32_t count) {
+  for (uint32_t i = 0; i < count; i++)
+    if (mos_left(((mos_fn **)items)[i])) mos_fn_free(((mos_fn **)items)[i]);
+}
+static const mos_type work_type = {.size = sizeof(mos_fn *), .drop = drop_works};
+static const mos_first_kind first_kind = {&work_type, &result_type, work_call};
+
+// The works, or the jobs of one of them.
+static mos_list *new_works(int of) {
+  static const mos_fn_kind fn_kind = {sizeof(work_fn), job_fn_drop, NULL};
+  static MOS_LITERAL(s_job, 11, 11, "the job no ");
+  uint32_t count = of < 0 ? work_count : works[of].count;
+  mos_list *list = mos_list_new(count, sizeof(mos_fn *));
+  for (uint32_t i = 0; i < count; i++) {
+    work_fn fn = {MOS_FN_OWNED(&fn_kind), mos_str_keep(MOS_STR(s_job)), (uint8_t)(of < 0 ? (int)i : of), (int8_t)(of < 0 ? -1 : (int)i)};
+    ((mos_fn **)(void *)((char *)list + sizeof(mos_list)))[i] = mos_fn_new(&fn.head);
+  }
+  list->count = count;
+  return list;
+}
+static mos_task *work_call(mos_fn *fn, void *result) {
+  work_fn *f = (work_fn *)fn;
+  if (f->job < 0 && works[f->work].is_first) return mos_first(&first_kind, new_works(f->work), result);
+  return job_call(fn, &works[f->work].jobs[f->job < 0 ? 0 : f->job], result);
+}
+static bool first_run(mos_task *task) {
+  first_frame *f = (first_frame *)task;
+  if (task->state == 0) {
+    mos_wait_start(task, 1);
+    mos_wait_for(task, 0, offsetof(first_frame, result), mos_first(&first_kind, new_works(-1), &f->result));
+    if (task->waiting) return false;
+  }
+  mos_str number = mos_str_slice(f->result, 11, (int32_t)f->result->chars);
+  note(&real, "result", (uint32_t)mos_i32_parse(number).value, 0);
+  mos_str_drop(number);
+  mos_str_drop(f->result);
+  return true;
+}
+
+static bool goes[5][3]; // which jobs wait, in the model
+static void stop_work(uint32_t w) {
+  for (uint32_t j = works[w].count; j-- > 0;)
+    if (goes[w][j]) goes[w][j] = false, note(&model, "cancelled", works[w].jobs[j].id, 0);
+}
+static void stop_works(uint32_t count) {
+  while (count-- > 0) stop_work(count);
+}
+// The job that ends at once, or -1.
+static int start_works(void) {
+  for (uint32_t w = 0; w < work_count; w++)
+    for (uint32_t j = 0; j < works[w].count; j++) {
+      job it = works[w].jobs[j];
+      note(&model, "start", it.id, 0);
+      if (it.sleeps == 255) {
+        note(&model, "end", it.id, 0);
+        stop_works(w + 1);
+        return it.id;
+      }
+      goes[w][j] = true;
+    }
+  return -1;
+}
+static void first_program(void) {
+  static const mos_task_kind kind = {sizeof(first_frame), 0, 0, first_run, NULL, NULL};
+  fake_time = 0, real.used = model.used = 0;
+  uint8_t id = 0;
+  work_count = 1 + below(5);
+  bool some_end = below(2);
+  for (uint32_t w = 0; w < work_count; w++) {
+    works[w] = (work){.is_first = below(2)};
+    works[w].count = (uint8_t)(works[w].is_first ? 1 + below(3) : 1);
+    for (uint32_t j = 0; j < works[w].count; j++) works[w].jobs[j] = (job){(uint8_t)(some_end && !below(6) ? 255 : below(20)), id++};
+  }
+  memset(goes, 0, sizeof goes);
+  new_owner(0);
+  first_frame f = {.task = {.kind = &kind}};
+  mos_task_own(&owners[0]->inst, mos_task_go(&f.task));
+  double until = below(4) ? 200 : below(20);
+  fake_wait(until);
+  mos_frame_remove(&owners[0]->inst.frame, false);
+
+  fake_time = 0;
+  int won = start_works();
+  if (won < 0) {
+    int at_w = -1, at_j = 0;
+    for (int w = 0; w < (int)work_count; w++)
+      for (int j = 0; j < works[w].count; j++)
+        if (at_w < 0 || works[w].jobs[j].sleeps < works[at_w].jobs[at_j].sleeps) at_w = w, at_j = j;
+    job first = works[at_w].jobs[at_j];
+    if (first.sleeps > until) {
+      fake_time = until;
+      stop_works(work_count);
+    } else {
+      fake_time = first.sleeps;
+      note(&model, "end", first.id, 0);
+      goes[at_w][at_j] = false;
+      stop_work((uint32_t)at_w); // those beside it end first
+      stop_works(work_count);
+      won = first.id;
+    }
+  }
+  if (won >= 0) note(&model, "result", (uint32_t)won, 0);
+  compare(0);
+  see(real.at, real.used);
+  mos_end();
+  NO_BLOCKS_LEFT();
+}
+
 int main(void) {
   static const mos_app app = {.interface = MOS_INTERFACE};
   mos_start(&app);
@@ -482,6 +599,8 @@ int main(void) {
   report("tasks");
   for (int i = 0; i < 4000; i++) map_program();
   report("map_async");
+  for (int i = 0; i < 4000; i++) first_program();
+  report("first");
   free(real.at), free(model.at);
   return 0;
 }

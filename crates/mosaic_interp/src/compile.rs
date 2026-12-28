@@ -477,8 +477,12 @@ impl<'p> Compiler<'p> {
     fn library(&mut self, id: FuncId, name: &str) -> Result<(), Trap> {
         let func = &self.program.funcs[id];
         let (v, n) = self.params_as_values(func);
-        if mosaic_ir::intrinsics::normalized(name) == "list.map_async" {
+        let normalized = mosaic_ir::intrinsics::normalized(name);
+        if normalized == "list.map_async" {
             self.emit(Op::MapAsync { v });
+            self.waits_here();
+        } else if normalized == "first_of" {
+            self.emit(Op::First { v });
             self.waits_here();
         } else {
             let what = intrinsics::find(name).ok_or_else(|| {

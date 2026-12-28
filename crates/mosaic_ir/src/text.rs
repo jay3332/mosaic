@@ -58,8 +58,8 @@ fn only_computes(program: &Program, call: &Expr) -> bool {
                 FuncBody::Extern(..) => self.others |= func.is_async,
                 FuncBody::Intrinsic(name) => {
                     let name = crate::intrinsics::normalized(name.as_str());
-                    // `map_async` waits only for what it is given. `print` is for whoever develops the program.
-                    let is_known = matches!(name.as_str(), "list.map_async" | "print");
+                    // `first` and `map_async` wait only for what they are given. `print` is for whoever develops the program.
+                    let is_known = matches!(name.as_str(), "first_of" | "list.map_async" | "print");
                     self.others |= !is_known && !crate::intrinsics::info(&name).pure;
                 }
                 FuncBody::Kernel(_) => {}

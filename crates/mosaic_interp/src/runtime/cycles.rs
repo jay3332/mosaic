@@ -18,7 +18,7 @@ use mosaic_ir::{CompId, Program, Ty, TyId};
 use super::Runtime;
 use crate::Value;
 use crate::instance::{ContextCell, Entry, How, Level, Provided, Scope};
-use crate::task::{Body, MapAsync, Task};
+use crate::task::{Body, First, MapAsync, Task};
 use crate::value::{Fields, View};
 use crate::views::{Item, Made, NodeView, Press, Root, Shown};
 
@@ -464,6 +464,9 @@ impl Task {
         refer_all(&*self.calls.borrow(), visit);
         refer_all(&*self.awaiters.borrow(), visit);
         refer_all(&*self.map.borrow(), visit);
+        if let First::Won(value) = &*self.first.borrow() {
+            refer_value(value, visit);
+        }
         refer_body(&self.body.borrow(), visit);
     }
 }
@@ -602,6 +605,7 @@ impl Thing {
                 task.awaiters.take();
                 task.pending.take();
                 task.map.take();
+                task.first.take();
                 task.body.take();
             }
             Self::MapAsync(map) => {

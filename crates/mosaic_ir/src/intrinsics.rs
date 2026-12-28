@@ -371,6 +371,7 @@ mod tests {
                     "router.",
                     // Runs a function that waits.
                     "List.map_async",
+                    "first_of",
                     "in_background",
                     "claim",
                 ]

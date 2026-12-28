@@ -1,0 +1,41 @@
+//! Waiting for the first of several works, and for one with a limit.
+
+/// Starts the works and gives what the first one gives that ends. The others are cancelled: their `defer`s run before the code goes
+/// on here.
+///
+/// ```mosaic
+/// import std.tasks.{first}
+///
+/// let page = await first(() => load(mirror_a), () => load(mirror_b))
+/// ```
+///
+/// They are functions, so that `first` starts them itself and can end them. A task that has a name goes on when the work that waits for
+/// it is cancelled. An `.error` is a result like others, and wins too.
+export async func first<T>(
+  a: async () -> T,
+  b: async () -> T,
+  c: (async () -> T)? = none,
+  d: (async () -> T)? = none,
+) -> T needs {} {
+  var works = [a, b]
+  if let c = c { works.push(c) }
+  if let d = d { works.push(d) }
+  return await first_of(works)
+}
+
+/// Gives what `work` gives, or `none` when it takes longer than `limit`. Then `work` is cancelled.
+///
+/// ```mosaic
+/// import std.tasks.{within}
+///
+/// let page = await within(5s, () => load(id)) else { return }
+/// ```
+export async func within<T>(limit: Duration, work: async () -> T) -> T? needs { clock } = await first<T?>(
+  async () => await work(),
+  async () => {
+    await clock.sleep(limit)
+    return none
+  },
+)
+
+async intrinsic func first_of<T>(works: List<async () -> T>) -> T needs {}

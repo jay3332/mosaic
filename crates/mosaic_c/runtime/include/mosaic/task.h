@@ -43,6 +43,7 @@ enum {
   MOS_TASK_RUN = 4,     // `awaiter` is a mos_run
   MOS_TASK_ASIDE = 8,   // the wait that `awaiter` is at isn't for this one
   MOS_TASK_OUTSIDE = 16, // it is in the queue of those that go on outside of turns, which only tests have
+  MOS_TASK_FIRST = 64,   // goes on when one of its calls has finished, and the others are cancelled
   MOS_TASK_LATE = 32,    // its instance was removed before it started: it goes on only when another one waits for it
 };
 
@@ -107,7 +108,7 @@ void mos_wait_rest(mos_task *task, uint32_t state, uint32_t bits);
 void mos_task_own(struct mos_inst *owner, mos_task *call);
 // The start of a function value that belongs to an instance: when nobody waits for it, it is a task of this one, whoever has called.
 mos_task *mos_task_of(struct mos_inst *owner, mos_task *call);
-// Ends a waiting task, from the inside out. Only watches that start again, `reload()` and removing do this, and no task runs then.
+// Ends a waiting task, from the inside out. Only watches that start again, `reload()`, removing and the end of a `first` do this, and no task runs then.
 void mos_task_cancel(mos_task *task);
 
 // One place for a call that is replaced when it starts again: a `watch` or an `async computed`. Part of a larger struct.
@@ -166,6 +167,14 @@ typedef struct mos_map_kind {
   mos_task *(*call)(mos_fn *change, const void *item, void *result); // calls `change` with an item
 } mos_map_kind;
 mos_task *mos_map_async(const mos_map_kind *kind, mos_list *given, mos_fn *given_change, int32_t at_once, void *out);
+
+// `first(a, b)` of `std.tasks`: starts the functions in the list, and gives what every async function gives. The result of the first one that finishes
+// is at `out`. The others are cancelled in the same step, newest first, and those after one that finishes at once never start.
+typedef struct mos_first_kind {
+  const mos_type *work, *result; // `result` is null for `void`
+  mos_task *(*call)(mos_fn *work, void *result);
+} mos_first_kind;
+mos_task *mos_first(const mos_first_kind *kind, mos_list *given, void *out);
 
 // Something that the library finishes, as in `mos_op *op = mos_op_new(&kind); mos_http_send(op, &request);`. MOS_OP_KIND makes the kind for a
 // type of result: `static const struct { … } … = MOS_OP_KIND(mos_str, drop)`.

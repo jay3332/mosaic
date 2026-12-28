@@ -34,6 +34,8 @@ pub struct Task {
     pub(crate) is_outside: Cell<bool>,
     /// The `map_async` that it runs.
     pub(crate) map: RefCell<Option<Rc<MapAsync>>>,
+    /// How far the `first` is that it runs.
+    pub(crate) first: RefCell<First>,
     /// Who else wants to know the result.
     pub(crate) told: Cell<Told>,
     pub(crate) body: RefCell<Body>,
@@ -93,6 +95,16 @@ pub(crate) enum Told {
     Once,
 }
 
+/// `first(a, b)` of `std.tasks`
+#[derive(Default)]
+pub(crate) enum First {
+    #[default]
+    No,
+    /// One of its calls is enough to go on.
+    Waits,
+    Won(Value),
+}
+
 /// `items.map_async(change, at_once)`
 pub(crate) struct MapAsync {
     pub workers: RefCell<Vec<Rc<Task>>>,
@@ -116,6 +128,7 @@ impl Task {
             is_awaited: Cell::new(false),
             is_outside: Cell::new(false),
             map: RefCell::default(),
+            first: RefCell::default(),
             told: Cell::default(),
             body: RefCell::default(),
         })
