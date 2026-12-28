@@ -55,6 +55,9 @@ impl<'a> Checker<'a> {
             if param.is_out {
                 self.no_out(param);
             }
+            if param.is_kept {
+                self.no_keep(param);
+            }
             self.program.funcs[id].locals.push(Local {
                 name: param.name.name,
                 ty: sig.ty,

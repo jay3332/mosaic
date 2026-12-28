@@ -259,6 +259,10 @@ impl<'a> Walker<'a> {
             self.tok(T::Out);
             self.space();
         }
+        if param.is_kept {
+            self.tok(T::Keep);
+            self.space();
+        }
         if param.is_mutating {
             self.tok(T::Mutating);
             self.space();

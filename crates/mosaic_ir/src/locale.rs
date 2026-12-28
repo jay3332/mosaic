@@ -252,9 +252,12 @@ fn mentions(program: &Program, current: &BitSet) -> Mentions {
     }
 
     let mut fixed = BitSet::new();
-    for f in (program.refined.iter().map(|r| r.condition))
-        .chain(program.opaques.iter().filter_map(|o| o.close))
-    {
+    for f in (program.refined.iter().map(|r| r.condition)).chain(
+        program
+            .opaques
+            .iter()
+            .flat_map(|o| o.close.into_iter().chain(o.cancel)),
+    ) {
         fixed.insert(f.index());
     }
     for kernel in &program.kernels {

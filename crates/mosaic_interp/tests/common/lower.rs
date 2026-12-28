@@ -178,6 +178,7 @@ impl Lower {
                 name: name.into(),
                 foreign: None,
                 close: None,
+                cancel: None,
             });
             let ty = self.b.ty(Ty::Opaque(id));
             self.types.insert(name.into(), ty);

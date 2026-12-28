@@ -1,0 +1,178 @@
+//! A program for phones: people sign in, and then have three places, which they reach with a thumb.
+//!
+//! It runs in a window and in a browser too. `mosaic build --target ios` and `--target android` make it for phones.
+
+import account.{account}
+
+app __Name__ {
+  title = "__title__"
+  window Main(width: 390px, height: 760px, min_width: 320px) { App() }
+}
+
+enum Place {
+  case today
+  case saved
+  case me
+
+  func title() -> string = match self {
+    case today => "Today"
+    case saved => "Saved"
+    case me => "Me"
+  }
+  func icon() -> IconData = match self {
+    case today => .sun
+    case saved => .bookmark
+    case me => .user
+  }
+}
+
+struct Idea {
+  id: int
+  title: string
+  text: string
+}
+
+const ideas: List<Idea> = [
+  Idea(id: 1, title: "Walk without a goal", text: "Turn left twice, then right, and see where you are."),
+  Idea(id: 2, title: "Write to somebody", text: "Three lines to a friend you haven't heard from for a year."),
+  Idea(id: 3, title: "Cook from memory", text: "Something your family made, without looking it up."),
+]
+
+export component App {
+  consume account
+
+  if account.person == none { SignIn() } else { Places() }
+}
+
+component SignIn {
+  consume account
+  state email = ""
+  state password = ""
+  state problem = ""
+  state is_asking = false
+
+  async func send() {
+    if is_asking { return }
+    if !email.contains("@") || password == "" {
+      problem = "Write your email and your password."
+      return
+    }
+    is_asking = true
+    problem = await account.sign_in(email.trim(), password: password) ?? ""
+    is_asking = false
+  }
+
+  Scroll(width: .fill, height: .fill) {
+    Page(title: "Welcome", subtitle: "Sign in to go on") {
+      TextField(label: "Email", input: .email, value: bind email, on submit => send())
+      TextField(
+        label: "Password",
+        hint: "It is \"mosaic\" in this example",
+        input: .password,
+        value: bind password,
+        on submit => send(),
+      )
+      if problem != "" { Callout(problem, tone: .danger) }
+      Button(use Primary, busy: is_asking, on click => send()) { "Sign in" }
+    }
+  }
+}
+
+component Places {
+  state here: Place = .today
+  state saved: Set<int> = []
+
+  Column(width: .fill, height: .fill) {
+    Scroll(width: .fill, height: .fill) {
+      match here {
+        case today => Ideas(title: "Today", ideas: ideas, saved: saved, on toggle(id) => saved.toggle(id))
+        case saved => Ideas(
+          title: "Saved",
+          ideas: ideas.filter(idea => saved.contains(idea.id)),
+          saved: saved,
+          on toggle(id) => saved.toggle(id),
+        )
+        case me => Me()
+      }
+    }
+    // At the bottom, where a thumb reaches it.
+    Row(role: .navigation, label: "Places", width: .fill, border_top: color.line) {
+      for place in Place.cases {
+        Column(
+          role: .button,
+          label: place.title(),
+          selected: here == place,
+          width: .fill,
+          min_height: 56px,
+          align: .center,
+          justify: .center,
+          color: if here == place { color.text_accent } else { color.text_muted },
+          on click => here = place,
+        ) {
+          Icon(place.icon())
+          Text(place.title(), font: font.caption)
+        }
+      }
+    }
+  }
+}
+
+component Ideas {
+  property title: string
+  property ideas: List<Idea>
+  property saved: Set<int>
+  event toggle(id: int)
+
+  Page(title: title) {
+    if ideas.is_empty {
+      EmptyState(title: "Nothing saved yet", text: "Press the mark beside an idea.", icon: .bookmark)
+    }
+    for idea in ideas key idea.id {
+      Card {
+        Row(gap: space.md, align: .start) {
+          Column(gap: space.xs, width: .fill) {
+            Heading(idea.title, level: 2)
+            Text(idea.text, color: color.text_muted)
+          }
+          IconButton(
+            icon: .bookmark,
+            label: "Save ${idea.title}",
+            active: saved.contains(idea.id),
+            on click => toggle(idea.id),
+          )
+        }
+      }
+    }
+  }
+}
+
+component Me {
+  consume account
+
+  Page(title: account.person?.name ?? "", subtitle: account.person?.email ?? "") {
+    Button(on click => account.sign_out()) { "Sign out" }
+  }
+}
+
+test "signs in, keeps an idea and signs out" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.text_field, "Email").type("ada@example.com")
+  view.find(.text_field, "Password").type("wrong")
+  view.find(.button, "Sign in").click()
+  clock.advance(1s)
+  expect view.text.contains("don't belong together")
+
+  view.find(.text_field, "Password").type("mosaic")
+  view.find(.button, "Sign in").click()
+  clock.advance(1s)
+  view.find(.button, "Save Cook from memory").click()
+  view.find(.button, "Saved").click()
+  expect view.text.contains("Cook from memory")
+  expect !view.text.contains("Write to somebody")
+
+  view.find(.button, "Me").click()
+  expect view.text.contains("ada@example.com")
+  view.find(.button, "Sign out").click()
+  expect view.has(.text_field, "Password")
+}

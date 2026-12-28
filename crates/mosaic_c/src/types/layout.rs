@@ -765,7 +765,11 @@ impl Maker<'_> {
     fn opaque(&mut self, id: OpaqueId) -> Layout {
         let opaque = &self.program.opaques[id];
         let name = opaque.name.as_str();
-        if opaque.foreign.is_some() || opaque.close.is_some() || self.handles.contains(&id) {
+        if opaque.foreign.is_some()
+            || opaque.close.is_some()
+            || opaque.cancel.is_some()
+            || self.handles.contains(&id)
+        {
             return Layout {
                 name: "mos_foreign".into(),
                 repr: Repr::Foreign(id),

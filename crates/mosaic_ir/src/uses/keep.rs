@@ -119,7 +119,10 @@ pub(super) fn all(table: &mut Table<'_>, edges: &[Vec<usize>]) {
 fn outside(table: &Table<'_>, f: &Func, i: usize) -> Keep {
     let is_pure = match &f.body {
         FuncBody::Intrinsic(name) => intrinsics::info(name.as_str()).pure,
-        FuncBody::Extern(..) => f.is_pure,
+        FuncBody::Extern(library, at) => {
+            let entry = &table.program.externs[*library].funcs[*at as usize];
+            f.is_pure && !entry.keeps.contains(&true)
+        }
         _ => false,
     };
     if !is_pure || f.is_async {

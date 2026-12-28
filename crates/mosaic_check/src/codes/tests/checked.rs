@@ -25,6 +25,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("asset.outside", "the loader"),
     ("export.name", "building a library"),
     ("export.type", "building a library"),
+    ("extern.context", "building for a target"),
     ("extern.library", "building for a target"),
     ("extern.mismatch", "building for a target"),
     ("kernel.refuted", "mosaic_prove"),

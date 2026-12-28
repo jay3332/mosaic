@@ -233,7 +233,7 @@ const repository = {
   parameters: region(re`\(`, re`\)`, 'definition.parameters', [
     ...include('#comments'),
     {
-      begin: re`(?:\b(out)[ \t]+)?(${NAME})\s*(:)`,
+      begin: re`(?:\b(out|keep)[ \t]+)?(${NAME})\s*(:)`,
       beginCaptures: captures('storage.modifier.out', 'variable.parameter', 'punctuation.separator.type'),
       end: re`(?=[=,)]|$)`,
       patterns: include('#types'),
@@ -387,7 +387,7 @@ const repository = {
         end: re`(?=//|;|\}|\bwhere\b|$)`,
         patterns: [
           ...include('#type-parameters', '#strings'),
-          { match: re`\b(close)\b\s*(:)?\s*(${NAME})`,
+          { match: re`\b(close|cancel)\b\s*(:)?\s*(${NAME})`,
             captures: captures('keyword.other.close', 'punctuation.separator', 'entity.name.function') },
           ...words(['=', 'keyword.operator.assignment']),
           ...include('#types'),

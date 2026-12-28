@@ -866,11 +866,11 @@ A #term[fact] is a condition that holds whenever a place in the program is reach
 + Inside the first block of `if c`, the arm after a guard `c`, the body of `while c`, and to the right of `c &&`: `c`. In the `else` block, to the right of `c ||`, and after an `if c { … }` whose block always leaves: `!c`. `a && b` gives both facts, `!(a || b)` both negations.
 + After `let x = e`: `x == e`, if `e` is pure. For a `var` or a state, the same after an assignment.
 + For a name whose type is a refinement type: its condition. For the parts of a refined value: the same with the part.
-+ In `for i in a..b`: `i >= a` and `i <= b`; with `..<`, `i < b`. In `for (i, x) in xs.enumerated()`: `i >= 0` and `i < xs.count`.
++ In `for i in a..b`: `i >= a` and `i <= b`; with `..<`, `i < b`. In `for (i, x) in xs.enumerated()`: `i >= 0` and `i < xs.count`. Here `a`, `b` and `xs` have the values from before the loop.
 + In a branch chosen by `is` or a pattern with literals or ranges: what the pattern says about the numbers in it.
 + `xs.count >= 0` for every list, set, map and text.
 
-A fact that mentions a variable ends where the variable is assigned, where a mutating function is called on it, and at the start of the body of a loop or quantifier that does either. If the variable is a state, it also ends at every call that has effects, and at `await`.
+A fact that mentions a variable ends where the variable is assigned, where a mutating function is called on it, and at the start of the body of a loop or quantifier that does either. If the variable is a state, it also ends at every call that has effects, and at `await`. The parts of an expression count one after the other: in `n > 0 && take(&n) > 1`, the second part ends the fact of the first. An assignment such as `t[t[0]] = 1` gives no fact, because it can change its own position.
 
 === What follows <types-entailment>
 

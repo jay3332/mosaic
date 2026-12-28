@@ -457,6 +457,7 @@ fn opaque_types_of_generic_code() {
             name: name.into(),
             foreign: None,
             close: None,
+            cancel: None,
         });
         b.ty(Ty::Opaque(id))
     };
@@ -536,6 +537,7 @@ fn opaque(b: &mut Builder, name: &str) -> TyId {
         name: name.into(),
         foreign: None,
         close: None,
+        cancel: None,
     });
     b.ty(Ty::Opaque(id))
 }

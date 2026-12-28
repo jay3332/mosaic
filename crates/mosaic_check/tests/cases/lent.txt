@@ -244,3 +244,32 @@ func b(given: Pile?) -> Pile? {
 >> lend.twice 14:14 `pile`: `pile` is lent twice in one call
 >>   14:3 `pile`: lent here too
 >>   note: change one after the other; two items change places with `xs.swap(i, j)`
+
+## a lambda can't change what it is given
+func f() -> int {
+  let first = (mutating a: int, b: int) => a + b
+  return first(1, 2)
+}
+>> lend.parameter 2:16 `mutating`: a lambda can't change what it is given
+>>   note: only a function without `async` that is called by its name can have a `mutating` parameter
+>>   fix (likely): remove `mutating`: 2:16 `mutating ` -> ``
+
+## what has no name, and what a call in a type lends by itself
+enum One { case some(int) }
+func a(n: int) -> int {
+  let one = One.some(&n)
+  let next = (x: int) => x + 1
+  return if one is .some { next(&n) } else { 0 }
+}
+struct Bag { items: List<int>; mutating func take(mutating from: List<int>) { items.append(from); from = [] }
+  mutating func twice() { take(&items) }
+}
+>> lend.needless 3:22 `&`: this value is only read, so there is no `&`
+>>   1:22 `int`: declared here
+>>   fix (certain): remove `&`: 3:22 `&` -> ``
+>> lend.needless 5:33 `&`: this value is only read, so there is no `&`
+>>   5:28 `next`: declared here
+>>   fix (certain): remove `&`: 5:33 `&` -> ``
+>> lend.twice 8:33 `items`: `self` and `items` may be the same place
+>>   8:27 `take`: lent here too
+>>   note: change one after the other; two items change places with `xs.swap(i, j)`

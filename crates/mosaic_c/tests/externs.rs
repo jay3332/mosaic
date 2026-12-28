@@ -226,6 +226,7 @@ fn library(b: &mut Builder, all: &[Foreign]) -> Vec<FuncId> {
             foreign: (name != foreign).then(|| (*foreign).to_owned()),
             outs: outs.to_vec(),
             memory: Vec::new(),
+            keeps: Vec::new(),
             is_const: false,
         });
     }
@@ -272,6 +273,7 @@ fn a_library_in_c() {
         name: "Box".into(),
         foreign: Some("Box *".into()),
         close: None,
+        cancel: None,
     });
     let box_ty = b.ty(Ty::Opaque(opaque));
     let point = b.strukt("Point", &[], &[("x", T::INT), ("y", T::FLOAT)]);
@@ -529,6 +531,7 @@ fn handles_keep_others_open() {
             name: name.into(),
             foreign: Some(format!("{name} *")),
             close: None,
+            cancel: None,
         })
     });
     let [base_ty, query_ty] = [base, query].map(|of| b.ty(Ty::Opaque(of)));

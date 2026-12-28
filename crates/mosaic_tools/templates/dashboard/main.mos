@@ -1,0 +1,109 @@
+//! A dashboard: numbers at a glance, a chart, and a table that people can sort and filter.
+
+import sales.{by_month, months, sales, total}
+
+app __Name__ {
+  title = "__title__"
+  route "/" => Overview()
+  route "/orders" => Orders()
+  route "/*rest" => Lost()
+  window Main(width: 1200px, height: 800px, min_width: 320px) { Frame() }
+}
+
+func money(value: float) -> string = value.money("USD", digits: 0)
+
+/// What all pages have in common. In a narrow window the places are behind a button.
+component Frame {
+  SidebarLayout(
+    title: "__title__",
+    navigation: Column(gap: space.xxs) {
+      NavItem("Overview", href: "/", icon: .layout_dashboard)
+      NavItem("Orders", href: "/orders", icon: .receipt, count: sales.count)
+    },
+  ) { Router() }
+}
+
+export component Overview {
+  computed all = total(sales)
+  computed largest = sales.max_by(sale => sale.amount)
+
+  Page(title: "Overview", subtitle: "How the year is going") {
+    Grid(columns: .fit(min: 260px), gap: space.lg) {
+      Card { Stat(label: "Revenue", value: money(all)) }
+      Card { Stat(label: "Orders", value: "${sales.count}") }
+      if let sale = largest {
+        Card { Stat(label: "Largest order", value: money(sale.amount)) }
+      }
+    }
+    Card {
+      Heading("Revenue per month", level: 2)
+      Chart(
+        label: "Revenue per month",
+        names: months,
+        format: value => money(value),
+        series: [Series("This year", values: by_month(sales))],
+      )
+    }
+  }
+}
+
+export component Orders {
+  state words = ""
+  // It follows by itself when the words change.
+  computed wanted = words.trim().lower()
+  computed found = sales.filter(sale => "${sale.customer} ${sale.region}".lower().contains(wanted))
+
+  Page(title: "Orders", subtitle: "${found.count} worth ${money(total(found))}") {
+    TextField(label: "Customer or region", icon: .search, input: .search, value: bind words)
+    if found.is_empty {
+      EmptyState(title: "No order fits", text: "Try fewer letters.", icon: .search_x)
+    } else {
+      Table(
+        label: "Orders",
+        rows: found,
+        key: sale => "${sale.id}",
+        columns: [
+          TableColumn(
+            "Customer",
+            width: 2fr,
+            text: sale => sale.customer,
+            order: (a, b) => a.customer.compare(b.customer),
+          ),
+          TableColumn("Region", text: sale => sale.region, order: (a, b) => a.region.compare(b.region)),
+          TableColumn(
+            "Month",
+            text: sale => months.get(sale.month - 1) ?? "",
+            order: (a, b) => a.month.compare(b.month),
+          ),
+          TableColumn(
+            "Amount",
+            align: .end,
+            text: sale => money(sale.amount),
+            order: (a, b) => a.amount.compare(b.amount),
+          ),
+        ],
+      )
+    }
+  }
+}
+
+/// For addresses that lead nowhere.
+component Lost {
+  EmptyState(title: "There is nothing here", text: "The address may have changed.", icon: .map) {
+    Link("Go to the overview", href: "/")
+  }
+}
+
+test "finds orders by customer and by region" {
+  let view = render Orders()
+  view.find(.search_field, "Customer or region").type("asia")
+  expect view.text.contains("Brightwater")
+  expect !view.text.contains("Osprey")
+  view.find(.search_field, "Customer or region").type("mars")
+  expect view.text.contains("No order fits")
+}
+
+test "says what all orders are worth" {
+  let view = render Overview()
+  expect view.text.contains(money(total(sales)))
+}

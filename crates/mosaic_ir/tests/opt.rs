@@ -688,6 +688,7 @@ fn constants_with_pictures() {
         name: "image".into(),
         foreign: None,
         close: None,
+        cancel: None,
     });
     let image = b.ty(Ty::Opaque(image));
     let asset = b.intrinsic("asset", &[("path", T::STR)], image);

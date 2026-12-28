@@ -266,9 +266,12 @@ impl Parser<'_> {
             );
             if let Some(ty) = func.params.first().and_then(|param| param.ty.as_ref()) {
                 let ty = self.slice(ty.span);
-                diagnostic = diagnostic.note(format!(
-                    "In `extend {ty} {{ … }}`, what stands before the sign is `self`."
-                ));
+                // The types of the language have their signs.
+                if ty.starts_with(char::is_uppercase) {
+                    diagnostic = diagnostic.note(format!(
+                        "In `extend {ty} {{ … }}`, what stands before the sign is `self`."
+                    ));
+                }
             }
             self.report(diagnostic);
             return;

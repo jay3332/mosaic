@@ -84,7 +84,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The type of the items, if this is the type of a list.
-    fn list_item(&self, ty: TyId) -> Option<TyId> {
+    pub(super) fn list_item(&self, ty: TyId) -> Option<TyId> {
         match self.c.kind(self.c.underlying(ty)) {
             Ty::List(item) => Some(*item),
             _ => None,

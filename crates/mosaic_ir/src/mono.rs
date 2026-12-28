@@ -708,9 +708,11 @@ impl<'a> Mono<'a> {
                 self.new.refined[new].condition = self.func_id(condition, &Args::default(), span);
             }
             Work::Opaque(old, new) => {
-                let close = self.old.opaques[old].close;
-                self.new.opaques[new].close =
-                    close.map(|f| self.func_id(f, &Args::default(), Span::default()));
+                let Opaque { close, cancel, .. } = self.old.opaques[old];
+                let [close, cancel] = [close, cancel]
+                    .map(|func| func.map(|f| self.func_id(f, &Args::default(), Span::default())));
+                self.new.opaques[new].close = close;
+                self.new.opaques[new].cancel = cancel;
             }
             Work::Global(old, new) => {
                 let mut global = self.old.globals[old].clone();

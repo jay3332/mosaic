@@ -11,6 +11,7 @@ use mosaic_ir::{
 };
 
 use super::Library;
+use super::called::FROM_C;
 use crate::code::quoted;
 use crate::context::Cx;
 use crate::file::{File, Pieces};
@@ -34,6 +35,8 @@ pub(crate) enum Wire {
     Struct(StructId),
     /// `int32_t`: the position of the case, or -1 for a number that no case has, which is `none` for an optional.
     Case { of: EnumId, optional: bool },
+    /// A function value of this type: a `void *` that stands for it, next to a function that C calls.
+    Called(TyId),
 }
 
 /// The types in the header that an `out` parameter can have, when the function in it gives the type of what it points to.
@@ -42,9 +45,9 @@ type OutTypes<'a> = &'a dyn Fn(&Wire, &dyn Fn(&Wire, bool) -> String) -> Vec<Str
 /// One foreign function.
 pub(super) struct Foreign<'p> {
     library: ExternId,
-    func: FuncId,
+    pub func: FuncId,
     /// Its name in the library.
-    name: &'p str,
+    pub name: &'p str,
     /// Whether it is a constant, which stands there without parentheses.
     is_const: bool,
     /// The name of the function that calls it.
@@ -57,6 +60,8 @@ pub(super) struct Foreign<'p> {
     memory: BTreeMap<String, Memory>,
     /// How many handles the call gets that those which it gives keep open.
     pub above: usize,
+    /// Which parameters C goes on using. Empty when there are none.
+    pub keeps: &'p [bool],
 }
 
 impl Foreign<'_> {
@@ -249,7 +254,7 @@ impl<'p> Cx<'p> {
                 memory.extend(known.map(|known| (name.clone(), known.clone())));
                 self.given_wire(ty, known)?
             } else {
-                self.wire(ty)?
+                self.wire(ty).or_else(|| self.called_wire(ty))?
             };
             params.push((name, ty, wire, is_out));
         }
@@ -267,6 +272,7 @@ impl<'p> Cx<'p> {
             ret,
             memory,
             above: 0,
+            keeps: &entry.keeps,
         })
     }
 
@@ -283,14 +289,14 @@ impl<'p> Cx<'p> {
             Wire::Plain(ty) => format!("{ty} "),
             Wire::Text { .. } => "const char *".into(),
             Wire::Items(ty) | Wire::Copied { item: ty, .. } => format!("const {ty} *"),
-            Wire::Handle { .. } => "void *".into(),
+            Wire::Handle { .. } | Wire::Called(_) => "void *".into(),
             Wire::Struct(id) => format!("{} ", self.wire_name(*id)),
             Wire::Case { .. } => "int32_t ".into(),
         }
     }
 
     /// The type of an enum in C.
-    fn case_ty(&self, of: EnumId) -> &str {
+    pub(super) fn case_ty(&self, of: EnumId) -> &str {
         let foreign = self.program.enums[of].foreign.as_ref();
         foreign.map_or("int", |foreign| &foreign.ty)
     }
@@ -299,6 +305,11 @@ impl<'p> Cx<'p> {
     fn enums_of(&self, wire: &Wire, found: &mut BTreeSet<EnumId>) {
         match wire {
             Wire::Case { of, .. } => _ = found.insert(*of),
+            Wire::Called(ty) => {
+                for wire in self.called_parts(*ty).0 {
+                    self.enums_of(&wire, found);
+                }
+            }
             Wire::Struct(id) => {
                 for field in &self.program.structs[*id].fields {
                     if let Some(wire) = self.wire(field.ty) {
@@ -420,21 +431,39 @@ impl<'p> Cx<'p> {
         format!("{ret}{}({})", foreign.link_name, params.join(", "))
     }
 
-    /// The function that closes a handle: its name, and the text of the function when it has none that fits.
-    pub(super) fn close_name(&self, of: OpaqueId) -> Option<(ExternId, u32, String)> {
-        let close = self.program.opaques[of].close?;
-        let FuncBody::Extern(library, index) = self.program.funcs[close].body else {
+    /// The function that closes a handle: its place, and the name of the one that calls it.
+    pub(crate) fn close_name(&self, of: OpaqueId) -> Option<(ExternId, u32, String)> {
+        self.handle_name(of, self.program.opaques[of].close?, "close")
+    }
+
+    /// The same for the function that ends calls with a handle.
+    pub(crate) fn cancel_name(&self, of: OpaqueId) -> Option<(ExternId, u32, String)> {
+        self.handle_name(of, self.program.opaques[of].cancel?, "cancel")
+    }
+
+    fn handle_name(
+        &self,
+        of: OpaqueId,
+        func: FuncId,
+        what: &str,
+    ) -> Option<(ExternId, u32, String)> {
+        let FuncBody::Extern(library, index) = self.program.funcs[func].body else {
             return None;
         };
-        Some((
-            library,
-            index,
-            format!(
-                "mos_foreign{}_close_{}",
-                library.0,
-                crate::names::plain(self.program.opaques[of].name.as_str())
-            ),
-        ))
+        let start = if self.is_rust(library) {
+            "rust"
+        } else {
+            "foreign"
+        };
+        let name = crate::names::plain(self.program.opaques[of].name.as_str());
+        let name = format!("mos_{start}{}_{what}_{name}", library.0);
+        Some((library, index, name))
+    }
+
+    /// The functions for a type of handles.
+    pub(super) fn handle_names(&self, of: OpaqueId) -> Vec<(ExternId, u32, String)> {
+        let names = [self.close_name(of), self.cancel_name(of)];
+        names.into_iter().flatten().collect()
     }
 
     /// Turns a value of the program into one for the library. `call` is the `mos_foreign_call` that gets the handles, for an async function.
@@ -446,7 +475,7 @@ impl<'p> Cx<'p> {
             )
         };
         match wire {
-            Wire::Plain(_) | Wire::Case { .. } => value.to_owned(),
+            Wire::Plain(_) | Wire::Case { .. } | Wire::Called(_) => value.to_owned(),
             Wire::Text { optional: false } => format!("mos_foreign_text({value}, at)"),
             Wire::Text { optional: true } => {
                 format!("{value} ? mos_foreign_text({value}, at) : NULL")
@@ -553,6 +582,10 @@ impl<'p> Cx<'p> {
                     0 => format!("mos_foreign_new({value}, {close})"),
                     count => format!("mos_foreign_from({value}, {close}, mos_above, {count})"),
                 };
+                let new = match self.cancel_name(*of) {
+                    Some((_, _, cancel)) => format!("mos_foreign_with({new}, {cancel})"),
+                    None => new,
+                };
                 if *optional {
                     _ = writeln!(out, "  {to} = {value} ? {new} : NULL;");
                 } else {
@@ -578,7 +611,7 @@ impl<'p> Cx<'p> {
                     _ = writeln!(out, "  if ({value} < 0) {stop}\n  {to} = ({name}){value};");
                 }
             }
-            Wire::Items(_) | Wire::Copied { .. } => {}
+            Wire::Items(_) | Wire::Copied { .. } | Wire::Called(_) => {}
         }
         if let Ty::Refined(id) = *self.program.types.get(ty) {
             let test = self.accepts(needs, id, to);
@@ -603,6 +636,8 @@ impl<'p> Cx<'p> {
         self.declare_c(out, &foreign);
         let mut params = Vec::new();
         let (mut body, mut args, mut after) = (String::new(), Vec::new(), String::new());
+        // What the call leaves behind, and the values that it gives.
+        let (mut end, mut given) = (String::new(), Vec::new());
         let ret_name = self.layouts.name(f.ret).to_owned();
         let parts =
             foreign.params.iter().filter(|p| p.3).count() + usize::from(foreign.ret.is_some());
@@ -614,7 +649,7 @@ impl<'p> Cx<'p> {
             }
         };
         let mut next = usize::from(foreign.ret.is_some());
-        for (name, ty, wire, is_out) in &foreign.params {
+        for (p, (name, ty, wire, is_out)) in foreign.params.iter().enumerate() {
             let wire_ty = self.wire_ty(wire);
             if *is_out {
                 _ = writeln!(
@@ -632,6 +667,7 @@ impl<'p> Cx<'p> {
                     args.push(format!("&{name}_count"));
                 }
                 after += &self.take_wire(&mut needs, &foreign, *ty, wire, name, &part(next));
+                given.push((wire, part(next)));
                 next += 1;
                 continue;
             }
@@ -639,9 +675,16 @@ impl<'p> Cx<'p> {
             let value = self.value_of(name, *ty);
             if self.is_closed_by(func, wire) {
                 args.push(format!("mos_foreign_take({value}, at)"));
+                _ = writeln!(end, "  mos_foreign_closed({value});");
                 continue;
             }
             match wire {
+                Wire::Called(of) => {
+                    let new = self.new_called(&mut needs, func, *of, &value, foreign.is_kept(p));
+                    _ = writeln!(body, "  mos_callback *{name}_c = {new};");
+                    args.push(format!("mos_callback_number({name}_c)"));
+                    _ = writeln!(end, "  mos_callback_over({name}_c);");
+                }
                 Wire::Plain(_) | Wire::Case { .. } => args.push(value),
                 Wire::Items(_) => {
                     args.extend([format!("{value}->at"), format!("{value}->head.count")])
@@ -674,6 +717,7 @@ impl<'p> Cx<'p> {
                 _ = writeln!(call, "  {}({});", foreign.link_name, args.join(", "));
                 let first = self.take_wire(&mut needs, &foreign, *ty, wire, "given", &part(0));
                 after.insert_str(0, &first);
+                given.push((wire, part(0)));
             }
             Some((ty, wire)) => {
                 _ = writeln!(
@@ -685,6 +729,7 @@ impl<'p> Cx<'p> {
                 );
                 let first = self.take_wire(&mut needs, &foreign, *ty, wire, "given", &part(0));
                 after.insert_str(0, &first);
+                given.push((wire, part(0)));
             }
             None => _ = writeln!(call, "  {}({});", foreign.link_name, args.join(", ")),
         }
@@ -694,11 +739,16 @@ impl<'p> Cx<'p> {
             params.join(", ")
         );
         after += &foreign.frees(str::to_owned);
+        let place = |name: &str, ty| self.value_of(name, ty);
+        let callback = |name: &str| format!("{name}_c");
+        end.insert_str(0, &self.holds(&foreign, func, &given, place, callback));
         if parts > 0 {
             _ = write!(
                 text,
-                "  {ret_name} result;\n{above}{after}  return result;\n"
+                "  {ret_name} result;\n{above}{after}{end}  return result;\n"
             );
+        } else {
+            text += &end;
         }
         text.push_str("}\n");
         out.need_all(self, &needs);
@@ -713,10 +763,10 @@ impl<'p> Cx<'p> {
         self.wire_structs(&wires, out.wires(), &mut text);
         _ = writeln!(text, "{};", self.link_head(foreign));
         for of in self.handles_of(foreign) {
-            if let Some((_, _, close)) = self.close_name(of)
-                && out.declare_foreign(&close)
-            {
-                _ = writeln!(text, "void {close}(void *handle);");
+            for (_, _, name) in self.handle_names(of) {
+                if out.declare_foreign(&name) {
+                    _ = writeln!(text, "void {name}(void *handle);");
+                }
             }
         }
         for free in foreign.all_frees() {
@@ -732,7 +782,7 @@ impl<'p> Cx<'p> {
     fn use_c(&self, out: &mut Pieces, library: ExternId, index: u32, foreign: &Foreign) {
         out.use_foreign(library, index);
         for of in self.handles_of(foreign) {
-            if let Some((library, index, _)) = self.close_name(of) {
+            for (library, index, _) in self.handle_names(of) {
                 out.use_foreign(library, index);
             }
         }
@@ -794,7 +844,7 @@ impl<'p> Cx<'p> {
     }
 
     /// Whether a function is the one that closes the handles of a type.
-    fn is_closed_by(&self, func: FuncId, wire: &Wire) -> bool {
+    pub(super) fn is_closed_by(&self, func: FuncId, wire: &Wire) -> bool {
         matches!(wire, Wire::Handle { of, optional: false } if self.program.opaques[*of].close == Some(func))
     }
 
@@ -812,7 +862,7 @@ impl<'p> Cx<'p> {
             Wire::Text { .. } | Wire::Copied { .. } | Wire::Handle { .. } => {
                 found.push((wire.clone(), place.to_owned()));
             }
-            Wire::Plain(_) | Wire::Items(_) | Wire::Case { .. } => {}
+            Wire::Plain(_) | Wire::Items(_) | Wire::Case { .. } | Wire::Called(_) => {}
         }
     }
 
@@ -853,6 +903,9 @@ impl<'p> Cx<'p> {
         if all.iter().any(counts) {
             _ = writeln!(text, "{COUNTED}");
         }
+        if all.iter().any(Foreign::has_called) {
+            _ = writeln!(text, "{FROM_C}");
+        }
         for foreign in &all {
             if foreign.points_to_64_bits() {
                 text.push_str(&self.which_64_bits(foreign));
@@ -860,11 +913,14 @@ impl<'p> Cx<'p> {
             if foreign.writes_addresses() {
                 text.push_str(&self.no_buffers(foreign));
             }
+            let (functions, asks) = self.called_text(foreign);
+            text.push_str(&functions);
             if let Some((_, line)) = self.line(self.program.funcs[foreign.func].span)
                 && let Some(path) = &own
             {
                 _ = writeln!(text, "#line {line} {}", quoted(path));
             }
+            text.push_str(&asks);
             text.push_str(&self.link_text(foreign));
         }
         let mut freed = BTreeSet::new();
@@ -880,12 +936,14 @@ impl<'p> Cx<'p> {
                 );
             }
         }
-        for (of, opaque) in self.program.opaques.iter_enumerated() {
-            let Some((library, index, name)) = self.close_name(of) else {
-                continue;
-            };
+        let opaques = self.program.opaques.iter_enumerated();
+        let names = opaques.flat_map(|(of, opaque)| {
+            let names = self.handle_names(of).into_iter();
+            names.map(move |name| (opaque, name))
+        });
+        for (opaque, (library, index, name)) in names {
             if library == id && funcs.contains(&index) {
-                let close = self.program.externs[id].funcs[index as usize]
+                let run = self.program.externs[id].funcs[index as usize]
                     .foreign
                     .as_deref()
                     .unwrap_or(
@@ -895,7 +953,7 @@ impl<'p> Cx<'p> {
                     );
                 _ = writeln!(
                     text,
-                    "void {name}(void *handle);\nvoid {name}(void *handle) {{ (void){close}(({})handle); }}",
+                    "void {name}(void *handle);\nvoid {name}(void *handle) {{ (void){run}(({})handle); }}",
                     opaque.foreign.as_deref().unwrap_or("void *")
                 );
             }
@@ -910,22 +968,13 @@ impl<'p> Cx<'p> {
     }
 
     /// The type of a handle in C.
-    fn foreign_ty(&self, of: OpaqueId) -> String {
+    pub(super) fn foreign_ty(&self, of: OpaqueId) -> String {
         let foreign = self.program.opaques[of].foreign.clone();
         foreign.unwrap_or_else(|| "void *".into())
     }
 
     /// The types that a function can have in the header when `out` gives those of an `out` parameter, of which any can be there.
     fn types_in_header(&self, foreign: &Foreign, out: OutTypes<'_>) -> Vec<String> {
-        // A count has any type of at least 32 bits.
-        const COUNTS: [&str; 6] = [
-            "int",
-            "unsigned",
-            "long",
-            "unsigned long",
-            "long long",
-            "unsigned long long",
-        ];
         let has_count = foreign.params.iter().any(|p| matches!(p.2, Wire::Items(_)));
         let ty = |wire: &Wire, is_other: bool| match wire {
             Wire::Plain(ty) => other_64_bits(ty).filter(|_| is_other).unwrap_or(*ty).into(),
@@ -936,6 +985,7 @@ impl<'p> Cx<'p> {
             Wire::Handle { of, .. } => self.foreign_ty(*of),
             Wire::Struct(id) => self.program.structs[*id].name.as_str().to_owned(),
             Wire::Case { of, .. } => self.case_ty(*of).to_owned(),
+            Wire::Called(_) => "void *".into(),
         };
         let mut fits: Vec<String> = Vec::new();
         for count in &COUNTS[..if has_count { COUNTS.len() } else { 1 }] {
@@ -943,9 +993,10 @@ impl<'p> Cx<'p> {
             for is_other in [true, false] {
                 let mut all = vec![Vec::new()];
                 for (_, _, wire, is_out) in &foreign.params {
-                    let mut next = match is_out {
-                        true => out(wire, &ty),
-                        false => vec![ty(wire, is_other)],
+                    let mut next = match wire {
+                        _ if *is_out => out(wire, &ty),
+                        Wire::Called(_) => self.forms(wire, false),
+                        _ => vec![ty(wire, is_other)],
                     };
                     if matches!(wire, Wire::Items(_)) {
                         next[0] = format!("{}, {count}", next[0]);
@@ -1137,6 +1188,9 @@ impl<'p> Cx<'p> {
                     // The mask says that it can't be negative, for counts with any type of at least 32 bits.
                     args.extend([items, format!("{name}_count & 0x7fffffff")]);
                 }
+                Wire::Called(_) => {
+                    args.extend([format!("{}_{name}_called", foreign.link_name), name.clone()])
+                }
                 _ => args.push(name.clone()),
             }
         }
@@ -1243,7 +1297,7 @@ impl<'p> Cx<'p> {
 }
 
 /// The name of the other type with 64 bits, for one that has as many.
-fn other_64_bits(ty: &str) -> Option<&'static str> {
+pub(super) fn other_64_bits(ty: &str) -> Option<&'static str> {
     match ty {
         "int64_t" => Some("mos_other_int64"),
         "uint64_t" => Some("mos_other_uint64"),
@@ -1252,7 +1306,7 @@ fn other_64_bits(ty: &str) -> Option<&'static str> {
 }
 
 /// The types that memory from C can have in a header: a text or items, which can also be `void *`.
-fn behind(wire: &Wire) -> [String; 4] {
+pub(super) fn behind(wire: &Wire) -> [String; 4] {
     let (first, second) = match wire {
         Wire::Copied { item, .. } => (other_64_bits(item).unwrap_or(*item), "void"),
         _ => ("char", "unsigned char"),
@@ -1264,6 +1318,16 @@ fn behind(wire: &Wire) -> [String; 4] {
         format!("const {second} *"),
     ]
 }
+
+/// A count has any type of at least 32 bits.
+pub(super) const COUNTS: [&str; 6] = [
+    "int",
+    "unsigned",
+    "long",
+    "unsigned long",
+    "long long",
+    "unsigned long long",
+];
 
 /// Works out counts. One that doesn't fit is the least number, and stays that, so whoever looks at it finds a negative count.
 const COUNTED: &str = "static inline int64_t mos_count(char op, int64_t a, int64_t b) {

@@ -206,7 +206,7 @@ static void take_run(mos_work *work) {
   usleep(5000);
   if (c->given == 4) {
     mos_work *news = malloc(sizeof *news);
-    *news = (mos_work){nothing, news_arrived, NULL, 0};
+    *news = (mos_work){nothing, news_arrived, NULL, 0, NULL};
     mos_work_post(news);
   }
   *c->box_c = c->given - 1;
