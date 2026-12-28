@@ -2,7 +2,7 @@
 //! and "light" of Glamour, which draws Markdown for it.
 
 import pieces.{Ink, Style}
-import std.ui.{TerminalTheme}
+import std.ui.{Base, TerminalTheme}
 
 export const cell_width = 8px
 export const cell_height = 16px
@@ -95,7 +95,7 @@ export struct Palette {
 func in_cells(family: string) -> Font = Font(family, size: 40px / 3, line: cell_height)
 
 /// For windows.
-export theme Glow {
+export theme Glow: Base {
   look { hue = 320.0, accent_hue = 320.0, tint = 0.2, roundness = 0.6 }
   color { glow: Palette = Palette(is_dark: look.dark) }
   font { code = in_cells(look.code_font) }

@@ -2,7 +2,7 @@
 
 import pieces.{Look}
 import std.style.{oklch}
-import std.ui.{TerminalTheme}
+import std.ui.{Base, TerminalTheme}
 
 export const cell_width = 8px
 export const cell_height = 16px
@@ -15,7 +15,7 @@ func ink(hue: float, is_dark: bool) -> Color =
 func in_cells(family: string) -> Font = Font(family, size: 40px / 3, line: cell_height)
 
 /// For windows.
-export theme Plain {
+export theme Plain: Base {
   look { hue = 250.0, tint = 0.6, roundness = 0.6 }
   color {
     text_key: Color = ink(250.0, look.dark)
