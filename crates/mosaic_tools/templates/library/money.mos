@@ -9,7 +9,7 @@ export struct Money {
   computed sign: string = if cents < 0 { "-" } else { "" }
 
   /// This amount and another one.
-  func plus(other: Money) -> Money = Money(cents + other.cents)
+  func +(other: Money) -> Money = Money(cents + other.cents)
 }
 
 test "writes amounts" {
@@ -18,4 +18,4 @@ test "writes amounts" {
   expect Money(-1999).text == "-19.99"
 }
 
-test "adds amounts" { expect Money(1250).plus(Money(50)) == Money(1300) }
+test "adds amounts" { expect Money(1250) + Money(50) == Money(1300) }

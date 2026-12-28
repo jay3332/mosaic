@@ -14,11 +14,11 @@ export struct Light {
 
 extend Light: Summable {
   static func zero() -> Light = Light(0.0, 0.0, 0.0)
-  func adding(other: Light) -> Light = Light(red + other.red, green + other.green, blue + other.blue)
+  func +(other: Light) -> Light = Light(red + other.red, green + other.green, blue + other.blue)
 }
 
 export extend Light: Amount {
-  func multiplied(factor: float) -> Light = Light(red * factor, green * factor, blue * factor)
+  func *(factor: float) -> Light = Light(red * factor, green * factor, blue * factor)
   func mixed(with: Light, by: float) -> Light =
     Light(red + (with.red - red) * by, green + (with.green - green) * by, blue + (with.blue - blue) * by)
 }

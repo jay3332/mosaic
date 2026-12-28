@@ -49,7 +49,7 @@ export extend Random {
       case dielectric(refraction_index) {
         let ratio = if rec.front_face { 1.0 / refraction_index } else { refraction_index }
         let from = ray.direction.unit
-        let cos_theta = min(from.negated.dot(rec.normal), 1.0)
+        let cos_theta = min((-from).dot(rec.normal), 1.0)
         let sin_theta = (1.0 - cos_theta * cos_theta).sqrt()
         let cannot_refract = ratio * sin_theta > 1.0
         let direction = if cannot_refract || reflectance(cos_theta, ratio) > self.float() {

@@ -10,10 +10,10 @@ export struct Vec {
   /// How far it is from the origin.
   computed length: float = (x * x + y * y).sqrt()
 
-  func plus(other: Vec) -> Vec = Vec(x + other.x, y + other.y)
-  func minus(other: Vec) -> Vec = Vec(x - other.x, y - other.y)
-  func times(by: float) -> Vec = Vec(x * by, y * by)
-  func distance(other: Vec) -> float = minus(other).length
+  func +(other: Vec) -> Vec = Vec(x + other.x, y + other.y)
+  func -(other: Vec) -> Vec = Vec(x - other.x, y - other.y)
+  func *(by: float) -> Vec = Vec(x * by, y * by)
+  func distance(other: Vec) -> float = (self - other).length
   func distance_squared(other: Vec) -> float = (x - other.x) * (x - other.x) + (y - other.y) * (y - other.y)
   func dot(other: Vec) -> float = x * other.x + y * other.y
   func cross(other: Vec) -> float = x * other.y - y * other.x

@@ -99,10 +99,10 @@ So don't count seconds. Find out at which moment the time will be over, and then
 ```mos
   watch is_running {
     if !is_running { return }
-    let end = clock.now().plus(left)
+    let end = clock.now() + left
     while left > 0s {
       await clock.sleep(200ms)
-      let remaining = end.since(clock.now())
+      let remaining = end - clock.now()
       left = max(1s * (remaining / 1s).ceil(), 0s)
     }
     is_running = false
@@ -261,10 +261,10 @@ export component App {
 
   watch is_running {
     if !is_running { return }
-    let end = clock.now().plus(left)
+    let end = clock.now() + left
     while left > 0s {
       await clock.sleep(200ms)
-      let remaining = end.since(clock.now())
+      let remaining = end - clock.now()
       left = max(1s * (remaining / 1s).ceil(), 0s)
     }
     finish()
@@ -673,10 +673,10 @@ export component App {
 
   watch is_running {
     if !is_running { return }
-    let end = clock.now().plus(left)
+    let end = clock.now() + left
     while left > 0s {
       await clock.sleep(200ms)
-      let remaining = end.since(clock.now())
+      let remaining = end - clock.now()
       left = max(1s * (remaining / 1s).ceil(), 0s)
     }
     finish()

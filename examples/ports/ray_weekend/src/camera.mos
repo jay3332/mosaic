@@ -40,7 +40,7 @@ export struct Camera {
     let v = w.cross(u)
 
     let across = u.scaled(viewport_width)
-    let down = v.negated.scaled(viewport_height)
+    let down = -v * viewport_height
     let pixel_delta_u = across.divided(by: width)
     let pixel_delta_v = down.divided(by: height)
     let upper_left =
@@ -181,7 +181,7 @@ extend Mirrors: Hittable {
   func hit(ray: Ray, within: Interval) -> HitRecord? = HitRecord(
     t: 1.0,
     p: ray.at(1.0),
-    normal: ray.direction.unit.negated,
+    normal: -ray.direction.unit,
     front_face: true,
     material: .metal(Rgb(0.5, 0.5, 0.5), 0.0),
   )

@@ -43,7 +43,7 @@ export struct Sphere {
     return HitRecord(
       t: t,
       p: p,
-      normal: if front_face { outward_normal } else { outward_normal.negated },
+      normal: if front_face { outward_normal } else { -outward_normal },
       front_face: front_face,
       material: material,
     )
@@ -98,7 +98,7 @@ test "a sphere is missed beside it, behind the ray and outside of the interval" 
   let ball = Sphere(Point3(0.0, 0.0, -3.0), 1.0, red)
   let forward = Vec3(0.0, 0.0, -1.0)
   expect ball.hit(Ray(Point3(1.01, 0.0, 0.0), forward), ahead) == none
-  expect ball.hit(Ray(Vec3.zero, forward.negated), ahead) == none
+  expect ball.hit(Ray(Vec3.zero, -forward), ahead) == none
   // It goes in at 2 and out at 4. An end doesn't count.
   expect ball.root(Ray(Vec3.zero, forward), Interval(0.0, 2.0)) == none
   expect ball.root(Ray(Vec3.zero, forward), Interval(2.0, 4.0)) == none
