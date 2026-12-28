@@ -293,7 +293,7 @@ component PlainProgram {
 /// ```mosaic
 /// test "picks a name" with { cli: TestCli(at_terminal: true) } {
 ///   let view = render cli.Shown()
-///   let picked = pick(["Ada", "Bob"])
+///   let picked = spawn pick(["Ada", "Bob"])
 ///   view.find(.button, "Bob").click()
 ///   expect await picked == "Bob"
 /// }

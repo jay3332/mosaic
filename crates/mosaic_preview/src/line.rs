@@ -60,17 +60,18 @@ fn run_here(show: &Show, source: Source) -> Result<Exit, Failure> {
     let now = mosaic_tui::now;
     let (sender, wakes) = channel();
     let bell = Bell::default();
-    let ring = sender.clone();
     let waker = Arc::new(Mutex::new(None::<Waker>));
     let at_prompt = waker.clone();
     let _ = bell.set(Box::new(move || {
-        ring.send(()).unwrap_or_default();
+        sender.send(()).unwrap_or_default();
         let waker = at_prompt.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(waker) = &*waker {
             waker.wake();
         }
     }));
-    streams::listen(move || sender.send(()).unwrap_or_default());
+    // Whoever ends it also ends what is shown.
+    let at_end = bell.clone();
+    streams::listen(move || source::ring(&at_end));
     let name = if name.is_empty() {
         loaded
             .program
