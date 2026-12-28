@@ -528,7 +528,7 @@ import std.style.{Extent}
 >>   note: it has `.auto`, `.fill`, `.hug`, `.length`, `.part` and `.weight`
 
 ## a theme for the dark that doesn't say that it is dark
-theme Mine { look { hue = 40.0 } }
+theme Mine: Base { look { hue = 40.0 } }
 theme Night: Mine {
   look { hue = 200.0 }
   color { surface = #000000 }
@@ -544,7 +544,7 @@ app Hello {
   terminal_dark_theme = Terminal
   window Main() { Column { "Hi" } }
 }
-import std.ui.{TerminalTheme}
+import std.ui.{Base, TerminalTheme}
 >> theme.contrast 4:21 `#000000`: `color.text` can't be read well on `color.surface`: the contrast is 1.2, and it needs 4.5
 >>   note: nothing in `Night` says that it is dark, so the other colors are those of a light theme
 >>   note: the same goes for `color.text_muted` on `color.surface`, `color.text_danger` on `color.surface`, `color.text_success` on `color.surface`, `color.text_warning` on `color.surface` and 3 more
@@ -596,7 +596,7 @@ app Hello {
 
 ## themes for the dark that are dark
 theme Mine: Base { look { hue = 40.0 } }
-theme Night { look { dark = true } }
+theme Night: Base { look { dark = true } }
 theme Late: Night { look { hue = 10.0 } }
 app Hello {
   theme = Mine

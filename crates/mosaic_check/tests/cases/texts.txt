@@ -262,8 +262,8 @@ Text
 
 ## tags that nothing shows, and HTML
 // file: main.mos
-import markdown.{Block, Markdown}
-import markdown
+import std.markdown.{Block, Markdown}
+import std.markdown
 struct Post { order: int = 0 }
 const posts = markdown.files<Post>("posts")
 const boxes = ["video"]
@@ -273,6 +273,7 @@ func shown(block: Block, usual: View) -> View = match block {
   case _ => markdown.notes(block, usual)
 }
 component Page { Column { for post in posts key post.name { Markdown(post.text, show: shown) } } }
+import std.ui.{Base}
 // file: posts/a.md
 ---
 order: 1

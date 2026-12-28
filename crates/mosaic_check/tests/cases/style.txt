@@ -1326,6 +1326,8 @@ component A {
     Box(size: 10px, enter: Transition(offset_y: 100%), exit: Transition(offset_x: Offset(8px, 50%)))
   }
 }
+import std.style.{Offset}
+import std.ui.{Base}
 
 ## what isn't a distance
 component A {
