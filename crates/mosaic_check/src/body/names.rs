@@ -636,6 +636,7 @@ impl<'a> Body<'_, 'a> {
         }
         match &member.kind {
             InstanceKind::Cell(cell, change) => {
+                self.part_read(*cell, name, span);
                 let ty = self.type_of_cell(*cell, span);
                 self.track_cell(*cell, name, ty, *change);
                 self.effect(EffectKind::Read(name), span);

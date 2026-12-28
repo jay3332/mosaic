@@ -404,7 +404,7 @@ scenarios.child_that_tells_its_parent_at_once = () => [up => column(up, (o, n) =
   put(n, Child(o, 'a', add), null), put(n, Child(o, 'b', add), null);
   const r = spot(o, undefined, n.appendChild(box()), [b => { b._n = Child(b, 'c', add)._n }]);
   (o._u = d => { t.data = `${count} ready`, choose(r, count >= 2 ? 0 : 1, d) })(-1);
-  watch(o, () => count, () => print('never'));
+  watch(o, () => count, () => print(`count is ${count}`));
 }), () => same(document.querySelector('#stage p').textContent, '3 ready')];
 const Noisy = (up, name) => { const o = child(up); say(name), o._n = text(line, 'noisy'); return o };
 scenarios.children_of_something_that_closes = () => [up => column(up, (o, n) => {

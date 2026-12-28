@@ -627,7 +627,8 @@ impl Runtime {
                 return Ok(());
             };
             let items = [crate::views::Item::Comp(top.clone())];
-            let done = rt.remove_items(&items, window);
+            rt.remove_items(&items, window);
+            let done = rt.end_removed().map(drop);
             let window = &mut rt.windows[window as usize];
             (window.top, window.rendered) = (None, None);
             done
@@ -659,7 +660,9 @@ impl Runtime {
     }
 
     pub(super) fn end_service(&mut self, service: &Rc<Scope>) -> Result<(), Trap> {
-        self.remove_scope(service)?;
+        self.remove_scope(service);
+        // The others are still there for it.
+        self.end_removed()?;
         self.services.retain(|other| !Rc::ptr_eq(other, service));
         Ok(())
     }

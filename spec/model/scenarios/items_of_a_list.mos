@@ -1,6 +1,7 @@
 import std.ui.{Button}
 
-/// Items that are gone are removed from the last to the first, then the new ones are made, then the others get their new values.
+/// Items that are gone are removed, then the new ones are made, then the others get their new values. What those that are gone do last runs when all
+/// of this is done, from the last to the first.
 component App {
   state names = ["a", "b", "c", "d"]
   Column {
@@ -34,10 +35,10 @@ make b
 make c
 make d
 --
-remove c
-remove a
 make e
 make f
+remove c
+remove a
 d is at 1
 b is at 2
 remove f

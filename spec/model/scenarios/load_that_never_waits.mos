@@ -1,6 +1,7 @@
 import std.ui.{Button}
 
-/// The function is done before the next frame, so nobody sees `loading`, and the watch sees only the last value.
+/// The function is done before the next frame, so nobody sees `loading`, and the watch sees only the last value. It sees the first one too, because
+/// the function starts when the instance is made.
 component App {
   state n = 1
   async computed data = fetch(n)
@@ -34,6 +35,7 @@ test "a load never waits" {
 
 /* log
 fetch 1
+ready with 10
 fetch 2
 ready with 20
 */

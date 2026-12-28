@@ -326,7 +326,7 @@ component Upload {
 
 == Async computed values <async-load>
 
-`async computed name = f(…)` runs `f` when the instance is made and again whenever its inputs change. The value of `name` says how far it is. It has this type of the library:
+`async computed name = f(…)` runs `f` when the instance has been made and again whenever its inputs change. The value of `name` says how far it is. It has this type of the library:
 
 ```mosaic
 enum Load<T, E> {
@@ -366,9 +366,9 @@ A value of an input differs from another as in #sec("execution-cells"), except t
 
 === Runs <async-runs>
 
-An `async computed` is #t[due] if it has been asked to reload since it was started last, or if the value of an input differs from the one that it had then.
+An `async computed` is #t[due] if it hasn't been started yet, if it has been asked to reload since it was started last, or if the value of an input differs from the one that it had then.
 
-#algorithm("Start an async computed", takes: [an `async computed` $x$ that is new or due])[
+#algorithm("Start an async computed", takes: [an `async computed` $x$ that is due])[
   + Forget that it was asked to reload.
   + If the last run hasn't ended, cancel it. Its `defer`s run now.
   + Set $x$ to `loading`. `x.value` stays.
@@ -377,7 +377,7 @@ An `async computed` is #t[due] if it has been asked to reload since it was start
   + When this task ends, set $x$ to `ready(v)` and `x.value` to $v$, or $x$ to `failed(e)`. This happens at once, before the task's end has any other effect.
 ]
 
-- When an instance is made, all its `async computed` are `loading` before the first of them is started. They are started in the order of their declarations. One can be an input of another, also if it is declared later.
+- When an instance is made, all its `async computed` are `loading`. The turn starts them when the views are up to date (#sec("execution-turns")), in the order of their declarations. So the arguments of the first run have the values of that moment. One can be an input of another, also if it is declared later.
 - `reload()` changes nothing at once. The new run starts when the turn gets to it (#sec("execution-turns")). Asking several times before that gives one run.
 - A function that ends without waiting gives its result in the same turn. No frame shows `loading`.
 - After the instance is removed, nothing starts.

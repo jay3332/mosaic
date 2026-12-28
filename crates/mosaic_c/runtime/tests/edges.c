@@ -572,8 +572,10 @@ static void deep_calls(void) {
     for (int32_t i = 0; i < LINKS + !cancel; i++) mos_wake(0);
     CHECK(deepest == LINKS + 1 && levels_ended == (cancel ? 0 : LINKS + 1), "%d levels, and %d ended", (int)deepest, (int)levels_ended);
     mos_frame_remove(&owner->frame, false);
+    mos_end_removed();
     CHECK(levels_cancelled == (cancel ? LINKS + 1 : 0), "%d levels were cancelled", (int)levels_cancelled);
   }
+  mos_end();
   NO_BLOCKS_LEFT();
 }
 

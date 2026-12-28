@@ -733,6 +733,10 @@
           "named": true
         },
         {
+          "type": "block",
+          "named": true
+        },
+        {
           "type": "event_handler",
           "named": true
         },
@@ -3932,6 +3936,10 @@
         "types": [
           {
             "type": "bind_expression",
+            "named": true
+          },
+          {
+            "type": "block",
             "named": true
           },
           {

@@ -1,4 +1,4 @@
-/// A child sends an event while the views of its parent are made. No watch runs: they remember their values when all is made.
+/// Children send an event as soon as they load, which is when the views of their parent are made. So its watch hears of it.
 component App {
   state count = 0
   Column {
@@ -11,7 +11,7 @@ component App {
     print("$name is ready")
     count += 1
   }
-  watch count { print("never") }
+  watch count { print("count is $count") }
 }
 
 component Child {
@@ -33,5 +33,7 @@ test "children tell their parent at once" {
 /* log
 a is ready
 b is ready
+count is 2
 c is ready
+count is 3
 */

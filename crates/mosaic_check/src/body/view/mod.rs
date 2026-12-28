@@ -23,6 +23,7 @@ mod limits;
 mod literal;
 mod native;
 mod page;
+mod part;
 mod pass_on;
 mod provide;
 mod render;
@@ -44,6 +45,7 @@ use mosaic_syntax::ast::{self, Ident};
 pub(super) use app::InRoute;
 pub(super) use dead::Written;
 pub(crate) use handler::Handling;
+pub(crate) use part::{TEXT_PART, is_part};
 pub(crate) use routes::{Found, Shows};
 pub(crate) use sheet::Styling;
 pub(super) use sheet::moved;
@@ -223,7 +225,11 @@ impl<'a> Body<'_, 'a> {
             return self.error(span);
         }
         self.c.index.types.push((span, TypeTable::VIEW));
-        self.view_value(span, |b, out| b.views(block, out))
+        let is_part = self.part_places.contains(&span);
+        self.view_value(span, |b, out| {
+            b.in_text = is_part;
+            b.views(block, out);
+        })
     }
 
     /// Views where a value of the type `View` is needed.

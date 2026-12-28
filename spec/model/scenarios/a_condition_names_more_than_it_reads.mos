@@ -1,8 +1,8 @@
 import std.ui.{Button}
 
-/// What a condition names counts, also what it didn't read the last time. `show && ready` ended at `show`, but it names `ready`, so it runs in
-/// the pass after the click, when the old text has set `show` on its way out. A computed value counts as one cell: `both` is still false when
-/// that pass begins, so what depends on it comes in the next round.
+/// What a condition names counts, also what it didn't read the last time: `show && ready` ended at `show`, but it names `ready`, so it runs in the
+/// pass after the click. It is still false then. When that pass is over, the old text sets `show`, and what depends on it comes in the next round,
+/// in the order of the tree.
 component App {
   state open = true
   state show = false
@@ -38,7 +38,7 @@ test "a condition runs because of what it names" {
 }
 
 /* log
-load first
 load second
 load third
+load first
 */

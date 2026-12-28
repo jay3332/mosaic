@@ -1,6 +1,6 @@
 import std.ui.{Button}
 
-/// What has to run is noted when the update of App starts, so `n` counts from the next round on.
+/// The handler for `disappear` runs when the views are up to date, so `n` counts from the next round on.
 component App {
   state open = true
   state n = 0

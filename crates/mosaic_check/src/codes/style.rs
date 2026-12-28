@@ -292,7 +292,7 @@ component Note {
     error(
         "text.children",
         "This can't stand in a `Text`",
-        "A `Text` holds strings and `Span`s, which flow together as one text. A `Span` stands nowhere else. To put a picture next to a text, use a `Row`.",
+        "A `Text` holds strings, `Span`s, and components whose outermost view is a `Span`, which flow together as one text. A `Span` stands nowhere else. To put a picture next to a text, use a `Row`.",
         r#"
 component Saved {
   Text { Icon(.check); "Saved" }
