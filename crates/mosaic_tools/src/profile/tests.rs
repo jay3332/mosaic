@@ -10,7 +10,7 @@ const SOURCE: &str = r#"component App {
     Button(on click => chosen += 1) { "Next" }
     Button(on click => items = items.map(i => twice(i))) { "Twice" }
     Text("$total")
-    Text(if chosen < 5 { "few" } else { "many" })
+    Text(word(chosen))
   }
 }
 
@@ -21,6 +21,8 @@ func sum(items: List<int>) -> int {
 }
 
 func twice(i: int) -> int = i * 2
+
+func word(count: int) -> string = if count < 5 { "few" } else { "many" }
 "#;
 
 fn profile(actions: &str) -> Profile {

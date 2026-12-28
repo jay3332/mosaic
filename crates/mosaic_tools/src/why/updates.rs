@@ -138,9 +138,8 @@ impl Update {
             let is_value = PropId::from_name(&ran.part).is_some();
             let is_seen = !is_value
                 || turn.updated.iter().any(|updated| {
-                    let is_part = updated.props.iter().any(|prop| *prop == ran.part)
-                        || updated.props.is_empty();
-                    is_part && updated.path.starts_with(&ran.path)
+                    updated.props.iter().any(|prop| *prop == ran.part)
+                        && updated.path.starts_with(&ran.path)
                 });
             let known = self
                 .ran

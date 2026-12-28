@@ -985,6 +985,20 @@ component App {
   func order() -> int = if left >= 1 { [need(left), half(), need(left)].count } else { 0 }
   Text("${same() + loops(["a"], n => n > 1) + order()}", on click => calls())
 }
+>> refine.unproved 19:18 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 21:31 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 31:62 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 33:17 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> state.in_view 36:20 `loops`: `loops` changes `box`, and is called while views are made
+>>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
 
 ## calls that may change a state end what is known about it
 type Pos = int where self >= 1
@@ -1039,6 +1053,30 @@ component App {
   }
   Button("a", on click { calls(); loops() })
 }
+>> refine.unproved 21:18 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 24:18 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 27:18 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 30:18 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 33:18 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 36:18 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 41:20 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 47:20 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
 
 ## the same place read twice is the same value
 type Small = int where self < 10
@@ -1100,6 +1138,24 @@ component App {
   mount { let _ = twice() + changed() + given() + given_later() }
   Text("$page")
 }
+>> refine.unproved 10:34 `m["b"] ?? 0`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, it is 10 when `m[`b`]` is 10
+>>   note: an `if` with the condition shows it, and `Small.from(m["b"] ?? 0)` gives a `Small?`, which is `none` for other values
+>> refine.unproved 15:45 `xs`: this is never a `Smalls`, which is only for `forall x in self { x < 10 }`
+>>   note: an `if` with the condition shows it, and `Smalls.from(xs)` gives a `Smalls?`, which is `none` for other values
+>> refine.unproved 16:45 `xs`: this is never a `Smalls`, which is only for `forall x in self { x < 10 }`
+>>   note: an `if` with the condition shows it, and `Smalls.from(xs)` gives a `Smalls?`, which is `none` for other values
+>> refine.unproved 17:45 `xs`: this is never a `Smalls`, which is only for `forall x in self { x < 10 }`
+>>   note: an `if` with the condition shows it, and `Smalls.from(xs)` gives a `Smalls?`, which is `none` for other values
+>> refine.unproved 25:18 `m`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(m)` gives a `Small?`, which is `none` for other values
+>> refine.unproved 45:18 `left`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(left)` gives a `Small?`, which is `none` for other values
+>> refine.unproved 55:12 `most`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(most)` gives a `Small?`, which is `none` for other values
 
 ## an assignment to a state ends what is known about values that are computed from it
 type Small = int where self < 10

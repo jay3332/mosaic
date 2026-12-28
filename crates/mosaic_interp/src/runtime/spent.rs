@@ -149,7 +149,8 @@ impl Runtime {
 
     /// A step at a place of the last frame.
     pub(crate) fn count_step(&mut self, place: Span, calls: Option<FuncId>) {
-        let calls = calls.and_then(|func| self.code.get(func));
+        // Before its first call, a function isn't compiled yet.
+        let calls = calls.and_then(|func| self.compiled(func).ok());
         if let Some(counter) = &mut self.counter {
             counter.step(&self.stack.frames, Some(place), calls.as_ref());
         }

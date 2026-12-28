@@ -826,7 +826,9 @@ fn every_component_can_be_shown() {
             text.contains(&page.name) && !text.contains("(abi)") && !text.contains(" abi\n"),
             "{text}"
         );
-        if page.declarations[0].kind == Kind::Component && page.name != "View" {
+        // Tests show what `cli.show` shows, and programs never do.
+        let is_shown = !["View", "CliView"].contains(&&*page.name);
+        if page.declarations[0].kind == Kind::Component && is_shown {
             match library.example(topic) {
                 Some(example) => assert!(example.text.contains(&page.name), "{example:?}"),
                 // Some have one in their description.
