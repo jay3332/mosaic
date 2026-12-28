@@ -126,7 +126,7 @@ impl Gen {
         self.rounds += all;
         let call = format!("s.turns{helper}({})", self.rng.below(9));
         match choice {
-            0 => format!("{simple} {} {call}", self.rng.pick(&["&&", "||"])),
+            0 => format!("{simple} {} {call}", self.rng.pick(&["&&", "||", "=="])),
             _ => call,
         }
     }
