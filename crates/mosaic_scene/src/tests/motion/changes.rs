@@ -177,11 +177,11 @@ fn sizes_of_different_kinds() {
     world.check();
     // That is half of the 140 px around it.
     near(world.at(second)[1], 115.0, 1e-3);
-    // Turns around halfway, to a size of the first kind.
+    // Turns around after a fifth of the way, to a size of the first kind, so it takes a fifth of the time.
     world.set(first, 0, Value::Extent(Extent::Auto));
-    for step in 0..=10 {
+    for step in 0..=2 {
         world.check();
-        near(world.at(second)[1], 110.0 + step as f32, 1e-3);
+        near(world.at(second)[1], 110.0 + step as f32 * 5.0, 1e-3);
     }
     assert!(world.scene.is_at_rest());
     assert_eq!(world.at(inner)[3], 80.0);
@@ -318,11 +318,11 @@ fn a_new_motion_counts_from_the_next_change() {
     world.check();
     world.check();
     near(world.opacity(node), 0.8, 1e-5);
-    // It gets to 0.7 before it turns around.
+    // It gets to 0.7 before it turns around, so it takes 0.3 of the new time.
     world.set(node, 0, Value::F32(1.0));
     world.check();
     world.check();
-    near(world.opacity(node), 0.7 + 0.003, 1e-5);
+    near(world.opacity(node), 0.7 + 0.01, 1e-5);
     // Without any motion, it is there at once.
     world.set(node, 1, Value::Unset);
     world.set(node, 0, Value::F32(0.25));
@@ -454,6 +454,34 @@ fn interruptions() {
             }
         }
     }
+}
+
+/// What turns back halfway has less way before it, and takes less time. What goes elsewhere takes all of it.
+#[test]
+fn turning_back_takes_less_time() {
+    let mut world = World::new(200.0, 100.0);
+    let node = world.add(
+        block(50.0, 20.0, RED)
+            .slot(PropId::Opacity, 0)
+            .animate(linear(160.0)),
+    );
+    world.set(node, 0, Value::F32(0.0));
+    world.check();
+    let mut to = |goal: f32, frames: &[f32]| {
+        world.set(node, 0, Value::F32(goal));
+        for (at, wanted) in frames.iter().enumerate() {
+            world.check();
+            let shown = world.opacity(node);
+            assert!((shown - wanted).abs() < 1e-5, "{shown} at {at} to {goal}");
+        }
+    };
+    to(1.0, &[0.0, 0.1, 0.2, 0.3, 0.4]);
+    // It has done half of its way when this frame comes, so there are 80 ms left.
+    to(0.0, &[0.5, 0.4, 0.3]);
+    // 0.6 of this way is done, and it has half of the usual time: 0.6 * 0.5 + 1 - 0.5 = 0.8 of 160 ms.
+    to(1.0, &[0.2, 0.3, 0.4]);
+    // Somewhere else, so it takes 160 ms.
+    to(0.5, &[0.5, 0.5, 0.5]);
 }
 
 /// A spring goes exactly where the formula says, whatever frames come.

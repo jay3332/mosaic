@@ -220,6 +220,28 @@ impl From<Motion> for Motions {
     }
 }
 
+impl Motion {
+    /// The same along a curve in a part of its time. A spring takes the time that it needs.
+    pub(crate) fn shortened(&self, share: f64) -> Self {
+        match *self {
+            Self::Curve {
+                duration,
+                points,
+                delay,
+            } => Self::Curve {
+                duration: (f64::from(duration) * share) as f32,
+                points,
+                delay: if delay < 0.0 {
+                    (f64::from(delay) * share) as f32
+                } else {
+                    delay
+                },
+            },
+            _ => *self,
+        }
+    }
+}
+
 /// How a view comes or goes: how it differs from its normal look at the far end.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Transition {

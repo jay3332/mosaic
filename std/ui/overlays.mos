@@ -560,6 +560,9 @@ component Panel {
       Heading(
         title,
         level: 2,
+        // The buttons have to stay in the window, however long it is. Whoever can't see it hears all of it.
+        overflow: .ellipsis,
+        max_lines: if window.height < 480px { 2 } else { 5 },
         pad_top: space.xl,
         pad_bottom: space.sm,
         pad_start: space.xl,
