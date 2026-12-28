@@ -664,6 +664,16 @@ impl Scene {
         Some(starts.chain([has_last.then(|| start_of(count))]).collect())
     }
 
+    /// Leaves the right space in a container with `lazy` before the next layout. The end of a scroll comes nearer otherwise
+    /// until the one after that, and what is seen with it.
+    pub(crate) fn fit_pads(&mut self, ix: u32) {
+        let numbers = self.nodes[ix].lazy().map(|lazy| lazy.numbers.len());
+        if numbers == Some(self.item_nodes(ix).count()) {
+            self.find_seen(ix);
+            self.update_pads(ix);
+        }
+    }
+
     /// The program is asked for items again, because others have to exist now.
     pub(crate) fn ask_again(&mut self, ix: u32) {
         if let Some(lazy) = self.nodes[ix].lazy_mut() {

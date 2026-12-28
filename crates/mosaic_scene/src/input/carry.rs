@@ -919,6 +919,7 @@ impl Scene {
         // At once: a room that is given back must not be in any list.
         self.update_staying(ix);
         self.nodes[ix].children.set_order(Order::Unknown, 0.0);
+        self.fit_pads(ix);
         self.mark_layout(ix, false);
         self.mark_paint(ix, Flags::RECOUNT);
     }
