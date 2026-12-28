@@ -297,6 +297,10 @@ impl Checker<'_> {
                     let impls = self.program.impls.iter().filter(|i| i.of == of);
                     behind.extend(impls.filter_map(|i| i.methods.get(at)));
                 }
+                // `mono` writes functions of these for structs, and they call the others.
+                if [self.lang.hashed, self.lang.binary].contains(&Some(of)) {
+                    behind.extend(&self.program.traits[of].methods);
+                }
             }
             Owner::Service(of) => {
                 self.uses_service(of);
