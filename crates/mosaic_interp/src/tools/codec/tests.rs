@@ -68,6 +68,14 @@ fn input_can_be_read_again() {
                 command: false,
             },
         },
+        Input::KeyUp {
+            time: 2.0,
+            key: Key {
+                named: mosaic_scene::NamedKey::Character,
+                base: "x".into(),
+                ..Key::default()
+            },
+        },
         Input::Text(name.clone()),
         Input::Compose {
             text: name.clone(),

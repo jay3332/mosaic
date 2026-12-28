@@ -343,20 +343,25 @@ impl Person {
             _ => "",
         };
         let command = modifiers.control;
+        let key = Key {
+            named,
+            text: Str::new(text),
+            base: Str::new(&text.to_lowercase()),
+            modifiers,
+            repeated: false,
+            command,
+        };
         let used = self.input(Input::Key {
             time: self.now,
-            key: Key {
-                named,
-                text: Str::new(text),
-                base: Str::new(&text.to_lowercase()),
-                modifiers,
-                repeated: false,
-                command,
-            },
+            key: key.clone(),
         });
         if !used && !text.is_empty() && !command && !modifiers.alt {
             self.input(Input::Text(Str::new(text)));
         }
+        self.input(Input::KeyUp {
+            time: self.now,
+            key,
+        });
     }
 }
 

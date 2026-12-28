@@ -5,7 +5,7 @@ import { stop } from './stop.js';
 import { placeNodes } from './block.js';
 import { measureShared, freshNodes, playNow } from './motion.js';
 import { layers } from './layer.js';
-import { checkFocus } from './focus.js';
+import { checkFocus, checkKeys } from './focus.js';
 import { checkPresses } from './event.js';
 import { cancel, letGo, ready, resume } from './task.js';
 import { runWatches, runAsyncs } from './watch.js';
@@ -270,6 +270,7 @@ export const afterLayout = () => {
     f?.() || auto?.();                                    //?FOCUS
   }                                                       //?FOCUS
   checkFocus();                                           //?FOCUS
+  checkKeys();                                            //?RELEASE
   checkPresses();                                         //?LOST
 };
 export const nodeOf = ([o, , node]) => node || o._n;

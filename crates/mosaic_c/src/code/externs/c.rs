@@ -311,7 +311,7 @@ impl<'p> Cx<'p> {
     }
 
     /// Two functions that turn the position of a case into its number and back. Only the header knows the numbers. Two names can have the same
-    /// one: then the first case has it.
+    /// one: then the first case has it. The assertions before them only hold for constants whose number the type has.
     fn case_text(&self, id: ExternId, of: EnumId) -> String {
         let declared = &self.program.enums[of];
         let Some(foreign) = &declared.foreign else {
@@ -324,6 +324,13 @@ impl<'p> Cx<'p> {
         {
             _ = writeln!(text, "#line {line} {}", quoted(&path));
         }
+        for name in &foreign.names {
+            let message = quoted(&format!("`{name}` is no constant that fits in `{ty}`"));
+            _ = write!(
+                text,
+                "_Static_assert(__builtin_constant_p({name}) && (__typeof__({name}))({ty})({name}) == ({name}), {message}); "
+            );
+        }
         _ = write!(
             text,
             "__attribute__((unused)) static {ty} mos_case{at}_to(int32_t which) {{ switch (which) {{"
@@ -334,14 +341,14 @@ impl<'p> Cx<'p> {
                 true => "default:".to_owned(),
                 false => format!("case {i}:"),
             };
-            _ = write!(text, " {label} return ({ty}){name};");
+            _ = write!(text, " {label} return ({ty})({name});");
         }
         _ = write!(
             text,
             " }} }}\n__attribute__((unused)) static int32_t mos_case{at}_from({ty} value) {{"
         );
         for (i, name) in foreign.names.iter().enumerate() {
-            _ = write!(text, " if (value == ({ty}){name}) return {i};");
+            _ = write!(text, " if (value == ({ty})({name})) return {i};");
         }
         text.push_str(" return -1; }\n");
         text

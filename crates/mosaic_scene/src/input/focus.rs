@@ -190,6 +190,10 @@ impl Scene {
         if let Some(ix) = self.text_input() {
             edit::focused(self, ix, on);
         }
+        if !on {
+            // Another window hears of what happens to them now.
+            self.let_go_all();
+        }
     }
 
     // Who can have it.

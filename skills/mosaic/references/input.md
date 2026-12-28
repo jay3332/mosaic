@@ -8,7 +8,7 @@
 
 ## Events
 
-`click(p)`, `double_click`, `long_press`, `context_menu`, `hover(inside)`, `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)`, `drag(d)`, `wheel(w)`, `key(k)`, `focus`, `blur`, `appear`, `resize(size)`, `drop(items)`.
+`click(p)`, `double_click`, `long_press`, `context_menu`, `hover(inside)`, `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)`, `drag(d)`, `wheel(w)`, `key(k)`, `key_up(k)`, `focus`, `blur`, `appear`, `resize(size)`, `drop(items)`.
 
 A card that opens with a click, and moves with a pointer or with Alt and an arrow key:
 
@@ -55,6 +55,7 @@ component TaskCard {
 - A `Drag` doesn't know which keys and which button are held. Where these mean something, use `pointer_down`, `pointer_move`, `pointer_up` and `pointer_cancel`, with a state for what is held.
 - `wheel` doesn't say where the pointer is. To zoom to it, keep the place: `on pointer_move(p) => over = p.position`.
 - A `key` handler returns `true` when it used the key. Otherwise the key goes to the view around it. Events give no answer, so the component decides by itself, as with `way`, and tells the parent with an event.
+- `on key_up(k)` runs once in the view whose `key` handler used the key, when it is let go, or earlier when the window or the view loses the keyboard. So it ends what `key` began: `on key_up(_) => speed = 0`. It needs an `on key` that gives `true` beside it.
 - `k.shortcut("s")` is Command+S on Apple systems and Control+S elsewhere, `k.text == "p"` a letter. Shortcuts of the whole app belong on its outermost view. A key that is pressed in a dialog or another `Layer` stays there.
 - Where a shortcut is also shown, write it once as a value: `const save = Shortcut("s")`, `save.fits(k)` in the handler, and `keys: save` in a `MenuItem`, a `Tooltip` or a `Command`, which show ⌘S or Ctrl+S. `Shortcut.types("n")` is a letter alone, `Shortcut.key(.f5)` a key with a name. Other texts at the end of a `MenuItem` are its `detail`.
 - An `on key` around a field or a button hears each key before it. A letter as a shortcut would be missing in the field: `TextField(…, on focus => typing = true, on blur => typing = false)`, and `if typing { return false }` first. Enter and Space would never press the button: leave them alone, or do the same with `on focus` and `on blur` around the buttons.

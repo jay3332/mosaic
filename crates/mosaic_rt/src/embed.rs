@@ -574,7 +574,12 @@ extern "C" fn mosaic_scroll(
 unsafe extern "C" fn mosaic_key(item: *mut Item, key: *const c_char) -> bool {
     // SAFETY: the caller promises that it is a text.
     let key = unsafe { text_of(key) }.and_then(|name| crate::front::key_called(name).ok());
-    key.is_some_and(|key| input(item, |time| Input::Key { time, key }))
+    key.is_some_and(|key| {
+        let up = key.clone();
+        let is_used = input(item, |time| Input::Key { time, key });
+        input(item, |time| Input::KeyUp { time, key: up });
+        is_used
+    })
 }
 
 #[unsafe(no_mangle)]

@@ -144,8 +144,10 @@ impl Runtime {
     }
 
     pub(super) fn input_now(&mut self, window: u32, input: Input) -> bool {
-        if let Input::Pointer { time, .. } | Input::Wheel { time, .. } | Input::Key { time, .. } =
-            &input
+        if let Input::Pointer { time, .. }
+        | Input::Wheel { time, .. }
+        | Input::Key { time, .. }
+        | Input::KeyUp { time, .. } = &input
         {
             self.pass_time(*time);
         }

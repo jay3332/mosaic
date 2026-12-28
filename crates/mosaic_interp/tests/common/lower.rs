@@ -840,7 +840,7 @@ impl Lower {
             "resize" => "Size",
             "drag" => "Drag",
             "wheel" => "Wheel",
-            "key" => "Key",
+            "key" | "key_up" => "Key",
             "scroll" => "ScrollPosition",
             "hover" => "bool",
             "change" => "string",

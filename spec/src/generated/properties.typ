@@ -163,6 +163,7 @@
     [`hover`], [`inside: bool`], [every view], [The pointer comes, with `true`, or goes, with `false`. Fingers never do that, so nothing may be reached only by it. For another look, `when hovered` is enough.],
     [`increment`], [], [every view], [A screen reader asks for the next value, or it has the focus and Up or Right went down without an `on key` using it.],
     [`key`], [`k: Key`], [every view], [A key goes down while it or something inside has the focus, and again while it is held. Give `true` if you have used it, otherwise it goes on to the view around. It comes before typing, so a plain letter that is used here can't be typed in a field inside.],
+    [`key_up`], [`k: Key`], [every view], [A key is let go that an `on key` of this view has used. It comes once for each, and earlier when the window loses the keyboard, the focus leaves the view or the view becomes `disabled`, so no key stays held. `k` is the key as it was pressed. Many terminals don't tell when a key is let go: there it comes right after `key`.],
     [`long_press`], [`p: Pointer`], [every view], [Held for half a second without moving. No `click` follows.],
     [`pointer_cancel`], [`p: Pointer`], [every view], [The press was taken away, as by a `Scroll` that moves with the finger. No `pointer_up` follows.],
     [`pointer_down`], [`p: Pointer`], [every view], [A button of the mouse goes down, or a finger or pen touches. The views around it get this too, unlike `click`.],
