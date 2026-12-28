@@ -98,3 +98,14 @@ component Ask {
     assert forall c in self.controls { c.left >= self.left && c.right <= self.right }
   }
 }
+
+// It is wrong where the value isn't there, and that is what the message says.
+component Remark {
+  property note: string?
+  Column {
+    if note != none { Box(height: 20px) }
+  }
+  spec {
+    assert self.height >= 20px
+  }
+}

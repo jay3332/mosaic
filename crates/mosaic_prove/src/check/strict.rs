@@ -73,7 +73,8 @@ impl Asked {
     /// `None` if the component says itself for which widths it is made, or has no views.
     pub(super) fn of(program: &Program, comp: CompId) -> Option<Self> {
         let this = &program.comps[comp];
-        if this.blocks.is_empty() || says_width(this) {
+        let has_views = this.blocks.iter().any(|block| !block.views.is_empty());
+        if !has_views || says_width(this) {
             return None;
         }
         let find = |is: &dyn Fn(&Ty) -> bool| program.types.iter().find(|(_, ty)| is(ty));

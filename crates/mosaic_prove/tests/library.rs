@@ -108,7 +108,7 @@ const OPEN: [&str; 3] = [
 ];
 
 /// Components of the library with a view that sticks out on purpose, and why.
-const STICKS_OUT: [&str; 11] = [
+const STICKS_OUT: [&str; 14] = [
     // The line under the tabs begins a bit further left, so that the words begin where the content does.
     "Tabs",
     // The next photo waits beside the stage, which cuts it off.
@@ -128,16 +128,23 @@ const STICKS_OUT: [&str; 11] = [
     "SplitPane",
     // It is a `SplitPane`.
     "TwoParts",
+    // A quiet one reaches out by its padding, so that its words begin where the content does.
+    "Select",
+    // In a `Card`, it reaches out by the padding of that, as `RowGroup` does.
+    "ListRow",
+    "RowList",
     // It has `Steps`, which begin a bit further left for the same reason.
     "Booking",
 ];
 
 /// Components of the library with a mistake that isn't put right yet. Nothing here is on purpose: what is put right leaves the list.
-const MISTAKES: [&str; 3] = [
+const MISTAKES: [&str; 4] = [
     // In a low bar, a title with several lines is measured at the width that it wants, and gets less, so that it is higher than the bar thinks.
     "Bar",
     // Where not even the shortest text about the pages has room, it is cut without a sign.
     "Pagination",
+    // With letters that are larger than the room, the marks of a list are wider than it.
+    "Items",
     // A long value in which a line can't break is wider than the panel.
     "ChartPanel",
 ];
@@ -296,7 +303,7 @@ fn everything_in_the_library_fits() {
     let refuted = with(&all, "spec.refuted");
     // `std/ui/navigation.mos Tabs<Source>` is `Tabs`.
     let short = |name: &'_ str| {
-        let name = name.rsplit(' ').next().unwrap_or(name);
+        let name = name.split_once(' ').map_or(name, |(_, name)| name);
         name.split('<').next().unwrap_or(name).to_owned()
     };
     let wrong: Vec<_> = (refuted.iter())

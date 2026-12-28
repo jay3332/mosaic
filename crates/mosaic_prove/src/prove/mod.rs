@@ -561,7 +561,14 @@ impl<'p> Prover<'p> {
                     wrong.unwrap_or_else(|| Verdict::Proved(Stats::default()))
                 }
                 Ok(stats) => Verdict::Proved(stats),
-                Err(Some(reasons)) => Verdict::Unknown(reasons),
+                Err(Some(reasons)) => {
+                    let is_too_hard =
+                        !self.only_proofs && reasons.iter().all(|r| matches!(r.why, Why::TooHard));
+                    let found =
+                        is_too_hard.then(|| self.refute_near(comp, givens, statement, case));
+                    let refuted = found.flatten();
+                    refuted.unwrap_or(Verdict::Unknown(reasons))
+                }
                 Err(None) => self.refute(comp, givens, statement, case, &asked),
             };
         }
@@ -588,7 +595,7 @@ impl<'p> Prover<'p> {
         let mut is_too_hard = false;
         let mut wrong = None;
         // Many small questions are easier than a large one. Those that need all facts come last, as far as there is time.
-        let mut parts = parts_of(&goal);
+        let mut parts = parts_of(&goal, |_| None);
         let end = cx.solver.facts_read() + FIRST_ROUND;
         parts.retain(|part| {
             let is_in_time = cx.solver.facts_read() < end;
@@ -643,13 +650,19 @@ impl<'p> Prover<'p> {
     }
 }
 
-/// Conditions that all hold if and only if this one does.
-fn parts_of(goal: &Formula) -> Vec<Formula> {
+/// Conditions that all hold if and only if this one does. A name is taken apart as well if `meaning` says what it stands for.
+fn parts_of<'f>(goal: &Formula, meaning: impl Fn(&Formula) -> Option<&'f Formula>) -> Vec<Formula> {
     let mut parts = Vec::new();
     let mut left = vec![(Formula::FALSE, goal.clone())];
     // `other | …` is what is left to look at, the first one last.
     while let Some((other, goal)) = left.pop() {
         let is_enough = parts.len() + left.len() >= MOST_PARTS;
+        if let Some(meant) = meaning(&goal)
+            && !is_enough
+        {
+            left.push((other, meant.clone()));
+            continue;
+        }
         match &goal {
             Formula::And(all) if !is_enough => {
                 let all = all.iter().rev();
@@ -663,6 +676,7 @@ fn parts_of(goal: &Formula) -> Vec<Formula> {
             }
             Formula::Or(any) if !is_enough => {
                 let is_split = |part: &Formula| match part {
+                    Formula::Bool(_) => matches!(meaning(part), Some(Formula::And(_))),
                     Formula::And(_) => true,
                     Formula::Not(inner) => matches!(**inner, Formula::Or(_)),
                     _ => false,

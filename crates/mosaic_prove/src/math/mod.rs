@@ -34,6 +34,8 @@ pub struct LooseId(pub u32);
 /// The solver with what is known about its variables.
 #[derive(Default)]
 pub struct Cx {
+    /// Formulas that have a name, by the variable that stands for them.
+    named: HashMap<BoolVar, Formula>,
     /// Decides. Facts are added with [`Cx::fact`], outside of any scope.
     pub solver: Solver,
     ranges: Vec<Range>,
@@ -115,7 +117,18 @@ impl Cx {
     pub fn name(&mut self, formula: &Formula) -> Formula {
         let named = self.boolean("");
         self.fact(named.clone().iff(formula.clone()));
+        if let Formula::Bool(var) = named {
+            self.named.insert(var, formula.clone());
+        }
         named
+    }
+
+    /// What a formula says, if it is a name for another one.
+    pub(crate) fn meaning(&self, named: &Formula) -> Option<&Formula> {
+        match named {
+            Formula::Bool(var) => self.named.get(var),
+            _ => None,
+        }
     }
 
     /// Remembers that something isn't known exactly here.
