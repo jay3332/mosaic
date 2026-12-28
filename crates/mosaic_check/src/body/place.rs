@@ -78,6 +78,12 @@ impl<'a> Body<'_, 'a> {
             self.c.kind(read.ty),
             Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_)
         );
+        // `flags |= 2` is `flags = flags | 2` for what runs it. Nobody would gain from more.
+        let of_bits = |op| {
+            use ast::BinaryOp as O;
+            matches!(op, O::BitAnd | O::BitOr | O::BitXor | O::Shl | O::Shr)
+        };
+        let is_number = is_number && !op.is_some_and(of_bits);
         if op.is_some() && (!is_number || !self.chain.is_empty()) {
             // The place is read by the value, which is then assigned, so its positions must be evaluated first.
             self.name_positions(&mut read, &mut before);

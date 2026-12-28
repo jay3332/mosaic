@@ -1322,10 +1322,12 @@ impl BinaryOp {
             Self::Or => 2,
             Self::And => 3,
             Self::Eq | Self::Ne | Self::Lt | Self::Gt | Self::Le | Self::Ge | Self::In => 4,
-            Self::BitOr | Self::BitXor | Self::BitAnd => 6,
-            Self::Shl | Self::Shr => 7,
-            Self::Add | Self::Sub => 8,
-            Self::Mul | Self::Div | Self::Rem => 9,
+            Self::BitOr => 6,
+            Self::BitXor => 7,
+            Self::BitAnd => 8,
+            Self::Shl | Self::Shr => 9,
+            Self::Add | Self::Sub => 10,
+            Self::Mul | Self::Div | Self::Rem => 11,
         }
     }
 }

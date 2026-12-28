@@ -339,6 +339,7 @@ impl Lexer<'_> {
             (b'!', b'=') => (T::NotEq, 2),
             (b'!', _) => (T::Not, 1),
             (b'<', b'=') => (T::Le, 2),
+            (b'<', b'<') if self.at(2) == b'=' => (T::ShlEq, 3),
             (b'<', b'<') => (T::Shl, 2),
             (b'<', _) => (T::Lt, 1),
             // `>>` is two tokens because it also closes type arguments; the parser joins them.
@@ -356,9 +357,12 @@ impl Lexer<'_> {
             (b'%', b'=') => (T::PercentEq, 2),
             (b'%', _) => (T::Percent, 1),
             (b'&', b'&') => (T::AmpAmp, 2),
+            (b'&', b'=') => (T::AmpEq, 2),
             (b'&', _) => (T::Amp, 1),
             (b'|', b'|') => (T::PipePipe, 2),
+            (b'|', b'=') => (T::PipeEq, 2),
             (b'|', _) => (T::Pipe, 1),
+            (b'^', b'=') => (T::CaretEq, 2),
             (b'^', _) => (T::Caret, 1),
             (b'@', _) => (T::AtSign, 1),
             (b'$', _) => (T::Dollar, 1),
@@ -644,7 +648,12 @@ impl Lexer<'_> {
             && self.pos == start + 1
             && self.text[self.pos..]
                 .starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '('));
-        let mut diagnostic = Diagnostic::error("syntax.character", span, message);
+        let mut diagnostic = if flips {
+            let message = "there is no `~`; `!` flips the bits of a whole number";
+            Diagnostic::error("syntax.operator", span, message)
+        } else {
+            Diagnostic::error("syntax.character", span, message)
+        };
         let better = match c {
             '‘' | '’' => Some("'"),
             '→' => Some("->"),

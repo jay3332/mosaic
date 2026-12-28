@@ -290,17 +290,7 @@ impl Parser<'_> {
                 T::RBracket if depth > 0 => depth -= 1,
                 _ if depth > 0 || token.kind == T::Dot || token.kind.is_word() => {}
                 kind => {
-                    return matches!(
-                        kind,
-                        T::LParen
-                            | T::LBrace
-                            | T::Eq
-                            | T::PlusEq
-                            | T::MinusEq
-                            | T::StarEq
-                            | T::SlashEq
-                            | T::PercentEq
-                    );
+                    return matches!(kind, T::LParen | T::LBrace) || kind.assigns();
                 }
             }
         }
@@ -603,17 +593,13 @@ impl Parser<'_> {
             T::StarEq => Some(BinaryOp::Mul),
             T::SlashEq => Some(BinaryOp::Div),
             T::PercentEq => Some(BinaryOp::Rem),
-            T::Colon
-            | T::QuestionQuestion
-            | T::PipePipe
-            | T::AmpAmp
-            | T::Pipe
-            | T::Amp
-            | T::Caret
-            | T::Shl
-            | T::Gt
-            | T::Plus
-            | T::Minus
+            T::AmpEq => Some(BinaryOp::BitAnd),
+            T::PipeEq => Some(BinaryOp::BitOr),
+            T::CaretEq => Some(BinaryOp::BitXor),
+            T::ShlEq => Some(BinaryOp::Shl),
+            // `>>=` is `>` and `>=`, which also end type arguments.
+            T::Gt if self.second_touches(T::Ge) => Some(BinaryOp::Shr),
+            T::Colon | T::QuestionQuestion | T::PipePipe | T::AmpAmp | T::Plus | T::Minus
                 if self.same_line() =>
             {
                 return self.odd_assignment(expr);
@@ -631,7 +617,10 @@ impl Parser<'_> {
                 kind: StmtKind::Expr(expr),
             };
         }
-        let sign = self.tok.kind.describe();
+        let sign = match op {
+            Some(BinaryOp::Shr) => "`>>=`",
+            _ => self.tok.kind.describe(),
+        };
         if !assignable(&expr) && !self.quiet() {
             self.report(Diagnostic::error(
                 "syntax.assignment",
@@ -640,6 +629,9 @@ impl Parser<'_> {
             ));
         }
         self.bump();
+        if op == Some(BinaryOp::Shr) {
+            self.bump();
+        }
         let value = self.beside(|p| {
             if p.starts_operand() {
                 p.expr()

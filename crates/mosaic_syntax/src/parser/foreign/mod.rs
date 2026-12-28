@@ -306,10 +306,7 @@ fn is_used_as_name(before: Token, word: Token, after: Token) -> bool {
                 | T::Else
                 | T::Is
         );
-    let is_changed = matches!(
-        after.kind,
-        T::Eq | T::PlusEq | T::MinusEq | T::StarEq | T::SlashEq | T::PercentEq
-    );
+    let is_changed = after.kind.assigns();
     let goes_on = matches!(
         after.kind,
         T::Dot
@@ -347,12 +344,6 @@ fn is_used_as_name(before: Token, word: Token, after: Token) -> bool {
             | T::Comma
             | T::Colon
             | T::StrOpen
-            | T::Eq
-            | T::PlusEq
-            | T::MinusEq
-            | T::StarEq
-            | T::SlashEq
-            | T::PercentEq
             | T::EqEq
             | T::Not
             | T::NotEq
@@ -375,6 +366,6 @@ fn is_used_as_name(before: Token, word: Token, after: Token) -> bool {
             | T::While
             | T::In
             | T::Return
-    );
+    ) || before.kind.assigns();
     wants_value && (ends || goes_on || after.kind == T::LBrace)
 }

@@ -792,18 +792,13 @@ impl Parser<'_> {
                 },
             };
         }
-        if next.kind != T::Eq && !(self.at(T::Gt) && next.kind == T::Ge) {
+        if next.kind != T::Eq {
             return done(left);
         }
         let op = match self.tok.kind {
             T::QuestionQuestion => BinaryOp::Coalesce,
             T::PipePipe => BinaryOp::Or,
-            T::AmpAmp => BinaryOp::And,
-            T::Pipe => BinaryOp::BitOr,
-            T::Amp => BinaryOp::BitAnd,
-            T::Caret => BinaryOp::BitXor,
-            T::Gt => BinaryOp::Shr,
-            _ => BinaryOp::Shl,
+            _ => BinaryOp::And,
         };
         let both = sign.to(next.span);
         let text = format!("= {} {}", self.slice(left.span), op.text());
@@ -821,9 +816,7 @@ impl Parser<'_> {
         let mut edits = vec![self.edit(both.start, both.end, text)];
         // `a &&= b || c` changes `a` by all that follows.
         let weaker = match value.kind {
-            ExprKind::Binary(inner, ..) if inner == op => {
-                op == BinaryOp::Shl || op == BinaryOp::Shr
-            }
+            ExprKind::Binary(inner, ..) if inner == op => false,
             ExprKind::Binary(inner, ..) => inner.precedence() <= op.precedence(),
             ExprKind::Is(..) => COMPARISON <= op.precedence(),
             ExprKind::Range { .. } => RANGE <= op.precedence(),

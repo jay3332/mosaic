@@ -9,7 +9,7 @@ use crate::lexer::no_labels;
 use crate::token::TokenKind as T;
 
 /// How strongly names, calls and members hold together, beside [`crate::ast::BinaryOp::precedence`].
-pub(super) const POSTFIX: u8 = 11;
+pub(super) const POSTFIX: u8 = 13;
 
 impl Parser<'_> {
     /// `for (…) {`, at `(`. `None` when the parentheses are a tuple pattern.
@@ -220,11 +220,8 @@ impl Parser<'_> {
     /// Whether something between the token `from` and the current one assigns to a name.
     fn is_changed(&self, name: &str, from: usize) -> bool {
         self.tokens[from..=self.pos].windows(3).any(|w| {
-            let is_assigned = matches!(
-                w[1].kind,
-                T::Eq | T::PlusEq | T::MinusEq | T::StarEq | T::SlashEq | T::PercentEq
-            ) || matches!(w[1].kind, T::Plus | T::Minus)
-                && w[2].kind == w[1].kind;
+            let is_assigned = w[1].kind.assigns()
+                || matches!(w[1].kind, T::Plus | T::Minus) && w[2].kind == w[1].kind;
             is_assigned && self.slice(w[0].span) == name
         })
     }

@@ -1,7 +1,9 @@
 //! Blocks and statements.
 
 use super::walk::{Hug, Walker};
-use crate::ast::{Arm, Block, Condition, ConditionPart, Expr, ExprKind, If, Match, Stmt, StmtKind};
+use crate::ast::{
+    Arm, BinaryOp, Block, Condition, ConditionPart, Expr, ExprKind, If, Match, Stmt, StmtKind,
+};
 use crate::token::TokenKind as T;
 
 /// A statement in braces stays on their line if it has no more columns than this.
@@ -124,10 +126,13 @@ impl<'a> Walker<'a> {
                     self.block(block);
                 }
             }
-            StmtKind::Assign { target, value, .. } => {
+            StmtKind::Assign { target, op, value } => {
                 self.expr(target);
                 self.space();
                 self.any();
+                if *op == Some(BinaryOp::Shr) {
+                    self.any();
+                }
                 self.value(value);
             }
             StmtKind::Return(value) => {

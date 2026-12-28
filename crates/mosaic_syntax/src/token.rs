@@ -90,6 +90,7 @@ token_kinds! {
         Lt "<",
         Le "<=",
         Shl "<<",
+        ShlEq "<<=",
         Gt ">",
         Ge ">=",
         Plus "+",
@@ -104,10 +105,13 @@ token_kinds! {
         Percent "%",
         PercentEq "%=",
         Amp "&",
+        AmpEq "&=",
         AmpAmp "&&",
         Pipe "|",
+        PipeEq "|=",
         PipePipe "||",
         Caret "^",
+        CaretEq "^=",
         AtSign "@",
         Dollar "$",
     }
@@ -259,6 +263,23 @@ impl TokenKind {
             }
             at = (at + 1) % TABLE_LEN;
         }
+    }
+
+    /// Whether it gives a place a new value: `=`, `+=` and the like. `>>=` is two tokens.
+    pub const fn assigns(self) -> bool {
+        matches!(
+            self,
+            Self::Eq
+                | Self::PlusEq
+                | Self::MinusEq
+                | Self::StarEq
+                | Self::SlashEq
+                | Self::PercentEq
+                | Self::AmpEq
+                | Self::PipeEq
+                | Self::CaretEq
+                | Self::ShlEq
+        )
     }
 
     /// True for words that can be used as names: identifiers and contextual keywords.

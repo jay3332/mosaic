@@ -498,13 +498,7 @@ impl Parser<'_> {
     /// True at `??=`, `**`, `++` and the like, which statements report.
     fn odd_operator(&self) -> bool {
         match self.tok.kind {
-            T::QuestionQuestion
-            | T::PipePipe
-            | T::AmpAmp
-            | T::Pipe
-            | T::Amp
-            | T::Caret
-            | T::Shl => self.second_touches(T::Eq),
+            T::QuestionQuestion | T::PipePipe | T::AmpAmp => self.second_touches(T::Eq),
             T::Gt => self.second_touches(T::Ge),
             T::Plus | T::Minus if self.second_touches(self.tok.kind) => {
                 // `a--` and the end of the line; `a --` leads to a negative number on the next line.
