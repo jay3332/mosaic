@@ -57,6 +57,18 @@ export extend<E> TestView<E> {
   intrinsic func hide()
   /// Shows the window again after `hide`, with the keyboard.
   intrinsic func show()
+  /// Wants to close the window, as a person does with its button. `true` if it would close. `false` if something in it waits for
+  /// `window.closing()`, which goes on now. The views stay in both cases.
+  ///
+  /// ```mosaic
+  /// test "it asks" {
+  ///   let view = render Editor()
+  ///   view.find(.text_field).type("Dear Ana")
+  ///   expect !view.close()
+  ///   expect view.has(.dialog)
+  /// }
+  /// ```
+  intrinsic func close() -> bool
   /// Closes the program and opens it again, to see what it remembers. All of its states begin anew, and so does `events`. What is in `storage`
   /// and `files` is still there. The services that `with` gives and the clock go on, all others begin anew too. Something that was found
   /// before has to be found again.

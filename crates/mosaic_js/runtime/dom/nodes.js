@@ -219,8 +219,8 @@ const beside = (n, way) => {
 const HTML = 'http://www.w3.org/1999/xhtml', FOCUSABLE = parse('button,input,textarea,select,a[href],[tabindex]'), NATIVE = parse('button,input,textarea,select,a[href]');
 export class Element extends Node {
   attributes = new Map;
-  scrollTop = 0;
-  scrollLeft = 0;
+  #top = 0;
+  #left = 0;
   classText = '';
   names = [];
   constructor(name) { super(1), this.localName = name }
@@ -317,7 +317,15 @@ export class Element extends Node {
   }
   setPointerCapture() {}
   scrollIntoView() {}
-  scrollTo({ left = this.scrollLeft, top = this.scrollTop }) { this.scrollBy({ left: left - this.scrollLeft, top: top - this.scrollTop }) }
+  // What gets shorter moves it.
+  get scrollTop() { return this.#top &&= Math.min(this.#top, Math.max(this.scrollHeight - this.clientHeight, 0)) }
+  set scrollTop(y) { this.#top = y }
+  get scrollLeft() { return this.#left &&= Math.min(this.#left, Math.max(this.scrollWidth - this.clientWidth, 0)) }
+  set scrollLeft(x) { this.#left = x }
+  scrollTo(to, y) {
+    const { left = this.scrollLeft, top = this.scrollTop } = typeof to === 'object' ? to : { left: to, top: y };
+    this.scrollBy({ left: left - this.scrollLeft, top: top - this.scrollTop });
+  }
   scrollBy({ left = 0, top = 0 }) {
     const most = (whole, part) => Math.max(whole - part, 0);
     this.scrollLeft = Math.min(Math.max(this.scrollLeft + left, 0), most(this.scrollWidth, this.clientWidth));

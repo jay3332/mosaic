@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 25 // changes whenever something here changes
+#define MOS_INTERFACE 27 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -362,6 +362,7 @@ void mos_op_dropped(mos_op *op);
 double mos_time(void);                         // ms since some moment; never goes back, and stands still during a turn. For timers
 double mos_clock_now(void);                    // ms since 1970, when the turn began
 double mos_clock_utc_offset(double at);        // ms
+void mos_next_turn(mos_op *op);                // nothing: as soon as this turn is over
 void mos_clock_frame(mos_op *op);              // result: double, ms from now to that frame
 double mos_random_float(void);                 // 0 up to 1
 mos_str mos_storage_get(mos_str key);          // null is none
@@ -373,6 +374,7 @@ void mos_clipboard_write_text(mos_op *op, mos_str text); // bool
 // These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
 void mos_window_set_title(mos_node inside, mos_str title);
 void mos_window_close(mos_node inside);
+void mos_window_closing(mos_op *op, mos_node inside); // nothing: somebody wants to close it, and it stays open. Then mos_window_close closes it
 void mos_window_open_url(mos_str url);
 // Looks inside this node, the root of the calling instance, for the first one with this `id` among those given to mos_node_named with the instance. 0 is
 // the whole window, and null means every node.

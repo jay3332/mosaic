@@ -142,6 +142,16 @@ impl Headless {
         is_place
     }
 
+    /// Somebody wants to close the window.
+    pub fn close(&mut self) {
+        if turns::may_close(0, false) {
+            self.done.push("the window closes".to_owned());
+            self.is_closed = true;
+        } else {
+            self.settle();
+        }
+    }
+
     pub fn resize(&mut self, size: (Size, f32)) {
         self.input(resize(size));
     }

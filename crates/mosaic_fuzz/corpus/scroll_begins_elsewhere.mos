@@ -1,0 +1,57 @@
+// Chapter 13, "Wheel and scrolling": what a `Scroll` tells after its first layout is the place where it begins, once.
+component App {
+  state shown = 0
+  Column {
+    Button(on click => shown += 1) { "next" }
+    Text("$shown")
+    if shown > 0 { One("at", place: .at(y: 50px)) }
+    if shown > 1 { One("end", place: .end) }
+    if shown > 2 { One("item", place: .item("row 7", align: .start)) }
+    if shown > 3 { One("far", place: .at(y: 900px)) }
+    if shown > 4 { One("none", place: .item("nobody")) }
+    if shown > 5 { One("empty", place: .start, count: 0, height: 0px) }
+    if shown > 6 { One("closed", place: .start, height: 0px) }
+    if shown > 7 { One("lazy", place: .start, lazy: true, count: 100) }
+  }
+}
+component One {
+  property name: string
+  property place: ScrollPosition
+  property count: int = 10
+  property lazy: bool = false
+  property height: px = 60px
+  state at: ScrollPosition = place
+  mount { print("mount $name ${at.viewport.height}") }
+  Scroll(
+    height: height,
+    width: 100px,
+    position: bind at,
+    on change(p) => print("$name ${p.offset.y} ${p.viewport.height} ${p.content.height} ${p.viewport.width}"),
+  ) {
+    Column(lazy: lazy) {
+      for i in 0..<count key i { Box(id: "row $i", width: .fill, height: 40px) }
+    }
+  }
+}
+test "script" {
+  let view = render App() at (200px, 900px)
+  for _ in 1..8 { view.find(.button).click() }
+}
+
+// prints "mount at 0px"
+// prints "at 50px 60px 400px 100px"
+// prints "mount end 0px"
+// prints "end 340px 60px 400px 100px"
+// prints "mount item 0px"
+// prints "item 280px 60px 400px 100px"
+// prints "mount far 0px"
+// prints "far 340px 60px 400px 100px"
+// prints "mount none 0px"
+// prints "none 0px 60px 400px 100px"
+// prints "mount empty 0px"
+// prints "empty 0px 0px 0px 100px"
+// prints "mount closed 0px"
+// prints "closed 0px 0px 400px 100px"
+// prints "mount lazy 0px"
+// prints "lazy 0px 60px 4000px 100px"
+// ends

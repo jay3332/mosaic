@@ -607,6 +607,45 @@ impl Runtime {
         }
     }
 
+    /// Somebody wants to close a window. True if that may be done, with [`close`](Self::close). If not, something in it waits with
+    /// `window.closing`, and has heard of it now. With the first window all others close too, so those count as well.
+    ///
+    /// `by_program` is for `window.close()`: the program doesn't ask itself about the window that it closes.
+    pub fn may_close(&mut self, window: u32, by_program: bool) -> bool {
+        let is_last = window == 0 || self.windows().all(|open| open == window);
+        self.tell_closing(|of| (is_last || of == window) && !(by_program && of == window))
+    }
+
+    /// Lets go on what waits with `window.closing` in some of the windows, each in a turn. True if nothing did.
+    fn tell_closing(&mut self, is_meant: impl Fn(u32) -> bool) -> bool {
+        // After a stop, nobody can answer.
+        if self.stopped.is_some() {
+            return true;
+        }
+        let (told, others) = std::mem::take(&mut self.closing)
+            .into_iter()
+            .partition::<Vec<_>, _>(|(_, window)| is_meant(*window));
+        self.closing = others;
+        let is_free = told.is_empty();
+        for (task, _) in told {
+            // One that was told before may have ended it.
+            if task.state.get() != crate::task::State::Cancelled {
+                task.pending.take();
+                self.go_on("somebody wants to close a window", &task, Value::Void);
+            }
+        }
+        is_free
+    }
+
+    /// `view.close()` in a test.
+    pub(crate) fn close_test(&mut self, window: u32) -> Result<bool, Trap> {
+        self.leave_test()?;
+        self.run_until_idle()?;
+        let is_free = self.tell_closing(|of| of == window);
+        self.run_until_idle()?;
+        Ok(is_free)
+    }
+
     /// Closes a window. When it was the first one, the whole program ends. True if it goes on.
     pub fn close(&mut self, window: u32) -> bool {
         if window == 0 || self.windows().all(|open| open == window) {

@@ -691,6 +691,12 @@ extern "C" fn mos_page_shown(on: bool) {
     input(Input::WindowShown(on));
 }
 
+/// Whether something in the program waits with `window.closing()`. It isn't told: the browser asks the person.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_stays() -> bool {
+    crate::runtime::with(|rt| rt.ops.is_kept_open())
+}
+
 /// Text of the clipboard: null if the page may not read it.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_clipboard(request: u32, text: *mut u8, length: usize) {

@@ -64,10 +64,12 @@ const LATER: &[(&str, &str, &str)] = &[
         "mos_file_done",
     ),
     ("http.send", "mos_http_send", "mos_http_result"),
+    ("next_turn", "mos_next_turn", "uint8_t"),
     ("notifications.ask", "mos_notifications_ask", "bool"),
     ("notifications.show", "mos_notifications_show", "bool"),
     ("share.send", "mos_share_send", "uint8_t"),
     ("storage.changed", "mos_storage_changed", "uint8_t"),
+    ("window.closing", "mos_window_closing", "uint8_t"),
 ];
 
 impl Cx<'_> {
@@ -455,6 +457,12 @@ impl<'p> Fun<'_, 'p> {
                 Repr::Struct(_) => format!("(const mos_request *){text}"),
                 _ => text,
             });
+        }
+        if name == "window.closing" {
+            // Without a component around it, this is about the first window, as `window.close`.
+            let host = self.host;
+            let of = host.task_owner(self, e);
+            texts.push(of.map_or("0".into(), |of| format!("mos_window_in({of})")));
         }
         let ty = match self.cx.program.types.get(self.cx.layouts.base(e.ty)) {
             mosaic_ir::Ty::Task(of) => *of,
