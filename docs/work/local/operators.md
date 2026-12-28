@@ -1,7 +1,7 @@
 # Operators for types of one's own
 
-Status: working
-Updated: 2026-12-28 08:30 UTC
+Status: ready
+Updated: 2026-12-28 10:40 UTC
 Paths: crates/mosaic_syntax/src/parser/sign.rs, crates/mosaic_check/src/signs.rs, crates/mosaic_check/src/body/{signs,ops,operands}.rs, crates/mosaic_check/src/declarations.rs, editors, spec chapters 3 to 5 and 7
 
 Steps 3 and 4 of [operators.md 11](../../design/operators.md#11-order-of-building), on top of `local/bits`.
@@ -18,7 +18,12 @@ Steps 3 and 4 of [operators.md 11](../../design/operators.md#11-order-of-buildin
 
 ## How it was tested
 
-RUNS
+On GitHub, with Linux:
+
+- `Try` 52273450132 on `99dc4d399`: `mosaic_syntax`, `mosaic_check`, `mosaic_ir` and `mosaic_interp`, with no test left out, `cargo fmt --check` and clippy. **Passes.** What came after it changes only `mosaic_fuzz` and this report.
+- `Grammar` 52263622799 on `402f15e39`: tree-sitter, TextMate, Prism and highlight.js. **Passes.** Neither the grammars nor chapter 3 have changed since.
+- `Try` 52267478488 on `26d84c371`: `mosaic_js`, `mosaic_c` and `mosaic_fuzz`. **Fails**, but `signs` passes in both backends. What is red is below.
+- `Try` 52276840360: on `951a4d8bf`: `mosaic_fuzz` with the corrected tables. **Fails** in two tests about `@allow`, see below. The programs with signs pass, and so do clippy and `cargo fmt --check`.
 
 - `operators.txt` has the cases of the checker, right ones and wrong ones. The parser's are in `mistakes.txt`, `certain.txt`, `format.txt`, `trees.txt` and `unfinished.txt`, and seven programs in `rules_types.txt` are for the search for mistakes.
 - `signs.mos` runs `Money`, `Open` (flags), `Complex`, lengths with bounds, and a generic function that asks for `+`. The same file is compared in the interpreter, in JavaScript and in C.
@@ -35,4 +40,10 @@ The smallest sensible reading was taken for each of these:
 
 ## For others
 
-OTHERS
+- `lines.c`, `lines.develop.c` and `tasks.c` in the golden tests of `mosaic_c` differed in 52267478488. The first two have come corrected with `local/bits` since. `tasks.c:157` has `MOS_AT(3, 124)` instead of `MOS_AT(2, 124)`, and nobody has looked why.
+- `presses.mos` fails on pages, in `test_blocks` and `test_blocks_in_node` of `mosaic_js`: "each press begins with down, also if the one before has disabled its view" and "a drag that disables its view is cancelled".
+- `some_texts_are_no_programs` in `crates/mosaic_fuzz/src/grammar/tests.rs` expects `syntax.character` for `const a = @`. Since `@allow`, `@` is a sign, and it is `syntax`.
+- `the_parser_agrees_with_the_grammar`: the formatter changes the tree of `@allow( watch. self. /* a */ A, )`. The spaces in the code of an annotation are in its tree.
+- Corrected here, from step 1: `try a.g() + 1` became `a.g() + 1?`, because the level of `*` was written as a number. `|=`, `&=`, `^=` and `<<=` were missing in the grammar's reader of `mosaic_fuzz`. One line of `std/core/bits.mos` was too long.
+- Corrected here, older: the fix for `onClick="` without an end had two edits that overlap.
+- `random::nothing_makes_it_fail` failed once before this work began (constants made from themselves, 52251830170) and never since. Nobody has corrected it here.
