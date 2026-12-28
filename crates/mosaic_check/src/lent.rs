@@ -149,7 +149,7 @@ fn join(func: &mut mosaic_ir::Func, changed: &[usize], tuple: Option<TyId>) {
     match (tuple, changed) {
         (Some(ty), _) => {
             for (part, old) in changed.iter().enumerate() {
-                new[*old] = Name::Part(part as u32, func.locals.raw[*old].ty);
+                new[*old] = Name::Part(part as u32);
             }
             locals.push(Local {
                 name: Symbol::new("changed"),
@@ -184,8 +184,8 @@ fn join(func: &mut mosaic_ir::Func, changed: &[usize], tuple: Option<TyId>) {
 #[derive(Clone, Copy)]
 enum Name {
     Local(LocalId),
-    /// A part of the first parameter, with its type.
-    Part(u32, TyId),
+    /// A part of the first parameter.
+    Part(u32),
 }
 
 struct Rename {
@@ -203,7 +203,7 @@ impl VisitorMut for Rename {
 
     fn expr(&mut self, e: &mut Expr) {
         if let ExprKind::Local(id) = e.kind
-            && let (Name::Part(part, _), Some(ty)) = (self.new[id.0 as usize], self.whole)
+            && let (Name::Part(part), Some(ty)) = (self.new[id.0 as usize], self.whole)
         {
             let whole = Expr::new(ExprKind::Local(LocalId(0)), ty, e.span);
             e.kind = ExprKind::Field(Box::new(whole), part);
@@ -214,7 +214,7 @@ impl VisitorMut for Rename {
 
     fn place(&mut self, place: &mut Place) {
         if let PlaceRoot::Local(id) = place.root
-            && let Name::Part(part, _) = self.new[id.0 as usize]
+            && let Name::Part(part) = self.new[id.0 as usize]
         {
             for step in &mut place.path {
                 if let PlaceStep::Index(at) | PlaceStep::Key(at) = step {
