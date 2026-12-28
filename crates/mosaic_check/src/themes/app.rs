@@ -142,12 +142,16 @@ impl<'a> Checker<'a> {
             return false;
         };
         let mut info = &self.themes.infos[theme];
-        // The one at the bottom only declares it.
-        while let Some(base) = info.base {
+        let mut of = theme;
+        // `Plain` and `Base` only declare it.
+        while let Some(base) = info.base
+            && Some(of) != self.base_theme()
+        {
             if info.is_dark.is_some() || info.tokens.contains_key(&dark) {
                 return true;
             }
             info = &self.themes.infos[base];
+            of = base;
         }
         false
     }
