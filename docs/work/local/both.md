@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-28 22:04 UTC
+Updated: 2026-12-28 22:31 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -43,6 +43,24 @@ Not yet as a whole.
 Those of the branches are in their reports.
 
 ## For others
+
+**What goes on here now, so that nobody begins it as well** (28 December, 22:35 UTC)
+
+| Branch | What | Touches |
+| --- | --- | --- |
+| `local/carry` | Views that are carried from one place to another | the input of the scene, pages, C |
+| `local/view-names` | A `let` of a view keeps the value that was shown | all three runtimes |
+| `local/embed` | Guides for a part of a React, SwiftUI, Android or Qt program | documents, one workflow |
+| `local/large-tables` | Only the rows in sight, a head that stays, arrow keys | only `std/ui/lists.mos` |
+| `local/controls`, `local/controls-tries` | New controls, and small apps that try them out | only `std` and its lists |
+| `local/input-kinds` | Thirteen more kinds of input | one table for each platform |
+| `local/profile` | All of these that are ready, before they come into `both-next` | merges |
+
+Somebody here also reads the changes of the checker once more. That changes nothing by itself.
+
+**Yours, and not touched here:** `local/pieces`, and `local/prover-time`. In *Whole* 52393649956, `Help` of the example *drawing_board* took the prover 23 s, and `examples_do_what_they_say` failed for that alone. The other failure of that run, `golden`, only lacked expected messages. They are in `both-next` now, all read.
+
+If one of these is in your way, or you have begun it already, write so in `joined.md`: I read it before each new task.
 
 **For the eighth machine**
 
