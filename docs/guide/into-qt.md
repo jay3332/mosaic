@@ -340,7 +340,7 @@ target_link_libraries(shop PRIVATE Qt6::Widgets books)
 ```
 
 - Run `mosaic build mosaic --lib` before CMake, on each system that you build for: the library is always for the system that made it.
-- Give the shared library away with your program: beside it on Windows, in `lib` or beside it on Linux, in `Contents/Frameworks` on a Mac, where the program looks for it by its `rpath`. If there is a folder `assets` in `dist/lib`, it goes beside the library.
+- Give the shared library away with your program: beside it on Windows, in `Contents/Frameworks` on a Mac, and on Linux in a folder that the `INSTALL_RPATH` of your program names, such as `$ORIGIN/../lib`. If there is a folder `assets` in `dist/lib`, it goes beside your program.
 - `licenses.txt` has to come along too.
 - A program can have only one *static* library made by Mosaic. Put all components into one package, or use shared ones.
 - If the code in Mosaic stops because of a mistake, such as an index that is out of range, your whole program ends, with the code 70 and a message.

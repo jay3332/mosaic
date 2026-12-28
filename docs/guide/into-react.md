@@ -101,7 +101,7 @@ Build the page into the folder of files that your bundler takes over as they are
 mosaic build mosaic --target web --out public/mosaic/review
 ```
 
-Then this component is `src/Review.jsx`:
+Then this component is `src/Review.jsx`. In Next.js, `"use client"` belongs above it:
 
 ```jsx react/src/Review.jsx
 import { useEffect, useRef, useState } from "react";
