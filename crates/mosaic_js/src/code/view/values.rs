@@ -365,8 +365,8 @@ impl<'p> Gen<'p> {
         let seen = self.body.cells.take_seen();
         let frame = self.frame();
         frame.at_root = around;
-        // A component makes them as soon as it is made itself, so it has to wait for the first value of a `let`.
-        frame.loud |= frame.lets.iter().any(|(cell, ..)| seen.contains(cell));
+        // A component makes them as soon as it is made itself, so it has to wait for the first value of a `let`, which functions in them may read.
+        frame.loud |= frame.lets.iter().any(|cell| seen.contains(cell));
         self.body.cells.add_seen(before);
         self.body.cells.add_seen(seen);
         made
