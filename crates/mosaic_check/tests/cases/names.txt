@@ -932,3 +932,8 @@ import std.ui.{Base}
 theme Night { look { dark = true } }
 
 component Page { Text("Hi", pad: space.md, theme: Night) }
+
+## an import of vectors, which are built in
+import std.num.{clamp, float2}
+
+const corner = float2(clamp(3.0, 0.0, 1.0), 2.0)
