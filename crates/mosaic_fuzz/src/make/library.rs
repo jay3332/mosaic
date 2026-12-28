@@ -885,8 +885,10 @@ impl Gen {
                     let of = self.matching_type(Self::is_codable);
                     let value = self.alone_of(&of, d);
                     let mut e = self.static_call(None, "json.encode", vec![value], ty);
+                    // In a page, a field with one line leaves line breaks out.
                     if let Kind::LibraryStatic { args, .. } = &mut e.kind
                         && self.chance(20)
+                        && self.set.measures
                     {
                         args.push(LibArg {
                             label: Some("pretty"),

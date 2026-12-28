@@ -1621,3 +1621,17 @@ component Page {
 >>   note: write `label` at the control, if it should be called this way
 >> warning access.no_effect 13:57 `"y"`: nobody hears this: the value of a field is the text in it
 >>   note: `hint` says more about a field
+
+## a text whose level is 0 is no heading
+component App {
+  Column {
+    Text("a", level: 0)
+    Heading("b", level: 2)
+    Text("c", level: 0)
+    Heading("d", level: 4)
+  }
+}
+>> warning access.heading_jump 6:25 `4`: this heading has level 4, and the one before it has level 2
+>>   4:5 `Heading("b", level: 2)`: the heading before it is here
+>>   note: who jumps from heading to heading looks for the part between them
+>>   fix (likely): give it level 3: 6:25 `4` -> `3`
