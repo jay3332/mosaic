@@ -72,6 +72,7 @@ mod text;
 mod themes;
 mod tokens;
 mod trait_consts;
+mod trait_types;
 mod traits;
 mod types;
 mod unheard;

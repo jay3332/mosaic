@@ -128,10 +128,7 @@ pub fn sample() -> Sample {
         )
     });
     let list_t = b.list(t0);
-    let bound = GenericParam {
-        name: "T".into(),
-        bounds: vec![(describable, vec![])],
-    };
+    let bound = GenericParam::written("T".into(), vec![(describable, vec![])]);
     let join = b.intrinsic(
         "list.join",
         &[("self", strings), ("separator", T::STR)],

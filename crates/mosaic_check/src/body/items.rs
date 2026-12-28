@@ -114,6 +114,15 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The trait whose types the code of a function can name alone.
+    fn trait_of(&self, owner: Owner) -> Option<TraitId> {
+        match owner {
+            Owner::Extend(id) => self.extends[id].implements.as_ref().map(|(of, _)| *of),
+            Owner::Trait(of) => Some(of),
+            _ => None,
+        }
+    }
+
     /// Checks the code of a function, unless that has been done.
     pub(crate) fn function_body(&mut self, id: FuncId) {
         if !matches!(self.program.funcs[id].body, FuncBody::None) {
@@ -135,6 +144,7 @@ impl<'a> Checker<'a> {
         let generics: Arc<[GenericParam]> = self.program.funcs[id].generics.clone().into();
         let env = self.env_of(id, generics);
         let this = self.this_of(owner);
+        let of = self.trait_of(owner);
         match source {
             Source::None | Source::Intrinsic | Source::Kernel(_) => {}
             Source::Version(kernel, code) => self.version_body(id, kernel, code),
@@ -142,6 +152,7 @@ impl<'a> Checker<'a> {
             Source::Value(value) => {
                 let ret = self.program.funcs[id].ret;
                 let mut body = Body::new(self, env, names, this);
+                body.scope.of = of;
                 body.func = Some(id);
                 body.enter(Ret::Known(ret), false);
                 if let Owner::Component(comp) = owner {
@@ -157,6 +168,7 @@ impl<'a> Checker<'a> {
                 };
                 let ret = self.program.funcs[id].ret;
                 let mut body = Body::new(self, env, names, this);
+                body.scope.of = of;
                 body.func = Some(id);
                 body.stating = body.c.stating_of(id);
                 body.enter(Ret::Known(ret), ast.is_async);

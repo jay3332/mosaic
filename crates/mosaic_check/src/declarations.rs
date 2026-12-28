@@ -116,6 +116,12 @@ impl<'a> Checker<'a> {
                 )),
             );
         }
+        let env = Env {
+            module,
+            generics: self.extends[block].generics.clone().into(),
+            this_trait: None,
+        };
+        self.given_types_fit(ast, of, &args, ty, &env);
         let methods = self.program.traits[of].methods.clone();
         let mut chosen: Vec<FuncId> = Vec::with_capacity(methods.len());
         let mut missing: Vec<usize> = Vec::new();
@@ -613,7 +619,14 @@ impl<'a> Checker<'a> {
                     let b_ty = b.ty;
                     let (na, nb) = (a.generics.len(), b.generics.len());
                     // Together, as one type parameter can stand in the type and in the arguments of the trait.
-                    let args = a.args.iter().copied().zip(b.args.iter().copied());
+                    // Its types follow from these, so they can't tell two apart.
+                    let written = self.written_params(of);
+                    let args = a
+                        .args
+                        .iter()
+                        .copied()
+                        .zip(b.args.iter().copied())
+                        .take(written);
                     let pairs: Vec<_> = std::iter::once((a.ty, b_ty)).chain(args).collect();
                     if !self.can_be_same(&pairs, na, nb) {
                         continue;
@@ -800,11 +813,21 @@ impl<'a> Checker<'a> {
     /// A trait as it is written.
     pub fn show_trait(&self, of: TraitId, args: &[TyId]) -> String {
         let name = self.program.traits[of].name;
-        if args.is_empty() {
-            return name.to_string();
+        let mut shown = Vec::new();
+        for (param, arg) in self.program.traits[of].generics.iter().zip(args) {
+            // `Self.Item`, but not `Self.Item.Key`, which follows from it.
+            let own = param.name.as_str().strip_prefix("Self.");
+            match (own, self.kind(*arg)) {
+                (None, _) if param.is_written() => shown.push(self.show(*arg)),
+                (_, Ty::Error | Ty::Param(..) | Ty::Infer(_)) | (None, _) => {}
+                (Some(own), _) if own.contains('.') => {}
+                (Some(own), _) => shown.push(format!("{own} = {}", self.show(*arg))),
+            }
         }
-        let args: Vec<String> = args.iter().map(|a| self.show(*a)).collect();
-        format!("{name}<{}>", args.join(", "))
+        match shown.is_empty() {
+            true => name.to_string(),
+            false => format!("{name}<{}>", shown.join(", ")),
+        }
     }
 
     // Names of members

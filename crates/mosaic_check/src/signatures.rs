@@ -107,11 +107,14 @@ impl<'a> Checker<'a> {
                 continue;
             };
             let outer = TypeScope::module(place.module);
-            let (params, names) = self.generics(&place.ast.generics, &outer);
+            let (mut params, names) = self.written_generics(&place.ast.generics, &outer);
+            let mut names = names.to_vec();
+            for (param, def) in self.params_of_trait(id) {
+                names.push((param.name, def));
+                params.push(param);
+            }
             self.program.traits[id].generics = params;
-            self.trait_names.push(names.clone());
-            let scope = self.declared_scope(place.module, &names);
-            waiting.push((GenericsOf::Trait(id), &place.ast.generics, scope));
+            self.trait_names.push(TypeParams::from(names));
         }
         for id in ids!(self.opaque_decls, OpaqueDeclId) {
             let decl = &self.opaque_decls[id];
@@ -139,11 +142,16 @@ impl<'a> Checker<'a> {
             let scope = self.declared_scope(module, &names);
             waiting.push((GenericsOf::Opaque(id), generics, scope));
         }
+        self.find_givers();
+        // Those of traits come first, because every other bound says what the types of its trait have.
+        for id in ids!(self.traits, TraitId) {
+            self.bounds_of_trait(id);
+        }
         for (of, generics, scope) in waiting {
             if generics.iter().all(|g| g.bounds.is_empty()) {
                 continue;
             }
-            let mut params = std::mem::take(self.generics_of(of));
+            let mut params = self.generics_of(of).clone();
             self.bounds(generics, &mut params, &scope);
             *self.generics_of(of) = params;
         }
@@ -153,7 +161,6 @@ impl<'a> Checker<'a> {
         match of {
             GenericsOf::Struct(id) => &mut self.program.structs[id].generics,
             GenericsOf::Enum(id) => &mut self.program.enums[id].generics,
-            GenericsOf::Trait(id) => &mut self.program.traits[id].generics,
             GenericsOf::Opaque(id) => &mut self.opaque_decls[id].generics,
         }
     }
@@ -236,6 +243,7 @@ impl<'a> Checker<'a> {
             module: place.module,
             names,
             this: Some(this),
+            of: Some(id),
         };
         let generics = self.program.traits[id].generics.clone();
         let mut methods: Vec<FuncId> = Vec::new();
@@ -489,7 +497,6 @@ impl<'a> Checker<'a> {
 enum GenericsOf {
     Struct(StructId),
     Enum(EnumId),
-    Trait(TraitId),
     Opaque(OpaqueDeclId),
 }
 

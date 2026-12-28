@@ -1,7 +1,7 @@
 //! Types as they are written.
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{GenericParam, RefinedId, StructId, TraitId, Ty, TyId, TypeTable};
+use mosaic_ir::{GenericParam, Origin, RefinedId, StructId, TraitId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, TypeKind};
 
 use crate::checker::Checker;
@@ -21,6 +21,8 @@ pub(crate) struct TypeScope {
     pub names: TypeParams,
     /// What `Self` is.
     pub this: Option<TyId>,
+    /// The trait around it, whose types can be named alone: in the trait itself, and in an `extend` with it.
+    pub of: Option<TraitId>,
 }
 
 impl TypeScope {
@@ -29,6 +31,7 @@ impl TypeScope {
             module,
             names: TypeParams::from([]),
             this: None,
+            of: None,
         }
     }
 }
@@ -105,6 +108,17 @@ impl<'a> Checker<'a> {
                 self.fixed(item, of.item.span, count, &of.alias, scope.module)
             }
             TypeKind::Named(path, args) => self.named(ty.span, path, args, scope),
+            TypeKind::Given(name, _) | TypeKind::Asked(name, _) => {
+                self.report(
+                    Diagnostic::error(
+                        "type.not_a_type",
+                        ty.span,
+                        format!("only a trait can be told what its type `{}` is", name.name),
+                    )
+                    .note("in the bound of a type parameter: `<S: Source<Item = int>>`"),
+                );
+                TypeTable::ERROR
+            }
         }
     }
 
@@ -234,11 +248,21 @@ impl<'a> Checker<'a> {
             }
             TypeName::Def(def) => def,
         };
-        let ids: Vec<TyId> = args.iter().map(|a| self.written(a, scope)).collect();
+        let mut ids: Vec<TyId> = args.iter().map(|a| self.written(a, scope)).collect();
         let params = self.type_params(def);
-        if params.len() != ids.len() {
-            self.wrong_args(span, name, params.len(), ids.len());
+        let written = params.iter().filter(|p| p.is_written()).count();
+        if written != ids.len() {
+            self.wrong_args(span, name, written, ids.len());
             return TypeTable::ERROR;
+        }
+        if written < params.len() {
+            let mut found: Vec<Option<TyId>> = ids.iter().copied().map(Some).collect();
+            found.resize(params.len(), None);
+            self.fill_types(&params, &mut found, scope, 0);
+            ids = found
+                .into_iter()
+                .map(|ty| ty.unwrap_or(TypeTable::ERROR))
+                .collect();
         }
         if matches!(def, TypeDef::List | TypeDef::Map | TypeDef::Set) {
             for (id, arg) in ids.iter().zip(args) {
@@ -276,7 +300,14 @@ impl<'a> Checker<'a> {
             TypeDef::List | TypeDef::Plain(_) | TypeDef::Component => None,
             _ if ids.is_empty() => None,
             _ => {
-                let spans = args.iter().map(|a| a.span).collect();
+                let mut spans: Vec<Span> = args.iter().map(|a| a.span).collect();
+                for param in &params[spans.len()..] {
+                    // What is wrong with `S.Item` is wrong with what is given for `S`.
+                    spans.push(match param.origin {
+                        Origin::Of { param, .. } => spans[param as usize],
+                        _ => span,
+                    });
+                }
                 Some(Duty::Applied(def, ids.clone(), spans))
             }
         };
@@ -319,9 +350,8 @@ impl<'a> Checker<'a> {
     /// The type parameters of a declaration.
     pub fn type_params(&mut self, def: TypeDef) -> Vec<GenericParam> {
         let hashable = vec![(Structural::Hashable.id(), Vec::new())];
-        let param = |name: &str, bounds: Vec<(TraitId, Vec<TyId>)>| GenericParam {
-            name: Symbol::new(name),
-            bounds,
+        let param = |name: &str, bounds: Vec<(TraitId, Vec<TyId>)>| {
+            GenericParam::written(Symbol::new(name), bounds)
         };
         match def {
             TypeDef::Struct(id) => self.program.structs[id].generics.clone(),
@@ -377,11 +407,7 @@ impl<'a> Checker<'a> {
         self.aliases[id].state = AliasState::Open;
         let from = self.obligations.len();
         let (mut generics, names) = self.generics(&ast.generics, &TypeScope::module(module));
-        let scope = TypeScope {
-            module,
-            names: names.clone(),
-            this: None,
-        };
+        let scope = self.declared_scope(module, &names);
         self.bounds(&ast.generics, &mut generics, &scope);
         let mut ty = match &ast.ty {
             Some(ty) => self.written(ty, &scope),
@@ -476,6 +502,12 @@ impl<'a> Checker<'a> {
                     return Some(TypeName::Param(self.ty(Ty::Param(i as u32, *param))));
                 }
             }
+            if let Some((ty, def)) = self.type_alone(name.name, scope) {
+                self.index.refer(name.span, def);
+                return Some(TypeName::Param(ty));
+            }
+        } else if let Some(found) = self.type_behind(path, scope) {
+            return found.map(TypeName::Param);
         }
         let entry = self.path_entry(path, scope.module, Wanted::Type)?;
         match entry.def {
@@ -641,8 +673,28 @@ impl<'a> Checker<'a> {
 
     // Type parameters
 
-    /// Declares the type parameters of a type or a module's function, without their bounds.
+    /// Declares the type parameters of a type or a module's function, without their bounds: those that are written, and those
+    /// for the types of their traits.
     pub fn generics(
+        &mut self,
+        generics: &'a [ast::Generic],
+        outer: &TypeScope,
+    ) -> (Vec<GenericParam>, TypeParams) {
+        let (mut params, names) = self.written_generics(generics, outer);
+        let hidden = self.hidden_params(generics, outer.names.len(), outer.module);
+        if hidden.is_empty() {
+            return (params, names);
+        }
+        let mut names = names.to_vec();
+        for (param, def) in hidden {
+            names.push((param.name, def));
+            params.push(param);
+        }
+        (params, TypeParams::from(names))
+    }
+
+    /// Only those that are written.
+    pub fn written_generics(
         &mut self,
         generics: &'a [ast::Generic],
         outer: &TypeScope,
@@ -668,36 +720,31 @@ impl<'a> Checker<'a> {
             let kind = DefinitionKind::TypeParam;
             let def = self.index.define(name.name, kind, name.span, None, None);
             names.push((name.name, def));
-            params.push(GenericParam {
-                name: name.name,
-                bounds: Vec::new(),
-            });
+            params.push(GenericParam::written(name.name, Vec::new()));
         }
         (params, TypeParams::from(names))
     }
 
-    /// Finds the bounds of type parameters. `params` ends with those of `generics`.
+    /// Finds the bounds of type parameters. `params` ends with those of `generics`, and then those for the types of their traits.
     pub fn bounds(
         &mut self,
         generics: &'a [ast::Generic],
         params: &mut [GenericParam],
         scope: &TypeScope,
     ) {
-        let from = params.len() - generics.len();
-        for (param, ast) in params[from..].iter_mut().zip(generics) {
-            for bound in &ast.bounds {
-                match self.trait_ref(bound, scope) {
-                    Some(bound) if !param.bounds.contains(&bound) => param.bounds.push(bound),
-                    Some(_) => {}
-                    None => {
-                        self.unbound.insert((scope.module, param.name));
-                    }
-                }
-            }
+        if generics.iter().all(|g| g.bounds.is_empty()) {
+            return;
+        }
+        let hidden = params.iter().rev().take_while(|p| !p.is_written());
+        let from = params.len() - hidden.count() - generics.len();
+        for (at, ast) in (from..).zip(generics) {
+            let name = ast.name.name;
+            let root = (scope.names[at].1, name.as_str());
+            self.bounds_at(at, root, name, &ast.bounds, params, scope);
         }
     }
 
-    /// `Comparable`, `Into<int>`
+    /// `Comparable`, `Into<int>`: the trait with the type arguments that are written, without its types.
     pub fn trait_ref(
         &mut self,
         ty: &'a ast::Type,
@@ -731,11 +778,11 @@ impl<'a> Checker<'a> {
                 return None;
             }
         };
-        let args: Vec<TyId> = args.iter().map(|a| self.written(a, scope)).collect();
-        let wanted = match &self.traits[id] {
-            Some(place) => place.ast.generics.len(),
-            None => 0,
-        };
+        let is_type =
+            |ty: &&ast::Type| !matches!(ty.kind, TypeKind::Given(..) | TypeKind::Asked(..));
+        let args = args.iter().filter(is_type);
+        let args: Vec<TyId> = args.map(|a| self.written(a, scope)).collect();
+        let wanted = self.written_params(id);
         if wanted != args.len() {
             self.wrong_args(ty.span, name, wanted, args.len());
             return None;
@@ -786,6 +833,7 @@ impl<'a> Checker<'a> {
             module,
             names: names.clone(),
             this: None,
+            of: None,
         }
     }
 

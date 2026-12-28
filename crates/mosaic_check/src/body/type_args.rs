@@ -21,7 +21,8 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let written: Vec<TyId> = given.type_args.iter().map(|t| self.written(t)).collect();
-        let free: Vec<usize> = (0..known.len()).filter(|i| known[*i].is_none()).collect();
+        let is_free = |i: &usize| known[*i].is_none() && sig.generics[*i].is_written();
+        let free: Vec<usize> = (0..known.len()).filter(is_free).collect();
         if free.len() != written.len() {
             *failed = true;
             let first = given.type_args[0].span;

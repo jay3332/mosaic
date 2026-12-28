@@ -46,7 +46,13 @@ impl Checker<'_> {
                         || self.lang.hashed == Some(of) && has_bound(g, hashable, &[])
                 }) || self.may_have_more(ty, env);
             }
-            Ty::SelfTy => return env.this_trait == Some(of),
+            Ty::SelfTy => {
+                let Some(own) = env.this_trait else {
+                    return false;
+                };
+                let mut above = self.traits_above(own).into_iter();
+                return own == of || above.any(|(id, theirs)| id == of && theirs == args);
+            }
             _ => {}
         }
         if self.lang.hashed == Some(of) {
@@ -63,11 +69,9 @@ impl Checker<'_> {
             {
                 continue;
             }
-            let bounds: Vec<_> = implementation
-                .generics
-                .iter()
-                .map(|g| g.bounds.clone())
-                .collect();
+            let generics = implementation.generics.clone();
+            self.fill_params(&generics, &mut found, env);
+            let bounds: Vec<_> = generics.into_iter().map(|g| g.bounds).collect();
             let known: Vec<TyId> = found
                 .iter()
                 .map(|a| a.unwrap_or(TypeTable::ERROR))

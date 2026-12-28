@@ -414,6 +414,7 @@ impl<'c, 'a> Body<'c, 'a> {
             module: env.module,
             names,
             this,
+            of: env.this_trait,
         };
         c.bodies += 1;
         let number = c.bodies;

@@ -218,6 +218,9 @@ impl<'a> Body<'_, 'a> {
             let ty = self.c.ty(Ty::Param(i as u32, name));
             return Some(Named::Param(ty));
         }
+        if let Some((ty, _)) = self.c.type_alone(name, &self.scope) {
+            return Some(Named::Param(ty));
+        }
         if let Some(comp) = self.comp() {
             let sort = self.c.comps[comp].sort;
             // The default of a parameter doesn't see the others, as in a function.
@@ -770,6 +773,21 @@ impl<'a> Body<'_, 'a> {
                 object,
                 name,
                 optional: false,
+            } if self.starts_with_type(object) => {
+                let Some(Prefix::Type(TypeOrName::Type(ty))) = self.prefix(object) else {
+                    return None;
+                };
+                let found = self.c.types_named(ty, name.name, &self.scope);
+                let (found, def) = found.into_iter().next()?;
+                if let Some(def) = def {
+                    self.c.index.refer(name.span, def);
+                }
+                Some(Prefix::Type(TypeOrName::Type(found)))
+            }
+            ast::ExprKind::Member {
+                object,
+                name,
+                optional: false,
             } => match self.module_prefix(object)? {
                 Prefix::Other(id) => {
                     if !self.c.is_event_type(id, name.name) {
@@ -789,6 +807,27 @@ impl<'a> Body<'_, 'a> {
             },
             _ => None,
         }
+    }
+
+    /// Whether a chain of names starts with a type, such as `S` in `S.Item.zero`.
+    fn starts_with_type(&mut self, e: &ast::Expr) -> bool {
+        let mut root = e;
+        while let ast::ExprKind::Member { object, .. } = &root.kind {
+            root = object;
+        }
+        let ast::ExprKind::Name(symbol) = &root.kind else {
+            return false;
+        };
+        matches!(
+            self.find(*symbol),
+            Some(
+                Named::Param(_)
+                    | Named::Entry(Entry {
+                        def: Def::Type(_),
+                        ..
+                    })
+            )
+        )
     }
 
     /// Whether a chain of names starts with a module or component, without a report if it doesn't.
