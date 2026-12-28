@@ -7,6 +7,7 @@ use mosaic_ir::{
 };
 use mosaic_syntax::ast;
 
+use super::changes::Changes;
 use super::expr::{can_be_none, lacks_else};
 use super::flexible::{is_flexible, is_float_literal, is_int_arithmetic};
 use super::pattern::{Lowered, Role};
@@ -524,6 +525,10 @@ impl<'a> Body<'_, 'a> {
             facts: self.flow.fork(),
         };
         self.flow.back(before.clone());
+        if self.flow.is_on() {
+            let changes = self.changes_of(&condition);
+            self.end_changed(&changes);
+        }
         self.assume(&condition, false);
         let otherwise = self.flow.fork();
         (condition, then, otherwise, before)
@@ -689,6 +694,8 @@ impl<'a> Body<'_, 'a> {
         let opened = self.opened_name(&m.value, value);
         let mut is_some = false;
         let mut present = Vec::new();
+        // What the guards before have changed since the value was read.
+        let mut changes = Changes::default();
         for (i, arm) in m.arms.iter().enumerate() {
             // What the arms before don't match.
             let rest = self.flow.fork();
@@ -698,13 +705,18 @@ impl<'a> Body<'_, 'a> {
             self.binding = blocks.map(|b| b[i]);
             let Lowered { ir, pat, .. } = self.pattern(&arm.pattern, ty, true, Role::Arm);
             all_right &= self.c.diagnostics.len() == reported;
-            self.matched(value, &ir, true);
+            let is_known = !self.is_changed(value, &changes);
+            if is_known {
+                self.matched(value, &ir, true);
+            }
             if is_some
                 && let Some(opened) = opened
                 && let Some(var) = self.name_in_arm(opened, arm, from)
             {
                 let whole = Pattern::Some(Box::new(Pattern::Bind(var)));
-                self.matched(value, &whole, false);
+                if is_known {
+                    self.matched(value, &whole, false);
+                }
                 present.push((i, whole));
             }
             self.binding = None;
@@ -719,8 +731,18 @@ impl<'a> Body<'_, 'a> {
             let names = self.names.split_off(from);
             self.block = outer;
             let facts = self.flow.back(rest);
+            if let Some(guard) = guard
+                .as_ref()
+                .filter(|_| blocks.is_none() && self.flow.is_on())
+            {
+                let changed = self.changes_of(&guard.expr);
+                self.end_changed(&changed);
+                changes.add(changed);
+            }
             if guard.is_none() {
-                self.not_matched(value, &ir);
+                if is_known {
+                    self.not_matched(value, &ir);
+                }
                 is_some |= takes_none(&ir);
             }
             arms.push(patterns::Arm {

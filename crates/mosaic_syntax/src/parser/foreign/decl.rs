@@ -183,6 +183,11 @@ impl Parser<'_> {
     fn attribute(&mut self) {
         let start = self.tok.span.start;
         let newline = self.tok.newline_before;
+        if self.is_annotation() {
+            self.misplaced_annotation();
+            self.tok.newline_before |= newline;
+            return;
+        }
         self.bump();
         self.bump();
         while self.at(T::Dot) && self.nth(1).is_word() {

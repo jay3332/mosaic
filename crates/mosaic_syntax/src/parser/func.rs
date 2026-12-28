@@ -333,10 +333,11 @@ impl Parser<'_> {
         if is_out {
             self.bump();
         }
-        let is_mutating = self.param_changes();
-        if self.odd_param_start() {
+        if self.receiver() {
             return None;
         }
+        let is_mutating = self.param_changes();
+        self.odd_param_start();
         if self.at_type_then_name() {
             return Some(Param {
                 is_mutating,
