@@ -30,17 +30,23 @@ impl Checker<'_> {
             c: self,
             program: &self.program,
             found: Vec::new(),
+            there: Set::default(),
         };
         read::walk_program(&mut finder, &self.program);
+        // The others are in code with an error, which says nothing about what happens to them.
+        let there = finder.there;
         let mut used_at_once: Set<Span> = Set::default();
         for Given { lambda, left } in finder.found {
             if !left.into_iter().any(|ty| self.holds_function(ty)) {
                 used_at_once.insert(lambda);
             }
         }
+        let is_strict = self.is_strict();
         for stale in pending {
-            let can_be_kept =
-                |lambda: &Option<Span>| lambda.is_none_or(|l| !used_at_once.contains(&l));
+            let is_there = |lambda: &Span| !is_strict || there.contains(lambda);
+            let can_be_kept = |lambda: &Option<Span>| {
+                lambda.is_none_or(|l| is_there(&l) && !used_at_once.contains(&l))
+            };
             if stale.lambdas.iter().any(can_be_kept) {
                 self.report(stale.diagnostic);
             }
@@ -59,6 +65,8 @@ struct Finder<'p> {
     c: &'p Checker<'p>,
     program: &'p Program,
     found: Vec<Given>,
+    /// All lambdas of the program.
+    there: Set<Span>,
 }
 
 impl Finder<'_> {
@@ -132,6 +140,9 @@ impl Finder<'_> {
 
 impl Visitor for Finder<'_> {
     fn expr(&mut self, e: &Expr) {
+        if let ExprKind::Closure(func, _) | ExprKind::Background(func, _) = &e.kind {
+            self.there.insert(self.program.funcs[*func].span);
+        }
         match &e.kind {
             ExprKind::Await(tasks) => {
                 let tasks = match &tasks.kind {

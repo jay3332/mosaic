@@ -147,8 +147,12 @@ impl<'a> Checker<'a> {
         // `url.encode(url)`: the value has the name of the module, and the nearer name counts.
         let module = self.text(object);
         if ["json", "url"].contains(&module) && [sym().encode, sym().decode].contains(&name.name) {
+            let hidden = match self.is_strict() {
+                true => format!("the module `std.{module}`"),
+                false => format!("the `{module}` of the library"),
+            };
             self.report(diagnostic.note(format!(
-                "a value here has the name `{module}`, so the `{module}` of the library can't be reached: give the value another name"
+                "a value here has the name `{module}`, so {hidden} can't be reached: give the value another name"
             )));
             return;
         }
@@ -339,7 +343,7 @@ impl<'a> Checker<'a> {
 
     /// Whether a function that stands by itself in the library has this name and gives a type.
     fn is_made_by(&self, ty: TyId, name: Symbol) -> bool {
-        match self.prelude.get(&name).map(|entry| entry.def) {
+        match self.library.get(&name).map(|entry| entry.def) {
             Some(Def::Func(func)) => self.sig(func).ret == ty,
             _ => false,
         }

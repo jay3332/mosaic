@@ -228,8 +228,18 @@ impl<'a> Body<'_, 'a> {
     /// Checks arguments of something that is wrong itself, so that names in them count as used. Gives the types of those that
     /// are values.
     pub(super) fn quietly(&mut self, given: Given<'a>) -> Vec<Option<TyId>> {
-        let mut types = Vec::with_capacity(given.args.len());
-        for arg in given.args {
+        let types = self.quiet_arguments(given.args);
+        if let Some(children) = given.children {
+            let marks = self.c.diagnostics.len();
+            self.view_value(children.span, |b, out| b.views(children, out));
+            self.keep_missing_imports(marks);
+        }
+        types
+    }
+
+    fn quiet_arguments(&mut self, args: &'a [ast::Arg]) -> Vec<Option<TyId>> {
+        let mut types = Vec::with_capacity(args.len());
+        for arg in args {
             types.push(match &arg.kind {
                 ast::ArgKind::Value { value, .. } => Some(self.quietly_expr(value).ty),
                 ast::ArgKind::When(value, _) => {
@@ -240,15 +250,32 @@ impl<'a> Body<'_, 'a> {
                     self.quietly_handler(handler);
                     None
                 }
-                ast::ArgKind::Use(_) => None,
+                ast::ArgKind::Use(used) => {
+                    if self.c.is_strict() {
+                        if let Some(first) = used.name.parts.first() {
+                            self.c.lookup(self.env.module, first.name);
+                        }
+                        self.quiet_arguments(used.args.as_deref().unwrap_or_default());
+                    }
+                    None
+                }
             });
         }
-        if let Some(children) = given.children {
-            let marks = self.c.diagnostics.len();
-            self.view_value(children.span, |b, out| b.views(children, out));
-            self.c.diagnostics.truncate(marks);
-        }
         types
+    }
+
+    /// Takes back what was said since `marks`, except which imports are missing: whoever writes one of them wants to write all.
+    fn keep_missing_imports(&mut self, marks: usize) {
+        let new = self.c.diagnostics.split_off(marks);
+        if !self.c.is_strict() {
+            return;
+        }
+        let is_missing = |d: &Diagnostic| {
+            d.code == "name.unknown" && d.fixes.iter().any(|fix| fix.title.starts_with("import "))
+        };
+        self.c
+            .diagnostics
+            .extend(new.into_iter().filter(is_missing));
     }
 
     /// Checks a handler of an event that nothing has, so that the names in it are known. What it gets can be anything.
@@ -274,7 +301,7 @@ impl<'a> Body<'_, 'a> {
         self.leave();
         self.flow.back(facts);
         self.flow.proved.truncate(proved);
-        self.c.diagnostics.truncate(marks);
+        self.keep_missing_imports(marks);
     }
 
     /// Checks a value that stands in a wrong place, so that names in it count as used.

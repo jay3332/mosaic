@@ -726,6 +726,12 @@ impl<'a> Body<'_, 'a> {
                     self.prove_left(Some((error, wanted, Some(case))), ret, mark);
                     return Some(Some(case));
                 }
+                // A type that isn't known could be the one.
+                if let Ty::Enum(id, _) = *self.c.kind(wanted)
+                    && self.has_unknown_case(id)
+                {
+                    return None;
+                }
                 let (from, to) = (self.show(error), self.show(wanted));
                 self.report(
                     Diagnostic::error(
@@ -820,6 +826,13 @@ impl<'a> Body<'_, 'a> {
             )
             .note("`let x = … else { … }` says what happens without a value"),
         );
+    }
+
+    /// Whether a case of an enum holds something of a type that isn't known.
+    fn has_unknown_case(&mut self, id: EnumId) -> bool {
+        let cases = self.c.program.enums[id].cases.clone();
+        let mut parts = cases.iter().flat_map(|case| &case.payload);
+        parts.any(|(_, ty)| self.c.is_unclear(*ty))
     }
 
     /// The only case with a single part of a type.

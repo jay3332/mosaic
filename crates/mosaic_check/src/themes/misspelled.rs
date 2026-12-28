@@ -45,7 +45,7 @@ impl Checker<'_> {
             if used.contains(&info.def) {
                 continue;
             }
-            let whole = self.program.tokens[id].name.as_str();
+            let whole = self.token_name(id).as_str();
             let Some((group, _)) = whole.split_once('.') else {
                 continue;
             };

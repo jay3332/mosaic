@@ -9,7 +9,7 @@ use mosaic_package::Standards;
 use mosaic_syntax::Parsed;
 
 use crate::assets::Elsewhere;
-use crate::library::{Reach, reach};
+use crate::library::{Home, Reach, home_of, is_small, reach};
 
 include!(concat!(env!("OUT_DIR"), "/std.rs"));
 
@@ -78,6 +78,8 @@ pub struct Project {
     pub(crate) listed: crate::assets::Listed,
     /// `[standards]` in the `mosaic.toml` of the package that is built.
     standards: Standards,
+    /// Files know only the names of [`crate::library::PRELUDE`] without an import, and not the whole library.
+    has_small_prelude: bool,
 }
 
 define_index! {
@@ -111,6 +113,7 @@ impl Project {
             files: IndexVec::new(),
             listed: Default::default(),
             standards: Standards::default(),
+            has_small_prelude: is_small(),
         };
         project.packages.push(Package {
             name: "std".into(),
@@ -128,6 +131,16 @@ impl Project {
             project.add_file(STD_PACKAGE, path, *text);
         }
         project
+    }
+
+    /// Whether files know only a small part of the library without an import. `MOSAIC_PRELUDE=small` says it, until it is always so.
+    pub fn has_small_prelude(&self) -> bool {
+        self.has_small_prelude
+    }
+
+    /// Lets files know only a small part of the library without an import, whatever the environment says.
+    pub fn use_small_prelude(&mut self) {
+        self.has_small_prelude = true;
     }
 
     /// A project whose only package is a single file.
@@ -377,16 +390,35 @@ impl Project {
         &self.packages[package].name
     }
 
-    /// How a file is written in the imports of another one: `cards.track_row`, or `charts.axis` in a package that is found
-    /// under the name `charts`. `None` if it can't be imported there, for what needs no import, as nearly all of the standard library,
-    /// and for files with data.
-    pub fn import_path(&self, file: FileId, from: FileId) -> Option<String> {
+    /// How the module that exports a name of a file is written in the imports of another one: `cards.track_row`, `charts.axis` in a package that
+    /// is found under the name `charts`, or `std.ui` for the library. `None` if it can't be imported there, as what needs no import, and for
+    /// files with data.
+    ///
+    /// ```
+    /// let mut project = mosaic_check::Project::new();
+    /// let app = project.add_package("app", "");
+    /// let main = project.add_file(app, "main.mos", "");
+    /// let types = project.find("std/core/types.mos").unwrap();
+    /// assert_eq!(project.import_path("Point", types, main).as_deref(), Some("std.drawing"));
+    /// assert_eq!(project.import_path("Order", types, main), None);
+    /// ```
+    pub fn import_path(&self, name: &str, file: FileId, from: FileId) -> Option<String> {
+        if !self.is_std(file) {
+            return self.path_from(file, from);
+        }
+        match home_of(&self.module_path(file), name)? {
+            Home::Module(module) => Some(format!("std.{module}")),
+            Home::Prelude | Home::Behind => None,
+        }
+    }
+
+    /// The same for a file as a whole, which is a module by itself. Of the library, only a few are.
+    pub fn path_from(&self, file: FileId, from: FileId) -> Option<String> {
         if SourceMap::is_found(file) || SourceMap::is_found(from) {
             return None;
         }
         let (to, from) = (&self.files[FileIx(file.0)], &self.files[FileIx(from.0)]);
-        let path = without_ending(&to.path).unwrap_or(&to.path);
-        let path = path.replace('/', ".");
+        let path = self.module_path(file);
         if to.package == from.package {
             return Some(path);
         }
@@ -403,6 +435,12 @@ impl Project {
             true => path,
             false => format!("{name}.{path}"),
         })
+    }
+
+    /// The path of a file as a module in its package: `cards.track_row`.
+    pub(crate) fn module_path(&self, file: FileId) -> String {
+        let path = &self.files[FileIx(file.0)].path;
+        without_ending(path).unwrap_or(path).replace('/', ".")
     }
 
     /// Whether a file belongs to the standard library.

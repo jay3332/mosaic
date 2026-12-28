@@ -914,6 +914,34 @@ extend Theme {
   intrinsic computed light: Theme
 }
 
+/// What every program has: a ground, a text, a ring, light and dark. Every theme without a parent extends it.
+export theme Plain {
+  look {
+    /// Dark backgrounds with light text.
+    dark: bool = false
+  }
+  color {
+    /// The background of a window.
+    surface: Color = if look.dark { #0f1216 } else { #fdfdff }
+    /// Text that says no color of its own.
+    text: Color = if look.dark { #eceff3 } else { #151a20 }
+    /// The ring around what has the keyboard.
+    focus: Color = if look.dark { #6ca4ff } else { #2d74e8 }
+  }
+  font {
+    /// Text to read.
+    body: Font = Font("system", size: 16px, line: 24px)
+  }
+  motion {
+    /// Things that change size or place.
+    settle: Motion = spring(stiffness: 420.0, damping: 38.0)
+    /// Things that appear.
+    enter: Motion = ease_out(220ms)
+    /// Things that go away, a little faster.
+    exit: Motion = ease_out(140ms)
+  }
+}
+
 /// A picture.
 export intrinsic type image
 

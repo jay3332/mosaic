@@ -494,21 +494,22 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
     if let Some(name) = &around.theme {
         dark_form(program, name);
     }
-    let called = |name: &str| theme_called(program, name);
-    let own_dark = around.theme.as_ref().map(|name| format!("{name}Dark"));
     // Light and dark, and the same in a terminal.
-    let names = match (&around.theme, &program.app) {
+    let themes = match (&around.theme, &program.app) {
         (Some(name), _) => {
-            let dark = own_dark.as_deref().unwrap_or(name);
-            [name.as_str(), dark, name, dark]
+            let Some(theme) = theme_called(program, name) else {
+                return;
+            };
+            let dark = theme_called(program, &format!("{name}Dark")).unwrap_or(theme);
+            [theme, dark, theme, dark]
         }
         (None, Some(_)) => return in_terminal(program, around),
-        (None, None) => ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"],
+        (None, None) if program.themes.is_empty() => return,
+        (None, None) => {
+            let usual = program.usual;
+            [usual.light, usual.dark, usual.terminal, usual.terminal_dark]
+        }
     };
-    let Some(first) = called(names[0]) else {
-        return;
-    };
-    let themes = names.map(|name| called(name).unwrap_or(first));
     let [theme, dark_theme, terminal_theme, terminal_dark_theme] = themes;
     let app = program.app.take().unwrap_or_else(|| App {
         name: Symbol::new(""),
@@ -555,11 +556,8 @@ fn in_terminal(program: &mut Program, around: &Surroundings) {
 
 /// Lets the program begin at an address: that is what the history of `router` starts with.
 fn go_to(program: &mut Program, address: &str) {
-    let router = program
-        .services
-        .iter()
-        .find(|service| service.name == "router");
-    let Some(comp) = router.and_then(|service| service.default) else {
+    let router = program.library_service("router");
+    let Some(comp) = router.and_then(|(_, service)| service.default) else {
         return;
     };
     let cells = &mut program.comps[comp].cells;
@@ -597,7 +595,7 @@ fn with_importers(workspace: &Workspace, mut files: BTreeSet<FileId>) -> BTreeSe
             if files.contains(&other) {
                 continue;
             }
-            let Some(path) = project.import_path(file, other) else {
+            let Some(path) = project.path_from(file, other) else {
                 continue;
             };
             let items = &project.parsed(other).module.items;

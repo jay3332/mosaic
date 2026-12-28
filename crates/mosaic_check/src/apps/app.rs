@@ -88,7 +88,7 @@ impl<'a> Checker<'a> {
     fn this_app(&mut self, module: ModuleId, ast: &'a ast::App) {
         let package = &self.project.packages[self.modules[module].package];
         let name = ast.name.name;
-        let base = self.std_theme("Base").unwrap_or(ThemeId(0));
+        let base = self.usual_theme().unwrap_or(ThemeId(0));
         let app = mosaic_ir::App {
             name,
             id: usual_id(&package.name),

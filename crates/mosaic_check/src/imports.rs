@@ -2,12 +2,15 @@
 
 use crate::checker::Checker;
 use crate::collect::ModuleTree;
-use crate::decl::{Def, Entry, Imported, ModuleId};
-use crate::library::{Reach, imported, reach};
+use crate::decl::{Def, Entry, Imported, Inside, ModuleId};
+use crate::library::{EVERYTHING, LIBRARY, formerly, imported_formerly};
 use crate::project::PackageId;
-use crate::syms::sym;
+use crate::tokens::BASE;
+use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_syntax::ast::{self, Ident, Item, ItemKind};
+
+mod public;
 
 impl<'a> Checker<'a> {
     pub(crate) fn imports(&mut self, module: ModuleId, tree: &ModuleTree) {
@@ -32,7 +35,7 @@ impl<'a> Checker<'a> {
         let whole = first.span.to(last.span);
         let found = self.find_module(module, &import.path, tree);
         let target = match found {
-            Some(id) if id == module => {
+            Some(Inside::Module(id)) if id == module => {
                 self.report(Diagnostic::error(
                     "import.unknown_module",
                     whole,
@@ -40,10 +43,11 @@ impl<'a> Checker<'a> {
                 ));
                 None
             }
-            Some(id) => {
-                let to = self.modules[id].def;
-                self.index.refer(last.span, to);
-                Some(id)
+            Some(inside) => {
+                if let Some(to) = self.definition_of(inside.def()) {
+                    self.index.refer(last.span, to);
+                }
+                Some(inside)
             }
             None => {
                 // Of what others import, only what matters is there.
@@ -54,37 +58,54 @@ impl<'a> Checker<'a> {
             }
         };
         let Some(names) = &import.names else {
-            let def = target.map_or(Def::Error, Def::Module);
-            self.bind_import(module, *last, last.span, def, item, true);
+            let def = target.map_or(Def::Error, Inside::def);
+            self.bind_import(module, *last, last.span, (def, target), item, true);
             return;
         };
         for one in names {
             let bound = one.alias.unwrap_or(one.name);
             let def = match target {
-                Some(target) => self.import_item(module, one.name, target, item, names.len()),
+                Some(Inside::Module(target)) => {
+                    self.import_item(module, one.name, target, item, names.len())
+                }
+                Some(Inside::Public(target)) => self.import_public(module, one, target, item),
                 None => Def::Error,
             };
             let span = one
                 .alias
                 .map_or(one.name.span, |a| one.name.span.to(a.span));
-            self.bind_import(module, bound, span, def, item, names.len() == 1);
+            self.bind_import(module, bound, span, (def, target), item, names.len() == 1);
         }
     }
 
-    fn find_module(&self, from: ModuleId, path: &[Ident], tree: &ModuleTree) -> Option<ModuleId> {
+    /// The module that a path leads to: one of the library if it begins with `std`, or else one of the package, or else one of a dependency.
+    pub(crate) fn find_module(
+        &self,
+        from: ModuleId,
+        path: &[Ident],
+        tree: &ModuleTree,
+    ) -> Option<Inside> {
         let package = self.modules[from].package;
         let first = path[0].name;
-        let find = |package: PackageId, path: &[Ident]| {
-            let parts: Vec<&str> = path.iter().map(|p| p.name.as_str()).collect();
-            let id = *tree.paths.get(&(package, Symbol::new(&parts.join("."))))?;
-            (self.modules[id].path == parts.join(".")).then_some(id)
+        let parts: Vec<&str> = path.iter().map(|part| part.name.as_str()).collect();
+        if first == LIBRARY && !self.has_own_std(from, tree) {
+            let public = || match parts[1..] {
+                [name] => self.public_called(name).map(Inside::Public),
+                _ => None,
+            };
+            return self.former(&parts).or_else(public);
+        }
+        let find = |package: PackageId, path: &[&str]| {
+            let path = path.join(".");
+            let id = *tree.paths.get(&(package, Symbol::new(&path)))?;
+            (self.modules[id].path == path).then_some(id)
         };
-        // What a module has itself, it can only want from somewhere else: `markdown.mos` can import the `markdown` of the library.
+        // What a module has itself, it can only want from somewhere else.
         let mut itself = None;
         if tree.tops.contains(&(package, first)) {
-            let found = find(package, path);
+            let found = find(package, &parts);
             if found != Some(from) {
-                return found;
+                return found.map(Inside::Module);
             }
             itself = found;
         }
@@ -93,20 +114,36 @@ impl<'a> Checker<'a> {
             .iter()
             .find(|(name, _)| *name == first.as_str())
         {
-            return find(*on, if path.len() == 1 { path } else { &path[1..] });
-        }
-        if path.len() == 1 && [sym().json, sym().url].contains(&first) {
-            return match self.prelude.get(&first)?.def {
-                Def::Module(id) => Some(id),
-                _ => itself,
+            let inside = if parts.len() == 1 {
+                &parts[..]
+            } else {
+                &parts[1..]
             };
+            return find(*on, inside).map(Inside::Module);
         }
-        // A part of the library with common names, such as `markdown`, and `std.icons.all`.
-        let text: Vec<&str> = path.iter().map(|part| part.name.as_str()).collect();
-        let wanted = Reach::Import(&text.join("."));
+        self.former(&parts).or(itself.map(Inside::Module))
+    }
+
+    /// Whether `std` is a folder or a dependency of the program, which comes first as long as files know the whole library.
+    fn has_own_std(&self, module: ModuleId, tree: &ModuleTree) -> bool {
+        let package = self.modules[module].package;
+        let mut dependencies = self.project.packages[package].dependencies.iter();
+        let is_there = tree.tops.contains(&(package, Symbol::new(LIBRARY)))
+            || dependencies.any(|(name, _)| name == LIBRARY);
+        is_there && !self.is_strict()
+    }
+
+    /// The file of the library that a path meant before there were public modules, as long as that is allowed.
+    fn former(&self, path: &[&str]) -> Option<Inside> {
+        let public = formerly(&path.join(".")).filter(|_| !self.is_strict())?;
+        // It is as old as the public modules, so it has always brought all that is in it.
+        if public == "num" {
+            return None;
+        }
+        let file = self.publics[self.public_called(public)?].about.main();
         let mut modules = self.modules.iter_enumerated();
-        let found = modules.find(|(_, m)| m.is_std && reach(&m.path) == wanted);
-        found.map(|(id, _)| id).or(itself)
+        let (id, _) = modules.find(|(_, module)| module.is_std && module.path == file)?;
+        Some(Inside::Module(id))
     }
 
     fn unknown_module(
@@ -119,6 +156,10 @@ impl<'a> Checker<'a> {
     ) {
         let text = self.text(whole).to_string();
         let package = self.modules[module].package;
+        if import.path[0].name == LIBRARY && self.is_strict() {
+            self.unknown_public(item, import, whole);
+            return;
+        }
         let mut diagnostic = Diagnostic::error(
             "import.unknown_module",
             whole,
@@ -129,10 +170,13 @@ impl<'a> Checker<'a> {
         if import.names.is_none()
             && !before.is_empty()
             && let Some(owner) = self.find_module(module, before, tree)
-            && let Some(entry) = self.modules[owner].names.get(&last.name)
+            && let Some(entry) = self.names_in(owner).get(&last.name)
             && entry.exported
         {
-            let owner = &self.modules[owner].path;
+            let owner = match owner {
+                Inside::Module(id) => self.modules[id].path.clone(),
+                Inside::Public(_) => self.path_of(owner),
+            };
             let dot = Span::new(
                 last.span.file,
                 before[before.len() - 1].span.end,
@@ -172,12 +216,18 @@ impl<'a> Checker<'a> {
             }
         }
         let first = import.path[0].name;
-        if first.as_str() == "std" && !tree.tops.contains(&(package, first)) {
+        if first == LIBRARY && !tree.tops.contains(&(package, first)) {
             self.report(diagnostic.note(format!(
                 "of the standard library only {} are imported; everything else is known without an import",
-                crate::text::list_of_names(imported())
+                crate::text::list_of_names(imported_formerly())
             )));
             return;
+        }
+        if !is_folder && self.is_strict() {
+            diagnostic = match self.meant_public(item, import, whole, diagnostic) {
+                Ok(done) => return self.report(done),
+                Err(diagnostic) => *diagnostic,
+            };
         }
         let paths = self
             .modules
@@ -209,9 +259,11 @@ impl<'a> Checker<'a> {
         } else if self.modules[module].is_std || import.path.len() > 1 {
             diagnostic = diagnostic.note("a path leads from the source root of the package to a file: `cards.track_row` is `cards/track_row.mos`");
         } else {
-            diagnostic = diagnostic.note("other packages are listed under `[dependencies]` in mosaic.toml; most of the standard library needs no import");
+            diagnostic = diagnostic.note(match self.is_strict() {
+                true => "other packages are listed under `[dependencies]` in mosaic.toml, and the modules of the standard library begin with `std`",
+                false => "other packages are listed under `[dependencies]` in mosaic.toml; most of the standard library needs no import",
+            });
         }
-        let _ = item;
         self.report(diagnostic);
     }
 
@@ -224,7 +276,7 @@ impl<'a> Checker<'a> {
         item: &Item,
         count: usize,
     ) -> Def {
-        let path = self.modules[target].written_path();
+        let path = self.path_of(Inside::Module(target));
         if let Some(entry) = self.modules[target].names.get(&name.name).copied()
             && entry.import.is_none()
         {
@@ -235,6 +287,9 @@ impl<'a> Checker<'a> {
             } else {
                 self.not_exported(name, target, entry);
             }
+            return entry.def;
+        }
+        if let Some(entry) = self.beside_file(target, name.name) {
             return entry.def;
         }
         let mut diagnostic = Diagnostic::error(
@@ -259,33 +314,39 @@ impl<'a> Checker<'a> {
         {
             diagnostic = moved;
         } else {
-            let names = self.modules[target].names.iter();
-            let names = names.filter(|(_, e)| e.exported && e.import.is_none());
-            // What the same line imports already isn't meant.
-            let written = match &item.kind {
-                ItemKind::Import(import) => import.names.as_deref().unwrap_or_default(),
-                _ => &[],
-            };
-            let names =
-                names.filter(|(name, _)| !written.iter().any(|one| one.name.name == **name));
-            let mut names: Vec<&str> = names.map(|(name, _)| name.as_str()).collect();
-            names.sort_unstable();
-            if let Some(better) = crate::text::similar(name.name.as_str(), names.iter().copied()) {
-                diagnostic = diagnostic.fix(
-                    FixStatus::Likely,
-                    format!("import `{better}`"),
-                    name.span,
-                    better,
-                );
-            }
+            diagnostic = self.with_similar_item(diagnostic, name, Inside::Module(target), item);
         }
         self.report(diagnostic);
         Def::Error
     }
 
+    /// Adds to an error about an import that something with a similar name could be meant.
+    fn with_similar_item(
+        &self,
+        diagnostic: Diagnostic,
+        name: Ident,
+        target: Inside,
+        item: &Item,
+    ) -> Diagnostic {
+        // What the same line imports already isn't meant.
+        let written = match &item.kind {
+            ItemKind::Import(import) => import.names.as_deref().unwrap_or_default(),
+            _ => &[],
+        };
+        let mut names = self.exported_names(target);
+        names.retain(|name| !written.iter().any(|one| one.name.name == *name));
+        match crate::text::similar(name.name.as_str(), names) {
+            Some(better) => {
+                let title = format!("import `{better}`");
+                diagnostic.fix(FixStatus::Likely, title, name.span, better)
+            }
+            None => diagnostic,
+        }
+    }
+
     /// Reports the use of an item that its module keeps to itself.
     pub fn not_exported(&mut self, name: Ident, target: ModuleId, entry: Entry) {
-        let path = self.modules[target].written_path();
+        let path = self.path_of(Inside::Module(target));
         let mut diagnostic = Diagnostic::error(
             "import.not_exported",
             name.span,
@@ -319,7 +380,7 @@ impl<'a> Checker<'a> {
         module: ModuleId,
         name: Ident,
         span: Span,
-        def: Def,
+        (def, from): (Def, Option<Inside>),
         item: &Item,
         alone: bool,
     ) {
@@ -330,6 +391,7 @@ impl<'a> Checker<'a> {
         self.modules[module].imports.push(Imported {
             name: name.name,
             span,
+            from,
             item: item.span,
             alone,
             // What couldn't be found was reported already.
@@ -378,6 +440,36 @@ impl<'a> Checker<'a> {
         names.insert(name.name, entry);
     }
 
+    /// The change that takes a name out of the braces of an import, with its comma, or the whole import if there is no other.
+    pub fn without_name(&self, item: &Item, name: Span) -> Edit {
+        let line = Edit {
+            span: self.whole_line(item.span),
+            text: String::new(),
+        };
+        let ItemKind::Import(import) = &item.kind else {
+            return line;
+        };
+        let names = import.names.as_deref().unwrap_or_default();
+        let span = |i: usize| {
+            let one = names.get(i)?;
+            Some(one.name.span.to(one.alias.unwrap_or(one.name).span))
+        };
+        let at = names.iter().position(|one| one.name.span == name);
+        let Some((at, own)) = at.and_then(|at| Some((at, span(at)?))) else {
+            return line;
+        };
+        // With the comma after it, or the one before the last name.
+        let span = match (span(at + 1), at.checked_sub(1).and_then(span)) {
+            (Some(next), _) => Span::new(own.file, own.start, next.start),
+            (None, Some(before)) => Span::new(own.file, before.end, own.end),
+            (None, None) => return line,
+        };
+        Edit {
+            span,
+            text: String::new(),
+        }
+    }
+
     /// A span with the line break after it, for something that takes whole lines.
     pub fn whole_line(&self, span: Span) -> Span {
         let text = &self.project.sources.file(span.file).text;
@@ -398,22 +490,40 @@ impl<'a> Checker<'a> {
             if self.is_known_right(id) {
                 continue;
             }
+            let for_tokens = self.import_for_tokens(id);
+            let is_used = |i: usize| {
+                let import = &module.imports[i];
+                let is_known = self.why_known_anyway(id, import).is_some();
+                import.used && !is_known || for_tokens == Some(i)
+            };
             for (i, import) in module.imports.iter().enumerate() {
-                if import.used {
+                let is_base = import.name == BASE;
+                if is_used(i) && (import.used || is_base) {
                     continue;
                 }
                 let mut diagnostic = Diagnostic::warning(
                     "import.unused",
                     import.span,
-                    format!("nothing in this module uses `{}`", import.name),
+                    match self.why_known_anyway(id, import) {
+                        Some(why) => format!("`{}` is {why}", import.name),
+                        None if is_used(i) => {
+                            format!("`{}` isn't used, but tokens of `std.ui` are", import.name)
+                        }
+                        None => format!("nothing in this module uses `{}`", import.name),
+                    },
                 );
                 // When a whole `{…}` is unused, one fix removes it all.
-                let others = module
-                    .imports
-                    .iter()
-                    .filter(|other| other.item == import.item);
-                let all_unused = others.clone().all(|other| !other.used);
-                if import.alone || all_unused {
+                let others = module.imports.iter().enumerate();
+                let others = others.filter(|(_, other)| other.item == import.item);
+                let all_unused = others.map(|(other, _)| other).all(|other| !is_used(other));
+                if is_used(i) {
+                    let (at, new) = match import.span == import.item || !self.has_braces(import) {
+                        true => (import.item, format!("import std.ui.{{{BASE}}}")),
+                        false => (import.span, BASE.to_owned()),
+                    };
+                    let title = format!("import `{BASE}`, the theme with these tokens");
+                    diagnostic = diagnostic.fix(FixStatus::Certain, title, at, new);
+                } else if import.alone || all_unused {
                     let line = self.whole_line(import.item);
                     diagnostic = diagnostic.fix(FixStatus::Certain, "remove the import", line, "");
                 } else {
@@ -443,5 +553,46 @@ impl<'a> Checker<'a> {
             }
         }
         self.diagnostics.extend(found);
+    }
+
+    /// Whether names in braces are imported, and not the module itself.
+    fn has_braces(&self, import: &Imported) -> bool {
+        self.text(import.item).ends_with('}')
+    }
+
+    /// Why an import changes nothing, if its name means the same without it.
+    fn why_known_anyway(&self, module: ModuleId, import: &Imported) -> Option<&'static str> {
+        let Some(Inside::Public(from)) = import.from else {
+            return None;
+        };
+        let def = self.modules[module].names.get(&import.name)?.def;
+        let is_it = |entry: &Entry| entry.def == def;
+        match self.publics[from].about.name {
+            EVERYTHING if self.prelude.get(&import.name).is_some_and(is_it) => {
+                Some("known without an import")
+            }
+            EVERYTHING if self.behind_words.get(&import.name).is_some_and(is_it) => {
+                Some("found behind `consume` and `needs` without an import")
+            }
+            _ => None,
+        }
+    }
+
+    /// The import through which a module knows the tokens of `Base` that it uses, if nothing else about it is used: the one of `Base` itself,
+    /// or else the first one from its module.
+    fn import_for_tokens(&self, module: ModuleId) -> Option<usize> {
+        if !self.tokens.through_import.contains(&module) {
+            return None;
+        }
+        let is_of_ui =
+            |import: &Imported| matches!(import.from, Some(Inside::Public(from)) if from.is_ui());
+        let imports = self.modules[module].imports.iter().enumerate();
+        let mut of_ui = imports.filter(|(_, import)| is_of_ui(import));
+        if of_ui.clone().any(|(_, import)| import.used) {
+            return None;
+        }
+        let first = of_ui.clone().next();
+        let base = of_ui.find(|(_, import)| import.name == BASE);
+        base.or(first).map(|(i, _)| i)
     }
 }

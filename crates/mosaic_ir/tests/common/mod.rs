@@ -303,6 +303,7 @@ pub fn sample() -> Sample {
     b.program.services.push(Service {
         name: "clock".into(),
         span: s,
+        is_library: true,
         methods: vec![ticks, sleep],
         cells: vec![("paused".into(), T::BOOL)],
         default: Some(clock_comp),

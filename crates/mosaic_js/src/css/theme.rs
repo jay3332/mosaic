@@ -36,13 +36,6 @@ pub(crate) struct Themes<'p> {
 impl<'p> Themes<'p> {
     /// `parts` are the themes that the program sets for a view, or by itself for the page.
     pub fn new(program: &'p Program, parts: &[ThemeId], sets_dark: bool) -> Self {
-        let named = |name: &str| {
-            let found = program
-                .themes
-                .iter_enumerated()
-                .find(|(_, t)| t.name.as_str() == name);
-            found.map(|(id, _)| id)
-        };
         let dark_token = named_token(program, "look.dark");
         let is_dark = |id: ThemeId| {
             let value = dark_token.and_then(|token| program.themes[id].values.get(token));
@@ -50,7 +43,8 @@ impl<'p> Themes<'p> {
         };
         let (light, dark) = match &program.app {
             Some(app) => (Some(app.theme), Some(app.dark_theme)),
-            None => (named("Base"), named("BaseDark")),
+            None if program.themes.is_empty() => (None, None),
+            None => (Some(program.usual.light), Some(program.usual.dark)),
         };
         let mode = |theme, place| Mode {
             theme,

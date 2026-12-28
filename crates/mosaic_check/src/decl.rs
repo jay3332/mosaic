@@ -13,6 +13,7 @@ use crate::checker::Mention;
 use crate::effects::Effect;
 use crate::hash::Map;
 use crate::index::DefinitionId;
+use crate::library::Public;
 use crate::project::PackageId;
 
 define_index! {
@@ -26,6 +27,8 @@ define_index! {
     MemberId;
     /// Something that only views or tests use, by its place in [`crate::checker::Checker::others`].
     OtherId;
+    /// A public module of the library, by its place in [`crate::library::MODULES`].
+    PublicId;
 }
 
 /// A file with its names.
@@ -44,15 +47,6 @@ pub(crate) struct Module<'a> {
 }
 
 impl Module<'_> {
-    /// Its path as a program writes it: `cards.track_row`, and `json` or `std.icons.all` for the library.
-    pub fn written_path(&self) -> String {
-        match self.path.strip_prefix("core.") {
-            Some(name) if self.is_std => name.to_owned(),
-            None if self.is_std => format!("std.{}", self.path),
-            _ => self.path.clone(),
-        }
-    }
-
     /// The function with a name.
     pub fn func(&self, name: Symbol) -> Option<FuncId> {
         match self.names.get(&name)?.def {
@@ -62,11 +56,38 @@ impl Module<'_> {
     }
 }
 
+/// A public module of the library: names from several of its files.
+pub(crate) struct PublicModule {
+    pub about: &'static Public,
+    pub names: Map<Symbol, Entry>,
+    /// The definition of the file that stands for it. Files that nothing needs aren't there.
+    pub def: Option<DefinitionId>,
+}
+
+/// Something whose names stand behind a dot.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Inside {
+    Module(ModuleId),
+    Public(PublicId),
+}
+
+impl Inside {
+    /// The module itself, as something with a name.
+    pub fn def(self) -> Def {
+        match self {
+            Self::Module(id) => Def::Module(id),
+            Self::Public(id) => Def::Public(id),
+        }
+    }
+}
+
 /// A name that an import binds.
 pub(crate) struct Imported {
     pub name: Symbol,
     /// The name in the import.
     pub span: Span,
+    /// The module that it is from, or is.
+    pub from: Option<Inside>,
     /// The whole import and how many names it binds, for the fix that removes it.
     pub item: Span,
     pub alone: bool,
@@ -94,9 +115,22 @@ pub(crate) enum Def {
     Func(FuncId),
     Const(GlobalId),
     Module(ModuleId),
+    /// `std.ui`
+    Public(PublicId),
     Service(ServiceId),
     Context(ContextId),
     Other(OtherId),
+}
+
+impl Def {
+    /// The module that it is, if it is one.
+    pub fn inside(self) -> Option<Inside> {
+        match self {
+            Self::Module(id) => Some(Inside::Module(id)),
+            Self::Public(id) => Some(Inside::Public(id)),
+            _ => None,
+        }
+    }
 }
 
 /// A name of a type.

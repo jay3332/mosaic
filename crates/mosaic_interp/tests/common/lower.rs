@@ -269,6 +269,8 @@ impl Lower {
                     let service = Service {
                         name: s.name.name,
                         span: item.span,
+                        // Tests write what they need of the library themselves.
+                        is_library: true,
                         methods: Vec::new(),
                         cells: Vec::new(),
                         default: None,
