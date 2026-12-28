@@ -205,10 +205,12 @@ pub(super) fn is_foreseen(source: &str, d: &Diagnostic) -> bool {
         // answer. Nor does it know whether something reads a variable after its last change, whether
         // the condition of a `watch` can become true, or whether a `watch` still waits after it has
         // changed what it watches, it drops results, it sends events where the component is gone,
-        // and it gives `x.b` and `x.a` to a struct with the fields `a` and `b`.
+        // it gives `x.b` and `x.a` to a struct with the fields `a` and `b`, and it reads at
+        // positions below 0 to see that the program stops.
         "call.swapped"
         | "event.unheard"
         | "layout.overflow"
+        | "list.negative"
         | "statement.lost_change"
         | "statement.lost_error"
         | "watch.never_starts"
