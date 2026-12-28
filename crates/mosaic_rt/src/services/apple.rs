@@ -100,6 +100,7 @@ fn notify_as_script(_: &str, _: &str, _: &str) -> bool {
 }
 
 /// What is shared: a text and an address.
+#[cfg(feature = "desktop")]
 fn items(text: &str, url: &str) -> Retained<NSArray<AnyObject>> {
     let mut items: Vec<Retained<AnyObject>> = Vec::new();
     // SAFETY: every object is one of `AnyObject`.

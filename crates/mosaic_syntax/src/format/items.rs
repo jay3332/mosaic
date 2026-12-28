@@ -2,8 +2,8 @@
 
 use super::walk::Walker;
 use crate::ast::{
-    Alias, App, Case, Const, Enum, Explore, Extend, Extern, ExternItem, Func, Item, ItemKind,
-    Kernel, Struct, Template, Theme, ThemeEntry, Trait, TypeMember,
+    Alias, App, AppRoute, Case, Const, Enum, Explore, Extend, Extern, ExternItem, Func, Item,
+    ItemKind, Kernel, Struct, Template, Theme, ThemeEntry, Trait, TypeMember,
 };
 use crate::token::TokenKind as T;
 
@@ -575,14 +575,8 @@ impl<'a> Walker<'a> {
                             w.any();
                         });
                     }
-                    T::Route => {
-                        let Some((_, value)) = routes.next() else {
-                            return false;
-                        };
-                        w.any();
-                        w.space();
-                        w.plain_string();
-                        w.arrow_value(value);
+                    T::Route | T::For => {
+                        return routes.next().is_some_and(|route| w.route(route));
                     }
                     T::Provide => {
                         let Some((path, value)) = provides.next() else {
@@ -617,5 +611,38 @@ impl<'a> Walker<'a> {
                 true
             });
         });
+    }
+
+    /// `route "/" => Home()`, or a `for` with routes in it. Returns whether that is what stands here.
+    fn route(&mut self, route: &'a AppRoute) -> bool {
+        match (route, self.next()) {
+            (AppRoute::One(route), T::Route) => {
+                self.any();
+                self.space();
+                self.string(&route.pattern);
+                self.arrow_value(&route.shows);
+            }
+            (AppRoute::Each(each), T::For) => {
+                let group = self.open();
+                self.any();
+                self.space();
+                self.pattern(&each.pattern);
+                self.space();
+                self.tok(T::In);
+                self.space();
+                self.expr_indented(&each.list, 2);
+                self.space();
+                let mut routes = each.routes.iter();
+                self.braces(1, |w| {
+                    if each.routes.len() > 1 || w.next_is_on_new_line() {
+                        w.doc.force();
+                    }
+                    w.parts(|w| routes.next().is_some_and(|route| w.route(route)));
+                });
+                self.doc.close(group);
+            }
+            _ => return false,
+        }
+        true
     }
 }

@@ -1,0 +1,166 @@
+Programs for the command line: `run = …` in an app, and `cli.parse`.
+
+## a program that waits
+import std.cli.{cli}
+app Count { run = main }
+/// Counts lines
+struct Options {
+  /// Where they are
+  file: string?
+  most: int = 10
+  wait: Duration = 2s
+  tags: List<string> = []
+}
+async func main(args: List<string>) -> int needs { cli } {
+  let options = match cli.parse<Options>(args) {
+    case ok(options) => options
+    case error(code) => return code
+  }
+  let text = await cli.input()
+  cli.print("${text.lines().count} ${options.most} ${options.file ?? "-"}")
+  return if cli.is_terminal { 0 } else { 3 }
+}
+
+## one that doesn't wait, and its other settings
+import std.cli.{cli}
+app Hello {
+  title = "Hello"
+  id = "org.example.hello"
+  targets { linux, macos, windows }
+  run = main
+}
+func main(args: List<string>) -> int needs { cli } {
+  cli.print("Hello ${args.first ?? "you"}")
+  return 0
+}
+
+## what isn't a function to run
+app A { run = 3 }
+>> type.mismatch 1:15 `3`: this is an `int`, and an `async (List<string>) -> int` is expected
+
+## a function that doesn't exist
+app A { run = start_here }
+>> name.unknown 1:15 `start_here`: there is no name `start_here` here
+
+## a function that takes or gives something else
+app A { run = main }
+func main() -> int = 0
+>> app.run 1:15 `main`: `run` needs a function that takes the arguments and gives the exit code, and `main` is another one
+>>   2:6 `main`: this one
+>>   note: `func main(args: List<string>) -> int`, or an `async` one
+
+## one that gives nothing
+app A { run = main }
+async func main(args: List<string>) { print("$args") }
+>> app.run 1:15 `main`: `run` needs a function that takes the arguments and gives the exit code, and `main` is another one
+>>   2:12 `main`: this one
+>>   note: `func main(args: List<string>) -> int`, or an `async` one
+>> type.not_describable 2:47 `args`: a `List<string>` has no text
+>>   fix (likely): put its items in a row: 2:47 `args` -> `{args.join(", ")}`
+
+## windows and routes have no place there
+app A {
+  run = main
+  window Main { Text("a") }
+  route "/" => Text("a")
+}
+func main(args: List<string>) -> int = args.count
+>> app.run 3:10 `Main`: this app runs a function, so it can't have a window too
+>>   2:3 `run`: this is for programs of the command line, which show no views
+
+## targets where nobody writes commands
+app A {
+  run = main
+  targets { linux, web, ios }
+}
+func main(args: List<string>) -> int = args.count
+>> app.run 3:20 `web`: `web` has no command line for a program with `run`
+>>   note: it runs on `linux`, `macos` and `windows`, which need no `targets`
+
+## settings of windows
+app A {
+  run = main
+  theme = Base
+}
+func main(args: List<string>) -> int = args.count
+
+## lambdas, and functions of other modules
+app A { run = args => args.count }
+
+## what can't be an option of a command
+import std.cli.{cli}
+enum Command { case go(to: List<List<int>>) }
+func read(args: List<string>) -> Result<Command, int> needs { cli } = cli.parse<Command>(args)
+>> cli.options 3:75 `parse`: `to` of `Command` has a type that can't be written as one word, so arguments can't be read into it
+>>   note: a field can be a `bool`, a number, a text, a `Duration`, a day or a time, an enum, or a list of these
+
+## all kinds of options
+import std.cli.{cli}
+type Port = int where self in 1..65535
+enum Order { case name, case last_change }
+enum Command { case add(title: string, urgent: bool = false), case remove(int), case list(Listing), case clear }
+struct Listing { order: Order = .name }
+struct Options {
+  command: Command
+  port: Port = 80
+  scale: float = 1.0
+  dry_run: bool = false
+}
+func read(args: List<string>) -> Result<Options, int> needs { cli } = cli.parse<Options>(args)
+func only(args: List<string>) -> Result<Command, int> needs { cli } = cli.parse<Command>(args)
+
+## what can't be an option
+import std.cli.{cli}
+struct Point { x: float, y: float }
+struct Options { at: Point, by_name: Map<string, int> = [:] }
+func read(args: List<string>) -> Result<Options, int> needs { cli } = cli.parse<Options>(args)
+>> cli.options 4:75 `parse`: `at` of `Options` has a type that can't be written as one word, so arguments can't be read into it
+>>   note: a field can be a `bool`, a number, a text, a `Duration`, a day or a time, an enum, or a list of these
+
+## what isn't a set of options
+import std.cli.{cli}
+func a(args: List<string>) -> Result<int, int> needs { cli } = cli.parse<int>(args)
+func b(args: List<string>) -> Result<List<string>, int> needs { cli } = cli.parse<List<string>>(args)
+>> cli.options 2:68 `parse`: `int` isn't a struct, or an enum with values in its cases, so arguments can't be read into it
+>>   note: a field can be a `bool`, a number, a text, a `Duration`, a day or a time, an enum, or a list of these
+>> cli.options 3:77 `parse`: `List<string>` isn't a struct, or an enum with values in its cases, so arguments can't be read into it
+>>   note: a field can be a `bool`, a number, a text, a `Duration`, a day or a time, an enum, or a list of these
+
+## options after which there is no place
+import std.cli.{cli}
+enum Command { case add, case remove(int) }
+struct Several { files: List<string>, folder: string }
+struct Two { one: Command, other: Command }
+func a(args: List<string>) -> Result<Several, int> needs { cli } = cli.parse<Several>(args)
+func b(args: List<string>) -> Result<Two, int> needs { cli } = cli.parse<Two>(args)
+>> cli.options 5:72 `parse`: `folder` of `Several` comes after a list, which takes all arguments, so arguments can't be read into it
+>>   note: a field can be a `bool`, a number, a text, a `Duration`, a day or a time, an enum, or a list of these
+>> cli.options 6:68 `parse`: `other` of `Two` comes after a subcommand, which takes all arguments, so arguments can't be read into it
+>>   note: a field can be a `bool`, a number, a text, a `Duration`, a day or a time, an enum, or a list of these
+
+## the same name twice
+import std.cli.{cli}
+struct Options { help: bool = false, color: bool = true, no_color: bool = false }
+func read(args: List<string>) -> Result<Options, int> needs { cli } = cli.parse<Options>(args)
+>> cli.options 3:75 `parse`: `help` of `Options` would be `--help`, which shows the help, so arguments can't be read into it
+>>   note: a field can be a `bool`, a number, a text, a `Duration`, a day or a time, an enum, or a list of these
+
+## what nobody declared
+import std.cli.{cli}
+struct Options { most: int = 1 }
+func read(args: List<string>) -> Result<Options, int> = cli.parse<Options>(args)
+func say() { cli.print("a") }
+>> context.not_consumed 3:57 `cli`: the service `cli` is used, but nothing here says that it is needed
+>>   note: `needs` tells callers and tests what a function depends on
+>>   fix (certain): add `cli` to `needs`: 3:54 `` -> ` needs { cli }`
+>> context.not_consumed 4:14 `cli`: the service `cli` is used, but nothing here says that it is needed
+>>   note: `needs` tells callers and tests what a function depends on
+>>   fix (certain): add `cli` to `needs`: 4:11 `` -> ` needs { cli }`
+
+## a fake with other members
+import std.cli.{TestCli, cli}
+test "writes" with { cli: TestCli(reads: "a", at_terminal: true, called_with: ["b"]) } {
+  cli.print(await cli.input())
+  expect cli.written == "a\n"
+  expect cli.complaints == ""
+}

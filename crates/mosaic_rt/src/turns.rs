@@ -13,10 +13,13 @@ use mosaic_scene::{DropItem, Str};
 use mosaic_scene::{Frame, Input, Scene, Size};
 
 use crate::abi::{self, Surroundings};
+#[cfg(feature = "command-line")]
+use crate::core::mos_mounted;
 #[cfg(any(
     feature = "desktop",
     feature = "headless",
     feature = "terminal",
+    feature = "command-line",
     target_family = "wasm"
 ))]
 use crate::core::mos_window_open;
@@ -141,6 +144,33 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
         // SAFETY: the program has this window, and nothing of it runs.
         unsafe { mos_window_open(number.into(), root, around) }
     })
+}
+
+/// Begins a program that shows nothing: its window has neither a scene nor a root node, so nothing can be put into it.
+#[cfg(feature = "command-line")]
+pub(crate) fn open_unseen() {
+    let around = with(|rt| {
+        let theme = rt.theme_for(false);
+        Surroundings {
+            window_width: 0.0,
+            window_height: 0.0,
+            dark: rt.sheet.is_dark(theme),
+            reduced_motion: true,
+            right_to_left: false,
+            theme,
+            can_hover: false,
+            fonts: 0,
+            storage_problem: rt.storage_problem as u8,
+        }
+    });
+    // SAFETY: the program has this window, and nothing of it runs.
+    unsafe { mos_window_open(0, 0, &raw const around) };
+    settle();
+    // There is no layout after which it is there.
+    // SAFETY: nothing of the program runs.
+    if unsafe { mos_mounted() } {
+        crate::host::turn_is_over();
+    }
 }
 
 /// Opens a window whose content the program makes with a function: for a root node, and with what is around it. Gives its place in the list.
@@ -428,20 +458,26 @@ fn follow_clocks(now: f64) {
 /// Makes the next picture of a window.
 pub(crate) fn frame(window: usize, now: f64) -> Frame {
     pass_time(now);
-    let now = with(|rt| rt.time);
+    frames();
+    timers();
+    layout(window, with(|rt| rt.time))
+}
+
+/// Goes on with what has waited for the next picture.
+pub(crate) fn frames() {
     // What these start waits for the next frame, and that of another window at the same time isn't the next one.
     let waiting: Vec<FrameWait> = with(|rt| {
+        let now = rt.time;
         rt.last_frame = now;
         let (due, rest) =
             (std::mem::take(&mut rt.ops.frames).into_iter()).partition(|wait| wait.last < now);
         rt.ops.frames = rest;
         due
     });
+    let now = with(|rt| rt.time);
     for wait in waiting {
-        ops::finish(wait.ticket, &Answer::Frame(now - wait.since));
+        ops::finish(wait.ticket, Answer::Frame(now - wait.since));
     }
-    timers();
-    layout(window, now)
 }
 
 /// Lays a window out for its next picture, and tells the program about new sizes until nothing changes any more.
@@ -484,7 +520,7 @@ pub(crate) fn timers() {
 pub(crate) fn arrivals() {
     for arrival in ops::arrivals() {
         match arrival {
-            Arrival::Answer(ticket, answer) => ops::finish(ticket, &answer),
+            Arrival::Answer(ticket, answer) => ops::finish(ticket, answer),
             Arrival::Called(ticket, block) => crate::foreign::finish(ticket, block),
             Arrival::Picture(number, made) => crate::images::came(number, made),
             Arrival::StorageProblem => storage_problem(),

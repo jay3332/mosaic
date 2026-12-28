@@ -47,6 +47,24 @@ impl Parser<'_> {
         }
     }
 
+    /// `enum Level = uint8 { … }`: the type of the numbers stands behind a `:`.
+    pub(in super::super) fn number_type_after_equals(&mut self) {
+        if !self.nth(1).is_name() || self.nth(2) != T::LBrace || self.nth_token(1).newline_before {
+            return;
+        }
+        let sign = self.tok.span;
+        let gap = self.edit(self.prev.span.end, sign.end, ":");
+        self.report(
+            Diagnostic::error(
+                "syntax.expected",
+                sign,
+                "the type of the numbers of an enum stands behind a `:`",
+            )
+            .fix_edits(FixStatus::Certain, "write `:`", vec![gap]),
+        );
+        self.tok.kind = T::Colon;
+    }
+
     /// Whether the name of another case follows a `,`, and not a member such as `computed a: int = 1`.
     pub(in super::super) fn at_case_name(&self) -> bool {
         let next = self.nth_token(1);

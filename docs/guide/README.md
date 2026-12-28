@@ -39,6 +39,7 @@ Learn Mosaic from the first line to a finished app. The chapters build on each o
 18. [Other languages](18-other-languages.md): C, Rust, JavaScript, and parts of other systems
 19. [Ship it](19-shipping.md): one program for all systems
 20. [A finished app](20-finished-app.md): a reading list, from the first file to the last
+21. [The command line](21-command-line.md): tools without a window, with words, pipes and exit codes
 
 ## Beside the guide
 

@@ -29,11 +29,11 @@ use std::collections::HashMap;
 use mosaic_base::{BitSet, Diagnostic, Idx, IndexVec, Span, Symbol};
 
 use crate::{
-    App, Code, CompId, CompKind, Component, ContextId, Dimension, Enum, EnumId, Explore, ExprKind,
-    Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global, GlobalId, JsonOp,
-    Kernel, KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId, Service, ServiceId,
-    Struct, StructId, Test, Token, TyId, background, direction, effects, guards, locale, text,
-    visit::write,
+    App, Code, CompId, CompKind, Component, Const, ContextId, Dimension, Enum, EnumId, Explore,
+    Expr, ExprKind, Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global,
+    GlobalId, JsonOp, Kernel, KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId,
+    Service, ServiceId, Struct, StructId, Test, Token, Ty, TyId, TypeTable, background, direction,
+    effects, guards, locale, shape, text, visit::write,
 };
 use rewrite::Rewrite;
 
@@ -782,12 +782,45 @@ impl<'a> Mono<'a> {
         };
         if let FuncBody::Intrinsic(name) = &f.body {
             self.decodes |= name.as_str().ends_with("decode");
+            if name == shape::SHAPE_OF {
+                f.body = self.shape_of(args, f.span);
+            }
         }
         self.rewrite(args, |r| {
             r.func = Some(new);
             r.whole_func(&mut f);
         });
         self.new.funcs[new] = f;
+    }
+
+    /// The shape of the only type argument, as a text.
+    fn shape_of(&mut self, args: &Args, span: Span) -> FuncBody {
+        let ty = args.params.first().map(|ty| self.new.types.get(*ty));
+        // The shape is made from the old program, whose types have their fields already.
+        let old = match ty {
+            Some(Ty::Struct(id, _)) => {
+                let (id, args, _) = &self.origins.structs[*id];
+                Ty::Struct(*id, args.clone())
+            }
+            Some(Ty::Enum(id, _)) => {
+                let (id, args, _) = &self.origins.enums[*id];
+                Ty::Enum(*id, args.clone())
+            }
+            _ => Ty::Error,
+        };
+        let text = shape::shape_of(&self.old, &old).unwrap_or_else(|unfit| {
+            let what = unfit.part.map_or("the type".to_owned(), |(of, part)| {
+                format!("`{part}` of `{of}`")
+            });
+            let message = format!(
+                "this can't be read from a command line: {what} {}",
+                unfit.why
+            );
+            self.fail(Diagnostic::error("cli.options", span, message));
+            String::new()
+        });
+        let text = ExprKind::Const(Const::Str(Symbol::new(&text)));
+        FuncBody::Expr(Expr::new(text, TypeTable::STR, span))
     }
 
     fn copy_comp(&mut self, old: CompId, new: CompId, args: &Args) {

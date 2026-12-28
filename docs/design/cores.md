@@ -437,6 +437,8 @@ let shown = await in_background(() => tone_map.over(blur.over(pixels), exposure:
 
 ## 4 Native programs
 
+*Built in another way than this chapter says: with marks ([low-level.md 10](low-level.md#10-order-of-building), step 8) and without a second version of each function, without arenas and without a copy at the end. A block that a work gets is marked with all that is in it, and from then on its owners are counted with atomics. The price: the window walks once through what it gives, 30 ms for 1.2 million rows with 3.6 million blocks (measured), and functions in a program with works count with a branch more. What is gained: the way back costs nothing, and there is one version of everything. Programs without works are the same as before. What follows is the first design, and its parts on pieces and on leaving in time are still to be built.*
+
 For threads, one question decides everything: who counts the owners of a value? Mosaic's counts are plain numbers, written by one thread. That stays. **No type needs atomic counts**, and a program without `in_background` is compiled as today, to the same bytes.
 
 **The way in costs nothing.** The call keeps an owner of each value that the work reads, as a lambda does. So for the time of the work, each of them has two owners, and whoever wants to change it copies first. This is the rule that exists. It follows for everything inside: whoever copies the outer value gives its parts one more owner. What the work can reach doesn't change and isn't freed, and nobody has to walk through it.

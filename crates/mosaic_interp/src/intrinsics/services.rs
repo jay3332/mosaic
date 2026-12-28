@@ -18,6 +18,26 @@ macro_rules! act {
 }
 
 pub(super) const TABLE: &Table = &[
+    ("cli.chunk", Later(|_, _| wait(Request::ReadInput, text))),
+    (
+        "cli.fact",
+        Now(|cx, a| Ok(cx.platform().is_so(a[0].as_case()).into())),
+    ),
+    (
+        "cli.finish",
+        act!(|cx, a| cx.platform().finish(a[0].as_int() as u8)),
+    ),
+    (
+        "cli.given",
+        Now(|cx, _| {
+            let all = cx.platform().arguments().into_iter();
+            Ok(Value::list(all.map(Value::Str).collect()))
+        }),
+    ),
+    (
+        "cli.put",
+        act!(|cx, a| cx.platform().write(a[0].as_str(), a[1].as_bool())),
+    ),
     (
         "clipboard.read_text",
         Later(|_, _| wait(Request::ReadClipboard, text)),

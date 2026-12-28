@@ -8,3 +8,4 @@ closed with "taken"
 sum 18
 found 0, 0 open
 found 1, 1 open
+closed with "held"

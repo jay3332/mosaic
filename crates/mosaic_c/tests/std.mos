@@ -401,7 +401,7 @@ func sets_of_sets(xs: List<float>, ys: List<float>) -> (bool, int, int) {
 func unreached(n: int) -> int {
   var out = 0
   for _ in ['a'] { out += 1 }
-  let x = match out { case 6 => 113 >> 42, case 7 => 5 / 0, case 8 => 2147483647 + 1, case _ => out }
+  let x = match out { case 6 => 113 >> out * 7, case 7 => 5 / 0, case 8 => 2147483647 + 1, case _ => out }
   return x + n % 10
 }
 

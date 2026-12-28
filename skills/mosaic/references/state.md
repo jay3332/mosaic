@@ -214,6 +214,23 @@ component ProductScreen {
 }
 ```
 
+When the items are known while the program is built, a `for` makes a route for each. The page gets the item itself, so nothing has to be looked up:
+
+```mosaic
+struct Post { name: string, text: string }
+const posts = [Post("Lemon cake", "With a thick crust.")]
+
+app Blog {
+  site = "https://ana.example" // where it is on the web: url.full("/a") is https://ana.example/a
+  route "/" => Text("Blog")
+  for post in posts { route "/${url.slug(post.name)}" => Text(post.text) }
+  route "/cake" => Redirect(to: "/lemon-cake") // an old address
+  route "/posts.json" => json.encode(posts.map(post => post.name)) // a file: a text or Bytes
+}
+```
+
+The list is a constant, or comes from `asset.value` or `markdown.files`. `if` can't stand around a route: use `posts.filter(…)`. `http.get("/posts.json")` gives the program its own file on every target.
+
 `page(title: product.name, description: "…")`, a member of a component like `semantics(…)`, says the title of the window and of the tab while the component is there. Of several components the innermost counts, and the title follows the state. Not `window.set_title` in a `mount` and a `watch`.
 
 `Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once. All three come true when the handler has ended, so `router.path` is still the old place in the next line.

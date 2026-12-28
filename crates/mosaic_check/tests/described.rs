@@ -5,7 +5,7 @@ use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::ItemKind;
 
 /// Enums whose cases say all that the comment of the enum leaves open.
-const PLAIN: [&str; 3] = ["Direction", "Measure", "Weekday"];
+const PLAIN: [&str; 4] = ["Direction", "Ink", "Measure", "Weekday"];
 /// The same for some cases of others.
 const PLAIN_CASES: [(&str, &[&str]); 1] = [(
     "NamedKey",

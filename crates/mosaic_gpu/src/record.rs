@@ -32,6 +32,9 @@ pub(crate) mod ink {
     pub const EXTRA: u32 = 3 << 4;
 }
 
+/// Added to the page of a color that is in the atlas for hard pixels.
+pub(crate) const HARD: u16 = 1 << 15;
+
 /// A rectangle of pixels, as the device gets it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[repr(C)]
@@ -90,7 +93,7 @@ pub(crate) enum Extra {
     Run(u32),
 }
 
-/// The textures that quads need: pages of an atlas plus 1, or 0 if there is no need for it.
+/// The textures that quads need: pages of an atlas plus 1, or 0 if there is no need for it. That of a color can have [`HARD`] added.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Uses {
     pub mask: u16,
@@ -409,9 +412,20 @@ const MOST_DOUBLINGS: u32 = 3;
 
 impl Pictures {
     /// Finds a part of a picture, or sends it to the device.
-    pub fn get(&mut self, image: &Image, part: &IRect, device: &mut dyn Device) -> u32 {
+    pub fn get(
+        &mut self,
+        image: &Image,
+        part: &IRect,
+        filter: Filter,
+        device: &mut dyn Device,
+    ) -> u32 {
         let all = image.pixmap().bounds();
         let mut key = image.id();
+        if filter == Filter::Nearest {
+            let mut hard = Fingerprint::new(key);
+            hard.add(1);
+            key = hard.value();
+        }
         if *part != all {
             let mut parts = Fingerprint::new(key);
             parts.add(u64::from(part.left as u32) << 32 | u64::from(part.top as u32));
@@ -433,7 +447,10 @@ impl Pictures {
             gathered = cut.collect::<Vec<_>>().concat();
             &gathered
         };
-        let info = TextureInfo::new(width as u32, height as u32, Format::Rgba8);
+        let info = TextureInfo {
+            filter,
+            ..TextureInfo::new(width as u32, height as u32, Format::Rgba8)
+        };
         self.add(key, &info, pixels, device)
     }
 
@@ -569,6 +586,8 @@ pub(crate) struct Recorder {
     pub data: Vec<[f32; 4]>,
     pub masks: Atlas,
     pub colors: Atlas,
+    /// Small pictures that are enlarged with hard pixels.
+    pub hard: Atlas,
     pub pictures: Pictures,
     /// Shaders of the program, once there was one.
     pub programs: Option<Box<dyn Runner>>,
@@ -597,6 +616,7 @@ impl Recorder {
             data: Vec::new(),
             masks: Atlas::new(Format::R8, limit),
             colors: Atlas::new(Format::Rgba8, limit),
+            hard: Atlas::new(Format::Rgba8, limit).hard(),
             pictures: Pictures::default(),
             programs: None,
             coverage: Coverage::new(),

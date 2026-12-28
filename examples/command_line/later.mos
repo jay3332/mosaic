@@ -1,0 +1,103 @@
+//! Things to do later, in the file `later.json` of the current folder. A program with subcommands:
+//!
+//!     mosaic run examples/command_line/later.mos -- add "Water the plants" --urgent
+//!     mosaic run examples/command_line/later.mos -- list
+
+import std.cli.{TestCli, cli}
+
+app Later {
+  run = main
+}
+
+struct Thing {
+  title: string
+  urgent: bool = false
+  done: bool = false
+}
+
+enum Command {
+  /// Adds something to the list
+  case add(title: string, urgent: bool = false)
+  /// Shows what is left
+  case list(Listing)
+  /// Something is done
+  case done(number: int)
+}
+
+struct Listing {
+  /// Also what is done
+  all: bool = false
+}
+
+/// Remembers what to do later.
+struct Options {
+  command: Command
+  /// Where the list is
+  file: string = "later.json"
+}
+
+async func main(args: List<string>) -> int needs { cli, files } {
+  let options = match cli.parse<Options>(args) {
+    case ok(options) => options
+    case error(code) => return code
+  }
+  var things: List<Thing> = match await files.read(options.file) {
+    case ok(text) => match json.decode<List<Thing>>(text) {
+      case ok(things) => things
+      case error(problem) => return complain("${options.file} isn't a list of things: ${problem.message}")
+    }
+    // There is none before the first thing.
+    case error(.not_found) => []
+    case error(problem) => return complain("${options.file}: ${problem.message}")
+  }
+  match options.command {
+    case list(listing) {
+      for (i, thing) in things.enumerated() {
+        if thing.done && !listing.all { continue }
+        let title = if thing.urgent { cli.styled(thing.title, .red, bold: true) } else { thing.title }
+        cli.print("${"${i + 1}".pad_start(3)} ${if thing.done { "x" } else { " " }} $title")
+      }
+      return 0
+    }
+    case add(title, urgent) => things.push(Thing(title, urgent: urgent))
+    case done(number) {
+      if things.get(number - 1) == none { return complain("there is no number $number") }
+      things[number - 1].done = true
+    }
+  }
+  if let .error(problem) = await files.write(options.file, json.encode(things)) {
+    return complain("${options.file}: ${problem.message}")
+  }
+  return 0
+}
+
+/// Says why it didn't work, and gives the code for that.
+func complain(why: string) -> int needs { cli } {
+  cli.complain("later: $why")
+  return 1
+}
+
+/// Files that are gone after the test.
+service InMemory for files {
+  state texts: Map<string, string> = [:]
+  async func read(path: string) -> Result<string, FileError> = texts[path].ok_or(.not_found)
+  async func write(path: string, text: string, overwrite: bool = true) -> Result<void, FileError> {
+    texts[path] = text
+    return .ok
+  }
+}
+
+test "things are there the next time" with { cli: TestCli(), files: InMemory() } {
+  expect await main(["add", "Water the plants"]) == 0
+  expect await main(["add", "Tax", "--urgent"]) == 0
+  expect await main(["done", "1"]) == 0
+  expect await main(["list"]) == 0
+  expect cli.written == "  2   Tax\n"
+  expect await main(["done", "7"]) == 1
+  expect cli.complaints == "later: there is no number 7\n"
+}
+
+test "the help of a command" with { cli: TestCli(), files: InMemory() } {
+  expect await main(["add", "--help"]) == 0
+  expect cli.written.starts_with("Adds something to the list\n\nUsage: program add [options] <title>\n")
+}

@@ -357,7 +357,7 @@ fn fulfill(wish: Wish) {
         }
         Wish::SaveAs { ticket, name, data } => {
             page!(save(name.as_ptr(), name.len(), data.as_ptr(), data.len()));
-            finish(ticket, &Answer::Done(true));
+            finish(ticket, Answer::Done(true));
         }
         Wish::AskToNotify(ticket) => page!(ask_to_notify(wait_for(Waiting::Done(ticket)))),
         Wish::Notify {
@@ -691,7 +691,7 @@ extern "C" fn mos_page_clipboard(request: u32, text: *mut u8, length: usize) {
     let text = (!text.is_null()).then(|| taken_text(text, length));
     event(|| {
         match answered(request) {
-            Some(Waiting::Text(ticket)) => finish(ticket, &Answer::Text(text)),
+            Some(Waiting::Text(ticket)) => finish(ticket, Answer::Text(text)),
             Some(Waiting::Paste) => {
                 if let Some(text) = text {
                     turns::input(0, Input::Paste(Str::new(&text)));
@@ -714,7 +714,7 @@ extern "C" fn mos_page_shared(request: u32, how: u32) {
                 1 => Sharing::Copied,
                 _ => Sharing::Cancelled,
             };
-            finish(ticket, &Answer::Shared(how));
+            finish(ticket, Answer::Shared(how));
         }
         true
     });
@@ -725,8 +725,8 @@ extern "C" fn mos_page_shared(request: u32, how: u32) {
 extern "C" fn mos_page_done(request: u32, yes: bool) {
     event(|| {
         match answered(request) {
-            Some(Waiting::Done(ticket)) => finish(ticket, &Answer::Done(yes)),
-            Some(Waiting::Changed(ticket)) => finish(ticket, &Answer::Changed),
+            Some(Waiting::Done(ticket)) => finish(ticket, Answer::Done(yes)),
+            Some(Waiting::Changed(ticket)) => finish(ticket, Answer::Changed),
             _ => {}
         }
         true
@@ -745,7 +745,7 @@ extern "C" fn mos_page_chosen(request: u32) {
     let files = PAGE.files.take();
     event(|| {
         if let Some(Waiting::Files(ticket)) = answered(request) {
-            finish(ticket, &Answer::Files(files));
+            finish(ticket, Answer::Files(files));
         }
         true
     });
@@ -798,7 +798,7 @@ extern "C" fn mos_page_reply(
                 takes_redirects: status == 0,
                 ..Answered::from(reply)
             };
-            finish(ticket, &Answer::Http(Ok(answer)));
+            finish(ticket, Answer::Http(Ok(answer)));
         }
         true
     });
@@ -815,7 +815,7 @@ extern "C" fn mos_page_no_reply(request: u32, kind: u32, text: *mut u8, length: 
                 1 => HttpProblem::Timeout,
                 _ => HttpProblem::Failed(text),
             };
-            finish(ticket, &Answer::Http(Err(problem)));
+            finish(ticket, Answer::Http(Err(problem)));
         }
         true
     });

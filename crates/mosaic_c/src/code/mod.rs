@@ -653,7 +653,11 @@ impl<'c, 'p> Fun<'c, 'p> {
         let ((), aside) = self.inside(|f| f.eval_to(body, &Dest::None));
         self.ending = before.1;
         self.scopes = before.2;
-        self.slots = before.0;
+        // A variable that had given its value away can have a new one now, which ends with its own scope.
+        let after = std::mem::replace(&mut self.slots, before.0);
+        for (slot, after) in self.slots.iter_mut().zip(after) {
+            slot.is_live |= after.is_live;
+        }
         let is_dead = aside.is_dead;
         if aside.declares {
             self.braces("", &aside);
@@ -664,7 +668,8 @@ impl<'c, 'p> Fun<'c, 'p> {
         self.is_dead |= is_dead;
     }
 
-    /// Writes the ends of every scope from the innermost up to, but not including, the one at `depth`.
+    /// Writes the ends of every scope from the innermost up to, but not including, the one at `depth`. What is alive then is only for what is
+    /// written on this way out.
     pub(crate) fn end_until(&mut self, depth: usize) {
         for i in (depth..self.scopes.len()).rev() {
             let ends = self.scopes[i].ends.clone();

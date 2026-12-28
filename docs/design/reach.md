@@ -1,6 +1,6 @@
 # How far Mosaic reaches: command line, devices, phones, games
 
-**A direction of December 2026. Nothing is built**, except for what it calls "today". Jay asked for these goals: programs for the command line with parts in the terminal, small devices down to microcontrollers, games in 2D and 3D from an official library, and phones as complete as with Flutter. What follows from that was worked out here in one go, from the code and the other designs, without trials. Numbers called *goals* aren't measurements. The examples pass `mosaic check` with stand-ins for what is new: `std.cli`, `game` and the setting `run`. Whoever builds a part begins with its first step, which finds out whether the rest holds.
+**A direction of December 2026. Nothing is built**, except for what it calls "today" and the first step of the command line. Jay asked for these goals: programs for the command line with parts in the terminal, small devices down to microcontrollers, games in 2D and 3D from an official library, and phones as complete as with Flutter. What follows from that was worked out here in one go, from the code and the other designs, without trials. Numbers called *goals* aren't measurements. The examples pass `mosaic check` with stand-ins for what is new: `std.cli`, `game` and the setting `run`. Whoever builds a part begins with its first step, which finds out whether the rest holds.
 
 - [In short](#in-short)
 - [1 What stays as it is](#1-what-stays-as-it-is)
@@ -30,12 +30,12 @@ A language that promises all of this and does nothing of it well is worth less t
 
 - **One language.** No dialect for devices or games. A target can lack something, and the compiler says so, as it does today when a program for terminals uses `pixel`.
 - **No raw pointers**, as [approved](proposal.md). Registers and drivers are C or Rust behind `extern`, or `Memory` where a system hands it out.
-- **Nothing in the prelude.** A program that isn't a game sees no sprite, and one without arguments no parser for them.
+- **Nothing of a game in the prelude.** A program that isn't one sees no world and no steps, and one without arguments no parser for them.
 - **The interpreter says what is right.** A game, a tool and a device program run in it, in tests and on the computer of whoever writes them. Each new runtime is compared with it.
 
 ## 2 The command line
 
-**Today** a program can't read its arguments, can't read from a pipe and can't choose its exit code. Terminal programs paint the whole window. The [approved design](low-level.md#5-the-system-and-memory-that-isnt-yours) has `app Lines { run = main }`, where `main` takes the arguments as texts and gives the exit code.
+**Today** `run`, `cli.parse` and the service `cli` work as described here, with `mosaic run` and in built programs: see the [guide](../guide/21-command-line.md). What is missing are the views below the prompt. Terminal programs paint the whole window. The [approved design](low-level.md#5-the-system-and-memory-that-isnt-yours) has `app Lines { run = main }`, where `main` takes the arguments as texts and gives the exit code.
 
 **Typed arguments** come on top, in `std.cli`, because every tool needs help texts, wrong values and spelling mistakes handled, and everyone writes them differently:
 
@@ -75,7 +75,7 @@ async func main(args: List<string>) -> int needs { cli, files } {
 
 - A field without a value is an argument by position, one with a value an option, `--over 20`. The comments are the help, `--help` shows it, and an enum with values in its cases is a set of subcommands.
 - `cli.parse` reads the struct as `json.decode` does, so nothing new is needed in the language. It has written the help or the mistake already when it gives a code to end with: 0 after `--help`, 2 after a mistake, with the nearest name that exists.
-- `cli` is a service, so a test puts another one in its place. It also has `print`, `complain` for standard error, `input` (a line, or all of a pipe), `is_terminal`, and colors that go away in a pipe.
+- `cli` is a service, so a test puts another one in its place. It also has `print`, `complain` for standard error, `line` and `input` (all of a pipe), `is_terminal`, and colors that go away in a pipe.
 
 **Views below the prompt.** Between two lines of a tool, a component can ask or show something, and then becomes lines of the history:
 
@@ -167,7 +167,7 @@ A package, `game`, in this repository and with the version of the compiler, impo
 | In `std` | Why others need it |
 | --- | --- |
 | `Scene3D` | Products, maps, data. [Designed](space.md), its first step lies unfinished in [docs/work](../work/stopped.md) |
-| Many pictures at once: `canvas.sprites(sheet, list)` | Maps, charts, particles |
+| Many pictures at once: [`canvas.sprites(sheet, list)`](#many-pictures-at-once) | Maps, charts, particles |
 | Sound on all systems, several at once, soon after the press | Instruments, messages ([additions.md, 16](additions.md#16-later-steps)) |
 | `gamepad`, a service, with a fake for tests | Televisions, exhibitions |
 | Threads, lent parts, lists in the fields of a struct at full speed | All that computes. [Approved](proposal.md) |
@@ -236,6 +236,38 @@ test "a shot counts" {
 - **Numbers that stay with a thing** while others come and go. [guarded-memory.md](guarded-memory.md#2-things-that-point-at-each-other) recommends a `Map`, 7 ns for each access against 0.8. In a game with many things that point at each other this may be the program that was missing.
 
 **Physics.** Two answers. Rectangles, circles and tiles are written in Mosaic in `game`: small, the same on every target, and enough for most 2D games. For the rest, **Rapier** (Rust, Apache 2.0) is to be tried first, because it has 2D and 3D in one interface, can be built for the web, and has a mode that computes the same on every machine. Box2D and Jolt are the way back. It is linked only if a program uses it.
+
+### Many pictures at once
+
+```mosaic
+export struct Sprite {
+  rect: Rect
+  part: Rect? = none
+  mirrored: bool = false
+  rotate: deg = 0deg
+  opacity: Ratio = 100%
+  tint: Color = #ffffff
+}
+
+intrinsic func sprites(sheet: image, list: List<Sprite>, smooth: bool = true) // of Canvas
+```
+
+```mosaic
+canvas.sprites(tiles, shown.map(tile => Sprite(tile.box, part: tile.picture)), smooth: false)
+canvas.sprites(spark, sparks.map(s => Sprite(s.box, opacity: s.left, tint: color.warning)))
+```
+
+- **It is a function of the canvas**, so its place, size, turn and clip apply, and it covers what was painted before. In the list, later ones cover earlier ones.
+- `rect` is where it goes. `part` is a part of the sheet in its own `px`, and without one it is all of the sheet. Unlike with `canvas.image`, the part is stretched to `rect`. It is cut at the edges of the sheet, and its edges are moved to whole pixels.
+- `mirrored`, `rotate`, `opacity` and `tint` are named as for views and icons. It is mirrored first, then turned around the middle of `rect`. The colors are multiplied by `tint`, so white changes nothing, and a white sheet takes any color.
+- **No lines between tiles.** What isn't turned on the screen covers whole pixels: those whose middle is in `rect`, and at least one in each direction. So two that share an edge share no pixel and leave none out, at every scale. Also after a quarter turn of the sprite. What is turned otherwise has smooth edges like all other shapes, and lines can be seen between tiles then.
+- **Nothing of the neighbors in the sheet** is ever mixed into a part, also when it is enlarged or made smaller. So sheets need no gaps.
+- **`smooth: false`** leaves the pixels of the sheet hard where it is enlarged, as `image.at` does it. Where it is made smaller they are averaged in any case, or they would flicker. It belongs to the call and not to the entry, because it is a trait of the sheet.
+- **One list for each picture.** `map` makes it of the things in the world, which is one block of memory in a compiled program. A trait `Paintable` for the things themselves would save that block, but the scene keeps its own list anyway, because it paints parts of the window again without asking the program.
+
+**Left out:** other ways to mix colors, corners that are moved one by one, and a sheet for each entry. Two sheets are two calls.
+
+**How it is painted.** Each part of a sheet becomes a picture of its own, which stays with the sheet. So the processor paints a sprite exactly as a picture, and a graphics card finds all parts up to 128 pixels in the same texture: one draw call for a list, whatever is in it. Hard pixels need a second texture, so lists with and without them are two calls. In browsers it is the 2D canvas; parts are cut out there where a browser would mix in their neighbors, or where they have a tint.
 
 ### What only Mosaic can do here
 

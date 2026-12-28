@@ -113,11 +113,7 @@ impl Filler<'_> {
             && rect.right >= shape.rect.right
             && rect.bottom >= shape.rect.bottom;
         let zoom = painter.current_transform().max_scale();
-        let paint = ImagePaint {
-            image: picture.for_width(rect.width() * zoom),
-            rect,
-            opacity: self.opacity,
-        };
+        let paint = ImagePaint::new(picture.for_width(rect.width() * zoom), rect, self.opacity);
         if inside {
             return painter.fill_rrect(shape, &paint.into());
         }

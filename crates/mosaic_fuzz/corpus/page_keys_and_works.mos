@@ -1,0 +1,36 @@
+// Timers that are due at one moment are a turn each, and then comes one frame, in which what is new is mounted.
+
+component Jetty {
+  event beech(eager: int)
+  mount { beech(1); print("mount") }
+  "x"
+}
+component App {
+  consume clock
+  state hazel = false
+  Column {
+    for clover in [1, 2] key (clover == 2 && hazel) {
+      Jetty(on beech(n) {
+        await clock.sleep(1ms)
+        hazel = true
+        let w = await in_background(() => 5)
+        print("after $w")
+      })
+    }
+  }
+}
+test "script" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  clock.advance(5ms)
+  print("end")
+}
+
+// prints "mount"
+// prints "mount"
+// prints "mount"
+// prints "after 5"
+// prints "after 5"
+// prints "after 5"
+// prints "end"
+// ends

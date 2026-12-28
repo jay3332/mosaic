@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TITLE STATE LATE RELEASE DEV
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TITLE STATE LATE RELEASE DEV
 }
 
 /// Parts that follow from others.
@@ -68,6 +68,7 @@ const FOLLOW: &[(Part, &[Part])] = {
         (UNTIL, &[TASKS]),
         (OPENS, &[LINK]),
         (ROUTER, &[LINK]),
+        (FILES, &[ROUTER]),
     ]
 };
 
@@ -103,6 +104,7 @@ const NEEDS: &[(&str, Part)] = {
         ("view", SLOT),
         ("viewWith", SLOT),
         ("eachKeyed", KEYS),
+        ("eachVarying", KEYS),
         ("gone", GONE),
         ("platformView", GONE),
         ("parked", PARK),

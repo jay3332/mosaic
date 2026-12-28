@@ -9,6 +9,7 @@ use super::assigned::Assigned;
 use super::control::last_value;
 use super::flexible::{is_flexible, is_float_literal, is_int_arithmetic};
 use super::ops::is_test;
+use super::order::Parts;
 use super::{Body, Part, Want};
 use crate::comps::CodeRole;
 use crate::decl::Def;
@@ -652,6 +653,19 @@ impl<'a> Body<'_, 'a> {
     /// Their join, where `place` is what is known of the type that is expected. Only those without a type of their own look
     /// at it.
     pub(super) fn joined_in(&mut self, values: &[&'a ast::Expr], place: Want) -> (Vec<Expr>, TyId) {
+        let mut parts = self.parts_begin();
+        let joined = self.joined_parts(values, place, &mut parts);
+        self.parts_end(&parts);
+        joined
+    }
+
+    /// The same where they are not all parts of the expression around them.
+    pub(super) fn joined_parts(
+        &mut self,
+        values: &[&'a ast::Expr],
+        place: Want,
+        order: &mut Parts,
+    ) -> (Vec<Expr>, TyId) {
         let mut found: Vec<Option<Expr>> = Vec::with_capacity(values.len());
         let mut parts = Vec::new();
         for value in values {
@@ -660,7 +674,7 @@ impl<'a> Body<'_, 'a> {
                 continue;
             }
             let want = place.filter(|_| self.lacks_type(value, None));
-            let expr = self.value(value, want);
+            let expr = self.ordered(order, value.span, |b| b.value(value, want));
             parts.push(Part {
                 ty: expr.ty,
                 span: value.span,
@@ -670,7 +684,7 @@ impl<'a> Body<'_, 'a> {
         if !self.is_all_float32(&parts) {
             for (value, found) in values.iter().zip(&mut found) {
                 if is_float_literal(value) {
-                    let expr = self.value(value, None);
+                    let expr = self.ordered(order, value.span, |b| b.value(value, None));
                     parts.push(Part {
                         ty: expr.ty,
                         span: value.span,
@@ -704,7 +718,7 @@ impl<'a> Body<'_, 'a> {
             let own = left.clone().find(|i| !self.lacks_type(values[*i], place));
             if let Some(i) = own.or_else(|| left.find(|i| !is_only_none(values[*i]))) {
                 let want = place.filter(|_| self.lacks_type(values[i], None));
-                let expr = self.value(values[i], want);
+                let expr = self.ordered(order, values[i].span, |b| b.value(values[i], want));
                 ty = expr.ty;
                 found[i] = Some(expr);
             }
@@ -721,12 +735,12 @@ impl<'a> Body<'_, 'a> {
         }
         let result = values.iter().zip(found).map(|(value, found)| match found {
             Some(expr) if ty == TypeTable::ERROR => expr,
-            Some(expr) => {
-                let expr = self.below_optional(expr, ty);
-                self.convert(expr, ty, value.span)
-            }
+            Some(expr) => self.part_again(order, value.span, |b| {
+                let expr = b.below_optional(expr, ty);
+                b.convert(expr, ty, value.span)
+            }),
             None if ty == TypeTable::ERROR => self.error(value.span),
-            None => self.check(value, ty),
+            None => self.ordered(order, value.span, |b| b.check(value, ty)),
         });
         (result.collect(), ty)
     }
@@ -739,14 +753,19 @@ impl<'a> Body<'_, 'a> {
             Ty::Error => TypeTable::ERROR,
             _ => {
                 let shown = self.show(domain.ty);
-                self.report(Diagnostic::error(
+                let is_map = matches!(self.c.kind(self.c.underlying(domain.ty)), Ty::Map(..));
+                let mut diagnostic = Diagnostic::error(
                     "type.not_iterable",
                     q.domain.span,
                     format!(
                         "`{}` goes through a list or a set, and this is a `{shown}`",
                         if q.exists { "exists" } else { "forall" }
                     ),
-                ));
+                );
+                if is_map {
+                    diagnostic = diagnostic.note("`map.keys` and `map.values` are lists");
+                }
+                self.report(diagnostic);
                 TypeTable::ERROR
             }
         };
@@ -761,6 +780,7 @@ impl<'a> Body<'_, 'a> {
             self.forget_assigned(&assigned);
         }
         let effects = self.frame().effects.len();
+        let begin = self.begins();
         let whole = self.scoped(|b| {
             let names = q
                 .names
@@ -788,6 +808,15 @@ impl<'a> Body<'_, 'a> {
                 span,
             )
         });
+        if self.flow.is_on()
+            && let ExprKind::Quantifier(q) = &whole.kind
+        {
+            let mut changes = self.changes_of(&q.body);
+            if let Some(filter) = &q.filter {
+                changes.add(self.changes_of(filter));
+            }
+            self.repeats(&begin, &changes);
+        }
         let effects = self.frame().effects[effects..].to_vec();
         if !effects.is_empty() {
             self.c.quantified.push(effects);

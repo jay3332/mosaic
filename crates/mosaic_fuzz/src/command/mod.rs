@@ -51,7 +51,7 @@ Kinds: pure      a function that uses all of the language without interfaces
   --only a,b --without c the features, or for facts the ways to change something
   --parts a,b            what they are compared with, instead of the first five: syntax check interp opt window;
                          opt-dev, opt-speed, opt-size, window-opt-size and so on for one level of the optimizer;
-                         js js-dev and c c-gcc c-dev, if they are built in, for programs without an interface;
+                         js js-dev and c c-gcc c-dev c-apart, if they are built in, for programs without an interface;
                          page page-dev, built in with js, for programs with one;
                          native native-dev native-gcc native-speed native-size native-memory native-arm, built in with c, for all, with the
                          real windows, texts and pictures. Give interp too: what is on the screen is compared with it
@@ -234,7 +234,8 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         let is_page = |part: &String| [false, true].map(Page::name).contains(&part.as_str());
         o.set.measures = !o.parts.iter().any(is_page);
     }
-    o.set.watched = o.parts.iter().any(|part| part.starts_with("native"));
+    let is_native = |part: &String| part.starts_with("native");
+    o.set.watched = o.parts.iter().any(is_native);
     Ok(o)
 }
 

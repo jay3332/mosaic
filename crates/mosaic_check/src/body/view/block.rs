@@ -669,7 +669,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Notes that the names in a block stand for items, which are copies.
-    fn are_items(&mut self, body: BlockId) {
+    pub(super) fn are_items(&mut self, body: BlockId) {
         let (comp, _) = self.here();
         let comp = &mut self.c.program.comps[comp];
         for cell in &comp.blocks[body].params {

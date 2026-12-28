@@ -247,17 +247,6 @@ impl<'a> Checker<'a> {
         types.into_iter().any(|t| self.mentions_self(t))
     }
 
-    fn mentions_self(&self, ty: TyId) -> bool {
-        match self.kind(ty) {
-            Ty::SelfTy => true,
-            other => {
-                let mut found = false;
-                crate::checker::each_part(other, &mut |part| found |= self.mentions_self(part));
-                found
-            }
-        }
-    }
-
     /// Checks all defaults, and puts them into the program.
     pub(super) fn all_defaults(&mut self) {
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {

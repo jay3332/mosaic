@@ -166,6 +166,8 @@ impl<'p> Gen<'p> {
             E::LongPress | E::ContextMenu => self.uses(Part::HOLD),
             E::Increment | E::Decrement => self.uses(Part::STEPS),
             E::KeyUp => self.uses(Part::RELEASE),
+            // Not every browser says that a view has lost the focus because it was disabled.
+            E::Focus | E::Blur => self.uses(Part::FOCUS),
             _ => {}
         }
     }

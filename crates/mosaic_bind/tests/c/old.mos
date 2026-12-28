@@ -26,11 +26,12 @@ export extern c "./old.h" link "old" {
   const old_version: string?
   const old_level: int
 
-  // `old_color`
-  const OLD_RED: uint32
-  const OLD_GREEN: uint32
-  const OLD_BLUE: uint32
-  const OLD_HUGE: uint32
+  enum OldColor = "enum old_color" {
+    case red = "OLD_RED"
+    case green = "OLD_GREEN"
+    case blue = "OLD_BLUE"
+    case huge = "OLD_HUGE"
+  }
 
   const OLD_ONE: int
   const OLD_NEGATIVE: int
@@ -56,7 +57,6 @@ export extern c "./old.h" link "old" {
   const OLD_SHIFT: uint64
   const OLD_DIVIDED: int
   const OLD_REST: int
-  const OLD_ENUM: uint32
 
   // ways to write a function
 
@@ -76,7 +76,7 @@ export extern c "./old.h" link "old" {
   func old_sum(a: int64, b: uint64, c: uint16, d: uint64, e: int8, f: int8) -> int64
   func old_flag(on: bool) -> bool
   func old_float(x: float32) -> float32
-  func old_mix(a: uint32, b: uint32) -> uint32
+  func old_mix(a: OldColor, b: OldColor) -> OldColor?
 
   // what Microsoft writes
   func old_open_thing(name: string, mode: string? = none) -> Hthing?
@@ -100,6 +100,7 @@ export extern c "./old.h" link "old" {
 //   `old_take_any`
 // - is a macro whose value can't be found out: `OLD_LONG_PI`, `OLD_SIZE`, `OLD_NOTHING_DIVIDED`
 // - gives a struct that has more than numbers and texts: `old_get_bits`, `old_get_either`
+// - is another name for a case: `OLD_ENUM`
 // - is a variable: `old_variable`
 // - gives a function of C: `old_gives_a_function`
 // - gives something that C has and Mosaic doesn't: `old_precise`

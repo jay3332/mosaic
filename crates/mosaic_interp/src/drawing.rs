@@ -7,7 +7,7 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use mosaic_paint::Point as PathPoint;
-use mosaic_scene::{Cap, Font, ImageRef, Join, Paint, Path, Point, Rect, Stop, Stroke};
+use mosaic_scene::{Cap, Font, ImageRef, Join, Paint, Path, Point, Rect, Sprite, Stop, Stroke};
 
 use crate::Value;
 use crate::value::{Image, float_bits, same_image};
@@ -233,6 +233,22 @@ pub(crate) fn stroke(value: &Value) -> Stroke {
             .collect(),
         dash_offset: number(&parts[5]),
     }
+}
+
+/// A list of `Sprite`
+pub(crate) fn sprites(value: &Value) -> Vec<Sprite> {
+    let sprite = |sprite: Value| {
+        let parts = sprite.as_struct();
+        Sprite {
+            rect: rect(&parts[0]),
+            part: (!matches!(parts[1], Value::None)).then(|| rect(&parts[1])),
+            mirrored: parts[2].as_bool(),
+            rotate: number(&parts[3]),
+            opacity: number(&parts[4]),
+            tint: parts[5].as_color(),
+        }
+    };
+    value.as_list().iter().map(sprite).collect()
 }
 
 /// `Path`

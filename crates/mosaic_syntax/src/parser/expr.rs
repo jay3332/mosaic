@@ -72,6 +72,7 @@ impl Parser<'_> {
             T::Forall | T::Exists
                 if !self.nth_token(1).newline_before
                     && (matches!(self.nth(1), T::Ident | T::Underscore)
+                        || self.at_pair_of_names()
                         // `for x in exists key x.id { … }` and `computed a = exists computed b = 1`: something
                         // called `exists`.
                         || self.nth(1).is_name() && matches!(self.nth(2), T::In | T::Comma)) =>

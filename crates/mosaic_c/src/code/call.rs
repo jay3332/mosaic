@@ -1,6 +1,6 @@
 //! Calls of functions.
 
-use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, PlaceStep, TyId};
+use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, TyId};
 
 use super::Fun;
 use super::args::Want;
@@ -205,8 +205,8 @@ impl<'p> Fun<'_, 'p> {
             return Val::constant("0", Own::Plain);
         }
         if self.cx.layouts.is_held(to.ty) {
-            // The way to it is gone twice.
-            self.settle_steps(&mut to, place);
+            // The way to it is gone twice, and the function may change what an index reads.
+            self.settle_steps(&mut to, true, false);
         }
         let fx = self.fx_of(callee);
         let root = Self::root_fx(place.root);
@@ -274,18 +274,6 @@ impl<'p> Fun<'_, 'p> {
         };
         self.changed(place.root, &to);
         result
-    }
-
-    /// Writes indexes and keys that do something into variables.
-    fn settle_steps(&mut self, to: &mut Target<'p>, place: &'p Place) {
-        for (step, from) in to.steps.iter_mut().zip(&place.path) {
-            if let Step::Index(val, _) | Step::Key(val, _) = step
-                && let PlaceStep::Index(e) | PlaceStep::Key(e) = from
-                && val.fx.is_active()
-            {
-                *val = self.spill(val.clone(), e.ty);
-            }
-        }
     }
 
     /// `f(a)` where `f` is a value.

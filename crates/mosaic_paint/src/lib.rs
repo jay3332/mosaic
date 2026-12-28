@@ -65,8 +65,8 @@ pub use glyph::{GlyphMask, GlyphRasterizer, PlacedGlyph};
 pub use image::Image;
 pub use kernels::Blend;
 pub use paint::{
-    Border, Cap, Gradient, GradientShape, ImagePaint, Join, Layer, LineStyle, Paint, Shadow, Side,
-    Stop, Stroke,
+    BESIDE, Border, Cap, Gradient, GradientShape, ImagePaint, Join, Layer, LineStyle, Paint,
+    Shadow, Side, Stop, Stroke, stretched,
 };
 pub use painter::Painter;
 pub use parallel::ParallelRenderer;

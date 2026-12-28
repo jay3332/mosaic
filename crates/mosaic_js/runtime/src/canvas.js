@@ -268,9 +268,90 @@ export const measureText = (c, text, font) => {
   useFont(c, font);
   return widthOf(c, piecesOf(text, font));
 };
-export const drawImage = (c, address, r) => {
+/** Whole pixels of a picture that is `size` long: the first one, and how many. */
+export const pixelsFrom = (at, length, size) => {
+  const low = Math.max(at, 0), high = Math.min(at + length, size), first = Math.min(Math.round(low), size - 1);
+  return low < high ? [first, Math.max(Math.round(high) - first, 1)] : [0, 0];
+};
+/** Pixels of the screen between two places: those whose middle is there, and at least one. As the other targets have it, a little less than a half is rounded up too. */
+export const pixelsBetween = (low, high) => {
+  const [first, end] = [low, high].map(v => Math.floor(v + .5 + 1 / 64)), middle = Math.floor((low + high) / 2);
+  return first < end ? [first, end] : [middle, middle + 1];
+};
+/**
+ * A part of an image on a <canvas> of its own, with its colors multiplied by `tint`. Its outermost pixels are there twice, because browsers mix what is beside a part into its edges. The
+ * image keeps it.
+ */
+export const pieceOf = (image, x, y, w, h, tint) => {
+  const all = image._pieces ||= { _byKey: new Map, _pixels: 0 }, key = [x, y, w, h, tint].join(), size = (w + 2) * (h + 2), known = all._byKey.get(key);
+  if (known) return known;
+  // All tiles of a sheet fit in, but not every place of a part that moves, or every color of a tint that changes.
+  if ((all._pixels += size) > 4 * image.width * image.height + 65536) all._byKey.clear(), all._pixels = size;
+  const el = document.createElement('canvas'), c = Object.assign(el, { width: w + 2, height: h + 2 }).getContext('2d');
+  for (const [from, wide, to] of [[x, 1, 0], [x, w, 1], [x + w - 1, 1, w + 1]])
+    for (const [top, high, down] of [[y, 1, 0], [y, h, 1], [y + h - 1, 1, h + 1]]) c.drawImage(image, from, top, wide, high, to, down, wide, high);
+  if (tint !== 0xffffff) {
+    try {
+      const pixels = c.getImageData(0, 0, w + 2, h + 2), by = [tint >> 16, tint >> 8 & 255, tint & 255];
+      pixels.data.forEach((v, i, data) => { if (i % 4 < 3) data[i] = v * by[i % 4] / 255 });
+      c.putImageData(pixels, 0, 0);
+    } catch {
+      // From another server, so nobody may read it. Where it is half transparent, this isn't exact.
+      c.globalCompositeOperation = 'multiply';
+      c.fillStyle = colorOf(tint * 256 + 255);
+      c.fillRect(0, 0, w + 2, h + 2);
+      c.globalCompositeOperation = 'destination-in';
+      c.drawImage(pieceOf(image, x, y, w, h, 0xffffff), 0, 0);
+    }
+  }
+  all._byKey.set(key, el);
+  return el;
+};
+/** Parts of one picture, in this order. What isn't turned on the screen covers whole pixels, so that no line shows between neighbors. */
+export const drawSprites = (c, address, list, smooth) => {
   const image = picture(c, address);
-  if (image) c.drawImage(image, r.$x, r.$y, r.$width, r.$height);
+  if (!image) return;
+  const iw = image.naturalWidth || image.width, ih = image.naturalHeight || image.height, m = c.getTransform(), { width, height } = c.canvas;
+  // After a quarter turn, what should be 0 is only almost.
+  const near = v => Math.abs(v) < 1e-9 ? 0 : v;
+  c.save();
+  for (const { $rect: { $x: x, $y: y, $width: w, $height: h }, $part: part, $mirrored: mirrored, $rotate: rotate, $opacity: opacity, $tint: color } of list) {
+    const [px, pw] = part ? pixelsFrom(part.$x, part.$width, iw) : [0, iw], [py, ph] = part ? pixelsFrom(part.$y, part.$height, ih) : [0, ih];
+    const alpha = Math.min(opacity, 1) * (color & 255) / 255;
+    if (!(w > 0 && h > 0 && pw && ph && alpha > 0)) continue;
+    // From its own middle to the screen.
+    const angle = rotate * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle);
+    const ma = near(m.a * cos + m.c * sin), mb = near(m.b * cos + m.d * sin), mc = near(m.c * cos - m.a * sin), md = near(m.d * cos - m.b * sin);
+    const mx = x + w / 2, my = y + h / 2, midX = m.a * mx + m.c * my + m.e, midY = m.b * mx + m.d * my + m.f;
+    // How far it reaches to the right and down.
+    const right = (Math.abs(ma) * w + Math.abs(mc) * h) / 2, down = (Math.abs(mb) * w + Math.abs(md) * h) / 2;
+    if (!(right && down && midX + right > -1 && midY + down > -1 && midX - right < width + 1 && midY - down < height + 1)) continue;
+    const enlarged = Math.sqrt(Math.abs(ma * md - mb * mc) * w * h / (pw * ph)) >= 1, tint = color >>> 8, flip = mirrored ? -1 : 1;
+    // Where it goes, from the middle, and what is painted there, from the corner of the part.
+    let toW = w, toH = h, from = [0, 0, pw, ph];
+    if ((mb || mc) && (ma || md)) c.setTransform(ma * flip, mb * flip, mc, md, midX, midY);
+    else {
+      const [left, end] = pixelsBetween(midX - right, midX + right), [top, bottom] = pixelsBetween(midY - down, midY + down), [ax, bx, cx, dx] = [ma, mb, mc, md].map(Math.sign);
+      const atX = (left + end) / 2, atY = (top + bottom) / 2;
+      [toW, toH] = ax ? [end - left, bottom - top] : [bottom - top, end - left];
+      c.setTransform(ax * flip, bx * flip, cx, dx, atX, atY);
+      if (smooth) {
+        // It is painted where it really is, which is up to half a pixel beside those that it covers.
+        const [realW, realH] = ax ? [right * 2, down * 2] : [down * 2, right * 2], offX = midX - atX, offY = midY - atY;
+        const byX = pw / realW, byY = ph / realH;
+        from = [((realW - toW) / 2 - (ax * offX + bx * offY) * flip) * byX, ((realH - toH) / 2 - (cx * offX + dx * offY)) * byY, toW * byX, toH * byY];
+      }
+    }
+    c.globalAlpha = alpha;
+    c.imageSmoothingEnabled = smooth || !enlarged;
+    if (!smooth && enlarged && tint === 0xffffff) c.drawImage(image, px, py, pw, ph, -toW / 2, -toH / 2, toW, toH);
+    else {
+      const cut = (at, length, size) => [Math.max(at + 1, 0), Math.min(at + 1 + length, size + 2)];
+      const [x0, x1] = cut(from[0], from[2], pw), [y0, y1] = cut(from[1], from[3], ph);
+      c.drawImage(pieceOf(image, px, py, pw, ph, tint), x0, y0, x1 - x0, y1 - y0, -toW / 2, -toH / 2, toW, toH);
+    }
+  }
+  c.restore();
 };
 export const moveBy = (c, by) => c.translate(by.$x, by.$y);
 export const turnBy = (c, degrees) => c.rotate(degrees * Math.PI / 180);

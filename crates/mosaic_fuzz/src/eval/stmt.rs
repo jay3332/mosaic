@@ -183,10 +183,9 @@ impl Eval<'_> {
             Stmt::Assign(place, op, value) => {
                 let steps = self.steps(f, place)?;
                 // The copy of a part is taken after the new value.
-                let is_late = place
-                    .path
-                    .iter()
-                    .any(|step| matches!(step, Step::Index(e) if matches!(e.kind, Kind::Range(..))));
+                let is_late = place.path.iter().any(
+                    |step| matches!(step, Step::Index(e) if matches!(e.kind, Kind::Range(..))),
+                );
                 let mut before = match op {
                     Some(_) if !is_late => {
                         let whole = self.root(f, place.root)?;

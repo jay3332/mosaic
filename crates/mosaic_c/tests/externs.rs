@@ -644,7 +644,7 @@ fn handles_keep_others_open() {
 #[test]
 fn the_header_numbers_the_cases() {
     let mut b = Builder::new();
-    let mut foreign = |b: &mut Builder, name: &str, ty: &str, names: &[(&str, &str)]| {
+    let foreign = |b: &mut Builder, name: &str, ty: &str, names: &[(&str, &str)]| {
         let cases: Vec<(&str, &[TyId])> = names.iter().map(|(name, _)| (*name, &[][..])).collect();
         let id = b.enumeration(name, &[], &cases);
         b.program.enums[id].foreign = Some(ForeignEnum {

@@ -73,6 +73,22 @@ export enum PathCommand {
   /// As `close`.
   case close
 }
+/// One of the pictures that [Canvas.sprites] paints: a part of a sheet, and where it goes.
+export struct Sprite {
+  /// Where it goes. The part is stretched to it.
+  rect: Rect
+  /// The part of the sheet, in `px` of its natural size, or `none` for all of it. Its edges are moved to whole pixels of the sheet, and
+  /// nothing beside it is mixed in.
+  part: Rect? = none
+  /// Whether left and right change places. That is done before it is turned.
+  mirrored: bool = false
+  /// Turns it clockwise around the middle of `rect`.
+  rotate: deg = 0deg
+  /// How much of it can be seen.
+  opacity: Ratio = 100%
+  /// The colors of the sheet are multiplied by this one. White changes nothing, and what is white in the sheet gets this color.
+  tint: Color = #ffffff
+}
 
 /// Goes through the text of a path.
 struct PathReader {
@@ -315,6 +331,14 @@ export extend Canvas {
   intrinsic func measure(text: Words, font: Font) -> px
   /// A picture that covers a rectangle, as with `.cover`. What sticks out is cut.
   intrinsic func image(source: image, rect: Rect)
+  /// Many parts of one picture with one call: the figures and tiles of a game, the marks on a map, sparks. Later ones cover earlier ones.
+  /// What isn't turned covers whole pixels of the screen, so no line shows between tiles that lie side by side, at any scale. With `smooth: false`
+  /// the pixels of the sheet stay hard where they are enlarged, as in [image.at].
+  ///
+  /// ```mosaic
+  /// canvas.sprites(asset("tiles.png"), places.map(at => Sprite(Rect(at.x, at.y, 16px, 16px), part: Rect(32px, 0px, 16px, 16px))))
+  /// ```
+  intrinsic func sprites(sheet: image, list: List<Sprite>, smooth: bool = true)
   /// Saves position, turn, size and clip until `restore`.
   intrinsic func save()
   /// Goes back to how it was at the last `save`.

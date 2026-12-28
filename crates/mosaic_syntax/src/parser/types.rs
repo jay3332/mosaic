@@ -70,6 +70,9 @@ impl Parser<'_> {
                 T::LBracket if self.touching() && self.is_count(self.pos) => {
                     ty = self.fixed(ty, start);
                 }
+                T::LBracket if self.touching() && matches!(self.nth(1), T::Number | T::Minus) => {
+                    self.odd_count();
+                }
                 T::LBracket
                     if self.touching()
                         && self.prev.kind.is_name()
@@ -93,6 +96,40 @@ impl Parser<'_> {
     fn is_count(&self, at: usize) -> bool {
         let kind = |i: usize| self.tokens.get(i).map_or(T::Eof, |token| token.kind);
         [kind(at), kind(at + 1), kind(at + 2)] == [T::LBracket, T::Number, T::RBracket]
+    }
+
+    /// `T[-1]` or `T[2, 3]`.
+    #[cold]
+    fn odd_count(&mut self) {
+        let start = self.tok.span.start;
+        let open = self.pos;
+        let mut counts = Vec::new();
+        self.bump();
+        while self.at(T::Number) {
+            counts.push(self.slice(self.tok.span));
+            self.bump();
+            if !self.eat(T::Comma) {
+                break;
+            }
+        }
+        let is_table = self.at(T::RBracket) && counts.len() > 1;
+        let written: String = counts.iter().map(|count| format!("[{count}]")).collect();
+        if let Some(close) = self.pair(open) {
+            while self.pos <= close && !self.at(T::Eof) {
+                self.bump();
+            }
+        }
+        let span = self.span_from(start);
+        let message = "the number of items is a whole number from 0 to 2147483647";
+        let diagnostic = Diagnostic::error("type.fixed", span, message);
+        self.report(if is_table {
+            let title = format!("write `{written}`, a list of lists");
+            diagnostic.fix(FixStatus::Likely, title, span, written)
+        } else {
+            diagnostic.note(
+                "`float32[16]` is a list of 16 numbers, and `List<float32>` one of any length",
+            )
+        });
     }
 
     /// `T[4]`, and `T[4][3]`: four lists of three.
@@ -451,6 +488,24 @@ impl Parser<'_> {
             } else {
                 None
             };
+            // `[T; 4]`, from Rust.
+            if second.is_none()
+                && self.at(T::Semi)
+                && [self.nth(1), self.nth(2)] == [T::Number, T::RBracket]
+            {
+                let count = self.nth_token(1).span.start;
+                let first_edit = self.edit(start, start + 1, "");
+                let count_edit = self.edit(self.tok.span.start, count, "[");
+                for _ in 0..3 {
+                    self.bump();
+                }
+                let edits = self.recovery.type_edits.get_or_insert_default();
+                edits.extend([first_edit, count_edit]);
+                if outermost {
+                    self.report_type_edits(start);
+                }
+                return self.generic_type("List", vec![first], start);
+            }
             if self.eat(T::RBracket) {
                 let name = if second.is_some() { "Map" } else { "List" };
                 let first_edit = self.edit(start, start + 1, format!("{name}<"));

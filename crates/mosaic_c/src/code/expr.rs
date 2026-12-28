@@ -328,7 +328,23 @@ impl<'p> Fun<'_, 'p> {
                 let val = self.wanted(a, Want::Own);
                 self.some_of(val, a.ty, ty)
             }
+            Repr::OptBool => {
+                let val = self.expr(a);
+                Self::some_bool(val)
+            }
             _ => self.expr(a),
+        }
+    }
+
+    /// The number is the same, but who takes the address of a `bool` doesn't get one of an optional.
+    fn some_bool(val: Val) -> Val {
+        if !val.is_place {
+            return val;
+        }
+        Val {
+            text: format!("(uint8_t){}", val.text),
+            is_place: false,
+            ..val
         }
     }
 
@@ -351,6 +367,7 @@ impl<'p> Fun<'_, 'p> {
                 let (text, fx) = self.boxed(val, of);
                 Val::given(text, fx)
             }
+            Repr::OptBool => Self::some_bool(val),
             _ => val,
         }
     }

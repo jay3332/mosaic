@@ -174,7 +174,14 @@ pub(super) fn unreachable(sight: &Sight<'_>, out: &mut Vec<Found>) {
         let event = match seen.control {
             // Tab goes there.
             Some(control) if control.takes_keys && !control.is_skipped => None,
-            Some(control) if control.takes_keys && !is_in_group(sight, n) => Some(EventId::Click),
+            // Where nothing can be done, only the program puts the focus.
+            Some(control)
+                if control.takes_keys
+                    && (control.is_used || node.kind == NodeKind::TextInput)
+                    && !is_in_group(sight, n) =>
+            {
+                Some(EventId::Click)
+            }
             Some(_) => None,
             None => EVENTS.into_iter().find(|&event| node.listens(event)),
         };

@@ -607,3 +607,200 @@ func last(from: Grid) -> Pos {
 >> refine.unproved 15:26 `left.count`: this can be down to 0, and `Pos` is only for `self > 0`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(left.count)` gives a `Pos?`, which is `none` for other values
+
+## what a loop or a `defer` changes without saying so in its text
+type Small = int where self < 10
+service store { func run(act: () -> void) { act() } }
+component App {
+  consume store
+  state left = 5
+  func in_loop() -> Small {
+    if left >= 10 { return 1 }
+    for i in 0..1 {
+      if i == 1 { return left }
+      store.run(() => { left = 100 })
+    }
+    return 1
+  }
+  func behind() -> Small {
+    if left >= 10 { return 1 }
+    let acts: List<() -> void> = [() => { left = 100 }]
+    for act in acts { act() }
+    return left
+  }
+  func at_end() -> Small {
+    if left >= 10 { return 1 }
+    if true { defer { store.run(() => { left = 100 }) } }
+    return left
+  }
+  func right() -> Small {
+    if left >= 10 { return 1 }
+    let first: Small = left
+    for _ in 0..1 {
+      if left < 10 { return left }
+      store.run(() => { left = 100 })
+    }
+    return first
+  }
+  mount { let _ = [in_loop(), behind(), at_end(), right()] }
+  Text("")
+}
+>> refine.unproved 9:26 `left`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(left)` gives a `Small?`, which is `none` for other values
+>>   note: the loop can change `left`, so what was known before the loop holds only in its first round
+>> refine.unproved 18:12 `left`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(left)` gives a `Small?`, which is `none` for other values
+>> refine.unproved 23:12 `left`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(left)` gives a `Small?`, which is `none` for other values
+
+## a function value reads the states of now
+type Small = int where self < 10
+component App {
+  state left = 5
+  func changed() -> Small {
+    let get = () => left
+    if get() >= 10 { return 1 }
+    left = 100
+    return get()
+  }
+  func right() -> Small {
+    let get = () => left
+    return if get() < 10 { get() } else { 1 }
+  }
+  mount { let _ = [changed(), right()] }
+  Text("")
+}
+func passed(get: (int) -> int) -> Small = if get(1) < 10 { get(1) } else { get(2) }
+>> refine.unproved 8:12 `get()`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(get())` gives a `Small?`, which is `none` for other values
+>> refine.unproved 17:76 `get(2)`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(get(2))` gives a `Small?`, which is `none` for other values
+
+## functions with the same name are different ones
+type Small = int where self < 10
+type Some = int where self > 0
+struct Stock { left: int }
+extend Stock { func half(up: int) -> int = 1 }
+extend Stock { func half(down: int) -> int = 100 }
+extend Some { func level() -> int = 5 }
+extend int { func level() -> int = -5 }
+func labels(s: Stock) -> Small = if s.half(up: 1) < 10 { s.half(down: 1) } else { 1 }
+func below(p: Some) -> Some {
+  let n: int = p
+  if p.level() > 0 { return n.level() }
+  return 1
+}
+func right(s: Stock) -> Small = if s.half(up: 1) < 10 { s.half(up: 1) } else { 1 }
+>> refine.unproved 8:58 `s.half(down: 1)`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(s.half(down: 1))` gives a `Small?`, which is `none` for other values
+>> refine.unproved 11:29 `n.level()`: nothing here shows that this is a `Some`, which is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Some.from(n.level())` gives a `Some?`, which is `none` for other values
+
+## arguments run in their order
+type Some = int where self > 0
+enum Way { case left, case right(int), case some(Some) }
+func go(way: Way, count: Some) -> int = count
+func times(way: Way, count: int) -> int = count
+func need(it: Some) -> int = it
+func call(a: List<int>) -> int {
+  var xs = a
+  if xs.count == 0 { return 1 }
+  return go(.right(xs.pop() ?? 0), count: xs.count)
+}
+func sum(a: List<int>) -> int {
+  var xs = a
+  if xs.count == 0 { return 1 }
+  return (if xs.pop() == none { 1 } else { 2 }) + need(xs.count)
+}
+func map(a: List<int>) -> int {
+  var xs = a
+  if xs.count == 0 { return 1 }
+  return ["a": xs.pop() ?? 0, "${need(xs.count)}": 1].count
+}
+func list(a: List<int>) -> bool {
+  var xs = a
+  if xs.count == 0 { return false }
+  return (xs.pop() ?? 0) in [need(xs.count)]
+}
+func right(a: List<int>) -> int {
+  var xs = a
+  if xs.count == 0 { return 1 }
+  return times(.some(xs.count), count: xs.pop() ?? 0)
+}
+func also(a: List<int>) -> int {
+  var xs = a
+  if xs.count == 0 { return 1 }
+  return times(.right(xs.pop() ?? 0), count: if xs.count > 0 { need(xs.count) } else { 0 })
+}
+>> refine.unproved 9:43 `xs.count`: this can be down to 0, and `Some` is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Some.from(xs.count)` gives a `Some?`, which is `none` for other values
+>>   note: what stands in front of this can change `xs`, so what was known about it before doesn't hold here
+>> refine.unproved 14:56 `xs.count`: this can be down to 0, and `Some` is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Some.from(xs.count)` gives a `Some?`, which is `none` for other values
+>>   note: what stands in front of this can change `xs`, so what was known about it before doesn't hold here
+>> refine.unproved 19:39 `xs.count`: this can be down to 0, and `Some` is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Some.from(xs.count)` gives a `Some?`, which is `none` for other values
+>>   note: what stands in front of this can change `xs`, so what was known about it before doesn't hold here
+>> refine.unproved 24:35 `xs.count`: this can be down to 0, and `Some` is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Some.from(xs.count)` gives a `Some?`, which is `none` for other values
+>>   note: what stands in front of this can change `xs`, so what was known about it before doesn't hold here
+
+## functions of a trait that make values
+type Percent = int where self >= 0 && self <= 100
+trait Start { static func start() -> Self }
+extend int: Start { static func start() -> int = 1000 }
+trait Level { func level() -> int }
+extend int: Level { func level() -> int = self }
+func begin<T: Start>(like: T) -> T = T.start()
+func level_of<T: Level>(it: T) -> int = it.level()
+func total(all: List<Percent>) -> Percent = all.sum()
+func plain(all: List<Percent>) -> int = all.sum()
+func made() -> Percent = Percent.start()
+func generic(p: Percent) -> Percent = begin(p)
+func as_int(p: Percent) -> int = begin(p)
+func right(p: Percent) -> int = level_of(p) + p.level()
+func written(p: Percent) -> Percent = begin<Percent>(p)
+>> refine.unproved 8:45 `all.sum()`: nothing here shows that this is a `Percent`, which is only for `self >= 0 && self <= 100`
+>>   note: for example, 101 doesn't fit
+>>   note: an `if` with the condition shows it, and `Percent.from(all.sum())` gives a `Percent?`, which is `none` for other values
+>> refine.unproved 10:26 `Percent.start()`: `Percent.start()` isn't a `Percent`, which is only for `self >= 0 && self <= 100`
+>> refine.unproved 11:39 `begin(p)`: nothing here shows that this is a `Percent`, which is only for `self >= 0 && self <= 100`
+>>   note: for example, 101 doesn't fit
+>>   note: an `if` with the condition shows it, and `Percent.from(begin(p))` gives a `Percent?`, which is `none` for other values
+>> generic.bound 14:39 `begin`: `begin` needs a type with the trait `Start` for `T`, and `Percent` doesn't have it
+>>   note: `int` has it, but what its functions give there may be no `Percent`: use a value of the type `int`
+
+## both zeros, and the ends of `clamp`
+type Up = float where 1.0 / self > 0.0
+type NotNegative = float where self >= 0.0
+type Large = int where self > 2147483647
+type Never = int where self >= 5 && self <= 3
+type High = char where self > '\u{D7FF}'
+func zero() -> Up {
+  let zero = -0.0
+  return zero
+}
+func other_zero() -> Up {
+  let zero = 0.0
+  return zero
+}
+func a(x: float) -> NotNegative = NotNegative.clamp(x)
+func b(n: int) -> Large = Large.clamp(n)
+func c(n: int) -> Never = Never.clamp(n)
+func d(c: char) -> High = High.clamp(c)
+>> refine.unproved 8:10 `zero`: -0 isn't a `Up`, which is only for `1.0 / self > 0.0`
+>> type.unknown_member 15:33 `clamp`: `Large` has no `clamp`, because no value fits its condition
+>>   note: `Large.from(…)` gives a `Large?`, which is `none` for other values
+>> type.unknown_member 16:33 `clamp`: `Never` has no `clamp`, because no value fits its condition
+>>   note: `Never.from(…)` gives a `Never?`, which is `none` for other values
