@@ -294,7 +294,8 @@ impl Runtime {
                 let time = self.window_time(window);
                 let mut next = self.make_frame(window, time).next;
                 self.last_frame = time;
-                if self.windows[window as usize].is_moving {
+                let state = &self.windows[window as usize];
+                if state.is_moving || state.scene.scrolls_at_edge() {
                     next = self.with_host(window, |scene, host| scene.next_besides_motion(&*host));
                 }
                 let window = &mut self.windows[window as usize];
@@ -568,7 +569,7 @@ impl Runtime {
     fn moving_by(&self, clock: &Rc<Scope>, is_wanted: impl Fn(&Scene) -> bool) -> Vec<u32> {
         let moving = self.windows().filter(|window| {
             let state = &self.windows[*window as usize];
-            state.is_moving && is_wanted(&state.scene)
+            (state.is_moving || state.scene.scrolls_at_edge()) && is_wanted(&state.scene)
         });
         moving
             .filter(|window| {

@@ -86,6 +86,8 @@ pub(super) struct Press {
     pub stopped: bool,
     pub claim: Option<Claim>,
     drag: Option<Dragged>,
+    /// A finger on the window while something is kept: as a tap it puts that down.
+    puts_down: bool,
     /// Moving selects in this view.
     text: Option<NodeId>,
     /// The program has moved the focus itself.
@@ -131,6 +133,7 @@ impl Press {
             stopped: false,
             claim: None,
             drag: None,
+            puts_down: false,
             text: None,
             focused: false,
             layers: Vec::new(),
@@ -193,6 +196,9 @@ impl Scene {
             self.take_press(at, host);
         }
         self.input.by_press = true;
+        if self.is_kept() {
+            return self.press_for_kept(kind, id, button, now);
+        }
         self.close_hints();
         if kind == PointerKind::Mouse {
             self.input.hover.at = Some(now.position);
@@ -262,7 +268,13 @@ impl Scene {
         if kind == PointerKind::Touch {
             return;
         }
-        self.input.hover.at = Some(now.position);
+        let before = self.input.hover.at.replace(now.position);
+        if self.is_kept() {
+            if before != Some(now.position) {
+                self.carry_to(now.position);
+            }
+            return;
+        }
         self.update_hover(now.time);
         self.deliver(host);
         // Nothing changes the list while the program runs.
@@ -318,12 +330,31 @@ impl Scene {
         self.deliver(host);
         self.let_go(&press, press.track.velocity(now.time));
         if !press.is_claimed() && !press.long && press.is_primary() {
-            self.tap(&press, host);
+            if !press.puts_down {
+                self.tap(&press, host);
+            } else if !press.stopped && self.is_kept() {
+                self.carry_to(now.position);
+                self.let_carried_go(true);
+            }
         }
         if kind != PointerKind::Touch {
             self.input.hover.at = Some(now.position);
         }
         self.update_hover(now.time);
+    }
+
+    /// A press while something is kept puts it down, and is for nothing else. A finger may scroll first.
+    fn press_for_kept(&mut self, kind: PointerKind, id: i32, button: Button, now: Moment) {
+        let mut press = Press::new(kind, id, button, now, self.path_at(now.position));
+        if kind == PointerKind::Touch {
+            press.puts_down = true;
+            press.stopped = self.hold_scrolls(&press.path);
+        } else {
+            press.claim = Some(Claim::Taken);
+            self.carry_to(now.position);
+            self.let_carried_go(true);
+        }
+        self.input.presses.push(press);
     }
 
     /// The system wants the pointer for itself, for example to switch to another window.
@@ -563,7 +594,7 @@ impl Scene {
             false => Point::new(0.0, -by.y),
         };
         let start = press.start;
-        let may_carry = press.is_primary() && !self.is_path_off(&press.path);
+        let may_carry = press.is_primary() && !press.puts_down && !self.is_path_off(&press.path);
         let mut carried = None;
         let claim = press.path.chain().iter().find_map(|&id| {
             let ix = self.there(id)?;
@@ -585,6 +616,7 @@ impl Scene {
                 && let Some(ix) = self.nodes.find(id)
             {
                 self.input.presses[at].beyond = self.pulled_beyond(ix);
+                self.look_elsewhere();
             }
             self.claim_press(at, claim);
             if let Some(ix) = carried {
@@ -738,7 +770,7 @@ impl Scene {
         }
         let mut now: Vec<NodeId> = Vec::new();
         for press in &self.input.presses {
-            if !press.is_primary() || self.is_path_off(&press.path) {
+            if !press.is_primary() || press.puts_down || self.is_path_off(&press.path) {
                 continue;
             }
             for &id in press.path.chain() {

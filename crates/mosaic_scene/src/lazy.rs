@@ -250,7 +250,10 @@ impl LazyNode {
         if self.away == away {
             return;
         }
-        let start = |lazy: &Self| lazy.anchor.map(|anchor| lazy.start_of(anchor.item as usize));
+        let start = |lazy: &Self| {
+            lazy.anchor
+                .map(|anchor| lazy.start_of(anchor.item as usize))
+        };
         let before = start(self);
         self.away = away;
         let after = start(self);
@@ -547,16 +550,19 @@ impl Scene {
         lazy.number(at)
     }
 
-    /// Which item of a container with `lazy` a view in it is or is in, and how many there are.
-    pub(crate) fn item_around(&self, container: NodeId, view: NodeId) -> Option<(u32, u32)> {
-        let ix = self.nodes.find(container)?;
-        let child = self.child_around(ix, view)?;
-        Some((self.number_in(ix, child)?, self.nodes[ix].lazy()?.count()))
+    /// Which item of a container with `lazy` a view in it is or is in.
+    pub(crate) fn number_around(&self, ix: u32, view: NodeId) -> Option<u32> {
+        self.number_in(ix, self.child_around(ix, view)?)
     }
 
     /// Where in a container with `lazy` some of its items start from its top, and one behind the last would, if `carried`
     /// weren't among them. Nothing for the last place while the last item doesn't exist.
-    pub(crate) fn starts_in_lazy(&self, ix: u32, items: &[u32], carried: u32) -> Option<Vec<Option<f32>>> {
+    pub(crate) fn starts_in_lazy(
+        &self,
+        ix: u32,
+        items: &[Option<u32>],
+        carried: u32,
+    ) -> Option<Vec<Option<f32>>> {
         let lazy = self.nodes[ix].lazy()?;
         let base = self.nodes[ix].base_layout();
         let inside = base.border.top.max(0.0) + base.pad.top.max(0.0);
@@ -568,7 +574,9 @@ impl Scene {
         };
         let count = lazy.count();
         let has_last = count == 0 || lazy.numbers.contains(&(count - 1));
-        let starts = items.iter().map(|&item| self.number_in(ix, item).map(start_of));
+        let starts = items
+            .iter()
+            .map(|&item| self.number_in(ix, item?).map(start_of));
         Some(starts.chain([has_last.then(|| start_of(count))]).collect())
     }
 
@@ -687,7 +695,8 @@ impl Scene {
         let (at, room_height) = lazy.away.room.unwrap_or((0, -gap));
         let is_there = exist.clone().any(|(item, _)| lazy.range.contains(item));
         // Room between the items near the visible part is in line with them.
-        let is_in_line = count == 0 || is_there && (lazy.range.start..=lazy.range.end).contains(&at);
+        let is_in_line =
+            count == 0 || is_there && (lazy.range.start..=lazy.range.end).contains(&at);
         let pads = if count == 0 {
             (0.0, 0.0)
         } else if !is_there {
@@ -695,7 +704,11 @@ impl Scene {
         } else {
             let end = (lazy.range.end as usize).min(count);
             let first = lazy.start_of(lazy.range.start as usize);
-            let before = if at == lazy.range.start { room_height + gap } else { 0.0 };
+            let before = if at == lazy.range.start {
+                room_height + gap
+            } else {
+                0.0
+            };
             (first - before, all - lazy.start_of(end))
         };
         // An item that is as high as a part of its container would make both change by the least bit forever.
@@ -709,7 +722,8 @@ impl Scene {
             let is_alone = item != GONE && !lazy.range.contains(&item);
             is_alone.then(|| lazy.start_of(item as usize) - from)
         };
-        let room_place = (!is_in_line).then(|| lazy.start_of(at as usize) - room_height - gap - from);
+        let room_place =
+            (!is_in_line).then(|| lazy.start_of(at as usize) - room_height - gap - from);
         let mut places: Vec<(u32, Option<f32>)> =
             exist.map(|(&item, &child)| (child, place(item))).collect();
         places.extend(room.map(|room| (room, room_place)));
@@ -862,7 +876,9 @@ impl Scene {
         // Home and End go there.
         let ends = [0..count.min(1), count.saturating_sub(1)..count];
         let ends = ends.into_iter().filter(|_| input::goes_by_keys(self, ix));
-        held.chain(ends).collect()
+        (held.chain(ends))
+            .filter(|range| !range.is_empty())
+            .collect()
     }
 
     /// The items of a container with `lazy` near the visible part, which exist. Others exist as long as they are pressed

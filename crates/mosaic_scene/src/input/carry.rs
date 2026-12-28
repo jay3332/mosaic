@@ -7,6 +7,9 @@
 //! its old place there, nothing makes room, and nothing moves. The places between items are the corners that they would
 //! have without the view, so for these one more layout runs.
 
+mod edges;
+mod kept;
+
 use std::rc::Rc;
 
 use mosaic_abi::{Align, EventId, Extent, Interaction, NodeKind};
@@ -20,6 +23,8 @@ use crate::node::{Flags, Lift, Order};
 use crate::place::to_px;
 use crate::{Carried, EventData, Host, Items, NodeId, Point, Scene, Takes, access, motion};
 
+pub(super) use kept::Step;
+
 #[derive(Default)]
 pub(super) struct Carrying {
     /// The views for which [`Scene::set_drops`] was called.
@@ -27,12 +32,18 @@ pub(super) struct Carrying {
     /// What is picked up as soon as the tree is up to date.
     wanted: Option<Wanted>,
     now: Option<Box<Carry>>,
+    /// When something was last moved because the pointer is at its edge.
+    edge: Option<f64>,
 }
 
 struct Wanted {
     from: NodeId,
-    /// Where the pointer went down.
-    start: Point,
+    /// Where the pointer went down. Nothing is for the middle of the view.
+    start: Option<Point>,
+    /// No button is held.
+    is_kept: bool,
+    /// Where it goes at once.
+    step: Option<Step>,
 }
 
 /// A view that is carried, or on its way back.
@@ -50,6 +61,12 @@ struct Carry {
     pointer: Point,
     /// How far the corner of the item is from there.
     grab: Point,
+    /// No button is held: it stays picked up until the next press or key ends that.
+    is_kept: bool,
+    /// Where keys have moved it to. The pointer says it otherwise.
+    chosen: Option<Over>,
+    /// The chosen place is scrolled into sight.
+    reveals: bool,
     /// What had the focus when it was picked up.
     focus: Option<NodeId>,
     /// Where it can go, as long as nothing changes.
@@ -118,6 +135,8 @@ struct Target {
     /// The layer that it is in.
     layer: Option<NodeId>,
     area: Area,
+    /// All of it, in the window.
+    whole: Rect,
     fits: Vec<Fit>,
 }
 
@@ -202,12 +221,18 @@ impl Scene {
 
     /// Picks up a view at the next moment when everything is known about the tree.
     pub(super) fn want_carry(&mut self, from: NodeId, start: Point) {
-        self.input.carrying.wanted = Some(Wanted { from, start });
+        self.input.carrying.wanted = Some(Wanted {
+            from,
+            start: Some(start),
+            is_kept: false,
+            step: None,
+        });
     }
 
     pub(super) fn carry_to(&mut self, position: Point) {
         if let Some(carry) = &mut self.input.carrying.now {
             carry.pointer = position;
+            carry.chosen = None;
         }
     }
 
@@ -233,6 +258,22 @@ impl Scene {
         found.filter(|&found| !self.is_off(found))
     }
 
+    /// Whether something in a view is a grip for it. One in a layer isn't always there.
+    pub(super) fn has_grip(&self, ix: u32) -> bool {
+        let mut work = self.nodes.children(ix).to_vec();
+        while let Some(at) = work.pop() {
+            let node = &self.nodes[at];
+            if node.is_layer() || node.carried() != 0 {
+                continue;
+            }
+            if self.is_grip(at) {
+                return true;
+            }
+            work.extend_from_slice(self.nodes.children(at));
+        }
+        false
+    }
+
     fn is_grip(&self, ix: u32) -> bool {
         crate::look::yes(&self.value(ix, mosaic_abi::PropId::Grip))
     }
@@ -250,7 +291,7 @@ impl Scene {
         if self.must_let_go() {
             return self.end_carry(false, host);
         }
-        self.follow_pointer();
+        self.follow();
         let ends = |scene: &Self| scene.input.carrying.now.as_ref().and_then(|c| c.ends);
         if ends(self) == Some(true) && !self.in_frame && !self.is_settled() {
             // The program may have changed something since the last frame.
@@ -266,6 +307,7 @@ impl Scene {
             }
             let over = self.place_now(host);
             self.show_place(over);
+            self.reveal_place();
         }
         if let Some(drops) = ends(self) {
             self.end_carry(drops, host);
@@ -284,6 +326,7 @@ impl Scene {
         if number == 0 || self.is_off(ix) || self.nodes[ix].cache.is_hidden() {
             return;
         }
+        let start = wanted.start.unwrap_or_else(|| self.middle_of(ix));
         self.input.carrying.now = Some(Box::new(Carry {
             from: wanted.from,
             number,
@@ -291,8 +334,11 @@ impl Scene {
             home: Home::Picture,
             phase: Phase::OnTheWay,
             ends: None,
-            pointer: wanted.start,
+            pointer: start,
             grab: Point::default(),
+            is_kept: wanted.is_kept,
+            chosen: None,
+            reveals: false,
             focus: self.input.focus.first(),
             rest: None,
             is_stale: true,
@@ -302,7 +348,11 @@ impl Scene {
         }));
         self.find_item(host);
         self.look_for_places(host);
-        self.lift(wanted.start);
+        self.lift(start);
+        if wanted.is_kept {
+            self.begin_kept(wanted.step, host);
+        }
+        self.update_cursor();
     }
 
     /// Finds out what is lifted, and what is in its place then.
@@ -462,6 +512,7 @@ impl Scene {
                     view: self.nodes.id(ix),
                     layer: self.layer_of(ix).map(|layer| self.nodes.id(layer)),
                     area,
+                    whole: geometry.window_rect(ix, When::Now),
                     fits,
                 };
                 found.push((self.order_of(ix), target));
@@ -504,16 +555,25 @@ impl Scene {
         let around = around.iter().find(|(ix, _)| *ix == list);
         let around = around.map_or(Affine::IDENTITY, |(_, around)| *around);
         let rtl = self.nodes[list].is_rtl();
-        let corner = |ix: u32| {
-            let at = start_corner(&self.nodes[ix].rect(), rtl);
-            let at = around.apply(PxPoint::new(at.x, at.y));
-            Point::new(at.x, at.y)
-        };
         let nodes = items.items.iter().map(|(id, _)| self.nodes.find(*id));
-        let nodes = nodes.chain([room_of(self, items.list)]);
+        let nodes: Vec<Option<u32>> = nodes.collect();
+        // Items that don't exist take room too.
+        let starts = self.starts_in_lazy(list, &nodes, item);
+        let at = |n: usize, ix: u32| {
+            let mut at = start_corner(&self.nodes[ix].rect(), rtl);
+            if let Some(starts) = &starts {
+                at.y = (*starts.get(n)?)?;
+            }
+            let at = around.apply(PxPoint::new(at.x, at.y));
+            Some(Point::new(at.x, at.y))
+        };
         // One that is gone is nowhere near.
         let nowhere = Point::new(f32::INFINITY, f32::INFINITY);
-        places.corners = nodes.map(|ix| ix.map_or(nowhere, corner)).collect();
+        let nodes = nodes.iter().copied().chain([room_of(self, items.list)]);
+        let corners = nodes.enumerate();
+        places.corners = corners
+            .map(|(n, ix)| ix.and_then(|ix| at(n, ix)).unwrap_or(nowhere))
+            .collect();
     }
 
     /// Makes the box that stands for an item in a list, unless there is one.
@@ -533,8 +593,13 @@ impl Scene {
         let room = self.nodes.add(NodeKind::Box, 0);
         self.nodes[room].parent = ix;
         self.nodes[room].layout = Rc::new(style);
-        if let Some(carry) = &mut self.input.carrying.now {
-            carry.rooms.push((list, room));
+        let Some(carry) = &mut self.input.carrying.now else {
+            return;
+        };
+        carry.rooms.push((list, room));
+        if carry.is_kept {
+            // Its first and last item have to exist.
+            self.ask_again(ix);
         }
     }
 
@@ -650,12 +715,17 @@ impl Scene {
         self.lifted_changed(ix);
     }
 
-    fn follow_pointer(&mut self) {
+    /// Moves it to the pointer, or to the place that keys have chosen.
+    fn follow(&mut self) {
         let Some(carry) = &self.input.carrying.now else {
             return;
         };
-        let at = plus(carry.pointer, carry.grab);
-        if let Some(ix) = self.nodes.find(carry.item) {
+        let at = match carry.chosen {
+            None => Some(plus(carry.pointer, carry.grab)),
+            // Where that is isn't known before the next layout.
+            Some(_) => self.place_shown().filter(|_| self.is_settled()),
+        };
+        if let Some((ix, at)) = self.nodes.find(carry.item).zip(at) {
             self.move_lifted(ix, at);
         }
     }
@@ -680,7 +750,10 @@ impl Scene {
         let (from, pointer) = (carry.from, carry.pointer);
         // Nothing here changes it, but the program is asked on the way.
         let rest = carry.rest.take()?;
-        let over = self.place_in(&rest, from, pointer, host);
+        let over = match carry.chosen.clone() {
+            Some(chosen) => self.chosen_in(&rest, &chosen, host),
+            None => self.place_in(&rest, from, pointer, host),
+        };
         if let Some(carry) = &mut self.input.carrying.now {
             carry.rest.get_or_insert(rest);
         }
@@ -714,22 +787,45 @@ impl Scene {
             if self.is_off(ix) {
                 continue;
             }
-            for fit in &target.fits {
-                let holds =
-                    !fit.is_asked || host.may_drop(self, target.view, fit.handler, Some(from));
-                if holds {
-                    return Some(self.over(target.view, fit));
-                }
+            if let Some(fit) = self.fit_of(target, from, host) {
+                let fit = &target.fits[fit];
+                let near = |places: &Places| self.nearest_to_item(places);
+                let place = fit.places.as_ref().map_or(0, near);
+                return Some(self.over(target.view, fit, place));
             }
         }
         None
     }
 
-    /// The nearest place of a target.
-    fn over(&self, target: NodeId, fit: &Fit) -> Over {
+    /// The first handler of a target that would take it now.
+    fn fit_of(&mut self, target: &Target, from: NodeId, host: &mut dyn Host) -> Option<usize> {
+        let mut fits = target.fits.iter();
+        fits.position(|fit| {
+            !fit.is_asked || host.may_drop(self, target.view, fit.handler, Some(from))
+        })
+    }
+
+    /// The place whose corner is nearest to that of the lifted item.
+    fn nearest_to_item(&self, places: &Places) -> usize {
+        let rtl = (self.nodes.find(places.items.list)).is_some_and(|ix| self.nodes[ix].is_rtl());
+        nearest(&places.corners, self.corner_of_item(rtl))
+    }
+
+    /// The start corner of the lifted item in the window.
+    fn corner_of_item(&self, rtl: bool) -> Point {
         let carry = self.input.carrying.now.as_ref();
         let item = carry.and_then(|carry| self.nodes.find(carry.item));
+        item.map_or(Point::default(), |ix| {
+            let offset = self.geometry().pose(ix, When::Now).offset;
+            plus(start_corner(&self.nodes[ix].rect(), rtl), offset)
+        })
+    }
+
+    /// One of the places of a target, if it has any.
+    fn over(&self, target: NodeId, fit: &Fit, place: usize) -> Over {
         let Some(places) = &fit.places else {
+            let carry = self.input.carrying.now.as_ref();
+            let item = carry.and_then(|carry| self.nodes.find(carry.item));
             let ix = self.nodes.find(target);
             let is_in = |(ix, item)| self.contains(ix, item);
             return Over {
@@ -739,16 +835,7 @@ impl Scene {
                 is_home: ix.zip(item).is_some_and(is_in),
             };
         };
-        let rtl = (self.nodes.find(places.items.list)).is_some_and(|ix| self.nodes[ix].is_rtl());
-        let own = item.map_or(Point::default(), |item| self.lifted_corner(item, rtl));
-        let mut best = (0, f32::INFINITY);
-        for (at, corner) in places.corners.iter().enumerate() {
-            let away = distance(*corner, own);
-            if away < best.1 {
-                best = (at, away);
-            }
-        }
-        let next = places.items.items.get(best.0);
+        let next = places.items.items.get(place);
         Over {
             target,
             handler: fit.handler,
@@ -757,15 +844,8 @@ impl Scene {
                 next: next.map(|(item, _)| *item).or(places.items.next),
                 before: next.map(|(_, view)| *view),
             }),
-            is_home: places.home == Some(best.0),
+            is_home: places.home == Some(place),
         }
-    }
-
-    /// The start corner of the lifted item in the window.
-    fn lifted_corner(&self, ix: u32, rtl: bool) -> Point {
-        let rect = self.nodes[ix].rect();
-        let offset = self.geometry().pose(ix, When::Now).offset;
-        plus(start_corner(&rect, rtl), offset)
     }
 
     /// Makes room at a place, and none where it was before.
@@ -810,6 +890,10 @@ impl Scene {
         if let Some(ix) = lists[1].filter(|_| lists[0] != lists[1]) {
             self.list_changed(ix);
         }
+        if let Some(ix) = lists[1].filter(|_| self.is_kept()) {
+            // The next key needs the items beside the place.
+            self.ask_again(ix);
+        }
     }
 
     /// Lets the others in a list go to their new places.
@@ -836,9 +920,12 @@ impl Scene {
         let (from, item) = (carry.from, carry.item);
         let over = carry.over.clone().filter(|over| drops && !over.is_home);
         let at = plus(carry.pointer, carry.grab);
+        let lift = self.nodes.find(item).and_then(|ix| self.nodes[ix].lift());
+        let at = lift.map_or(at, |lift| lift.at);
         let focus = self.focus_inside(item);
         let mut new = None;
         if let Some(over) = over.filter(|_| self.there(from).is_some()) {
+            let list = over.spot.as_ref().map(|spot| spot.list);
             let data = EventData::Carried(Carried {
                 from,
                 before: over.spot.and_then(|spot| spot.before),
@@ -847,6 +934,13 @@ impl Scene {
             host.event(self, over.target, EventId::Drop, &data);
             self.deliver(host);
             new = host.dropped(self, over.target, over.handler);
+            let is_lazy = |ix: u32| self.nodes[ix].lazy().is_some();
+            let list = list.and_then(|list| self.nodes.find(list));
+            if new.is_none() && list.is_some_and(is_lazy) && !self.in_frame {
+                // Its item exists once the program was asked for those that can be seen.
+                self.settle_early(None, host);
+                new = host.dropped(self, over.target, over.handler);
+            }
         }
         if let Some(carry) = &mut self.input.carrying.now {
             carry.phase = Phase::Landing(false);
@@ -903,6 +997,9 @@ impl Scene {
             ends: None,
             pointer: Point::default(),
             grab: Point::default(),
+            is_kept: false,
+            chosen: None,
+            reveals: false,
             focus: None,
             rest: None,
             is_stale: false,
@@ -969,8 +1066,12 @@ impl Scene {
         let Some(carry) = &mut self.input.carrying.now else {
             return;
         };
-        for (_, room) in std::mem::take(&mut carry.rooms) {
+        let is_kept = carry.is_kept;
+        for (list, room) in std::mem::take(&mut carry.rooms) {
             self.nodes.free(room);
+            if let Some(ix) = self.nodes.find(list).filter(|_| is_kept) {
+                self.ask_again(ix);
+            }
         }
     }
 
@@ -992,6 +1093,18 @@ impl Scene {
 /// The corner of a box at which lines start.
 fn start_corner(rect: &Rect, rtl: bool) -> Point {
     Point::new(rect.x + if rtl { rect.width } else { 0.0 }, rect.y)
+}
+
+/// The corner that is nearest to a point, the first of those if there are several.
+fn nearest(corners: &[Point], to: Point) -> usize {
+    let mut best = (0, f32::INFINITY);
+    for (at, corner) in corners.iter().enumerate() {
+        let away = distance(*corner, to);
+        if away < best.1 {
+            best = (at, away);
+        }
+    }
+    best.0
 }
 
 /// The box that stands in a list for what is carried.
@@ -1023,6 +1136,23 @@ pub(crate) fn out_of_layout(scene: &Scene) -> Option<u32> {
     let carry = scene.input.carrying.now.as_ref()?;
     let is_up = matches!(carry.phase, Phase::OnTheWay | Phase::Dropping);
     lifted(scene).filter(|_| is_up && carry.home == Home::Closed)
+}
+
+/// The views because of which items of lazy containers have to exist: what is carried, and the item after its new place.
+pub(super) fn held(scene: &Scene) -> impl Iterator<Item = NodeId> + use<> {
+    let carry = scene.input.carrying.now.as_ref();
+    let held = carry.map(|carry| {
+        let spot = carry.over.as_ref().and_then(|over| over.spot.as_ref());
+        [Some(carry.item), spot.and_then(|spot| spot.next)]
+    });
+    held.into_iter().flatten().flatten()
+}
+
+/// Whether keys go through the places in a container, so that its first and last item have to exist.
+pub(crate) fn goes_by_keys(scene: &Scene, ix: u32) -> bool {
+    let id = scene.nodes.id(ix);
+    let carry = scene.input.carrying.now.as_ref();
+    carry.is_some_and(|carry| carry.is_kept && carry.rooms.iter().any(|(list, _)| *list == id))
 }
 
 /// The box that stands in a node for what is carried, and the child that it comes before.

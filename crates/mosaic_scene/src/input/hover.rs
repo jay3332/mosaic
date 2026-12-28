@@ -13,7 +13,7 @@ pub(super) struct Hover {
     /// The view that it hits and those around it in its chain, from the inside out.
     pub chain: Vec<NodeId>,
     /// Where something is dragged over the window that can be dropped.
-    over: Option<Point>,
+    pub over: Option<Point>,
     /// The view that would get it.
     target: Option<NodeId>,
     /// What the window shows, if it was told.
@@ -23,8 +23,7 @@ pub(super) struct Hover {
 impl Scene {
     /// Finds out which views the pointer is on. Raises `hover` for those that it has entered or left.
     pub(super) fn update_hover(&mut self, now: f64) {
-        let mut presses = self.input.presses.iter();
-        if !presses.any(super::press::Press::is_claimed) {
+        if !self.has_pointer_elsewhere() {
             self.find_hovered();
         }
         for at in 0..self.input.hover.chain.len() {
@@ -35,6 +34,12 @@ impl Scene {
         }
         self.update_hints(now);
         self.update_cursor();
+    }
+
+    /// Whether the pointer is busy with a press that something has claimed, or with what is carried.
+    fn has_pointer_elsewhere(&self) -> bool {
+        let mut presses = self.input.presses.iter();
+        presses.any(super::press::Press::is_claimed) || self.is_carrying()
     }
 
     fn find_hovered(&mut self) {
@@ -94,6 +99,9 @@ impl Scene {
     }
 
     fn cursor(&self) -> Cursor {
+        if self.is_carrying() {
+            return Cursor::Grabbing;
+        }
         if self.is_on_bar() {
             return Cursor::Arrow;
         }
@@ -184,11 +192,11 @@ impl Scene {
         true
     }
 
-    /// The views that should be hovered by where they are now. `None` while a press is claimed. For tests.
+    /// The views that should be hovered by where they are now. `None` while a press is claimed or
+    /// something is carried. For tests.
     #[cfg(test)]
     pub(crate) fn fresh_hover(&self) -> Option<Vec<NodeId>> {
-        let mut presses = self.input.presses.iter();
-        if presses.any(super::press::Press::is_claimed) {
+        if self.has_pointer_elsewhere() {
             return None;
         }
         let hit = self.input.hover.at.and_then(|at| self.hit(at));

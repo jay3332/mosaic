@@ -138,6 +138,7 @@ pub(super) fn fact(scene: &Scene, ix: u32) -> Fact {
     let mut range = AccessRange::default();
     let (mut input, mut is_link, mut focusable) = (InputKind::Text, false, false);
     let (mut read_only, mut selectable) = (false, false);
+    let mut is_grip = false;
     scene.each_value(ix, Group::Meaning, |prop, value| {
         let number = || match value {
             Value::F32(v) if v.is_finite() => *v,
@@ -163,6 +164,7 @@ pub(super) fn fact(scene: &Scene, ix: u32) -> Fact {
             PropId::Input => input = case(value, InputKind::from_u8, InputKind::Text),
             PropId::ReadOnly => read_only = yes(value),
             PropId::Selectable => selectable = yes(value),
+            PropId::Grip => is_grip = yes(value),
             _ => {}
         }
     });
@@ -198,8 +200,10 @@ pub(super) fn fact(scene: &Scene, ix: u32) -> Fact {
             m.actions = m.actions.and(what);
         }
     };
-    can(is_pressed, AccessActions::PRESS);
-    can(m.is_control || focusable, AccessActions::FOCUS);
+    let moves = is_grip || node.carried() != 0;
+    can(is_pressed || is_grip, AccessActions::PRESS);
+    can(m.is_control || focusable || moves, AccessActions::FOCUS);
+    can(moves, AccessActions::MOVE);
     can(node.listens(EventId::Increment), AccessActions::INCREMENT);
     can(node.listens(EventId::Decrement), AccessActions::DECREMENT);
     can(

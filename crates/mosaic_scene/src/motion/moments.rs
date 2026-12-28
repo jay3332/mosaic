@@ -48,7 +48,7 @@ impl Scene {
 
     /// Whether something is on its way to an end. What repeats forever doesn't count.
     pub fn is_moving(&self) -> bool {
-        self.moving_views().next().is_some()
+        self.scrolls_at_edge() || self.moving_views().next().is_some()
     }
 
     /// The views that are on their way to an end.

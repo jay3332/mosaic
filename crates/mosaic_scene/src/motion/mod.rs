@@ -310,6 +310,9 @@ pub(crate) fn after_layout(scene: &mut Scene) {
 /// When the next frame is needed because something moves. A time that isn't later than now means as soon as possible.
 pub(crate) fn next(scene: &Scene) -> Option<f64> {
     let now = scene.now;
+    if scene.scrolls_at_edge() {
+        return Some(now);
+    }
     let mut first: Option<f64> = None;
     for &ix in &scene.motion.active {
         let Some(moving) = moving(scene, ix) else {

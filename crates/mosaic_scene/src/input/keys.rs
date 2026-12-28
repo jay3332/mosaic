@@ -52,6 +52,10 @@ impl Scene {
     /// True if a handler or something in the scene has used it.
     pub(super) fn key(&mut self, key: &Key, host: &mut dyn Host) -> bool {
         self.input.by_press = false;
+        if self.is_kept() {
+            self.key_for_kept(key, host);
+            return true;
+        }
         if key.named == NamedKey::Escape && self.is_carrying() {
             self.let_carried_go(false);
             return true;
@@ -80,6 +84,9 @@ impl Scene {
         if text_input.is_some() && matches!(key.named, NamedKey::Character | NamedKey::Space) {
             // It is typed.
             return false;
+        }
+        if self.pick_up_by_key(key) {
+            return true;
         }
         if key.named == NamedKey::Menu || key.named == NamedKey::F10 && mods.shift && plain {
             return self.open_menu(mods, host);
@@ -178,7 +185,9 @@ impl Scene {
     /// What a key does without Control, Alt and Meta if no handler has used it.
     fn plain_key(&mut self, key: &Key, host: &mut dyn Host) -> bool {
         let focused = self.focused_ix();
+        let is_grip = |ix: u32| self.picked_by(ix, true).is_some();
         let presses = |ix: u32| match key.named {
+            NamedKey::Enter | NamedKey::Space if is_grip(ix) => true,
             NamedKey::Enter => self.can_click(ix),
             // A link is only followed by Enter, as in browsers. Space scrolls there.
             NamedKey::Space => {
@@ -190,7 +199,7 @@ impl Scene {
         };
         if let Some(ix) = focused.filter(|&ix| presses(ix)) {
             if !key.repeated {
-                self.click_without_pointer(ix, PointerKind::Keyboard, key.modifiers, host);
+                self.press_without_pointer(ix, PointerKind::Keyboard, key.modifiers, host);
             }
             return true;
         }

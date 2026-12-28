@@ -45,8 +45,8 @@ use crate::{
 
 pub(crate) use bars::{Bars, bars_in_cells, over_scroll, paint_over, update_bars};
 pub(crate) use carry::{
-    changed_lists, is_being_dropped, land, lifted, out_of_layout, pictured, places_moved, room_in,
-    styles_without,
+    changed_lists, goes_by_keys, is_being_dropped, land, lifted, out_of_layout, pictured,
+    places_moved, room_in, styles_without,
 };
 pub(crate) use hint::layer_is_open;
 pub(crate) use wheel::least_move;
@@ -91,6 +91,7 @@ struct Part {
     tab_index: i32,
     /// A `FocusGroup`.
     group: Option<u8>,
+    grip: bool,
 }
 
 impl Scene {
@@ -236,10 +237,18 @@ impl Scene {
         };
         // It may answer late, when a modal layer has opened in front.
         let off = !self.is_reachable(ix, self.front_modal());
+        let is_grip = self.picked_by(ix, true).is_some();
         match action {
-            AssistAction::Press if self.can_click(ix) && !off => {
-                self.click_without_pointer(ix, PointerKind::Assistive, Modifiers::default(), host);
+            AssistAction::Press | AssistAction::Move if self.is_kept() => {
+                self.let_carried_go(true);
             }
+            AssistAction::Press if (self.can_click(ix) || is_grip) && !off => {
+                self.press_without_pointer(ix, PointerKind::Assistive, Modifiers::default(), host);
+            }
+            AssistAction::Move if !off => match self.picked_by(ix, false) {
+                Some(from) => self.want_kept(self.nodes.id(from), None, None),
+                None => return false,
+            },
             AssistAction::Press | AssistAction::Focus => {
                 let Some(ix) = self.first_that_can_focus(ix) else {
                     return false;
@@ -311,6 +320,7 @@ impl Scene {
         self.each_value(ix, Group::Meaning, |prop, value| match prop {
             PropId::Focusable => part.focusable = yes(value),
             PropId::Href => part.link = matches!(value, Value::Str(to) if !to.is_empty()),
+            PropId::Grip => part.grip = yes(value),
             PropId::TabIndex => part.tab_index = whole(value),
             PropId::FocusGroup => {
                 part.group = match value {
@@ -411,6 +421,7 @@ pub(crate) fn after_layout(scene: &mut Scene, host: &mut dyn Host) {
     }
     scene.update_hints(now);
     scene.update_cursor();
+    scene.scroll_at_edges();
     scene.update_carry(host);
     scene.update_drop_target(host);
 }
@@ -450,7 +461,7 @@ pub(crate) fn wants_focus(scene: &mut Scene, ix: u32) {
     scene.input.focus.wanted.push(id);
 }
 
-/// The children of a lazy container that must stay because something in them is pressed or has the focus.
+/// The children of a lazy container that must stay because something in them is pressed, has the focus or is carried.
 pub(crate) fn held_children(scene: &Scene, container: u32) -> impl Iterator<Item = u32> + '_ {
     let focused = scene.input.focus.first();
     let pressed = scene
@@ -461,5 +472,6 @@ pub(crate) fn held_children(scene: &Scene, container: u32) -> impl Iterator<Item
     pressed
         .filter_map(|press| press.hit())
         .chain(focused)
+        .chain(carry::held(scene))
         .filter_map(move |id| scene.child_around(container, id))
 }

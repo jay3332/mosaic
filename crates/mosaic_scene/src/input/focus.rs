@@ -204,7 +204,7 @@ impl Scene {
         self.wants_keys(ix) && self.is_reachable(ix, self.front_modal())
     }
 
-    /// Whether it is a control, or has `focusable`.
+    /// Whether it is a control or has `focusable`, or keys can pick it up.
     pub(super) fn wants_keys(&self, ix: u32) -> bool {
         self.wants_keys_with(ix, &self.part(ix))
     }
@@ -214,6 +214,8 @@ impl Scene {
             || part.link
             || self.is_text_input(ix)
             || self.nodes[ix].listens(EventId::Click)
+            || part.grip && self.picked_by(ix, true).is_some()
+            || self.nodes[ix].carried() != 0 && !self.has_grip(ix)
     }
 
     /// Whether keys can get to a view, by where it is.

@@ -316,6 +316,8 @@ pub enum AssistAction {
     SetText(Str),
     /// Bring it into view.
     ScrollIntoView,
+    /// Pick it up, if it can be carried or is a grip. Keys move it then. If something is picked up already, this puts it down.
+    Move,
 }
 
 /// What comes with an event for the program.
