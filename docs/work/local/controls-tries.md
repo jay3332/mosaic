@@ -8,7 +8,7 @@ A mail program, a travel planner and a page of settings were written with the co
 
 ## Done
 
-Each has a test in its file that fails without the repair, but for the last one.
+Each has a test in its file that fails without the repair, but for three things that a test can't see: where the placeholder begins, the key of presets, and the ring of swiped buttons. These were looked at in pictures and in what the commands report.
 
 - `ChipField` offered "Add “mia”" also where `make` refuses it, and choosing that did nothing. It said nothing when no option fits, where a `Combobox` says "Nothing found". After Escape, a press in the field didn't show the options again. Its placeholder began 4px before those of other fields.
 - `ColorField` stayed open when Tab led out of it, over the field that had the keyboard then, and Escape no longer closed it.
@@ -17,7 +17,7 @@ Each has a test in its file that fails without the repair, but for the last one.
 - `SidebarLayout(main_places: …)`: long names touched each other with five places on 320px, and "99+" reached out of its place.
 - `Carousel` cut off the ring of the first card. After Tab had moved it by less than half a page, "Back" was disabled.
 - `SwipeRow` moved against the finger where lines end on the left. When its actions went away while they were shown, it stayed pushed aside, with nothing beside it. Three actions covered all of a row on 320px, so no press could close it. In a `RowGroup`, the line between two rows ended before the menu, and the ring of the menu was cut off.
-- The ring of the buttons beside a swiped row was cut off. It is inside now. There is no test for this one: `mosaic tree` reported it, and no longer does.
+- The ring of the buttons beside a swiped row was cut off. It is inside now.
 
 ## How it was tested
 
@@ -35,8 +35,8 @@ Each has a test in its file that fails without the repair, but for the last one.
 
 ## For others
 
-- `Toasts()` lies over the bar with the `main_places`: on 320x500, "Saved" is at y 438 to 484, and the bar begins at 443. The place in the middle can't be pressed until the message is gone.
-- Scrolling to what gets the keyboard ends exactly at its edge, so a `Scroll` cuts off its ring there, whatever `pad` it has. To see with the second card of a `Carousel` after Tab.
+- `Toasts()` lies over the bar with the `main_places`: on 320x500, "Saved" is at y 438 to 484, and the bar begins at 443. Most of the place in the middle is covered until the message is gone.
+- Scrolling to what gets the keyboard ends exactly at its edge, so a `Scroll` cuts off its ring there, also with a `pad` of 4px. To see with the second card of a `Carousel` after Tab.
 - `mosaic tree` reports the contrast of what a `Popover` covers in part: "The outline of TextInput has a contrast of 1:1", for a field that is fine without it.
 - `mosaic tree` says that the chips of a `ChipField` can't be reached with the keyboard when its text is below the edge of the window. The arrow keys reach them.
 - `mosaic tree` says "listens to `pointer_down`, but can't be reached with the keyboard" for a `SwipeRow` without actions.
