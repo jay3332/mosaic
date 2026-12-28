@@ -490,6 +490,15 @@ impl<'a> Checker<'a> {
                 if is_used(i) && (import.used || is_base) {
                     continue;
                 }
+                // What is wrong or written out may be meant as one of its tokens, and the fix needs the import.
+                let is_wrong = |d: &Diagnostic| d.is_error() && d.span.file == module.file;
+                if is_base
+                    && !import.used
+                    && (self.diagnostics.iter().any(is_wrong)
+                        || self.themes.literals.iter().any(|of| of.module == id))
+                {
+                    continue;
+                }
                 let mut diagnostic = Diagnostic::warning(
                     "import.unused",
                     import.span,
