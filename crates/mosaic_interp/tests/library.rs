@@ -1521,7 +1521,8 @@ fn presses_that_end_early() {
 
 #[test]
 fn views_with_a_key() {
-    check("keyed.mos", include_str!("library/keyed.mos"), "");
+    let printed = "-a\n-b\n-b";
+    check("keyed.mos", include_str!("library/keyed.mos"), printed);
 }
 
 #[test]

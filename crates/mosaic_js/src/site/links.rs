@@ -101,7 +101,7 @@ fn leads_nowhere(link: &str, places: &Places<'_>, pages: &ByPath<'_>) -> Option<
             let path = if path.is_empty() { "/" } else { path };
             address::fits(&route.pattern, path)
         });
-        return if is_named || places.files.iter().any(|file| *file == path) {
+        return if is_named || places.files.contains(&path) {
             None
         } else {
             nowhere(false)

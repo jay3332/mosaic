@@ -35,7 +35,7 @@
 
 mod places;
 
-use mosaic_base::{Span, Symbol, define_index};
+use mosaic_base::{Span, define_index};
 
 use crate::opt::evaluate::{Evaluator, TokenValues};
 use crate::{Const, Expr, ExprKind, Program, ThemeId, TokenId, TypeTable};
