@@ -12,7 +12,7 @@ use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_ir::{FuncId, Program};
 use mosaic_js::code::{Facts, Gen};
 use mosaic_js::js::tree::{Expr as E, Func as F, Item};
-use mosaic_js::{Options, files_of_script};
+use mosaic_js::{Entry, Options, Workers, files_of_script, generate};
 
 const CASES: &str = include_str!("programs/workers.mos");
 /// The cases of native programs, whose threads do the same.
@@ -23,7 +23,14 @@ fn options(is_dev: bool, workers: bool) -> Options {
         true => Options::dev(Default::default()),
         false => Options::release(Default::default()),
     };
-    Options { workers, ..options }
+    Options {
+        workers: workers_if(workers),
+        ..options
+    }
+}
+
+fn workers_if(wanted: bool) -> Workers {
+    if wanted { Workers::Long } else { Workers::Never }
 }
 
 fn compile(source: &str, is_dev: bool) -> Program {
@@ -157,6 +164,9 @@ fn compare(name: &str, source: &str) -> Vec<Vec<Ran>> {
             assert_eq!(what(ran), what(right), "{name}, case{i}, dev: {is_dev}");
             assert!(ran.count("works") > 0, "case{i} runs in the page: {ran:?}");
             assert_eq!(right.count("made"), 0);
+            // It would run in the page, so nobody would see it otherwise.
+            let has_failed = ran.count("failed") > 0;
+            assert_eq!(has_failed, ran.end != "ends", "{name}, case{i}: {ran:?}");
         }
         ran
     });
@@ -231,4 +241,74 @@ fn works_that_nobody_waits_for() {
         let later = &run_with(&folder, "cancelled", &long, [100, 1300])[0];
         assert_eq!((&*later.printed, later.count("there")), ("begins", 0));
     }
+}
+
+/// A whole page: in a browser, under several addresses and policies, and where there can't be workers.
+#[test]
+fn a_page_with_workers() {
+    if !common::has_browser() {
+        return;
+    }
+    for (is_dev, base) in [(true, "/"), (false, "/shop/")] {
+        let folder = page(is_dev, base, true);
+        let folder = folder.to_str().expect("a path that is text");
+        let found = common::app::browser("workers.mjs", &[folder, base]);
+        assert_eq!(found.len(), 7);
+        for line in found {
+            let [way, seen, printed, errors, asked, workers, longest, time] =
+                line.as_arr().expect("a list")
+            else {
+                panic!("eight things: {line:?}")
+            };
+            let way = way.as_str().expect("a name");
+            println!("{way}: still for {longest:?} of {time:?} ms, {workers:?} workers");
+            for (i, seen) in seen.as_arr().expect("a list").iter().enumerate() {
+                assert_eq!(seen.as_str(), Some("right"), "{way}, step {i}, dev: {is_dev}");
+            }
+            assert_eq!(printed.to_string(), r#"["before the end"]"#, "{way}");
+            let errors = errors.to_string();
+            let is_right = errors.starts_with("[\"list.index: ") && errors.contains("20000 items\"]");
+            assert!(is_right, "{way}: {errors}");
+            let has_workers = matches!(way, "plain" | "deep" | "policy");
+            assert_eq!(workers.as_i64() > Some(0), has_workers, "{way}");
+            let is_asked = !matches!(way, "forbidden" | "old");
+            assert_eq!(asked.as_i64() > Some(0), is_asked, "{way}");
+        }
+    }
+}
+
+/// Writes the page of `workers_page.mos`.
+fn page(is_dev: bool, base: &str, workers: bool) -> PathBuf {
+    let source = include_str!("programs/workers_page.mos").to_owned();
+    let project = Project::single("page.mos", source);
+    let mut checked = mosaic_check::check(&project);
+    let shown: String = (checked.diagnostics.iter())
+        .filter(|found| found.is_error())
+        .map(|found| mosaic_base::render::text(project.sources(), found, false))
+        .collect();
+    assert!(shown.is_empty(), "{shown}");
+    mosaic_check::start(&project, &mut checked).expect("an app");
+    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+    let passes = OptOptions {
+        level: if is_dev { OptLevel::Dev } else { OptLevel::Release },
+        ..Default::default()
+    };
+    let options = match is_dev {
+        true => Options::dev(Entry::App),
+        false => Options::release(Entry::App),
+    };
+    let options = Options {
+        workers: workers_if(workers),
+        base_path: base.to_owned(),
+        ..options
+    };
+    let output = generate(&opt(program, &passes), None, &options);
+    let output = output.unwrap_or_else(|missing| panic!("{missing:?}"));
+    let folder = common::folder(&format!("workers_page_{is_dev}_{workers}"));
+    for file in &output.files {
+        let to = folder.join(&file.path);
+        std::fs::create_dir_all(to.parent().expect("a folder")).expect("a folder");
+        std::fs::write(to, &file.text).expect("a file");
+    }
+    folder
 }

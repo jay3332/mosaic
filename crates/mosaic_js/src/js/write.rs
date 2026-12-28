@@ -48,7 +48,7 @@ pub fn write_both(script: &Script, style: Style) -> (Text, Option<Text>) {
         };
         let mut text = write_with(worker, Style { maps: false, ..style }, &own);
         // Modules have this by themselves, and this isn't one: not all browsers have workers that are.
-        text.code.insert_str(0, "'use strict';");
+        text.code = format!("'use strict';{{{}}}\n", text.code.trim_end());
         text
     });
     (text, worker)

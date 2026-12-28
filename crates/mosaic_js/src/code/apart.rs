@@ -19,6 +19,7 @@ use crate::js::tree::Binding;
 use crate::js::walk::{Visit, read};
 use crate::js::{Item, Script, Var};
 use crate::runtime::{self, Runtime};
+use crate::Workers;
 
 /// The file with the script for workers.
 pub(crate) const WORKER: &str = "work.js";
@@ -26,7 +27,9 @@ pub(crate) const WORKER: &str = "work.js";
 pub(crate) const ADDRESS: &str = "work.js?xxxxxxxxxxxx";
 
 /// Modules of the runtime that need no page.
-const EVERYWHERE: &[&str] = &["stop", "number", "text", "value", "color", "json", "moment"];
+const EVERYWHERE: &[&str] = &[
+    "stop", "number", "text", "value", "color", "json", "moment", "locale",
+];
 
 /// Functions of other modules that need none either.
 const ALSO: &[&str] = &["once", "print"];
@@ -136,8 +139,9 @@ impl<'p> Gen<'p> {
         self.works.0.len() - 1
     }
 
-    fn can_leave(&self, id: FuncId) -> bool {
-        if !self.options.workers || self.stays.contains(&id) || self.tasks.needs_owner(id) {
+    /// Whether a work can run in a worker, as far as the program says. What it needs of the runtime is only known at the end.
+    pub fn can_leave(&self, id: FuncId) -> bool {
+        if self.options.workers == Workers::Never || self.stays.contains(&id) || self.tasks.needs_owner(id) {
             return false;
         }
         let program = self.program;
@@ -162,7 +166,7 @@ impl<'p> Gen<'p> {
                 reach.function(&program.funcs[func]);
             }
         }
-        reach.is_free && reach.is_long
+        reach.is_free && (reach.is_long || self.options.workers == Workers::Always)
     }
 
     /// Whether there can be something with an owner inside of a value.

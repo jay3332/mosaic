@@ -29,6 +29,18 @@ pub enum Entry {
     Functions(Vec<(FuncId, String)>),
 }
 
+/// Which works in the background of a page run in web workers.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Workers {
+    /// None: all run in the page.
+    #[default]
+    Never,
+    /// Those that need nothing of the page and can take a while.
+    Long,
+    /// Those that need nothing of the page, however short they are. For tests.
+    Always,
+}
+
 /// How much of the way things look is given up for smaller output, by `docs/design/web.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Fidelity {
@@ -59,8 +71,8 @@ pub struct Options {
     pub base_path: String,
     /// Makes a source map too, if the sources are there.
     pub maps: bool,
-    /// Works in the background may run in workers. Whoever wants this has to put the file `work.js` beside the script.
-    pub workers: bool,
+    /// Which works in the background run in workers. With some, there is a file `work.js`, which has to be beside the script.
+    pub workers: Workers,
     /// What is generated.
     pub entry: Entry,
 }
@@ -77,7 +89,7 @@ impl Options {
             tells_facts: false,
             base_path: "/".to_owned(),
             maps: true,
-            workers: false,
+            workers: Workers::Never,
             entry,
         }
     }

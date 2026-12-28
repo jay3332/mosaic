@@ -97,6 +97,7 @@ pub fn page(
     let wanted = mosaic_js::Options {
         optimize,
         maps: options.develop,
+        workers: mosaic_js::Workers::Long,
         base_path: options.base.clone().unwrap_or_else(|| {
             let site = app.and_then(|app| app.site.as_deref());
             site.filter(|_| !options.develop)
@@ -180,7 +181,10 @@ pub fn page(
         return Ok(Err(NoPage::TooLarge(Box::new(what))));
     }
     if options.explain {
-        parts = parts::with_scripts(parts, &shipped.files);
+        // Pages load the script for workers only when the first work begins, so it doesn't count for `--max-script`.
+        let of_works = files.iter().filter(|(path, _)| path == "work.js");
+        let scripts: Vec<_> = of_works.chain(&shipped.files).cloned().collect();
+        parts = parts::with_scripts(parts, &scripts);
     }
     files.extend(shipped.files.iter().cloned());
     let own = match own_files(&program) {

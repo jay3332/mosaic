@@ -65,11 +65,12 @@ These need the features `js` and `c` of the crate, and run only when they are na
 | Part | What it does |
 |---|---|
 | `js`, `js-dev` | JavaScript of a release and for development, in Node |
+| `js-apart` | A release in which every program runs as a work in the background, in a thread that stands in for a web worker. Those that need the page are left out |
 | `page`, `page-dev` | The same for programs with an interface: a page of a release and for development, whose test clicks and types in a small stand-in for a browser |
 | `c` | C of a release, built by clang with checks of memory and of what C leaves undefined; blocks that nobody frees are found too |
 | `c-gcc`, `c-dev`, `c-apart` | C of a release by GCC, C for development by clang, and a release in which the program runs as a work in the background, on a thread of its own |
 
-Most `pure` programs have a service that counts, and the parts for C can't run one alone: they leave such programs out. With `--without counting,services` they run all. The last lines say how many programs each part has really run.
+Most `pure` programs have a service that counts. The parts for C can't run one alone, and with one no program can leave the page for `js-apart`: they leave such programs out. With `--without counting,services` they run all. The last lines say how many programs each part has really run.
 
 The program for `c` is the core of the runtime with the stand-ins of its own tests for a screen, and with one for texts in English (`compare/english.c`): the part of the runtime that is written in Rust isn't needed.
 

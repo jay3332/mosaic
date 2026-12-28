@@ -130,6 +130,9 @@ pub struct Missing {
     pub at: Span,
 }
 
+/// What is [`Missing`] if a work was to run in a worker, and it turns out that it needs the page.
+pub const NEEDS_PAGE: &str = "a work in a worker that needs the page";
+
 /// Generates the code of a program.
 pub struct Gen<'p> {
     program: &'p Program,
@@ -372,7 +375,18 @@ impl<'p> Gen<'p> {
 
     /// The same, before it was made small.
     pub(crate) fn linked(self) -> Result<Script, Vec<Missing>> {
-        self.linked_or_unfit().map(|(script, _)| script)
+        let (program, stays) = (self.program, self.stays.clone());
+        let (script, unfit) = self.linked_or_unfit()?;
+        if unfit.is_empty() {
+            return Ok(script);
+        }
+        // Whoever puts a program together without `generate` has to say so before.
+        debug_assert!(unfit.iter().all(|id| !stays.contains(id)));
+        let missing = unfit.iter().map(|id| Missing {
+            what: NEEDS_PAGE.to_owned(),
+            at: program.funcs[*id].span,
+        });
+        Err(missing.collect())
     }
 
     /// The same, and which works can't run in a worker, as it turns out. Then all has to be generated again with [`Self::stays`].
