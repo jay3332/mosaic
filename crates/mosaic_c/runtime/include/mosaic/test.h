@@ -96,6 +96,7 @@ mos_found mos_test_by_id(mos_test_view view, mos_str id, mos_at at);
 bool mos_test_has(mos_test_view view, uint32_t role, mos_str label, mos_at at);
 mos_str mos_test_text(mos_test_view view, mos_at at);
 void mos_test_follow(void); // the program follows what the test has changed itself
+mos_list *mos_test_announced(mos_test_view view, mos_at at);
 mos_list *mos_test_spoken(mos_test_view view, mos_at at);
 void mos_test_press(mos_test_view view, uint32_t key, bool shift, bool control, bool alt, bool meta, mos_at at);
 void mos_test_hold(mos_test_view view, uint32_t key, bool shift, bool control, bool alt, bool meta, mos_at at);

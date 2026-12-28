@@ -111,6 +111,14 @@ pub(super) const TABLE: &Table = &[
         Now(|cx, a| cx.show(window(&a[0]), true).map(|()| Value::Void)),
     ),
     (
+        "testview.announced",
+        Now(|cx, a| {
+            let said = cx.scene(window(&a[0]))?.announced();
+            let said = said.iter().map(|words| Value::from(words.to_string()));
+            Ok(said.collect::<Vec<_>>().into())
+        }),
+    ),
+    (
         "testview.spoken",
         Now(|cx, a| {
             Ok(testing::spoken(cx.scene(window(&a[0]))?)

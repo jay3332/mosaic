@@ -72,6 +72,8 @@ export extend<E> TestView<E> {
   intrinsic func restart()
   /// Goes through the views as assistive technology reads them.
   intrinsic computed spoken: List<string>
+  /// What was read out while something was carried with keys, the last at the end: `"Offline maps, In progress, 3/5"`.
+  intrinsic computed announced: List<string>
   /// What the components say with `page(title: …)`: the title of the window, or an empty text if none says one.
   intrinsic computed title: string
   /// Compares the picture with `name`.png beside the test, or makes it when there is none.

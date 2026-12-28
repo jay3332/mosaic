@@ -318,7 +318,9 @@ impl<'c, 'p> Views<'c, 'p> {
         texts.push(self.cx.at(e.span));
         let call = format!("{start}_{name}({})", texts.join(", "));
         Some(match name {
-            "find_all" | "spoken" => fun.called(format!("({c_type}){call}"), e.ty, fx),
+            "announced" | "find_all" | "spoken" => {
+                fun.called(format!("({c_type}){call}"), e.ty, fx)
+            }
             "bounds" => {
                 let (temp, _) = fun.temp();
                 fun.stmt(&format!("const mos_bounds {temp} = {call}"), fx);

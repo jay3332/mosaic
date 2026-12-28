@@ -471,9 +471,6 @@ impl Search<'_> {
                 places.sure = Carries::No;
             }
         }
-        if items.lazy.is_some() {
-            places.problem = Some("nothing can be put between the items of a lazy column yet");
-        }
         places.end = nodes.len();
         if places.sure != Carries::No {
             self.found.push(places);

@@ -439,6 +439,16 @@ pub(crate) extern "C" fn mos_test_text(view: u32, at: At) -> TextRef {
     give_new(&see(window_of(view), at, |scene| Ok(text(scene, None))))
 }
 
+/// `view.announced`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_announced(view: u32, at: At) -> *mut List<TextRef> {
+    let said = see(window_of(view), at, |scene| {
+        let said = scene.announced().iter();
+        Ok(said.map(|words| words.to_string()).collect::<Vec<_>>())
+    });
+    give_list(said.iter().map(|words| give_new(words)))
+}
+
 /// `view.spoken`
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_test_spoken(view: u32, at: At) -> *mut List<TextRef> {
