@@ -526,6 +526,7 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         fidelity: Default::default(),
         optimize: Default::default(),
         provides: Vec::new(),
+        contexts: Vec::new(),
         windows: Vec::new(),
         contexts: Vec::new(),
         routes: Vec::new(),

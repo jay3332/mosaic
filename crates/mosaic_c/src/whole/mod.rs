@@ -280,6 +280,7 @@ fn usual_app(program: &Program) -> App {
         own_answer: None,
         site: None,
         provides: Vec::new(),
+        contexts: Vec::new(),
         on_stop: None,
         is_command: false,
         span: Span::default(),
