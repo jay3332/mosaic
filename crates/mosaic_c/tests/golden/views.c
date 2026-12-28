@@ -11,8 +11,8 @@ struct Views_Main {
 };
 typedef struct Task {
   int32_t id;
-  mos_str title;
   bool done;
+  mos_str title;
 } Task;
 MOS_INLINE void Task_keep(const Task *x) { mos_keep(x->title); }
 MOS_INLINE void Task_drop(Task *x) { mos_str_drop(x->title); }
@@ -420,7 +420,7 @@ static List *List_new(mos_frame *up, uint32_t pos, mos_node parent, mos_node bef
   f->stale = 1;
   List_Task tasks_;
   {
-    static MOS_LIST_LITERAL(t1, Task, 2) = MOS_ITEMS(2, {1, MOS_STR(s_one), false}, {2, MOS_STR(s_two), true});
+    static MOS_LIST_LITERAL(t1, Task, 2) = MOS_ITEMS(2, {1, false, MOS_STR(s_one)}, {2, true, MOS_STR(s_two)});
     tasks_ = MOS_LIST_OF(List_Task, t1);
   }
   self->tasks = tasks_;

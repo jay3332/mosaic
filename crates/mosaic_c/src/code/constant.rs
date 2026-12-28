@@ -213,10 +213,15 @@ impl Cx<'_> {
             },
             ExprKind::Struct(parts) if parts.is_empty() => "{0}".into(),
             ExprKind::Struct(parts) | ExprKind::Tuple(parts) => {
-                let parts: Vec<String> = parts
+                let mut parts: Vec<String> = parts
                     .iter()
                     .map(|p| self.initial(needs, before, name, p))
                     .collect();
+                // They have no names here, so they stand as in memory.
+                if let Repr::Struct(id) = layout.repr {
+                    let order = self.layouts.order(id).iter();
+                    parts = order.map(|&i| std::mem::take(&mut parts[i])).collect();
+                }
                 format!("{{{}}}", parts.join(", "))
             }
             ExprKind::Variant(case, parts) => {
