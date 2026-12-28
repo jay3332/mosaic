@@ -1,7 +1,7 @@
 # `hash()` for everything `Hashable`
 
 Status: working
-Updated: 2026-12-28 10:12 UTC
+Updated: 2026-12-28 11:13 UTC
 Paths: std/core/keys.mos, crates/mosaic_ir/src/mono/hash.rs, crates/mosaic_check (`traits.rs`, `members.rs`, `lang.rs`)
 
 By the ninth machine, on top of `local/fixed-lists`. **Taken from the list:** `hash()` of [low-level.md 10](../../design/low-level.md#10-order-of-building), step 13.
@@ -16,7 +16,9 @@ Written, not compiled yet:
 
 ## How it was tested
 
-Not yet. The numbers that `library/keys.mos` expects were calculated apart from it.
+- The numbers that `library/keys.mos` expects were calculated apart from it.
+- With the command of Tool 52280535901, built from `local/lent`, which has this branch in it: the 6 tests of `keys.mos` pass in the interpreter.
+- **Not confirmed yet:** native code and JavaScript, format and clippy.
 
 ## Questions
 
