@@ -1001,6 +1001,10 @@ export component ColorField {
               label: label,
               focus_group: .horizontal,
               max_width: 264px,
+              on key(k) {
+                if only_swatches && k.is(.tab) && !k.modifiers.shift { open = false }
+                return false
+              },
             ) {
               for (name, tint) in swatches key name {
                 Box(
@@ -1026,7 +1030,9 @@ export component ColorField {
               }
             }
           }
-          if !only_swatches { ColorParts(value: value ?? #2563eb, on change) }
+          if !only_swatches {
+            ColorParts(value: value ?? #2563eb, on change, on leave => open = false)
+          }
         }
       }
     }
@@ -1046,6 +1052,8 @@ const most_chroma = 0.3
 component ColorParts {
   property value: Color
   event change(value: Color)
+  /// Tab goes on to what comes after the field.
+  event leave()
   // They are kept here, because a gray has no hue, and white no strength.
   state hue: float = value.hue
   state strength: float = value.chroma
@@ -1109,6 +1117,10 @@ component ColorParts {
         if let tint = Color.parse(text.trim()) { change(tint) }
       },
       on blur => typed = none,
+      on key(k) {
+        if k.is(.tab) && !k.modifiers.shift { leave() }
+        return false
+      },
     ) { Swatch(tint: value) }
   }
 }
@@ -1465,6 +1477,32 @@ test "new ones are made, also several at once" {
   field.type("eve@example.com, nobody, bob@example.com,")
   expect view.has(.button, "Remove eve@example.com") && view.has(.button, "Remove bob@example.com")
   expect !view.has(.button, "Remove nobody")
+}
+
+component TwoColors {
+  state tint: Color? = none
+  property only_swatches: bool
+  Column(pad: space.lg, width: 360px) {
+    ColorField(
+      "Tint",
+      value: bind tint,
+      swatches: [("Red", #dc2626), ("Blue", #2563eb)],
+      only_swatches: only_swatches,
+    )
+    Button("Save", on click {})
+  }
+}
+
+test "Tab leads out of the colors, and nothing lies over what comes next" {
+  for only_swatches in [true, false] {
+    let view = render TwoColors(only_swatches: only_swatches)
+    view.find(.button, "Tint").click()
+    view.press(.tab)
+    expect view.find(.radio, "Red").focused
+    if !only_swatches { view.find(.text_field, "Code").focus() }
+    view.press(.tab)
+    expect view.find(.button, "Save").focused && !view.has(.dialog)
+  }
 }
 
 component Recipients {

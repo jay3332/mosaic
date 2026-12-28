@@ -912,6 +912,9 @@ export component SwipeRow {
             cursor: .pointer,
             background: if action.danger { color.danger } else { color.fill },
             color: if action.danger { color.on_danger } else { color.text },
+            // There is no room for a ring around it.
+            focus_ring: color.focus_edge,
+            when focus_visible { set shadow = shadow.focus },
             on click => act(action),
           ) {
             Icon(action.icon, size: control.icon)
