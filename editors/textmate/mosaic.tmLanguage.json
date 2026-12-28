@@ -1563,12 +1563,15 @@
       "patterns": [
         {
           "name": "meta.annotation.mosaic",
-          "begin": "(@allow)(\\()",
+          "begin": "(@)(allow)(\\()",
           "beginCaptures": {
             "1": {
-              "name": "keyword.other.annotation.mosaic"
+              "name": "punctuation.definition.annotation.mosaic"
             },
             "2": {
+              "name": "keyword.other.annotation.mosaic"
+            },
+            "3": {
               "name": "punctuation.section.parens.begin.mosaic"
             }
           },

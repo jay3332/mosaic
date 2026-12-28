@@ -687,10 +687,11 @@ contexts:
         3: keyword.other.window.mosaic
 
   keywords:
-    - match: '(@allow)(\()'
+    - match: '(@)(allow)(\()'
       captures:
-        1: keyword.other.annotation.mosaic
-        2: punctuation.section.parens.begin.mosaic
+        1: punctuation.definition.annotation.mosaic
+        2: keyword.other.annotation.mosaic
+        3: punctuation.section.parens.begin.mosaic
       push:
         - meta_scope: meta.annotation.mosaic
         - match: '\)'
