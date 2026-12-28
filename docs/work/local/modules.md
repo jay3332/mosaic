@@ -1,7 +1,7 @@
 # The first modules of the library: CSV, paths, hashes, compression, searching in sorted lists
 
 Status: working
-Updated: 2026-12-28 08:46 UTC
+Updated: 2026-12-28 09:05 UTC
 Paths: std/core/{compression,csv,hash,paths,collections}.mos, crates/mosaic_check/src/library.rs, crates/mosaic_interp/tests/library
 
 Step 4 of [next.md](../next.md), on top of `local/tasks` and with it of `local/bits`. All of it is Mosaic, so every target has it.
@@ -19,7 +19,7 @@ The four modules have to be imported, because `decode`, `name`, `join` and `clea
 
 ## How it was tested
 
-Here, with the command of `local/argument-warnings`: CSV and paths with their tests, 300 random tables written and read again, 500 random pairs of paths, and 400 random paths against Python's `posixpath`, which found one mistake (the folder of an empty path). Searching against `index_of` and `count_where` in 300 random lists. The values for the hashes in the tests are from Python's `hashlib`, `hmac` and `zlib`. The hashes and compression ran here with stand-ins for `rotate_left` and `wrapping`, which that command doesn't have. 71 streams that Python packed, with stored, fixed and own codes, were unpacked right, and Python read all 30 of ours. 450 damaged streams and 600 random ones stopped nothing and gave no wrong result. This found one mistake: gzip without its last zeros was accepted. Nothing has run on GitHub yet.
+Here, with the command of `local/argument-warnings`: CSV and paths with their tests, 300 random tables written and read again, 500 random pairs of paths, and 1616 random pairs of paths against Python's `posixpath`. An earlier round found one mistake, the folder of an empty path. Two differences are left, both meant: `join` goes on from the first path also when the second begins with `/`, and `name` is empty for `../..`. Searching against `index_of` and `count_where` in 300 random lists. The values for the hashes in the tests are from Python's `hashlib`, `hmac` and `zlib`. The hashes and compression ran here with stand-ins for `rotate_left` and `wrapping`, which that command doesn't have. 71 streams that Python packed, with stored, fixed and own codes, were unpacked right, and Python read all 30 of ours. 450 damaged streams and 600 random ones stopped nothing and gave no wrong result. This found one mistake: gzip without its last zeros was accepted. Nothing has run on GitHub yet.
 
 ## Questions
 
