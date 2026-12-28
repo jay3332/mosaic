@@ -136,7 +136,8 @@ impl Gen {
             10 => self.load_view(),
             11 => {
                 let text = self.label();
-                let level = Expr::int(self.rng.range(1, 3));
+                // From 1 to 3 would leave out a level, which is a warning.
+                let level = Expr::int(self.rng.range(1, 2));
                 let args = vec![
                     (None, NodeArg::Value(text)),
                     (Some("level"), NodeArg::Value(level)),

@@ -195,7 +195,7 @@ const USES: &[Use] = {
             name: "lists of views",
             word: "`for`",
             parts: &[KEYS],
-            functions: &["each", "eachKeyed"],
+            functions: &["each", "eachKeyed", "eachVarying"],
             ..NO_USE
         },
         Use {

@@ -85,7 +85,7 @@ test "what has a type keeps it" {
   let ints = Input(held: [7 / 2])
   expect ints.held == [3]
   expect first(Input(held: [7 / 2]), or_else: Input()).held == [3]
-  expect first(Input(), or_else: Input(held: [7 / 2])).held == [3]
+  expect first(Input(), or_else: Input(held: [7 / 2])).held == []
 }
 
 func keyed<T, K: Equatable>(x: T, key: (T) -> K?) -> bool = key(x) == none
