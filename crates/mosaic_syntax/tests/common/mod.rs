@@ -240,7 +240,15 @@ pub fn check_invariants(text: &str, parsed: &Parsed) -> Result<(), String> {
         let Some(gap) = text.get(at as usize..span.start as usize) else {
             return Err(format!("tokens overlap at {}", span.start));
         };
-        if !gap.chars().all(|c| c.is_whitespace() || c == '\u{feff}') {
+        // Lifetimes of Rust are no tokens. A message tells about them.
+        let is_told = || {
+            let mut told = parsed
+                .diagnostics
+                .iter()
+                .filter(|d| d.code == "syntax.unexpected");
+            told.any(|d| d.span.start <= at && span.start <= d.span.end)
+        };
+        if !gap.chars().all(|c| c.is_whitespace() || c == '\u{feff}') && !is_told() {
             return Err(format!("no token covers {gap:?} at {at}"));
         }
         at = span.end;

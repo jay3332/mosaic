@@ -236,7 +236,7 @@ FuncPart    = (name ":")? Type
 TupleType   = "(" Type (("," Type)+ ","?)? ")"
 NamedType   = Path TypeArgs?
 TypeArgs    = <same-line> "<" TypeArg ("," TypeArg)* ">"
-TypeArg     = Type | name "=" Type | name ":" Type ("+" Type)*
+TypeArg     = name "=" Type | name ":" Type ("+" Type)* | Type
 ```
 
 The names in a function type, as in `(row: int, column: int) -> string`, say what the values are for. They have no other meaning: a function with other names for its parameters has the same type.

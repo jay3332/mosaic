@@ -41,14 +41,6 @@ fn of_block(block: &Block) -> Own {
 /// Whether every type parameter is found from an argument that has its type by itself.
 fn is_found<'a>(params: &[Id], args: impl Iterator<Item = (&'a Type, &'a Expr)> + Clone) -> bool {
     let mut known: Vec<Id> = Vec::new();
-    // `T.Item` is only known when `T` is, and a literal is an `int` only when nothing else says what it is.
-    let asks_early = |x: Id| {
-        args.clone().any(|(ty, e)| {
-            let is_of =
-                |t: &Type| matches!(t, Type::Of(on, _) if on.any(&|t| *t == Type::Param(x)));
-            own(e) != Own::Fixed && ty.any(&is_of)
-        })
-    };
     params.iter().all(|x| {
         let mut any = false;
         for (ty, e) in args.clone() {
@@ -64,7 +56,7 @@ fn is_found<'a>(params: &[Id], args: impl Iterator<Item = (&'a Type, &'a Expr)> 
             if ty.any(&|t| *t == Type::Param(*x)) {
                 match own(e) {
                     Own::Fixed => any = true,
-                    Own::Flexible(true) if *ty == Type::Param(*x) => any |= !asks_early(*x),
+                    Own::Flexible(true) if *ty == Type::Param(*x) => any = true,
                     Own::Flexible(_) if *ty == Type::Param(*x) => {}
                     _ => return false,
                 }

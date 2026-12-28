@@ -72,3 +72,20 @@ test "a view leaves with the value from before if the code of exit stops" {
   expect view.text.contains("count 0")
   expect view.find_all(.button).count == 1
 }
+
+type Part = int where self in 0..9
+func shown(part: Part) -> Ratio { print("part $part"); return float(part) / 10 * 1x }
+
+component Parts {
+  state all: List<int> = [5, 100]
+  Column {
+    for n in all key n { Text("$n", when n >= 0 && n <= 9 { set opacity = shown(n) }) }
+    Button("other", on click => all = [100, 7])
+  }
+}
+
+test "a function in a rule gets no value that its condition excludes" {
+  let view = render Parts()
+  view.find(.button, "other").click()
+  expect view.text.contains("7")
+}

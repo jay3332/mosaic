@@ -1369,7 +1369,7 @@ impl<'a> Checker<'a> {
             let line =
                 match ast.generics.is_empty() && self.has_all_of(this, above, &above_args, env) {
                     true => {
-                        self.extend_beside(ast, above, format!("extend {shown}: {name} {{ }}"), env)
+                        self.extend_beside(ast, above, format!("extend {shown}: {name} {{}}"), env)
                     }
                     false => None,
                 };

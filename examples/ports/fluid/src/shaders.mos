@@ -16,7 +16,7 @@ export struct Velocity {
   func *(factor: float) -> Velocity = Velocity(x * factor, y * factor)
 }
 
-export extend Velocity: Amount { }
+export extend Velocity: Amount {}
 
 /// How much of a splat arrives this far from its middle.
 export func splat(x: float, y: float, radius: float) -> float = (-(x * x + y * y) / radius).exp()

@@ -587,7 +587,7 @@ What the type of its place says already doesn't count as missing: `.some(3)` has
     + Otherwise find $e => A$. Unify $P$ and $A$. If $P$ is an optional and $A$ isn't, unify what is below the `?` instead. If $A$ is a refinement type and that fails, try its base.
   + For each $X$ with notes, $X$ is the join of the noted types (#sec("types-join")). Find what follows from traits.
   + If $E$ is known and the result type is one of the $X_i$, still unknown, then $X_i$ is what step 2 has left of $E$.
-  + Go through the flexible arguments in the same way as in step 3, first through those that have a type by themselves. An unknown $X$ gets the type that the argument has by itself: `int` for a literal. Then take, again and again, the first of the others that has a type with what is known by now, and at the end those for which that never happens. Find what follows from traits.
+  + Go through the flexible arguments in the same way as in step 3, first through those that have a type by themselves. An unknown $X$ gets the type that the argument has by itself: `int` for a literal. Then take, again and again, the first of the others that has a type with what is known by now, and at the end those for which that never happens. Find what follows from traits. Those whose parameter names a type of another type parameter that isn't known yet, such as `List<T.Item>`, come after all others, once what follows from the traits is found again.
   + Go through the lambdas from first to last. Every type of a parameter must be known by now, or written in the lambda. If the result type in $P$ is known, check the body against it. Otherwise find the type of the body (#sec("expressions-lambdas")) and unify. At the end, find what follows from traits.
   + If an unknown is left, or a check failed, the call is an error. Check the bounds.
   + The result is the result type with everything put in. It is converted to $E$ like any other type.
@@ -736,7 +736,7 @@ trait Parted<By = Self> {
   func /(by: By) -> Output
 }
 
-extend Duration: Parted<float> { }
+extend Duration: Parted<float> {}
 extend Duration: Parted { type Output = float }
 func halved<T: Parted<float>>(x: T) -> T.Output = x / 2.0
 ```
@@ -785,7 +785,7 @@ struct Velocity {
   y: float
   func +(other: Velocity) -> Velocity = Velocity(x + other.x, y + other.y)
 }
-extend Velocity: Add { }
+extend Velocity: Add {}
 
 /// `by` is the part of the way from `a` to `b`.
 func mixed<T: Add + Subtract + Multiply<float, Output = T>>(a: T, b: T, by: float) -> T = a + (b - a) * by

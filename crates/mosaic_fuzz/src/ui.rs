@@ -88,7 +88,7 @@ pub enum View {
     If(Vec<Cond>, Vec<View>, Option<Vec<View>>),
     /// `match`.
     Match(Expr, Vec<(Pat, Option<Expr>, Vec<View>)>),
-    /// `for`, with its key.
+    /// `for`, with its key. With `_` for the item of a list of one, it is `key value { … }`.
     For(Pat, Expr, Option<Expr>, Vec<View>),
     /// `provide` of a context, or of a service with an implementation and its properties.
     Provide(usize, Provided, Vec<View>),

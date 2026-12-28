@@ -21,6 +21,11 @@ struct Words { text: string }
 extend Words: Source {
   func next() -> string? = text
 }
+>> trait.missing_member 3:8 `Words`: `Words` doesn't say what `Item` is
+>>   1:21 `Item`: `Source` asks for it here
+>>   fix (certain): write `type Item = string`: 3:23 `` -> `\n  type Item = string`
+>> trait.missing_member 3:8 `Words`: `Words` doesn't say what `Other` is
+>>   1:32 `Other`: `Source` asks for it here
 
 ## a type that the trait doesn't have
 trait Source { type Item; func next() -> Item? }
@@ -28,27 +33,49 @@ extend int: Source { type Item = int; type Else = string; func next() -> int? = 
 func f<S: Source<Elem = int>>(s: S) -> S.Element? = none
 func g<S>(s: S) -> S.Item? = none
 const x: string.Item = 1
+>> type.unknown_member 2:44 `Else`: the trait `Source` has no type `Else`
+>>   note: it has `Item`
+>> type.unknown_member 3:18 `Elem`: the trait `Source` has no type `Elem`
+>>   note: it has `Item`
+>> type.unknown_member 3:42 `Element`: `S` has no type `Element`
+>>   note: it has `Item`
+>>   fix (likely): use `Item`: 3:42 `Element` -> `Item`
+>> type.unknown_member 4:22 `Item`: `S` has no type `Item`
+>>   note: a type parameter has the types of its traits: `trait Source { type Item }` and `<S: Source>`
+>> type.unknown_member 5:17 `Item`: `string` has no type `Item`
 
 ## a type without the trait that is asked for
 trait Keyed { type Key: Hashable; func key() -> Key }
 struct Door { open: () -> void }
 extend Door: Keyed { type Key = () -> void; func key() -> () -> void = open }
 func both<T: Keyed>(x: T) -> bool = x.key() == x.key()
+>> generic.bound 3:33 `() -> void`: `Key` must have the trait `Hashable`, and `() -> void` doesn't
+>>   1:20 `Key`: `Keyed` asks for it here
+>>   note: a type has `Hashable` when all its parts do; functions, views and handles don't
 
 ## another type than the bound says
 trait Source { type Item; func next() -> Item? }
 extend string: Source { type Item = string; func next() -> string? = self }
 func total<S: Source<Item = int>>(s: S) -> int = s.next() ?? 0
 const a = total("x")
+>> generic.bound 4:11 `total`: `total` needs a type with the trait `Source<Item = int>` for `S`, and `string` doesn't have it
+>>   note: `extend string: Source<Item = int> { … }` gives it
 
 ## a function that gives another type than the trait's
 trait Source { type Item; func next() -> Item? }
 extend string: Source { type Item = int; func next() -> string? = self }
+>> trait.missing_member 2:57 `string?`: the result of `next` must be `int?`
+>>   1:32 `next`: `Source.next` is declared here
+>>   note: `Item` is `int` here
+>>   fix (likely): change it to `int?`: 2:57 `string?` -> `int?`
 
 ## what is unknown of a type stays unknown
 trait Source { type Item; func next() -> Item? }
 func f<S: Source>(s: S) -> int = s.next() ?? 0
 func g<A: Source, B: Source>(a: A, b: B) -> List<A.Item?> = [a.next(), b.next()]
+>> type.mismatch 2:34 `s.next() ?? 0`: this is a `S.Item`, and an `int` is expected
+>> type.mismatch 2:46 `0`: this is an `int`, and a `S.Item` is expected
+>> type.mismatch 3:72 `b.next()`: this is a `B.Item?`, and an `A.Item?` is expected
 
 ## the type says nothing about what has it
 trait Game { type Setting; static func made(setting: Setting) -> Self }
@@ -58,18 +85,30 @@ const a: int = start("x")
 const b = start("x")
 const c = start<int>("x")
 const d = start<int, string>("x")
+>> type.unknown 5:11 `start`: nothing in this call says what `G` is
+>>   note: several types can have the same `G.Setting`, so `G` doesn't follow from it: write it, as in `start<…>(…)`
+>> type.arguments 7:17 `int, string`: `start` has 1 type parameter, and is given 2
 
 ## two types with one name
 trait Stored { type Key; func stored() -> Key }
 trait Cached { type Key; func cached() -> Key }
 func f<T: Stored + Cached>(x: T) -> T.Key = x.stored()
 func g<K, T: Stored<Key = K> + Cached<Key = K>>(x: T) -> List<T.Key> = [x.stored(), x.cached()]
+>> trait.unclear_type 3:39 `Key`: `T` has two types with the name `Key`
+>>   note: a type parameter of its own says which one is meant: `<K, T: Stored<Key = K> + …>`
 
 ## a trait that needs itself
 trait Tree { type Child: Tree; func children() -> List<Child> }
 trait Alpha: Beta { func a() -> int }
 trait Beta: Alpha { func b() -> int }
 trait Add<T: Add<T>> { func add(other: T) -> T }
+>> trait.cycle 1:7 `Tree`: the trait `Tree` asks for itself
+>>   note: neither a trait above it nor a trait of its types can lead back to it, because then nothing could have it
+>> trait.cycle 2:7 `Alpha`: the trait `Alpha` asks for itself
+>>   note: neither a trait above it nor a trait of its types can lead back to it, because then nothing could have it
+>> warning trait.parameter 4:11 `T`: a type can have `Add` only once, so `T` follows from it
+>>   4:29 `add`: no type can have two members with this name
+>>   note: write `type T` in the trait and `type T = …` in each `extend`; for `T: Add` it is `T.T` then
 
 ## a type that is given by itself
 trait Source { type Item; func next() -> Item? }
@@ -77,6 +116,7 @@ struct A { x: int }
 struct B { x: int }
 extend A: Source { type Item = B.Item; func next() -> Item? = none }
 extend B: Source { type Item = A.Item; func next() -> Item? = none }
+>> trait.cycle 4:8 `A`: what `A` gives for the trait `Source` needs itself
 
 ## constants
 trait Shape { const sides: int; const name: string = "shape"; const twice: int = Self.sides * 2 }
@@ -90,6 +130,20 @@ struct Dot { a: int }
 extend Dot: Shape { func sides() -> int = 1; const other = 2 }
 func f<T: Shape>(x: T) -> int = T.sides + T.twice + x.sides
 const a = Square.twice
+>> trait.missing_member 5:37 `float`: the type of `sides` must be `int`
+>>   1:21 `sides`: `Shape.sides` is declared here
+>>   fix (likely): change it to `int`: 5:37 `float` -> `int`
+>> type.mismatch 5:63 `3`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 5:63 `3` -> `"3"`
+>> trait.missing_member 7:8 `Line`: `Line` lacks `sides` for the trait `Shape`
+>>   1:21 `sides`: asked for here
+>>   fix (likely): add what is missing, to be written: 7:21 ` ` -> `\n  const sides: int = 0\n`
+>> trait.missing_member 9:26 `sides`: the trait `Shape` asks for `sides` as a constant
+>>   1:21 `sides`: asked for here
+>> trait.missing_member 9:52 `other`: the trait `Shape` has no constant `other`
+>>   note: it has `sides`, `name` and `twice`; other members go into an `extend Dot` without a trait
+>> type.unknown_member 10:55 `sides`: `sides` is a function of the type, and is written `T.sides`
+>>   fix (likely): use `T.sides`: 10:53 `x` -> `T`
 
 ## traits above
 trait Named { func name() -> string }
@@ -102,11 +156,19 @@ extend Other: Ranked { func rank() -> int = 1 }
 func f<T: Ranked>(x: T) -> string = x.name() + x.title() + g(x)
 func g<T: Named>(x: T) -> string = x.name()
 const a = f(Other("a"))
+>> generic.bound 4:15 `Ranked`: `Ranked` asks for the trait `Named`, and `Track` doesn't have it
+>>   note: it is given apart from this one: `extend Track: Named { … }`
 
 ## outside of a trait
 struct A { type Item = int; b: int }
 extend int { type Item = int }
 const a: List<Item = int> = []
+>> syntax.misplaced 1:12 `type Item = int`: a type of a trait stands in the `extend` with the trait
+>>   note: Another name for a type stands outside of the braces.
+>> syntax.misplaced 2:14 `type Item = int`: a type of a trait stands in the `extend` with the trait
+>>   note: Another name for a type stands outside of the braces.
+>> type.not_a_type 3:15 `Item = int`: only a trait can be told what its type `Item` is
+>>   note: in the bound of a type parameter: `<S: Source<Item = int>>`
 
 ## a type with the name of a trait
 trait Params { const standard: Self }
@@ -121,10 +183,20 @@ const a: List<int> = f(Net(1))
 trait Source { type Item; func next() -> Item?; func put(item: Item) }
 extend string: Source { type Item = int; func next() -> string? = self; func put(item: int) { } }
 extend int: Source { type Item = int; func next() -> int? = self; func put(item: string) { } }
+>> trait.missing_member 2:57 `string?`: the result of `next` must be `int?`
+>>   1:32 `next`: `Source.next` is declared here
+>>   note: `Item` is `int` here
+>>   fix (likely): change it to `int?`: 2:57 `string?` -> `int?`
+>> trait.missing_member 3:76 `item`: `item` must be an `int`, and is a `string`
+>>   1:54 `put`: `Source.put` is declared here
+>>   note: `Item` is `int` here
 
 ## what isn't given goes behind the brace
 trait Source { type Item; func next() -> Item? }
 extend int: Source { func next() -> int? = self }
+>> trait.missing_member 2:8 `int`: `int` doesn't say what `Item` is
+>>   1:21 `Item`: `Source` asks for it here
+>>   fix (certain): write `type Item = int`: 2:21 `` -> ` type Item = int;`
 
 ## a value whose type others can have too
 trait Params { func title() -> string }
@@ -135,30 +207,70 @@ func made<S: Puzzle>(params: S.Params) -> S = S.start(params)
 const a = made(1)
 const b = made<string>(1)
 const c: string = made(1)
+>> type.unknown 6:11 `made`: nothing in this call says what `S` is
+>>   note: several types can have the same `S.Params`, so `S` doesn't follow from it: write it, as in `made<…>(…)`
 
 ## a member of a trait that isn't asked for
 trait Named { const kind: string; func name() -> string }
 trait Ranked { func rank() -> int }
 func f<T: Ranked>(x: T) -> string = x.name()
 func g<T>(x: T) -> string = T.kind
+>> type.unknown_member 3:39 `name`: `T` has no member `name`
+>>   note: the trait `Named` has it
+>>   fix (likely): ask for it with the bound `T: Named`: 3:17 `` -> ` + Named`
+>> type.unknown_member 4:31 `kind`: `T` has no member `kind`
+>>   note: the trait `Named` has it
+>>   fix (likely): ask for it with the bound `T: Named`: 4:9 `` -> `: Named`
 
 ## a trait that is given twice
 struct Id { text: string }
 trait From<T> { static func from(value: T) -> Self }
 extend Id: From<int> { static func from(value: int) -> Id = Id("$value") }
 extend Id: From<string> { static func from(value: string) -> Id = Id(value) }
+>> warning trait.parameter 2:12 `T`: a type can have `From` only once, so `T` follows from it
+>>   2:29 `from`: no type can have two members with this name
+>>   note: write `type T` in the trait and `type T = …` in each `extend`; for `T: From` it is `T.T` then
+>> extend.clash 4:39 `from`: `Id` already has a member with the name `from`
+>>   3:36 `from`: the other one is here
+>>   note: a type has the functions of a trait only once; functions of its own have different names, such as `from_text`
 
 ## a trait as the type of values
 trait Shape { func area() -> float }
 func f(all: List<Shape>) -> int = all.count
 func g(one: Shape) -> float = one.area()
+>> type.not_a_type 2:18 `Shape`: `Shape` is a trait, not a type
+>>   note: to take every type that has the trait, use a type parameter: `func f<T: Shape>(value: T)`
+>>   note: for values of several types side by side, declare an enum with a case for each: `case circle(Circle)`
+>> type.not_a_type 3:13 `Shape`: `Shape` is a trait, not a type
+>>   note: to take every type that has the trait, use a type parameter: `func f<T: Shape>(value: T)`
 
 ## the same type with other items
 trait Mapped { func map<U>(f: (int) -> U) -> Self<U> }
+>> type.arguments 1:46 `Self<U>`: `Self` has no type parameters
+>>   note: a trait can't say "the same type with other items", so each type has a function of its own for that
 
 ## lifetimes and types behind a trait, from Rust
 trait Source { type Item<'a>; func next<'a>() -> Self::Item? }
 func f<'a, T: Source>(x: &'a T) -> <T as Source>::Item? = x.next()
+>> syntax.unexpected 1:25 `<'a>`: there are no lifetimes
+>>   note: a value is there for as long as something uses it, and what is lent ends with the call
+>>   fix (certain): remove `<'a>`: 1:25 `<'a>` -> ``
+>> syntax.unexpected 1:40 `<'a>`: there are no lifetimes
+>>   note: a value is there for as long as something uses it, and what is lent ends with the call
+>>   fix (certain): remove `<'a>`: 1:40 `<'a>` -> ``
+>> syntax.type 1:54 `::`: a type that belongs to another one stands behind a `.`
+>>   fix (certain): write `.`: 1:54 `::` -> `.`
+>> syntax.unexpected 2:8 `'a, `: there are no lifetimes
+>>   note: a value is there for as long as something uses it, and what is lent ends with the call
+>>   fix (certain): remove `'a,`: 2:8 `'a, ` -> ``
+>> syntax.reference 2:26 `&`: there are no references or pointers
+>>   note: Every value is passed by value; copies are cheap.
+>>   fix (certain): remove it: 2:26 `&'a ` -> ``
+>> syntax.unexpected 2:27 `'a `: there are no lifetimes
+>>   note: a value is there for as long as something uses it, and what is lent ends with the call
+>>   fix (certain): remove `'a`: 2:27 `'a ` -> ``
+>> syntax.type 2:36 `<T as Source>::Item`: a type that belongs to another one stands behind a `.`
+>>   fix (certain): write `T.Item`: 2:36 `<T as Source>::Item` -> `T.Item`
 
 ## what is there when nobody says it
 trait Parted<By = Self> { type Output = Self; func /(by: By) -> Output }
@@ -170,14 +282,23 @@ func parts<T: Parted>(x: T, of: T) -> T.Output = x / of
 const a: Duration = halved(1s)
 const b: float = parts(3s, of: 2s)
 func same<T: Parted>(x: T) -> T = x / x
+>> type.mismatch 9:35 `x / x`: this is a `T.Output`, and a `T` is expected
 
 ## defaults that name what comes later
 trait Pair { type First = Second; type Second = int; func a() -> First }
 trait Two<A = B, B = int> { func *(a: A) -> B }
+>> name.unknown 1:27 `Second`: `Second` stands behind this, so nothing is known about it here
+>>   note: what is there when nobody says it can only name what stands before it
+>> name.unknown 2:15 `B`: `B` stands behind this, so nothing is known about it here
+>>   note: what is there when nobody says it can only name what stands before it
 
 ## defaults where there are none
 struct Box<T = int> { item: T }
 func f<T = int>(x: T) -> T = x
+>> syntax.misplaced 1:16 `int`: only a type parameter of a trait has a type of its own when none is given
+>>   fix (likely): remove it: 1:13 ` = int` -> ``
+>> syntax.misplaced 2:12 `int`: only a type parameter of a trait has a type of its own when none is given
+>>   fix (likely): remove it: 2:9 ` = int` -> ``
 
 ## traits for signs
 import std.num.{Add, Divide, Multiply, Summable}
@@ -234,3 +355,15 @@ trait Lines: Source<Item = int> {
 func f<L: Lines<Other: Lines>>(x: L) -> int = x.other().next() + L.Other.first
 func g<L: Source + Lines>(x: L) -> int = x.next()
 func h<L: Lines + Source>(x: L) -> L.Item = x.next() + 1
+
+## literals for the type of another literal
+trait Kept { type Item }
+extend int: Kept { type Item = string }
+extend string: Kept { type Item = int }
+struct Shelf<T: Kept> { first: T, all: List<T.Item>, last: T.Item? }
+const a = Shelf(3, [], none)
+const b = Shelf(3, ["a"], "b")
+const c = Shelf(last: 4, all: [1, 2], first: "x")
+const d = Shelf(3, [1], none)
+func f<T: Kept>(all: List<T.Item>, of: T) -> int = all.count
+const e = f([], 1)

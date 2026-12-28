@@ -88,6 +88,8 @@ pub(super) struct Called {
 pub(super) enum Class {
     Plain,
     Flexible,
+    /// Flexible, for a parameter whose type belongs to another type argument: `List<T.Item>`.
+    Behind,
     Lambda,
 }
 
@@ -173,6 +175,13 @@ impl<'a> Body<'_, 'a> {
             (Defaults::Struct(_) | Defaults::Known(_), Ty::Struct(_, args)) => args.clone(),
             _ => std::mem::take(&mut found.type_args),
         };
+        // Beside a place that is lent, a lambda can go into a variable of its own.
+        let lambdas = std::mem::take(&mut found.lambdas).into_iter();
+        let lambdas = lambdas.filter_map(|(param, span)| {
+            let func = closure_in(found.values[param].as_ref()?)?;
+            Some((func, span))
+        });
+        let lambdas: Vec<(FuncId, Span)> = lambdas.collect();
         let mut before = Vec::new();
         let mut lent = Vec::new();
         if sig.params.iter().any(|param| param.is_mutating) {
@@ -206,12 +215,10 @@ impl<'a> Body<'_, 'a> {
         let known = callee.known.iter().flatten().count();
         let is_inferred = known < sig.generics.len() && self.c.has_params(sig.ret);
         // The effects of lambdas belong to the call, which comes after all arguments.
-        if !found.lambdas.is_empty() {
+        if !lambdas.is_empty() {
             let left = self.left_after(callee, &type_args, &found.types, found.ret);
-            for (param, span) in found.lambdas {
-                if let Some(func) = closure_in(&values[param]) {
-                    self.lambda_runs(func, callee.direct, &left, span, given.name);
-                }
+            for (func, span) in lambdas {
+                self.lambda_runs(func, callee.direct, &left, span, given.name);
             }
         }
         Called {
@@ -270,8 +277,16 @@ impl<'a> Body<'_, 'a> {
                 without_none = want.filter(|want| *want != below);
             }
         }
+        let behind = self.behind_others(&sig, &mut args, &types, &known);
         self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed, &mut parts);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
+        if !behind.is_empty() {
+            for i in behind {
+                args[i].class = Class::Flexible;
+            }
+            self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed, &mut parts);
+            self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
+        }
         if self.quiet_implied
             || want.is_some_and(|ty| self.c.has_error(ty))
             || self.has_wrong_head(&sig)
@@ -795,6 +810,38 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Those that have a type by themselves come first. The others follow as soon as they have one, with what is known by then.
+    /// Sets the literals aside whose type is one that belongs to another, as in `Shelf(3, [])` with a `T` and a `List<T.Item>`. What `T` is may
+    /// only be known after the other literals.
+    fn behind_others(
+        &mut self,
+        sig: &Sig,
+        args: &mut [Arg<'a>],
+        types: &[TyId],
+        known: &[Option<TyId>],
+    ) -> Vec<usize> {
+        let is_behind =
+            |at: usize| known[at].is_none() && sig.generics[at].name.as_str().contains('.');
+        if !(0..known.len()).any(is_behind) {
+            return Vec::new();
+        }
+        // An unknown that follows from another one counts as open here, and the others don't.
+        let others: Vec<Option<TyId>> = (0..known.len())
+            .map(|at| (!is_behind(at)).then_some(TypeTable::INT))
+            .collect();
+        let mut behind = Vec::new();
+        for (i, arg) in args.iter_mut().enumerate() {
+            let Some(param) = arg.param.filter(|_| arg.class == Class::Flexible) else {
+                continue;
+            };
+            let ty = self.c.fill(types[param], &others);
+            if self.c.is_open(ty) {
+                arg.class = Class::Behind;
+                behind.push(i);
+            }
+        }
+        behind
+    }
+
     fn flexible_arguments(
         &mut self,
         sig: &Sig,
@@ -808,7 +855,7 @@ impl<'a> Body<'_, 'a> {
         let mut groups: Vec<Vec<usize>> = vec![Vec::new(); known.len()];
         let mut waiting = Vec::new();
         for (i, arg) in args.iter_mut().enumerate() {
-            if arg.class != Class::Flexible {
+            if arg.class != Class::Flexible || arg.found.is_some() {
                 continue;
             }
             let value = arg.value;

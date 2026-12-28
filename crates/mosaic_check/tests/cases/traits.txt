@@ -420,6 +420,7 @@ func again(all: List<Shot>, one: Instant) -> List<Shot> = all.filter(x => x.at >
 >>   fix (likely): write `x.at - one > 0s`: 4:75 `x.at > one` -> `x.at - one > 0s`
 
 ## names for what a sign does
+import std.num.{Summable}
 struct Money {
   cents: int
   func +(other: Money) -> Money = Money(cents + other.cents)

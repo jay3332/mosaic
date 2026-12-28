@@ -263,7 +263,7 @@ fn golden() {
 /// How large a type made from type parameters is shows only when the code is made concrete.
 #[test]
 fn a_size_that_no_int_holds() {
-    let project = project(
+    let project = common::project(
         "import std.binary.{Binary, size}\n\
          func twice<T: Binary>() -> int = size<(T, T)>()\n\
          func a() -> int = twice<uint8[2147483647]>()\n",
@@ -281,7 +281,7 @@ fn a_size_that_no_int_holds() {
 /// Nobody can count the bytes of a type that contains itself. That is said of the type, and not of what uses it.
 #[test]
 fn a_size_without_end() {
-    let project = project(
+    let project = common::project(
         "import std.binary.{encode, size}\n\
          struct Node { v: uint8; kids: Node[2] }\n\
          struct Ring { next: Ring }\n\

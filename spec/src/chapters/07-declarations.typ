@@ -168,7 +168,7 @@ In other modules, for a struct $S$ with private fields:
 
 - If one of them has no default, `S(…)` is an error. Otherwise `S(…)` and `with` take the other fields only, in their order, and the private ones get their defaults or keep their values.
 - `==`, `!=` and the use as a key take all fields into account, and are allowed.
-- $S$ isn't `Codable`, wherever it is used, because JSON shows and sets every field. The module of $S$ can give it the trait with `extend S: Codable { }`, or `extend<T> S<T>: Codable { }` for one with type parameters. Then it has it everywhere, if all its fields have it.
+- $S$ isn't `Codable`, wherever it is used, because JSON shows and sets every field. The module of $S$ can give it the trait with `extend S: Codable {}`, or `extend<T> S<T>: Codable { }` for one with type parameters. Then it has it everywhere, if all its fields have it.
 
 Two members with the same name don't clash if one is private and the other one can't be seen in its module (#sec("declarations-extend")).
 
@@ -217,8 +217,8 @@ struct Meters {
   number: float
   func *(by: float) -> Meters = Meters(number * by)
 }
-extend Meters: Scaled { }
-extend float: Scaled { }
+extend Meters: Scaled {}
+extend float: Scaled {}
 func half<T: Scaled>(x: T) -> T = x * 0.5
 ```]
 

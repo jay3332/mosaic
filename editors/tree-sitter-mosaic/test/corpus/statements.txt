@@ -311,3 +311,37 @@ func f() {
           (identifier)
           (block
             (identifier)))))))
+
+================================================================================
+Views that begin anew with a value
+================================================================================
+
+key note.id { a }
+for key in xs key key.id { key }
+key = 1
+f(key)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (key_statement
+    (member_expression
+      (identifier)
+      (identifier))
+    (block
+      (identifier)))
+  (for_statement
+    (identifier)
+    (identifier)
+    (member_expression
+      (identifier)
+      (identifier))
+    (block
+      (identifier)))
+  (assignment
+    (identifier)
+    (integer))
+  (call_expression
+    (identifier)
+    (arguments
+      (identifier))))
