@@ -232,7 +232,9 @@ app Blog {
 
 The list is a constant, or comes from `asset.value` or `markdown.files`. `if` can't stand around a route: use `posts.filter(…)`. `http.get("/posts.json")` gives the program its own file on every target.
 
-`page(title: product.name, description: "…")`, a member of a component like `semantics(…)`, says the title of the window and of the tab while the component is there. Of several components the innermost counts, and the title follows the state. Not `window.set_title` in a `mount` and a `watch`.
+A build for the web writes `404.html` (the view of `/*rest`), and with `site` also `sitemap.xml` and `robots.txt`. A link such as `/abuot` or `/about#tem` that leads to no page, file or `id` is `link.broken`: a warning in `mosaic check`, an error of the build.
+
+`page(title: product.name, description: "…")`, a member of a component like `semantics(…)`, says the title of the window and of the tab while the component is there. Of several components the innermost counts, and the title follows the state. `picture: image.url("/a.png")`, `listed: false`, `about:` (a `Json`) and `also: ["/feed.xml"]` are for search engines and previews, like `description`. Not `window.set_title` in a `mount` and a `watch`.
 
 `Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once. All three come true when the handler has ended, so `router.path` is still the old place in the next line.
 

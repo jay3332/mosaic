@@ -49,6 +49,7 @@ const CASES: &[&str] = &[
     "[Array.from(new Intl.Segmenter('en').segment('a\u{e9}!'), part => part.segment), [...new TextEncoder().encode('\u{e9}')], [[195, 169], [255]].map(bytes => { try { return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes)) } catch { return 'no text' } })]",
     "undefined()",
     "`a${1 + 1}b${[1, 2]}c${null}`",
+    "[encodeURIComponent('crème/a b%'), decodeURIComponent('cr%C3%A8me%2Fa%20b%25'), (() => { try { return decodeURIComponent('%zz') } catch { return 'no address' } })()]",
     "[String.fromCodePoint(128512), 'z'.charCodeAt(0), encodeURIComponent('a_b-c'), decodeURIComponent('abc'), Object.assign({ a: 1 }, { b: 2 }), Object.entries({ x: 1 }), Object.is(-0, 0)]",
 ];
 

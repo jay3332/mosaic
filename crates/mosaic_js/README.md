@@ -22,6 +22,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `src/small/` | Makes release scripts smaller, see below |
 | `src/css/` | Styles and the style sheet |
 | `src/first/` | Runs the script to get the first screen as HTML, see below |
+| `src/site/` | The pages of an app (`pages`), what is in their heads (`head`), `404.html`, `sitemap.xml` and `robots.txt` (`files`), links that lead nowhere (`links`) |
 | `src/explain.rs` | `explain`: what each use of the runtime adds to a script. It leaves the parts and functions of one out and looks how much smaller the script is |
 | `runtime/` | The runtime itself, with its own tests and hand-written examples |
 | `runtime/dom/` | A small DOM for Node, in which test blocks run without a browser, see below |
@@ -124,6 +125,11 @@ machine for JavaScript, with nodes but without a layout, and writes the nodes as
 So nothing is written down twice, and there can be no node that the script doesn't expect: this is checked by running it a second time with the HTML.
 
 - `/` and each `route` without parameters get a file: `about/index.html`. `Output::empty` says which of them are empty, and why.
+- `404.html` is for all other places. If `/*rest` shows the same at two places that nobody has, its view is in the file, and the route needs no script.
+- What components say with `page(…)` is no part of the script. Where one says more than a title, a second script is made in which all facts stand where the
+  titles were (`Options::tells_facts`), and `first::facts` reads them at each place.
+- `Redirect` alone in a route is a page that browsers leave by themselves. Where to is what the script puts into the history.
+- `Output::broken` has the addresses on the pages that lead to nothing. The build makes errors of them.
 - A style sheet of up to 16 kB is inside of the pages, so that they don't wait for a second file. A larger one is `app.css`.
 - A page on which nothing can ever happen after its first screen has no script. Links don't count: browsers follow them by themselves. A `Scroll` does,
   for the keys that scroll it before anything in it was pressed. If no page of an app with routes needs a script, and each link leads to one of them or

@@ -178,7 +178,7 @@ extern c "alpha.h" { type Alpha = "alpha*" cancel: ‹alpha¦bravo›; func alph
 extern c "alpha.h" { type Alpha = "alpha*" cancel: ‹alpha¦charlie›; func alpha(a: Alpha) }
 === extern.cancel
 extern c "alpha.h" { type Alpha = "alpha*"‹¦ cancel: alpha›; func alpha(a: Alpha) }
-func bravo(a: Alpha) { «alpha»(a) }
+func bravo(a: Alpha) needs {} { «alpha»(a) }
 === extern.close
 extern c "alpha.h" { type Alpha = "alpha*" close: ‹alpha¦bravo›; func alpha(a: Alpha); func bravo(a: Alpha, b: int) }
 === extern.close
@@ -266,6 +266,10 @@ app Alpha { route «"/‹a¦:a›"» => "a"; route "/" => Bravo(); window Main()
 === route.circle
 component Bravo { "bravo" }
 app Alpha { route «"/a"» => Redirect(to: ‹"/b"¦"/a"›); route "/b" => Bravo(); window Main() { Router() } }
+=== link.broken warning
+component Bravo { Link("a", href: «"/‹delta¦echo›"») }
+component Charlie { "charlie" }
+app Alpha { route "/" => Bravo(); route "/delta" => Charlie(); window Main() { Router() } }
 === site.address
 app Alpha { site = «‹"https://a.example"¦"a.example"›»; window Main() { "alpha" } }
 === site.missing

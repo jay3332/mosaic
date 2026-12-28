@@ -911,5 +911,5 @@ component App {
 ## what other languages call the functions of a module
 import std.paths
 func f(path: string) -> string = paths.basename(path)
->> import.unknown_item 2:40 `basename`: the module `std.paths` has no item `basename`
+>> import.unknown_item 2:40 `basename`: the module `paths` has no item `basename`
 >>   fix (likely): use `name`: 2:40 `basename` -> `name`

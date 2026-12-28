@@ -4,6 +4,7 @@ use std::fmt::Write;
 
 use mosaic_ir::{CellId, CellKind, CompId};
 
+use super::lists::{KEY, kept_key};
 use super::plan::{
     Frame, FrameKind, How, LayerPiece, LinkTo, Piece, Plan, Provides, UsePiece, Yield,
 };
@@ -76,6 +77,10 @@ impl<'c, 'p> Views<'c, 'p> {
                 FrameKind::Shown => lines.push("mos_shown shown".to_owned()),
             }
             self.cell_fields(&mut needs, plan, at, &mut lines);
+            if let Some(key) = kept_key(self.cx.program, plan, at) {
+                let c_type = self.cx.ty(&mut needs, key.expr.ty).to_owned();
+                lines.push(declared(&c_type, KEY));
+            }
             if at == 0 {
                 self.other_fields(&mut needs, plan, &mut lines);
             }

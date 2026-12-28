@@ -462,6 +462,12 @@ impl<'a> Body<'_, 'a> {
                 );
             }
         }
+        // `radius: full`, where a function is called `full`, too.
+        if matches!(self.c.kind(base), Ty::Func { .. })
+            && let Some((token, status)) = self.token_for(target, &text)
+        {
+            return replace(diagnostic, status, format!("use `{token}`"), token);
+        }
         if self.is_color(target)
             && let Some((status, new)) = color_of_number(&text)
         {

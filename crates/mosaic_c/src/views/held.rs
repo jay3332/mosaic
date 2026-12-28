@@ -5,6 +5,7 @@ use mosaic_ir::{CellId, CellKind, TyId};
 use super::flag_of;
 use super::frame::Writer;
 use super::inst::provides;
+use super::lists::{KEY, kept_key};
 use super::plan::{FrameKind, How, LinkTo, Provides};
 use super::text::Text;
 
@@ -49,6 +50,13 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 });
             }
         });
+        if let Some(key) = kept_key(cx.program, plan, self.at) {
+            all.push(Held {
+                ty: key.expr.ty,
+                place: format!("{var}->{KEY}"),
+                flag: None,
+            });
+        }
         let cells: Vec<CellId> = self.own_cells().collect();
         for cell in cells.into_iter().rev() {
             let of = &plan.comp.cells[cell];

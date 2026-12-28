@@ -292,6 +292,8 @@ func now() -> string { print("n"); return "a" }
 app Blog {
   for name in [now()] { route "/$name" => Page(name: name) }
 }
+>> route.constant 4:16 `now`: `now` prints, so a route can't use it
+>>   note: constants are evaluated while compiling
 
 ## routes with the same address
 component Page { property name: string; Text(name) }
@@ -301,6 +303,12 @@ app Blog {
   route "/d" => "a file"
   route "/d/e" => Page(name: "e")
 }
+>> route.duplicate 3:39 `"/$name"`: two pages have the address `/a`: the items 0 and 2
+>>   note: put something into the address in which they differ
+>> route.duplicate 4:34 `"/x/$name"`: `/x/c` and `/x/C` are one file on many systems: the items 0 and 1
+>>   note: put something into the address in which they differ
+>> route.duplicate 6:9 `"/d/e"`: `/d` is a file, so nothing can be inside of it at `/d/e`
+>>   5:9 `"/d"`: the file is here
 
 ## addresses that can't be one
 component Page { property name: string; Text(name) }
@@ -310,12 +318,24 @@ app Blog {
   for name in ["a"] { route "$name" => Page(name: name) }
   for name in ["a"] { route "/$name/" => Page(name: name) }
 }
+>> route.address 3:33 `"/$name"`: "/what?" can't be the address of a page, because a `?` begins a query there
+>>   note: `url.slug(…)` makes a part of an address out of any text
+>> route.address 5:29 `"$name"`: "a" can't be the address of a page, because it doesn't begin with `/`
+>>   note: `url.slug(…)` makes a part of an address out of any text
+>> route.pattern 6:29 `"/$name/"`: a pattern doesn't end with `/`
 
 ## files with a name in the address
 app Blog {
   route "/:id" => "text"
   route "/numbers" => [1, 2]
 }
+>> route.file_name 2:9 `"/:id"`: a route that gives a text is a file, so its address can't have the name `id`
+>>   note: files are written when the program is built: `for post in posts { route "/${post.name}.txt" => post.text }`
+>> warning route.unreachable 3:9 `"/numbers"`: no place gets to "/numbers"
+>>   2:9 `"/:id"`: this route fits every place that it would fit
+>>   note: the first route that fits is shown, so put special ones above general ones
+>> route.kind 3:23 `[1, 2]`: a route shows a view, or is a file with a text or `Bytes`, and this is of the type `List<int>`
+>>   note: `json.encode([1, 2])` makes a text of it
 
 ## redirects in a circle
 app Blog {
@@ -323,18 +343,25 @@ app Blog {
   route "/b" => Redirect(to: "/a")
   route "/c" => Redirect(to: "/a")
 }
+>> route.circle 2:9 `"/a"`: nobody gets anywhere from here: `/a` leads to `/b`, and `/b` leads to `/a`
 
 ## a file that can't be computed
-const none: List<string> = []
+const nobody: List<string> = []
 app Blog {
-  route "/a.txt" => none[0]
+  route "/a.txt" => nobody[0]
 }
+>> syntax.reserved 1:7 `none`: `none` is a keyword and can't be a name
+>>   fix (likely): write `none_`: 1:11 `` -> `_`
+>> type.unknown 3:21 `none`: nothing here says which type `none` has
+>>   note: write the type where the value goes, as in `let x: int? = none`
 
 ## names of a for that nothing uses
 component Page { "page" }
 app Blog {
   for (a, b) in [("a", "b")] { route "/$a" => Page() }
 }
+>> warning name.unused 3:11 `b`: nothing uses the name `b`
+>>   fix (certain): use `_` where a value isn't needed: 3:11 `b` -> `_`
 
 ## a site that is no address
 component Home { "Home" }
@@ -342,6 +369,9 @@ app Blog {
   site = "ana.example"
   route "/" => Home()
 }
+>> site.address 3:10 `"ana.example"`: `site` has to be a whole address, which begins with `https://`
+>>   note: for example `site = "https://ana.example"`
+>>   fix (likely): use `https://ana.example`: 3:10 `"ana.example"` -> `"https://ana.example"`
 
 ## a site with a query
 component Home { "Home" }
@@ -349,10 +379,15 @@ app Blog {
   site = "https://ana.example/?a=b"
   route "/" => Home()
 }
+>> site.address 3:10 `"https://ana.example/?a=b"`: `site` is where the pages begin, so it has no '?'
+>>   note: for example `site = "https://ana.example"`
+>>   fix (likely): use `https://ana.example`: 3:10 `"https://ana.example/?a=b"` -> `"https://ana.example"`
 
 ## a whole address without a site
 component Home { Text(url.full("/a")) }
 app Blog { route "/" => Home() }
+>> site.missing 1:27 `full`: `url.full` needs to know where the site is
+>>   2:5 `Blog`: `site = "https://…"` is missing here
 
 ## a router without routes
 component Home { "Home" }
@@ -1016,3 +1051,31 @@ app Demo {
 >> service.missing 5:22 `log_of.add(problem.message)`: this needs the service `log_of`, and nothing provides it
 >>   1:9 `log_of`: it has functions without a body, so it needs an implementation
 >>   fix (likely): provide `Printed` in the app: 3:11 `` -> `\n  provide log_of = Printed()`
+
+## links to places that aren't there
+component Home {
+  Column {
+    Link("Menu", href: "/menu")
+    Link("Menus", href: "/menus?day=1")
+    Link("A dish", href: "/dishes/rice#top")
+    Link("Dishes", href: "/dishes/a/b")
+    Link("The feed", href: "/feed.xml")
+    Link("A file", href: "/assets/rice.pdf")
+    Link("Somewhere", href: "https://ana.example/menus")
+  }
+}
+component Dish { property name: string; Text(name) }
+app Restaurant {
+  route "/" => Home()
+  route "/menu" => Home()
+  route "/dishes/:name" => Dish(name: route.name)
+  route "/feed.xml" => "<feed/>"
+  route "/*rest" => Home()
+}
+>> warning link.broken 4:25 `"/menus?day=1"`: no page of the program has the address `/menus`
+>>   fix (likely): write `/menu?day=1`: 4:25 `"/menus?day=1"` -> `"/menu?day=1"`
+>> warning link.broken 6:26 `"/dishes/a/b"`: no page of the program has the address `/dishes/a/b`
+
+## a program with one route decides itself what is there
+component Home { Link("Menu", href: "/menu") }
+app Restaurant { route "/*rest" => Home() }
