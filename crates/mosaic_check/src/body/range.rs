@@ -252,21 +252,36 @@ impl<'a> Body<'_, 'a> {
         let Some((start, end, ty)) = self.range_ends(start, end, span, want) else {
             return self.error(span);
         };
-        let list = self.c.list(ty);
-        // `{ var out: List<T> = []; for i in a..b { out.push(i) }; out }`
-        let Some(push) = self.c.func_named(list, "push") else {
-            return self.error(span);
+        let item = self.temporary(ty, span);
+        let pattern = Pattern::Bind(PatternVar::Local(item));
+        let iter = Iter::Range {
+            start,
+            end,
+            exclusive,
         };
+        let value = Expr::new(ExprKind::Local(item), ty, span);
+        self.list_from((pattern, iter), value, span)
+            .unwrap_or_else(|| self.error(span))
+    }
+
+    /// `{ var out: List<T> = []; for pattern in iter { out.push(value) }; out }`
+    pub(super) fn list_from(
+        &mut self,
+        (pattern, iter): (Pattern, Iter),
+        value: Expr,
+        span: Span,
+    ) -> Option<Expr> {
+        let ty = value.ty;
+        let list = self.c.list(ty);
+        let push = self.c.func_named(list, "push")?;
         let out = self.temporary(list, span);
         self.frame().locals[out].mutable = true;
-        let item = self.temporary(ty, span);
         let empty = Expr::new(ExprKind::List(Vec::new()), list, span);
         let place = Place {
             root: PlaceRoot::Local(out),
             path: Vec::new(),
             ty: list,
         };
-        let value = Expr::new(ExprKind::Local(item), ty, span);
         let add = Expr::new(
             ExprKind::CallMut(push, vec![ty], Box::new(place), vec![value]),
             TypeTable::VOID,
@@ -275,17 +290,14 @@ impl<'a> Body<'_, 'a> {
         let stmt = |kind| Stmt { kind, span };
         let body = ExprKind::Block(vec![stmt(StmtKind::Expr(add))], None);
         let fill = StmtKind::For {
-            pattern: Pattern::Bind(PatternVar::Local(item)),
-            iter: Iter::Range {
-                start,
-                end,
-                exclusive,
-            },
+            pattern,
+            iter,
             body: Expr::new(body, TypeTable::VOID, span),
         };
         let result = Expr::new(ExprKind::Local(out), list, span);
         let stmts = vec![stmt(StmtKind::Let(out, empty)), stmt(fill)];
-        Expr::new(ExprKind::Block(stmts, Some(Box::new(result))), list, span)
+        let block = ExprKind::Block(stmts, Some(Box::new(result)));
+        Some(Expr::new(block, list, span))
     }
 
     /// Both ends of a range of integers.

@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Arm, CellId, Const, Conversion, EnumId, Expr, ExprKind, FuncId, KernelId, Pattern, RefinedId,
-    ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
+    Arm, CellId, Const, Conversion, EnumId, Expr, ExprKind, FuncId, Iter, KernelId, Pattern,
+    PatternVar, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
@@ -687,11 +687,29 @@ impl<'a> Body<'_, 'a> {
             let (how, to) = match self.c.kind(value.ty) {
                 Ty::Refined(id) => (Conversion::Refine, self.c.program.refined[*id].base),
                 _ if value.ty == TypeTable::RATIO => (Conversion::Retag, TypeTable::FLOAT),
-                _ => return value,
+                _ => return self.with_items_up_to(value, on),
             };
             value = Expr::new(ExprKind::Convert(how, Box::new(value)), to, span);
         }
         value
+    }
+
+    /// `{ var all: List<int> = []; for one in percents { all.push(one) }; all }`
+    fn with_items_up_to(&mut self, value: Expr, on: TyId) -> Expr {
+        let (&Ty::List(from), &Ty::List(to)) = (self.c.kind(value.ty), self.c.kind(on)) else {
+            return value;
+        };
+        let is_refined = matches!(self.c.kind(from), Ty::Refined(_));
+        if !is_refined || self.c.underlying(from) != self.c.underlying(to) {
+            return value;
+        }
+        let span = value.span;
+        let item = self.temporary(from, span);
+        let one = Expr::new(ExprKind::Local(item), from, span);
+        let one = self.up_to(one, to);
+        let pattern = Pattern::Bind(PatternVar::Local(item));
+        self.list_from((pattern, Iter::Value(value)), one, span)
+            .unwrap_or_else(|| self.error(span))
     }
 
     /// The value without its refinement types.

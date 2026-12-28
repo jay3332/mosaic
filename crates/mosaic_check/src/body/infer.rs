@@ -278,9 +278,11 @@ impl<'a> Body<'_, 'a> {
                 slot.get_or_insert(TypeTable::ERROR);
             }
         }
+        self.below_bounds(&sig, &mut args, &types, &mut known, &fixed);
         let marks_of_lambdas = self.c.diagnostics.len();
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed, &mut parts);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
+        self.below_bounds(&sig, &mut args, &types, &mut known, &fixed);
         if let [Some(ty)] = known[..]
             && !fixed.contains(&true)
         {
@@ -369,13 +371,23 @@ impl<'a> Body<'_, 'a> {
         fixed: &[bool],
     ) {
         for changed in self.follow(&sig.generics, unknowns, known, fixed) {
-            let mut others: Vec<Option<TyId>> =
-                unknowns.iter().map(|_| Some(TypeTable::INT)).collect();
-            others[changed] = None;
-            for arg in args.iter_mut().filter(|arg| arg.done) {
-                let ty = arg.param.map(|param| self.c.fill(types[param], &others));
-                arg.done = !ty.is_some_and(|ty| self.c.is_open(ty));
-            }
+            self.not_done(args, types, unknowns.len(), changed);
+        }
+    }
+
+    /// The type argument with the number `changed`, of `count`, is another one than when the arguments were checked.
+    pub(super) fn not_done(
+        &mut self,
+        args: &mut [Arg<'a>],
+        types: &[TyId],
+        count: usize,
+        changed: usize,
+    ) {
+        let mut others = vec![Some(TypeTable::INT); count];
+        others[changed] = None;
+        for arg in args.iter_mut().filter(|arg| arg.done) {
+            let ty = arg.param.map(|param| self.c.fill(types[param], &others));
+            arg.done = !ty.is_some_and(|ty| self.c.is_open(ty));
         }
     }
 
