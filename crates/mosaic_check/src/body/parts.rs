@@ -125,10 +125,10 @@ impl<'a> Body<'_, 'a> {
             ExprKind::Call(_, _, values) if is_part => {
                 self.copies_in(&mut values[0], whole, how, before, parts)?;
                 self.name_positions(&mut values[0], before);
-                for at in 1..3 {
-                    let nothing = Expr::new(ExprKind::Error, values[at].ty, values[at].span);
-                    let value = std::mem::replace(&mut values[at], nothing);
-                    values[at] = self.name_value(value, before);
+                for position in &mut values[1..] {
+                    let nothing = Expr::new(ExprKind::Error, position.ty, position.span);
+                    let value = std::mem::replace(position, nothing);
+                    *position = self.name_value(value, before);
                 }
                 let (list, from, to) = (values[0].clone(), values[1].clone(), values[2].clone());
                 let place = self.list_of_part(list, whole, how)?;
