@@ -44,7 +44,12 @@ pub(crate) fn broken(
         let Ok(screen) = &page.screen else {
             continue;
         };
-        for link in screen.links.iter().chain(&page.goes_to) {
+        // What a page shows that sends people on is what is there.
+        let links = match &page.goes_to {
+            Some(to) => std::slice::from_ref(to),
+            None => &screen.links,
+        };
+        for link in links {
             let Some((own, is_part)) = leads_nowhere(link, places, pages) else {
                 continue;
             };
