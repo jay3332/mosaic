@@ -17,7 +17,6 @@ use crate::views::{Item, NodeView, Root, Shown, add_scopes_in, nodes_of};
 use crate::{Code, Trap, Value};
 
 /// Something that was removed and whose code hasn't run yet.
-#[derive(Debug)]
 pub(crate) struct Removed {
     scope: Rc<Scope>,
     /// The nodes in it that listen to `disappear`, from last to first.
