@@ -82,7 +82,11 @@ impl<'a> Body<'_, 'a> {
         match target {
             Target::Error => {
                 let marks = self.c.diagnostics.len();
-                self.quietly(given);
+                let unfound = self.unfound.take();
+                let types = self.quietly(given);
+                if let (Some(unfound), [Some(ty)]) = (unfound, &types[..]) {
+                    self.sign_in_place_of(unfound, given, *ty);
+                }
                 self.called_on_first(given);
                 let goes_on = self.frames.last().and_then(|f| f.goes_on);
                 if goes_on.is_some_and(|name| is_inside(name, given.span)) {
@@ -221,34 +225,43 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Checks arguments of something that is wrong itself, so that names in them count as used.
-    pub(super) fn quietly(&mut self, given: Given<'a>) {
-        self.quiet_arguments(given.args);
+    /// Checks arguments of something that is wrong itself, so that names in them count as used. Gives the types of those that
+    /// are values.
+    pub(super) fn quietly(&mut self, given: Given<'a>) -> Vec<Option<TyId>> {
+        let types = self.quiet_arguments(given.args);
         if let Some(children) = given.children {
             let marks = self.c.diagnostics.len();
             self.view_value(children.span, |b, out| b.views(children, out));
             self.keep_missing_imports(marks);
         }
+        types
     }
 
-    fn quiet_arguments(&mut self, args: &'a [ast::Arg]) {
+    fn quiet_arguments(&mut self, args: &'a [ast::Arg]) -> Vec<Option<TyId>> {
+        let mut types = Vec::with_capacity(args.len());
         for arg in args {
-            match &arg.kind {
-                ast::ArgKind::Value { value, .. } | ast::ArgKind::When(value, _) => {
+            types.push(match &arg.kind {
+                ast::ArgKind::Value { value, .. } => Some(self.quietly_expr(value).ty),
+                ast::ArgKind::When(value, _) => {
                     self.quietly_expr(value);
+                    None
                 }
-                ast::ArgKind::On(handler) => self.quietly_handler(handler),
+                ast::ArgKind::On(handler) => {
+                    self.quietly_handler(handler);
+                    None
+                }
                 ast::ArgKind::Use(used) => {
-                    if !self.c.is_strict() {
-                        continue;
+                    if self.c.is_strict() {
+                        if let Some(first) = used.name.parts.first() {
+                            self.c.lookup(self.env.module, first.name);
+                        }
+                        self.quiet_arguments(used.args.as_deref().unwrap_or_default());
                     }
-                    if let Some(first) = used.name.parts.first() {
-                        self.c.lookup(self.env.module, first.name);
-                    }
-                    self.quiet_arguments(used.args.as_deref().unwrap_or_default());
+                    None
                 }
-            }
+            });
         }
+        types
     }
 
     /// Takes back what was said since `marks`, except which imports are missing: whoever writes one of them wants to write all.

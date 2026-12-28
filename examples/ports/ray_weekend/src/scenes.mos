@@ -20,9 +20,9 @@ func final_world() -> HittableList {
       let x = float(a) + 0.9 * random.float()
       let center = Point3(x, 0.2, z)
       // Not where the large metal ball is.
-      if center.minus(Point3(4.0, 0.2, 0.0)).length > 0.9 {
+      if (center - Point3(4.0, 0.2, 0.0)).length > 0.9 {
         let material: Material = if choose_mat < 0.8 {
-          .lambertian(random.vec3().times(random.vec3()))
+          .lambertian(random.vec3() * random.vec3())
         } else if choose_mat < 0.95 {
           let albedo = random.vec3_between(0.5, 1.0)
           // `min` changes nothing here. It shows the compiler that this can be a fuzz.
@@ -128,7 +128,7 @@ test "the final scene has all the balls of the book" {
   let small = balls.slice(1, 481)
   // 484 places, and four of them are too near to the large metal ball.
   expect small.count == 480
-  expect small.all(ball => ball.radius == 0.2 && ball.center.minus(Point3(4.0, 0.2, 0.0)).length > 0.9)
+  expect small.all(ball => ball.radius == 0.2 && (ball.center - Point3(4.0, 0.2, 0.0)).length > 0.9)
   let dull = small.filter(ball => ball.material is .lambertian(_)).count
   let metal = small.filter(ball => ball.material is .metal(_, _)).count
   expect (dull, metal, small.count - dull - metal) == (376, 79, 25)

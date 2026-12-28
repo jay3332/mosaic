@@ -58,7 +58,7 @@ Doubtful ones, decided: `Describable`, `ByteSize`, `asset` and `Spacer` were att
 | `std.input` (18) | Keys, pointers, dragging, editing text | claim Command Direction Drag DragPhase DropItem EditedText History Key Modifiers NamedKey Pointer PointerButton PointerKind ScrollPosition Shortcut TextRange Wheel |
 | `std.time` (6) | Days, times and moments | ago Date DateStyle Instant Time Weekday |
 | `std.text` (2) | Searching in texts | match_score search |
-| `std.num` (8) | More kinds of numbers | clamp float2 float3 float4 Lanes NumberBase Random Summable |
+| `std.num` (13) | More kinds of numbers | Add clamp Divide float2 float3 float4 Lanes Multiply NumberBase Quantity Random Subtract Summable |
 | `std.binary` (9) | Bytes | Binary BinaryError ByteOrder Bytes decode encode encode_items Reader size |
 | `std.files` (2) | Answers of the service `files` and of `storage` | FileError StorageProblem |
 | `std.paths` (10) | Paths of files as texts | between clean ending folder inside is_from_top join name stem with_ending |

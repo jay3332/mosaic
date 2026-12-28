@@ -376,10 +376,7 @@ fn rendering_a_generic_component() {
     let mut b = Builder::new();
     let t = b.param(0, "T");
     let c = b.component("Box");
-    b.program.comps[c].generics = vec![GenericParam {
-        name: "T".into(),
-        bounds: vec![],
-    }];
+    b.program.comps[c].generics = vec![GenericParam::written("T".into(), vec![])];
     let value = b.prop(c, "value", t, None);
     let rendered = b.ty(Ty::Rendered(c));
     let test = b.func("test", &[], T::VOID, |f| {

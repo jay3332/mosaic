@@ -1621,3 +1621,36 @@ component Page {
 >>   note: write `label` at the control, if it should be called this way
 >> warning access.no_effect 13:57 `"y"`: nobody hears this: the value of a field is the text in it
 >>   note: `hint` says more about a field
+
+## focus that goes nowhere
+component Inside { Column { Box(id: "deep", focusable: true) { "a" } } }
+component Outermost { Box(id: "mine", focusable: true) { "b" } }
+component None { consume focus; Button(on click => focus.to("x")) { "c" } }
+component Given { consume focus; Column { Button(on click => focus.to("given")) { "d" } } }
+component Computed { consume focus; property n: int; Column { Box(id: "row $n", focusable: true) { "e" }; Button(on click => focus.to("row 1")) { "f" } } }
+func shown() -> View { Box(id: "shown", focusable: true) { "g" } }
+component Page {
+  consume focus
+  func next() { focus.to("emial") }
+  Column {
+    Box(id: "email", focusable: true) { "h" }
+    Inside(id: "inside")
+    Outermost()
+    Given(id: "given")
+    Computed(n: 1)
+    None()
+    shown()
+    Button(on click => next()) { "i" }
+    Button(on click => focus.to("deep")) { "j" }
+    Button(on click => focus.to("mine")) { "k" }
+    Button(on click => focus.to("shown")) { "l" }
+    Button(on click => focus.to("inside")) { "m" }
+  }
+}
+>> warning focus.no_view 3:61 `"x"`: no view here has the `id` "x", so nothing gets the focus
+>>   note: an `id` belongs to the component that writes it, and this one has none
+>> warning focus.no_view 9:26 `"emial"`: no view here has the `id` "emial", so nothing gets the focus
+>>   note: an `id` belongs to the component that writes it, and this one has `email`, `given`, `inside`, `mine` and `shown`
+>>   fix (likely): write "email": 9:26 `"emial"` -> `"email"`
+>> warning focus.no_view 19:33 `"deep"`: no view here has the `id` "deep", so nothing gets the focus
+>>   note: an `id` belongs to the component that writes it, and this one has `email`, `given`, `inside`, `mine` and `shown`

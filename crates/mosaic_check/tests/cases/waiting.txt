@@ -106,11 +106,11 @@ component Waits {
     await until(is_done)
     await until(ready)
     await until(() => desk.is_free)
-    await until(() => clock.now().since(clock.now()) > 1s && count == 1)
+    await until(() => clock.now() - clock.now() > 1s && count == 1)
   }
   async func constant(numbers: List<int>) {
     var is_ready = false
-    let end = clock.now().plus(1s)
+    let end = clock.now() + 1s
     is_ready = numbers.count > 2
     await until(() => is_ready)
     await until(() => numbers.contains(2))
@@ -121,7 +121,7 @@ component Waits {
 }
 async func a() { await waitUntil(() => true) }
 async func b() { await waitFor(() => true) }
->> effect.hidden 15:17 `() => clock.now().since(clock.now()) > 1s && count == 1`: this lambda has effects, and the type that is expected here is for functions without
+>> effect.hidden 15:17 `() => clock.now() - clock.now() > 1s && count == 1`: this lambda has effects, and the type that is expected here is for functions without
 >>   note: `until` asks again when a state changes that the condition reads, and never because time has passed: `await clock.until(moment)` waits for a time
 >>   note: it calls `clock.now`
 >> async.until_constant 21:17 `() => is_ready`: nothing in this condition can change, so this waits for ever or not at all
@@ -132,7 +132,7 @@ async func b() { await waitFor(() => true) }
 >>   note: `until` asks again when a state changes that the condition reads, and never because time has passed: `await clock.until(moment)` waits for a time
 >>   note: it calls `clock.now`
 >> type.not_comparable 23:23 `clock.now() >= end`: values of type `Instant` have no order, because it isn't `Comparable`
->>   fix (likely): write `clock.now().since(end) >= 0s`: 23:23 `clock.now() >= end` -> `clock.now().since(end) >= 0s`
+>>   fix (likely): write `clock.now() - end >= 0s`: 23:23 `clock.now() >= end` -> `clock.now() - end >= 0s`
 >> async.until_constant 24:17 `() => true`: nothing in this condition can change, so this waits for ever or not at all
 >>   note: to wait for a time, use `await clock.sleep(300ms)` or `await clock.until(moment)`
 >> name.unknown 28:24 `waitUntil`: there is no name `waitUntil` here

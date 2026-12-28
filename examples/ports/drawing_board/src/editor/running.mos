@@ -206,7 +206,7 @@ export extend Editor {
     let new = Board.of(copies.elements, letters: board.letters)
     let box = new.bounds_of(new.all)
     let corner = near(Vec(at.x - box.width / 2.0, at.y - box.height / 2.0), Held())
-    let by = corner.minus(Vec(box.left, box.top))
+    let by = corner - Vec(box.left, box.top)
     let ids = copies.elements.filter(e => !e.is_label).map(e => e.id)
     if tool != .selection { take(.selection) }
     board = next.moved(ids, by: by)

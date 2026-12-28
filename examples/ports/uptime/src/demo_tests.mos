@@ -29,7 +29,7 @@ test "events and beats tell the same" {
   expect past.beats.last?.status == .down
   expect past.beats.last?.retries == 23 || past.beats.last?.retries == 24
   expect past.events.first?.status == .down
-  expect past.events.first?.at == now.plus(-23min - 16s)
+  expect past.events.first?.at == now - 23min - 16s
   expect past.events.last?.status == .up
 }
 

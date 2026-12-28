@@ -76,6 +76,10 @@ impl Cx<'_> {
     /// The function that reads a value from the reader `r`.
     fn json_get(&self, needs: &mut Needs, ty: TyId, op: Op) -> String {
         let key = if op == Op::ReadKey { "key_" } else { "" };
+        if self.layouts.is_held(ty) {
+            needs.add(Item::Op(ty, op));
+            return self.op_name(ty, op);
+        }
         if !matches!(self.program.types.get(ty), Ty::Refined(_)) {
             match &self.layouts.get(ty).repr {
                 Repr::Bool => return "mos_json_read_bool".into(),
@@ -213,7 +217,7 @@ impl Cx<'_> {
                 let entry = |(i, f): (usize, &mosaic_ir::Field)| {
                     (
                         f.name.as_str().to_owned(),
-                        f.ty,
+                        self.layouts.field_ty(*id, i as u32),
                         format!("x->{}", self.layouts.field_name(*id, i as u32)),
                     )
                 };
@@ -466,14 +470,11 @@ impl Cx<'_> {
             Repr::Struct(id) => {
                 let entry = |(i, f): (usize, &mosaic_ir::Field)| Entry {
                     name: f.name.as_str().to_owned(),
-                    ty: f.ty,
+                    ty: self.layouts.field_ty(*id, i as u32),
                     place: format!("out->{}", self.layouts.field_name(*id, i as u32)),
                     boxed: None,
                     missing: match (&f.default, self.program.types.get(self.layouts.base(f.ty))) {
-                        (Some(_), _) => Some(Missing::Value(format!(
-                            "{}()",
-                            self.default_name(*id, i as u32)
-                        ))),
+                        (Some(_), _) => Some(Missing::Value(self.default_of(*id, i as u32))),
                         (None, Ty::Optional(_)) => Some(Missing::None),
                         _ => None,
                     },
@@ -492,6 +493,19 @@ impl Cx<'_> {
             _ => text.push_str("  return false;\n"),
         }
         format!("{before}{text}}}\n")
+    }
+
+    /// The default value of a field, as it lies in the struct. The function gives one of the type of the program.
+    fn default_of(&self, id: StructId, field: u32) -> String {
+        let (value, ty) = (
+            format!("{}()", self.default_name(id, field)),
+            self.layouts.field_ty(id, field),
+        );
+        if self.layouts.is_held(ty) {
+            format!("{}_take({value})", self.layouts.name(ty))
+        } else {
+            value
+        }
     }
 
     fn read_refined(

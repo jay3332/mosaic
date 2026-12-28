@@ -1,37 +1,39 @@
 # Additions
 
-What eight real programs asked for ([the report](../work/local/apps.md)), and then five translated ones ([the report](../work/local/ports.md)), and how it will be built. **Everything here is designed, and nothing is built.**
+What eight real programs asked for ([the report](../work/local/apps.md)), and then five translated ones ([the report](../work/local/ports.md)), and how it will be built. The table says what is there. It was compared with the specification, the library and small programs on 28 December 2026, and only what such a program has shown counts as built.
 Until an addition is built, [`language.md`](language.md) and the specification say what holds. Whoever builds one changes both in the same commit, and the skills too.
 
 Each part was designed, then judged by somebody who wrote programs with it on paper, and by somebody who planned the building. This is what was left after that. No program here went through `mosaic check`, because the syntax doesn't exist yet. "Tried" means: run in Chromium, and in WebKitGTK where it says so. Safari, Firefox, a real phone and a real screen reader weren't there: try them before a part that depends on them counts as built.
 
 | | Addition | State | Order | Size |
 | --- | --- | --- | --- | --- |
-| [1](#1-keys) | Keys: the focused control comes first, and `on key(k) if …` | designed, not built | 1 | medium |
-| [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | designed, not built | 1 | small |
-| [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | designed, not built | 1 | small |
-| [4](#4-offsets-in-parts-of-the-parent) | `offset_x: 50%` | designed, not built | 1 | small |
-| [5](#5-the-date-of-today) | `clock.today` | designed, not built | 1 | small |
-| [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | designed, not built | 1 | small |
-| [7](#7-a-key-for-one-view) | `key room.id { … }` | designed, not built | 1 | small |
-| [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | designed, not built | 1 | small |
-| [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | designed, not built | 2 | large |
-| [10](#10-storage-keeps-values) | `storage` keeps values, not only text | designed, not built | 2 | small |
-| [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | designed, not built | 2 | medium |
-| [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | designed, not built | 3 | large |
-| [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | designed, not built | 3 | small |
+| [1](#1-keys) | Keys: the focused control comes first, and `on key(k) if …` | not built, but for `k.types` | 1 | medium |
+| [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | built, but for a word when a computed `id` finds nothing | 1 | small |
+| [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | built | 1 | small |
+| [4](#4-offsets-in-parts-of-the-parent) | `offset_x: 50%` | not built | 1 | small |
+| [5](#5-the-date-of-today) | `clock.today` | not built | 1 | small |
+| [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | partly: `mosaic fmt` doesn't shorten the long form | 1 | small |
+| [7](#7-a-key-for-one-view) | `key room.id { … }` | built | 1 | small |
+| [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | built, but for one proposal | 1 | small |
+| [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | not built | 2 | large |
+| [10](#10-storage-keeps-values) | `storage` keeps values, not only text | not built | 2 | small |
+| [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | partly: only `service.missing` is there | 2 | medium |
+| [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | not built | 3 | large |
+| [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | partly: typing into `TimeField` is missing | 3 | small |
 | [14](#14-is-anybody-looking-and-keys-that-are-let-go) | `window.visible`, `window.active`, `on key_up` | built | 3 | medium |
-| [15](#15-sound) | `asset` for sounds, `sounds`, `player`, `PlayerBar` | designed, not built | 4 | large |
+| [15](#15-sound) | `asset` for sounds, `sounds`, `player`, `PlayerBar` | not built | 4 | large |
 | [16](#16-later-steps) | Second halves: several things, folders; sound on native systems, video, microphone | designed in outline | 5 | large |
-| [17](#17-what-five-translated-programs-asked-for) | Rules about services, layers, clipped views and shortcuts; small additions; five things to design | decided, not built | 1 | medium |
-| [18](#18-what-eight-more-programs-asked-for) | Rules about sizes, keys and addresses; `private`, plain texts, `?.` in front of a change; most of the library is built | partly built | 1 | medium |
-| [19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for) | Rules about the focus, layers, limits and texts; `self.hovered`, parts of a text; three things to design | decided, not built | 1 | large |
-| [20](#20-what-four-more-programs-asked-for) | What can be hit, names in an extension, a last moment to save, kernels and `pixel` that read data, `font.measure` | decided, not built | 1 | medium |
+| [17](#17-what-five-translated-programs-asked-for) | Rules about services, layers, clipped views and shortcuts; small additions; five things to design | partly: 6 of 8 rules, most small additions, 2 of 5 designs | 1 | medium |
+| [18](#18-what-eight-more-programs-asked-for) | Rules about sizes, keys and addresses; `private`, plain texts, `?.` in front of a change; most of the library is built | partly: nearly all; 3 of 5 designs are missing | 1 | medium |
+| [19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for) | Rules about the focus, layers, limits and texts; `self.hovered`, parts of a text; three things to design | partly: the language and the library, and about half of the rules | 1 | large |
+| [20](#20-what-four-more-programs-asked-for) | What can be hit, names in an extension, a last moment to save, kernels and `pixel` that read data, `font.measure` | partly: what can be hit, and half of the events and the library are missing | 1 | medium |
 
 *Small*: the checker or the library, and at most some lines in a runtime. *Medium*: several crates. *Large*: every target. Everything with the same order can be built side by side. Inside of a step the numbers aren't an order.
 Then follow [what is appended to the ABI](#what-is-appended-to-the-abi), [decisions to look at](#decisions-to-look-at) and [what is still missing](#what-is-still-missing).
 
 ## 1 Keys
+
+Of this, only `k.types("n")` is built.
 
 **What for.** Handlers of all views come before what the focused control does. So `on key` with the letter "n" around a page takes the "n" out of every field in it: typing "new one" gives "ewoe", and Space doesn't press the focused button when the page uses it (tried). And `return true` with `return false` around it is the largest block of noise: 37 lines in the eight programs.
 
@@ -82,6 +84,8 @@ Column(
 
 ## 2 Focus finds the control inside
 
+Built, but for the words in `mosaic run` and in tests when a computed `id` finds nothing. The warning says nothing either where an `id` in the component is computed.
+
 **What for.** `TextField(autofocus: true)` gives the argument to its root view, a `Column`, which can't have the focus. The browser runtime finds the field inside, the scene does nothing. `focus.to("x")` with a wrong `id` does nothing either, without a word.
 
 - **Rule.** `autofocus` and `focus.to` give the focus to the view, or if it can't have it, to the first view in it that can, in the order of the tree. A `Layer` in it counts only if the view is in the same layer or is the layer itself.
@@ -113,6 +117,8 @@ component SignIn {
 
 ## 3 The share of two numbers
 
+Built.
+
 **What for.** `float(done) / float(count) * 1x` is long, `done / count * 1x` is 0% until everything is done, and 0 of 0 becomes a width that isn't a number.
 
 ```mosaic
@@ -120,7 +126,7 @@ Progress(label: "Steps done", value: .of(task.finished, task.steps.count))
 ```
 
 - `Ratio.of<T: Quantity>(part: T, whole: T) -> Ratio` is `part / whole` as a share. It is 0% when `whole` is 0, whatever `part` is. Nothing is limited: 4 of 3 is 133%.
-- `Quantity` is a built-in constraint for numbers and dimensions. It has no members and can't be given with `extend`, like `Equatable`. Integers become `float`s first.
+- `Quantity` is a trait of the library, for numbers and dimensions. Its function `divided(by:)` gives a `float`, and integers become `float`s first.
 - Where an `Extent` is expected, the name is written out: `width: Ratio.of(1, lanes)`.
 - **A quotient of integers has lost its rest.** So has a `+`, `-`, `*` or prefix `-` of integers with such an operand. It isn't converted to `float`, `float32` or `Ratio`, and can't be multiplied with a `Ratio`. Literals are computed exactly, as today: `const half: float = 1 / 2` is 0.5. `px`, `fr`, `deg` and `Duration` may be multiplied with it, because `row_height * (i / columns)` is right.
 - **Message.** `type.whole_division` (error): "`done / count` has no fraction: between `int`s, 2 / 3 is 0." Fixes: `Ratio.of(done, count)` where a `Ratio` is expected, and the factor `* 1x` or `* 100%` goes away; `float(a) / float(b)` where a `float` is; second, `float(a / b)`. This is number 2 of the task `messages` with a code of its own.
@@ -179,6 +185,8 @@ component Due {
 
 ## 6 Events that are passed on
 
+*Missing:* `mosaic fmt` keeps the long form `on open(e) => open(e)`, and `effect.hidden` doesn't name the event that a property needs. The rest is built.
+
 **What for.** `on open(e) => open(e)` is every seventh handler in the programs. And who writes `event step(k: Key) -> bool` gets "expected an operator".
 
 ```mosaic
@@ -201,6 +209,8 @@ CardButton(on click => open(), on key(k) if let to = way(k) => shift(to)) { task
 
 ## 7 A key for one view
 
+Built. Only the proposal of this form for a `for` over a list with one item is left out.
+
 **What for.** A view that shows another thing keeps its state: the draft for one room stands in the next one. Today the way out is a loop with one item, `for id in [chosen] key id { … }`.
 
 ```mosaic
@@ -215,6 +225,8 @@ key room.id { RoomView(room: room) }
 **Rejected.** A universal argument `key:`: every view has an event of this name. A warning for each component with state whose `id` changes: often that is meant.
 
 ## 8 Three rules made exact
+
+Built: the lambdas that are kept, the `;` between statements, and the help for a missing `key`. Where only the position is left, the help asks for an `id` and doesn't propose the position.
 
 **Lambdas that are kept.** `effect.hidden` and `lambda.stale` use the same words from now on. A lambda is *used at once* if it is an argument of a call, and:
 
@@ -351,6 +363,8 @@ service todos {
 **Rejected.** `saved state x = …`: it would read and write something outside without a word in `consume`. Failing with a `Result`: there is nothing a program could do except what `get` does.
 
 ## 11 Contexts without a default
+
+*Missing:* everything but `service.missing`, which names the call and the service.
 
 **What for.** `context today: Date = Date(1970, 1, 1)` shows a wrong date where nobody provides one. For services there is `service.missing` in the specification, which isn't built.
 
@@ -500,6 +514,8 @@ Terminal: 3px are one cell, 48px three rows. Where the terminal keeps Alt with a
 
 ## 13 Fields for numbers and times
 
+*Missing:* the text of a `TimeField`: it opens hours and minutes to choose from, and nothing can be typed. `NumberField` is built.
+
 **What for.** Nobody can type 1250 into `NumberField`. For a time of day, `calendar` has a `Combobox` with 96 entries. `TimeField` is also in the task `first-steps`; this is what it should be.
 
 ```mosaic
@@ -624,6 +640,8 @@ In this order, each after two real programs have used what comes before it.
 
 ## 17 What five translated programs asked for
 
+*Missing* of the rules: `needs {}` for a function that gives a value (20) and tokens of libraries (27). Of the small additions: lambdas that take a tuple apart (32), `{ … }` for any `View` (68), `focus.back()` (43), the two corners of `Anchor` (50), and in tests `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40). Under other names: `insert_all` (55), and `ease(…)` and `curve(…)` without `Motion.` (51); `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. `Motions` (28) and `watch` of a part of a struct (60) are built.
+
 Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`local/ports.md`](../work/local/ports.md), entries 1 to 71 with the smallest example of each). What is a plain mistake is on the board. These are the decisions about the language. A number in brackets is the entry there.
 
 **Rules that change.** They are built together with the other rules that all runtimes share, before anything else here.
@@ -663,6 +681,8 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 
 ## 18 What eight more programs asked for
 
+*Missing:* of the designs, 8 to 10. In the background (6) and C (7) are built. What hasn't been shown by a program: 35, 59, 72, 79, 133 and 136.
+
 `conduit`, `jless`, `puzzles`, `jetsnack`, `ray_weekend`, `sqlime`, `glow` and `compass`: entries [72 to 106](../work/local/ports-2.md) and [107 to 145](../work/local/ports-3.md). What is a plain mistake is on the board. A number in brackets is the entry there.
 
 **One rule for all targets, before anything else (102).** A link leads to a place in the program, which begins with one `/`, or out of it, with `http:`, `https:`, `mailto:`, `tel:` or `sms:`. Nothing else is ever opened, on no target, and nothing with a control character in it, so that `java\tscript:` is no way around the rule. Spaces around an address don't count. `//a.b` and `/\a.b` are other sites to a browser, so they lead nowhere either. A finished program does nothing with such a link, and `mosaic tree` names it as a problem. The rule is `Address` in `mosaic_abi`, and [`addresses.txt`](../../crates/mosaic_abi/addresses.txt) is the test for all targets. What is left: the checker says it at once for an address that is written out, `"#"` above all, and proposes `"/about"` for `"about"` and `"https://example.org"` for `"example.org"`.
@@ -698,7 +718,7 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 - **Operators for places and colors in numbers** (110): `Point` has `+`, `-` and a sign, and `*` and `/` with a `float`. The same for the new types `float2`, `float3` and `float4`, which also multiply with each other part by part, and have `dot`, `length`, `normalized` and `mix`. Shaders need them. One's own types declare theirs: `func +(other: Money) -> Money`.
 - **`atan2`, `atan`, `asin` and `acos` give a `deg`** (120), as `sin`, `cos` and `tan` take one. `x.radians()` is there for those who want the number, and `deg.radians(x)` makes an angle out of one.
 - **Painting and arranging are pure** (86), except for the canvas and for `place`. A function with a parameter `Canvas` may paint on it without `needs`, and can be called only by those who have one.
-- **Type parameters that follow** (75): if a type has only one implementation of a trait, its arguments are known from it. No types inside of traits.
+- **Type parameters that follow** (75): if a type has only one implementation of a trait, its arguments are known from it. Decided anew since: traits have [types and constants of their own](traits.md).
 
 **The library**, each with a test:
 
@@ -723,6 +743,8 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 **Not added.** Values of a trait's type (82): a `const` list of functions that give views does it, and shows in one place what there is.
 
 ## 19 What the web site and a second look at the library asked for
+
+*Missing* of the rules: `blur` of what is around (76), `focusable: false` in a `focus_group` (L 8), `focus.to` in the components around (66), `drag_axis` (35), `#part` in a scene (39), `min_height` in a `Scroll` (60), weights in a row as wide as its content (L 12), the smaller limit that wins (72), `min_width: .hug` in a row (L 13), `gap` below 0 (44), and the error for `null` in place of a number (10). Of the language: `TextPart` and components in a text (65), and `system.platform()` in a constant (69). Of the designs: 12 and 13. Not shown by a program: 37, 38, 58, 21, L 2, L 6, L 17, L 20, 15, 40, 41, 43 and 46.
 
 One program is now the web site of Mosaic itself, with 77 previews and five tutorials ([`local/site.md`](../work/local/site.md), entries 1 to 79, here with their number alone). And all 75 components were redrawn by somebody who looked at each of them as a designer ([`local/look.md`](../work/local/look.md), entries L 1 to L 27). What is a plain mistake is on the board. Entries that 17 and 18 have decided aren't repeated.
 
@@ -798,6 +820,8 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 **Not added.** `gap`, `align` and `justify` that every component with a column passes on by itself (71): a component says what can be changed about it. `Card` gets a `gap`. A component that is two views (72): then nobody could say what its `width` is.
 
 ## 20 What four more programs asked for
+
+*Missing* of the rules: what can be hit (146), and `blur` before the view with the focus goes and `focus.is_typing` (169). Of the events: everything for `Wheel` but `modifiers` (170), all for `Drag`, and the `Pointer` of a `Button` (171). Of the library: `sounds.play` (166), `rest` and `json.decode` of a `Json` (167). Not shown by a program: the speed (178, 179) and what `mosaic docs` says (177, 180).
 
 A simulation of smoke, an editor for music, a drawing board and a program that watches servers ([`local/ports-4.md`](../work/local/ports-4.md), entries 146 to 180). They are larger than the programs before them, and three of them are editors, so most of this is about surfaces that one works on.
 

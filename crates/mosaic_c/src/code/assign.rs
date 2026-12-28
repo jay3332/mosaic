@@ -69,7 +69,8 @@ impl<'p> Fun<'_, 'p> {
             return;
         }
         self.enter();
-        let (target, vals) = self.target(place, &[(e, Want::Own)]);
+        let end = self.end_ty(place);
+        let (target, vals) = self.target(place, &[(e, self.place_want(end))]);
         if !self.is_dead {
             self.write(
                 &target,
@@ -186,6 +187,10 @@ impl<'p> Fun<'_, 'p> {
     ) {
         self.enter();
         let (mut target, _) = self.target(place, &[]);
+        if self.cx.layouts.is_held(target.ty) {
+            self.problem(stmt.span, "an operator that changes a list in its place");
+            return self.leave();
+        }
         self.settle_steps(&mut target, false, false);
         let Repr::Int(int) = self.cx.layouts.get(place.ty).repr else {
             return self.assign_op_float(op, target, e, stmt);

@@ -108,13 +108,13 @@ component Ticker {
     while true {
       await clock.sleep(1min)
       ticks += 1
-      times.push("${clock.now().since(Instant(0.0))}")
+      times.push("${clock.now() - Instant(0.0)}")
     }
   }
   mount {
     var next = clock.now()
     while beats < 100 {
-      next = next.plus(1min)
+      next += 1min
       await clock.until(next)
       beats += 1
     }
@@ -129,7 +129,7 @@ test "a computer that sleeps" {
   clock.skip(1h)
   // Who sleeps goes on once. Who waits for moments catches up with those that have passed.
   expect view.text == "1 ticks, 60 beats, 3600000ms, 3600000ms"
-  expect clock.now().since(Instant(0.0)) == 1h
+  expect clock.now() - Instant(0.0) == 1h
   clock.advance(59s)
   clock.skip(500ms)
   expect view.text.starts_with("1 ticks, 60 beats")
@@ -138,7 +138,7 @@ test "a computer that sleeps" {
   clock.advance(1h)
   expect view.text.starts_with("62 ticks, 100 beats")
   clock.skip(-5s)
-  expect clock.now().since(Instant(0.0)) == 2h + 1min
+  expect clock.now() - Instant(0.0) == 2h + 1min
 }
 
 /// Has a state that only lasts as long as the program.

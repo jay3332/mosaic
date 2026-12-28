@@ -2,7 +2,7 @@
 
 use crate::body::{COLORS, is_color_name};
 use crate::checker::Checker;
-use crate::decl::{Def, MemberId, MemberKind};
+use crate::decl::{Def, MemberId, MemberKind, Source};
 use crate::members::{Candidate, Env, Unfit, Written};
 use crate::suggest::{OWN_THEME, Use, foreign, foreign_where};
 use crate::syms::sym;
@@ -99,6 +99,7 @@ impl<'a> Checker<'a> {
         if let Some(first) = others.first() {
             let what = match first {
                 Candidate::Member { id, .. } => self.members[*id].kind.what(),
+                _ if self.has_const_of_trait(ty, name.name, env) => "a constant",
                 _ => "a function",
             };
             let of_type = values && !shown.contains(['<', '(', '?']);
@@ -197,6 +198,23 @@ impl<'a> Checker<'a> {
             self.report(diagnostic.note(found.hint));
             return;
         }
+        if let Some(of) = self.trait_with(ty, name.name, values, env) {
+            let wanted = self.program.traits[of].name;
+            let diagnostic = diagnostic.note(format!("the trait `{wanted}` has it"));
+            let edits = self.reach(
+                env.module,
+                wanted,
+                self.definition_of(Def::Trait(of)).expect("declared"),
+            );
+            self.report(self.with_bound_and(
+                diagnostic,
+                ty,
+                wanted.as_str(),
+                name.span,
+                edits.unwrap_or_default(),
+            ));
+            return;
+        }
         let names = self.member_names(ty, values, Written::Dotted, env);
         let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
         let is_tested =
@@ -272,6 +290,55 @@ impl<'a> Checker<'a> {
             });
         }
         self.report(diagnostic);
+    }
+
+    /// The only trait that a module can name whose types have a member, for a type parameter that doesn't ask for it.
+    fn trait_with(&mut self, ty: TyId, name: Symbol, values: bool, env: &Env) -> Option<TraitId> {
+        if !matches!(self.kind(ty), Ty::Param(..)) {
+            return None;
+        }
+        let mut found = None;
+        let all: Vec<TraitId> = self
+            .program
+            .traits
+            .iter_enumerated()
+            .map(|(of, _)| of)
+            .collect();
+        for of in all {
+            let decl = &self.program.traits[of];
+            let (shown, needs_types) = (decl.name, decl.generics.iter().any(|g| g.is_written()));
+            let methods = decl.methods.clone();
+            let has_it = methods.iter().any(|method| {
+                let sig = self.sig(*method);
+                sig.name == name && sig.this.is_some() == values
+            });
+            let place = self.definition_of(Def::Trait(of));
+            if !has_it
+                || needs_types
+                || place.is_none_or(|p| self.reach(env.module, shown, p).is_none())
+            {
+                continue;
+            }
+            if found.replace(of).is_some() {
+                return None;
+            }
+        }
+        found
+    }
+
+    /// Whether a trait of a type parameter has a constant with this name.
+    fn has_const_of_trait(&mut self, ty: TyId, name: Symbol, env: &Env) -> bool {
+        let Ty::Param(i, _) = *self.kind(ty) else {
+            return false;
+        };
+        let bounds = env.generics.get(i as usize).map(|g| g.bounds.clone());
+        bounds.unwrap_or_default().iter().any(|(of, _)| {
+            let methods = self.program.traits[*of].methods.clone();
+            methods.iter().any(|method| {
+                self.sig(*method).name == name
+                    && matches!(self.funcs[*method].source, Source::Value(_))
+            })
+        })
     }
 
     /// Whether a function that stands by itself in the library has this name and gives a type.

@@ -676,9 +676,9 @@ export component Countdown {
   state ready = false
   /// What was said last.
   state said = ""
-  computed goal = until ?? began.plus(from)
+  computed goal = until ?? began + from
   /// In whole seconds, and only 0 when it is over.
-  computed left: Duration = 1s * max((goal.since(now) / 1s).ceil(), 0)
+  computed left: Duration = 1s * max(((goal - now) / 1s).ceil(), 0)
   computed run: Instant? = if ready { goal } else { none }
   computed name = if label == "" { "" } else { "$label: " }
 
@@ -706,7 +706,7 @@ export component Countdown {
     now = clock.now()
     while left > 0s {
       let before = left
-      await clock.until(goal.plus(1s - left))
+      await clock.until(goal + (1s - left))
       now = clock.now()
       if left > 0s && time_marks.any(m => before > m && left <= m) { said = "$name${words_left(left)}" }
     }
@@ -1167,7 +1167,7 @@ struct Zoom {
   /// Enlarged so many times, with the same part of the photo at `point` of the stage.
   func at(times: float, point: Point, stage: Size) -> Zoom {
     let next = times.clamp(1.0, 8.0)
-    let from = point.minus(stage.center)
+    let from = point - stage.center
     let by = next / self.times
     let to = Point(from.x - (from.x - offset.x) * by, from.y - (from.y - offset.y) * by)
     return Zoom(next).moved(to, stage: stage)
@@ -1219,10 +1219,10 @@ gesture Hand {
 
   func speed() -> Point {
     let now = clock.now()
-    let recent = track.filter(it => now.since(it.0) < 100ms)
+    let recent = track.filter(it => now - it.0 < 100ms)
     let first = recent.first else { return .zero }
     let last = recent.last else { return .zero }
-    let time = now.since(first.0) / 1s
+    let time = (now - first.0) / 1s
     if time <= 0.0 { return .zero }
     return Point((last.1.x - first.1.x) / time, (last.1.y - first.1.y) / time)
   }
@@ -1252,7 +1252,7 @@ gesture Hand {
     on pointer_up(p) {
       // Not `clicks`, which in a browser is 1 for each press.
       let now = clock.now()
-      if let before = tapped, now.since(before.0) < 400ms && p.position.distance(before.1) < 24px {
+      if let before = tapped, now - before.0 < 400ms && p.position.distance(before.1) < 24px {
         tapped = none
         twice(p.position)
       } else {
@@ -1273,7 +1273,7 @@ gesture Hand {
       let (to, after) = measured()
       if before > 0px && after > 0px { pinch(after / before, to) }
       track.push((clock.now(), to))
-      move(to.minus(from))
+      move(to - from)
     }
     on pointer_up(p) {
       let last = if places.count > 1 { Point.zero } else { speed() }
@@ -1451,7 +1451,7 @@ test "the keyboard goes only to steps that can be pressed" {
 
 test "counts down to a moment, and says when it is over" {
   let clock = TestClock()
-  let view = render Countdown(label: "The sale ends", until: clock.now().plus(1min + 2s)) with { clock }
+  let view = render Countdown(label: "The sale ends", until: clock.now() + (1min + 2s)) with { clock }
   expect view.text.contains("1:02")
   expect view.has(.text, "The sale ends: 1 minute 2 seconds left")
   clock.advance(1s)

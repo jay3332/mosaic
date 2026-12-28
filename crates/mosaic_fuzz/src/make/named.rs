@@ -29,7 +29,7 @@ impl Gen {
                     self.rng.shuffle(&mut which);
                     let changed = which[..count]
                         .iter()
-                        .map(|f| (*f, self.expr(&fields[*f].ty.with(&given), d)))
+                        .map(|f| (*f, self.expr(&self.p.filled(&fields[*f].ty, &given), d)))
                         .collect();
                     return Some(Expr::new(Kind::With(boxed(on), changed), ty.clone()));
                 }
@@ -55,6 +55,15 @@ impl Gen {
                     },
                     ty.clone(),
                 ))
+            }
+            Shape::Refined(..) if let Some((item, count)) = self.fixed_list_of(def) => {
+                if self.chance(15) {
+                    let other = self.fixed_of(ty, d);
+                    let turned = self.lib(other, "reversed", Vec::new(), item.clone().list());
+                    return Some(turned.converted(ty.clone()));
+                }
+                let items = (0..count).map(|_| self.expr(&item, d)).collect();
+                Some(Expr::new(Kind::List(items), item.list()).converted(ty.clone()))
             }
             Shape::Refined(base, this, cond) => self.refined_expr(def, &base, this, &cond, ty, d),
         }

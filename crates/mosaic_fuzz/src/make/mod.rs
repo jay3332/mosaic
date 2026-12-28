@@ -5,6 +5,7 @@
 //! and there a type is written. `main` is written one statement after the other, and each is run at
 //! once, so that most programs go on to their end.
 
+pub mod belong;
 pub mod calls;
 pub mod containers;
 pub mod declare;
@@ -125,6 +126,8 @@ features! {
     generics,
     /// Traits.
     traits,
+    /// Traits with types and constants, traits above traits, and generic code that uses them. They bring their own structs.
+    members,
     /// Refinement types.
     refinements,
     /// Lambdas and the functions that take them.
@@ -294,6 +297,14 @@ pub struct Gen {
     pub(crate) used_names: std::collections::HashSet<String>,
     /// The function `same<T>(value: T) -> T`, once it is needed.
     pub(crate) same: Option<usize>,
+    /// Traits with types or constants.
+    pub(crate) families: Vec<usize>,
+    /// Functions of the module for types with these traits.
+    pub(crate) open_funcs: Vec<usize>,
+    /// Types that only the code that is written knows by their names, and that have such a trait.
+    pub(crate) open_types: Vec<Type>,
+    /// The implementation that isn't finished. Its functions can't be called yet.
+    pub(crate) unfinished: Option<usize>,
 }
 
 /// Writes a program without an interface that does more than run it.
@@ -360,6 +371,10 @@ impl Gen {
             cell_types: Vec::new(),
             used_names: std::collections::HashSet::new(),
             same: None,
+            families: Vec::new(),
+            open_funcs: Vec::new(),
+            open_types: Vec::new(),
+            unfinished: None,
         };
         g.learn();
         g

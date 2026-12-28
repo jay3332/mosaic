@@ -359,6 +359,14 @@ func f() { while (a) { g() } }
 ---
 func f() { while a { g() } }
 
+=== a key behind a view
+component A { RoomView(room: room) key room.id }
+---
+1:36 error syntax.same_line at `key`: expected an operator or a new line, but found `key`
+    fix (Likely): put the view into the braces of a `key`
+---
+component A { key room.id { RoomView(room: room) } }
+
 === for of
 func f() { for (const x of xs) { g(x) } }
 ---
@@ -2142,6 +2150,20 @@ component A { event save  "a" }
     fix (Likely): separate the statements
 ---
 component A { event save()  "a" }
+
+=== event with a result
+component A { event step(k: int) -> bool; "a" }
+---
+1:34 error syntax.event_result at `-> bool`: an event has no result
+    note: it says that something happened, and maybe nobody listens; the owner answers with what it gives as a property
+    fix (Likely): leave out the result
+---
+component A { event step(k: int); "a" }
+
+=== a handler with parameters and nothing to do
+component A { B(on step(k)) }
+---
+1:27 error syntax.expected at `)`: expected `=>` or `{` and what to do, but found `)`
 
 === watch of two with an arrow
 component A { watch a, b => c()

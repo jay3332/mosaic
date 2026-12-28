@@ -11,7 +11,7 @@
 | Going somewhere | `Link`, `NavItem`, `Breadcrumbs`, and `href:` of `Button`, `ListRow`, `CardButton` | `router.push` in a `Button` |
 | Parts of one page, pages of one list | `Tabs`, with `count: t => …` for a number beside each, or `none` for no number, `Pagination` | "People (9)" as a name |
 | A whole card that can be pressed | `CardButton`, with `active: …` where one is chosen or open. A button in it does only what it does | |
-| Short text | `TextField`, `SearchField`, `NumberField` | `TextInput`, which has no look |
+| Short text, or a number: `NumberField(label: "Minutes", value: bind minutes, high: 120, step: 15)` | `TextField`, `SearchField`, `NumberField` | `TextInput`, which has no look |
 | Long text, a message | `TextArea`. With `enter_submits: true` Enter sends it, as in a chat | |
 | Yes or no in a form, several of a few things | `Checkbox` | |
 | A setting that acts at once | `Switch` | A switch that needs "Save" |

@@ -256,7 +256,7 @@ impl<'a> Body<'_, 'a> {
             if let Some(Some(value)) = found.values.get(*param)
                 && let Some(func) = closure_in(value)
             {
-                self.lambda_runs(func, Direct::No, TypeTable::VIEW, *span, given.name);
+                self.lambda_runs(func, Direct::No, &[TypeTable::VIEW], *span, given.name);
             }
         }
         self.must_have(&call, false);

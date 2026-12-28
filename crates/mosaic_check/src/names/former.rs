@@ -94,7 +94,7 @@ impl Checker<'_> {
     }
 
     /// The part of the library with this name, if it has to be imported.
-    fn in_library_formerly(
+    pub(super) fn in_library_formerly(
         &self,
         name: Symbol,
         from: ModuleId,

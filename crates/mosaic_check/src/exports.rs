@@ -52,8 +52,29 @@ impl<'a> Checker<'a> {
             }
             ItemKind::Trait(t) => {
                 self.no_private_bounds(&t.generics, &scope);
-                for f in &t.funcs {
-                    self.no_private_in_func(f, &scope, &t.generics);
+                for ty in &t.above {
+                    self.no_private(ty, &scope, &t.generics);
+                }
+                // The names of its types come before those of the module.
+                let mut names = t.generics.clone();
+                names.extend(t.members.iter().filter_map(|member| match member {
+                    ast::TraitMember::Type(of) => Some(ast::Generic {
+                        name: of.name,
+                        bounds: Vec::new(),
+                        default: None,
+                    }),
+                    _ => None,
+                }));
+                for member in &t.members {
+                    match member {
+                        ast::TraitMember::Type(of) => {
+                            for ty in of.bounds.iter().chain(&of.default) {
+                                self.no_private(ty, &scope, &t.generics);
+                            }
+                        }
+                        ast::TraitMember::Const(of) => self.no_private(&of.ty, &scope, &names),
+                        ast::TraitMember::Func(f) => self.no_private_in_func(f, &scope, &names),
+                    }
                 }
             }
             ItemKind::Extend(e) => {
@@ -137,13 +158,18 @@ impl<'a> Checker<'a> {
                         self.no_private(ty, scope, generics);
                     }
                 }
-                TypeMember::Computed { ty, .. } => self.no_private(ty, scope, generics),
+                TypeMember::Computed { ty, .. } | TypeMember::Type { ty, .. } => {
+                    self.no_private(ty, scope, generics);
+                }
             }
         }
     }
 
     fn no_private_bounds(&mut self, generics: &'a [ast::Generic], scope: &TypeScope) {
-        for bound in generics.iter().flat_map(|g| &g.bounds) {
+        for bound in generics
+            .iter()
+            .flat_map(|g| g.bounds.iter().chain(&g.default))
+        {
             self.no_private(bound, scope, generics);
         }
     }
@@ -197,6 +223,12 @@ impl<'a> Checker<'a> {
             TypeKind::Func { params, ret, .. } => {
                 for part in params.iter().chain([&**ret]) {
                     self.no_private(part, scope, generics);
+                }
+            }
+            TypeKind::Given(_, ty) => self.no_private(ty, scope, generics),
+            TypeKind::Asked(_, bounds) => {
+                for bound in bounds {
+                    self.no_private(bound, scope, generics);
                 }
             }
             TypeKind::Error => {}

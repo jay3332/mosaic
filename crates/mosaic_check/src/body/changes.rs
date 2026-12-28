@@ -2,9 +2,10 @@
 //! now, so what was read before such a change says nothing about them: in `n > 0 && take(&n) > 1`, the first half is about a
 //! value that is gone.
 
+use mosaic_base::Symbol;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    CellId, Conversion, Expr, ExprKind, FuncId, LocalId, Place, PlaceRoot, PlaceStep, Ty, TypeTable,
+    Conversion, Expr, ExprKind, FuncId, Place, PlaceRoot, PlaceStep, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 
@@ -12,13 +13,13 @@ use super::Body;
 use super::assigned::Assigned;
 use crate::checker::Checker;
 use crate::decl::Owner;
-use crate::refine::Term;
+use crate::refine::{Part, Term};
 
 /// What an expression may change.
 #[derive(Default)]
 pub(super) struct Changes {
-    locals: Vec<LocalId>,
-    cells: Vec<CellId>,
+    /// Variables, each with the fields that lead to what changes.
+    places: Vec<(PlaceRoot, Vec<u32>)>,
     /// It calls or waits for something that may change every state.
     pub states: bool,
 }
@@ -26,22 +27,19 @@ pub(super) struct Changes {
 impl Changes {
     /// A new value for a variable, or for a part of it.
     fn to(root: PlaceRoot) -> Self {
-        let mut changes = Self::default();
-        match root {
-            PlaceRoot::Local(local) => changes.locals.push(local),
-            PlaceRoot::Cell(cell) => changes.cells.push(cell),
+        Self {
+            places: vec![(root, Vec::new())],
+            states: false,
         }
-        changes
     }
 
     pub fn is_empty(&self) -> bool {
-        self.locals.is_empty() && self.cells.is_empty() && !self.states
+        self.places.is_empty() && !self.states
     }
 
     /// Adds what another expression changes.
     pub fn add(&mut self, mut other: Self) {
-        self.locals.append(&mut other.locals);
-        self.cells.append(&mut other.cells);
+        self.places.append(&mut other.places);
         self.states |= other.states;
     }
 }
@@ -68,7 +66,7 @@ impl Finder<'_, '_> {
             Some(ast::FuncBody::Block(block)) => does.in_block(block, &self.c.mutating),
             None => return true,
         }
-        let assigns = does.is_self || !does.names.is_empty();
+        let assigns = does.is_self || !does.places.is_empty();
         let calls = does.calls_value || !does.calls.is_empty();
         assigns || calls || does.waits || does.spawns || does.goes
     }
@@ -84,10 +82,7 @@ impl Finder<'_, '_> {
 
 impl Visitor for Finder<'_, '_> {
     fn place(&mut self, place: &Place) {
-        match place.root {
-            PlaceRoot::Local(local) => self.found.locals.push(local),
-            PlaceRoot::Cell(cell) => self.found.cells.push(cell),
-        }
+        self.found.places.push((place.root, fields_of(place)));
         read::walk_place(self, place);
     }
 
@@ -112,6 +107,29 @@ impl Visitor for Finder<'_, '_> {
         };
         read::walk_expr(self, e);
     }
+}
+
+impl Checker<'_> {
+    /// How [`Terms`](crate::refine::Terms) write a field of a type, and the type that it was declared with.
+    fn field_at(&self, ty: TyId, i: u32) -> Option<(Symbol, TyId)> {
+        match self.kind(ty) {
+            Ty::Struct(id, _) => {
+                let field = self.program.structs[*id].fields.get(i as usize)?;
+                Some((Symbol::new(&format!(".{}", field.name)), field.ty))
+            }
+            Ty::Tuple(parts) => Some((Symbol::new(&format!(".{i}")), *parts.get(i as usize)?)),
+            _ => None,
+        }
+    }
+}
+
+/// The fields that lead to a place, up to the first item of a list or map.
+fn fields_of(place: &Place) -> Vec<u32> {
+    let steps = place.path.iter().map_while(|step| match step {
+        PlaceStep::Field(i) => Some(*i),
+        PlaceStep::Index(_) | PlaceStep::Key(_) => None,
+    });
+    steps.collect()
 }
 
 /// Looks in a position for what is assigned with it.
@@ -195,8 +213,8 @@ impl Body<'_, '_> {
 
     /// Ends the facts about what an expression has changed.
     pub(super) fn end_changed(&mut self, changes: &Changes) {
-        for term in self.changed_terms(changes) {
-            self.flow.forget(&self.c.terms, term);
+        for part in self.changed_parts(changes) {
+            self.flow.forget(&self.c.terms, &part);
         }
         if changes.states {
             self.states_changed();
@@ -209,7 +227,7 @@ impl Body<'_, '_> {
         if changes.is_empty() {
             return false;
         }
-        let changed = self.changed_terms(changes);
+        let changed = self.changed_parts(changes);
         self.c.terms.is_about(term, &changed, changes.states)
     }
 
@@ -222,10 +240,57 @@ impl Body<'_, '_> {
         term.is_some_and(|term| self.rests_on(term, changes))
     }
 
-    pub(super) fn changed_terms(&self, changes: &Changes) -> Vec<Term> {
-        let terms = self.frames.last().map(|frame| &frame.terms);
-        let locals = changes.locals.iter().filter_map(|l| terms?.get(l));
-        let cells = changes.cells.iter().filter_map(|c| self.flow.cell(*c));
-        locals.copied().chain(cells).collect()
+    pub(super) fn changed_parts(&self, changes: &Changes) -> Vec<Part> {
+        let places = changes.places.iter();
+        places
+            .filter_map(|(root, fields)| self.part_of(*root, fields))
+            .collect()
+    }
+
+    /// What a new value for a place changes.
+    pub(super) fn part_at(&self, place: &Place) -> Option<Part> {
+        self.part_of(place.root, &fields_of(place))
+    }
+
+    /// The field of a variable that some fields lead to. Nothing if nobody has asked for the variable.
+    fn part_of(&self, root: PlaceRoot, fields: &[u32]) -> Option<Part> {
+        let frame = self.frames.last()?;
+        let (term, mut ty) = match root {
+            PlaceRoot::Local(local) => (*frame.terms.get(&local)?, frame.locals[local].ty),
+            PlaceRoot::Cell(cell) => {
+                let ty = self
+                    .comp()
+                    .map(|comp| self.c.program.comps[comp].cells[cell].ty);
+                (self.flow.cell(cell)?, ty.unwrap_or(TypeTable::ERROR))
+            }
+        };
+        let mut part = self.c.terms.part(term)?;
+        for i in fields {
+            let Some((name, of)) = self.c.field_at(ty, *i) else {
+                break;
+            };
+            part.field(name);
+            ty = of;
+        }
+        Some(part)
+    }
+
+    /// The same for names, as the text of the program has them.
+    pub(super) fn part_named(&self, root: Term, ty: TyId, names: &[Symbol]) -> Option<Part> {
+        let (mut part, mut ty) = (self.c.terms.part(root)?, ty);
+        for name in names {
+            let Ty::Struct(id, _) = self.c.kind(ty) else {
+                break;
+            };
+            let fields = &self.c.program.structs[*id].fields;
+            let Some((name, of)) = (fields.iter().position(|field| field.name == *name))
+                .and_then(|i| self.c.field_at(ty, i as u32))
+            else {
+                break;
+            };
+            part.field(name);
+            ty = of;
+        }
+        Some(part)
     }
 }

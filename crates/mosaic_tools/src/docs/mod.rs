@@ -549,6 +549,7 @@ fn stands_alone(page: &Page, part: &Part) -> bool {
         PartKind::Func
         | PartKind::Computed
         | PartKind::Const
+        | PartKind::Type
         | PartKind::State
         | PartKind::Token => true,
         PartKind::Property | PartKind::Event => page.is_built_in,

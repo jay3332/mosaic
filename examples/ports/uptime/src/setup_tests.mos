@@ -110,15 +110,15 @@ test "incidents are written, changed and resolved" {
   let first = setup.pages[0].incidents[0]
   expect first.created == noon
   expect first.updated == none
-  let _ = setup.save_incident(page, first.with(content: "Found it"), noon.plus(1h))
-  expect setup.pages[0].incidents == [first.with(content: "Found it", updated: noon.plus(1h))]
+  let _ = setup.save_incident(page, first.with(content: "Found it"), noon + 1h)
+  expect setup.pages[0].incidents == [first.with(content: "Found it", updated: noon + 1h)]
   // Saving the page doesn't bring back what the incident was when the editing began
   let _ = setup.save_page(setup.pages[0].with(incidents: [first], title: "New"))
   expect setup.pages[0].incidents[0].content == "Found it"
-  setup.resolve_incident(page, first.id, noon.plus(2h))
+  setup.resolve_incident(page, first.id, noon + 2h)
   expect setup.pages[0].going_on == []
   expect setup.pages[0].past.map(i => i.id) == [first.id]
-  expect setup.pages[0].incidents[0].updated == noon.plus(2h)
+  expect setup.pages[0].incidents[0].updated == noon + 2h
 }
 
 test "everything can be kept as a text" {

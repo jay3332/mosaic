@@ -22,7 +22,7 @@ const longest_ping: float = 100000000000.0
 export func overdue(monitor: Monitor, previous: Beat?, now: Instant) -> Answer? {
   if let beat = previous {
     let good: Status = if monitor.is_upside_down { .down } else { .up }
-    if beat.status == good && now.since(beat.at) <= 1s * monitor.pace.interval + grace { return none }
+    if beat.status == good && now - beat.at <= 1s * monitor.pace.interval + grace { return none }
   }
   return Answer(.down, message: "No heartbeat in the time window")
 }
@@ -49,7 +49,7 @@ export func receive(
     after_call(meant, previous, monitor.pace, is_certain: call.status == "down" && meant is .down)
   }
   if let before = previous, let next = next_check {
-    let begin = next.plus(-1s * monitor.pace.interval)
+    let begin = next - 1s * monitor.pace.interval
     if status == before.status && at.ms < next.ms && before.at.ms >= begin.ms { return .ok(none) }
   }
   let beat = Beat(

@@ -217,10 +217,7 @@ impl Checker<'_> {
             param(self, 0, "K"),
             param(self, 1, "V"),
         );
-        let generic = |name, bounds| GenericParam {
-            name: Symbol::new(name),
-            bounds,
-        };
+        let generic = |name, bounds| GenericParam::written(Symbol::new(name), bounds);
         let list = self.list(item);
         let map = self.ty(Ty::Map(key, value));
         let found = self.optional(value);

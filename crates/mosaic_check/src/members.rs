@@ -181,7 +181,10 @@ impl<'a> Checker<'a> {
             return;
         }
         let params = |c: &Candidate| match c {
-            Candidate::Member { args, .. } => args.len(),
+            Candidate::Member { id, .. } => {
+                let generics = &self.extends[self.members[*id].of].generics;
+                generics.iter().filter(|g| g.is_written()).count()
+            }
             _ => 0,
         };
         // Blocks for the same types, with other bounds, give functions that the arguments tell apart.
@@ -226,7 +229,9 @@ impl<'a> Checker<'a> {
         if extend.own || extend.generics.iter().all(|g| g.bounds.is_empty()) {
             return Ok(args);
         }
-        let bounds: Vec<_> = extend.generics.iter().map(|g| g.bounds.clone()).collect();
+        let generics = extend.generics.clone();
+        self.fill_params(&generics, &mut args, env);
+        let bounds: Vec<_> = generics.into_iter().map(|g| g.bounds).collect();
         let mut known: Vec<TyId> = args.iter().map(|a| a.unwrap_or(TypeTable::ERROR)).collect();
         if self.is_for_lists(member)
             && let Some(base) = self.base_with(known[0], &bounds[0], &known, env)
@@ -355,7 +360,10 @@ impl<'a> Checker<'a> {
             }
             Ty::SelfTy => {
                 if env.this_trait != Some(of) {
-                    return Vec::new();
+                    let above = env.this_trait.map(|own| self.traits_above(own));
+                    let above = above.unwrap_or_default().into_iter();
+                    let above = above.filter(|(id, _)| *id == of);
+                    return above.map(|(_, args)| args).collect();
                 }
                 let own = crate::types::params_of(&self.program.traits[of].generics);
                 return vec![own.into_iter().map(|t| self.ty(t)).collect()];
@@ -373,11 +381,13 @@ impl<'a> Checker<'a> {
         let mut all = Vec::new();
         for index in self.impls.get(&of).cloned().unwrap_or_default() {
             let implementation = &self.program.impls[index as usize];
-            let mut found = vec![None; implementation.generics.len()];
-            if self.unify(implementation.ty, ty, &mut found)
-                && let Some(params) = found.into_iter().collect::<Option<Vec<_>>>()
-            {
-                let args = implementation.args.clone();
+            let (generics, args) = (implementation.generics.clone(), implementation.args.clone());
+            let mut found = vec![None; generics.len()];
+            if !self.unify(implementation.ty, ty, &mut found) {
+                continue;
+            }
+            self.fill_params(&generics, &mut found, env);
+            if let Some(params) = found.into_iter().collect::<Option<Vec<_>>>() {
                 all.push(self.subst_all(&args, &params, None));
             }
         }

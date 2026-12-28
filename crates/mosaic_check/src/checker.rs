@@ -185,6 +185,7 @@ pub(crate) struct Checker<'a> {
     pub trait_methods: Map<Symbol, Vec<(TraitId, u32)>>,
     /// Functions with a sign as their name that are reported.
     pub wrong_signs: Set<FuncId>,
+    pub trait_types: crate::trait_types::TypesOfTraits<'a>,
 
     pub struct_names: IndexVec<StructId, TypeParams>,
     pub enum_names: IndexVec<EnumId, TypeParams>,
@@ -362,6 +363,7 @@ impl<'a> Checker<'a> {
             impl_blocks: Vec::new(),
             trait_methods: Map::default(),
             wrong_signs: Set::default(),
+            trait_types: Default::default(),
             struct_names: IndexVec::new(),
             enum_names: IndexVec::new(),
             trait_names: IndexVec::new(),
@@ -478,6 +480,7 @@ impl<'a> Checker<'a> {
                 self.stale_lambdas();
                 self.crosswise_calls();
                 self.lost_changes();
+                self.lost_parts();
                 self.idle_watches();
                 self.unmet_conditions();
                 self.unheard_events();

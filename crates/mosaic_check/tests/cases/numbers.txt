@@ -31,7 +31,7 @@ func e(done: int, count: int) -> Ratio = done * 100 / count
 func f(done: int) -> Ratio = done / 100
 func g(percent: int) -> Ratio = percent
 func right(done: int, count: int, zoom: Ratio) -> List<Ratio> = [
-  float(done) / float(count) * 1x, done * 100 / count * 1%, done / count * zoom,
+  Ratio.of(done, count), float(done) / float(count) * 1x, done * 100 / count * 1%, done / count * zoom,
 ]
 component Bar {
   property done: int
@@ -39,7 +39,7 @@ component Bar {
   Progress(label: "Steps done", value: done / count)
 }
 >> type.whole_division 1:42 `done / count`: `done / count` has no fraction: between `int`s, 2 / 3 is 0
->>   fix (likely): divide with a fraction: 1:42 `done / count` -> `float(done) / float(count) * 1x`
+>>   fix (likely): divide with a fraction: 1:42 `done / count` -> `Ratio.of(done, count)`
 >> warning number.whole_share 2:43 `done / count`: `done / count` has no fraction, so this is 0% until it is 100%
 >>   note: both are whole numbers, and so is what their division gives
 >>   fix (likely): divide with a fraction: 2:43 `done / count` -> `float(done) / float(count)`
@@ -47,15 +47,15 @@ component Bar {
 >>   note: both are whole numbers, and so is what their division gives
 >>   fix (likely): divide with a fraction: 3:49 `float(done / count)` -> `float(done) / float(count)`
 >> type.whole_division 4:47 `(done + 1) / count`: `(done + 1) / count` has no fraction: between `int64`s, 2 / 3 is 0
->>   fix (likely): divide with a fraction: 4:47 `(done + 1) / count` -> `(done + 1).to_float() / count.to_float() * 1x`
+>>   fix (likely): divide with a fraction: 4:47 `(done + 1) / count` -> `Ratio.of(done + 1, count)`
 >> type.mismatch 5:42 `done * 100 / count`: this is an `int`, and a `Ratio` is expected
 >>   fix (likely): say that it counts percent: 5:42 `done * 100 / count` -> `done * 100 / count * 1%`
 >> type.whole_division 6:30 `done / 100`: `done / 100` has no fraction: between `int`s, 2 / 3 is 0
->>   fix (likely): divide with a fraction: 6:30 `done / 100` -> `float(done) / 100 * 1x`
+>>   fix (likely): divide with a fraction: 6:30 `done / 100` -> `Ratio.of(done, 100)`
 >> type.mismatch 7:33 `percent`: this is an `int`, and a `Ratio` is expected
->>   note: if it counts percent, write `percent * 1%`, and a share is `float(part) / float(all) * 1x`
+>>   note: if it counts percent, write `percent * 1%`, and a share is `Ratio.of(part, all)`
 >> type.whole_division 14:40 `done / count`: `done / count` has no fraction: between `int`s, 2 / 3 is 0
->>   fix (likely): divide with a fraction: 14:40 `done / count` -> `float(done) / float(count) * 1x`
+>>   fix (likely): divide with a fraction: 14:40 `done / count` -> `Ratio.of(done, count)`
 
 ## divisions of whole numbers beside a `float`
 func strength(i: int, n: int) -> float = 1.0 - 0.85 * ((n - i) / n)

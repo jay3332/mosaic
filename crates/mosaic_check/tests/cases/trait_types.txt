@@ -1,0 +1,207 @@
+Types, constants and traits above that belong to a trait.
+
+## types, given and used
+trait Source { type Item; mutating func next() -> Item? }
+struct Ones { left: int }
+extend Ones: Source {
+  type Item = int
+  mutating func next() -> Item? { return none }
+}
+func first<S: Source>(from: S) -> S.Item? { var s = from; return s.next() }
+struct Cache<S: Source> { source: S; seen: List<S.Item> = [] }
+const a: int? = first(Ones(1))
+const b: Ones.Item = 3
+const c = Cache(Ones(1)).seen
+func same<A: Source, B: Source<Item = A.Item>>(a: A, b: B) -> A.Item? = first(b)
+func shown<S: Source<Item: Describable>>(from: S) -> string = "${first(from) ?? panic("nothing")}"
+
+## a type that isn't given
+trait Source { type Item; type Other: Hashable; func next() -> Item? }
+struct Words { text: string }
+extend Words: Source {
+  func next() -> string? = text
+}
+
+## a type that the trait doesn't have
+trait Source { type Item; func next() -> Item? }
+extend int: Source { type Item = int; type Else = string; func next() -> int? = self }
+func f<S: Source<Elem = int>>(s: S) -> S.Element? = none
+func g<S>(s: S) -> S.Item? = none
+const x: string.Item = 1
+
+## a type without the trait that is asked for
+trait Keyed { type Key: Hashable; func key() -> Key }
+struct Door { open: () -> void }
+extend Door: Keyed { type Key = () -> void; func key() -> () -> void = open }
+func both<T: Keyed>(x: T) -> bool = x.key() == x.key()
+
+## another type than the bound says
+trait Source { type Item; func next() -> Item? }
+extend string: Source { type Item = string; func next() -> string? = self }
+func total<S: Source<Item = int>>(s: S) -> int = s.next() ?? 0
+const a = total("x")
+
+## a function that gives another type than the trait's
+trait Source { type Item; func next() -> Item? }
+extend string: Source { type Item = int; func next() -> string? = self }
+
+## what is unknown of a type stays unknown
+trait Source { type Item; func next() -> Item? }
+func f<S: Source>(s: S) -> int = s.next() ?? 0
+func g<A: Source, B: Source>(a: A, b: B) -> List<A.Item?> = [a.next(), b.next()]
+
+## the type says nothing about what has it
+trait Game { type Setting; static func made(setting: Setting) -> Self }
+extend int: Game { type Setting = string; static func made(setting: string) -> int = 1 }
+func start<G: Game>(setting: G.Setting) -> G = G.made(setting)
+const a: int = start("x")
+const b = start("x")
+const c = start<int>("x")
+const d = start<int, string>("x")
+
+## two types with one name
+trait Stored { type Key; func stored() -> Key }
+trait Cached { type Key; func cached() -> Key }
+func f<T: Stored + Cached>(x: T) -> T.Key = x.stored()
+func g<K, T: Stored<Key = K> + Cached<Key = K>>(x: T) -> List<T.Key> = [x.stored(), x.cached()]
+
+## a trait that needs itself
+trait Tree { type Child: Tree; func children() -> List<Child> }
+trait Alpha: Beta { func a() -> int }
+trait Beta: Alpha { func b() -> int }
+trait Add<T: Add<T>> { func add(other: T) -> T }
+
+## a type that is given by itself
+trait Source { type Item; func next() -> Item? }
+struct A { x: int }
+struct B { x: int }
+extend A: Source { type Item = B.Item; func next() -> Item? = none }
+extend B: Source { type Item = A.Item; func next() -> Item? = none }
+
+## constants
+trait Shape { const sides: int; const name: string = "shape"; const twice: int = Self.sides * 2 }
+struct Square { side: float }
+extend Square: Shape { const sides = 4 }
+struct Circle { radius: float }
+extend Circle: Shape { const sides: float = 0.0; const name = 3 }
+struct Line { a: int }
+extend Line: Shape { }
+struct Dot { a: int }
+extend Dot: Shape { func sides() -> int = 1; const other = 2 }
+func f<T: Shape>(x: T) -> int = T.sides + T.twice + x.sides
+const a = Square.twice
+
+## traits above
+trait Named { func name() -> string }
+trait Ranked: Named { func rank() -> int; func title() -> string = "${self.rank()} ${self.name()}" }
+struct Track { label: string }
+extend Track: Ranked { func rank() -> int = 1 }
+struct Other { label: string }
+extend Other: Named { func name() -> string = label }
+extend Other: Ranked { func rank() -> int = 1 }
+func f<T: Ranked>(x: T) -> string = x.name() + x.title() + g(x)
+func g<T: Named>(x: T) -> string = x.name()
+const a = f(Other("a"))
+
+## outside of a trait
+struct A { type Item = int; b: int }
+extend int { type Item = int }
+const a: List<Item = int> = []
+
+## a type with the name of a trait
+trait Params { const standard: Self }
+extend int: Params { const standard = 5 }
+trait Puzzle { type Params: Params; func size() -> Params }
+struct Net { width: int }
+extend Net: Puzzle { type Params = int; func size() -> Params = width }
+func f<P: Puzzle>(x: P) -> List<P.Params> = [x.size(), P.Params.standard]
+const a: List<int> = f(Net(1))
+
+## a function whose type follows from what is given
+trait Source { type Item; func next() -> Item?; func put(item: Item) }
+extend string: Source { type Item = int; func next() -> string? = self; func put(item: int) { } }
+extend int: Source { type Item = int; func next() -> int? = self; func put(item: string) { } }
+
+## what isn't given goes behind the brace
+trait Source { type Item; func next() -> Item? }
+extend int: Source { func next() -> int? = self }
+
+## a value whose type others can have too
+trait Params { func title() -> string }
+trait Puzzle { type Params: Params; static func start(params: Params) -> Self }
+extend int: Params { func title() -> string = "a" }
+extend string: Puzzle { type Params = int; static func start(params: int) -> string = "" }
+func made<S: Puzzle>(params: S.Params) -> S = S.start(params)
+const a = made(1)
+const b = made<string>(1)
+const c: string = made(1)
+
+## a member of a trait that isn't asked for
+trait Named { const kind: string; func name() -> string }
+trait Ranked { func rank() -> int }
+func f<T: Ranked>(x: T) -> string = x.name()
+func g<T>(x: T) -> string = T.kind
+
+## a trait that is given twice
+struct Id { text: string }
+trait From<T> { static func from(value: T) -> Self }
+extend Id: From<int> { static func from(value: int) -> Id = Id("$value") }
+extend Id: From<string> { static func from(value: string) -> Id = Id(value) }
+
+## a trait as the type of values
+trait Shape { func area() -> float }
+func f(all: List<Shape>) -> int = all.count
+func g(one: Shape) -> float = one.area()
+
+## the same type with other items
+trait Mapped { func map<U>(f: (int) -> U) -> Self<U> }
+
+## lifetimes and types behind a trait, from Rust
+trait Source { type Item<'a>; func next<'a>() -> Self::Item? }
+func f<'a, T: Source>(x: &'a T) -> <T as Source>::Item? = x.next()
+
+## what is there when nobody says it
+trait Parted<By = Self> { type Output = Self; func /(by: By) -> Output }
+extend Duration: Parted<float> { }
+extend Duration: Parted { type Output = float }
+extend float: Parted { }
+func halved<T: Parted<float>>(x: T) -> T.Output = x / 2.0
+func parts<T: Parted>(x: T, of: T) -> T.Output = x / of
+const a: Duration = halved(1s)
+const b: float = parts(3s, of: 2s)
+func same<T: Parted>(x: T) -> T = x / x
+
+## defaults that name what comes later
+trait Pair { type First = Second; type Second = int; func a() -> First }
+trait Two<A = B, B = int> { func *(a: A) -> B }
+
+## defaults where there are none
+struct Box<T = int> { item: T }
+func f<T = int>(x: T) -> T = x
+
+## traits for signs
+import std.num.{Add, Divide, Multiply, Summable}
+struct Money {
+  cents: int
+  func +(other: Money) -> Money = Money(cents + other.cents)
+  func *(by: int) -> Money = Money(cents * by)
+  func /(by: Money) -> float = float(cents) / float(by.cents)
+}
+extend Money: Summable { const zero = Money(0) }
+extend Money: Multiply<int> { }
+extend Money: Divide { }
+struct Name { text: string }
+extend Name: Add { }
+func f<T: Add>(x: T) -> T = x + x
+const a = f("a")
+const b = [Money(1)].sum()
+
+## a trait for signs that isn't imported
+struct Money { cents: int; func +(other: Money) -> Money = Money(cents + other.cents) }
+extend Money: Summable { const zero = Money(0) }
+func f<T: Add>(x: T) -> T = x + x
+func g<T>(x: List<T>) -> T = x.sum()
+
+## a sign that the bounds don't ask for
+func twice<T>(x: T) -> T = x + x
+func scaled<T>(x: T, by: float) -> T = x * by

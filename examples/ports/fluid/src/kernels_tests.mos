@@ -30,11 +30,11 @@ test "the pressure" {
 test "the light" {
   let dark = Light(0.0, 0.0, 0.0)
   expect kernels.splat.over(lights, Light(1.0, 0.5, 0.0), 0.0, 0.0, 0.25)
-    == lights.map(light => light.adding(Light(1.0, 0.5, 0.0)))
+    == lights.map(light => light + Light(1.0, 0.5, 0.0))
   expect kernels.bloom_prefilter.over(lights, 0.6, 0.42)
     == lights.map(light => shaders.bloom_prefilter(light, 0.6, 0.42))
   expect kernels.sunrays_mask.over(lights) == lights.map(light => shaders.sunrays_mask(light))
   expect kernels.shading.over(lights, dark, dark, dark, dark, 0.1)
-    == lights.map(light => light.multiplied(shaders.shading(dark, dark, dark, dark, 0.1)))
+    == lights.map(light => light * shaders.shading(dark, dark, dark, dark, 0.1))
   expect kernels.display.over(lights, 1.0, dark)[0] == dark
 }

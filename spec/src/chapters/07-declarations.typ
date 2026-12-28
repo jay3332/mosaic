@@ -136,7 +136,7 @@ The #term[prelude] is what every module knows without an import: the exported it
 - `markdown` is `ui/markdown.mos`. All of its items have to be imported, with `import markdown` or `import markdown.{Markdown}`. The modules beside it whose names begin with `markdown_` are parts of it: nothing outside of the standard library can import them.
 - `std.icons.all` is `icons/all.mos`. It has to be imported, and its constant `icons: List<IconData>` has every icon of the library, in the order of their names. Whether a program has their drawings depends on whether it uses the list.
 - `std.tasks` is `core/tasks.mos`. Its functions `first`, `within` and `until` have to be imported (#sec("async-first")).
-- `std.binary`, `std.compression`, `std.csv`, `std.hash` and `std.paths` are `core/binary.mos`, `core/compression.mos`, `core/csv.mos`, `core/hash.mos` and `core/paths.mos`. All of their items have to be imported, with `import std.csv` for `csv.decode(text)`, or `import std.csv.{decode}`.
+- `std.binary`, `std.compression`, `std.csv`, `std.hash`, `std.num` and `std.paths` are `core/binary.mos`, `core/compression.mos`, `core/csv.mos`, `core/hash.mos`, `core/num.mos` and `core/paths.mos`. All of their items have to be imported, with `import std.csv` for `csv.decode(text)`, or `import std.csv.{decode}`.
 
 The functions of `core/asset.mos` are found through the function `asset`, as `asset.text(path)`, and nothing imports them.
 The icons are constants of `IconData`, so `.star` works where one is expected.
@@ -226,6 +226,7 @@ func half<T: Scaled>(x: T) -> T = x * 0.5
 #error-rule("operator.sign")[A function has a sign as its name that isn't one of `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^` and `!`.]
 #error-rule("operator.twice")[A type or a trait has two functions with the same sign that one operand fits.]
 #error-rule("operator.foreign")[An `extend` gives a sign to a type that its package doesn't declare.]
+#error-rule("operator.lost_part", severity: "warning")[A function with a sign takes a value of the same struct and gives one, and uses the other value only for some of its fields. A field that it doesn't read there and does read from `self`, or that is in the result because all of `self` is, silently has the value of the left side.]
 
 == Name lookup <declarations-lookup>
 

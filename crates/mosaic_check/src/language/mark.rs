@@ -168,7 +168,7 @@ impl<'a> Checker<'a> {
             return Mark::None;
         }
         match &ty.kind {
-            TypeKind::Error => Mark::None,
+            TypeKind::Error | TypeKind::Given(..) | TypeKind::Asked(..) => Mark::None,
             TypeKind::Optional(inner) => {
                 let mark = self.mark_in(inner, module, params, depth + 1);
                 // `T??` is `T?`.

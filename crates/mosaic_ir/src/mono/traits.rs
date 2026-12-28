@@ -4,8 +4,8 @@ use mosaic_base::{BitSet, Diagnostic, IndexVec, Span};
 
 use super::{Args, Mono};
 use crate::{
-    Arm, BinaryOp, Const, Conversion, Dim, Expr, ExprKind, Func, FuncBody, FuncId, Local, LocalId,
-    Pattern, TraitId, Ty, TyId, TypeTable, print,
+    Arm, BinaryOp, Const, Conversion, Dim, Expr, ExprKind, Func, FuncBody, FuncId, GenericParam,
+    Local, LocalId, Origin, Pattern, TraitId, Ty, TyId, TypeTable, print,
 };
 
 /// An implementation by its place in [`crate::Program::impls`], with what its type parameters are.
@@ -79,16 +79,14 @@ impl Mono<'_> {
         for index in self.impls[of.0 as usize].clone() {
             let implementation = &self.old.impls[index];
             let (pattern, patterns) = (implementation.ty, implementation.args.clone());
-            let bounds: Vec<_> = implementation
-                .generics
-                .iter()
-                .map(|g| g.bounds.clone())
-                .collect();
+            let generics = implementation.generics.clone();
+            let bounds: Vec<_> = generics.iter().map(|g| g.bounds.clone()).collect();
             let mut bound = vec![None; bounds.len()];
             if !self.unify(pattern, ty, &mut bound) || !self.unify_all(&patterns, args, &mut bound)
             {
                 continue;
             }
+            self.fill_types(&generics, &mut bound);
             let Some(params) = bound.into_iter().collect::<Option<Vec<TyId>>>() else {
                 continue;
             };
@@ -121,6 +119,77 @@ impl Mono<'_> {
         }
         self.found.insert(key, best.clone());
         best
+    }
+
+    /// Finds the type parameters for the types of traits, which follow from others: `S.Item` from `S`.
+    fn fill_types(&mut self, generics: &[GenericParam], found: &mut [Option<TyId>]) {
+        for (i, param) in generics.iter().enumerate() {
+            if let (Origin::Of { param, of, index }, None) = (param.origin, found[i])
+                && let Some(ty) = found[param as usize]
+            {
+                // The written type arguments say which one is meant if there are several.
+                let bounds = &generics[param as usize].bounds;
+                let bound = bounds.iter().find(|(id, args)| {
+                    let own = args.get(index as usize).map(|a| self.old.types.get(*a));
+                    *id == of && matches!(own, Some(Ty::Param(n, _)) if *n as usize == i)
+                });
+                let declared = &self.old.traits[of].generics;
+                let written = declared.iter().filter(|g| g.is_written()).count();
+                let mut wanted = Vec::new();
+                if let Some((_, args)) = bound {
+                    let env = Args {
+                        params: found
+                            .iter()
+                            .map(|ty| ty.unwrap_or(TypeTable::ERROR))
+                            .collect(),
+                        self_ty: None,
+                    };
+                    let args = args[..written].to_vec();
+                    wanted = args
+                        .iter()
+                        .map(|a| self.ty(*a, &env, Span::default()))
+                        .collect();
+                }
+                found[i] = self.type_of_trait(of, &wanted, index, ty);
+            }
+        }
+    }
+
+    /// The type argument with a number that a type gives a trait, where the first ones are `wanted`.
+    fn type_of_trait(
+        &mut self,
+        of: TraitId,
+        wanted: &[TyId],
+        index: u32,
+        ty: TyId,
+    ) -> Option<TyId> {
+        for i in self.impls[of.0 as usize].clone() {
+            let implementation = &self.old.impls[i];
+            let (pattern, patterns) = (implementation.ty, implementation.args.clone());
+            let generics = implementation.generics.clone();
+            let mut bound = vec![None; generics.len()];
+            if !self.unify(pattern, ty, &mut bound)
+                || !self.unify_all(&patterns[..wanted.len()], wanted, &mut bound)
+            {
+                continue;
+            }
+            self.fill_types(&generics, &mut bound);
+            let Some(params) = bound.into_iter().collect::<Option<Vec<TyId>>>() else {
+                continue;
+            };
+            let env = Args {
+                params,
+                self_ty: None,
+            };
+            return Some(self.ty(patterns[index as usize], &env, Span::default()));
+        }
+        match self.new.types.get(ty) {
+            Ty::Refined(id) => {
+                let base = self.new.refined[*id].base;
+                self.type_of_trait(of, wanted, index, base)
+            }
+            _ => None,
+        }
     }
 
     fn implements(&mut self, of: TraitId, args: &[TyId], ty: TyId) -> bool {

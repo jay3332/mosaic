@@ -136,6 +136,10 @@ impl<'a> Checker<'a> {
     /// The file of the library that a path meant before there were public modules, as long as that is allowed.
     fn former(&self, path: &[&str]) -> Option<Inside> {
         let public = formerly(&path.join(".")).filter(|_| !self.is_strict())?;
+        // It is as old as the public modules, so it has always brought all that is in it.
+        if public == "num" {
+            return None;
+        }
         let file = self.publics[self.public_called(public)?].about.main();
         let mut modules = self.modules.iter_enumerated();
         let (id, _) = modules.find(|(_, module)| module.is_std && module.path == file)?;

@@ -28,7 +28,7 @@ func arc(center: Vec, arm: Vec, from: float, to: float, by: float) -> List<Vec> 
   var angle = from
   let end = to + by / 1000.0
   while if by > 0.0 { angle <= end } else { angle >= end } {
-    out.push(center.plus(arm.turned(.zero, angle)))
+    out.push(center + arm.turned(.zero, angle))
     angle += by
   }
   return out
@@ -40,10 +40,10 @@ export func constant_outline(places: List<Vec>, size: float, streamline: float) 
   if count == 0 || (count < 3 && size < 0.5) { return [] }
   let arm = Vec(size, 0.0)
   if count == 1 {
-    return arc(points[0], arm, 0.0, float.pi * 2.0, step).concat([points[0].plus(arm)])
+    return arc(points[0], arm, 0.0, float.pi * 2.0, step).concat([points[0] + arm])
   }
   if count == 2 {
-    let turn = Vec(0.0, -1.0).angle(to: points[1].minus(points[0]))
+    let turn = Vec(0.0, -1.0).angle(to: points[1] - points[0])
     let outline = arc(points[0], arm, turn, float.pi + turn, step).concat(arc(
       points[1],
       arm,
@@ -60,25 +60,25 @@ export func constant_outline(places: List<Vec>, size: float, streamline: float) 
   for i in 1..<count - 1 {
     let (p, c, n) = (points[i - 1], points[i], points[i + 1])
     let now = speed + (p.distance(c) - speed) * 0.2
-    let (back, on) = (p.minus(c).unit(), n.minus(c).unit())
-    let ahead = back.right.plus(on.left)
-    let behind = back.left.plus(on.right)
-    let outer = c.plus((if ahead.length == 0.0 { back } else { ahead.unit() }).times(size))
-    let inner = c.plus((if behind.length == 0.0 { on } else { behind.unit() }).times(size))
+    let (back, on) = ((p - c).unit(), (n - c).unit())
+    let ahead = back.right + on.left
+    let behind = back.left + on.right
+    let outer = c + size * (if ahead.length == 0.0 { back } else { ahead.unit() })
+    let inner = c + size * (if behind.length == 0.0 { on } else { behind.unit() })
     let angle = back.angle(to: on)
     if angle.abs() < sharp * if now > 35.0 { 0.5 } else { 1.0 } {
       let turn = float.pi - angle.abs()
       if turn == 0.0 { continue }
       if angle < 0.0 {
-        backward.append([c.plus(back.left.times(size)), inner])
-        forward.append(arc(c, back.right.times(size), 0.0, turn, turn / 4.0))
-        backward.append(arc(c, back.right.times(size), turn, 0.0, -turn / 4.0))
-        backward.append([inner, c.plus(on.right.times(size))])
+        backward.append([c + size * back.left, inner])
+        forward.append(arc(c, size * back.right, 0.0, turn, turn / 4.0))
+        backward.append(arc(c, size * back.right, turn, 0.0, -turn / 4.0))
+        backward.append([inner, c + size * on.right])
       } else {
-        forward.append([c.plus(back.right.times(size)), outer])
-        backward.append(arc(c, back.right.times(-size), 0.0, -turn, -turn / 4.0))
-        forward.append(arc(c, back.right.times(-size), -turn, 0.0, turn / 4.0))
-        forward.append([outer, c.plus(on.left.times(size))])
+        forward.append([c + size * back.right, outer])
+        backward.append(arc(c, -size * back.right, 0.0, -turn, -turn / 4.0))
+        forward.append(arc(c, -size * back.right, -turn, 0.0, turn / 4.0))
+        forward.append([outer, c + size * on.left])
       }
     } else {
       forward.push(outer)
@@ -88,9 +88,9 @@ export func constant_outline(places: List<Vec>, size: float, streamline: float) 
   }
 
   let (first, last) = (points[0], points[count - 1])
-  let start = points[1].minus(first).unit().left.times(size)
-  let end = points[count - 2].minus(last).unit().right.times(-size)
-  let start_cap = [first.minus(start)].concat(arc(first, start, 0.0, -float.pi, -step).reversed())
+  let start = size * (points[1] - first).unit().left
+  let end = -size * (points[count - 2] - last).unit().right
+  let start_cap = [first - start].concat(arc(first, start, 0.0, -float.pi, -step).reversed())
   let end_cap = arc(last, end, 0.0, -float.pi * 3.0, -step).reversed()
   return start_cap.concat(forward).concat(end_cap).concat(backward.reversed()).concat([start_cap[0]])
 }

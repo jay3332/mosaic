@@ -110,7 +110,9 @@ impl Cx<'_> {
             | Repr::Str
             | Repr::Lanes(_)
             | Repr::OptBool
-            | Repr::OptCase { .. } => true,
+            | Repr::OptCase { .. }
+            // Its items are only data.
+            | Repr::Fixed { .. } => true,
         }
     }
 

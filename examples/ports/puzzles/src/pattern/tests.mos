@@ -8,7 +8,7 @@ import icons.{pattern_icon}
 import pattern.make.{Sheet, completed, nonogram}
 import pattern.pattern.{Pattern, PatternHand, PatternParams}
 
-type Game = Midend<PatternParams, Pattern, PatternHand>
+type Game = Midend<Pattern>
 
 test "every preset gives pictures that can be found line by line" {
   for p in PatternParams.presets() {

@@ -148,6 +148,7 @@ An #term[event] tells the owner that something happened. `event change(count: in
 A #term[handler] is the code after `on` in the arguments of a view: `on change(n) => total = n`.
 
 - A handler may leave out parameters at the end: `on change => save()`. `_` skips one.
+- `on open` alone passes the event on: it calls the event `open` of the component where it is written, also where another thing in the code has that name. That event gets as many of the first values that arrive as it has parameters, each converted to the type of its parameter. So `on change` means `on change(v) => change(v)` if `change` has one parameter. Not for the universal event `key`, whose handler has an answer.
 - A handler belongs to the component where it is written. It sees the current values of that component's cells, not those from when the view was made.
 - At most one handler for an event can be in the arguments of one call.
 - A handler gives no value. The one exception is `key` (#sec("input-keys")).
@@ -173,7 +174,8 @@ The name of an event without a call is a function value, as in `run: retry`. Cal
 #error-rule("event.unheard", severity: "warning")[An event is called directly in a `defer` that stands directly in the block of a `mount`, or in the handler of `disappear` for a view that is there as long as the component: a view that isn't in an `if`, `match`, `for` or in the children of another component. By then the component is removed (#sec("execution-life")).]
 #error-rule("event.unknown")[A handler names an event that neither the component nor a view has.]
 #error-rule("event.duplicate")[Two handlers for the same event are in one call.]
-#error-rule("event.parameters")[A handler has more parameters than the event.]
+#error-rule("event.parameters")[A handler has more parameters than the event. Or an event is passed on with `on name` alone, and the component's own event has more parameters, or one with a type that the value doesn't fit.]
+#error-rule("event.forward")[`on name` stands alone, and the code belongs to no component with an event of that name. Or the event is the universal `key`.]
 
 #example[A click on "Add" shows 1 and then calls `change(1)`. The call has returned before `count` is read again.
 ```mosaic

@@ -58,7 +58,7 @@ export struct Record {
   /// Forgets what is older than so many days. 0 keeps everything.
   mutating func forget(days: int, now: Instant) {
     if days < 1 { return }
-    let oldest = now.plus(-24h * days)
+    let oldest = now - 24h * days
     let is_old = (b: Beat) => b.at.ms < oldest.ms
     if !events.any(is_old)
         && !(calculator.days.first.map(d => float(d.start) * 1000.0 < oldest.ms) ?? false) {
@@ -82,13 +82,13 @@ test "beats, events and numbers grow together" {
     let is_down = i == 150
     record.take(Beat(
       if is_down { .down } else { .up },
-      at: noon.plus(1min * i),
+      at: noon + 1min * i,
       ping: if is_down { none } else { 10.0 },
       important: is_down || i == 151,
     ))
   }
   expect record.beats.count == kept_beats
-  expect record.beats[0].at == noon.plus(50min)
+  expect record.beats[0].at == noon + 50min
   expect record.events.map(e => e.status) == [.up, .down]
   expect record.stats.day?.share == 199.0 / 200.0
   expect record.stats.day?.average_ping == 10.0
@@ -98,10 +98,10 @@ test "beats, events and numbers grow together" {
 test "a public page doesn't get the messages" {
   var record = Record()
   for i in 0..<120 {
-    record.take(Beat(.down, at: noon.plus(1min * i), message: "10.0.0.7 refused"))
+    record.take(Beat(.down, at: noon + 1min * i, message: "10.0.0.7 refused"))
   }
   expect record.public_beats.count == 100
-  expect record.public_beats.last == Beat(.down, at: noon.plus(119min))
+  expect record.public_beats.last == Beat(.down, at: noon + 119min)
   expect record.public_beats.all(b => b.message == "")
 }
 
@@ -117,9 +117,9 @@ test "clearing events keeps the beats" {
 test "clear old data" {
   var record = Record()
   for day in 0..<10 {
-    record.take(Beat(.up, at: noon.plus(24h * day), important: true))
+    record.take(Beat(.up, at: noon + 24h * day, important: true))
   }
-  let now = noon.plus(24h * 9)
+  let now = noon + 24h * 9
   record.forget(0, now)
   expect record.events.count == 10
   record.forget(3, now)

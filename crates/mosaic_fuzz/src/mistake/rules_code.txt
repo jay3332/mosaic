@@ -99,6 +99,9 @@ service bravo { state n = 0; func up() -> int { n += 1; return n } }
 func alpha() -> Alpha needs { bravo } = Alpha(«() => bravo.‹n¦up()›»)
 === effect.hidden
 service alpha { state n = 0; func up() -> int { n += 1; return n }; state maker: () -> int = ‹() => 1¦() => up()› }
+=== effect.hidden
+struct Alpha { a: List<() -> int> = []; mutating func add(b: () -> int) { a.push(b) } }
+service bravo { state n = 0; state kept = Alpha(); func up() -> int { n += 1; return n }; func keep() { kept.add(«() => ‹n¦up()›») } }
 === module.name package
 --- main.mos
 const seventeen = 1

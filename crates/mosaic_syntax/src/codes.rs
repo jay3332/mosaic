@@ -107,6 +107,10 @@ pub const CODES: &[(&str, &str)] = &[
         "An event is declared as `event name(value: T)`, always with parentheses.",
     ),
     (
+        "syntax.event_result",
+        "An event has no result. Whoever listens answers with a property.",
+    ),
+    (
         "syntax.expected",
         "Something is missing here, or something else stands in its place.",
     ),

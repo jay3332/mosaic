@@ -252,6 +252,7 @@ pub const MODULES: [Public; 27] = [
         name: "num",
         about: "More kinds of numbers",
         files: &[
+            "core.num",
             "core.numbers",
             "core.math",
             "core.random",
@@ -259,7 +260,7 @@ pub const MODULES: [Public; 27] = [
             "core.vectors",
             "core.collections",
         ],
-        main: "core.numbers",
+        main: "core.num",
     },
     Public {
         name: "paths",
@@ -483,7 +484,7 @@ pub fn reach(path: &str) -> Reach<'static> {
 
 /// Every module of the library that had to be imported before there were public ones, or could be: its name in an import, and the public
 /// module that it is now.
-const FORMER: [(&str, &str); 12] = [
+const FORMER: [(&str, &str); 13] = [
     ("code", "code"),
     ("json", "json"),
     ("markdown", "markdown"),
@@ -493,6 +494,7 @@ const FORMER: [(&str, &str); 12] = [
     ("std.csv", "csv"),
     ("std.hash", "hash"),
     ("std.icons.all", "icons"),
+    ("std.num", "num"),
     ("std.paths", "paths"),
     ("std.tasks", "tasks"),
     ("url", "url"),
@@ -554,7 +556,7 @@ pub(crate) fn formerly(path: &str) -> Option<&'static str> {
         .map(|(_, now)| *now)
 }
 
-/// The public module that a file stands for: `num` for `core.numbers`.
+/// The public module that a file stands for: `num` for `core.num`.
 pub(crate) fn main_of(file: &str) -> Option<&'static str> {
     let mut modules = MODULES.iter();
     modules
