@@ -130,4 +130,21 @@ func b(xs: List<int>) -> List<int> {
   return some
 }
 >> assign.refined 8:3 `now.at`: a part of an `int[3]` can't change alone, because its condition is about the whole value
+>>   note: the count of an `int[3]` is always 3: change its items one by one, as in `items[0] = …`, or use a `List<int>`
+
+## a list with a condition doesn't grow by an operator
+type Some = List<int> where self.count > 0
+func f() -> int {
+  var ys: int[3] = [1, 2, 3]
+  ys += [3]
+  ys += 4
+  var some: Some = [1]
+  some += [2]
+  return ys[0] + some.count
+}
+>> type.operator 5:3 `ys += [3]`: `+` doesn't work on a `List<int>`
+>>   note: the count of an `int[3]` is always 3: change its items one by one, as in `items[0] = …`, or use a `List<int>`
+>> type.operator 6:3 `ys += 4`: `+` doesn't work between a `List<int>` and a number
+>>   note: the count of an `int[3]` is always 3: change its items one by one, as in `items[0] = …`, or use a `List<int>`
+>> type.operator 8:3 `some += [2]`: `+` doesn't work on a `List<int>`
 >>   note: give the whole a new value, as in `range = range.with(end: 5)`
