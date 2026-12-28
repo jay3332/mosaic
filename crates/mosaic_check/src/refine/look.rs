@@ -97,13 +97,22 @@ impl Terms {
     /// Whether a term is about one of these parts of variables, or about a state if `states`. What is derived from states counts for each of
     /// them.
     pub fn is_about(&self, term: Term, parts: &[Part], states: bool) -> bool {
-        let mut of_states = parts.iter().map(|part| self.stability(part.variable));
-        let states_change = states || of_states.any(|of| of == Stability::State);
+        let changed: Vec<Symbol> = parts
+            .iter()
+            .map(|part| &self.names[part.variable as usize])
+            .filter(|name| name.stability == Stability::State)
+            .map(|name| name.text)
+            .collect();
+        let states_change = states || !changed.is_empty();
         parts.iter().any(|part| self.touches(term, part))
             || states_change
                 && self.mentions(term, |name| match self.stability(name) {
                     Stability::State | Stability::Given => states,
-                    Stability::Derived => true,
+                    Stability::Derived => {
+                        let reads = self.names[name as usize].reads.as_ref();
+                        states
+                            || reads.is_none_or(|reads| changed.iter().any(|it| reads.contains(it)))
+                    }
                     Stability::Fixed | Stability::Variable => false,
                 })
     }
