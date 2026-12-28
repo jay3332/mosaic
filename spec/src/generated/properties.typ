@@ -200,7 +200,7 @@
     [`Fit`], [enum], [`cover`, `contain`, `fill`, `natural`],
     [`Font`], [struct], [`family: string = "system"`, `size: px = 16px`, `line: px = 24px`, `weight: int = 400`, `tracking: px = 0px`, `italic: bool = false`, `tabular: bool = false`, `ligatures: bool = true`],
     [`IconData`], [struct], [`name: string`, `size: float = 24.0`, `path: string`, `stroke: float = 2.0`, `fill_rule: FillRule = .nonzero`, `mirrored: bool = false`],
-    [`InputKind`], [enum], [`text`, `email`, `url`, `phone`, `number`, `decimal`, `search`, `password`, `new_password`, `one_time_code`, `name`],
+    [`InputKind`], [enum], [`text`, `email`, `url`, `phone`, `number`, `decimal`, `search`, `password`, `new_password`, `one_time_code`, `name`, `username`, `given_name`, `family_name`, `organization`, `street`, `city`, `region`, `postal_code`, `country`, `card_name`, `card_number`, `card_expiry`, `card_code`],
     [`Insets`], [struct], [`top: px = 0px`, `end: px = 0px`, `bottom: px = 0px`, `start: px = 0px`],
     [`Justify`], [enum], [`start`, `center`, `end`, `between`, `around`, `evenly`],
     [`Key`], [struct], [`named: NamedKey`, `text: string = ""`, `modifiers: Modifiers = Modifiers()`, `repeated: bool = false`, `command: bool = false`, `base: string = ""`],

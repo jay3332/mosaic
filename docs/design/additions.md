@@ -956,7 +956,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 10. **Several windows** (medium): first a level for each window in chapter 15, with `router`, `window` and `focus` in it; then the windows of chapter 20; then `window.open("/notes/7")`.
 11. **Choosing several rows of a `Tree`** (small), as `RowList`, `Table` and `TileList` do it ([21](#21-what-the-third-round-of-the-look-asked-for)). To assistive technology, a property that says that several can be chosen.
 12. **HTTP that lasts** (medium): `await http.send(request, part: bytes => …)`. A socket is an instance of a service, `provide socket = Socket(url) { … }`, with `send`, `next` and `connected`. No handles in states.
-13. **`InputKind`** (small): user name, street, postal code, city, country, card. Without `username`, password managers guess.
+13. **`InputKind`** (small): built. `username`, `given_name`, `family_name`, `organization`, `street`, `city`, `region`, `postal_code`, `country`, and `card_name`, `card_number`, `card_expiry` and `card_code`.
 14. **Addresses that arrive while a program runs** (small): links and files opened by the system. `desktop.rs` drops them. Signing in needs this first.
 15. **Shortcuts that are written once** (medium): `Keys("n")` as a value that shows itself for the system, and one `Command` for menu, palette, tooltip and key. The menu bar of macOS later.
 16. **Saying something that isn't on the screen** (small): one function that reads a text to a screen reader. `stack` has a line of 0px height for it.

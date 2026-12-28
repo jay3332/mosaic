@@ -1011,6 +1011,32 @@ named_enum! {
         OneTimeCode = "one_time_code",
         /// Person's name.
         Name = "name",
+        /// Name for signing in.
+        Username = "username",
+        /// First name.
+        GivenName = "given_name",
+        /// Last name.
+        FamilyName = "family_name",
+        /// Company.
+        Organization = "organization",
+        /// Street and number.
+        Street = "street",
+        /// Town.
+        City = "city",
+        /// State or province.
+        Region = "region",
+        /// Postal code.
+        PostalCode = "postal_code",
+        /// Country.
+        Country = "country",
+        /// Name on a card.
+        CardName = "card_name",
+        /// Number of a card.
+        CardNumber = "card_number",
+        /// When a card ends.
+        CardExpiry = "card_expiry",
+        /// Digits on the back of a card.
+        CardCode = "card_code",
     }
 }
 
