@@ -284,7 +284,11 @@ impl Reader<'_, '_> {
                     return self.fresh(ty);
                 }
                 // It reads states without naming them, if it is one of a component or is given a function that does, as `() => left`.
-                let reads = self.c.may_change_state(*func) || self.may_hold_function(args);
+                // Those that the solver knows, and `xs[i]`, call nothing.
+                let calls_none =
+                    self.c.arithmetic(*func).is_some() || self.c.lang.list_at == Some(*func);
+                let reads =
+                    self.c.may_change_state(*func) || !calls_none && self.may_hold_function(args);
                 let mut args = self.all(args);
                 if reads {
                     args.push(self.c.terms.states());

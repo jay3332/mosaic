@@ -166,8 +166,8 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Views see a variable of the code around them as this cell. It gets another value when that code runs again, as a property does. So what
-    /// an `if` between the views says about it can end, but what the code around has shown is true of every value.
+    /// Views see a variable of the code around them as this cell. It gets another value when that code runs again, as a property does. A handler
+    /// that waits meanwhile sees the new one, although that code may show other views for it: so nothing but the type holds then.
     pub(super) fn track_shown(&mut self, var: VarId, cell: CellId) {
         let Some(around) = self.flow.vars.get(&var).copied() else {
             return;

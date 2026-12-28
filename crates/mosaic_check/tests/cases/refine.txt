@@ -1399,11 +1399,40 @@ func waits(n: int, sure: Pos, tell: (int) -> void) -> View needs { clock } = Col
 func leaves(n: int) -> View = Column {
   if n >= 1 { Box(exit: Transition(offset_x: width(n))) { Text("shown ${need(n)}") } }
 }
+func early(n: int, tell: (int) -> void) -> View needs { clock } = if n < 1 { Text("none") } else {
+  Column {
+    Text("shown ${need(n)}")
+    Button("later", on click { await clock.sleep(1s); tell(need(n)) })
+  }
+}
+func off(n: int) -> View = if n < 1 { Text("none") } else {
+  Column { Text("some", on disappear => print("${need(n)}")) }
+}
 component App {
   consume clock
   state left = 5
   Column {
     waits(left, sure: 1, tell: n => { left = n })
     leaves(left)
+    early(left, tell: n => { left = n })
+    off(left)
   }
+}
+
+## lists of functions and of type parameters still have a count
+struct Tab { name: string, act: () -> void }
+type Few = List<Tab> where self.count < 4
+type Natural = int where self >= 0
+func natural(n: Natural) -> int = n
+func size<T>(xs: List<T>) -> int = natural(xs.count)
+func three(tabs: Few) -> int = tabs.count
+component App {
+  state left = 5
+  func act() { left = 0 }
+  func some() -> int {
+    let tabs = [Tab("a", act), Tab("b", act)]
+    left = 3
+    return three(tabs) + size(tabs)
+  }
+  Button("$left", on click => print("${some()}"))
 }
