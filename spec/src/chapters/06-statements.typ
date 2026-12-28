@@ -89,9 +89,13 @@ Every name gets a value where it is declared, so there is no variable without on
   [`.name`], [a field of a struct], [anywhere],
   [`.0`], [a part of a tuple], [anywhere],
   [`[i]`], [the item of a list at the position $i$], [anywhere],
+  [`[a..<b]`], [a part of a list], [anywhere],
   [`[k]`], [the entry of a map for the key $k$], [as the last step, with `=`, and in front of `?.`],
   [`?`], [the value in an optional, if there is one], [in front of `.`],
 )
+
+*Parts of lists.* `xs[a..<b] = ys` gives the items at these positions the values of `ys`, which needs to have as many. `xs[a..<b].f()` with a mutating `f`, and an assignment to something in a part, change a copy of the part, which then goes back to where it was taken from, also with the same count. First $a$ and $b$ are evaluated, then the arguments or the new value, and then the copy is taken. The list can't be behind a `?.`.
+Another count, and positions that the list doesn't have, stop the program with `panic`.
 
 The variable is a `var` of the same function, a state of the same component or service, or in a `mutating` function `self` or a field of `self` by its name.
 

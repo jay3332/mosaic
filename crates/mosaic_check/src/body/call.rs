@@ -613,6 +613,17 @@ impl<'a> Body<'_, 'a> {
         };
         // Behind a `?.` it can be read once more.
         let read = (!self.chain.is_empty()).then(|| this.clone());
+        if self.is_in_part(&this) {
+            let (mut this, mut before) = (this, Vec::new());
+            let parts = self.copies_of_parts(&mut this, whole, how, &mut before);
+            let place = parts.and_then(|p| Some((self.place(this, object, how)?, p)));
+            let called = self.call_with(&callee, given, want);
+            self.called(func, given);
+            let Some((place, parts)) = place else {
+                return Expr::new(ExprKind::Error, called.ret, given.span);
+            };
+            return self.call_in_parts(func, place, parts, called, before, given.span);
+        }
         let place = self.place(this, object, how);
         let place = place.and_then(|p| Some((self.behind(&p, whole, how)?, p)));
         let called = self.call_with(&callee, given, want);

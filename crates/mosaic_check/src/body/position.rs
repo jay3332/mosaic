@@ -12,7 +12,7 @@ use crate::decl::Sig;
 use crate::text::is_inside;
 
 impl<'a> Body<'_, 'a> {
-    /// `a[i]`
+    /// `a[i]` and `xs[a..<b]`
     pub(super) fn index(&mut self, of: Expr, index: &'a ast::Expr, span: Span) -> Expr {
         let count = self.c.fixed_count(of.ty);
         if let (Some(count), Some(at)) = (count, index.whole_number())
@@ -37,11 +37,15 @@ impl<'a> Body<'_, 'a> {
             return self.error(span);
         }
         let of = self.without_refinement(of);
-        if let ast::ExprKind::Range { .. } = index.kind
-            && matches!(self.c.kind(of.ty), Ty::List(_) | Ty::Str)
-        {
-            self.part_by_range(of.span, index, span);
-            return self.error(span);
+        if let ast::ExprKind::Range { .. } = index.kind {
+            match *self.c.kind(of.ty) {
+                Ty::List(item) => return self.part_of_list(of, item, index, span),
+                Ty::Str => {
+                    self.part_of_text(of.span, index, span);
+                    return self.error(span);
+                }
+                _ => {}
+            }
         }
         match *self.c.kind(of.ty) {
             Ty::List(item) => {
@@ -112,13 +116,13 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// `xs[1..3]`
-    fn part_by_range(&mut self, of: Span, index: &'a ast::Expr, span: Span) {
+    /// `text[1..3]`
+    fn part_of_text(&mut self, of: Span, index: &'a ast::Expr, span: Span) {
         self.value(index, None);
         let mut diagnostic = Diagnostic::error(
             "type.operator",
             index.span,
-            "`[ ]` takes one position, not a range",
+            "`[a..<b]` is for lists, and a part of a text comes from `slice`",
         );
         if let ast::ExprKind::Range {
             exclusive,

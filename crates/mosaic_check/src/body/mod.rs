@@ -57,6 +57,7 @@ mod ops;
 mod optional;
 mod other_words;
 mod own_size;
+mod parts;
 mod pattern;
 mod pattern_values;
 mod place;

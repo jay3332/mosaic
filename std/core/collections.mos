@@ -18,6 +18,17 @@ export extend<T> List<T> {
   intrinsic func get(index: int) -> T?
   /// Items from `start` up to but not including `end`. Positions outside the list are moved to its ends.
   intrinsic func slice(start: int, end: int = 2147483647) -> List<T>
+  /// What `xs[from..<to]` gives. Unlike `slice`, it stops when the list doesn't have all of these positions.
+  private const func part(from: int, to: int) -> List<T> {
+    if from < 0 || from > to || to > count { panic("[${from}..<${to}] in a list of $count") }
+    return slice(from, to)
+  }
+  /// What `xs[from..<to] = items` does. There have to be as many items as positions.
+  private mutating func set_part(from: int, to: int, items: List<T>) {
+    if from < 0 || from > to || to > count { panic("[${from}..<${to}] in a list of $count") }
+    if items.count != to - from { panic("${items.count} new items for [${from}..<${to}], which has ${to - from}") }
+    for i in 0..<items.count { self[from + i] = items[i] }
+  }
   /// Both lists, one after the other.
   intrinsic func concat(other: List<T>) -> List<T>
 

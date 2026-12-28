@@ -73,6 +73,12 @@ impl<'a> Body<'_, 'a> {
             self.change_entry(target, op, value, read.ty, span);
             return Vec::new();
         }
+        if self.is_in_part(&read) {
+            return match op {
+                None => self.assign_part(read, target, value, span),
+                Some(op) => self.change_in_part(read, target, op, value, span),
+            };
+        }
         let mut before = Vec::new();
         let is_number = matches!(
             self.c.kind(read.ty),
@@ -439,7 +445,13 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// `entry` says whether it can be an entry of a map.
-    fn place_with(&mut self, read: Expr, span: Span, how: Use, entry: bool) -> Option<Place> {
+    pub(super) fn place_with(
+        &mut self,
+        read: Expr,
+        span: Span,
+        how: Use,
+        entry: bool,
+    ) -> Option<Place> {
         let ty = read.ty;
         if self.c.has_error(ty) {
             return None;
@@ -471,10 +483,12 @@ impl<'a> Body<'_, 'a> {
         ty: &mut TyId,
     ) -> Option<PlaceRoot> {
         let span = read.span;
+        let is_part = self.is_part(&read);
         match read.kind {
             ExprKind::Local(local) => {
                 let Some(var) = self.frame().vars[local.0 as usize] else {
-                    if self.link_with(local).is_some() {
+                    // Without a name, only what is changed as a copy and goes back can change: `xs[a..<b].sort()`.
+                    if self.link_with(local).is_some() || self.frame().locals[local].mutable {
                         return Some(PlaceRoot::Local(local));
                     }
                     self.not_a_place(whole, how, "the result of an expression");
@@ -557,7 +571,9 @@ impl<'a> Body<'_, 'a> {
                     self.c.funcs[func].source,
                     crate::decl::Source::Value(_) | crate::decl::Source::Intrinsic
                 );
-                let what = if self.c.is_foreign_const(func) {
+                let what = if is_part {
+                    "a part of a list"
+                } else if self.c.is_foreign_const(func) {
                     "a constant"
                 } else if is_computed {
                     "a computed value"

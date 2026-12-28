@@ -289,6 +289,10 @@ fn arguments_that_stop() {
     const SOURCE: &str = "func pieces(all: List<int>, size: int) -> int = all.chunked(size).count
 func lowest(all: List<int>, unused: int) -> int = all.index_of_min()
 func power(all: List<int>, exponent: int) -> int = all.count.pow(exponent)
+func part(all: List<int>, from: int) -> int = all[from..<from + 2].count
+func until(all: List<int>, to: int) -> int = all[1..<to].count
+func set(all: List<int>, to: int) -> int { var new = all; new[1..<to] = [7]; return new[1] }
+func grow(all: List<int>, by: int) -> int { var new = all; new[0..<1].push(by); return new.count }
 ";
     let project = Project::single("stops.mos", SOURCE);
     let options = MonoOptions {
@@ -317,6 +321,25 @@ func power(all: List<int>, exponent: int) -> int = all.count.pow(exponent)
         ("power", 3, 0, Ok(1)),
         ("power", 3, -1, Err(format!("{needs_exponent} -1"))),
         ("power", 0, -1, Err(format!("{needs_exponent} -1"))),
+        ("part", 3, 1, Ok(2)),
+        ("part", 3, 2, Err("[2..<4] in a list of 3".into())),
+        ("part", 3, -1, Err("[-1..<1] in a list of 3".into())),
+        ("until", 3, 1, Ok(0)),
+        ("until", 3, 0, Err("[1..<0] in a list of 3".into())),
+        ("set", 3, 2, Ok(7)),
+        (
+            "set",
+            3,
+            3,
+            Err("1 new items for [1..<3], which has 2".into()),
+        ),
+        ("set", 1, 2, Err("[1..<2] in a list of 1".into())),
+        (
+            "grow",
+            3,
+            1,
+            Err("2 new items for [0..<1], which has 1".into()),
+        ),
     ];
     for (level, mut runtime) in runtimes(&program) {
         for (name, count, number, wanted) in &cases {
@@ -1309,6 +1332,11 @@ fn numbers_for_keys() {
 fn numbers_of_cases() {
     let source = include_str!("library/case_numbers.mos");
     check_functions("case_numbers.mos", source, "");
+}
+
+#[test]
+fn parts_of_lists() {
+    check_functions("parts.mos", include_str!("library/parts.mos"), "");
 }
 
 #[test]
