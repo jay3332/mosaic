@@ -244,7 +244,7 @@ impl Runtime {
         scope.join();
         let plan = scope.plan.clone();
         for kept in &plan.blocks[scope.block].kept {
-            let value = self.run_kept(kept, scope)?;
+            let value = self.run_let(kept, scope)?;
             scope.cells[kept.index as usize].value.replace(value);
         }
         let mut items = Vec::with_capacity(plan.blocks[scope.block].views.len());
@@ -257,7 +257,7 @@ impl Runtime {
     }
 
     /// Runs the code of a `let` that functions name. It belongs to the instance, whatever theme the view around the block has.
-    pub(super) fn run_kept(&mut self, kept: &KeptLet, scope: &Rc<Scope>) -> Result<Value, Trap> {
+    pub(super) fn run_let(&mut self, kept: &KeptLet, scope: &Rc<Scope>) -> Result<Value, Trap> {
         let theme = std::mem::take(&mut self.theme_now);
         let value = self.run_part(&kept.value, Some(scope), None);
         self.theme_now = theme;

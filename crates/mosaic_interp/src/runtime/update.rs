@@ -76,7 +76,7 @@ impl Runtime {
             for kept in &block.kept {
                 if self.is_due(scope, kept.value.at)? {
                     self.work()?;
-                    let value = self.run_kept(kept, scope)?;
+                    let value = self.run_let(kept, scope)?;
                     self.now.rebind(scope, [(kept.index, value)]);
                 }
             }
