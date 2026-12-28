@@ -69,6 +69,12 @@ impl<'p> Gen<'p> {
         if is_fixed {
             after.extend(self.claim_root(id, Self::member(c, "_n")));
         }
+        if self.view_facts().asks_focus.has(usage.comp) {
+            // `focus.to` goes on in this one.
+            let here = self.owner();
+            let set = js::Expr::assign(Self::member(c, "_for"), here);
+            after.push(Stmt::expr(set));
+        }
         let make = if is_loud {
             self.make(Stmt::variable(c, None));
             Stmt::expr(js::Expr::assign(c.into(), made))

@@ -56,12 +56,17 @@ export const giveFocus = el => {
 };
 /** The component `o` uses another one, which has `n` as its root. */
 export const rootOf = (n, o) => { (n._of ||= []).push(o) };
-/** `focus.to(id)` in the component `o`, once the turn has updated the views. The nodes with an `id` that it makes have `o` as `_by`, and roots of components that it uses have it in `_of`. */
+/**
+ * `focus.to(id)` in the component `o`, once the turn has updated the views. The nodes with an `id` that it makes have `o` as `_by`, and roots of components
+ * that it uses have it in `_of`. If it has none, those around it are asked, one after the other: `_for` is the one that uses it.
+ */
 export const focusTo = (o, id) => {
   now._focus = () => {
-    const el = Array.from(document.querySelectorAll('#' + CSS.escape(id))).find(el => (el._by === o || el._of?.includes(o)) && isHere(el));
+    const all = Array.from(document.querySelectorAll('#' + CSS.escape(id))).filter(isHere);
+    let el;
+    for (; o && !el; o = o._for) el = all.find(el => el._by === o || el._of?.includes(o));
     if (el) giveFocus(el);
-    if (!el) console.warn(`focus.no_view: \`focus.to("${id}")\` finds nothing: no view that this component writes has the \`id\``);   //?DEV
+    if (!el) console.warn(`focus.no_view: \`focus.to("${id}")\` finds nothing: no view that this component or one around it writes has the \`id\``);   //?DEV
     return el;
   };
 };

@@ -402,8 +402,11 @@ impl<'p> Gen<'p> {
 
     /// `Row(todo)` with the values that everything has now: in a function, or after `let`s of the code around it.
     fn given_view(&mut self, usage: &'p CompUse) -> js::Expr {
-        let values = self.use_arguments(usage);
+        let mut values = self.use_arguments(usage);
         let count = values.len();
+        if self.view_facts().asks_focus.has(usage.comp) {
+            values.push(self.owner());
+        }
         let view = match self.views.calls.get(&address(usage)) {
             Some(var) => *var,
             None => {
@@ -439,6 +442,11 @@ impl<'p> Gen<'p> {
         let mut body = vec![Stmt::constant(c, made), set("_n", Self::member(c, "_n"))];
         if !plan.is_fixed(usage.comp) {
             body.push(set("_e", Self::member(c, "_e")));
+        }
+        if facts.asks_focus.has(usage.comp) {
+            // `focus.to` goes on in the component that has given the values.
+            let set = js::Expr::assign(Self::member(c, "_for"), part(v, count));
+            body.push(Stmt::expr(set));
         }
         let moving: Vec<js::Expr> = (self.program.comps[usage.comp].props.iter().enumerate())
             .filter(|(_, prop)| facts.moving.contains(&(usage.comp, prop.cell)))

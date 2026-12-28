@@ -377,6 +377,8 @@ void mos_window_open_url(mos_str url);
 // Looks inside this node, the root of the calling instance, for the first one with this `id` among those given to mos_node_named with the instance. 0 is
 // the whole window, and null means every node.
 void mos_focus_to(mos_node inside, const void *instance, mos_str id);
+// If the call before finds nothing, this is asked: the component around that one.
+void mos_focus_or(mos_node inside, const void *instance);
 void mos_focus_clear(void);
 mos_str mos_system_platform(void);
 mos_str mos_system_language(void);

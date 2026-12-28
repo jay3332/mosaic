@@ -248,7 +248,17 @@ pub unsafe extern "C" fn mos_window_open_url(url: TextRef) {
 pub unsafe extern "C" fn mos_focus_to(inside: Number, instance: Cx, id: TextRef) {
     // SAFETY: the caller promises it.
     let id = unsafe { keep(id) };
-    with(|rt| rt.focus = Some(Focus::To(inside, instance, id)));
+    with(|rt| rt.focus = Some(Focus::To(vec![(inside, instance)], id)));
+}
+
+/// What is asked if the call of [`mos_focus_to`] before this one finds nothing: the component around it.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_focus_or(inside: Number, instance: Cx) {
+    with(|rt| {
+        if let Some(Focus::To(places, _)) = &mut rt.focus {
+            places.push((inside, instance));
+        }
+    });
 }
 
 /// `focus.clear`

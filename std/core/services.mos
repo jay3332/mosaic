@@ -527,7 +527,8 @@ export service window {
 
 /// Where the keyboard is.
 export service focus {
-  /// Gives the keyboard to the first view with this `id` inside the calling component.
+  /// Gives the keyboard to the first view with this `id` that the calling component has written, or else to that of the nearest component around it that
+  /// has one. If that view can't have it, the first one inside of it that can gets it.
   intrinsic func to(id: string)
   /// Takes the keyboard away from whatever has it.
   intrinsic func clear()

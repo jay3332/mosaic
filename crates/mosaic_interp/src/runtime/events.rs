@@ -391,17 +391,25 @@ impl Runtime {
             return;
         };
         let window = caller.inst().window;
-        let mut nodes = Vec::new();
         let gives_id = |layer: &LayerPlan| {
             let styles = self.facts.styles.borrow();
             let base = &styles.list()[layer.style].base;
             base.iter().any(|(prop, _)| *prop == PropId::Id)
         };
-        nodes_named_by(&caller, &caller, &gives_id, &mut nodes);
         let scene = self.scene_of(window);
         let named =
             |node: &NodeId| scene.prop(*node, PropId::Id) == mosaic_scene::Value::Str(id.clone());
-        let Some(found) = nodes.into_iter().find(named) else {
+        // The component itself, and then those around it, one after the other.
+        let mut around = Some(caller);
+        let mut found = None;
+        while let Some(comp) = around.filter(|comp| found.is_none() && !comp.gone.get()) {
+            let mut nodes = Vec::new();
+            nodes_named_by(&comp, &comp, &gives_id, &mut nodes);
+            found = nodes.into_iter().find(named);
+            let site = comp.inst().handler_scope.as_ref();
+            around = site.map(|site| site.instance().clone());
+        }
+        let Some(found) = found else {
             self.focus_finds_nothing(&id);
             return;
         };
@@ -414,7 +422,7 @@ impl Runtime {
     fn focus_finds_nothing(&mut self, id: &Str) {
         let warning = Warning {
             message: format!(
-                "`focus.to({:?})` finds nothing: no view that this component writes has the `id`",
+                "`focus.to({:?})` finds nothing: no view that this component or one around it writes has the `id`",
                 id.as_str()
             ),
             span: Span::default(),

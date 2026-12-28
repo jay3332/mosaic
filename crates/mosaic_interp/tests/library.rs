@@ -1637,6 +1637,11 @@ fn private_members() {
 }
 
 #[test]
+fn focus_rules() {
+    check("focus.mos", include_str!("library/focus.mos"), "");
+}
+
+#[test]
 fn views() {
     check("views.mos", include_str!("library/views.mos"), VIEWS);
 }

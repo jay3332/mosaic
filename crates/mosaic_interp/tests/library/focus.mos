@@ -1,0 +1,84 @@
+component Sender {
+  property id: string
+  consume focus
+  Button(on click => focus.to(id)) { "Go to $id" }
+}
+component Holder {
+  property children: View
+  Column {
+    TextField(label: "Private", value: "", id: "private", on change(v) => print(v))
+    children
+  }
+}
+component Own {
+  consume focus
+  Column {
+    TextField(label: "Mine", value: "", id: "both", on change(v) => print(v))
+    Button(on click => focus.to("both")) { "Own" }
+  }
+}
+func sent(id: string) -> View { Sender(id) }
+
+component Outside {
+  Column {
+    TextField(label: "Name", value: "", id: "name", on change(v) => print(v))
+    TextField(label: "Both", value: "", id: "both", on change(v) => print(v))
+    Holder {
+      Row {
+        Sender("name")
+        Sender("private")
+      }
+    }
+    Column { sent("both") }
+    Own()
+  }
+}
+
+/// It goes on in the components around the one that calls, but never inside of others.
+test "the focus of what is around" {
+  let view = render Outside()
+  let has = (label: string) => view.find(.text_field, label).focused
+  view.find(.button, "Go to name").click()
+  expect has("Name")
+  view.find(.button, "Go to both").click()
+  expect has("Both")
+  view.find(.button, "Own").click()
+  expect has("Mine")
+  view.find(.button, "Go to private").click()
+  expect !has("Private")
+}
+
+component Tiles {
+  state log = ""
+  property tiles_only: bool = false
+  Column {
+    Button(on click => log += "a") { "First" }
+    Button(focusable: false, on click => log += "b") { "Left out" }
+    Button(focusable: false, tab_index: 1, on click => log += "c") { "Left out, too" }
+    Row(focus_group: .horizontal, role: .group, label: "Group") {
+      Button(on click => log += "d") { "One" }
+      Button(focusable: tiles_only, on click => log += "e") { "Two" }
+      Button(on click => log += "f") { "Three" }
+    }
+    Text("log: $log")
+  }
+}
+
+/// A control with `focusable: false` is no stop, neither for Tab nor for the arrows of a group.
+test "controls that are no stops" {
+  let view = render Tiles()
+  let focused = () => view.find_all(.button).filter(b => b.focused).map(b => b.label).join(", ")
+  view.press(.tab)
+  expect focused() == "First"
+  view.press(.tab)
+  expect focused() == "One"
+  view.press(.right)
+  expect focused() == "Three"
+  view.find(.button, "Left out").click()
+  expect view.has(.text, "log: b")
+  let other = render Tiles(tiles_only: true)
+  other.press(.tab)
+  other.press(.tab)
+  other.press(.right)
+  expect other.find(.button, "Two").focused
+}
