@@ -504,7 +504,7 @@ impl Element {
     }
 
     /// What the HTML says about the state of the view.
-    pub fn meaning(&self, node: &Node, layer: &Layer<'_>) -> Meaning {
+    pub fn meaning(&self, node: &Node) -> Meaning {
         let is_button = self.tag == "button" && self.role.is_none();
         Meaning {
             has_disabled: self.has_disabled,
