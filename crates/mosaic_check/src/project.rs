@@ -5,6 +5,7 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use mosaic_base::source::without_ending;
 use mosaic_base::{FileId, IndexVec, SourceMap, Span, define_index};
+use mosaic_package::Standards;
 use mosaic_syntax::Parsed;
 
 use crate::assets::Elsewhere;
@@ -75,6 +76,8 @@ pub struct Project {
     pub(crate) files: IndexVec<FileIx, File>,
     /// What is in the folders with assets.
     pub(crate) listed: crate::assets::Listed,
+    /// `[standards]` in the `mosaic.toml` of the package that is built.
+    standards: Standards,
 }
 
 define_index! {
@@ -107,6 +110,7 @@ impl Project {
             packages: IndexVec::new(),
             files: IndexVec::new(),
             listed: Default::default(),
+            standards: Standards::default(),
         };
         project.packages.push(Package {
             name: "std".into(),
@@ -210,6 +214,26 @@ impl Project {
     /// Says in which language the texts of a package are written, by the value in its `mosaic.toml`. Otherwise that is English.
     pub fn set_language(&mut self, package: PackageId, tag: &str, span: Span) {
         self.packages[package].language = Some((tag.into(), span));
+    }
+
+    /// Says which standards the program is to meet, as `[standards]` in the `mosaic.toml` of the package that is built does.
+    ///
+    /// ```
+    /// use mosaic_check::package::{Standards, Wcag};
+    ///
+    /// let code = "component A { Text(\"b\", color: raw #dddddd, background: raw #ffffff) }\n";
+    /// let mut project = mosaic_check::Project::single("a.mos", code);
+    /// assert!(mosaic_check::check(&project).is_ok());
+    /// project.set_standards(Standards { wcag: Some(Wcag::V22), ..Standards::default() });
+    /// assert!(!mosaic_check::check(&project).is_ok());
+    /// ```
+    pub fn set_standards(&mut self, standards: Standards) {
+        self.standards = standards;
+    }
+
+    /// The standards that the program is to meet.
+    pub fn standards(&self) -> Standards {
+        self.standards
     }
 
     /// Adds the translations of a package into a language. `path` is how messages show the file: `languages/de.toml`. It isn't one of

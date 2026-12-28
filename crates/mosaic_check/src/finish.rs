@@ -269,6 +269,7 @@ impl<'a> Checker<'a> {
             let parsed = self.parsed(file);
             self.diagnostics.extend(parsed.diagnostics.iter().cloned());
         }
+        self.raise_for_standards();
         self.diagnostics
             .sort_by_key(|d| (d.span.file, d.span.start, d.span.end, d.code));
         self.diagnostics

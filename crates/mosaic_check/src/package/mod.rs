@@ -13,6 +13,6 @@ mod tests;
 
 pub use load::{LANGUAGES, Loaded, LoadedPackage, Loader, load};
 pub use mosaic_package::{
-    Dependency, Link, LinkSettings, Lock, LockedVersion, Manifest, Publish, Source, Version,
-    read_manifest,
+    Dependency, Link, LinkSettings, Lock, LockedVersion, Manifest, Publish, Source, Standards,
+    Version, Wcag, read_manifest,
 };
