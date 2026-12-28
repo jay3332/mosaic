@@ -1,0 +1,24 @@
+// The value of a `provide` is a piece of the views, and is evaluated with them, also if nobody reads it.
+context each: int = 0
+
+component App {
+  state stock = 2
+  Column {
+    provide each = 100 / stock {
+      Text("stock $stock")
+    }
+    Button("go", on click => stock -= 1)
+  }
+}
+
+test "script" {
+  let view = render App()
+  for _ in 0..<3 {
+    print(view.text.words().join(" "))
+    view.find(.button, "go").click()
+  }
+}
+
+// prints "stock 2 go"
+// prints "stock 1 go"
+// stops with int.divide_by_zero

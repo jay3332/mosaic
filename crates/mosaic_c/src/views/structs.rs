@@ -116,6 +116,12 @@ impl<'c, 'p> Views<'c, 'p> {
                 lines.push(format!("const {name}_calls *calls"));
             }
             lines.push("mos_source source".into());
+            if plan.may_stop != 0 {
+                lines.push("uint32_t heard".into());
+            }
+        }
+        if plan.shared() != 0 {
+            lines.push(format!("bool is_old[{}]", plan.shared()));
         }
         if !plan.events.is_empty() {
             lines.push(format!("const {}_events *on", plan.name));

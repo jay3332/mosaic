@@ -5,7 +5,7 @@ use std::fmt::Write;
 use mosaic_ir::{CellId, CellKind, CompId, CompKind};
 
 use super::inst::links_of;
-use super::plan::{How, Plan, Source};
+use super::plan::{How, Plan, Remembered, Source};
 use super::site::Site;
 use super::structs::DRESS;
 use super::text::{Text, not};
@@ -13,6 +13,13 @@ use super::{Views, declared, flag_of};
 use crate::file::Pieces;
 use crate::items::{Item, Needs, Op};
 use crate::types::layout::Repr;
+
+/// Takes a bit away that several share, and marks each of them.
+pub(super) fn mark_all(frame: &str, bit: &str) -> String {
+    format!(
+        "if ({frame}.stale & {bit}) {frame}.stale &= ~(uint32_t){bit}, memset(self->is_old, true, sizeof self->is_old);"
+    )
+}
 
 impl<'c, 'p> Views<'c, 'p> {
     /// The empty `Load`.
@@ -165,17 +172,28 @@ impl<'c, 'p> Views<'c, 'p> {
             };
             let from = plan.from.get(&cell).cloned().unwrap_or_default();
             let tells = plan.tells.get(&cell).map(|bit| bit | plan.any());
+            let mark = plan.mark_of(Remembered::Cell(cell), bit);
             let body = t.aside(1, |t| {
-                t.line(&format!("self->inst.frame.stale &= ~(uint32_t){bit_name};"));
+                t.line(&match &mark {
+                    None => format!("self->inst.frame.stale &= ~(uint32_t){bit_name};"),
+                    Some(mark) => format!("{mark} = false;"),
+                });
                 for look in links_of(plan, &from) {
                     t.line(&format!("{look};"));
                 }
                 let value = t.value(&site, code, "value");
                 self.store_computed(t, value, &place, &flag, tells, plan);
+                if plan.may_stop & bit != 0 {
+                    t.line(&format!("self->heard &= ~(uint32_t){bit_name};"));
+                }
             });
-            t.line(&format!(
-                "if (self->inst.frame.stale & {bit_name}{given}) {{"
-            ));
+            if mark.is_some() {
+                t.line(&mark_all("self->inst.frame", &bit_name));
+            }
+            t.line(&match &mark {
+                None => format!("if (self->inst.frame.stale & {bit_name}{given}) {{"),
+                Some(mark) => format!("if ({mark}{given}) {{"),
+            });
             t.out.push_str(&body);
             t.line("}");
             let by_pointer = cx.layouts.get(plan.comp.cells[cell].ty).by_pointer();
@@ -229,10 +247,17 @@ impl<'c, 'p> Views<'c, 'p> {
         };
         let set = self.set_new(&mut t.needs, value.ty, place, flag, "now");
         let drop = cx.drop(&mut t.needs, value.ty, "now");
+        // Who has heard of it already looks at it anyway.
+        let heard = plan.may_stop & bits;
+        let new = if heard == 0 {
+            String::new()
+        } else {
+            format!("if (!(self->heard & {})) ", plan.bit_names(heard))
+        };
         let body = t.aside(1, |t| {
             t.line(&format!("{set};"));
             t.line(&format!(
-                "self->inst.frame.dirty |= {};",
+                "{new}self->inst.frame.dirty |= {};",
                 plan.bit_names(bits)
             ));
         });

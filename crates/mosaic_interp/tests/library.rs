@@ -1668,6 +1668,11 @@ fn views_below_the_prompt() {
 }
 
 #[test]
+fn a_program_that_is_no_app_asks() {
+    check("ask_alone.mos", include_str!("library/ask_alone.mos"), "");
+}
+
+#[test]
 fn simd() {
     check("simd.mos", include_str!("library/simd.mos"), "");
 }

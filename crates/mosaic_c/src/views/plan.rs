@@ -326,6 +326,10 @@ pub(crate) struct Plan<'p> {
     /// For cells of a service that others read: what `dirty` gets when it has another value. For a service, the first bits are for the cells of its
     /// interface in their order, and the next one says that anything has changed.
     pub tells: BTreeMap<CellId, u32>,
+    /// Of the bits for computed cells of a service, those whose code can stop the program. Followers hear that such a cell may have another value, and
+    /// ask for it if they need it: `if shop.stock > 0 { shop.price_of_each }`. It isn't computed for them. In `heard` is which they have heard of
+    /// since it was computed last.
+    pub may_stop: u32,
     /// Values that are provided by the instance itself, by position: the bit that says that they have to be computed, which is also the one in
     /// `dirty` for one that has changed.
     pub gives: BTreeMap<u32, u32>,
@@ -338,6 +342,14 @@ pub(crate) struct Plan<'p> {
     /// Whether they use its width, and its height, as `mos_node_watch_size` takes them.
     pub sides: (bool, bool),
     pub problems: Vec<Problem>,
+}
+
+/// A value that an instance computes when it is needed, and keeps.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Remembered {
+    Cell(CellId),
+    /// What a `provide` at this position gives.
+    Given(u32),
 }
 
 impl<'p> Plan<'p> {
@@ -388,6 +400,28 @@ impl<'p> Plan<'p> {
     /// Every bit of computed cells and provided values.
     pub fn all_stale(&self) -> u32 {
         (self.stale.values().chain(self.gives.values())).fold(0, |all, bit| all | bit)
+    }
+
+    /// The cells and provided values that have this bit of `stale`, if they are several. There are only so many bits.
+    fn sharing(&self, bit: u32) -> Vec<Remembered> {
+        let cells = (self.stale.iter()).map(|(cell, b)| (Remembered::Cell(*cell), *b));
+        let given = (self.gives.iter()).map(|(pos, b)| (Remembered::Given(*pos), *b));
+        let found: Vec<_> = (cells.chain(given))
+            .filter(|(_, b)| *b == bit)
+            .map(|(of, _)| of)
+            .collect();
+        if found.len() > 1 { found } else { Vec::new() }
+    }
+
+    /// How many share a bit.
+    pub fn shared(&self) -> usize {
+        self.sharing(1 << (super::build::BITS - 1)).len()
+    }
+
+    /// The mark of one that shares its bit: whoever finds the bit set takes it away and marks all of them.
+    pub fn mark_of(&self, of: Remembered, bit: u32) -> Option<String> {
+        let at = self.sharing(bit).iter().position(|o| *o == of)?;
+        Some(format!("self->is_old[{at}]"))
     }
 
     /// Bits in a condition behind `dirty &`.

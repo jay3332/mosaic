@@ -261,6 +261,7 @@ impl<'a> Body<'_, 'a> {
             }
         }
         self.must_have(&call, false);
+        self.c.uses_comp(comp);
         let mut values = found.values;
         let props = found.order.iter().filter_map(|prop| {
             let value = values[*prop].take()?;

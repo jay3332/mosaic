@@ -1,0 +1,46 @@
+// Inputs of an `async computed` that a function computes each time they are read, also those that aren't one number.
+struct Place { x: int, y: float }
+
+func same<T>(value: T) -> T = value
+
+component App {
+  consume clock
+  state n = 1
+  computed pair: (int, float) = (n / 2, 0.5)
+  computed place = Place(n / 2, 1.5)
+  computed name: string? = if n > 2 { "n$n" } else { none }
+  async func load(a: (int, float), b: Place, c: string?) -> string {
+    print("load ${a.0} ${a.1} ${b.x} ${b.y} ${c ?? "none"}")
+    await clock.sleep(10ms)
+    return "${a.0 + b.x}"
+  }
+  async computed text = load(pair, place, name)
+  Column {
+    Button("go", on click => n += 1)
+    match text {
+      case .ready(value) => Text("ready $value")
+      case _ => Text("loading")
+    }
+  }
+}
+
+test "script" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  for _ in 0..<4 {
+    clock.advance(20ms)
+    print(view.text.words().join(" "))
+    view.find(.button, "go").click()
+  }
+}
+
+// prints "load 0 0.5 0 1.5 none"
+// prints "go ready 0"
+// prints "load 1 0.5 1 1.5 none"
+// prints "go ready 2"
+// prints "load 1 0.5 1 1.5 n3"
+// prints "go ready 2"
+// prints "load 2 0.5 2 1.5 n4"
+// prints "go ready 4"
+// prints "load 2 0.5 2 1.5 n5"
+// ends
