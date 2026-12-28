@@ -207,7 +207,7 @@ fn test_blocks_in_node() {
 /// Any other program, or all in a folder, to look into something: `FILE=…`.
 #[test]
 #[ignore = "needs a file"]
-fn test_blocks_of_a_file() {
+fn test_blocks_of_a_file_in_node() {
     let file = std::env::var("FILE").expect("FILE is the path of a program");
     let mut files = vec![file.clone()];
     if let Ok(folder) = std::fs::read_dir(&file) {

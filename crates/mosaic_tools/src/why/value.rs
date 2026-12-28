@@ -2,9 +2,9 @@
 
 use mosaic_abi::{
     Align, Anchor, Axis, Blend, Cursor, Extent, Fit, InputKind, Justify, LineStyle, Live, Overflow,
-    PropId, Role, Sticky, TextAlign, TextDirection, TextWrap, Tristate, ValueKind,
+    Part, PropId, Role, Sticky, TextAlign, TextDirection, TextWrap, Tristate, ValueKind,
 };
-use mosaic_scene::{Motion, Paint, Tracks, Value};
+use mosaic_scene::{Motion, Motions, Paint, Tracks, Value};
 
 /// A value of a property: `#1f6feb`, `16px`, `.center`. What has no short form is told in words.
 pub(crate) fn written(prop: PropId, value: &Value) -> String {
@@ -46,7 +46,8 @@ pub(crate) fn written(prop: PropId, value: &Value) -> String {
             layers.collect::<Vec<_>>().join(", ")
         }
         Value::Motion(motion) => motion_of(motion),
-        Value::Transition(transition) => motion_of(&transition.motion),
+        Value::Motions(motions) => motions_of(motions),
+        Value::Transition(transition) => motions_of(&transition.motion),
         Value::Tracks(tracks) => match &**tracks {
             Tracks::Count(count) => count.to_string(),
             Tracks::Fit { min, most, fills } => {
@@ -112,6 +113,18 @@ fn paint_of(paint: &Paint) -> String {
     }
 }
 
+/// One motion if all parts have the same, and otherwise that of each.
+fn motions_of(motions: &Motions) -> String {
+    if *motions == Motions::from(motions.place) {
+        return motion_of(&motions.place);
+    }
+    let parts = Part::ALL.map(|part| {
+        let name = format!("{part:?}").to_lowercase();
+        format!("{name}: {}", motion_of(&motions.of(part)))
+    });
+    parts.join(", ")
+}
+
 fn motion_of(motion: &Motion) -> String {
     match motion {
         Motion::Instant => "at once".to_owned(),
@@ -123,6 +136,9 @@ fn motion_of(motion: &Motion) -> String {
             number_of(*stiffness),
             number_of(*damping)
         ),
+        Motion::Steps {
+            count, duration, ..
+        } => format!("{count} steps in {}ms", number_of(*duration)),
     }
 }
 
