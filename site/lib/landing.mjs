@@ -47,7 +47,7 @@ export function landing({ root, command, repository, highlight, href, picture })
 ${corner}
 <div class=says>
 <p class=say>One program for the web, desktop, phones and terminals.</p>
-<p class=acts>${go('guide/', 'Read the guide')}${go('tutorials/', 'Build something small', ' quiet')}</p>
+<p class=acts>${go('guide/', 'Read the guide')}${go('play/', 'Try it in your browser', ' quiet')}${go('tutorials/', 'Build something small', ' quiet')}</p>
 </div>
 ${strip()}
 </section>

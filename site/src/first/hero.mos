@@ -1,5 +1,6 @@
 //! What Mosaic is, in letters that are as wide as the window.
 
+import address.{playground}
 import floor.{tablet}
 import go.{Go}
 import pieces.{Picture, Piece, Pieces, logo}
@@ -50,13 +51,15 @@ export component Hero {
           max_width: sizes.say * 14,
         )
         if window.width >= 480px {
-          Row(gap: raw 10px) {
+          Flow(gap: raw 10px, line_gap: raw 10px) {
             Go("Read the guide", to: "/guide")
+            Go("Try it in your browser", to: playground, quiet: true)
             Go("Build something small", to: "/tutorials", quiet: true)
           }
         } else {
           Column(gap: raw 10px, width: .fill) {
             Go("Read the guide", to: "/guide", size: .wide)
+            Go("Try it in your browser", to: playground, quiet: true, size: .wide)
             Go("Build something small", to: "/tutorials", quiet: true, size: .wide)
           }
         }

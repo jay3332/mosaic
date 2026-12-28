@@ -1,5 +1,7 @@
 //! All pages of the site: what stands beside each of them, and what comes before and after it.
 
+import address.{playground}
+
 export struct Entry {
   path: string
   title: string
@@ -58,6 +60,7 @@ export const hubs: List<(string, List<string>)> = [
   ("Tutorials", ["/tutorials"]),
   ("Reference", ["/reference", "/spec"]),
   ("Examples", ["/examples"]),
+  ("Playground", [playground]),
   ("Agents", ["/agents"]),
 ]
 

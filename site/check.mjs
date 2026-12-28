@@ -84,6 +84,8 @@ for (const { file, href, loads } of links) {
   const url = new URL(href, base);
   const path = decodeURIComponent(url.pathname.slice(1));
   const target = path === '' || path.endsWith('/') ? `${path}index.html` : files.has(path) ? path : `${path}.html`;
+  // `playground/page.mjs` puts the playground there after this has looked.
+  if (target === 'play/index.html' && !files.has(target)) continue;
   if (!files.has(target)) report(file, `${href} leads nowhere`);
   else if (url.hash && target.endsWith('.html') && !ids.get(target).has(decodeURIComponent(url.hash.slice(1)))) report(file, `${href}: that page has no such place`);
 }

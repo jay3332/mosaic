@@ -9,7 +9,7 @@ import { mark, piece } from './pieces.mjs';
 
 /** The parts of the site, in the order of the bar at the top. The specification is part of the reference there. The menu of a phone has
     those that are `small` too. */
-const BAR = [['guide/', 'Guide'], ['tutorials/', 'Tutorials'], ['reference/', 'Reference'], ['examples/', 'Examples'], ['agents/', 'Agents'], ['status', 'What works', true]];
+const BAR = [['guide/', 'Guide'], ['tutorials/', 'Tutorials'], ['reference/', 'Reference'], ['examples/', 'Examples'], ['play/', 'Playground'], ['agents/', 'Agents'], ['status', 'What works', true]];
 
 export function layout({ site, root, command, address, repository, assets, highlight }) {
   const logo = mark();

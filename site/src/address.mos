@@ -3,3 +3,5 @@
 /// Where the site is. Its pages are loaded from here, and its pictures.
 export const site: string = "https://jay3332.github.io/mosaic"
 export const repository: string = "https://github.com/jay3332/mosaic"
+/// A page of its own beside this program, in which one tries Mosaic without installing it.
+export const playground: string = "$site/play/"
