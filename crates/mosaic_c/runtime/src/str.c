@@ -458,15 +458,20 @@ mos_chars mos_str_chars(mos_str s) {
   return out;
 }
 
-mos_str mos_str_from_chars(mos_chars chars) {
+mos_str mos_str_from_chars_at(const mos_char *chars, uint32_t count) {
   uint64_t bytes = 0;
-  MOS_EACH(mos_char, c, chars) bytes += *c < 0x80 ? 1 : *c < 0x800 ? 2 : *c < 0x10000 ? 3 : 4;
-  check_length(bytes, chars->head.count);
-  if (bytes < 2) return bytes ? one_character((char)chars->at[0]) : MOS_EMPTY;
-  mos_str s = mos_str_alloc((uint32_t)bytes, chars->head.count);
+  MOS_EACH_OF(mos_char, c, chars, count) bytes += *c < 0x80 ? 1 : *c < 0x800 ? 2 : *c < 0x10000 ? 3 : 4;
+  check_length(bytes, count);
+  if (bytes < 2) return bytes ? one_character((char)chars[0]) : MOS_EMPTY;
+  mos_str s = mos_str_alloc((uint32_t)bytes, count);
   char *out = s->text;
-  MOS_EACH(mos_char, c, chars) out += encode(out, *c);
+  MOS_EACH_OF(mos_char, c, chars, count) out += encode(out, *c);
   return s;
+}
+mos_str mos_str_from_chars(mos_chars chars) { return mos_str_from_chars_at(chars->at, chars->head.count); }
+mos_str mos_str_from_chars_part(mos_chars chars, int32_t start, int32_t end) {
+  mos_cut part = mos_cut_of(chars->head.count, start, end);
+  return mos_str_from_chars_at(chars->at + part.from, part.count);
 }
 
 mos_bytes mos_str_to_bytes(mos_str s) {
@@ -491,9 +496,14 @@ bool mos_utf8_valid(const char *text, size_t bytes) {
   return true;
 }
 
-mos_str mos_str_from_bytes(mos_bytes bytes) {
-  if (!mos_utf8_valid((const char *)bytes->at, bytes->head.count)) return NULL;
-  return mos_str_utf8((const char *)bytes->at, bytes->head.count);
+mos_str mos_str_from_bytes_at(const uint8_t *bytes, uint32_t count) {
+  if (!mos_utf8_valid((const char *)bytes, count)) return NULL;
+  return mos_str_utf8((const char *)bytes, count);
+}
+mos_str mos_str_from_bytes(mos_bytes bytes) { return mos_str_from_bytes_at(bytes->at, bytes->head.count); }
+mos_str mos_str_from_bytes_part(mos_bytes bytes, int32_t start, int32_t end) {
+  mos_cut part = mos_cut_of(bytes->head.count, start, end);
+  return mos_str_from_bytes_at(bytes->at + part.from, part.count);
 }
 
 // Colors as text -----------------------------------------------------------------------------------------------------

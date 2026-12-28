@@ -520,6 +520,7 @@ impl<'p> Fun<'_, 'p> {
         self.enter();
         let (names, all) = shape.names();
         self.names = names;
+        self.given = shape.captures as usize + all.len();
         if shape.captures > 0
             && let Some(func) = shape.func
         {

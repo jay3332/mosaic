@@ -161,8 +161,12 @@ MOS_LIST(mos_strs, mos_str, mos_strings)
 
 mos_chars mos_str_chars(mos_str s);
 mos_str mos_str_from_chars(mos_chars chars);
+mos_str mos_str_from_chars_at(const mos_char *chars, uint32_t count);
+mos_str mos_str_from_chars_part(mos_chars chars, int32_t start, int32_t end); // of `slice`, without making it
 mos_bytes mos_str_to_bytes(mos_str s);
 mos_str mos_str_from_bytes(mos_bytes bytes); // null when they aren't UTF-8
+mos_str mos_str_from_bytes_at(const uint8_t *bytes, uint32_t count);
+mos_str mos_str_from_bytes_part(mos_bytes bytes, int32_t start, int32_t end);
 mos_strs mos_str_split(mos_str s, mos_str separator);
 mos_strs mos_str_graphemes(mos_str s);
 int32_t mos_str_cells(mos_str s); // of a terminal

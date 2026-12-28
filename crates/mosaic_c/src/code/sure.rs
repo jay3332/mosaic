@@ -90,6 +90,9 @@ impl Search<'_, '_, '_> {
 
     /// Whether a local is a list from before the loop that keeps its number of items.
     fn is_list(&self, spot: &Spot) -> bool {
+        if self.fun.opened_part(spot).is_some() {
+            return true;
+        }
         let found = self.fun.spot(spot);
         found.is_some_and(|(_, ty)| matches!(self.fun.cx.layouts.get(ty).repr, Repr::List(_)))
             && !self.changed.has(spot)
@@ -124,6 +127,9 @@ impl Search<'_, '_, '_> {
                 let (list, _) = self
                     .asks(e, "list.count")
                     .filter(|(list, _)| self.is_list(list))?;
+                if let Some((_, count)) = self.fun.opened_part(&list) {
+                    return Some(Reach::One(format!("(int32_t){count}")));
+                }
                 let (place, _) = self.fun.spot(&list)?;
                 Some(Reach::One(format!(
                     "(int32_t){}->head.count",

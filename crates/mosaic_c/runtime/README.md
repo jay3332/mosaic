@@ -139,6 +139,8 @@ A pointer into a block is only valid until the next thing that can change or dro
 
 **Where all positions are known before a counted loop**, one check stands before it, and the loop is there twice: `if (mos_span_within(…, count)) { … at[mos_sure_index(…)] … } else { … at[mos_index(…)] … }`. A `mos_span` is the smallest and the largest value that a number can have in the loop, worked out from the ends of the loops around it. The second loop stops where the program says it, with everything that it did before. Programs for development and with `--optimize size` have only the second one.
 
+**A part that is only read** is no list: `mos_cut row = mos_cut_of(cells->head.count, a, b);`, then `cells->at + row.from` and `row.count`, or `MOS_EACH_OF(double, x, cells->at + row.from, row.count)`. The list has to keep an owner and may not change meanwhile.
+
 ## 6. Maps and sets
 
 `MOS_MAP(Name, K, V, HASH, SAME, KEEP_K, DROP_K, KEEP_V, DROP_V)` and `MOS_SET(Name, K, HASH, SAME, KEEP, DROP)`. The parameters take *pointers*; `MOS_STR_HASH`, `MOS_HASH_INT`, `MOS_SAME`, `MOS_KEEP`, `MOS_NOTHING` … are ready. Keys are always borrowed, values given.

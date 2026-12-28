@@ -84,6 +84,19 @@ pub(crate) struct Opened {
     at: Option<String>,
     /// The number of items, when the loop needs it.
     count: Option<String>,
+    /// It is no list, but a part of one: see `parts.rs`.
+    is_part: bool,
+}
+
+impl Opened {
+    pub fn part(spot: Spot, at: String, count: String) -> Self {
+        Self {
+            spot,
+            at: Some(at),
+            count: Some(count),
+            is_part: true,
+        }
+    }
 }
 
 /// What a loop does with one list.
@@ -277,7 +290,12 @@ impl<'p> Fun<'_, 'p> {
                 count
             });
             self.declared += 1;
-            self.opened.push(Opened { spot, at, count });
+            self.opened.push(Opened {
+                spot,
+                at,
+                count,
+                is_part: false,
+            });
         }
         before
     }
@@ -289,6 +307,12 @@ impl<'p> Fun<'_, 'p> {
 
     fn opened(&self, spot: &Spot) -> Option<&Opened> {
         self.opened.iter().find(|o| o.spot == *spot)
+    }
+
+    /// The first item and the number of a lent part.
+    pub(super) fn opened_part(&self, spot: &Spot) -> Option<(&str, &str)> {
+        let found = self.opened(spot).filter(|found| found.is_part)?;
+        Some((found.at.as_deref()?, found.count.as_deref()?))
     }
 
     /// A spot in C, with its type. It has none when it isn't there yet, or is a field of something else than a struct.
