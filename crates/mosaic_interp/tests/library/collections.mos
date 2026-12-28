@@ -16,9 +16,9 @@ test "lists are values" {
   expect second == [9, 5, 3, 4]
   expect second.pop() == 4
   expect List.filled(2, "x") == ["x", "x"]
-  expect first.slice(1) == [2, 3] && first.slice(-5, 99) == first && first.slice(2, 1) == []
+  expect first.slice(1) == [2, 3] && first.slice(0 - 5, 99) == first && first.slice(2, 1) == []
   expect first.concat([4]) == [1, 2, 3, 4]
-  expect first.get(3) == none && first.get(-1) == none
+  expect first.get(3) == none && first.get(0 - 1) == none
   expect ["a", "b"].join("-") == "a-b"
 }
 

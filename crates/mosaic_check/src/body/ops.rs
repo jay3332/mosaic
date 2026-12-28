@@ -706,7 +706,7 @@ impl<'a> Body<'_, 'a> {
 }
 
 /// The number that is written there, with its sign.
-fn written_number(e: &Expr) -> Option<i128> {
+pub(super) fn written_number(e: &Expr) -> Option<i128> {
     match &e.kind {
         ExprKind::Const(Const::Int(value)) => Some(*value),
         ExprKind::Unary(UnaryOp::Neg, of) => written_number(of).map(|value| -value),
