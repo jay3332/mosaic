@@ -1027,6 +1027,20 @@ fn seams() {
     );
 }
 
+#[test]
+fn guarded() {
+    check(
+        "guarded.mos",
+        include_str!("library/guarded.mos"),
+        "part of 2\npart of 50",
+    );
+}
+
+#[test]
+fn lazy() {
+    check("lazy.mos", include_str!("library/lazy.mos"), "");
+}
+
 /// Shows what the tests of any other program print, and why one fails, to look into something: `FILE=…`.
 #[test]
 #[ignore = "needs a file"]

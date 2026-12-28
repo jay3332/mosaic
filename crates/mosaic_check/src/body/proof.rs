@@ -5,7 +5,7 @@
 
 use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::{
-    CellId, Const, Conversion, Expr, ExprKind, Iter, LocalId, Pattern, PatternVar, Place,
+    CellId, CellKind, Const, Conversion, Expr, ExprKind, Iter, LocalId, Pattern, PatternVar, Place,
     PlaceRoot, PlaceStep, RefinedId, StmtKind, Ty, TyId, TypeTable,
 };
 
@@ -352,6 +352,33 @@ impl<'a> Body<'_, 'a> {
         if self.flow.on {
             self.flow.facts.effect(&self.c.terms);
         }
+    }
+
+    /// Checks the code of `exit`, which runs once more when the view leaves. The conditions around the view may no longer hold then. Only the names
+    /// that a view binds keep their values.
+    pub(super) fn when_leaving<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let Some(comp) = self.comp().filter(|_| self.flow.on) else {
+            return f(self);
+        };
+        let cells = &self.c.program.comps[comp].cells;
+        let bound = self.flow.cells.iter();
+        let bound = bound
+            .filter(|(cell, _)| matches!(cells[**cell].kind, CellKind::Bound | CellKind::Item));
+        let bound: Vec<Term> = bound.map(|(_, term)| *term).collect();
+        let before = self.flow.fork();
+        let reported = self.c.diagnostics.len();
+        self.flow.facts.later(&self.c.terms, &bound);
+        let result = f(self);
+        self.flow.back(before);
+        for diagnostic in &mut self.c.diagnostics[reported..] {
+            if diagnostic.code == "refine.unproved" {
+                diagnostic.notes.push(
+                    "the code of `exit` runs once more when the view leaves, and then the conditions around the view may no longer hold: ask for them in this code, as in `if … { … } else { … }`"
+                        .into(),
+                );
+            }
+        }
+        result
     }
 
     /// What the start of a loop, or the end of a block with a `defer`, says about variables that code there assigns.

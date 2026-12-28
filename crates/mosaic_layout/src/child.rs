@@ -248,7 +248,7 @@ impl<'a, T: Tree> Child<'a, T> {
         } else if self.has(Flags::SCROLLS) {
             self.style().border_y()
         } else {
-            self.style().inset_y()
+            self.style().inset_y() - self.style().loose
         }
     }
 

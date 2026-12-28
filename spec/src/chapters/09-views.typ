@@ -100,8 +100,11 @@ Without `key`, a `for` is an error if its block can hold something that would th
 
 - a component with a `state`, `async computed`, `watch` or `mount`,
 - a `TextInput`, a `Scroll` or a `Layer`,
-- a view with `enter`, `exit` or `shared`,
-- a slot of the component around it.
+- a view with `exit` or `shared`, or with an `enter` that doesn't repeat `.forever` in every case,
+- a gesture with a `state`, or a `provide` that makes a service with one,
+- a slot of the component around it, or another value of the type `View` that comes from outside of the component.
+
+Views that are arguments count too, also in a list or as the result of a function: `Holder(content: Counter())` is like `Holder { Counter() }`.
 
 #error-rule("view.key")[A `for` whose block can hold something has no `key`.]
 
@@ -165,6 +168,9 @@ A `Span` can only stand directly in a `Text`. #Sec("text-spans") says what else 
 *Lazy columns.* With `lazy: true`, a `Column` that is inside a vertical `Scroll` makes the items of a `for` directly in it only when they come near the visible part. An item that is far from it is removed again, with its state, its tasks and its watches, but without a transition. One that has the focus, a press or a gesture in it, or in which a drag has begun, stays however far away it is, until that is over. The item before it and the one after it stay too, because Tab goes there, but not those between them and the visible part. When that is over, they are removed as soon as other items are made or removed. The list is laid out as if all items existed. When an item comes near again, it is made anew: its `mount` runs again. What must survive that belongs outside of the item.
 
 Without a vertical `Scroll` around the column, the window takes its place. On views that aren't in a `for` directly in the column, `lazy` has no effect.
+An implementation may make all items at once if an item isn't exactly one view.
+
+#error-rule("view.lazy", severity: "warning")[An item of a `for` in a column with `lazy` isn't exactly one view, so all items are made at once.]
 
 #choice[How far from the visible part an item is made and removed may differ, but an item that would be visible is always made before the frame is painted, and no item is removed that is closer than the height of the visible part. The height that is assumed for items that aren't made yet may differ too. It must be the average height of the items that are, or closer to their true height.]
 
@@ -286,6 +292,7 @@ A `Transition` describes a look: `opacity` and `scale` are multiplied with the v
 *`exit`* goes from the look that the view has to that of the transition, when the view is removed. It runs only if the view that it is directly in stays, or with `with_parent: true`. Meanwhile the view is painted at the place, relative to its parent, and with the size and contents that it had last. It takes part neither in layout nor in input nor in the accessibility tree. Then it is gone.
 
 The code of `exit` runs once more when the view leaves, with the values that the cells have then. So one handler can say how a view goes and take it away: the view knows it already. The names that a `for`, an `if` or a `match` binds keep the values that they had last, because there is no new item for them. So do the properties of a component that leaves, because its call doesn't run again: only a state that the code of `exit` reads itself, or through a computed value, is the new one.
+The conditions around the view may no longer hold then, so they prove nothing in this code (#sec("types-facts")). If it stops, the program goes on, and the view leaves with the value from before.
 
 - The motion is `motion` of the transition. If that is `none`, it is the token `motion.enter` or `motion.exit`. `delay` is added to the motion's own.
 - With `collapse: true`, the view's size along the main axis of its parent, and one gap next to it, are multiplied by the progress, and its contents are clipped. A leaving view with `collapse` keeps its place among its siblings until it is gone. In a parent without a main axis this is the height.

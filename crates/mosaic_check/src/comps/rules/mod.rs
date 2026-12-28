@@ -5,6 +5,7 @@ mod endless;
 mod hugs;
 mod keys;
 mod labels;
+mod lazy;
 mod missing;
 mod order;
 mod paths;
@@ -26,6 +27,7 @@ impl Checker<'_> {
     pub fn component_rules(&mut self) {
         self.orders();
         self.keys();
+        self.lazy_columns();
         self.labels();
         self.sizes();
         self.spans();

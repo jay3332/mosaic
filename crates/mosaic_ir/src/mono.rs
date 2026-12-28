@@ -30,7 +30,7 @@ use crate::{
     App, Code, CompId, CompKind, Component, ContextId, Dimension, Enum, EnumId, Explore, ExprKind,
     Extern, ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global, GlobalId, JsonOp,
     Kernel, KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId, Service, ServiceId,
-    Struct, StructId, Test, Token, TyId, background, direction, effects, locale, text,
+    Struct, StructId, Test, Token, TyId, background, direction, effects, guards, locale, text,
     visit::write,
 };
 use rewrite::Rewrite;
@@ -114,9 +114,18 @@ pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program,
     let mut new = m.finish();
     locale::resolve(&mut new, options.keep_all);
     direction::resolve(&mut new);
+    // `mono` runs again after the optimizer, and what it has seen before is done.
+    let first = new
+        .comps
+        .iter_enumerated()
+        .filter(|(_, comp)| comp.uses_size.is_none());
+    let first: BitSet = first.map(|(id, _)| id.index()).collect();
     text::record(&mut new);
     background::lift(&mut new);
     effects::compute(&mut new);
+    if guards::add(&mut new, &first) {
+        effects::compute(&mut new);
+    }
     Ok(new)
 }
 

@@ -212,6 +212,145 @@ component Page {
 >> warning name.unused 24:10 `i`: nothing uses the name `i`
 >>   fix (certain): use `_` where a value isn't needed: 24:10 `i` -> `_`
 
+## keys for everything that remembers something
+gesture Taps { event tap(n: int); state n = 0; when idle { on pointer_down { n += 1; tap(n) } } }
+gesture Press { event tap(); when idle { on pointer_down { tap() } } }
+service store { state n = 0 }
+service same { func one() -> int { return 1 } }
+component Memory { property name: string; state n = 0; Text("$name $n", on click => n += 1) }
+component Holder { property children: View; Row { children } }
+component Rows { property rows: List<View> = []; property make: (() -> View)? = none; property run: (() -> void)? = none; Text("a") }
+component Tapped { Box(use Taps(on tap(n) => print("$n"))) }
+component Waits { async computed n = later(); if n is loading { Text("a") } }
+component Watches { property n: int; watch n { print("$n") }; Text("a") }
+component Mounts { mount { print("a") }; Text("a") }
+async func later() -> int { return 1 }
+func fresh(x: string) -> View = Memory(x)
+func plain(x: string) -> View = Text(x)
+component Page {
+  property xs: List<string>
+  property view: View
+  property forever: bool
+  Column {
+    for x in xs { Holder(children: fresh(x)) }
+    for x in xs { Rows(rows: [plain(x), fresh(x)]) }
+    for x in xs { Rows(make: () => fresh(x)) }
+    for x in xs { Holder(children: view) }
+    for x in xs { Rows(rows: [view]); Text(x) }
+    for x in xs { Box(use Taps(on tap(n) => print("$x $n"))) }
+    for x in xs { Holder(use Taps(on tap(n) => print("$x $n"))) { Text(x) } }
+    for x in xs { Tapped(id: x) }
+    for x in xs { provide store = store() { Text(x) } }
+    for x in xs { Text(x); Waits() }
+    for x in xs { Watches(x.count) }
+    for x in xs { Text(x); Mounts() }
+    for x in xs { Scroll { Text(x) } }
+    for x in xs { TextInput(value: x, label: x, on change { }) }
+    for x in xs { Layer { Text(x) } }
+    for x in xs { Text(x, exit: .fade) }
+    for x in xs { Text(x, shared: x) }
+    for x in xs { Text(x, enter: Transition(opacity: 0%, repeats: if forever { .forever } else { .once })) }
+    // These have nothing to lose.
+    for x in xs { Holder(children: plain(x)) }
+    for x in xs { Rows(rows: [plain(x)], make: () => plain(x), run: () => print(x)) }
+    for x in xs { Box(use Press(on tap => print(x))) }
+    for x in xs { provide same = same() { Text(x) } }
+    for x in xs { Text(x, enter: Transition(opacity: 0%, repeats: .forever)) }
+    for x in xs { Text(x, enter: if forever { Transition(opacity: 0%, repeats: .forever) } else { Transition(scale: 0%, repeats: .forever) }) }
+    let line = Text("a line")
+    for x in xs { Text(x); line }
+    let counter = Memory("a")
+    for x in xs { Text(x); counter }
+  }
+}
+>> view.key 20:5 `for x in xs`: this shows `fresh`, which holds `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 20:16 `` -> ` key x`
+>> view.key 21:5 `for x in xs`: this shows `fresh`, which holds `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 21:16 `` -> ` key x`
+>> view.key 22:5 `for x in xs`: this shows `fresh`, which holds `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 22:16 `` -> ` key x`
+>> view.key 23:5 `for x in xs`: this shows a view that can be anything, also one with a state, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 23:16 `` -> ` key x`
+>> view.key 24:5 `for x in xs`: this shows a view that can be anything, also one with a state, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 24:16 `` -> ` key x`
+>> view.key 25:5 `for x in xs`: this shows `Taps`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 25:16 `` -> ` key x`
+>> view.key 26:5 `for x in xs`: this shows `Taps`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 26:16 `` -> ` key x`
+>> view.key 27:5 `for x in xs`: this shows `Tapped`, which holds `Taps`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 27:16 `` -> ` key x`
+>> view.key 28:5 `for x in xs`: this shows the service `store`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 28:16 `` -> ` key x`
+>> view.key 29:5 `for x in xs`: this shows `Waits`, which loads `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 29:16 `` -> ` key x`
+>> view.key 30:5 `for x in xs`: this shows `Watches`, which has a `watch`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 30:16 `` -> ` key x`
+>> view.key 31:5 `for x in xs`: this shows `Mounts`, which has a `mount`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 31:16 `` -> ` key x`
+>> view.key 32:5 `for x in xs`: this shows a `Scroll`, which has a position, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 32:16 `` -> ` key x`
+>> view.key 33:5 `for x in xs`: this shows a `TextInput`, which has a cursor, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 33:16 `` -> ` key x`
+>> view.key 34:5 `for x in xs`: this shows a `Layer`, which can be open, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 34:16 `` -> ` key x`
+>> view.key 35:5 `for x in xs`: this shows a view with `exit`, which moves when it comes or goes, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 35:16 `` -> ` key x`
+>> view.key 36:5 `for x in xs`: this shows a view with `shared`, which moves to its new place, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 36:16 `` -> ` key x`
+>> view.key 37:5 `for x in xs`: this shows a view with `enter`, which moves when it comes or goes, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 37:16 `` -> ` key x`
+>> view.key 48:5 `for x in xs`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 48:16 `` -> ` key x`
+
+## keys where components contain each other
+component Counter { state n = 0; Text("$n", on click => n += 1) }
+component A { property n: int; Column { if n > 0 { B(n - 1) }; if n >= 0 { Counter() } } }
+component B { property n: int; if n > 0 { A(n - 1) } }
+component C { property n: int; if n > 0 { D(n - 1) } }
+component D { property n: int; Column { if n > 0 { C(n - 1) } } }
+component Page {
+  property xs: List<int>
+  Column {
+    for x in xs { A(x) }
+    for x in xs { B(x) }
+    for x in xs { C(x) }
+    for x in xs { D(x) }
+  }
+}
+>> view.key 9:5 `for x in xs`: this shows `A`, which holds `Counter`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 9:16 `` -> ` key x`
+>> view.key 10:5 `for x in xs`: this shows `B`, which holds `A`, which holds `Counter`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 10:16 `` -> ` key x`
+
+## lazy columns that make everything
+func line(i: int) -> View = Text("$i")
+component Page {
+  property view: View
+  func own(i: int) -> View = Text("$i")
+  Scroll {
+    Column(lazy: true) { for i in 0..<9 { Text("$i") } }
+    Column(lazy: true) { for i in 0..<9 { Column { Text("$i"); Divider() } } }
+    Column(lazy: false) { for i in 0..<9 { Text("$i"); Divider() } }
+    Column(lazy: true) { view }
+    Column(lazy: true) { for i in 0..<9 { Text("$i"); Divider() } }
+    Column(lazy: true) { for i in 0..<9 { if i == 0 { Text("first") } else { Text("$i") } } }
+    Column(lazy: true) { for i in 0..<9 { match i { case 0 => Text("first"); case _ => Text("$i") } } }
+    Column(lazy: true) { for i in 0..<9 { line(i) } }
+    Column(lazy: true) { for i in 0..<9 { own(i) } }
+    Column(lazy: true) { for i in 0..<9 { for k in 0..<i { Text("$k") } } }
+  }
+}
+>> warning view.lazy 10:18 `true`: this has no effect, and all items are made at once: an item of the `for` is more than one view
+>>   note: put one view around everything that belongs to an item, such as a `Column`
+>> warning view.lazy 11:18 `true`: this has no effect, and all items are made at once: an item of the `for` is an `if`
+>>   note: put one view around everything that belongs to an item, such as a `Column`
+>> warning view.lazy 12:18 `true`: this has no effect, and all items are made at once: an item of the `for` is a `match`
+>>   note: put one view around everything that belongs to an item, such as a `Column`
+>> warning view.lazy 14:18 `true`: this has no effect, and all items are made at once: an item of the `for` is a value, which can be any number of views
+>>   note: put one view around everything that belongs to an item, such as a `Column`
+>> warning view.lazy 15:18 `true`: this has no effect, and all items are made at once: an item of the `for` is a `for`
+>>   note: put one view around everything that belongs to an item, such as a `Column`
+
 ## children of a text
 component Page {
   property n: int

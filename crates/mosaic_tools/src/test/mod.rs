@@ -79,7 +79,7 @@ pub fn run(
     filter: Option<&str>,
 ) -> Result<Tested, Refusal> {
     let files = workspace.files_in(place);
-    let program = program(workspace, &files)?;
+    let (program, assets) = program(workspace, &files)?;
     let own: Vec<&str> = program
         .tests
         .iter()
@@ -114,6 +114,7 @@ pub fn run(
         time_limit: Duration::MAX,
         step_limit: Some(STEPS),
         folders,
+        assets,
         own_fonts: OwnFonts::of(workspace).read(),
         ..TestOptions::default()
     };
@@ -140,8 +141,11 @@ fn blocks(workspace: &Workspace, files: &[FileId]) -> Vec<Span> {
     tests.map(|item| item.span).collect()
 }
 
-/// The program with its tests, or that it has errors.
-fn program(workspace: &Workspace, files: &[FileId]) -> Result<Program, Refusal> {
+/// The program with its tests and where its assets are by name, or that it has errors.
+fn program(
+    workspace: &Workspace,
+    files: &[FileId],
+) -> Result<(Program, HashMap<String, PathBuf>), Refusal> {
     let errors = || {
         let first = match files {
             [file] => Some(*file),
@@ -160,13 +164,18 @@ fn program(workspace: &Workspace, files: &[FileId]) -> Result<Program, Refusal> 
     if checked.diagnostics.iter().any(Diagnostic::is_error) {
         return Err(errors());
     }
+    let assets = checked.assets.iter().filter_map(|asset| {
+        let place = workspace.project().place_of_asset(asset)?;
+        Some((asset.name.clone(), place))
+    });
+    let assets = assets.collect();
     let options = MonoOptions {
         tests: true,
         ..MonoOptions::app()
     };
     let program = mono_with(checked.program, &options)
         .map_err(|wrong| Failure::tool(wrong.message.clone()))?;
-    Ok(opt(program, &OptOptions::default()))
+    Ok((opt(program, &OptOptions::default()), assets))
 }
 
 /// That no test of a package or a file has this in its name.
