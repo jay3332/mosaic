@@ -37,3 +37,25 @@ test "a new value that changes the state of the part" {
   view.find(.button, "add").click()
   expect view.text.contains("2 50 3")
 }
+
+struct Pile { n: int }
+extend Pile { mutating func move_to(mutating other: int) { other += n; n = 0 } }
+
+component Piles {
+  state pile: Pile? = Pile(3)
+  state other = 1
+  Column {
+    Button("move", on click { pile?.move_to(&other) })
+    Button("drop", on click { pile = none; other += 1 })
+    Text("${pile?.n ?? -1} $other")
+  }
+}
+
+test "a state behind a question mark" {
+  let view = render Piles()
+  view.find(.button, "move").click()
+  expect view.text.contains("0 4")
+  view.find(.button, "drop").click()
+  view.find(.button, "move").click()
+  expect view.text.contains("-1 5")
+}

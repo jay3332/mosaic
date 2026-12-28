@@ -620,6 +620,17 @@ impl<'a> Body<'_, 'a> {
             Object::Written(e) => e.span,
             Object::SelfValue => this.span,
         };
+        if self.c.is_lending(func) && self.is_behind(&this) {
+            let read = this.clone();
+            let place = self.place(this, object, how);
+            let place = place.and_then(|p| Some((self.behind(&p, whole, how)??, p)));
+            let called = self.call_with(&callee, given, want);
+            self.called(func, given);
+            let Some((behind, place)) = place else {
+                return Expr::new(ExprKind::Error, called.ret, given.span);
+            };
+            return self.lend_behind(place, read, &behind, func, called, given.span);
+        }
         if self.c.is_lending(func) {
             let mut before = Vec::new();
             let lent = self.lend(this, whole, name, &mut before);

@@ -196,7 +196,7 @@ func three() -> List<int> {
 }
 ```]
 
-After `&` stands a place that could be assigned to here (#sec("statements-assignment")), or a part of a list (`&xs[a..<b]`). It has exactly the type of the parameter, because the value goes both ways. The path can't go through `?.`.
+After `&` stands a place that could be assigned to here (#sec("statements-assignment")), or a part of a list (`&xs[a..<b]`). It has exactly the type of the parameter, because the value goes both ways. The path can't go through `?.`. That of the value on which the function is called can, as in `t?.take(&m)`.
 
 A call with such arguments runs like this:
 
