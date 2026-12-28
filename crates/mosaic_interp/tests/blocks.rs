@@ -298,3 +298,40 @@ fn a_failure_names_the_items() {
     );
     assert_eq!(report.failed(), 12, "{}", report.to_text());
 }
+
+const NOTHING: &str = r#"
+struct Snack { name: string, price: int? }
+func some(n: int) -> int? = if n > 0 { n } else { none }
+
+test "a number" { expect some(3) == none }
+test "the second part" { expect some(0) == none && some(4) == none }
+test "none first" { let snack: Snack? = Snack("Tea", none); expect none == snack }
+test "none in something" { let whole: List<int?> = [none]; expect whole.first == none }
+test "is" { let word: string? = "a"; expect word is none }
+test "nothing is there" { expect some(0) != none }
+test "these are true" { expect some(0) == none && some(1) != none }
+"#;
+
+/// `x == none` is a comparison like the others.
+#[test]
+fn a_failure_says_what_is_there_instead_of_none() {
+    let report = checked(NOTHING);
+    let sides = |at: usize| match &report.results[at].outcome {
+        Outcome::Failed(failure) => failure.trap.sides().map(|sides| sides.join(" and ")),
+        Outcome::Passed => panic!("{} passed", report.results[at].name),
+    };
+    for (at, wanted) in [
+        Some("3 and none"),
+        Some("4 and none"),
+        Some("Snack(name: \"Tea\", price: none) and none"),
+        Some("some(none) and none"),
+        Some("\"a\" and none"),
+        None,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(sides(at).as_deref(), wanted, "{}", report.results[at].name);
+    }
+    assert_eq!(report.failed(), 6, "{}", report.to_text());
+}

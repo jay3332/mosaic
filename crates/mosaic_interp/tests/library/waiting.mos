@@ -1,0 +1,106 @@
+//! Values without a type by themselves, which get it from what stands beside them.
+
+enum Move { case left, case right }
+
+enum Opt<A> { case some(A), case nothing }
+
+struct Input<A: Equatable> { held: List<A> = [], note: string = "" }
+
+struct Pair<A, B> { a: A, b: B }
+
+func count<A: Equatable>(first: A, inputs: List<Input<A>>) -> int =
+  inputs.filter(i => i.held.contains(first)).count
+
+func one() -> Input<Move> = Input(held: [.left])
+
+func same<A>(x: A) -> A = x
+
+func first<A>(x: A, or_else: A) -> A = x
+
+func value<A>(x: Opt<A>, or_else: A) -> A = match x {
+  case some(value) => value
+  case nothing => or_else
+}
+
+func crossed<A, B, C>(x: Pair<A, B>, y: Pair<B, C>, z: C) -> (A, B, C) = (x.a, x.b, z)
+
+func deep<A: Equatable>(x: List<Input<A>>, y: List<Input<A>>, z: A) -> int =
+  x.concat(y).filter(i => i.held == [z]).count
+
+func maybe<A>(x: A?, or_else: A) -> A = x ?? or_else
+
+test "an argument says what another one is" {
+  expect count(Move.right, [Input(held: [.left]), Input(held: [.right]), Input()]) == 1
+  expect count(inputs: [Input(held: [.left])], first: Move.left) == 1
+  expect count(inputs: [Input(), Input(held: [3])], first: 3) == 1
+}
+
+test "the other side says it" {
+  expect one() == Input(held: [.left])
+  expect Input(held: [.left]) == one()
+  expect one() != Input()
+  expect Input(held: [.left]) in [one()]
+  expect !(one() in [Input(), Input(held: [.right])])
+  expect Opt.nothing != Opt.some(3)
+}
+
+test "items and branches say it" {
+  let inputs = [Input(), one(), Input(held: [.right])]
+  expect inputs.map(i => i.held.count) == [0, 1, 1]
+  let more = ["a": Input(), "b": one()]
+  expect more["a"]?.held == []
+  let is_one = inputs.count == 1
+  let chosen = if is_one { one() } else { Input(note: "none") }
+  expect chosen.note == "none" && chosen.held == []
+  let other = match inputs.count { case 3 => Opt.nothing, case _ => Opt.some(2) }
+  expect value(other, or_else: 4) == 4
+}
+
+test "cases without a payload" {
+  expect value(Opt.nothing, or_else: 2) == 2
+  expect value(.nothing, or_else: 2) == 2
+  expect value(.some(1), or_else: 2) == 1
+  expect value(x: .some(.left), or_else: Move.right) == .left
+}
+
+test "calls in calls" {
+  expect first(same(same(.left)), or_else: Move.right) == .left
+  expect first(same([]), or_else: [1]) == []
+  let x: Move = same(same(.right))
+  expect x == .right
+}
+
+test "one waits for another that waits" {
+  expect crossed(Pair(1, .right), Pair(Move.left, []), z: ["c"]) == (1, .right, ["c"])
+}
+
+test "the order of the arguments doesn't matter" {
+  expect deep([Input()], y: [Input(held: [.left])], z: Move.left) == 1
+  expect deep(z: Move.left, y: [Input()], x: [Input(held: [.left])]) == 1
+  expect maybe(none, or_else: 3) == 3
+  expect maybe(or_else: 3, x: none) == 3
+}
+
+test "what has a type keeps it" {
+  let ints = Input(held: [7 / 2])
+  expect ints.held == [3]
+  expect first(Input(held: [7 / 2]), or_else: Input()).held == [3]
+  expect first(Input(), or_else: Input(held: [7 / 2])).held == [3]
+}
+
+func keyed<T, K: Equatable>(x: T, key: (T) -> K?) -> bool = key(x) == none
+
+test "a lambda gives a value where one can be missing" {
+  expect !keyed(3, key: x => x)
+  let is_word = keyed(3, key: x => {
+    if x > 1 { return "a" }
+    return "b"
+  })
+  expect !is_word
+  let is_small = keyed(3, key: x => {
+    if x > 4 { return x }
+    return none
+  })
+  expect is_small
+  expect [1, 2, 3].compact_map(x => x * 2) == [2, 4, 6]
+}

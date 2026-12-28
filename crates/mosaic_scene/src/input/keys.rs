@@ -136,12 +136,12 @@ impl Scene {
 
     /// True if a view hears of it.
     pub(super) fn key_up(&mut self, key: &Key) -> bool {
-        self.let_go(&|held| is_same(&held.key, key))
+        self.end_held(&|held| is_same(&held.key, key))
     }
 
     /// The window doesn't have the keyboard any longer.
     pub(super) fn let_go_all(&mut self) {
-        self.let_go(&|_| true);
+        self.end_held(&|_| true);
     }
 
     /// A view that keys don't get to any longer lets go of those that it has used: the focus is somewhere else, or something is `disabled`.
@@ -154,11 +154,11 @@ impl Scene {
             true => Vec::new(),
             false => self.chain(from).map(|ix| self.nodes.id(ix)).collect(),
         };
-        self.let_go(&|held| !reached.contains(&held.node));
+        self.end_held(&|held| !reached.contains(&held.node));
     }
 
     /// Raises `key_up` for some of the keys that are held. A view that was removed isn't told.
-    fn let_go(&mut self, is_over: &dyn Fn(&Held) -> bool) -> bool {
+    fn end_held(&mut self, is_over: &dyn Fn(&Held) -> bool) -> bool {
         let mut is_heard = false;
         for held in std::mem::take(&mut self.input.held) {
             if !is_over(&held) {
