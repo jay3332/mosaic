@@ -778,6 +778,7 @@ fn on_canvas(name: &str) -> Option<&'static str> {
         "canvas.text" => "drawText",
         "canvas.measure" => "measureText",
         "canvas.image" => "drawImage",
+        "canvas.sprites" => "drawSprites",
         "canvas.translate" => "moveBy",
         "canvas.rotate" => "turnBy",
         "canvas.scale" => "scaleBy",
