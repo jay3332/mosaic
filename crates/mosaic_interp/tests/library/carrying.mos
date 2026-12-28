@@ -89,9 +89,7 @@ component Lane {
     if tasks.is_empty {
       Text("Nothing")
     } else {
-      for task in tasks key task.id {
-        Card(task: task, carry: offered(task))
-      }
+      for task in tasks key task.id { Card(task: task, carry: offered(task)) }
     }
   }
 }
@@ -159,7 +157,7 @@ component Player {
     made += 1
     queue.place(Entry(made, song), before: before, by: e => e.number)
   }
-  Row {
+  Row(align: .start) {
     Column(width: 100px) {
       for song in songs key song.id {
         Row(carry: song, height: 20px, id: "song ${song.id}") { "Song ${song.id}" }
