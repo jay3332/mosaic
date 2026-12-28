@@ -49,7 +49,8 @@ export enum Json {
   func read<T: Codable>(names: Names = .same) -> Result<T, JsonError> = decode<T>(encode(self), names: names)
 
   /// A value of any type as `Json`, to put it into another: `.object(["kind": .text("track"), "data": Json.of(track)])`.
-  static func of<T: Codable>(value: T, names: Names = .same) -> Json = decode<Json>(encode(value, names: names)).or(.null)
+  static func of<T: Codable>(value: T, names: Names = .same) -> Json =
+    decode<Json>(encode(value, names: names)).or(.null)
 }
 
 /// How the names of fields and cases are written in a text. In a program they are written in snake_case, and many services write them in another way.
