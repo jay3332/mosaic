@@ -69,3 +69,19 @@ component Page {
 >>   3:21 `#ffffff`: the color behind it is here
 >>   note: the nearest color for `color.on_accent` with the same hue and enough contrast is `#767676`
 >>   fix (likely): use `#767676`: 4:24 `#eeeeee` -> `#767676`
+
+## a value that is written out, where there is a token of its own for it
+theme Ink { space { wide: px = 24px } }
+
+app Notes {
+  theme = Ink
+  window Main { Page() }
+}
+
+component Page {
+  Box(pad: 24px, radius: 6px, background: #ffffff) { Text("Hi", color: #1c1a14) }
+}
+>> warning style.literal 9:12 `24px`: this distance is written out, so no theme can change it
+>>   note: the nearest token is `space.wide`, which is `24px`
+>>   fix (likely): use `space.wide`: 9:12 `24px` -> `space.wide`
+>>   fix (likely): say that it is meant to be the same in every theme: 9:12 `` -> `raw `

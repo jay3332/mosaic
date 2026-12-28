@@ -135,6 +135,10 @@ impl Checker<'_> {
                         |(name, _): &(&'static str, _)| is_meant_for(literal.name.as_str(), name);
                     (tokens, others) = tokens.into_iter().partition(is_meant);
                 }
+                // What every program has says nothing about its look.
+                if self.is_strict() && tokens.iter().all(|(_, id)| self.is_plain_token(*id)) {
+                    continue;
+                }
                 let value = values.as_ref().and_then(|values| {
                     let (_, value) = evaluator.in_theme(values, literal.value.as_ref()?);
                     known(&self.program, &value?)
