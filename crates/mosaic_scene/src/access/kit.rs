@@ -13,6 +13,9 @@ use crate::{AssistAction, Input, NodeId, Rect, Scene, Value};
 /// Numbers of runs of text have this bit. Those of nodes don't: they would have to be used two billion times.
 const RUN: u64 = 1 << 63;
 
+/// The number of what is only read out. No run has it.
+const VOICE: KitId = KitId(u64::MAX);
+
 fn id(node: NodeId) -> KitId {
     KitId(node.to_u64())
 }
@@ -118,7 +121,10 @@ fn add(scene: &Scene, item: &AccessNode, out: &mut Vec<(KitId, Node)>) {
     let mut node = Node::new(role(item));
     let runs = item.text.as_ref().map_or(0, |text| text.runs.len());
     let runs = (0..runs).map(|run| run_id(item.node, run));
-    let children: Vec<KitId> = runs.chain(item.children.iter().map(|&c| id(c))).collect();
+    let mut children: Vec<KitId> = runs.chain(item.children.iter().map(|&c| id(c))).collect();
+    if item.parent.is_none() && scene.access.voice.is_some() {
+        children.push(VOICE);
+    }
     if !children.is_empty() {
         node.set_children(children);
     }
@@ -233,6 +239,14 @@ fn add(scene: &Scene, item: &AccessNode, out: &mut Vec<(KitId, Node)>) {
     out.push((id(item.node), node));
 }
 
+/// An element that nobody can go to. Systems read out what it says when that changes.
+fn voice(words: &str) -> Node {
+    let mut node = Node::new(KitRole::Label);
+    node.set_value(words);
+    node.set_live(KitLive::Assertive);
+    node
+}
+
 fn actions(item: &AccessNode, node: &mut Node) {
     let all = [
         (AccessActions::PRESS, Action::Click),
@@ -332,6 +346,7 @@ impl Scene {
             changed: Vec::new(),
             removed: Vec::new(),
             focus: root,
+            said: None,
         });
         self.kit(&update, true)
     }
@@ -353,6 +368,7 @@ impl Scene {
             changed: Vec::new(),
             removed: Vec::new(),
             focus: last.focus,
+            said: None,
         });
         if update.changed.first().map(|item| item.node) != Some(outermost.node) {
             update.changed.insert(0, outermost);
@@ -363,6 +379,18 @@ impl Scene {
     fn kit(&mut self, update: &AccessUpdate, is_first: bool) -> TreeUpdate {
         self.access.scale = self.scale();
         let mut nodes = Vec::with_capacity(update.changed.len());
+        let is_new = self.access.voice.is_none();
+        if let Some(words) = &update.said {
+            self.access.voice = Some(words.clone());
+            nodes.push((VOICE, voice(words)));
+            // It is in the outermost item from now on.
+            let outermost = (self.access.last.as_ref()).and_then(|tree| tree.items.first());
+            let is_known = (outermost.zip(update.changed.first()))
+                .is_some_and(|(outermost, first)| outermost.node == first.node);
+            if let Some(item) = outermost.filter(|_| is_new && !is_known) {
+                add(self, item, &mut nodes);
+            }
+        }
         for item in &update.changed {
             add(self, item, &mut nodes);
         }

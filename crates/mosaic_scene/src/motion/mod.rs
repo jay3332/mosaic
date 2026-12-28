@@ -39,6 +39,7 @@ use crate::{Motion, NodeId, Point, Scene, Value};
 pub use moments::Shown;
 
 pub(crate) use comings::{layer_stays_open, leave, start_enters, start_exits};
+pub(crate) use places::{bring_back, is_on_its_way, stop_shift};
 pub(crate) use scrolls::{aim, fling, glide, hold, push};
 pub(crate) use values::{measured, shown};
 
@@ -58,6 +59,9 @@ pub(crate) struct MotionState {
     /// Nodes whose children came, went or changed places, and how far scrolling made up for that. They have
     /// [`Flags::REORDERED`].
     parents: Vec<(NodeId, f32)>,
+    /// Nodes that make room for something that is carried, or don't any longer: all of their children go to their new
+    /// places gradually.
+    pub settling: Vec<NodeId>,
     /// Nodes with `shared` that were removed in this frame, and where they were.
     gone: Vec<places::Gone>,
     /// Nodes that take the place of one of those.
@@ -82,6 +86,7 @@ impl Default for MotionState {
             leaving: Vec::new(),
             measuring: Vec::new(),
             parents: Vec::new(),
+            settling: Vec::new(),
             gone: Vec::new(),
             linked: Vec::new(),
             landed: Vec::new(),
@@ -305,6 +310,9 @@ pub(crate) fn after_layout(scene: &mut Scene) {
 /// When the next frame is needed because something moves. A time that isn't later than now means as soon as possible.
 pub(crate) fn next(scene: &Scene) -> Option<f64> {
     let now = scene.now;
+    if scene.scrolls_at_edge() {
+        return Some(now);
+    }
     let mut first: Option<f64> = None;
     for &ix in &scene.motion.active {
         let Some(moving) = moving(scene, ix) else {

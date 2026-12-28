@@ -5,7 +5,7 @@ use std::ops::Range;
 use mosaic_abi::EventId;
 use mosaic_paint::{IRect, Pixmap};
 
-use crate::{Canvas, EventData, ImageRef, NodeId, Scene, Size};
+use crate::{Canvas, EventData, ImageRef, Items, NodeId, Scene, Size};
 
 /// The program behind a scene. An interpreter and compiled programs implement it.
 ///
@@ -51,6 +51,31 @@ pub trait Host {
     /// Runs `mount`s and `appear` handlers of what is new, in tree order, and finishes the turn. Called in every
     /// frame, after layout.
     fn mounted(&mut self, scene: &mut Scene, now: f64);
+
+    /// Whether the condition of a `drop` holds. `handler` is its place in what [`Scene::set_drops`] got. `from` is the view that
+    /// is carried, or nothing for files and text from outside. Must not change anything.
+    fn may_drop(
+        &mut self,
+        scene: &mut Scene,
+        target: NodeId,
+        handler: usize,
+        from: Option<NodeId>,
+    ) -> bool {
+        let _ = (scene, target, handler, from);
+        true
+    }
+
+    /// The items between which a `drop` with `before` puts a value. Nothing if there is no list for them.
+    fn drop_items(&mut self, scene: &mut Scene, target: NodeId, handler: usize) -> Option<Items> {
+        let _ = (scene, target, handler);
+        None
+    }
+
+    /// Asked right after a [`Carried`](crate::Carried) was told: the item that shows now what was carried.
+    fn dropped(&mut self, scene: &mut Scene, target: NodeId, handler: usize) -> Option<NodeId> {
+        let _ = (scene, target, handler);
+        None
+    }
 
     /// When the next timer is due.
     fn wake_at(&self) -> Option<f64>;

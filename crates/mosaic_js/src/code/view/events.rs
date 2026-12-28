@@ -270,7 +270,9 @@ impl<'p> Gen<'p> {
             let HandlerEvent::Scene(event) = handler.event else {
                 continue;
             };
-            if event == EventId::Click && self.silent().contains(&handler.func) {
+            if event == EventId::Click && self.silent().contains(&handler.func)
+                || self.program.is_for_carried(handler)
+            {
                 continue;
             }
             self.listen(event, is_button);

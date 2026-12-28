@@ -839,7 +839,7 @@ impl Lower {
             let name = handler
                 .params
                 .get(i)
-                .map_or(Symbol::from("_"), |param| param.name);
+                .map_or(Symbol::from("_"), |param| param.name.name);
             env.local(name, *ty, false);
         }
         self.func(id).params = params.len() as u32;

@@ -99,6 +99,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "columns rows css layout display gridtemplatecolumns gridview lazyvgrid equal width",
     ),
     ("Grid.rows", "gridtemplaterows"),
+    ("Grip", "drag handle reorder sortable move row"),
     ("Heading", "title h1 h2 header headline"),
     ("Icon", "svg symbol glyph"),
     ("IconButton", "toolbar"),

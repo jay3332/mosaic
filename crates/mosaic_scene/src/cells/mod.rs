@@ -186,12 +186,18 @@ impl Scene {
             clip,
             opacity: 1.0,
             at: self.root,
+            pictured: input::pictured(self).unwrap_or(NIL),
             work: Vec::new(),
             sorted: Vec::new(),
         };
         walk.tree(self.root);
         for ix in self.layers_in_order() {
             walk.layer(ix, window);
+        }
+        if let Some(ix) = input::lifted(self) {
+            walk.at = ix;
+            walk.out.layer(ix.wrapping_add(1));
+            walk.tree(ix);
         }
     }
 }
@@ -228,6 +234,8 @@ pub(crate) struct CellWalk<'a> {
     pub opacity: f32,
     /// The node that is painted.
     at: u32,
+    /// The view that is carried, if a picture of it stays in its old place, or [`NIL`].
+    pictured: u32,
     work: Vec<Step>,
     sorted: Vec<u32>,
 }
@@ -275,7 +283,11 @@ impl<'a> CellWalk<'a> {
         if let Some(list) = rest {
             self.work.push(Step::Children { list, inner });
         }
-        if !nodes[child].is_layer() {
+        if child == self.pictured {
+            self.geometry.still = child;
+            self.node(child, inner);
+            self.geometry.still = NIL;
+        } else if !nodes[child].is_apart() {
             self.node(child, inner);
         }
     }
@@ -376,7 +388,7 @@ impl<'a> CellWalk<'a> {
             return;
         }
         self.at = ix;
-        let look: &Look = &node.look;
+        let look: &Look = geometry.look(ix, When::Now);
         let pose = geometry.pose(ix, When::Now);
         let rect = node.rect();
         let (place, edges) = geometry.step(from, rect, pose.offset);
@@ -709,9 +721,9 @@ impl<'a> CellWalk<'a> {
         let inner = self.geometry.inner(ix, place, When::Now);
         let list = if node.has(Flags::HAS_Z) {
             let from = self.sorted.len();
-            let nodes = self.geometry.nodes;
+            let (nodes, pictured) = (self.geometry.nodes, self.pictured);
             self.sorted
-                .extend(list.iter().filter(|&&ix| !nodes[ix].is_layer()));
+                .extend((list.iter()).filter(|&&ix| !nodes[ix].is_apart() || ix == pictured));
             nodes.sort_by_z(&mut self.sorted[from..]);
             let to = self.sorted.len();
             (from < to).then_some(Kids::Sorted {

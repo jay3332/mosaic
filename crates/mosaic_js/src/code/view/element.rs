@@ -271,7 +271,6 @@ pub(in crate::code) struct Element {
     pub has_leaving: bool,
     /// It is a text that has no letters at times, and is a line high all the same.
     pub can_be_empty: bool,
-    takes_drops: bool,
     is_pressed: bool,
 }
 
@@ -328,7 +327,6 @@ impl Element {
         let role = facts.role;
         let mut out = Self {
             plain: "div",
-            takes_drops: facts.events.contains(EventId::Drop),
             is_pressed: facts.is_pressed(),
             takes_focus: facts.takes_focus,
             can_be_empty: facts.can_be_empty,
@@ -506,13 +504,12 @@ impl Element {
     }
 
     /// What the HTML says about the state of the view.
-    pub fn meaning(&self, node: &Node, layer: &Layer<'_>) -> Meaning {
+    pub fn meaning(&self, node: &Node) -> Meaning {
         let is_button = self.tag == "button" && self.role.is_none();
         Meaning {
             has_disabled: self.has_disabled,
             disabled_around: self.disabled_around,
             focus_inside: self.focus_inside || node.kind == NodeKind::TextInput,
-            takes_drops: self.takes_drops || layer.events.contains(EventId::Drop),
             is_pressed: self.is_pressed && self.tag != "button",
             has_theme: has_theme(node),
             has_leaving: self.has_leaving,

@@ -422,6 +422,13 @@ impl Runtime {
         for (gesture, plan) in gestures.iter().zip(&outer.gestures) {
             self.update_props(gesture, &plan.props, site, again)?;
         }
+        if let Some((part, _)) = &outer.carry
+            && let Some(node) = root.node.get()
+            && self.again(part, site, again)?.is_some()
+            && let Some(view) = self.view_of(window, node)
+        {
+            self.tell_carry(window, &view)?;
+        }
         Ok(())
     }
 
@@ -521,7 +528,7 @@ impl Runtime {
     fn update_node_here(
         &mut self,
         plan: &NodePlan,
-        node: &NodeView,
+        node: &Rc<NodeView>,
         scope: &Rc<Scope>,
         window: u32,
     ) -> Result<(), Trap> {
@@ -549,6 +556,11 @@ impl Runtime {
         let gestures = node.gestures.borrow().clone();
         for (gesture, plan) in gestures.iter().zip(&plan.layer.gestures) {
             self.update_props(gesture, &plan.props, Some(scope), Again::Due)?;
+        }
+        if let Some((part, _)) = &plan.layer.carry
+            && self.again(part, Some(scope), Again::Due)?.is_some()
+        {
+            self.tell_carry(window, node)?;
         }
         if let [ViewPlan::For(items)] = &plan.children[..]
             && plan.can_be_lazy

@@ -308,7 +308,8 @@ fn do_what_is_left() -> Result<bool, Trap> {
         }
         for window in open {
             let mut next = busy(|| turns::layout(window, time::of_window(window))).next;
-            if state(|state| state.windows[window].is_moving) {
+            let scrolls = at_work(window, |scene| scene.scrolls_at_edge());
+            if scrolls || state(|state| state.windows[window].is_moving) {
                 // What moves gets its frames while time passes.
                 next = at_work(window, |scene| {
                     scene.next_besides_motion(&Program { window })

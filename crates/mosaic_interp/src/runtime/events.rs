@@ -85,7 +85,8 @@ fn drop_item(item: &DropItem) -> Value {
 /// The parameters of a handler. The parts of each are in the order of `std/core/input.mos`.
 pub(super) fn arguments(data: &EventData) -> Vec<Value> {
     let one = match data {
-        EventData::None => return Vec::new(),
+        // The runtime asks the views for the values.
+        EventData::None | EventData::Carried(_) => return Vec::new(),
         EventData::Pointer(p) => pointer(p),
         EventData::Hover(inside) => Value::Bool(*inside),
         EventData::Drag(d) => drag(d),
@@ -141,6 +142,9 @@ impl Runtime {
         self.turn(event.name(), |rt| {
             if rt.is_traced() {
                 rt.trace_event(view, event.name(), data);
+            }
+            if let EventData::Carried(carried) = data {
+                return rt.put_down(view.scope.inst().window, view, carried);
             }
             is_used = rt.offer(view, event, pointer, &args)?;
             Ok(())
@@ -214,6 +218,10 @@ impl Runtime {
         }
         // Also asked if there is no handler: the press has come this far.
         if !is_used && hears(gestures.len(), None) {
+            if event == EventId::Drop {
+                self.take_from_outside(view, args)?;
+                return Ok(false);
+            }
             for (func, scope) in view.handlers(event) {
                 is_used = is_used
                     || self.call_handler(func, scope.as_ref(), args)? && event == EventId::Key;
@@ -273,7 +281,7 @@ impl Runtime {
     }
 
     /// Calls a handler. True if it gives `true`.
-    fn call_handler(
+    pub(super) fn call_handler(
         &mut self,
         func: mosaic_ir::FuncId,
         scope: Option<&Rc<Scope>>,

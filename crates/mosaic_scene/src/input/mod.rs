@@ -5,6 +5,7 @@
 //! | `hit` | Which view is at a point, and where a point is in a view |
 //! | `hover` | `hovered`, `hover`, the cursor, and things dragged over the window |
 //! | `hint` | When layers with `hover_only` are shown |
+//! | `carry` | Views that are carried to another place |
 //! | `press` | Buttons, fingers and pens that are down: who gets their events, and who claims them |
 //! | `click` | What the end of a press does: clicks, links, closing layers |
 //! | `track` | How fast a pointer moves |
@@ -20,6 +21,7 @@
 //! The scene calls the functions here that aren't methods: see `README.md`.
 
 mod bars;
+mod carry;
 mod click;
 mod focus;
 mod hint;
@@ -42,6 +44,10 @@ use crate::{
 };
 
 pub(crate) use bars::{Bars, bars_in_cells, over_scroll, paint_over, update_bars};
+pub(crate) use carry::{
+    changed_lists, goes_by_keys, is_being_dropped, land, lifted, out_of_layout, picture_covers,
+    pictured, places_moved, room_in, styles_without,
+};
 pub(crate) use hint::layer_is_open;
 pub(crate) use wheel::least_move;
 
@@ -50,6 +56,7 @@ pub(crate) use wheel::least_move;
 pub(crate) struct InputState {
     /// Where a pointer was last, in px.
     pub pointer: Point,
+    carrying: carry::Carrying,
     hover: hover::Hover,
     hint: hint::Hint,
     /// Those that are down now, in the order in which they came.
@@ -84,6 +91,7 @@ struct Part {
     tab_index: i32,
     /// A `FocusGroup`.
     group: Option<u8>,
+    grip: bool,
 }
 
 impl Scene {
@@ -122,6 +130,9 @@ impl Scene {
         // Handlers may have removed or disabled what has the focus.
         self.check_focus();
         self.check_keys();
+        self.deliver(host);
+        self.update_carry(host);
+        self.update_drop_target(host);
         self.deliver(host);
         used
     }
@@ -204,9 +215,10 @@ impl Scene {
                 if !on {
                     // Nobody presses them for what can't be seen.
                     self.let_go_all();
+                    self.let_carried_go(false);
                 }
             }
-            Input::DragOver(position) => self.drag_over(position.map(finite)),
+            Input::DragOver(position) => self.drag_over(position.map(finite), host),
             Input::Drop { position, items } => {
                 return self.drop_at(finite(position), items, host);
             }
@@ -225,10 +237,18 @@ impl Scene {
         };
         // It may answer late, when a modal layer has opened in front.
         let off = !self.is_reachable(ix, self.front_modal());
+        let is_grip = self.picked_by(ix, true).is_some();
         match action {
-            AssistAction::Press if self.can_click(ix) && !off => {
-                self.click_without_pointer(ix, PointerKind::Assistive, Modifiers::default(), host);
+            AssistAction::Press | AssistAction::Move if self.is_kept() => {
+                self.let_carried_go(true);
             }
+            AssistAction::Press if (self.can_click(ix) || is_grip) && !off => {
+                self.press_without_pointer(ix, PointerKind::Assistive, Modifiers::default(), host);
+            }
+            AssistAction::Move if !off => match self.picked_by(ix, false) {
+                Some(from) => self.want_kept(self.nodes.id(from), None, None),
+                None => return false,
+            },
             AssistAction::Press | AssistAction::Focus => {
                 let Some(ix) = self.first_that_can_focus(ix) else {
                     return false;
@@ -304,6 +324,7 @@ impl Scene {
                 is_left_out = *value == Value::Bool(false);
             }
             PropId::Href => part.link = matches!(value, Value::Str(to) if !to.is_empty()),
+            PropId::Grip => part.grip = yes(value),
             PropId::TabIndex => part.tab_index = whole(value),
             PropId::FocusGroup => {
                 part.group = match value {
@@ -378,6 +399,8 @@ pub(crate) fn detached(scene: &mut Scene, ix: u32) {
         Interaction::Pressed,
         Interaction::Focused,
         Interaction::FocusVisible,
+        Interaction::Carried,
+        Interaction::Targeted,
     ] {
         scene.nodes[ix].state &= !bit(what);
     }
@@ -389,7 +412,7 @@ pub(crate) fn detached(scene: &mut Scene, ix: u32) {
 
 /// Called in every frame once everything is laid out: other things may be under the pointer now, new layers take the
 /// focus, and something may be due. If that changes something, it is called again after the next layout, up to 3 times.
-pub(crate) fn after_layout(scene: &mut Scene) {
+pub(crate) fn after_layout(scene: &mut Scene, host: &mut dyn Host) {
     let now = scene.now;
     scene.hold_presses(now);
     scene.end_lost_presses();
@@ -406,6 +429,9 @@ pub(crate) fn after_layout(scene: &mut Scene) {
     }
     scene.update_hints(now);
     scene.update_cursor();
+    scene.scroll_at_edges();
+    scene.update_carry(host);
+    scene.update_drop_target(host);
 }
 
 /// Called when a frame doesn't look again, although the program changed something after the last time. What it took out
@@ -443,7 +469,7 @@ pub(crate) fn wants_focus(scene: &mut Scene, ix: u32) {
     scene.input.focus.wanted.push(id);
 }
 
-/// The children of a lazy container that must stay because something in them is pressed or has the focus.
+/// The children of a lazy container that must stay because something in them is pressed, has the focus or is carried.
 pub(crate) fn held_children(scene: &Scene, container: u32) -> impl Iterator<Item = u32> + '_ {
     let focused = scene.input.focus.first();
     let pressed = scene
@@ -454,5 +480,6 @@ pub(crate) fn held_children(scene: &Scene, container: u32) -> impl Iterator<Item
     pressed
         .filter_map(|press| press.hit())
         .chain(focused)
+        .chain(carry::held(scene))
         .filter_map(move |id| scene.child_around(container, id))
 }

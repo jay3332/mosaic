@@ -28,6 +28,7 @@ component.unknown_argument: write `…`
 context.not_consumed: add `…` to `…`
 context.not_consumed: let `…` use `…`
 context.not_consumed: write `…`
+drop.place: add `…`
 event.guard: ask in the handler
 event.unknown: use `…`
 explore.target: use `…`
@@ -75,6 +76,7 @@ syntax.argument: move it into the parentheses
 syntax.expected: add `…`
 syntax.expected: write `…`
 syntax.handler: remove `…`
+syntax.handler: remove the type
 syntax.handler: write `…`
 syntax.import: add braces
 syntax.keyword: write `…`

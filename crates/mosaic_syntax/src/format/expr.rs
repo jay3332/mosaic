@@ -3,7 +3,7 @@
 use super::doc::{AssignStyle, MAX_WIDTH};
 use super::walk::{Hug, ListStyle, Walker};
 use crate::ast::{
-    Arg, ArgKind, ArgMode, BinaryOp, Block, Call, Expr, ExprKind, Handler, Ident, Lambda,
+    Arg, ArgKind, ArgMode, BinaryOp, Block, Call, Expr, ExprKind, Handler, Ident, Lambda, Param,
     Quantifier, Render, StmtKind, Use,
 };
 use crate::token::TokenKind as T;
@@ -486,7 +486,7 @@ impl<'a> Walker<'a> {
             return None;
         }
         if self.next() == T::LParen {
-            self.list(T::LParen, T::RParen, &handler.params, |w, _| w.any());
+            self.list(T::LParen, T::RParen, &handler.params, Self::param);
         }
         if let Some(guard) = &handler.guard {
             self.space();
@@ -511,12 +511,12 @@ impl<'a> Walker<'a> {
             return false;
         };
         let args = call.args.as_deref().unwrap_or_default();
-        let is_same = |(arg, param): (&Arg, &Ident)| match &arg.kind {
+        let is_same = |(arg, param): (&Arg, &Param)| match &arg.kind {
             ArgKind::Value {
                 name: None,
                 mode: ArgMode::Plain,
                 value,
-            } => matches!(value.kind, ExprKind::Name(name) if name == param.name),
+            } => matches!(value.kind, ExprKind::Name(name) if name == param.name.name),
             _ => false,
         };
         handler.arrow

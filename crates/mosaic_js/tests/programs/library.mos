@@ -46,7 +46,7 @@ func changed(a: List<string>, item: string, at: int) -> (List<string>, string, s
 }
 func moved(a: List<Point>, from: int, to: int) -> List<Point> {
   var list = a
-  list.move(from: from, to: to)
+  list.place(a[from], before: a.get(to), by: p => p)
   return list
 }
 func grouped(a: List<int>, by: int) -> Map<int, List<int>> = a.grouped(x => x.modulo(by))

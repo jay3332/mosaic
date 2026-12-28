@@ -11,7 +11,7 @@ use mosaic_layout::LayoutStyle;
 use super::{moving, scrolls};
 use crate::layer::Limits;
 use crate::look::{Look, set_layout};
-use crate::node::{Extra, Flags};
+use crate::node::{Extra, Flags, Lift};
 use crate::restyle::adjusted;
 use crate::scroll::ScrollNode;
 use crate::sheet::Group;
@@ -32,6 +32,7 @@ struct Before {
     stuck: Vec<(u32, Point)>,
     layers: Vec<(u32, Point, bool, Limits)>,
     closed: Vec<u32>,
+    lifted: Option<(u32, Option<Lift>)>,
 }
 
 struct Scrolled {
@@ -69,12 +70,24 @@ impl Scene {
     ///
     /// Call it between frames. It takes the time of two layouts if something moves. `look` may paint, which changes
     /// nothing that a person sees, and must do nothing else to the scene.
+    ///
+    /// What is carried is in its old place then, and nothing makes room for it.
     pub fn at_rest<R>(&mut self, host: &mut dyn Host, look: impl FnOnce(&mut Self) -> R) -> R {
-        if self.motion.active.is_empty() {
-            return look(self);
+        self.at_rest_with(host, |scene, _| look(scene))
+    }
+
+    /// The same for `look` that may run layouts with [`lay_out_with`](Self::lay_out_with).
+    pub(crate) fn at_rest_with<R>(
+        &mut self,
+        host: &mut dyn Host,
+        look: impl FnOnce(&mut Self, &mut dyn Host) -> R,
+    ) -> R {
+        if self.motion.active.is_empty() && crate::input::lifted(self).is_none() {
+            return look(self, host);
         }
         let mut before = Before::default();
         let mut changed = self.stop_moving(&mut before);
+        self.stop_carrying(&mut before, &mut changed);
         let mut all = Changed::new();
         for _ in 0..MOST_ROUNDS {
             self.lay_out(&changed, host);
@@ -87,7 +100,7 @@ impl Scene {
             }
         }
         all.append(&mut changed);
-        let result = look(self);
+        let result = look(self, host);
         before.put_back(self);
         self.lay_out(&all, host);
         result
@@ -153,6 +166,45 @@ impl Scene {
         changed
     }
 
+    /// Puts what is carried back into its old place.
+    fn stop_carrying(&mut self, before: &mut Before, changed: &mut Changed) {
+        let Some(ix) = crate::input::lifted(self) else {
+            return;
+        };
+        for (ix, style) in crate::input::styles_without(self) {
+            self.use_style(ix, style, before);
+            changed.push((ix, true));
+        }
+        for list in crate::input::changed_lists(self) {
+            self.keep_all(list, before, changed);
+        }
+        let lift = self.nodes[ix].lift().cloned();
+        before.lifted = Some((ix, lift));
+        self.nodes[ix].set_lift(None);
+    }
+
+    /// Runs layout with other children in some nodes, calls `look`, and puts everything back.
+    pub(crate) fn lay_out_with<R>(
+        &mut self,
+        lists: Vec<(u32, Vec<u32>)>,
+        host: &mut dyn Host,
+        look: impl FnOnce(&Self) -> R,
+    ) -> R {
+        let changed: Changed = lists.iter().map(|(ix, _)| (*ix, false)).collect();
+        let replaced = lists.into_iter().map(|(ix, children)| {
+            let was = self.nodes[ix].children.replace_staying(Some(children));
+            (ix, was)
+        });
+        let replaced: Vec<_> = replaced.collect();
+        self.lay_out(&changed, host);
+        let result = look(self);
+        for (ix, was) in replaced {
+            self.nodes[ix].children.set_staying(was);
+        }
+        self.lay_out(&changed, host);
+        result
+    }
+
     /// Closes the layers that are on their way out. They aren't painted with what they are in, so those in something that
     /// leaves are looked for, too.
     fn close_what_goes(&mut self, before: &mut Before) {
@@ -172,9 +224,13 @@ impl Scene {
 
     /// Lets layout go on without the leaving children around a node that leaves.
     fn leave_out(&mut self, ix: u32, before: &mut Before, changed: &mut Changed) {
-        let Some(parent) = self.nodes.parent(ix) else {
-            return;
-        };
+        if let Some(parent) = self.nodes.parent(ix) {
+            self.keep_all(parent, before, changed);
+        }
+    }
+
+    /// Lets layout work with all children of a node that don't leave, and nothing else.
+    fn keep_all(&mut self, parent: u32, before: &mut Before, changed: &mut Changed) {
         if before.staying.iter().any(|(known, _)| *known == parent) {
             return;
         }
@@ -302,6 +358,9 @@ impl Scene {
 impl Before {
     /// Layout has to run after that. What was changed more than once gets its first value last.
     fn put_back(self, scene: &mut Scene) {
+        if let Some((ix, lift)) = self.lifted {
+            scene.nodes[ix].set_lift(lift);
+        }
         for (ix, at, flipped, limits) in self.layers.into_iter().rev() {
             if let Some(layer) = scene.nodes[ix].layer_mut() {
                 (layer.at, layer.flipped, layer.limits) = (at, flipped, limits);

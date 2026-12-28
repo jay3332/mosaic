@@ -515,8 +515,8 @@ test('drop', async () => {
   const data = new DataTransfer();
   data.items.add(new File(['hi'], 'a.txt')), data.setData('text/plain', 'some');
   const go = (type, el) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
-  go('dragenter', a), go('dragenter', a.firstChild), go('dragleave', a), same([a.hasAttribute('data-over'), go('dragover', a.firstChild)], [true, false]);
-  go('drop', a.firstChild), await pause(50), same([taken(), a.hasAttribute('data-over')], [[[[0, 'some', undefined], [1, 'a.txt', [104, 105]]]], false]);
+  go('dragenter', a), go('dragenter', a.firstChild), go('dragleave', a), same([a.hasAttribute('data-targeted'), go('dragover', a.firstChild)], [true, false]);
+  go('drop', a.firstChild), await pause(50), same([taken(), a.hasAttribute('data-targeted')], [[[[0, 'some', undefined], [1, 'a.txt', [104, 105]]]], false]);
 });
 test('surroundings', async () => {
   let o;

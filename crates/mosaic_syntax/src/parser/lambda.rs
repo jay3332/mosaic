@@ -198,15 +198,7 @@ impl Parser<'_> {
         } else {
             let name = self.ident();
             self.declare(name, Case::Snake, "parameter");
-            vec![Param {
-                is_out: false,
-                is_kept: false,
-                is_mutating: false,
-                name,
-                ty: None,
-                default: None,
-                given: None,
-            }]
+            vec![Param::named(name)]
         };
         if !self.eat(T::FatArrow) {
             self.odd_arrow();
@@ -428,18 +420,10 @@ impl Parser<'_> {
 fn lambda_params(expr: &Expr, out: &mut Vec<Param>) -> bool {
     match &expr.kind {
         ExprKind::Name(name) => {
-            out.push(Param {
-                is_out: false,
-                is_kept: false,
-                is_mutating: false,
-                name: crate::ast::Ident {
-                    name: *name,
-                    span: expr.span,
-                },
-                ty: None,
-                default: None,
-                given: None,
-            });
+            out.push(Param::named(crate::ast::Ident {
+                name: *name,
+                span: expr.span,
+            }));
             true
         }
         ExprKind::Paren(inner) => lambda_params(inner, out),
