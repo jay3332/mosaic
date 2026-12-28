@@ -1,0 +1,37 @@
+//! What the dashboard shows. Put your own numbers here, or load them.
+
+/// One order.
+export struct Sale {
+  id: int
+  customer: string
+  region: string
+  /// From 1 to 12.
+  month: int
+  amount: float
+}
+
+export const months: List<string> =
+  ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+export const sales: List<Sale> = [
+  Sale(id: 1, customer: "Northwind", region: "Europe", month: 1, amount: 4200.0),
+  Sale(id: 2, customer: "Halcyon Labs", region: "America", month: 1, amount: 2900.0),
+  Sale(id: 3, customer: "Brightwater", region: "Asia", month: 2, amount: 5100.0),
+  Sale(id: 4, customer: "Osprey", region: "Europe", month: 3, amount: 3300.0),
+  Sale(id: 5, customer: "Northwind", region: "Europe", month: 4, amount: 6400.0),
+  Sale(id: 6, customer: "Quarry Street", region: "America", month: 5, amount: 1800.0),
+  Sale(id: 7, customer: "Halcyon Labs", region: "America", month: 5, amount: 4700.0),
+  Sale(id: 8, customer: "Brightwater", region: "Asia", month: 6, amount: 7900.0),
+]
+
+/// What all of them are worth together.
+export func total(of: List<Sale>) -> float = of.map(sale => sale.amount).sum()
+
+/// What each month has brought, from January on.
+export func by_month(of: List<Sale>) -> List<float> =
+  (1..12).map(month => total(of.filter(sale => sale.month == month)))
+
+test "the months add up to the whole" {
+  expect by_month(sales).count == 12
+  expect by_month(sales).sum() == total(sales)
+}
