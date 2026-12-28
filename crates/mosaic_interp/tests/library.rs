@@ -1694,7 +1694,7 @@ fn a_part_of_a_text_alone_in_a_window() {
     let source = r#"
 component Term {
   property word: string = "word"
-  Span(underline: true) { "a "; word }
+  Span("a $word", underline: true)
 }
 export component App { if 1 < 2 { Term() } }
 "#;

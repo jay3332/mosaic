@@ -475,7 +475,7 @@ impl<'p> Gen<'p> {
     }
 
     /// `owner._name`
-    fn member(of: impl Into<js::Expr>, name: &str) -> js::Expr {
+    pub(in crate::code) fn member(of: impl Into<js::Expr>, name: &str) -> js::Expr {
         of.into().named(Name::new(name))
     }
 }

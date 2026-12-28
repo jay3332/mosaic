@@ -94,6 +94,7 @@ syntax.unexpected: remove `…`
 syntax.unexpected: write `…`
 template.property: use `…`
 template.unknown: import it from `…`
+text.children: put the text into braces
 trait.missing_member: write `…`
 try.type: remove the `…`
 try.type: use `…`
