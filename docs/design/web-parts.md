@@ -89,7 +89,7 @@ React 19 can use the element without this file: it sets fields that the element 
 | `program.unsupported` | ``parts of other pages can't have this yet: a `Dialog` ``, for what a later step brings |
 | usage | ``nothing in `books` is exported``, and `--target web` together with `--max-script` until that counts bundles |
 
-Names that are refused are those of `Element`, `Node` and `EventTarget`, and of `HTMLElement` except `title`. In the examples and ports of this repository, 16 properties are called `id`, 6 `style`, 5 `part` and 1 `hidden`, but 42 `title`, so `title` has to work. Its field replaces the one of the browser. Written as an attribute, it also makes the tooltip of the browser, which the guide has to say. In React this can't happen, because the values are never attributes. An event `error` is refused too: [section 6](#6-the-life-of-an-instance) needs it.
+Names that are refused are those of `Element`, `Node` and `EventTarget`, and of `HTMLElement` except `title`. In `examples` and the controls of the library, 16 properties are called `id`, 6 `style`, 5 `part` and 1 `hidden`, but 42 `title`, so `title` has to work. Its field replaces the one of the browser. Written as an attribute, it also makes the tooltip of the browser, which the guide has to say. In React this can't happen, because the values are never attributes. An event `error` is refused too: [section 6](#6-the-life-of-an-instance) needs it.
 
 ## 2 What can cross
 
@@ -131,7 +131,7 @@ Values cross as for `extern js`: the table in [Values across the border](../../s
 | Children from outside | a slot | a place that React and Mosaic both change |
 | Costs | what the rest of this section says, about 1 kB | more, and it breaks with each new page |
 
-**The page itself in the style sheet.** `css/finish.rs` writes rules for `html`, `body` and `:root`, and `css/selector.rs` writes `body>` and `:root:not(…)`. In a part, an element `<m-body class="root C">` inside of the shadow root has the place of `<body>`. It is a name without a hyphenated definition, so it costs nothing. A type selector stays a type selector, so no rule gets stronger or weaker.
+**The page itself in the style sheet.** `css/finish.rs` writes rules for `html`, `body` and `:root`, and `css/selector.rs` writes `body>` and `:root:not(…)`. In a part, an element `<m-body class="root C">` inside of the shadow root has the place of `<body>`. Nobody defines an element with this name, so it is like a `<div>`. A type selector stays a type selector, and `:root` becomes a class, which counts as much: no rule gets stronger or weaker.
 
 | Rule today | In a part |
 |---|---|
@@ -144,13 +144,13 @@ Values cross as for `extern js`: the table in [Values across the border](../../s
 
 - **What comes in from outside.** Fonts, colors and `line-height` of the page are inherited into a shadow root. `all: initial` ends that, except for `direction` and custom properties. Those that Mosaic reads with a fallback (`PROPERTIES` in `css/names.rs`: `--ring`, `--n` and so on) get `initial` too, as far as the sheet uses them.
 - **Slots.** Children of the page inherit from the slot, so they would get `white-space: pre-wrap` of Mosaic. The slot sets `white-space`, `text-align`, `overflow-wrap`, `cursor` and `user-select` back to what the browser has. Font and color stay those of Mosaic: a text on a dark card has to be light.
-- **One sheet for all.** `new CSSStyleSheet()` is made once and put into `adoptedStyleSheets` of each root (all browsers since [March 2023](https://web-platform-dx.github.io/web-features-explorer/features/constructed-stylesheets)). The styles are a text in `index.js`.
+- **One sheet for all.** `new CSSStyleSheet()` is made once and put into `adoptedStyleSheets` of each root ([Chrome 73, Firefox 101, Safari 16.4](https://web.dev/articles/constructable-stylesheets)). The styles are a text in `index.js`.
 - **Fonts.** `@font-face` in shadow roots is not reliable ([interop](https://wiki.csswg.org/spec/css-scoping)). The bundle adds its fonts with `document.fonts.add(new FontFace(…))`, under names that begin with that of the package.
 - **Dark mode.** Dark text on a dark page is the worst that can happen here. A part doesn't ask the system, as a window does, but the page: `color-scheme` as it is computed for the element. `dark` is dark, `light dark` follows the system, everything else is light. The runtime sets `data-dark` on `m-body`, for which `sets_dark` in `css/theme.rs` writes the rules already. Attributes `theme="dark"` and `theme="light"` win, for pages that don't use `color-scheme`. The ground of a part is transparent, unlike that of a window.
 - **Focus.** `document.activeElement` is the element, and the view inside is `shadowRoot.activeElement`. `delegatesFocus` isn't used: a click on any text would give the focus to the first field. The class has its own `focus()`.
-- **Labels.** A `<label for>` or `aria-labelledby` of the page can't reach a view inside. A field in Mosaic has a `label` of its own. [Reference targets](https://groups.google.com/a/chromium.org/g/blink-dev/c/eBx3sXIfJnw) will help one day, but no browser has shipped them for certain.
+- **Labels.** A `<label for>` or `aria-labelledby` of the page can't reach a view inside. A field in Mosaic has a `label` of its own. [Reference targets](https://groups.google.com/a/chromium.org/g/blink-dev/c/eBx3sXIfJnw) are meant for this. Chromium intended to ship them in 2026, and I found no proof that any browser has.
 - **Forms.** `FormData` and `form.submit()` don't see fields in a shadow root. A component with a property `value` and an event `change` becomes a field itself: `static formAssociated = true` and `setFormValue`, in [all browsers since March 2023](https://developer.mozilla.org/docs/Web/API/ElementInternals/setFormValue). It has a `name`, takes part in `reset` and is disabled by a `<fieldset>`. That is step 5.
-- **Printing** gets simpler: the part is as high as its content, and no `overflow: hidden` cuts it off after one sheet of paper.
+- **Printing** gets simpler: the part is as high as its content, and no `overflow: hidden` cuts it off after the first sheet of paper.
 
 ## 4 What the runtime has only once
 
@@ -197,7 +197,7 @@ The state of the runtime is in objects of its modules: `top`, `now`, `focusing`,
 
 ## 5 Several of them, and how large
 
-Measured with `mosaic build` of today for small programs, the script and the page with its styles. "Packed" is gzip.
+Measured with `mosaic build` of today for small programs, the script and the page with its styles. "Packed" is gzip. The programs have a small component around these views, which a part wouldn't have.
 
 | Program | Script | Packed | Page with styles | Packed |
 |---|---:|---:|---:|---:|
@@ -207,7 +207,7 @@ Measured with `mosaic build` of today for small programs, the script and the pag
 | The button and `Review` | 12.0 kB | 5.4 kB | 8.3 kB | 2.1 kB |
 | All three | 31.6 kB | 13.1 kB | 13.5 kB | 3.5 kB |
 
-- **What a part adds**: the class for the elements, checks, and listeners for each root. A draft of 60 lines, written for this document and never run, adds 1.3 kB packed to `Review`. With steps 2 to 4, I expect about 2 kB. `react.js` is 0.5 kB, and about 60 bytes more for each component.
+- **What a part adds**: the class for the elements, checks, and listeners for each root. A draft of 65 lines, written for this document and never run, adds 1.3 kB packed to `Review`. With steps 2 to 4, I expect about 2 kB. `react.js` is about 0.5 kB, and one line more for each component.
 - **So** `Review` alone is about 8 kB packed with its styles, and a bundle of all three about 18 kB. For comparison, Vue names [about 16 kB](https://vuejs.org/guide/extras/web-components.html) for its runtime alone.
 - **Several exports in one bundle** share the runtime: the three programs are 17.6 kB apart and 13.1 kB together. A bundle has every component in it, because `index.js` defines all. Whoever wants less exports less.
 - **Two bundles** are two programs, each with its runtime. They share nothing, so versions can't get in each other's way. A layer of one doesn't know those of the other: whichever opened last is in front, and a click in one counts as outside of the other.
@@ -224,7 +224,7 @@ created ─ all values there and connected ─▶ shown ─ disconnected, and no
 
 - **Put in.** `connectedCallback` takes over fields that were set before the class was there, and makes the instance in one turn, if nothing is missing. So it is there before the browser paints.
 - **Changed.** A setter checks at once. The new values are given together in a microtask, as one cause: `o._p(…)`. If a turn is running, because the page answers an event, they are given right after it.
-- **Moved.** Browsers call `disconnectedCallback` and then `connectedCallback`. The end waits for a microtask and looks whether the element is connected again, as Vue does. So state, tasks and the focus group survive when React changes the order of a list. An empty `connectedMoveCallback` keeps everything for `moveBefore`, which [Chrome 133 and Firefox 144](https://caniuse.com/wf-move-before) have, and Safari not.
+- **Moved.** Browsers call `disconnectedCallback` and then `connectedCallback`. The end waits for a microtask and looks whether the element is connected again, as Vue does. So state and tasks survive when React changes the order of a list. The focus and what is scrolled are lost, as in every element that moves, and the browser closes open layers, so the runtime shows them again (step 3). An empty `connectedMoveCallback` keeps everything for `moveBefore`, which [Chrome 133 and Firefox 144](https://caniuse.com/wf-move-before) have, and Safari not.
 - **Taken out.** `kill(o)` in a turn, without exit transitions: tasks are cancelled, `disappear` runs, timers and `fetch` end, layers close, and the last listener of the document goes with the last instance. The values stay in the element. Put in again, it is a new instance with these values and a fresh `state`. The specification says that already; only the microtask has to be added to it.
 - **Strict mode** of React runs each effect [once more with its cleanup](https://react.dev/reference/react/StrictMode), but doesn't take the element out of the page. So Mosaic sees nothing of it, if `react.js` keeps two rules: its effects only set values and listeners, and never make or end an instance.
 - **`<Activity>` and `Suspense`** hide with `display: none`. The element stays, and so do its tasks, as [React says](https://react.dev/reference/react/Activity) of all DOM. A component that shouldn't go on gets a property for that.
@@ -238,7 +238,7 @@ The services of a bundle are made once, when the first part needs them, and belo
 
 | Service | In a part |
 |---|---|
-| `clock`, `random`, `clipboard`, `share`, `notifications`, `system`, `locale` | work as in a page |
+| `clock`, `random`, `clipboard`, `share`, `notifications`, `system`, `log`, `toasts` | work as in a page |
 | `http` | works. An address that begins with `/` is one of the page. Routes of the `app` that are files aren't there |
 | `storage`, `files` | work, with the name of the package before each key |
 | `focus`, `window` | work. `window.close()` does nothing |
@@ -285,7 +285,7 @@ Lines are estimates from the size of similar code, with tests apart.
 
 **Step 2, React.** `react.js` and both `.d.ts` files are texts from one list of properties and events. `<slot>` is a new form of the view `children` of an outermost component in `code/view/plan`. If the program shows `children` in a `for`, the build refuses it, because a slot shows its nodes only once. Exported functions become typed exports of `index.js` through `Entry::Functions`, nearly for free. *Tests:* `embedded.py react` builds the guide with Vite today; it gets the same component as a part, in strict mode, with children that change, a list in a new order and `tsc --noEmit` over a file with right and wrong uses. The guide then begins with the part and keeps the frame as the second way.
 
-**Step 3, what leaves the root.** The rows about layers, focus, live regions, ruler and scrolling in section 4. *Tests:* `layer.page.js` and `ruler.page.js` run a second time inside of a root, by a switch in `run.mjs`; so do the tests of the library that open windows. A dialog of the page with a part in it, and a part with a dialog over a page that scrolls.
+**Step 3, what leaves the root.** The rows about layers, focus, live regions, ruler and scrolling in section 4. *Tests:* `layer.page.js` and `ruler.page.js` run a second time inside of a root, by a switch in `run.mjs`; so do the tests of the library that open layers. A dialog of the page with a part in it, and a part with a dialog over a page that scrolls.
 
 **Step 4, surroundings.** `dark`, `direction` and the theme in the scope of the instance, `theme=` on the element. Addresses of pictures are `new URL("assets/…", import.meta.url)` with the text written out: bundlers only [take files along that they find so](https://vite.dev/guide/assets). In the sheet they are put in when it is made, because Chrome doesn't know `baseURL` for such sheets. *Tests:* pictures of the same component in a page that is light, dark, from right to left and both at once, compared with the page of today.
 
@@ -311,10 +311,10 @@ Lines are estimates from the size of similar code, with tests apart.
 
 ## 10 Not known
 
-- Nothing here ran in a browser. The first day of step 1 should try three things in all engines: listeners on the root with a captured pointer, `popover` in a root with a wall, and `all: initial` with the generated sheet.
+- Nothing here ran in a browser. Step 1 should begin by trying three things in all engines: listeners on the root with a captured pointer, `popover` in a root with a wall, and `all: initial` with the generated sheet.
 - Whether screen readers say what appears in a live region inside of a shadow root. I found no test of it, neither for nor against.
 - Whether a strict `Content-Security-Policy` leaves sheets alone that a script makes. Only a guide by third parties says so. With `require-trusted-types-for`, `innerHTML` in `template` needs a policy of its own.
 - How long a page needs for a thousand instances, and how much memory.
-- How Svelte decides between fields and attributes was not looked up in its source.
+- How a part does in Svelte if its script comes after Svelte has made the element. Svelte sets fields that the element has, and otherwise [attributes](https://github.com/sveltejs/svelte/blob/main/packages/svelte/src/internal/client/dom/elements/attributes.js), which can't hold lists.
 
 **Sources**, read in December 2026: [React 19](https://react.dev/blog/2024/12/05/react-19) (custom elements, `ref`), [React 19.3](https://react.dev/blog/2026/09/09/react-19-3), the newest one, [React components](https://react.dev/reference/react-dom/components), [StrictMode](https://react.dev/reference/react/StrictMode), [Activity](https://react.dev/reference/react/Activity), [flushSync](https://react.dev/reference/react-dom/flushSync), [Vue and web components](https://vuejs.org/guide/extras/web-components.html), [Svelte: custom elements](https://svelte.dev/docs/svelte/custom-elements), [HTML: custom elements](https://html.spec.whatwg.org/multipage/custom-elements.html), [DOM: dispatching events](https://dom.spec.whatwg.org/#concept-event-dispatch), [names in CSS and shadow roots](https://developer.chrome.com/docs/css-ui/css-names), [declarative shadow DOM](https://web.dev/articles/declarative-shadow-dom), [`baseURL` of sheets](https://groups.google.com/a/chromium.org/g/blink-dev/c/LQfrYpDWkfs).
