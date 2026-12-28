@@ -14,12 +14,13 @@ const ROOM: usize = 1 << 16;
 const LAST: Duration = Duration::from_secs(1);
 
 /// The code of a program whose output nobody wants any more, as when `head` has seen enough: that of a program which a signal has ended.
-pub const NOBODY_READS: u8 = 128 + 13;
+const NOBODY_READS: u8 = 128 + 13;
 
 /// Where the output goes. In a terminal each line is there at once, and in a file or a pipe many go together.
 pub struct Output {
     waiting: Vec<u8>,
     is_terminal: bool,
+    /// Whether nobody reads the output any more, or it can't be written. [`ended_by`] says so then.
     is_broken: bool,
 }
 
@@ -60,12 +61,15 @@ impl Output {
             .write_all(&self.waiting)
             .and_then(|()| output.flush());
         self.waiting.clear();
-        self.is_broken |= done.is_err();
-    }
-
-    /// Whether nobody reads the output any more, or it can't be written.
-    pub fn is_broken(&self) -> bool {
-        self.is_broken
+        if let Err(why) = done {
+            self.is_broken = true;
+            if why.kind() == ErrorKind::BrokenPipe {
+                end_soon(NOBODY_READS);
+            } else {
+                let _ = writeln!(io::stderr(), "error: the output can't be written: {why}");
+                end_soon(1);
+            }
+        }
     }
 }
 
@@ -132,10 +136,33 @@ fn text_of(bytes: Vec<u8>) -> String {
 /// The code with which a signal ends the program, or 0 while there was none.
 static ENDED_BY: AtomicI32 = AtomicI32::new(0);
 
-/// The code to end with, if somebody has pressed Ctrl+C or told the program to end.
+/// The code to end with, if somebody has pressed Ctrl+C or told the program to end, or the output is of no use any more.
 pub fn ended_by() -> Option<u8> {
     let code = ENDED_BY.load(Ordering::Acquire);
     (code != 0).then_some(code as u8)
+}
+
+/// Gives the program a second to end by itself. One that writes on and on without waiting for anything would never learn that nobody reads it.
+fn end_soon(code: u8) {
+    let before = ENDED_BY.compare_exchange(0, code.into(), Ordering::AcqRel, Ordering::Acquire);
+    if before.is_ok() {
+        std::thread::spawn(|| {
+            std::thread::sleep(LAST);
+            end_now();
+        });
+    }
+}
+
+/// Ends the program without anything that it would still do.
+fn end_now() {
+    let code = ENDED_BY.load(Ordering::Acquire);
+    #[cfg(unix)]
+    // SAFETY: nothing else runs afterwards.
+    unsafe {
+        libc::_exit(code)
+    };
+    #[cfg(not(unix))]
+    std::process::exit(code);
 }
 
 /// From now on a signal doesn't end the program at once: `tell` is called on another thread, and [`ended_by`] says which code it ends with. If it
@@ -175,8 +202,7 @@ pub fn listen(tell: impl FnOnce() + Send + 'static) {
         if from_signal.read_exact(&mut [0]).is_ok() {
             tell();
             std::thread::sleep(LAST);
-            // SAFETY: nothing else runs afterwards.
-            unsafe { libc::_exit(ENDED_BY.load(Ordering::Acquire)) };
+            end_now();
         }
     });
     for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {

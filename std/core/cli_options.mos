@@ -68,17 +68,17 @@ export enum Stop {
   case mistake(message: string, hint: string, tool: string)
 }
 
-/// Reads the words after `tool`, and gives the value as JSON.
-export func read(shape: Shape, words: List<string>, tool: string) -> Result<string, Stop> {
-  if !shape.commands.is_empty { return read_command(shape, words, tool) }
-  let values = read_fields(shape, words, tool)?
+/// Reads the words after `tool`, and gives the value as JSON. `outer` are the options of the commands around it, which stand before its name.
+export func read(shape: Shape, words: List<string>, tool: string, outer: List<Place> = []) -> Result<string, Stop> {
+  if !shape.commands.is_empty { return read_command(shape, words, tool, outer) }
+  let values = read_fields(shape, words, tool, outer)?
   return .ok(object_of(values))
 }
 
 func object_of(values: Map<string, string>) -> string =
   "{${values.entries.map(pair => "${json.encode(pair.0)}:${pair.1}").join(",")}}"
 
-func read_command(shape: Shape, words: List<string>, tool: string) -> Result<string, Stop> {
+func read_command(shape: Shape, words: List<string>, tool: string, outer: List<Place>) -> Result<string, Stop> {
   let known = shape.commands.map(c => written(c.name))
   let word = words.first else {
     return .error(.mistake("`$tool` needs a command", hint: "There is ${list_of(known)}.", tool: tool))
@@ -93,20 +93,20 @@ func read_command(shape: Shape, words: List<string>, tool: string) -> Result<str
   let (rest, whole) = (words.drop(1), "$tool $word")
   return match command.form {
     case alone => {
-      let _ = read_fields(command.shape, rest, whole)?
+      let _ = read_fields(command.shape, rest, whole, outer)?
       return .ok(name)
     }
     case value => {
-      let values = read_fields(command.shape, rest, whole)?
+      let values = read_fields(command.shape, rest, whole, outer)?
       return .ok("{$name:${values.values.first ?? "null"}}")
     }
-    case inner => .ok("{$name:${read(command.shape, rest, whole)?}}")
-    case parts => .ok("{$name:${read(command.shape, rest, whole)?}}")
+    case inner => .ok("{$name:${read(command.shape, rest, whole, outer)?}}")
+    case parts => .ok("{$name:${read(command.shape, rest, whole, outer)?}}")
   }
 }
 
 /// The values by the names of their fields, as JSON.
-func read_fields(shape: Shape, words: List<string>, tool: string) -> Result<Map<string, string>, Stop> {
+func read_fields(shape: Shape, words: List<string>, tool: string, outer: List<Place>) -> Result<Map<string, string>, Stop> {
   let options = shape.fields.filter(p => p.is_option)
   let places = shape.fields.filter(p => !p.is_option)
   var values: Map<string, string> = [:]
@@ -125,7 +125,7 @@ func read_fields(shape: Shape, words: List<string>, tool: string) -> Result<Map<
       let name = word.slice(0, equals ?? word.count)
       let given = equals.map(e => word.slice(e + 1))
       let (option, is_off) = option_called(options, name) else {
-        return .error(no_option(options, name, tool))
+        return .error(no_option(options, outer, name, tool))
       }
       let text = if option.kind == .flag {
         let value = given ?? "true"
@@ -153,7 +153,8 @@ func read_fields(shape: Shape, words: List<string>, tool: string) -> Result<Map<
         return .error(.mistake(message, hint: "It is used as `${usage(shape, tool)}`.", tool: tool))
       }
       if place.kind == .commands {
-        values[place.name] = read_command(Shape(commands: place.commands), words.drop(at - 1), tool)?
+        let inside = Shape(commands: place.commands)
+        values[place.name] = read_command(inside, words.drop(at - 1), tool, outer.concat(options))?
         at = words.count
         next += 1
       } else {
@@ -191,7 +192,10 @@ func option_called(options: List<Place>, name: string) -> (Place, bool)? {
   return none
 }
 
-func no_option(options: List<Place>, name: string, tool: string) -> Stop {
+func no_option(options: List<Place>, outer: List<Place>, name: string, tool: string) -> Stop {
+  if option_called(outer, name) != none {
+    return .mistake("`$tool` has no option `$name`", hint: "Write it before the command.", tool: tool)
+  }
   let known = options.map(o => "--${written(o.name)}").concat(["--help"])
   let hint = nearest(name, known).map(near => "Is it `$near`?") ?? ""
   return .mistake("`$tool` has no option `$name`", hint: hint, tool: tool)
@@ -402,6 +406,7 @@ test "subcommands" {
   let shape = Shape(fields: [option, Place("command", kind: .commands, commands: with_commands().commands)])
   expect after("--quiet show 3", shape) == "{\"quiet\":true,\"command\":{\"show\":3}}"
   expect after("--quiet", shape).contains("needs a command")
+  expect after("show 3 --quiet", shape) == "notes show: `notes show` has no option `--quiet`|Write it before the command."
 }
 
 test "the help" {

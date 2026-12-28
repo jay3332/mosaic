@@ -70,12 +70,12 @@ fn run_here(show: &Show, source: Source) -> Result<Exit, Failure> {
     let mut program = Program::start(loaded, show, bell, given)?;
     loop {
         program.pass(now());
-        if let Some(code) = program.end(&wakes) {
+        if let Some(code) = program.end() {
             return Ok(code);
         }
         // Nothing waits in here while the program does.
         program.streams.borrow_mut().output.flush();
-        if program.streams.borrow().output.is_broken() {
+        if streams::ended_by().is_some() {
             continue;
         }
         let waited = match program.session.next() {
@@ -175,18 +175,13 @@ impl Program {
     }
 
     /// The code, if it has given one, or nobody wants it to go on.
-    fn end(&mut self, _: &Receiver<()>) -> Option<Exit> {
+    fn end(&mut self) -> Option<Exit> {
         if let Some(trap) = self.session.stopped() {
             self.streams.borrow_mut().output.flush();
             source::stop(&self.sources, trap, &self.missing, false);
             return Some(Exit::Problem);
         }
-        let code = {
-            let streams = self.streams.borrow();
-            let is_broken = streams.output.is_broken();
-            let given = streams::ended_by().or(streams.code);
-            given.or(is_broken.then_some(streams::NOBODY_READS))
-        }?;
+        let code = streams::ended_by().or(self.streams.borrow().code)?;
         // What it does with `defer` may still write.
         self.session.runtime().end();
         self.settle();
@@ -195,7 +190,7 @@ impl Program {
             return Some(Exit::Problem);
         }
         self.streams.borrow_mut().output.flush();
-        Some(Exit::Program(code))
+        Some(Exit::Program(streams::ended_by().unwrap_or(code)))
     }
 }
 
