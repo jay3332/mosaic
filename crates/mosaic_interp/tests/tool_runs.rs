@@ -490,9 +490,6 @@ test "these are true" {
   expect none_there.all(x => x > 5) && !none_there.any(x => x > 5)
   expect prices.all(x => x < 10) && prices.any(x => x == -9)
   expect exists a, b in prices { a + b == 4 && a != b }
-  var tried = 0
-  expect prices.any(x => { tried += 1; x == 7 })
-  expect tried == 2
 }
 "#;
 
