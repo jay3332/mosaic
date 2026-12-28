@@ -298,6 +298,8 @@ Works are followed like several functions awaited together today: as tasks of th
 
 One thing stays true in native code: a task is never cancelled while it runs, because the losers always wait when the winner ends. A free `cancel()` would break that.
 
+**Built:** `first` and `within`, and the messages of section 12 that are about names. `until`, the rule of section 7, what the prover knows of `first`, and the messages about syntax (`select!`, `async let`, `for await`, a list of works) are not.
+
 Order: 1. the messages of section 12, which help today, 2. `first` and `within`, 3. `until`, 4. the rule of section 7, 5. the prover. The rule for channels goes into the design for threads now.
 
 ## 11. What else programs need

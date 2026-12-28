@@ -126,6 +126,37 @@ component Backup {
 }
 ```]
 
+=== The first of several, and limits <async-first>
+
+`first` of the module `std.tasks` takes two to four functions `async () -> T`, the works, and gives a `T`:
+
++ It calls the works in order. Each of them runs up to its first wait.
++ When a work ends, it has won, and `first` gives its result. This is decided by the end alone: an `.error` is a result like others.
++ In the same step, before any other code runs, the other works are cancelled (#sec("async-cancellation")), the one that was started last first. Works that haven't been called yet never are.
+
+If two works could go on at the same moment, the order of timers and tasks decides which one ends first, as it does without `first`. The works belong to the call of `first`, so they are cancelled with it. A task that has a name isn't a part of the work that awaits it, and goes on.
+
+`within(limit, work)` calls `work` and gives its result, or `none` if `work` hasn't ended after `limit`. It means #code("first(async () => await work(), async () => { await clock.sleep(limit); return none })"), so a work that sleeps exactly for `limit` and nothing else ends in time.
+
+#example[
+```mosaic
+import std.tasks.{within}
+
+component Weather {
+  consume http, clock
+  state said = ""
+
+  Button(on click => {
+    let answer = await within(5s, () => http.get("/weather")) else {
+      said = "It took too long"
+      return
+    }
+    said = if answer is .ok { "Here it is" } else { "It didn't work" }
+  }) { "Ask $said" }
+}
+```
+]
+
 === How tasks run <async-running>
 
 A configuration has for each task $k$ a record $K(k)$ with its owner, its state and what is left to run. $op("left")(k)$ is the number of tasks that $k$ still waits for, and $op("for")(k)$ is the sequence of tasks that wait for $k$, in the order in which they began to.

@@ -220,6 +220,7 @@ If the program stops all the same, nothing goes on, and nobody can catch it. But
 
 - `await (load_book(a), load_book(b))` waits for both, which takes as long as the slower one.
 - `await isbns.map_async(isbn => load_book(isbn), at_once: 4)` does it for a whole list, four at a time.
+- `await within(5s, () => load_book(isbn))` gives `none` when it takes longer than five seconds, and cancels the work. `await first(() => load_book(a), () => load_book(b))` gives what comes first, and cancels the other one. Both come from `import std.tasks.{first, within}`, and take functions because they start the work themselves.
 - `spawn send()` starts something and doesn't wait. In a handler that doesn't wait for anything else, `send()` alone does the same.
 
 ## Compute for a long time
