@@ -1,0 +1,171 @@
+//! Functions that change what their caller lends: `mutating` parameters, and `&` at the call.
+
+struct Point { x: int; y: int }
+struct Track { title: string; at: Point; notes: List<int> }
+
+func twice(mutating n: int) { n *= 2 }
+
+func add_all(from: List<int>, mutating into: List<int>) -> int {
+  for x in from { into.push(x) }
+  return into.count
+}
+
+func move_one(mutating from: int, by: int, mutating to: int) -> bool {
+  if from < by { return false }
+  from -= by
+  to += by
+  return true
+}
+
+func fill(mutating items: List<int>, with: int) {
+  for i in items.indices { items[i] = with + i }
+}
+
+func first_two<T>(mutating a: List<T>, mutating b: List<T>) -> (T?, T?) {
+  let found = (a.first, b.first)
+  let old = a
+  a = b
+  b = old
+  return found
+}
+
+func checked(mutating n: int, limit: int) -> Result<int, string> {
+  n += 1
+  if n > limit { return .err("more than $limit") }
+  n += 10
+  return .ok(n)
+}
+
+func both(mutating a: int, mutating b: int, limit: int) -> Result<int, string> {
+  a += 1
+  let x = checked(&b, limit: limit)?
+  a += 100
+  return .ok(x + a)
+}
+
+extend Track {
+  mutating func take_notes(mutating from: List<int>) -> int {
+    let count = from.count
+    self.notes.append(from)
+    from = []
+    self.at.x += count
+    return count
+  }
+  func copy_to(mutating notes: List<int>) { notes.append(self.notes) }
+  mutating func double_at() { twice(&self.at.x); twice(&self.at.y) }
+}
+
+/// Lends on what was lent.
+func add_twice(xs: List<int>, mutating into: List<int>) {
+  _ = add_all(xs, into: &into)
+  _ = add_all(xs, into: &into)
+}
+
+func count_down(mutating n: int, mutating steps: List<int>) {
+  if n == 0 { return }
+  steps.push(n)
+  n -= 1
+  count_down(&n, steps: &steps)
+}
+
+test "one place changes" {
+  var n = 4
+  twice(&n)
+  expect n == 8
+  var all = [1]
+  expect add_all([2, 3], into: &all) == 3
+  expect all == [1, 2, 3]
+  let before = all
+  add_twice([9], into: &all)
+  expect all == [1, 2, 3, 9, 9]
+  expect before == [1, 2, 3]
+}
+
+test "several places change" {
+  var a = 5
+  var b = 0
+  expect move_one(from: &a, by: 3, to: &b)
+  expect !move_one(from: &a, by: 3, to: &b)
+  expect (a, b) == (2, 3)
+  var xs = ["a", "b"]
+  var ys: List<string> = []
+  let found = first_two(&xs, &ys)
+  expect found.0 == "a"
+  expect found.1 == none
+  expect xs == []
+  expect ys == ["a", "b"]
+  var n = 3
+  var steps = [0]
+  count_down(&n, steps: &steps)
+  expect n == 0
+  expect steps == [0, 3, 2, 1]
+}
+
+test "parts of structs and lists change" {
+  var track = Track("One", at: Point(1, 2), notes: [7])
+  twice(&track.at.x)
+  expect track == Track("One", at: Point(2, 2), notes: [7])
+  expect move_one(from: &track.at.x, by: 1, to: &track.at.y)
+  expect track.at == Point(1, 3)
+  var all = [track, track]
+  twice(&all[1].at.y)
+  expect all.map(it => it.at.y) == [3, 6]
+  expect add_all([8], into: &all[0].notes) == 2
+  expect all[0].notes == [7, 8]
+  expect track.notes == [7]
+  var rows = [[1, 2], [3, 4]]
+  expect move_one(from: &rows[0][1], by: 1, to: &rows[1][0])
+  expect rows == [[1, 1], [4, 4]]
+}
+
+test "a part of a list keeps its count" {
+  var xs = [0, 0, 0, 0, 0]
+  fill(&xs[1..<4], with: 5)
+  expect xs == [0, 5, 6, 7, 0]
+  var rows = [[1, 2, 3], [4, 5, 6]]
+  fill(&rows[1][0..<2], with: 1)
+  expect rows == [[1, 2, 3], [1, 2, 6]]
+  fill(&rows[0..<1][0][2..2], with: 9)
+  expect rows == [[1, 2, 9], [1, 2, 6]]
+  var ys = [1, 2]
+  let sum = first_two(&xs[0..<2], &ys)
+  expect sum == (0, 1)
+  expect xs == [1, 2, 6, 7, 0]
+  expect ys == [0, 5]
+}
+
+test "functions of a type lend too" {
+  var track = Track("One", at: Point(1, 2), notes: [7])
+  var more = [1, 2]
+  expect track.take_notes(from: &more) == 2
+  expect more == []
+  expect track == Track("One", at: Point(3, 2), notes: [7, 1, 2])
+  track.copy_to(notes: &more)
+  expect more == [7, 1, 2]
+  track.double_at()
+  expect track.at == Point(6, 4)
+}
+
+test "a function that ends early has changed something too" {
+  var a = 0
+  var b = 0
+  expect both(&a, &b, limit: 5) == .ok(112)
+  expect (a, b) == (101, 11)
+  expect both(&a, &b, limit: 5) == .err("more than 5")
+  expect (a, b) == (102, 12)
+}
+
+/// Says what is evaluated.
+func said(name: string, value: int) -> int { print(name); return value }
+
+test "positions and values are evaluated in the order of the call" {
+  var xs = [1, 2, 3]
+  var n = 10
+  expect move_one(from: &n, by: said("by", 1), to: &xs[said("to", 1)])
+  expect move_one(to: &xs[said("to first", 0)], by: said("then by", 2), from: &n)
+  expect xs == [3, 3, 3]
+  expect n == 7
+  // The same place as a value is the old one.
+  expect add_all(xs, into: &xs) == 6
+  expect xs == [3, 3, 3, 3, 3, 3]
+}

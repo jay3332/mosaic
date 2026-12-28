@@ -120,6 +120,7 @@ func describe(step: Step, track: Track) -> string = match step {
 - Prefer one enum over several flags: a `Step` can't be "loading" and "failed" at once.
 - An enum without values in its cases has a list of them, `Weekday.cases`, and `day.name`.
 - For numbers of a file or protocol: `enum Kind: uint8 { case hello = 1, case bye = 2 }`. Then `kind.number` is a `uint8`, and `Kind.from(7)` a `Kind?`. Every case has a number, or none has.
+- A function that changes what its caller has: `func add_all(from: List<int>, mutating into: List<int>)`, called as `add_all([2, 3], into: &all)`. After `&` stands a `var`, a `state`, a field, an item or a part of a list. Use it for two results in place or for rows of large lists; everywhere else give the new value back. Not for `async` functions, lambdas or traits.
 - A part of a list is `xs[a..<b]`, which stops outside of the list, or `xs.slice(a, b)`, which takes what is there. `xs[a..<b] = ys` changes as many items as `ys` has, and `xs[a..<b].swap(0, 1)` works too. A text only has `slice`.
 - `extend Track { func shout() -> string = title.upper() }` adds to any type. `extend Track: Comparable { func compare(other: Track) -> Order = id.compare(other.id) }` implements a trait.
 - `key.hash()` is an `int` for every value that can be the key of a map, the same on every target, for tables of your own: `struct Table<K: Hashable> { … }`. No type can define it for others.

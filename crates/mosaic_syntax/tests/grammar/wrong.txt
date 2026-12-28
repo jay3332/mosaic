@@ -399,3 +399,11 @@ component C { self.a.Card { } }
 const a = 99999999999999999999px
 ---
 const a = 18446744073709551616%
+---
+func f(mutating mutating a: int) {}
+---
+func f() { f(&1) }
+---
+func f() { let a = &b }
+---
+let f = (mutating a) => a

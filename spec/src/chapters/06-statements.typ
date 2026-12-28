@@ -180,6 +180,46 @@ While the body runs, the place still has its old value. This can be seen only if
 
 `xs.push(1)` on a copy changes only the copy: after `var b = a`, `b.push(1)` leaves `a` as it is.
 
+=== Places that a call lends <statements-lending>
+
+A parameter with `mutating` in front changes a place of the caller. In the body it is a variable. The call writes `&` before the place:
+
+#example[`into` is `all`, and `all` has three items afterwards.
+```mosaic
+func add_all(from: List<int>, mutating into: List<int>) {
+  for x in from { into.push(x) }
+}
+func three() -> List<int> {
+  var all = [1]
+  add_all([2, 3], into: &all)
+  return all
+}
+```]
+
+After `&` stands a place that could be assigned to here (#sec("statements-assignment")), or a part of a list (`&xs[a..<b]`). It has exactly the type of the parameter, because the value goes both ways. The path can't go through `?.`.
+
+A call with such arguments runs like this:
+
++ Evaluate the operands in the order in which they are written. For a place after `&`, and for the one that a `mutating` function is called on, these are the indexes in its path, and the ends of ranges.
++ Read the value of each of these places, as it is now, and run the body with them as the parameters.
++ When the body has ended, by itself, with `return` or with `?`, give each place the value that its parameter has now, in the order of the parameters, with `self` first. A part of a list needs to have as many items as before, or the program stops (`list.part_count`).
+
+So the same place as a plain argument of the same call gives its old value.
+
+*Two places of one call can't meet.* They meet if they start with the same variable, and neither their fields nor constant indexes make them different. For a part of a list, the whole list counts. So `&a.x, &a.y` and `&xs[0], &xs[1]` are right, and `&xs[i], &xs[j]` isn't.
+
+*A state* can be lent only to a function without effects.
+
+`mutating` parameters are for functions of modules and types. A function that has one isn't `async` or `const`, and can only be called, not used as a value. Functions of traits, services, components and `extern` blocks, templates and kernels have none, and neither have lambdas.
+
+#error-rule("lend.missing")[An argument for a `mutating` parameter has no `&`.]
+#error-rule("lend.needless")[An argument has a `&`, and it isn't for a `mutating` parameter.]
+#error-rule("lend.place")[What stands after `&` isn't a place that can change here, or its path goes through `?.` or an entry of a map, or it belongs to a state and the function has effects.]
+#error-rule("lend.twice")[Two places of a call can meet.]
+#error-rule("lend.parameter")[A parameter is `mutating` where that isn't allowed, or it has a default value.]
+#error-rule("lend.value")[A function with a `mutating` parameter is used as a value.]
+#error-rule("lend.waits")[An `async` function has a `mutating` parameter.]
+
 == Loops <statements-loops>
 
 `while c { … }` tests its conditions (#sec("expressions-conditions")) before each round and ends when one fails.
@@ -244,7 +284,7 @@ func f() -> int {
 == Functions <statements-functions>
 
 A `func` has a name, parameters with types, a result type, and a body. Without `->`, the result type is `void`.
-The parameters are bound like names of a `let`, so they can't be assigned to. The names of the parameters are the names for arguments.
+The parameters are bound like names of a `let`, so they can't be assigned to, except those with `mutating` (#sec("statements-lending")). The names of the parameters are the names for arguments.
 
 #error-rule("function.duplicate_parameter")[Two parameters of a function, two type parameters, or a parameter and a type parameter have the same name.]
 

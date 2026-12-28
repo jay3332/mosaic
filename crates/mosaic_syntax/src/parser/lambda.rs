@@ -19,7 +19,6 @@ impl Parser<'_> {
             if kind(i) == T::RParen {
                 return kind(i + 1) == T::FatArrow || self.at_odd_arrow(i + 1);
             }
-            i += usize::from(kind(i) == T::Mutating && kind(i + 1).is_name());
             let is_reserved =
                 kind(i).is_keyword() && matches!(kind(i + 1), T::Colon | T::Comma | T::RParen);
             if !(kind(i).is_name() || kind(i) == T::Underscore || is_reserved) {
@@ -159,7 +158,6 @@ impl Parser<'_> {
         let start = self.tok.span.start;
         let params = if self.at(T::LParen) {
             self.list("a parameter", |p| {
-                let is_mutating = p.param_changes();
                 let is_reserved =
                     p.tok.kind.is_keyword() && matches!(p.nth(1), T::Colon | T::Comma | T::RParen);
                 let name = match is_reserved {
@@ -172,7 +170,7 @@ impl Parser<'_> {
                 }
                 Some(Param {
                     is_out: false,
-                    is_mutating,
+                    is_mutating: false,
                     name,
                     ty,
                     default: None,

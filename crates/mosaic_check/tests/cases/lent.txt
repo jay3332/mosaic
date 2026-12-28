@@ -1,0 +1,130 @@
+Parameters that change what the caller lends with `&`.
+
+## what fits
+func add(mutating into: List<int>, x: int) { into.push(x) }
+func swap_both<T>(mutating a: T, mutating b: T) { let old = a; a = b; b = old }
+struct Pair { left: int; right: int }
+extend Pair {
+  mutating func turn() { swap_both(&self.left, &self.right) }
+  func add_to(mutating sums: List<int>) { add(&sums, left); add(x: right, into: &sums) }
+}
+func f(pair: Pair) -> (Pair, List<int>) {
+  var now = pair
+  now.turn()
+  var sums: List<int> = []
+  now.add_to(sums: &sums)
+  for x in 0..<3 { if sums.count > x { add(&sums, x) } }
+  swap_both(&now.left, &sums[0])
+  return (now, sums)
+}
+
+## what is missing and what is too much
+func add(mutating into: List<int>, x: int) { into.push(x) }
+func f() -> List<int> {
+  var xs = [1]
+  add(xs, 2)
+  add(into: xs, x: 3)
+  add(&xs, &xs[0])
+  add([1], 2)
+  add(&xs.sorted(), 2)
+  return xs
+}
+
+## places that can't change
+func add(mutating into: List<int>, x: int) { into.push(x) }
+func twice(mutating x: int) { x *= 2 }
+struct Box { xs: List<int>, inner: Box2? }
+struct Box2 { n: int }
+func f(given: List<int>, box: Box) -> int {
+  let kept = [1]
+  add(&given, 1)
+  add(&kept, 1)
+  add(&box.xs, 1)
+  var map = ["a": 1]
+  twice(&map["a"])
+  var now = box
+  twice(&now.inner?.n)
+  var many = [[1]]
+  for xs in many { add(&xs, 1) }
+  let later = () => twice(&many[0][0])
+  later()
+  return many.count
+}
+extend Box { func g() { add(&self.xs, 1) } }
+
+## two places that may be the same
+func both(mutating a: int, mutating b: int) { a += 1; b += 1 }
+func parts(mutating a: List<int>, mutating b: List<int>) { a = b }
+struct Two { x: int; y: int }
+extend Two { mutating func mix(mutating with: int) { x += with; with = 0 } }
+func f(i: int, j: int) -> int {
+  var n = 1
+  var xs = [1, 2, 3, 4]
+  var two = Two(1, 2)
+  both(&n, &n)
+  both(&xs[i], &xs[j])
+  both(&xs[0], &xs[1])
+  both(&two.x, &two.y)
+  parts(&xs[0..<2], &xs[2..<4])
+  parts(&xs, &xs[0..<1])
+  two.mix(with: &two.x)
+  return n
+}
+
+## types fit exactly
+type Small = int where self < 10
+func twice(mutating x: int) { x *= 2 }
+func rename(mutating name: string?) { name = none }
+func clear<T>(mutating xs: List<T>, with: T) { xs = [with] }
+func f() -> int {
+  var small: Small = 4
+  twice(&small)
+  var name = "Ana"
+  rename(&name)
+  var there: string? = "Ana"
+  if there != none { rename(&there) }
+  var xs = [1]
+  clear(&xs, with: "a")
+  clear(&xs, with: 3)
+  return small + name.count
+}
+
+## functions that can't lend
+async func load(mutating room: string) { room = "a" }
+trait Filter { func apply(mutating x: int) }
+extend int: Filter { func apply(mutating x: int) { x = self } }
+service Store { func save(mutating x: int) }
+const func two(mutating x: int) -> int = 2
+func again(mutating x: int = 3) { x += 1 }
+template Wide(mutating pad: px) { set pad = pad }
+extern c "a.h" { func fill(mutating x: int) }
+func double(mutating x: int) { x *= 2 }
+let table = double
+func f(xs: List<int>) -> int { let g = double; return xs.map(double).count }
+
+## states
+service Log { func add(line: string) needs { } }
+func twice(mutating x: int) { x *= 2 }
+func loud(mutating x: int) needs { Log } { Log.add("a"); x *= 2 }
+component Counter {
+  property given: int
+  state n = 1
+  computed half = n / 2
+  Column {
+    Button("one", on click { twice(&n) })
+    Button("two", on click { loud(&n) })
+    Button("three", on click { twice(&given); twice(&half) })
+    Text("$n", max_lines: &n)
+  }
+}
+
+## words of other languages
+func a(inout x: int) { x += 1 }
+func b(ref x: int) { x += 1 }
+func c(x: inout int) {}
+func f() -> int {
+  var n = 1
+  a(&n)
+  b(x: &n)
+  return n
+}

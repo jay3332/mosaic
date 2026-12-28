@@ -190,7 +190,7 @@ export default grammar({
     ),
     parameters: $ => seq('(', commaSep($.parameter), ')'),
     parameter: $ => seq(
-      optional('out'),
+      optional(choice('out', 'mutating')),
       field('name', choice($._any_name, alias('out', $.identifier))),
       $._type_annotation,
       optional(seq('=', field('default', $.expression))),
@@ -733,6 +733,7 @@ export default grammar({
       $.expression,
       $.named_argument,
       $.bind_expression,
+      $.lent_expression,
       $.event_handler,
       $.use_clause,
       alias($.when_rule, $.when_clause),
@@ -741,9 +742,10 @@ export default grammar({
       // Fields of foreign structs are named like this, too.
       field('name', choice($._name, $.type_identifier)),
       ':',
-      field('value', choice($.expression, $.bind_expression)),
+      field('value', choice($.expression, $.bind_expression, $.lent_expression)),
     ),
     bind_expression: $ => seq('bind', field('target', $.expression)),
+    lent_expression: $ => seq('&', field('target', $.expression)),
     raw_expression: $ => prec.right(seq('raw', field('value', $.expression))),
     /** Only the text itself: `raw "a" + b` is `(raw "a") + b`. */
     _raw_text: $ => prec(PREC.name, seq('raw', field('value', choice($.string, $.multiline_string)))),

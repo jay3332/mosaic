@@ -1226,6 +1226,15 @@ fn seams() {
 }
 
 #[test]
+fn states_that_are_lent() {
+    check(
+        "lent_states.mos",
+        include_str!("library/lent_states.mos"),
+        "",
+    );
+}
+
+#[test]
 fn guarded() {
     check(
         "guarded.mos",
@@ -1332,6 +1341,12 @@ fn numbers_for_keys() {
 fn numbers_of_cases() {
     let source = include_str!("library/case_numbers.mos");
     check_functions("case_numbers.mos", source, "");
+}
+
+#[test]
+fn places_that_are_lent() {
+    let printed = "by\nto\nto first\nthen by";
+    check_functions("lent.mos", include_str!("library/lent.mos"), printed);
 }
 
 #[test]

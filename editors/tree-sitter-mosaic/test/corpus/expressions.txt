@@ -644,3 +644,31 @@ func größe() -> int = a.über(b)
         (identifier))
       (arguments
         (identifier)))))
+
+================================================================================
+Lent places
+================================================================================
+
+func add(mutating into: Bytes) { add(into: &all[0].x) }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (block
+      (call_expression
+        (identifier)
+        (arguments
+          (named_argument
+            (identifier)
+            (lent_expression
+              (member_expression
+                (index_expression
+                  (identifier)
+                  (number))
+                (identifier)))))))))

@@ -1,0 +1,24 @@
+//! States that a page lends to functions.
+
+func twice(mutating n: int) { n *= 2 }
+func add_all(from: List<int>, mutating into: List<int>) { for x in from { into.push(x) } }
+func fill(mutating items: List<int>, with: int) { for i in items.indices { items[i] = with + i } }
+func move_one(mutating from: int, by: int, mutating to: int) { from -= by; to += by }
+
+component Lists {
+  state xs = [1, 2]
+  state n = 1
+  Column {
+    Button("more", on click { add_all([3], into: &xs); twice(&n) })
+    Button("part", on click { fill(&xs[0..<2], with: 7); move_one(from: &xs[2], by: 1, to: &n) })
+    Text("$xs $n")
+  }
+}
+
+test "states change" {
+  let view = render Lists()
+  view.find(.button, "more").click()
+  expect view.text.contains("[1, 2, 3] 2")
+  view.find(.button, "part").click()
+  expect view.text.contains("[7, 8, 2] 3")
+}

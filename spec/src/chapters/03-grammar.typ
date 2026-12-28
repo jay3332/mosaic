@@ -171,7 +171,7 @@ Private     = "private" <same-line> &word
 Generics    = <same-line> "<" Generic ("," Generic)* ">"
 Generic     = name (":" <joined> Type ("+" Type)*)?
 Params      = "(" (Param ("," Param)* ","?)? ")"
-Param       = name TypeNote Default?
+Param       = "mutating"? name TypeNote Default?
 Result      = "->" <joined> Type
 Needs       = "needs" "{" (name ("," name)* ","?)? "}"
 Body        = "=" Expr | Block
@@ -576,9 +576,10 @@ At the start of a statement, `expect(a)` is an #nt("Expect") too, with or withou
 
 ```grammar
 Args        = "(" (Arg ("," Arg)* ","?)? ")"
-Arg         = (name ":")? (Bind | Raw) | name ":" Expr | Handler | Use | ArgWhen | Expr
+Arg         = (name ":")? (Bind | Raw | Lent) | name ":" Expr | Handler | Use | ArgWhen | Expr
 Bind        = "bind" <value-follows> Postfix
 Raw         = "raw" <value-follows> !(string | string-start) Expr
+Lent        = "&" &word Expr
 Handler     = "on" <same-line> name
                 (<same-line> "(" (HandlerParam ("," HandlerParam)* ","?)? ")")?
                 (Arrow | Block)
