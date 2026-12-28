@@ -141,13 +141,22 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let stability = match change {
-            Change::Derived | Change::Property => Stability::Derived,
+            Change::Derived => Stability::Derived,
+            Change::Property => Stability::Given,
             Change::Assigned => Stability::State,
         };
         let kind = self.c.kind_of(ty);
         let refinement = self.c.refinement_of(ty);
         let term = self.c.terms.declare(name, kind, stability, refinement);
         self.flow.cells.insert(cell, term);
+    }
+
+    /// The same for the cell by which a component follows a cell of a service: it stands for what functions outside of components read.
+    pub(super) fn track_service_cell(&mut self, own: CellId, read: Expr) {
+        if self.flow.on && !self.flow.cells.contains_key(&own) {
+            let term = self.reader().term(&read);
+            self.flow.cells.insert(own, term);
+        }
     }
 
     /// Views see a variable of the code around them as this cell.
@@ -374,6 +383,13 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn states_changed(&mut self) {
         if self.flow.on {
             self.flow.facts.effect(&self.c.terms);
+        }
+    }
+
+    /// Only what is known about names that never get another value stays.
+    pub(super) fn only_fixed(&mut self) {
+        if self.flow.on {
+            self.flow.facts.fixed(&self.c.terms);
         }
     }
 
