@@ -146,7 +146,7 @@ func parts(n: (Small, int)) -> string = match n {
 }
 func used(n: int?) -> int {
   if let hello = n { return hello }
-  let (hello, _) = (1, 2)
+  let (text, _) = (1, 2)
   return 0
 }
 >> warning match.constant 5:8 `hello`: `hello` is a new name here, not the constant, so it fits every value
@@ -157,8 +157,8 @@ func used(n: int?) -> int {
 >>   note: `case x if x == hello` compares with the constant
 >> warning name.unused 10:12 `text`: nothing uses the name `text`
 >>   fix (certain): use `_` where a value isn't needed: 10:12 `text` -> `_`
->> warning name.unused 14:8 `hello`: nothing uses the name `hello`
->>   fix (certain): use `_` where a value isn't needed: 14:8 `hello` -> `_`
+>> warning name.unused 14:8 `text`: nothing uses the name `text`
+>>   fix (certain): use `_` where a value isn't needed: 14:8 `text` -> `_`
 
 ## cases that are called like nothing in another language
 enum Token { case null; case number(x: int); case part(of: Token2) }

@@ -5,7 +5,7 @@ use super::pattern::Role;
 use super::{Body, VarKind};
 use crate::text::is_inside;
 use mosaic_base::{Diagnostic, FixStatus, Span};
-use mosaic_ir::{Const, ExprKind, Iter, Stmt, StmtKind, Ty, TyId, TypeTable};
+use mosaic_ir::{Const, Expr, ExprKind, Iter, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self};
 
 impl<'a> Body<'_, 'a> {
@@ -78,6 +78,7 @@ impl<'a> Body<'_, 'a> {
     ) {
         let iter_ast = iter;
         let (iter, item) = self.items(iter);
+        let iter = iter.map(|iter| self.counted(iter));
         if self.flow.is_on() {
             let mut assigned = Assigned::default();
             assigned.in_block(body, &self.c.mutating);
@@ -134,6 +135,33 @@ impl<'a> Body<'_, 'a> {
             .strip_suffix(word)
             .map_or(span.start, |t| t.trim_end().len() as u32);
         Span::new(span.file, start, span.end)
+    }
+
+    /// Goes through the numbers of `list.indices` without a list of them.
+    fn counted(&self, iter: Iter) -> Iter {
+        let list = match &iter {
+            Iter::Value(value) if self.are_indices(value) => match &value.kind {
+                ExprKind::Call(_, _, args) => &args[0],
+                _ => return iter,
+            },
+            _ => return iter,
+        };
+        let Some(count) = self.c.func_named(list.ty, "count") else {
+            return iter;
+        };
+        let Iter::Value(Expr {
+            kind: ExprKind::Call(_, types, args),
+            span,
+            ..
+        }) = iter
+        else {
+            return iter;
+        };
+        Iter::Range {
+            start: Expr::new(ExprKind::Const(Const::Int(0)), TypeTable::INT, span),
+            end: Expr::new(ExprKind::Call(count, types, args), TypeTable::INT, span),
+            exclusive: true,
+        }
     }
 
     /// What a `for` goes through, with the type of an item.
