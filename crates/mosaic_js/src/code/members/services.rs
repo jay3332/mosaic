@@ -225,11 +225,13 @@ impl<'p> Gen<'p> {
         let list = cells.read(cell);
         let (owner, bits) = cells.bits(cell).expect("it is followed");
         let read = js::Func::giving(Vec::new(), list.clone());
-        let visit = FromOutside::Visit.find(self.program).and_then(|(service, method)| {
-            let of = self.program.comps[comp].implements.as_ref();
-            let of = of.filter(|of| of.service == service)?;
-            of.methods.get(method as usize).copied()
-        });
+        let visit = FromOutside::Visit
+            .find(self.program)
+            .and_then(|(service, method)| {
+                let of = self.program.comps[comp].implements.as_ref();
+                let of = of.filter(|of| of.service == service)?;
+                of.methods.get(method as usize).copied()
+            });
         if let Some(visit) = visit
             && let Some(visit) = self.member_func(visit)
         {

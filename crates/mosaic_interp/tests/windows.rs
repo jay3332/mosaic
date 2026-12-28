@@ -324,6 +324,10 @@ component Part {
 #[test]
 fn a_window_asks_before_it_closes() {
     let source = r#"
+service window {
+  intrinsic func close()
+  async intrinsic func closing()
+}
 app Two {
   window First() { Part(name: "first") }
   window Second() { Part(name: "second") }
@@ -363,10 +367,7 @@ component Hold {
     assert_eq!(may(&mut shown, 0, true).0, false);
     shown.printed();
     shown.click(0, 50.0, 50.0);
-    assert_eq!(
-        may(&mut shown, 1, false),
-        (false, "second is asked".into())
-    );
+    assert_eq!(may(&mut shown, 1, false), (false, "second is asked".into()));
     assert_eq!(
         may(&mut shown, 0, false),
         (false, "second is asked; first is asked".into())

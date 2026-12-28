@@ -231,7 +231,10 @@ pub extern "C" fn mos_window_close(inside: Number) {
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_next_turn(op: *mut Op) {
     let ticket = with(|rt| rt.ops.add(op));
-    crate::ops::arrive(crate::ops::Arrival::Answer(ticket, crate::ops::Answer::Changed));
+    crate::ops::arrive(crate::ops::Arrival::Answer(
+        ticket,
+        crate::ops::Answer::Changed,
+    ));
 }
 
 /// `window.closing`
