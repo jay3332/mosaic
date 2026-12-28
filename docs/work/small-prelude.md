@@ -1,6 +1,6 @@
 # The small prelude: where this branch stands
 
-**Unfinished.** Step 1 of the plan below is in the source, and nobody has run its tests in this state. What is done, what is missing and what differs from the plan is in [local/prelude.md](local/prelude.md).
+**Unfinished.** Steps 0 and 1 of the plan below and a part of step 2 are in the source, and nobody has run its tests in this state. What is done, what is missing and what differs from the plan is in [local/prelude.md](local/prelude.md).
 
 - **There:** the modules of `std` can be imported beside the names of today. The environment variable `MOSAIC_PRELUDE=small` turns the old names off, and a missing one is offered with its import. Without the variable, everything stays as it was.
 - **One table:** `crates/mosaic_check/src/library.rs` says which file belongs to which module. The modules that needed an import already (`std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.hash`, `std.paths`, `std.tasks`) are in it like all others.
