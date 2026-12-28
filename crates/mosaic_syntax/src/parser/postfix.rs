@@ -334,6 +334,10 @@ impl Parser<'_> {
         if is_member && !is_view {
             return self.trailing_closure(callee, self.implied_closure());
         }
+        if !is_view && let Some(note) = starts_work(text) {
+            self.report(diagnostic.note(note));
+            return self.children_after(callee, Vec::new());
+        }
         // `_Row` is something else than the `Row` of the library, and `名` has no upper case.
         let is_other = text.starts_with('_') || upper == text;
         if is_view && !is_other {
@@ -714,4 +718,17 @@ fn ends_operand(kind: T) -> bool {
                 | T::RBrace
                 | T::Question
         )
+}
+
+/// What is written for a function of another language that starts the work in a block, or gives it a limit.
+fn starts_work(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "launch" | "async" | "go" | "coroutineScope" | "supervisorScope" | "runBlocking" => {
+            "Work starts with the call of an `async func`: `load(id)` in a handler, and `spawn load(id)` in code that waits."
+        }
+        "withTimeout" | "withTimeoutOrNull" => {
+            "`within(5s, () => load(id))` from `std.tasks` gives `none` when the work takes longer."
+        }
+        _ => return None,
+    })
 }

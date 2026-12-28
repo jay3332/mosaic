@@ -4265,6 +4265,14 @@ async func f() { for await x in xs { g(x) } }
 async func f() { for await (const x of xs) { g(x) } }
 ---
 
+=== launch
+component C { Button("Go", on click { launch { load(1) } }) }
+---
+
+=== a limit in Kotlin
+async func f() { let x = withTimeout(5s) { load(1) } }
+---
+
 === select in Rust
 async func f() { tokio::select! { x = g(1) => h(x), _ = g(2) => h(0) } }
 ---
