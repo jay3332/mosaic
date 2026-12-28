@@ -594,49 +594,41 @@ impl<'p> Prover<'p> {
         let mut steps = 0;
         let mut is_too_hard = false;
         let mut wrong = None;
-        // Many small questions are easier than a large one. Those that need all facts come last, as far as there is time. For a proof all
-        // have to hold, so then each comes right after its first round, and the first one that is too hard is the end.
-        let parts = parts_of(cx, &goal);
-        let at_once = if self.only_proofs {
-            1
-        } else {
-            parts.len().max(1)
-        };
+        // Many small questions are easier than a large one. Each is asked with few facts first, and with all only if that isn't enough. Both
+        // have their own time, and when that is over, nothing is asked about the parts that are left.
         let most = self.options.steps.saturating_mul(HARD_PARTS);
         let (mut read, mut taken) = (0, 0);
-        'parts: for some in parts.chunks(at_once) {
-            let mut left = Vec::new();
-            for part in some {
+        for part in parts_of(cx, &goal) {
+            if read < FIRST_ROUND {
                 let before = cx.solver.facts_read();
-                match (read < FIRST_ROUND).then(|| cx.prove_near(part)).flatten() {
-                    Some(proof) => steps += proof.len(),
-                    None => left.push(part),
-                }
+                let proof = cx.prove_near(&part);
                 read += cx.solver.facts_read() - before;
-            }
-            for part in left {
-                if taken >= most {
-                    is_too_hard = true;
-                    break 'parts;
-                }
-                let before = cx.solver.steps_taken();
-                if let Some(proof) = cx.prove_beside(part) {
+                if let Some(proof) = proof {
                     steps += proof.len();
-                } else {
-                    match cx.prove_with_all(part) {
-                        Outcome::Unsat(proof) => steps += proof.len(),
-                        Outcome::Unknown(_) => is_too_hard = true,
-                        Outcome::Sat(model) => {
-                            wrong = Some(model);
-                            break 'parts;
-                        }
+                    continue;
+                }
+            }
+            if taken >= most {
+                is_too_hard = true;
+                break;
+            }
+            let before = cx.solver.steps_taken();
+            if let Some(proof) = cx.prove_beside(&part) {
+                steps += proof.len();
+            } else {
+                match cx.prove_with_all(&part) {
+                    Outcome::Unsat(proof) => steps += proof.len(),
+                    Outcome::Unknown(_) => is_too_hard = true,
+                    Outcome::Sat(model) => {
+                        wrong = Some(model);
+                        break;
                     }
                 }
-                taken += cx.solver.steps_taken() - before;
-                // Without that, another part may still have an example.
-                if is_too_hard && self.only_proofs {
-                    break 'parts;
-                }
+            }
+            taken += cx.solver.steps_taken() - before;
+            // Another part may still have an example, but there is no proof any more.
+            if is_too_hard && self.only_proofs {
+                break;
             }
         }
         let Some(model) = wrong else {
