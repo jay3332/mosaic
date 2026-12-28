@@ -455,6 +455,36 @@
     }
   },
   {
+    "type": "annotation",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "string",
+          "named": true
+        },
+        {
+          "type": "warning_name",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "app_declaration",
     "named": true,
     "fields": {
@@ -473,6 +503,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "annotation",
+          "named": true
+        },
         {
           "type": "app_provide",
           "named": true
@@ -1092,6 +1126,10 @@
       "required": false,
       "types": [
         {
+          "type": "annotation",
+          "named": true
+        },
+        {
           "type": "statement",
           "named": true
         }
@@ -1441,6 +1479,10 @@
       "required": false,
       "types": [
         {
+          "type": "annotation",
+          "named": true
+        },
+        {
           "type": "function_declaration",
           "named": true
         },
@@ -1667,6 +1709,10 @@
       "required": false,
       "types": [
         {
+          "type": "annotation",
+          "named": true
+        },
+        {
           "type": "computed_declaration",
           "named": true
         },
@@ -1774,6 +1820,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "annotation",
+          "named": true
+        },
         {
           "type": "computed_declaration",
           "named": true
@@ -1982,6 +2032,10 @@
           "named": true
         },
         {
+          "type": "annotation",
+          "named": true
+        },
+        {
           "type": "judge_clause",
           "named": true
         },
@@ -2077,6 +2131,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "annotation",
+          "named": true
+        },
         {
           "type": "const_declaration",
           "named": true
@@ -2443,6 +2501,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "annotation",
+          "named": true
+        },
         {
           "type": "event_handler",
           "named": true
@@ -2857,6 +2919,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "annotation",
+          "named": true
+        },
         {
           "type": "function_declaration",
           "named": true
@@ -3369,6 +3435,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "annotation",
+          "named": true
+        },
         {
           "type": "match_arm",
           "named": true
@@ -4717,6 +4787,10 @@
       "required": false,
       "types": [
         {
+          "type": "annotation",
+          "named": true
+        },
+        {
           "type": "declaration",
           "named": true
         },
@@ -4855,6 +4929,10 @@
       "required": false,
       "types": [
         {
+          "type": "annotation",
+          "named": true
+        },
+        {
           "type": "assert_clause",
           "named": true
         },
@@ -4937,6 +5015,10 @@
       "required": false,
       "types": [
         {
+          "type": "annotation",
+          "named": true
+        },
+        {
           "type": "computed_declaration",
           "named": true
         },
@@ -5009,6 +5091,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "annotation",
+          "named": true
+        },
         {
           "type": "set_rule",
           "named": true
@@ -5128,6 +5214,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "annotation",
+          "named": true
+        },
         {
           "type": "function_declaration",
           "named": true
@@ -6046,6 +6136,10 @@
     "named": false
   },
   {
+    "type": "@",
+    "named": false
+  },
+  {
     "type": "[",
     "named": false
   },
@@ -6445,6 +6539,10 @@
   {
     "type": "verify",
     "named": false
+  },
+  {
+    "type": "warning_name",
+    "named": true
   },
   {
     "type": "watch",

@@ -44,7 +44,7 @@ jobs:
           path: ${{ runner.temp }}/editors.patch
           retention-days: 3
       - run: npm test
-      - run: node --test "{textmate,sublime,highlightjs,prism,neovim}/**/*.test.mjs"
+      - run: PATH="$PWD/node_modules/.bin:$PATH" node --test "{textmate,sublime,highlightjs,prism,neovim}/**/*.test.mjs"
         if: always()
         working-directory: editors
       - name: The files in the repository are those of the grammar

@@ -217,3 +217,20 @@ match 5 {
 import json
 struct Alpha { line2: string, ‹line3¦line_2›: string }
 func alpha(a: Alpha) -> string = json.encode(a, names: «.camel»)
+=== annotation.place package
+--- main.mos
+«‹¦@allow(import.unused, "a") ›»import bravo
+const seventeen = bravo.eighteen
+--- bravo.mos
+export const eighteen = 1
+=== annotation.argument
+func alpha(a: int, b: bool) -> int = if b { a } else { 0 }
+@allow(‹call.unnamed¦call.none›, "a")
+func bravo() -> int = alpha(1, true)
+=== annotation.argument
+func alpha(a: int, b: bool) -> int = if b { a } else { 0 }
+«@allow(call.unnamed, "‹a¦›")»
+func bravo() -> int = alpha(1, true)
+=== annotation.unused warning
+«‹¦@allow(name.unused, "a")›»
+func alpha() -> int = 1

@@ -414,3 +414,11 @@
   (doc_comment)
   (module_doc_comment)
 ] @comment.line.documentation
+
+; Annotations
+
+(annotation
+  "@" @attribute
+  name: (identifier) @attribute)
+
+(warning_name) @constant

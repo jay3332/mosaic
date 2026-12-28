@@ -687,6 +687,19 @@ contexts:
         3: keyword.other.window.mosaic
 
   keywords:
+    - match: '(@allow)(\()'
+      captures:
+        1: keyword.other.annotation.mosaic
+        2: punctuation.section.parens.begin.mosaic
+      push:
+        - meta_scope: meta.annotation.mosaic
+        - match: '\)'
+          scope: punctuation.section.parens.end.mosaic
+          pop: true
+        - include: comments
+        - include: strings
+        - match: '[a-z_]+(?:\.[a-z_]+)*'
+          scope: constant.other.warning.mosaic
     - match: '(?<![\w.$])(on)[ \t]+([\p{L}_]\w*)(?=[ \t]*(?:\(|=>|\{))'
       captures:
         1: keyword.other.on.mosaic
