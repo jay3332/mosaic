@@ -254,8 +254,9 @@ Point 3 closes a hole: today a `mutating` function can store a lambda with effec
 **Two statements on a line** need a `;` between them. Only views stand side by side without one: after a call of a component, a string, an `if`, `match`, `for`, `provide` or `key`, another of these may follow.
 
 ```mosaic
-on pointer_down(p) { since = clock.now(); go down }
-Row { Icon(.star) Text("Starred") if new { Badge("New") } }
+Column(on pointer_down(p) { since = clock.now(); go down }) {
+  Row { Icon(.star) Text("Starred") if new { Badge("New") } }
+}
 ```
 
 Today it depends on the last character of the first statement, which nobody can remember. A function that gives a `View` counts as a function, not as a view. Cases, members, `set`, `when` and tokens need nothing between them, as today. The formatter writes statements on lines of their own. `syntax.same_line` has the fix `;`. No line in `std`, `examples` and the eight programs breaks; two examples in chapter 6 and three lines of `grammar/right.txt` do.

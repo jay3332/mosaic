@@ -530,7 +530,7 @@
           "include": "#comments"
         },
         {
-          "begin": "(?:\\b(out|keep)[ \\t]+)?([\\p{L}_]\\w*)\\s*(:)",
+          "begin": "(?:\\b(out|keep|mutating)[ \\t]+)?([\\p{L}_]\\w*)\\s*(:)",
           "beginCaptures": {
             "1": {
               "name": "storage.modifier.out.mosaic"

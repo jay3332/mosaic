@@ -39,7 +39,7 @@ function look(properties) {
   const colorOf = text => { probe.style.color = '', probe.style.color = text; return text && getComputedStyle(probe).color; };
   // There can be a transition for each property, all the same, and one that takes no time is none.
   const once = text => [...new Set(text.split(/, (?![^(]*\))/))].join(', ');
-  const short = (name, text, css) => name === '--ring' ? colorOf(text) : name === 'outline-color' ? /^rgba.*, 0\)$/.test(colorOf(text)) ? 'clear' : '' : name.endsWith('-gap') ? text.replace('normal', '0px') : name === 'translate' && /^0(px|%)( 0(px|%))?$/.test(text) || text === { rotate: '0deg', scale: '1' }[name] ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
+  const short = (name, text, css) => name === '--ring' ? colorOf(text) : name === 'outline-color' ? /^rgba.*, 0\)$/.test(colorOf(text)) ? 'clear' : '' : name.endsWith('-gap') ? text.replace('normal', '0px') : (name === 'translate' ? /^0(px|%)( 0(px|%))?$/.test(text) : text === { rotate: '0deg', scale: '1' }[name]) ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
   // All columns are `1 / -1`, or as many as there are.
   const columns = (name, text, css, el) => !name.startsWith('grid-column') || css.gridColumnStart !== '1' || css.gridColumnEnd !== '-1' ? text : name.endsWith('end') ? 'auto' : `span ${getComputedStyle(el.parentElement).gridTemplateColumns.split(' ').length}`;
   return [...document.querySelectorAll('[data-v]')].map(view => {

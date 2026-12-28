@@ -246,7 +246,7 @@ contexts:
           scope: punctuation.definition.parameters.end.mosaic
           pop: true
         - include: comments
-        - match: '(?:\b(out|keep)[ \t]+)?([\p{L}_]\w*)\s*(:)'
+        - match: '(?:\b(out|keep|mutating)[ \t]+)?([\p{L}_]\w*)\s*(:)'
           captures:
             1: storage.modifier.out.mosaic
             2: variable.parameter.mosaic
