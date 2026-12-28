@@ -38,20 +38,23 @@ impl<'a> Body<'_, 'a> {
         {
             return self.in_range(x, start, end, *exclusive, span);
         }
+        let mut parts = self.parts();
         // Items such as `.name` take on the type of what is looked for, if that has one without them.
         let mut found = None;
         let mut want = None;
         let is_flexible =
             self.is_flexible(s) && !self.is_flexible(x) && (needs_type(s) || !needs_type(x));
         if is_flexible || self.lacks_type(s, None) && !self.lacks_type(x, None) {
-            let value = self.first_right(
-                x.span,
-                &[&|b| b.value(x, None), &|b| {
-                    // Or the other way round, if what is looked for has no type of its own.
-                    let item = b.items_of(s);
-                    b.value(x, item)
-                }],
-            );
+            let value = self.part(&mut parts, x.span, |b| {
+                b.first_right(
+                    x.span,
+                    &[&|b| b.value(x, None), &|b| {
+                        // Or the other way round, if what is looked for has no type of its own.
+                        let item = b.items_of(s);
+                        b.value(x, item)
+                    }],
+                )
+            });
             want = Some(if self.c.has_error(value.ty) {
                 TypeTable::ERROR
             } else {
@@ -63,17 +66,19 @@ impl<'a> Body<'_, 'a> {
             // `-2` in `small in [-2, 5]` isn't a `uint8`. By themselves, the items have a type that holds what is looked for.
             (Some(value), Some(own)) if own != TypeTable::ERROR => {
                 let looked_for = value.ty;
-                self.first_right(
-                    s.span,
-                    &[&|b| b.value(s, Some(own)), &|b| {
-                        let item = b.items_of(s);
-                        let item = item.filter(|item| b.fits(looked_for, *item));
-                        let place = item.map_or(own, |item| b.c.list(item));
-                        b.value(s, Some(place))
-                    }],
-                )
+                self.part(&mut parts, s.span, |b| {
+                    b.first_right(
+                        s.span,
+                        &[&|b| b.value(s, Some(own)), &|b| {
+                            let item = b.items_of(s);
+                            let item = item.filter(|item| b.fits(looked_for, *item));
+                            let place = item.map_or(own, |item| b.c.list(item));
+                            b.value(s, Some(place))
+                        }],
+                    )
+                })
             }
-            _ => self.value(s, want),
+            _ => self.part(&mut parts, s.span, |b| b.value(s, want)),
         };
         let place = self.without_refinement(place);
         let (item, needed) = match self.c.kind(place.ty) {
@@ -112,9 +117,10 @@ impl<'a> Body<'_, 'a> {
             }
         };
         let value = match found {
-            Some(value) => self.convert(value, item, x.span),
-            None => self.check(x, item),
+            Some(value) => self.part_again(&mut parts, x.span, |b| b.convert(value, item, x.span)),
+            None => self.part(&mut parts, x.span, |b| b.check(x, item)),
         };
+        self.parts_end(&parts);
         if self.c.has_error(value.ty) || self.c.has_error(place.ty) {
             return failed;
         }
@@ -201,6 +207,7 @@ impl<'a> Body<'_, 'a> {
 
     /// Several values with one type, where literals follow the others: also `1` beside a `float`, and a ratio.
     fn together(&mut self, sides: &[&'a ast::Expr]) -> (Vec<Expr>, TyId) {
+        let mut order = self.parts();
         let mut found: Vec<Option<Expr>> = Vec::new();
         let mut parts = Vec::new();
         for side in sides {
@@ -208,7 +215,7 @@ impl<'a> Body<'_, 'a> {
                 found.push(None);
                 continue;
             }
-            let value = self.value(side, None);
+            let value = self.part(&mut order, side.span, |b| b.value(side, None));
             parts.push(Part {
                 ty: value.ty,
                 span: side.span,
@@ -223,10 +230,14 @@ impl<'a> Body<'_, 'a> {
             return (Vec::new(), ty);
         }
         let values = sides.iter().zip(found).map(|(side, found)| match found {
-            Some(value) => self.convert(value, ty, side.span),
-            None => self.check(side, ty),
+            Some(value) => {
+                self.part_again(&mut order, side.span, |b| b.convert(value, ty, side.span))
+            }
+            None => self.part(&mut order, side.span, |b| b.check(side, ty)),
         });
-        (values.collect(), ty)
+        let values = values.collect();
+        self.parts_end(&order);
+        (values, ty)
     }
 
     /// `a..b` where a list is meant.

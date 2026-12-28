@@ -106,6 +106,17 @@ impl Terms {
         })
     }
 
+    /// The name in a term that makes it one that [`Self::is_about`] finds.
+    pub(super) fn changed_in(&self, term: Term, variables: &[Term], states: bool) -> Option<Term> {
+        if !self.is_about(term, variables, states) {
+            return None;
+        }
+        let mut parts = self.within([term]).into_iter();
+        parts.find(|part| {
+            matches!(self.node(*part), Node::Name(_)) && self.is_about(*part, variables, states)
+        })
+    }
+
     /// The operands of a term.
     pub(super) fn operands(&self, term: Term) -> &[Term] {
         operands(self.node(term))

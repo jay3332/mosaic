@@ -156,8 +156,10 @@ impl<'a> Body<'_, 'a> {
         // Keys and values each are joined, but evaluated in the order of the entries, which has no influence on types.
         let keys: Vec<&'a ast::Expr> = entries.iter().map(|(k, _)| k).collect();
         let items: Vec<&'a ast::Expr> = entries.iter().map(|(_, v)| v).collect();
-        let (keys, k) = self.joined_in(&keys, places.map(|(k, _)| k));
-        let (items, v) = self.joined_in(&items, places.map(|(_, v)| v));
+        let mut parts = self.parts();
+        let (keys, k) = self.joined_parts(&keys, places.map(|(k, _)| k), &mut parts);
+        let (items, v) = self.joined_parts(&items, places.map(|(_, v)| v), &mut parts);
+        self.parts_end(&parts);
         if k == TypeTable::ERROR || v == TypeTable::ERROR {
             return self.error(span);
         }

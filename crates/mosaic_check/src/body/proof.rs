@@ -11,6 +11,7 @@ use mosaic_ir::{
 
 use super::assigned::Assigned;
 use super::call::unit_word;
+use super::order::Proved;
 use super::terms::{Reader, Subject};
 use super::{Body, LocalName, VarId};
 use crate::comps::Change;
@@ -26,6 +27,8 @@ pub(super) struct Flow {
     facts: Facts,
     vars: Map<VarId, Term>,
     cells: Map<CellId, Term>,
+    /// What was proved with these facts, for code that runs in another order than that in which it is checked.
+    pub proved: Vec<Proved>,
 }
 
 impl Flow {
@@ -35,6 +38,7 @@ impl Flow {
             facts: Facts::new(),
             vars: Map::default(),
             cells: Map::default(),
+            proved: Vec::new(),
         }
     }
 
@@ -486,6 +490,15 @@ impl<'a> Body<'_, 'a> {
         };
         let term = self.value_term(value);
         let Err(misfit) = fits(&mut self.c.terms, &self.flow.facts, term, refinement) else {
+            if self.flow.on && !self.flow.facts.is_empty() {
+                self.flow.proved.push(Proved {
+                    id,
+                    value: value.clone(),
+                    span,
+                    term,
+                    facts: self.flow.facts.clone(),
+                });
+            }
             return;
         };
         let diagnostic = self.unproved(id, &misfit, value, span);
@@ -524,7 +537,13 @@ impl<'a> Body<'_, 'a> {
         format!("{text} isn't a `{name}`, which is only for `{condition}`")
     }
 
-    fn unproved(&self, id: RefinedId, misfit: &Misfit, value: &Expr, span: Span) -> Diagnostic {
+    pub(super) fn unproved(
+        &self,
+        id: RefinedId,
+        misfit: &Misfit,
+        value: &Expr,
+        span: Span,
+    ) -> Diagnostic {
         let refined = &self.c.program.refined[id];
         let name = refined.name;
         let condition = self.c.condition_text(id);
