@@ -17,7 +17,7 @@ fn the_page_keeps_the_answers() {
     let page = folder.read("audit.md");
     let (before, after) = page.split_once("### 2.4.2 ").expect("a question");
     let after = after.replacen("Answer:", "Answer: yes, Ada Lovelace, 2027-01-31", 1);
-    folder.write("audit.md", &format!("{before}### 2.4.2 {after}"));
+    folder.write("audit.md", format!("{before}### 2.4.2 {after}"));
     let json = folder.run(&["audit", "--json"]).json(0);
     let rows = json.at("criteria").and_then(Json::as_arr).unwrap();
     let is_title = |row: &&Json| row.at("number").and_then(Json::as_str) == Some("2.4.2");
