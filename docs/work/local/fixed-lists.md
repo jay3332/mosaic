@@ -1,0 +1,30 @@
+# Lists of a fixed length: `T[4]`
+
+Status: working
+Updated: 2026-12-28 10:08 UTC
+Paths: crates/mosaic_syntax (types), crates/mosaic_check (`types.rs`, `body/place.rs`, `body/position.rs`, `refine/term.rs`), crates/mosaic_ir/src/mono/binary.rs, std/core/binary.mos
+
+By the ninth machine, on top of `local/enum-numbers`. **Taken from the list:** `T[n]` of [low-level.md 10](../../design/low-level.md#10-order-of-building), step 13.
+
+## Done
+
+Written, not compiled yet:
+
+- `T[4]` in the parser, the formatter, the editors' grammar and the specification. It is a refinement type of its own for each item type and count.
+- `xs[i] = …`, `xs[i].part = …` and `xs.swap(i, j)` keep the type. Literals, `List.filled`, `map`, `reversed`, `sorted` and `enumerated` prove the count.
+- `list.outside` for an index written as a number that isn't in the list, and `type.fixed`.
+- `std.binary` reads and writes `uint8[4]`, and `encode_items` the items of any list.
+
+Not done: a constant as the count, items of a type parameter, and native code that puts the items into the struct (step 14).
+
+## How it was tested
+
+Only `spec/check_grammar.py` so far: no problems.
+
+## Questions
+
+None.
+
+## For others
+
+Nothing yet.

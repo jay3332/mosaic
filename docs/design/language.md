@@ -176,6 +176,9 @@ compiler proves the condition from what it knows at that point (constants, range
 Otherwise it is an error whose fix suggests `Percent.from(x)` (gives `Percent?`) or `clamp`. At foreign boundaries the
 check runs at run time.
 
+**Lists of a fixed length.** `float32[16]` is `List<float32> where self.count == 16`, and `float32[4][3]` four lists of three. It goes wherever a list goes. Literals, `List.filled`, `map`, `reversed` and `sorted` prove
+the count; `xs[i] = …` and `xs.swap(i, j)` keep it. An index written as a number that is outside is an error.
+
 **Aliases.** `type Handler = (Track) -> void`. An alias is the same type.
 
 ## 4 Expressions

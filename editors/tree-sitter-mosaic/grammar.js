@@ -545,6 +545,7 @@ export default grammar({
       $.scoped_type,
       $.generic_type,
       $.optional_type,
+      $.fixed_list_type,
       $.tuple_type,
       $.function_type,
     ),
@@ -560,6 +561,8 @@ export default grammar({
     )),
     type_arguments: $ => seq('<', commaSep1($.type), '>'),
     optional_type: $ => prec(PREC.postfix, seq($.type, '?')),
+    // `float32[16]`
+    fixed_list_type: $ => prec(PREC.postfix, seq(field('item', $.type), token.immediate('['), field('count', $.integer), ']')),
     tuple_type: $ => seq('(', commaSep1($.type), ')'),
     function_type: $ => prec.right(seq(
       optional('async'),

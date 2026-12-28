@@ -222,7 +222,7 @@ Fields, cases and members need nothing between them. A `,` can follow a field or
 == Written types <grammar-types>
 
 ```grammar
-Type        = (FuncType | TupleType | NamedType) (<same-line> ("?" | "??"))*
+Type        = (FuncType | TupleType | NamedType) (<same-line> ("?" | "??") | <touching> "[" number "]")*
 FuncType    = "async"? "(" (FuncPart ("," FuncPart)* ","?)? ")" "->" <joined> Type
 FuncPart    = (name ":")? Type
 TupleType   = "(" Type (("," Type)+ ","?)? ")"

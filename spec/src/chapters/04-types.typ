@@ -685,9 +685,10 @@ A type with type parameters, such as `Pair<A, B>`, has a trait of the first thre
 - an integer: as many as its type has bits, divided by 8, in two's complement; `float` and `float32`: the bits that `to_bits()` gives. With the order `.little` the lowest byte comes first, with `.big` the highest;
 - `bool`: one byte, 1 for `true` and 0 for `false`;
 - an enum with numbers: its `number`;
-- a tuple with at least one part, and a struct with at least one field and none that is `private`: its parts or fields, in the order of the declaration, with nothing between them.
+- a tuple with at least one part, and a struct with at least one field and none that is `private`: its parts or fields, in the order of the declaration, with nothing between them;
+- `T[n]` with an $n$ above 0, of such a type: its items in order.
 
-No other type has it, also no refinement type, and no `extend` outside of the standard library can give it to one: that is the error #code-ref("trait.overlap"). `decode<T>(b, order: o)` gives `ok` with the value for which `encode` gives $b$, and an `error` if there is none. The numbers of the bytes of a NaN are the exception: all of them give NaN.
+No other type has it, also no other refinement type, and no `extend` outside of the standard library can give it to one: that is the error #code-ref("trait.overlap"). `decode<T>(b, order: o)` gives `ok` with the value for which `encode` gives $b$, and an `error` if there is none. The numbers of the bytes of a NaN are the exception: all of them give NaN.
 #error-rule("binary.type")[A type without a fixed size in bytes is used where a type parameter needs `Binary`.]
 
 *JSON.* `json.encode(v)` gives this text, and `json.decode<T>(s)` reads it:
@@ -805,6 +806,32 @@ func area(a: Percent, b: Percent) -> Percent = a * b / 100    // error, not line
 ```]
 
 What is true for another reason, for example by a product of two variables or the body of a function, isn't proved. It needs `from`, `clamp` or an `if`.
+
+=== Lists of a fixed length <types-fixed>
+
+`T[n]` is the refinement type `List<T> where self.count == n`, the same one wherever it is written with the same `T` and `n`. In `T[m][n]`, `m` lists have `n` items each.
+
+- `n` is written as a whole number from 0 to 2147483647. `T` mentions no type parameter.
+- For the question whether a condition follows, `count` of a list literal is the number of its items, `count` of `List.filled(k, x)` is `k`, and `count` of `xs.map(f)`, `xs.reversed()`, `xs.sorted()`, `xs.sorted(by: f)` and `xs.enumerated()` is `xs.count`.
+- In a place, `xs[i] = e`, `xs[i] += e` and changes of a part of `xs[i]` are allowed, and so is `xs.swap(i, j)`, although `xs` has a refinement type: they keep the count. This holds for `T[n]` itself, and not for a type that has another condition on top of it.
+
+#error-rule("type.fixed")[The number isn't a whole number in this range, or the type of the items mentions a type parameter.]
+
+#error-rule("list.outside")[In `xs[i]`, `i` is written as a number, the type of `xs` says how many items it has, and there is none at `i`.]
+
+#example[
+```mosaic
+struct Matrix { at: float32[16] }
+
+func identity() -> Matrix {
+  var out = Matrix(at: List.filled(16, 0.0))
+  for i in 0..<4 { out.at[i * 5] = 1.0 }
+  return out
+}
+```
+```mosaic-part
+func last(m: Matrix) -> float32 = m.at[16]    // error list.outside
+```]
 
 == Type aliases <types-aliases>
 

@@ -270,3 +270,29 @@ const c: (int, rest: List<int>) -> void = d
               (type_identifier)))))
       (type_identifier))
     (identifier)))
+
+================================================================================
+Lists of a fixed length
+================================================================================
+
+const a: float32[16] = b
+const c: int?[4][3] = d
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (const_declaration
+    (identifier)
+    (fixed_list_type
+      (type_identifier)
+      (integer))
+    (identifier))
+  (const_declaration
+    (identifier)
+    (fixed_list_type
+      (fixed_list_type
+        (optional_type
+          (type_identifier))
+        (integer))
+      (integer))
+    (identifier)))
