@@ -3,8 +3,8 @@
 use std::ffi::c_void;
 use std::ptr;
 
-use mosaic_abi::EventId;
-use mosaic_scene::{DropItem, EventData, Modifiers, Point, PointerKind, Size};
+use mosaic_abi::{EventId, ScrollAlign, ScrollGoal};
+use mosaic_scene::{DropItem, EventData, Modifiers, Point, PointerKind, Size, Str};
 
 use crate::abi::{self, List, TextRef};
 use crate::core::{give, give_bytes, give_list, left, mos_free, mos_handles, take};
@@ -127,11 +127,20 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
             offset,
             viewport,
             content,
-        } => f(at(&abi::ScrollPosition {
-            offset: point(*offset),
-            viewport: size(*viewport),
-            content: size(*content),
-        })),
+        } => {
+            let name = give(Str::default());
+            let result = f(at(&abi::ScrollPosition {
+                offset: point(*offset),
+                viewport: size(*viewport),
+                content: size(*content),
+                goal: ScrollGoal::Nowhere as u8,
+                name,
+                align: ScrollAlign::Nearest as u8,
+            }));
+            // SAFETY: this is the owner that was made above.
+            drop(unsafe { take(name) });
+            result
+        }
         EventData::Drop(items) => {
             let list = drop_items(items);
             let result = f(at(&list));

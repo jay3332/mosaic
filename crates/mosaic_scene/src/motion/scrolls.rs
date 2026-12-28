@@ -503,6 +503,7 @@ pub(crate) fn fling(scene: &mut Scene, ix: u32, velocity: Point) {
 /// Called by `input` for keys, and for wheels that move in large steps: scrolls to an offset gradually. The offset is
 /// one that the scroll can have. With `reduced_motion` it is there at once.
 pub(crate) fn glide(scene: &mut Scene, ix: u32, to: Point) {
+    scene.drop_wish(ix);
     if scene.takes_no_time() {
         scene.roll(ix, Course::Rest, Course::Rest);
         return scene.put(ix, to, Point::default());
@@ -531,6 +532,7 @@ pub(crate) fn glide(scene: &mut Scene, ix: u32, to: Point) {
 /// Called by `input` for wheels and touchpads that move in small steps: scrolls by a distance at once. What is pulled
 /// beyond the end goes back by that, and the rest of it by itself.
 pub(crate) fn push(scene: &mut Scene, ix: u32, by: Point) {
+    scene.drop_wish(ix);
     hold(scene, ix);
     let rtl = scene.nodes[ix].is_rtl();
     let Some(scroll) = scene.nodes[ix].scroll() else {

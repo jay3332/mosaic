@@ -192,6 +192,22 @@ impl<'a> Body<'_, 'a> {
                 let kind = ExprKind::Variant(list, vec![whole.clone()]);
                 set(1, P::Rows, Expr::new(kind, tracks, whole.span));
             }
+            "position" => {
+                let (Some(goal), Some(align), Some(point)) = (
+                    self.c.enum_called("ScrollGoal"),
+                    self.c.enum_called("ScrollAlign"),
+                    self.c.struct_called("Point"),
+                ) else {
+                    return;
+                };
+                // In the order of the fields of `ScrollPosition`.
+                let offset = part(whole, 0, point);
+                set(1, P::ScrollX, part(&offset, 0, TypeTable::PX));
+                set(1, P::ScrollY, part(&offset, 1, TypeTable::PX));
+                set(1, P::ScrollGoal, part(whole, 3, goal));
+                set(1, P::ScrollName, part(whole, 4, TypeTable::STR));
+                set(1, P::ScrollAlign, part(whole, 5, align));
+            }
             "animate" => {
                 let plain = self.c.plain_motions().and_then(|plain| plain.of(whole));
                 set(1, P::Animate, plain.unwrap_or_else(|| whole.clone()));

@@ -1,14 +1,13 @@
 //! Scrolls: how far they are scrolled, and views that stick to their edges.
 
-use mosaic_abi::{Axis, EventId, PropId, Sticky};
+use mosaic_abi::{Axis, EventId, Sticky};
 use mosaic_layout::{content_size, sticky_shift};
 
 use crate::input::Bars;
-use crate::look::yes;
 use crate::node::{Content, Flags};
 use crate::place::Grid;
-use crate::sheet::Group;
 use crate::tree::View;
+use crate::wish::{ScrollStyle, Wish};
 use crate::{EventData, NodeId, Point, Scene, Size, motion};
 
 /// What a `Scroll` node has.
@@ -27,7 +26,11 @@ pub(crate) struct ScrollNode {
     /// It showed the end when its content was last laid out, or it is new.
     pub at_end: bool,
     /// What the program last heard. After the first layout it is told only if the offset isn't 0.
-    told: Option<(Point, Size, Size)>,
+    pub told: Option<(Point, Size, Size)>,
+    /// The position that the program has given last.
+    pub given: Option<Wish>,
+    /// The same, as long as it leads the scroll somewhere.
+    pub wish: Option<Wish>,
     pub bars: Bars,
     /// What its position on the screen is rounded to.
     pub grid: Grid,
@@ -72,12 +75,7 @@ impl ScrollNode {
 
 impl Scene {
     pub(crate) fn update_scroll_style(&mut self, ix: u32) {
-        let mut sticks = false;
-        self.each_value(ix, Group::Content, |prop, value| {
-            if prop == PropId::StickToEnd {
-                sticks = yes(value);
-            }
-        });
+        let ScrollStyle { sticks, wish } = self.scroll_style(ix);
         let grid = self.grid;
         let node = &mut self.nodes[ix];
         if let Some(scroll) = node.scroll_mut() {
@@ -91,6 +89,7 @@ impl Scene {
             }));
         }
         node.set(Flags::SCROLL_CHECK);
+        self.wish(ix, wish);
     }
 
     /// Brings scrolls up to date after layout.
@@ -216,6 +215,7 @@ impl Scene {
     /// Scrolls a `Scroll` to an offset in px, or as close to it as possible.
     pub fn scroll_to(&mut self, node: NodeId, offset: Point) {
         if let Some(ix) = self.nodes.find(node) {
+            self.drop_wish(ix);
             motion::hold(self, ix);
             self.set_pull(ix, Point::default());
             self.set_offset(ix, offset);
@@ -243,7 +243,8 @@ impl Scene {
             let before = scroll.told.replace(now);
             if before.map_or(now.0 != Point::default(), |before| before != now) {
                 let data = EventData::Scroll {
-                    offset: now.0,
+                    // The program counts from the start side.
+                    offset: Point::new(now.0.x.abs(), now.0.y),
                     viewport: now.1,
                     content: now.2,
                 };

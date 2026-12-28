@@ -784,9 +784,8 @@ export default grammar({
       'on',
       field('event', $._lower_name),
       optional(field('parameters', $.handler_parameters)),
-      optional(seq('if', $._conditions)),
-      // `on open` alone passes the event on.
-      optional($._arrow_body),
+      // `on open` alone passes the event on. Behind a condition something has to stand: the comma behind it could end the argument.
+      optional(seq(optional(seq('if', $._conditions)), $._arrow_body)),
     )),
     handler_parameters: $ => seq('(', commaSep(choice($._lower_name, $.wildcard)), ')'),
 

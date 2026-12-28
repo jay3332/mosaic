@@ -63,7 +63,7 @@ const a = total("x")
 
 ## a function that gives another type than the trait's
 trait Source { type Item; func next() -> Item? }
-extend string: Source { type Item = int; func next() -> string? = self }
+extend string: Source { type Item = int; func next() -> string? = none }
 >> trait.missing_member 2:57 `string?`: the result of `next` must be `int?`
 >>   1:32 `next`: `Source.next` is declared here
 >>   note: `Item` is `int` here
@@ -123,7 +123,7 @@ trait Shape { const sides: int; const name: string = "shape"; const twice: int =
 struct Square { side: float }
 extend Square: Shape { const sides = 4 }
 struct Circle { radius: float }
-extend Circle: Shape { const sides: float = 0.0; const name = 3 }
+extend Circle: Shape { const sides: float = 0; const name = 3 }
 struct Line { a: int }
 extend Line: Shape { }
 struct Dot { a: int }
@@ -133,8 +133,8 @@ const a = Square.twice
 >> trait.missing_member 5:37 `float`: the type of `sides` must be `int`
 >>   1:21 `sides`: `Shape.sides` is declared here
 >>   fix (likely): change it to `int`: 5:37 `float` -> `int`
->> type.mismatch 5:63 `3`: this is an `int`, and a `string` is expected
->>   fix (likely): write it as a text: 5:63 `3` -> `"3"`
+>> type.mismatch 5:61 `3`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 5:61 `3` -> `"3"`
 >> trait.missing_member 7:8 `Line`: `Line` lacks `sides` for the trait `Shape`
 >>   1:21 `sides`: asked for here
 >>   fix (likely): add what is missing, to be written: 7:21 ` ` -> `\n  const sides: int = 0\n`
@@ -181,7 +181,7 @@ const a: List<int> = f(Net(1))
 
 ## a function whose type follows from what is given
 trait Source { type Item; func next() -> Item?; func put(item: Item) }
-extend string: Source { type Item = int; func next() -> string? = self; func put(item: int) { } }
+extend string: Source { type Item = int; func next() -> string? = none; func put(item: int) { } }
 extend int: Source { type Item = int; func next() -> int? = self; func put(item: string) { } }
 >> trait.missing_member 2:57 `string?`: the result of `next` must be `int?`
 >>   1:32 `next`: `Source.next` is declared here
@@ -331,14 +331,12 @@ const b = [Money(1)].sum()
 >>   note: `map(x => x.cents).sum()` adds up one part of each
 
 ## a trait for signs that isn't imported
-struct Money { cents: int; func +(other: Money) -> Money = Money(cents + other.cents) }
-extend Money: Summable { const zero = Money(0) }
-func f<T: Add>(x: T) -> T = x + x
-func g<T>(x: List<T>) -> T = x.sum()
->> name.unknown 2:15 `Summable`: there is no trait `Summable` here
+func total<T: Summable>(x: List<T>) -> T = x.sum()
+func double<T: Add>(x: T) -> T = x + x
+>> name.unknown 1:15 `Summable`: there is no trait `Summable` here
 >>   note: the module `std.num` of the library exports it
 >>   fix (likely): import it from `std.num`: 1:1 `` -> `import std.num.{Summable}\n\n`
->> name.unknown 3:11 `Add`: there is no trait `Add` here
+>> name.unknown 2:16 `Add`: there is no trait `Add` here
 >>   note: the module `std.num` of the library exports it
 >>   fix (likely): import it from `std.num`: 1:1 `` -> `import std.num.{Add}\n\n`
 
@@ -406,6 +404,8 @@ func d<L: Lines + Words>(x: L) -> L.Item = x.next()
 >>   note: a type parameter of its own says which one is meant: `<K, T: Stored<Item = K> + …>`
 >> trait.unclear_type 8:37 `Item`: `L` has two types with the name `Item`
 >>   note: a type parameter of its own says which one is meant: `<K, T: Stored<Item = K> + …>`
+>> trait.overlap 8:46 `next`: `next` could be the function of `Source<Item = int>` and `Source<Item = string>`
+>>   note: only one of the traits in a bound can have a function with this name
 
 ## literals with a type of their own for the type of another argument
 trait Kept { type Item }
@@ -420,6 +420,8 @@ const c = Shelf(all: [0.5, 1], of: true)
 const names = ["a"]
 const d = count(names, Letters(1))
 const e = count(all: [['a']], of: false)
+>> type.mismatch 11:17 `names`: this is a `List<string>`, and a `List<Set<char>>` is expected
+>> type.mismatch 12:23 `['a']`: this is a `List<char>`, and a `float32` is expected
 
 ## what is written out takes on the type that follows
 trait Kept { type Item }

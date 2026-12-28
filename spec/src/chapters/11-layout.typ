@@ -422,6 +422,16 @@ A `Scroll` lays its children out like a `Row` or a `Column` with unlimited space
 The position along an axis goes from 0 to the size of the content less the visible part. When the content becomes smaller, the position is limited again. When it becomes larger, the position stays, with one exception: with `stick_to_end`, a scroll that was within 1px of the end is at the end afterwards. With `.both` that is the end at the bottom, however far the scroll is sideways.
 A scroll that a `layout` leaves out keeps its position, and it is limited when the scroll is placed again.
 
+*Where the program wants it.* With `position`, the program says where a scroll is. A value does something when it is new: the first one, and each that differs from the one before. A value with the goal `.nowhere` is what a scroll has told. If its `offset` is within 1px of the one that this scroll told last, it does nothing. Otherwise the scroll goes to this offset, and `change` isn't called for that.
+A new value leads the scroll somewhere, after layout and before painting, in the first frame too:
+
+- `.start` and `.end` are the ends along the axis; with `.both`, at the top and at the bottom.
+- `.at(x: …, y: …)` is a distance from the start side and from the top. Across the axis it does nothing.
+- `.item(name)` is the first view in the order of the tree that is in the scroll, in no layer, and has this `id`. With `.nearest`, the scroll moves as little as needed to show all of the view, or its start if it is larger than the visible part. With `.start`, `.center` and `.end`, the view is there in the visible part. If it is larger, `.center` is `.start`. The visible part is without the height of what is `sticky: .top` and stands beside the view, or beside something around it, in the scroll.
+
+The position is limited as always. If the scroll gets less far than the value says, because there isn't so much content or no such view, it *waits*: after each layout it tries again. `.end` waits until something can be scrolled. The waiting ends when the scroll is there, when the program gives another value that does something, or when somebody scrolls: a person, or the focus that brings its view into sight. A value that does nothing doesn't end it.
+What a `Column` with `lazy: true` hasn't made isn't in the scroll.
+
 Content outside the visible part isn't painted and can't be hit.
 
 *Sticky views.* A view with `sticky` is moved to stay in sight while the nearest `Scroll` around it is scrolled. The move is made when painting and hitting, and changes no box.
