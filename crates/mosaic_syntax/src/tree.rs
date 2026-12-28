@@ -919,7 +919,7 @@ impl From<&Expr> for Tree {
                 .with(&cond.then)
                 .group("else", &cond.or_else),
             ExprKind::Match(m) => (&**m).into(),
-            ExprKind::Block(block) => block.into(),
+            ExprKind::Block(block) | ExprKind::Views(block) => block.into(),
             ExprKind::Quantifier(q) => (&**q).into(),
             ExprKind::Render(r) => (&**r).into(),
             ExprKind::Error => Tree::new("<error>"),

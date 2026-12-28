@@ -220,8 +220,8 @@ export enum ScrollAlign {
   case end
 }
 
-/// Where a `Scroll` is, or where a program wants it to be. The first is what `on change` brings. The second is made with `.start`, `.end`,
-/// `.at(y: 400px)` or `.item("part")`. A state can hold both: `Scroll(position: bind place)`.
+/// Where a `Scroll` is, or where a program wants it to be. `on change` tells where it is, and `.start`, `.end`, `.at(y: 400px)` and
+/// `.item("part")` say where it should go. A state can hold both: `Scroll(position: bind place)`.
 export struct ScrollPosition {
   /// How far it is scrolled: down in `y`, and sideways from the start side in `x`.
   offset: Point = .zero

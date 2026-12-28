@@ -348,6 +348,14 @@ impl<'a> Docs<'a> {
         }
         out.push('\n');
         paragraphs(&d.docs, 0, style, out);
+        let needs = self.library.needs(page, d);
+        if !needs.is_empty() {
+            let needs: Vec<_> = needs.iter().map(|name| style.name(name)).collect();
+            out.push_str(&format!(
+                "needs {}, which something around it has to provide\n",
+                needs.join(" and ")
+            ));
+        }
         if d.kind == Kind::Theme {
             out.push_str(&format!(
                 "{} lists its tokens\n",
@@ -455,6 +463,11 @@ impl<'a> Docs<'a> {
                 let declarations = page.declarations.iter().map(|d| d.json(library.sources()));
                 add("kind", kind_of(page).into());
                 add("declarations", Json::Arr(declarations.collect()));
+                let needs = page.declarations.iter().map(|d| library.needs(page, d));
+                let needs: Vec<Json> = needs.flatten().map(Json::from).collect();
+                if !needs.is_empty() {
+                    add("needs", Json::Arr(needs));
+                }
             }
             None => {
                 let first = &page.declarations[0];

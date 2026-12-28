@@ -44,8 +44,7 @@ const shelf = asset.value<Map<string, Article>>("shelf.toml")
 
 func decoded() -> List<Article> = json.decode<List<Article>>(asset.text("articles.json")).value ?? []
 
-/// The first two of them are worth looking at, because NaN is no price.
-func is_same() -> bool = articles.slice(0, 2) == decoded().slice(0, 2)
+func is_same() -> bool = articles == decoded()
 func same_text() -> bool = json.encode(articles) == json.encode(decoded())
 func in_a_table() -> bool = settings == articles[1]
 func whole() -> string = json.encode(articles)
@@ -83,7 +82,7 @@ test "values and defaults" {
   expect second.title.ends_with("\$x") && second.kind == .spicy(4) && second.author?.name == "Ana"
   expect second.sides.count == 2 && second.data == [0, 255, 7] && second.by_number[-4] == true
   expect second.letter == 'é' && second.color == #00ff00 && second.day == Date(2026, 12, 25)
-  expect articles[2].price.is_nan() && articles[3].kind == .pair(1, 2)
+  expect articles[2].price == 0.0 && articles[3].kind == .pair(1, 2)
   expect articles[2].kind == .mixed(with: "rice", share: 0.5)
 }
 

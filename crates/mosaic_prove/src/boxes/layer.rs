@@ -14,7 +14,10 @@ pub(crate) fn gaps_around(anchor: Anchor) -> (i64, i64) {
         Anchor::Window => (2, 2),
         Anchor::WindowTop | Anchor::WindowBottom => (0, 1),
         Anchor::WindowStart | Anchor::WindowEnd => (1, 0),
-        Anchor::WindowTopEnd | Anchor::WindowBottomEnd => (1, 1),
+        Anchor::WindowTopEnd
+        | Anchor::WindowBottomEnd
+        | Anchor::WindowTopStart
+        | Anchor::WindowBottomStart => (1, 1),
         _ => (0, 0),
     }
 }
@@ -141,7 +144,7 @@ impl Geometry {
             if sideways {
                 match anchor {
                     Window | WindowTop | WindowBottom => middle.clone(),
-                    WindowStart => gap.clone(),
+                    WindowStart | WindowTopStart | WindowBottomStart => gap.clone(),
                     WindowEnd | WindowBottomEnd | WindowTopEnd => last.clone(),
                     Below | Above => from,
                     BelowEnd => to - &size,
@@ -152,8 +155,8 @@ impl Geometry {
             } else {
                 match anchor {
                     Window | WindowStart | WindowEnd => middle.clone(),
-                    WindowTop | WindowTopEnd => gap.clone(),
-                    WindowBottom | WindowBottomEnd => last.clone(),
+                    WindowTop | WindowTopEnd | WindowTopStart => gap.clone(),
+                    WindowBottom | WindowBottomEnd | WindowBottomStart => last.clone(),
                     Below | BelowEnd | BelowCenter => beside(true),
                     Above | AboveCenter => beside(false),
                     After | Before | Pointer => from,

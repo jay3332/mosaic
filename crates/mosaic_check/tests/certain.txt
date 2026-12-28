@@ -119,7 +119,6 @@ type.operator: take the part with `…`
 type.operator: use `…`
 type.operator: write `…`
 type.parameters: add `…` for what isn't used
-type.parameters: take one tuple
 type.unknown_implied: use `…`
 type.unknown_member: call it: `…`
 type.unknown_member: call the function `…`

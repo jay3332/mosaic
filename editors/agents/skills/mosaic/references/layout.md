@@ -36,6 +36,7 @@ component Header {
 }
 ```
 
+- A property `children: View` gets what stands in braces after the call. Any other of the type `View` takes one view or braces: `Panel(actions: { Edit() Delete() }) { … }`.
 - Push things to the ends with `Spacer()` between them, or `justify: .between`.
 - Rows shrink text, never fixed sizes. Give a `Text`, `Heading` or `Link` in a tight row `overflow: .ellipsis`, and `max_lines: 2` if it may have two.
 - A `Column(fill: true)` in a `Row` is at least as wide as its longest word. With texts from people, add `min_width: 0px`.

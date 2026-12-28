@@ -40,7 +40,7 @@ component Glass {
   property full: bool
   event click()
 
-  IconButton(icon: .glass_water, label: "Glass $number", active: full, on click => click())
+  IconButton(icon: .glass_water, label: "Glass $number", active: full, on click)
 }
 
 test "counts to the goal" {

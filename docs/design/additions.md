@@ -12,12 +12,12 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | built | 1 | small |
 | [4](#4-offsets-in-parts-of-the-view) | `offset_x: 50%` | written, not compiled yet | 1 | medium |
 | [5](#5-the-date-of-today) | `clock.today` | built | 1 | small |
-| [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | built, but for one message | 1 | small |
+| [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | built | 1 | small |
 | [7](#7-a-key-for-one-view) | `key room.id { … }` | built | 1 | small |
 | [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | built, but for one proposal | 1 | small |
 | [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | the first is built, the second isn't | 2 | large |
 | [10](#10-storage-keeps-values) | `storage` keeps values, not only text | built, as `load` and `save` | 2 | small |
-| [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | built, but for the tools that show one component by itself | 2 | medium |
+| [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | built | 2 | medium |
 | [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | not built | 3 | large |
 | [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | built | 3 | small |
 | [14](#14-is-anybody-looking-and-keys-that-are-let-go) | `window.visible`, `window.active`, `on key_up` | built | 3 | medium |
@@ -204,7 +204,7 @@ component Due {
 
 ## 6 Events that are passed on
 
-*Missing:* `effect.hidden` doesn't name the event that a property needs. The rest is built.
+Built.
 
 **What for.** `on open(e) => open(e)` is every seventh handler in the programs. And who writes `event step(k: Key) -> bool` gets "expected an operator".
 
@@ -259,8 +259,9 @@ Point 3 closes a hole: today a `mutating` function can store a lambda with effec
 **Two statements on a line** need a `;` between them. Only views stand side by side without one: after a call of a component, a string, an `if`, `match`, `for`, `provide` or `key`, another of these may follow.
 
 ```mosaic
-on pointer_down(p) { since = clock.now(); go down }
-Row { Icon(.star) Text("Starred") if new { Badge("New") } }
+Column(on pointer_down(p) { since = clock.now(); go down }) {
+  Row { Icon(.star) Text("Starred") if new { Badge("New") } }
+}
 ```
 
 Today it depends on the last character of the first statement, which nobody can remember. A function that gives a `View` counts as a function, not as a view. Cases, members, `set`, `when` and tokens need nothing between them, as today. The formatter writes statements on lines of their own. `syntax.same_line` has the fix `;`. No line in `std`, `examples` and the eight programs breaks; two examples in chapter 6 and three lines of `grammar/right.txt` do.
@@ -401,7 +402,7 @@ service todos {
 
 ## 11 Contexts without a default
 
-*Missing:* `mosaic docs` doesn't say what an exported component needs, and `mosaic render`, `explore` and previews take no sample value: there the program stops with "nothing provides the context `today`".
+`mosaic docs` says what a component needs. Where one is shown by itself, as by `mosaic render` and in previews, such a context gets a sample value like a property, and the answer names it under "made up". For a function there is no sample, and the program stops when something reads it.
 
 *Built in another way:* `context.missing` stands where `service.missing` does, at the `app` or at the `render`, with the place of `consume` next to it, and not at the last call on the way. Functions that return `View` need no rule of their own: the search follows what is in states and lists to where it is shown. A package without an `app` gets no error, without an exception. The `app` can't provide the `locale`, because the fonts and the direction of the window follow it. In tests its values don't count.
 
@@ -683,7 +684,7 @@ In this order, each after two real programs have used what comes before it.
 
 ## 17 What five translated programs asked for
 
-*Missing* of the rules: `needs {}` for a function that gives a value (20) and tokens of libraries (27). Of the small additions: lambdas that take a tuple apart (32), `{ … }` for any `View` (68), `focus.back()` (43), the two corners of `Anchor` (50), and in tests `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40). `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. `Motions` (28) and `watch` of a part of a struct (60) are built.
+*Missing* of the small additions: `focus.back()` (43), and in tests `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40). `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. Lambdas that take a tuple apart (32), `{ … }` for any `View` (68), tokens of libraries (27), the two corners of `Anchor` (50), `Motions` (28) and `watch` of a part of a struct (60) are built.
 
 Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`local/ports.md`](../work/local/ports.md), entries 1 to 71 with the smallest example of each). What is a plain mistake is on the board. These are the decisions about the language. A number in brackets is the entry there.
 
@@ -787,7 +788,7 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 
 ## 19 What the web site and a second look at the library asked for
 
-*Missing* of the rules: `blur` of what is around (76), `focusable: false` in a `focus_group` (L 8), `focus.to` in the components around (66), `drag_axis` (35), `#part` in a scene (39), `min_height` in a `Scroll` (60), weights in a row as wide as its content (L 12), `gap` below 0 (44), and the error for `null` in place of a number (10). Of the language: `TextPart` and components in a text (65), and `system.platform()` in a constant (69). Of the designs: 12 and 13. Not shown by a program: 37, 38, 58, 21, L 2, L 6, L 17, L 20, 15, 40, 41, 43 and 46.
+*Missing* of the rules: `blur` of what is around (76), `focusable: false` in a `focus_group` (L 8), `focus.to` in the components around (66), `drag_axis` (35), `#part` in a scene (39), `min_height` in a `Scroll` (60), weights in a row as wide as its content (L 12), and `gap` below 0 (44). Of the language: `TextPart` and components in a text (65), and `system.platform()` in a constant (69). Of the designs: 12 and 13. Not shown by a program: 37, 38, 58, 21, L 2, L 6, L 17, L 20, 15, 40, 41, 43 and 46.
 
 One program is now the web site of Mosaic itself, with 77 previews and five tutorials ([`local/site.md`](../work/local/site.md), entries 1 to 79, here with their number alone). And all 75 components were redrawn by somebody who looked at each of them as a designer ([`local/look.md`](../work/local/look.md), entries L 1 to L 27). What is a plain mistake is on the board. Entries that 17 and 18 have decided aren't repeated.
 
@@ -866,7 +867,7 @@ import std.ui.{Base}
 
 ## 20 What four more programs asked for
 
-*Missing* of the rules: what can be hit (146), and `blur` before the view with the focus goes and `focus.is_typing` (169). Of the events: everything for `Wheel` but `modifiers` (170), all for `Drag`, and the `Pointer` of a `Button` (171). Of the library: `sounds.play` (166), `rest` and `json.decode` of a `Json` (167). Not shown by a program: the speed (178, 179) and what `mosaic docs` says (177, 180).
+*Missing* of the rules: what can be hit (146), and `blur` before the view with the focus goes and `focus.is_typing` (169). Of the events: everything for `Wheel` but `modifiers` (170), all for `Drag`, and the `Pointer` of a `Button` (171). Of the library: `sounds.play` (166), `rest` (167). Not shown by a program: the speed (178, 179) and what `mosaic docs` says (177, 180).
 
 A simulation of smoke, an editor for music, a drawing board and a program that watches servers ([`local/ports-4.md`](../work/local/ports-4.md), entries 146 to 180). They are larger than the programs before them, and three of them are editors, so most of this is about surfaces that one works on.
 
@@ -902,7 +903,7 @@ A simulation of smoke, an editor for music, a drawing board and a program that w
 
 - `font.measure(text, width: 200px)` gives a `TextSize` with `width`, `height` and `lines`, in the same way as a `Text` breaks it (165). It is pure, so it can stand in a `computed`, and is worked out again when a font arrives. `Font` says in its description that widths don't grow evenly with the size.
 - A row of beats begins half a second ahead, because the device may have to be opened first: `sounds.play(tick, at: clock.now() + 500ms)`, and each one after it at its own moment, by the clock of the sound device. It gives a `Playing` with `stop(fade: 20ms)` (166). `background_sound = true` in the `app` lets sounds go on while no window is visible, as `background: true` does for a player: that was open in [15](#15-sound). MIDI is for a package.
-- JSON: a field `rest: Map<string, Json>` with `json.decode(text, rest: "rest")` keeps what the struct doesn't know, and `json.encode` writes it back in its old order (167). `json.decode` also takes a `Json`.
+- JSON: a field `rest: Map<string, Json>` with `json.decode(text, rest: "rest")` keeps what the struct doesn't know, and `json.encode` writes it back in its old order (167). For a `Json`, it is `data.read<Track>()`, and `Json.of(track)` the other way.
 - `storage.problem` says `.full` or `.refused` until a write works again, and the runtime writes a line about it in every build. `clipboard.write_text` is `async` and says whether it worked (168).
 - `Set`: `minus`, `filter`, `any`, `all`, `map` (173). `List.find_last`, `Map.from(pairs)`, `Bytes.base64()` and `hex()` with their way back, `Cursor.resize_diagonal_up` and `_down`, `Stroke(dash_offset:)` (177).
 - `Random(seed: 1)`, a struct with the members of `random`, by the algorithm of chapter 19 (174).

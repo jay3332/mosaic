@@ -88,8 +88,7 @@ func one_of(pattern: List<char>, at: int) -> (List<char>, int)? {
 func is_in(c: char, letters: List<char>) -> bool {
   let is_not = letters[0] == '!' && letters.count > 1
   let letters = letters.slice(if is_not { 1 } else { 0 })
-  let is_found = letters.enumerated().any(entry => {
-    let (i, letter) = entry
+  let is_found = letters.enumerated().any((i, letter) => {
     let is_range = letter == '-' && i > 0 && i + 1 < letters.count
     return if is_range { letters[i - 1] <= c && c <= letters[i + 1] } else { letter == c }
   })

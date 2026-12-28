@@ -286,7 +286,10 @@ fn layers_along_the_window() {
     assert_eq!(at(Anchor::WindowEnd, false), [290.0, 125.0]);
     assert_eq!(at(Anchor::WindowTopEnd, false), [290.0, 10.0]);
     assert_eq!(at(Anchor::WindowBottomEnd, false), [290.0, 240.0]);
+    assert_eq!(at(Anchor::WindowTopStart, false), [10.0, 10.0]);
+    assert_eq!(at(Anchor::WindowBottomStart, false), [10.0, 240.0]);
     assert_eq!(at(Anchor::WindowStart, true), [290.0, 125.0]);
+    assert_eq!(at(Anchor::WindowTopStart, true), [290.0, 10.0]);
     assert_eq!(at(Anchor::WindowBottomEnd, true), [10.0, 240.0]);
 }
 

@@ -118,7 +118,7 @@ component Profile {
 ```
 
 - A service that writes `firstName` or `first-name`: `json.decode<User>(text, names: .camel)`, or `.kebab`, `.pascal`. The same argument for `json.encode`.
-- `Instant`, `Date` and `Time` in a struct are texts such as `"2026-12-25T09:30:00Z"`. For what has no fixed shape there is `json.Json`; `image: json.Json?` with `.null` sends a `null`, and with `none` nothing.
+- `Instant`, `Date` and `Time` in a struct are texts such as `"2026-12-25T09:30:00Z"`. For what has no fixed shape there is `json.Json`; `image: json.Json?` with `.null` sends a `null`, and with `none` nothing. A part of it becomes one of a type with `data.read<Track>()`, and `json.Json.of(track)` is the way back.
 - Show all three cases, and something useful when a list is empty. `user.value` keeps the last result while reloading, without a flash of skeletons.
 - `await f()?` is all that a `?` needs. Anything else goes behind parentheses: `(await http.get(url)).map_error(e => e.message)?`.
 - `http.get(address, query: ["name": name])` for values in an address, never `"$address?name=$name"`: a `&` in a name would break it. `url.encode(text)` does the same for one piece of a path.

@@ -4,6 +4,7 @@
 //! The library with the windows is built from the source, which takes some minutes the first time. `MOSAIC_LIBRARY` names a finished one, with the
 //! features `headless,bundled-fonts,shaping,images`, and `MOSAIC_TEST_LIBRARY` one with `test,shaping,images`. `PROGRAMS=todo,chat` runs only these, and `SEED` and `STEPS` make other runs. What was made for
 //! those that fail is in `target/tmp/programs`, with the pictures of both when they differ, and with `KEEP=1` that of all.
+//! `NO_SANITIZER=1` leaves out the sanitizers, for computers where those don't get their memory.
 
 mod blocks;
 #[path = "../../../../ci/left_out.rs"]

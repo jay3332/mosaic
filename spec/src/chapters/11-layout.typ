@@ -472,7 +472,7 @@ A layer _belongs to a view_ if its anchor doesn't refer to the window, so also w
   [`.window`], [in the middle of the window],
   [`.window_top`, `.window_bottom`], [in the middle sideways, `gap` away from the edge],
   [`.window_start`, `.window_end`], [in the middle up and down, `gap` away from the edge],
-  [`.window_top_end`, `.window_bottom_end`], [`gap` away from both edges],
+  [`.window_top_start`, `.window_top_end`, `.window_bottom_start`, `.window_bottom_end`], [`gap` away from both edges],
   [`.below`, `.above`], [below or above the parent, `gap` away, with the same start],
   [`.below_end`], [below the parent, `gap` away, with the same end],
   [`.below_center`, `.above_center`], [below or above the parent, `gap` away, with the same middle],

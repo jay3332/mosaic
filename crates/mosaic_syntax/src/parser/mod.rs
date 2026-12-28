@@ -31,6 +31,7 @@ mod types;
 use mosaic_base::{Diagnostic, FileId, Severity, Span, Symbol};
 
 pub use self::args::handler_like_property;
+pub use self::primary::block_as_argument;
 use crate::ast::{Annotation, Block, Expr, ExprKind, Ident, Module, Type, TypeKind};
 use crate::lexer::{BraceInString, Lexed, lex};
 use crate::token::{Comment, CommentKind, Token, TokenKind as T};
@@ -159,6 +160,8 @@ struct Parser<'a> {
     height: u32,
     recovery: recover::State,
     naming: naming::State,
+    /// The `{` that comes next is an argument, which can be views.
+    may_be_views: bool,
     /// Inside of an `extern` block, where `count:` and `free:` can stand behind a type.
     is_foreign: bool,
     names: NameCache<'a>,
@@ -201,6 +204,7 @@ impl<'a> Parser<'a> {
             height: 0,
             recovery: recover::State::default(),
             naming: naming::State::default(),
+            may_be_views: false,
             is_foreign: false,
             names: NameCache::new(),
             pools: pools::Pools::default(),

@@ -66,13 +66,13 @@ import std.drawing.{Canvas, Size}
 >>   note: `noted` calls `log.more`
 >> effect.hidden 17:21 `canvas =>`: this lambda has effects, and the type that is expected here is for functions without
 >>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
->>   note: it changes a state
+>>   note: it changes `count`
 >> effect.hidden 18:21 `counted`: `counted` has effects, and the type that is expected here is for functions without
 >>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
->>   note: `counted` changes a state
+>>   note: `counted` changes `count`
 >> effect.hidden 19:21 `painted`: `painted` has effects, and the type that is expected here is for functions without
 >>   note: a function with a `Canvas` only paints, and it is called again whenever something that it uses has changed
->>   note: it sends an event
+>>   note: it sends the event `painted`
 
 ## only who has a canvas can call what paints
 func dot(canvas: Canvas) { canvas.fill_circle(Point(10px, 10px), 10px, color.accent) }

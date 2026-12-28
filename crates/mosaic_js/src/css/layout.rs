@@ -152,6 +152,8 @@ fn is_in_window(state: &State<'_, '_>) -> bool {
             | Anchor::WindowEnd
             | Anchor::WindowTopEnd
             | Anchor::WindowBottomEnd
+            | Anchor::WindowTopStart
+            | Anchor::WindowBottomStart
     )
 }
 
@@ -717,7 +719,10 @@ fn layer(state: &State<'_, '_>) -> Look {
         Anchor::Window => (2.0, 2.0),
         Anchor::WindowTop | Anchor::WindowBottom => (0.0, 1.0),
         Anchor::WindowStart | Anchor::WindowEnd => (1.0, 0.0),
-        Anchor::WindowTopEnd | Anchor::WindowBottomEnd => (1.0, 1.0),
+        Anchor::WindowTopEnd
+        | Anchor::WindowBottomEnd
+        | Anchor::WindowTopStart
+        | Anchor::WindowBottomStart => (1.0, 1.0),
         _ => (0.0, 0.0),
     };
     let gap = state.length(PropId::Gap);

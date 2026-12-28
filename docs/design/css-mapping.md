@@ -521,7 +521,7 @@ A `Layer` is a container like `Column` with other sizes. Whatever it is written 
 | `.window` | twice the gap | twice the gap |
 | `.window_top`, `.window_bottom` | | the gap |
 | `.window_start`, `.window_end` | the gap | |
-| `.window_top_end`, `.window_bottom_end` | the gap | the gap |
+| the four corners, such as `.window_top_end` | the gap | the gap |
 | all others | | |
 
 - `--aw` and `--ah` are what percentages in `width` and `height` are of. The style sheet sets them to the window without that space. For the anchors that refer to the parent, and only for those, the script sets them to the size of the parent in px before it measures the layer.

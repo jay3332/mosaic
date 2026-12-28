@@ -94,6 +94,10 @@ impl<'a> Walker<'a> {
             ExprKind::Block(block) => {
                 self.block(block);
             }
+            ExprKind::Views(block) => {
+                let at = self.block(block);
+                return Some(Hug { at, block: true });
+            }
             ExprKind::Quantifier(quantifier) => self.quantifier(quantifier),
             ExprKind::Render(render) => self.render(render),
             ExprKind::Error => self.lost = true,

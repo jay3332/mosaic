@@ -267,7 +267,7 @@ component C {
 import std.ui.{Divider}
 >> component.no_children 5:12 `{`: `A` has no property `children`, so nothing can stand in it
 >> component.no_children 6:7 `{`: `B` has no property `children`, so nothing can stand in it
->>   note: its views are given by name: `B(content: Text("…"))`; only a property `children: View` gets what stands in braces
+>>   note: its views are given by name: `B(content: { … })`; only a property `children: View` gets what stands in braces behind the call
 >> component.no_children 9:13 `{`: `Divider` has no property `children`, so nothing can stand in it
 
 ## children that may be left out
@@ -1162,7 +1162,7 @@ component Card {
 }
 component Page { Card(title: "a") { Text("b") } }
 >> component.no_children 6:35 `{`: `Card` has no property `children`, so nothing can stand in it
->>   note: its views are given by name: `Card(body: Text("…"))`; only a property `children: View` gets what stands in braces
+>>   note: its views are given by name: `Card(body: { … })`; only a property `children: View` gets what stands in braces behind the call
 
 ## components that only work in the background
 component Background {
@@ -1712,3 +1712,25 @@ import std.ui.{Heading}
 >>   4:5 `Heading("b", level: 2)`: the heading before it is here
 >>   note: who jumps from heading to heading looks for the part between them
 >>   fix (likely): give it level 3: 6:25 `4` -> `3`
+
+## braces for any argument that takes a view
+component Panel {
+  property title: string
+  property actions: View
+  property foot: View? = none
+  property children: View
+  Column { Row { title; actions }; children; if let foot { foot } }
+}
+func framed(view: View) -> View = Column { view }
+component App {
+  state n = 0
+  Column {
+    Panel(title: "a", actions: { Button("b", on click => n += 1); if n > 0 { "c" } }, foot: { "d" }) { "e" }
+    framed({ "f"; "g" })
+    Panel(title: { "h" }, actions: { let twice = n * 2; "$twice" })
+    Panel(title: "i", actions: { return })
+    Text({ Text("j") Text("k") })
+  }
+}
+>> syntax.block_value 14:18 `{`: a block is not a value here
+>>   fix (likely): write the value without braces: 14:18 `{ "h" }` -> `"h"`

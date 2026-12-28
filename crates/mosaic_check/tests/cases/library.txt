@@ -181,15 +181,6 @@ func c(x: int, y: px) -> px = max(x, y)
 func a(xs: List<int>, ys: List<string>) -> List<string> = xs.zip(ys).map((x, y) => "$x$y")
 func b(xs: List<string>) -> List<string> = xs.enumerated().map((i, x) => "$i: $x")
 func c(xs: List<(int, string)>) -> List<int> = xs.map((n, _) => n)
->> type.parameters 1:74 `(x, y) =>`: this lambda has 2 parameters, and the function that is expected here has 1
->>   note: it gets one tuple with 2 parts, and `let (x, y) = pair` takes it apart
->>   fix (certain): take one tuple: 1:74 `(x, y) => "$x$y"` -> `pair => { let (x, y) = pair; return "$x$y" }`
->> type.parameters 2:64 `(i, x) =>`: this lambda has 2 parameters, and the function that is expected here has 1
->>   note: it gets one tuple with 2 parts, and `let (i, x) = pair` takes it apart
->>   fix (certain): take one tuple: 2:64 `(i, x) => "$i: $x"` -> `pair => { let (i, x) = pair; return "$i: $x" }`
->> type.parameters 3:55 `(n, _) =>`: this lambda has 2 parameters, and the function that is expected here has 1
->>   note: it gets one tuple with 2 parts, and `let (n, _) = pair` takes it apart
->>   fix (certain): take one tuple: 3:55 `(n, _) => n` -> `pair => { let (n, _) = pair; return n }`
 
 ## maps
 func a(m: Map<string, int>) -> int {

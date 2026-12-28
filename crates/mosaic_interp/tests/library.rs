@@ -1581,6 +1581,20 @@ fn the_date_of_today() {
 }
 
 #[test]
+fn braces_as_arguments() {
+    check("braces.mos", include_str!("library/braces.mos"), "");
+}
+
+#[test]
+fn lambdas_that_take_a_tuple_apart() {
+    check(
+        "taken_apart.mos",
+        include_str!("library/taken_apart.mos"),
+        "",
+    );
+}
+
+#[test]
 fn events_that_are_passed_on() {
     check("passed_on.mos", include_str!("library/passed_on.mos"), "");
 }

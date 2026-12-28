@@ -185,7 +185,7 @@
     inset: (x: 3.5pt, y: 3.2pt),
     table.header[Type][Kind][Cases, or fields with their defaults],
     [`Align`], [enum], [`start`, `center`, `end`, `stretch`, `baseline`, `top_start`, `top`, `top_end`, `bottom_start`, `bottom`, `bottom_end`],
-    [`Anchor`], [enum], [`window`, `window_top`, `window_bottom`, `window_start`, `window_end`, `window_bottom_end`, `window_top_end`, `below`, `below_end`, `below_center`, `above`, `above_center`, `after`, `before`, `pointer`],
+    [`Anchor`], [enum], [`window`, `window_top`, `window_bottom`, `window_start`, `window_end`, `window_bottom_end`, `window_top_end`, `below`, `below_end`, `below_center`, `above`, `above_center`, `after`, `before`, `pointer`, `window_top_start`, `window_bottom_start`],
     [`Axis`], [enum], [`vertical`, `horizontal`, `both`],
     [`Blend`], [enum], [`normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`, `plus`, `difference`],
     [`Border`], [struct], [`color: Color`, `width: px = 1px`, `style: LineStyle = .solid`],

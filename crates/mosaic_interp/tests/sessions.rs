@@ -598,6 +598,7 @@ fn properties_can_be_given_and_changed() {
 #[test]
 fn a_focus_that_finds_nothing_is_told() {
     let source = r#"
+service focus { intrinsic func to(id: string) }
 component App {
   consume focus
   state row = 1

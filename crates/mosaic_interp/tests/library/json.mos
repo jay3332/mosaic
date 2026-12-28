@@ -240,6 +240,19 @@ test "parts of cases have defaults" {
   expect missing == "line.0"
 }
 
+struct Song { title_text: string, length: int = 3 }
+
+test "a value of any type becomes one of a type" {
+  let all = json.decode<json.Json>("{\"kind\":\"song\",\"data\":{\"titleText\":\"Sun\"}}").or(.null)
+  let data = all.get("data") ?? .null
+  expect data.read<Song>(names: .camel) == .ok(Song("Sun"))
+  let wrong: Result<Song, json.JsonError> = data.read()
+  expect wrong.value == none
+  expect json.Json.of(Song("Rain")) == .object(["title_text": .text("Rain"), "length": .number(3.0)])
+  expect json.Json.of(Song("Rain"), names: .camel).get("titleText") == .text("Rain")
+  expect json.Json.of([1, 2]) == .list([.number(1.0), .number(2.0)])
+}
+
 // These are compared for many arguments, by the tests of the generators.
 func any_json(all: List<json.Json>) -> string = json.encode(all)
 func any_back(all: List<json.Json>) -> string = match json.decode<json.Json>(json.encode(all)) { case ok(x) => json.encode(x), case error(e) => "${e.message} ${e.path}" }

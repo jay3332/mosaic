@@ -45,7 +45,7 @@ component Counter {
     error(
         "syntax.block_value",
         "A block isn't a value",
-        "`if` and `match` are values, but braces alone are not. `run(() => { … })` runs several statements to find one.",
+        "`if` and `match` are values, but braces alone are not, except for views, as an argument that takes a `View`. `run(() => { … })` runs several statements to find one.",
         r#"
 func area(width: int, height: int) -> int {
   let size = { return width * height }

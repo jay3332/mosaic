@@ -54,7 +54,7 @@ import std.threads.{in_background}
 >> background.effect 9:55 `n`: a state can't be written in the background
 >>   note: let the lambda give the new value: `n = await in_background(() => …)`
 >> background.effect 10:55 `add`: `add` can't run in the background: only pure code and functions of C, Rust and wasm can
->>   note: `add` changes a state
+>>   note: `add` changes `n`
 >>   note: do it after the `await`, with the value of the lambda
 >> background.effect 11:55 `change`: an event can't be sent in the background
 >>   note: send `change` after the `await`

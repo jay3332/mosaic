@@ -39,7 +39,7 @@ use mosaic_ir::{
     Block, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Expr, ExprKind, Prop,
     Ty, TyId, TypeTable, View,
 };
-use mosaic_syntax::ast::Ident;
+use mosaic_syntax::ast::{self, Ident};
 
 pub(super) use app::InRoute;
 pub(super) use dead::Written;
@@ -50,7 +50,7 @@ pub(super) use sheet::moved;
 pub(crate) use sized::AllSized;
 pub(crate) use style::ALL_COLUMNS;
 
-use super::{Body, Ret, VarId};
+use super::{Body, Ret, VarId, Want};
 use crate::checker::Checker;
 use crate::comps::{CellInfo, CodeRole, Consumed, Sort};
 
@@ -203,6 +203,27 @@ impl<'a> Body<'_, 'a> {
         self.shown[around].captured.push((var, cell));
         self.track_shown(var, cell);
         (cell, ty)
+    }
+
+    /// `actions: { … }`: views, if that is what the argument is for.
+    pub(in crate::body) fn braces_as_argument(
+        &mut self,
+        block: &'a ast::Block,
+        want: Want,
+    ) -> Expr {
+        let span = block.span;
+        let fits = want.is_none_or(|want| {
+            let below = self.c.below_optionals(want);
+            matches!(self.c.kind(below), Ty::View | Ty::Infer(_) | Ty::Error)
+        });
+        if !fits {
+            let text = &self.c.project.sources.file(span.file).text;
+            let diagnostic = mosaic_syntax::block_as_argument(text, block);
+            self.report(diagnostic);
+            return self.error(span);
+        }
+        self.c.index.types.push((span, TypeTable::VIEW));
+        self.view_value(span, |b, out| b.views(block, out))
     }
 
     /// Views where a value of the type `View` is needed.

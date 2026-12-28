@@ -815,7 +815,7 @@ fn expr<'a>(expr: &'a Expr, v: Visitor<'_, 'a>) {
             v(Node::Expr(value));
             arms.iter().for_each(|arm| v(Node::Arm(arm)));
         }
-        ExprKind::Block(block) => v(Node::Block(block)),
+        ExprKind::Block(block) | ExprKind::Views(block) => v(Node::Block(block)),
         ExprKind::Quantifier(it) => {
             idents(&it.names, v);
             v(Node::Expr(&it.domain));
