@@ -61,6 +61,11 @@ impl Checker<'_> {
         };
         read::walk_program(&mut finder, &self.program);
         for asked in finder.found {
+            // One that asks the clock itself has effects, which is reported.
+            let mut known = self.diagnostics.iter();
+            if known.any(|known| known.code == "effect.hidden" && known.span == asked.span) {
+                continue;
+            }
             let Some(asks_clock) = self.never_changes(&asked) else {
                 continue;
             };

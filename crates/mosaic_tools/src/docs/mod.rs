@@ -154,6 +154,14 @@ impl<'a> Library<'a> {
                         continue;
                     }
                 }
+                if package.is_none() && path == "std/core/binary.mos" {
+                    // Nobody else calls the functions of `Binary`, or can write them for a type.
+                    match found.kind {
+                        Kind::Extend => continue,
+                        Kind::Trait => found.parts.clear(),
+                        _ => {}
+                    }
+                }
                 if package.is_none() {
                     // A mark for those who work on the library.
                     if let Some(docs) = found

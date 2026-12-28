@@ -381,8 +381,8 @@ impl Machine<'_> {
         for (value, mask) in [(x, y), (y, x)] {
             let mask = mask.as_constant().and_then(Rational::to_i64);
             if op == BinaryOp::BitAnd
-                && let Some(mask) = mask.filter(|m| *m >= 0 && (m + 1) & m == 0)
-                && let Some(size) = mask.checked_add(1)
+                && let Some(mask) = mask.filter(|m| *m >= 0)
+                && let Some(size) = mask.checked_add(1).filter(|size| size & mask == 0)
             {
                 let rounds = self.g.cx.floor(&(value / Rational::from(size)));
                 return value - rounds * Rational::from(size);

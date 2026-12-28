@@ -451,11 +451,14 @@ impl<'a> Checker<'a> {
     ) -> Vec<Symbol> {
         let mut names = Vec::new();
         let mut at = ty;
+        // Only `std.binary` calls the functions of `Binary`, so nobody is told of them.
+        let inside = self.lang.binary;
+        let file = inside.map(|id| self.program.traits[id].span.file);
         loop {
             if let Some(head) = self.head(at) {
                 for id in self.by_head.get(&head).cloned().unwrap_or_default() {
                     let member = self.members[id];
-                    if member.kind.is_for_values() != values {
+                    if member.kind.is_for_values() != values || Some(member.span.file) == file {
                         continue;
                     }
                     let is_for = match self.applies(&member, Some(at), written, env) {
@@ -479,7 +482,8 @@ impl<'a> Checker<'a> {
                 }
                 Ty::Param(i, _) => {
                     let bounds = env.generics.get(i as usize).map(|g| g.bounds.clone());
-                    for (of, _) in bounds.unwrap_or_default() {
+                    let bounds = bounds.unwrap_or_default().into_iter();
+                    for (of, _) in bounds.filter(|(of, _)| Some(*of) != inside) {
                         for func in self.program.traits[of].methods.clone() {
                             let sig = self.sig(func);
                             if sig.this.is_some() == values {

@@ -466,6 +466,10 @@ impl Maker {
                 let f = self.float();
                 leaf(Const::Float(f), f.into())
             }
+            Ty::Float32 => {
+                let f = f64::from(self.float() as f32);
+                leaf(Const::Float(f), f.into())
+            }
             Ty::Bool => {
                 let b = self.below(2) == 0;
                 leaf(Const::Bool(b), b.into())
