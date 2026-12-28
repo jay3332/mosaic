@@ -151,10 +151,12 @@ An operation on `float32` gives the result of the same operation on binary64, ro
   [`a.wrapping_add(b)` `_sub` `_mul`], [`I`], [for every integer type `I`: the number of `I` that differs from the exact result by a multiple of $2^n$, for a type with $n$ bits],
   [`a.saturating_add(b)` `_sub`], [`I`], [for every integer type `I`: the exact result, or the nearest end of `I`],
   [`int.parse(s)` `int64.parse(s)`], [optional], [the number if $s$ is an optional `+` or `-` and then only digits `0` to `9`, at least one, and in range],
-  [`int.parse(s, base: b)`], [`int?`], [the same with digits of the base $b$ from 2 to 36, whose letters may be upper or lower case],
+  [`int.parse(s, base: b)`], [`int?`], [the same with digits of the base $b$, a `NumberBase`, whose letters may be upper or lower case],
   [`n.text(base: b)`], [`string`], [for an `int`: the shortest text that `parse` reads as $n$ with this base, with lower case letters and without `+`],
   [`float.parse(s)`], [`float?`], [the nearest `float` if $s$ is an optional sign, digits with an optional `.` before, between or after them, and an optional `e` or `E` with an optional sign and digits; too large a number gives an infinity],
 )
+
+`NumberBase` is a refinement type (#sec("types-refinements")), an `int` from 2 to 36.
 
 `x.fixed(d)` takes the exact value of $x$, rounds it to $d$ decimals with halves away from zero, and writes it with `.` and without an exponent. The result has no `-` if all its digits are 0. NaN and the infinities give the same text as in an interpolation (#sec("expressions-interpolation")).
 
