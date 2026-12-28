@@ -101,15 +101,15 @@ pub(crate) fn shared_text(text: &str, url: &str) -> String {
 #[cfg(any(feature = "terminal", feature = "command-line", feature = "test-host"))]
 pub(crate) fn refuse(wish: &Wish) {
     match wish {
-        Wish::Paste(ticket) => finish(*ticket, &Answer::Text(None)),
-        Wish::Choose { ticket, .. } => finish(*ticket, &Answer::Files(Vec::new())),
+        Wish::Paste(ticket) => finish(*ticket, Answer::Text(None)),
+        Wish::Choose { ticket, .. } => finish(*ticket, Answer::Files(Vec::new())),
         Wish::Copy { ticket, .. }
         | Wish::SaveAs { ticket, .. }
         | Wish::AskToNotify(ticket)
         | Wish::Notify { ticket, .. } => {
-            finish(*ticket, &Answer::Done(false));
+            finish(*ticket, Answer::Done(false));
         }
-        Wish::Share { ticket, .. } => finish(*ticket, &Answer::Shared(Sharing::Cancelled)),
+        Wish::Share { ticket, .. } => finish(*ticket, Answer::Shared(Sharing::Cancelled)),
         Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) => {}
     }
 }

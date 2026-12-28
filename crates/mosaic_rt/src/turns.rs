@@ -437,7 +437,7 @@ pub(crate) fn frames() {
     });
     let now = with(|rt| rt.time);
     for wait in waiting {
-        ops::finish(wait.ticket, &Answer::Frame(now - wait.since));
+        ops::finish(wait.ticket, Answer::Frame(now - wait.since));
     }
 }
 
@@ -481,7 +481,7 @@ pub(crate) fn timers() {
 pub(crate) fn arrivals() {
     for arrival in ops::arrivals() {
         match arrival {
-            Arrival::Answer(ticket, answer) => ops::finish(ticket, &answer),
+            Arrival::Answer(ticket, answer) => ops::finish(ticket, answer),
             Arrival::Called(ticket, block) => crate::foreign::finish(ticket, block),
             Arrival::Picture(number, made) => crate::images::came(number, made),
             Arrival::StorageProblem => storage_problem(),

@@ -15,6 +15,7 @@ use crate::abi::{
 unsafe extern "C" {
     pub(crate) fn mos_alloc(size: usize) -> *mut c_void;
     pub(crate) fn mos_free(block: *mut c_void, size: usize);
+    fn mos_alloc_aside(size: usize) -> *mut c_void;
     pub(crate) fn mos_start(app: *const App);
     #[cfg(any(
         feature = "desktop",
@@ -131,6 +132,7 @@ pub(crate) fn give_list<T>(items: impl ExactSizeIterator<Item = T>) -> *mut List
 
 /// Makes a `Bytes` for the program.
 pub(crate) fn give_bytes(bytes: &[u8]) -> *mut List<u8> {
+    assert!(bytes.len() <= MOST, "a list has at most 2^31 items");
     // SAFETY: the list has room for all bytes.
     unsafe {
         let list = mos_list_new(bytes.len() as u32, 1);
@@ -142,6 +144,86 @@ pub(crate) fn give_bytes(bytes: &[u8]) -> *mut List<u8> {
         list
     }
 }
+
+/// A large block for the program that another thread fills: a list or a text, whose bytes come after `HEAD` bytes.
+#[derive(Debug)]
+pub(crate) struct Aside {
+    block: NonNull<u8>,
+    head: usize,
+    size: usize,
+}
+// SAFETY: nobody else knows the block.
+unsafe impl Send for Aside {}
+
+/// Who gets less than this can as well copy it.
+const LARGE: usize = 64 << 10;
+
+impl Aside {
+    /// For a `Bytes` with this many.
+    pub(crate) fn bytes(count: usize) -> Option<Self> {
+        Self::new(size_of::<List<u8>>(), count, size_of::<List<u8>>() + count)
+    }
+
+    /// For a text of this many bytes.
+    pub(crate) fn text(count: usize) -> Option<Self> {
+        Self::new(size_of::<Text>(), count, text_size(count.try_into().ok()?))
+    }
+
+    fn new(head: usize, count: usize, size: usize) -> Option<Self> {
+        if !(LARGE..=MOST).contains(&count) {
+            return None;
+        }
+        // SAFETY: every thread may ask.
+        let block = NonNull::new(unsafe { mos_alloc_aside(size) }.cast())?;
+        Some(Self { block, head, size })
+    }
+
+    /// The place for `count` bytes.
+    pub(crate) fn place(&mut self, count: usize) -> &mut [u8] {
+        assert!(count <= self.size - self.head, "the block is too small");
+        // SAFETY: the block has them, and they are 0 at first.
+        unsafe { std::slice::from_raw_parts_mut(self.block.as_ptr().add(self.head), count) }
+    }
+
+    fn give<T>(self, header: T) -> *mut T {
+        let at = std::mem::ManuallyDrop::new(self).block.as_ptr().cast::<T>();
+        // SAFETY: the block begins with it, and belongs to the program from now on.
+        unsafe { at.write(header) };
+        at
+    }
+
+    /// The first `count` bytes as a `Bytes`.
+    pub(crate) fn give_bytes(self, count: usize) -> *mut List<u8> {
+        let room = self.size - self.head;
+        assert!(count <= room, "the block is too small");
+        self.give(List {
+            owners: 1,
+            count: count as u32,
+            room: room as u32,
+            unused: 0,
+            at: [],
+        })
+    }
+
+    /// The bytes as a text, which has this many characters. They are UTF-8, and exactly as many as were asked for.
+    pub(crate) fn give_text(self, bytes: usize, chars: usize) -> TextRef {
+        assert_eq!(text_size(bytes as u32), self.size, "another size");
+        self.give(Text {
+            owners: 1,
+            bytes: bytes as u32,
+            chars: chars as u32,
+        })
+    }
+}
+impl Drop for Aside {
+    fn drop(&mut self) {
+        // SAFETY: nobody has it, and it is larger than any for which it matters which thread does this.
+        unsafe { mos_free(self.block.as_ptr().cast(), self.size) }
+    }
+}
+
+/// How many bytes a list or a text of the program can have.
+pub(crate) const MOST: usize = i32::MAX as usize;
 
 /// Makes a `Map<string, string>` for the program. No key may be there twice.
 pub(crate) fn give_dict(entries: &[(String, String)]) -> Dict {
@@ -243,6 +325,11 @@ mod stand_ins {
     extern "C" fn mos_alloc(size: usize) -> *mut c_void {
         // SAFETY: nobody asks for nothing.
         unsafe { alloc(layout(size)).cast() }
+    }
+    #[unsafe(no_mangle)]
+    extern "C" fn mos_alloc_aside(size: usize) -> *mut c_void {
+        // SAFETY: nobody asks for nothing.
+        unsafe { std::alloc::alloc_zeroed(layout(size)).cast() }
     }
     #[unsafe(no_mangle)]
     unsafe extern "C" fn mos_free(block: *mut c_void, size: usize) {

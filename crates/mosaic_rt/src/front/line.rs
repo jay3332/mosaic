@@ -137,7 +137,7 @@ fn read() {
             reading.waiting.pop_front();
             (first, part)
         };
-        ops::finish(first.0, &Answer::Text(first.1));
+        ops::finish(first.0, Answer::Text(first.1));
     }
 }
 

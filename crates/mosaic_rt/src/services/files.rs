@@ -1,14 +1,14 @@
 //! Whole files, read and written on another thread, one after the other.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::watch;
 use crate::abi::{List, Op, TextRef};
-use crate::core::borrow;
-use crate::ops::{Answer, FileProblem, start_in_order};
+use crate::core::{Aside, MOST, borrow};
+use crate::ops::{Answer, Content, FileProblem, start_in_order};
 
 impl From<io::Error> for FileProblem {
     fn from(error: io::Error) -> Self {
@@ -114,12 +114,74 @@ fn write(path: &Path, bytes: &[u8], overwrite: bool) -> Result<(), FileProblem> 
     })
 }
 
-/// Reads a whole file, and remembers how it was.
-fn read(path: &Path) -> io::Result<Vec<u8>> {
+/// Reads a whole file, and remembers how it was. A large one goes straight into a block that `aside` gives for as many bytes.
+fn read(path: &Path, aside: fn(usize) -> Option<Aside>) -> io::Result<Content<Vec<u8>>> {
     let before = watch::state(path);
-    let bytes = fs::read(path);
+    let bytes = fs::File::open(path).and_then(|file| read_open(file, aside));
     watch::has_read(path, before);
     bytes
+}
+
+/// Reads until the place is full or the file is over, and gives the count.
+fn fill(file: &mut fs::File, place: &mut [u8]) -> io::Result<usize> {
+    let mut count = 0;
+    while count < place.len() {
+        match file.read(&mut place[count..]) {
+            Ok(0) => break,
+            Ok(more) => count += more,
+            Err(why) if why.kind() == io::ErrorKind::Interrupted => {}
+            Err(why) => return Err(why),
+        }
+    }
+    Ok(count)
+}
+
+fn read_open(
+    mut file: fs::File,
+    aside: fn(usize) -> Option<Aside>,
+) -> io::Result<Content<Vec<u8>>> {
+    let too_large = || io::Error::other("The file is larger than 2 GB");
+    // Some that aren't on a disk say 0, and any can change meanwhile.
+    let expected = usize::try_from(file.metadata()?.len()).unwrap_or(usize::MAX);
+    if expected > MOST {
+        return Err(too_large());
+    }
+    let mut start = Vec::new();
+    if let Some(mut block) = aside(expected) {
+        let count = fill(&mut file, block.place(expected))?;
+        let mut next = [0];
+        let more = fill(&mut file, &mut next)?;
+        if count == expected && more == 0 {
+            return Ok(Content::Bytes(block, count));
+        }
+        // It became shorter or longer.
+        start.extend_from_slice(&block.place(expected)[..count]);
+        start.extend_from_slice(&next[..more]);
+    } else {
+        start.try_reserve_exact(expected)?;
+    }
+    let room = MOST + 1 - start.len();
+    file.take(room as u64).read_to_end(&mut start)?;
+    if start.len() > MOST {
+        return Err(too_large());
+    }
+    Ok(Content::Copied(start))
+}
+
+/// The same for one that is text.
+fn read_text(path: &Path) -> Result<Content<String>, FileProblem> {
+    let no_text = || FileProblem::Failed("The file isn't text in UTF-8".to_owned());
+    match read(path, Aside::text)? {
+        Content::Copied(bytes) => String::from_utf8(bytes)
+            .map(Content::Copied)
+            .map_err(|_| no_text()),
+        Content::Bytes(mut block, count) => {
+            let text = std::str::from_utf8(block.place(count)).map_err(|_| no_text())?;
+            let chars = text.chars().count();
+            Ok(Content::Text(block, count, chars))
+        }
+        Content::Text(..) => unreachable!("only this function makes one"),
+    }
 }
 
 fn list(path: &Path, is_root: bool) -> Result<Vec<String>, FileProblem> {
@@ -156,10 +218,18 @@ pub(crate) fn read_asset(path: &str) -> Result<Vec<u8>, String> {
         .ok_or_else(|| "there is no such file".to_owned())
 }
 
+/// A whole file, of which nobody remembers how it was.
+fn read_copied(path: &Path) -> io::Result<Vec<u8>> {
+    match read_open(fs::File::open(path)?, |_| None)? {
+        Content::Copied(data) => Ok(data),
+        Content::Bytes(..) | Content::Text(..) => unreachable!("there is no block"),
+    }
+}
+
 /// Files that the user has chosen, with their names.
 #[cfg_attr(not(feature = "desktop"), allow(dead_code))]
 pub(crate) fn read_all(paths: &[PathBuf]) -> Vec<(String, Vec<u8>)> {
-    let read = |path: &PathBuf| match fs::read(path) {
+    let read = |path: &PathBuf| match read_copied(path) {
         Ok(data) => {
             let name = path.file_name().unwrap_or_default();
             Some((name.to_string_lossy().into_owned(), data))
@@ -182,12 +252,7 @@ pub unsafe extern "C" fn mos_files_read(op: *mut Op, path: TextRef) {
     // SAFETY: the caller promises it.
     let path = place(unsafe { borrow(path) });
     start_in_order(op, move || {
-        let read = || {
-            let bytes = read(&path?)?;
-            String::from_utf8(bytes)
-                .map_err(|_| FileProblem::Failed("The file isn't text in UTF-8".to_owned()))
-        };
-        Answer::FileText(read())
+        Answer::FileText(path.and_then(|path| read_text(&path)))
     });
 }
 
@@ -200,7 +265,7 @@ pub unsafe extern "C" fn mos_files_read_bytes(op: *mut Op, path: TextRef) {
     // SAFETY: the caller promises it.
     let path = place(unsafe { borrow(path) });
     start_in_order(op, move || {
-        let read = || Ok(read(&path?)?);
+        let read = || Ok(read(&path?, Aside::bytes)?);
         Answer::FileBytes(read())
     });
 }
@@ -361,7 +426,9 @@ mod tests {
         write(&path, b"mine", true).unwrap();
         wait();
         write(&path, b"mine again", true).unwrap();
-        assert_eq!(read(&path).unwrap(), b"mine again");
+        assert!(
+            matches!(read(&path, Aside::bytes), Ok(Content::Copied(read)) if read == b"mine again")
+        );
         assert!(!told(LONG), "what the program writes itself is no change");
         fs::write(&path, b"by others").unwrap();
         assert!(told(SOON));
@@ -370,7 +437,7 @@ mod tests {
         assert!(!told(LONG));
         replace(&path, b"BY OTHERS").unwrap();
         assert!(told(SOON));
-        read(&path).unwrap();
+        read(&path, Aside::bytes).unwrap();
         fs::write(&path, b"between two calls").unwrap();
         wait();
         assert!(told(SOON));
@@ -383,7 +450,7 @@ mod tests {
         // Another part of the program reads the new file before anybody looks.
         wait();
         fs::write(&path, b"new").unwrap();
-        read(&path).unwrap();
+        read(&path, Aside::bytes).unwrap();
         assert!(told(SOON));
         write(&path, b"mine", false).unwrap_err();
         fs::remove_dir_all(folder).unwrap();
@@ -408,5 +475,66 @@ mod tests {
         let inside = write(&path.join("x"), b"x", false);
         assert!(matches!(inside, Err(FileProblem::Failed(_))), "{inside:?}");
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn large_files_are_read_into_their_block() {
+        let folder = std::env::temp_dir().join(format!("mosaic-large-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("large");
+        for count in [0, 10, (64 << 10) - 1, 64 << 10, 300_001] {
+            let text: String = "aé€𝄞".chars().cycle().take(count).collect();
+            fs::write(&path, &text).unwrap();
+            let is_large = text.len() >= 64 << 10;
+            match read(&path, Aside::bytes).unwrap() {
+                Content::Copied(bytes) => assert!(!is_large && bytes == text.as_bytes()),
+                Content::Bytes(block, count) => {
+                    assert!(is_large);
+                    let list = block.give_bytes(count);
+                    // SAFETY: the list is new, and has one owner.
+                    unsafe {
+                        assert_eq!(List::items(list), text.as_bytes());
+                        let room = (*list).room as usize;
+                        crate::core::mos_free(list.cast(), size_of::<List<u8>>() + room);
+                    }
+                }
+                Content::Text(..) => unreachable!(),
+            }
+            match read_text(&path).unwrap() {
+                Content::Copied(read) => assert!(!is_large && read == text),
+                Content::Text(block, bytes, chars) => {
+                    assert!(is_large && chars == count);
+                    // SAFETY: the text is new, and this is its owner.
+                    unsafe {
+                        let given = block.give_text(bytes, chars);
+                        assert_eq!(borrow(given), text);
+                        crate::core::mos_free(given.cast(), crate::core::text_size(bytes as u32));
+                    }
+                }
+                Content::Bytes(..) => unreachable!(),
+            }
+        }
+        // Wrong bytes at the end.
+        let mut bytes = vec![b'a'; 100_000];
+        bytes.push(0xC3);
+        fs::write(&path, &bytes).unwrap();
+        assert!(matches!(read_text(&path), Err(FileProblem::Failed(_))));
+        // A list can't have as many, and nobody reads them first.
+        let file = fs::File::create(&path).unwrap();
+        if file.set_len(5 << 30).is_ok() {
+            let why = read(&path, Aside::bytes).unwrap_err();
+            assert_eq!(why.to_string(), "The file is larger than 2 GB");
+            assert!(read_all(std::slice::from_ref(&path)).is_empty());
+        }
+        #[cfg(target_os = "linux")]
+        {
+            // It says that it is empty.
+            let Content::Copied(maps) = read(Path::new("/proc/self/maps"), Aside::bytes).unwrap()
+            else {
+                unreachable!()
+            };
+            assert!(!maps.is_empty());
+        }
+        fs::remove_dir_all(&folder).unwrap();
     }
 }

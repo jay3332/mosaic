@@ -67,6 +67,9 @@ typedef uint32_t mos_at;
 // allocator needs no headers of its own. Blocks are aligned for `double` and pointers.
 
 void *mos_alloc(size_t size); // never null: stops the program when there is no memory
+// A block of zeros for something large, which every thread can make, also where the core has only one. Null when there is no memory, and in tests
+// that count blocks. `mos_free` takes it back, on the thread of the program.
+void *mos_alloc_aside(size_t size);
 void *mos_realloc(void *block, size_t old_size, size_t size);
 void mos_free(void *block, size_t size);
 

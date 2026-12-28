@@ -70,6 +70,17 @@ void mos_free(void *block, size_t size) {
 }
 #endif
 
+void *mos_alloc_aside(size_t size) {
+#if defined(MOS_COUNT_BLOCKS)
+  MOS_UNUSED(size);
+  return NULL;
+#elif !defined(MOS_PLAIN_MALLOC)
+  return size > LARGEST ? calloc(1, size) : NULL; // small ones are from pools
+#else
+  return calloc(1, size);
+#endif
+}
+
 // Stopping -----------------------------------------------------------------------------------------------------------
 
 static bool stopping;
