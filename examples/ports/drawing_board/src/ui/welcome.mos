@@ -47,12 +47,11 @@ component Words {
   property text: string
   property at: Vec
   property across: TextAlign = .center
-  let width = 340px
   Text(
     text,
-    offset_x: 1px * at.x - width * match across { case start => 0.0, case end => 1.0, case _ => 0.5 },
+    offset_x: Offset(1px * at.x, match across { case start => 0%, case end => -100%, case _ => -50% }),
     offset_y: 1px * at.y,
-    width: width,
+    width: 340px,
     text_align: across,
     font: raw Font(family: "system_rounded", size: 17px, line: 23.8px),
   )

@@ -360,12 +360,12 @@ component Tasks {
 }
 ```]
 
-#example[What is archived goes to the right, and what is deleted to the left. `goes` is set in the same handler that removes the item.
+#example[What is archived leaves to the right by the whole width of its row, and what is deleted to the left. `goes` is set in the same handler that removes the item.
 ```mosaic
 component Inbox {
   state mails = ["one", "two"]
-  state goes = 0px
-  func remove(mail: string, to: px) {
+  state goes: Offset = 0px
+  func remove(mail: string, to: Offset) {
     goes = to
     mails = mails.filter(m => m != mail)
   }
@@ -373,8 +373,8 @@ component Inbox {
     for mail in mails key mail {
       Row(exit: Transition(offset_x: goes)) {
         mail
-        Button(on click => remove(mail, 300px)) { "Archive" }
-        Button(on click => remove(mail, -300px)) { "Delete" }
+        Button(on click => remove(mail, 100%)) { "Archive" }
+        Button(on click => remove(mail, -100%)) { "Delete" }
       }
     }
   }
