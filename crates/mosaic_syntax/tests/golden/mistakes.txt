@@ -4248,3 +4248,11 @@ import a
     fix (Likely): remove it
 ---
 import a
+
+=== a shift without a sign
+func f(x: int) -> int = x >>> 3 | 1
+---
+
+=== the same as an assignment
+func f(x: int) -> int { var y = x; y >>>= 2; return y >> 1 }
+---

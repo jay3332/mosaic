@@ -142,6 +142,8 @@ impl Parser<'_> {
                 Some((Op::Binary(BinaryOp::Ne), COMPARISON, 2))
             }
             T::Lt => binary(BinaryOp::Lt),
+            // `x >>>= 2`, from Java, belongs to the statement.
+            T::Gt if self.second_touches(T::Gt) && self.third_touches(T::Ge) => None,
             T::Gt if self.second_touches(T::Gt) => {
                 Some((Op::Binary(BinaryOp::Shr), BinaryOp::Shr.precedence(), 2))
             }
@@ -193,6 +195,12 @@ impl Parser<'_> {
         next.kind == kind && next.span.start == self.tok.span.end
     }
 
+    /// True when the next but one is `kind` and touches the next one.
+    pub(super) fn third_touches(&self, kind: T) -> bool {
+        let third = self.nth_token(2);
+        third.kind == kind && third.span.start == self.nth_token(1).span.end
+    }
+
     /// Operators at least as strong as `least`.
     pub(super) fn binary(&mut self, least: u8) -> Expr {
         let outer = std::mem::replace(&mut self.height, 0);
@@ -229,6 +237,9 @@ impl Parser<'_> {
             }
             if self.at(T::Lt) && len == 2 {
                 self.sign_of_unequal();
+            }
+            if self.at(T::Gt) && len == 2 && self.third_touches(T::Gt) {
+                self.shift_without_sign(">>");
             }
             if self.at(T::Ident) {
                 self.word_operator(op);
@@ -354,6 +365,27 @@ impl Parser<'_> {
             sign,
             "!=",
         ));
+    }
+
+    /// `a >>> b` and `a >>>= b`, from Java and JavaScript, at the first `>`, which goes. `better` is what is left.
+    #[cold]
+    pub(super) fn shift_without_sign(&mut self, better: &str) {
+        let sign = self.tok.span.to(self.nth_token(2).span);
+        self.report(
+            Diagnostic::error(
+                "syntax.operator",
+                sign,
+                format!("`{better}` is the only shift to the right"),
+            )
+            .note("It keeps the sign of a number. `x.to_bits() >> 3` fills with zeros from the left, and so does a type without a sign, such as `uint32`.")
+            .fix(
+                FixStatus::Likely,
+                format!("write `{better}`"),
+                sign,
+                better,
+            ),
+        );
+        self.bump();
     }
 
     /// `a not in b` and `a is not b`, from Python, where `word` is the `not`, and `a !in b`, from Kotlin.
