@@ -327,10 +327,11 @@ impl Parser<'_> {
         })
     }
 
-    /// `name: T = e`, `out name: T`. The type is missing when it was not written.
+    /// `name: T = e`, `out name: T`, `keep name: T`. The type is missing when it was not written.
     pub(super) fn param(&mut self) -> Option<Param> {
         let is_out = self.at(T::Out) && self.nth(1).is_name();
-        if is_out {
+        let is_kept = self.at(T::Keep) && self.nth(1).is_name();
+        if is_out || is_kept {
             self.bump();
         }
         let is_mutating = self.param_changes();
@@ -339,6 +340,7 @@ impl Parser<'_> {
         }
         if self.at_type_then_name() {
             return Some(Param {
+                is_kept,
                 is_mutating,
                 ..self.misordered_param(is_out)
             });
@@ -355,6 +357,7 @@ impl Parser<'_> {
             return None;
         };
         Some(Param {
+            is_kept,
             is_mutating,
             ..self.param_rest(is_out, name)
         })
@@ -396,6 +399,7 @@ impl Parser<'_> {
             .then(|| self.beside(|p| p.expr_after("`=`")));
         Param {
             is_out,
+            is_kept: false,
             is_mutating: false,
             name,
             ty,

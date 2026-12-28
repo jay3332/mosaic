@@ -173,6 +173,7 @@ impl Parser<'_> {
             generics: Vec::new(),
             params: vec![Param {
                 is_out: false,
+                is_kept: false,
                 is_mutating: false,
                 name: Ident {
                     name: param,

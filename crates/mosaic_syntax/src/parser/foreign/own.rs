@@ -142,7 +142,7 @@ impl Parser<'_> {
             };
             // `case None =>` tests for it.
             let is_value = in_pattern && VALUES.contains(&word);
-            let is_part = matches!(before, T::LParen | T::Comma | T::Out)
+            let is_part = matches!(before, T::LParen | T::Comma | T::Out | T::Keep)
                 && matches!(next, T::Colon | T::Comma | T::RParen | T::Eq);
             let is_declared = match lists.last() {
                 _ if is_value => false,
