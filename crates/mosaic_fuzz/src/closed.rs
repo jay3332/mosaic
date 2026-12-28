@@ -44,6 +44,7 @@ impl Visit for Look {
             | Kind::Sleep(_)
             | Kind::Background(_)
             | Kind::Raw(_) => self.is_tied = true,
+            Kind::Lend(place) => self.is_tied |= matches!(place.root, Root::State(_)),
             Kind::Try(_) => self.leaves = true,
             Kind::Call { func, types, .. } => {
                 self.is_generic |= types.iter().any(has_param);

@@ -182,14 +182,23 @@ impl Eval<'_> {
             }
             Stmt::Assign(place, op, value) => {
                 let steps = self.steps(f, place)?;
-                let before = match op {
-                    Some(_) => {
+                // The copy of a part is taken after the new value.
+                let is_late = place
+                    .path
+                    .iter()
+                    .any(|step| matches!(step, Step::Index(e) if matches!(e.kind, Kind::Range(..))));
+                let mut before = match op {
+                    Some(_) if !is_late => {
                         let whole = self.root(f, place.root)?;
                         Some(read(&whole, &steps)?)
                     }
-                    None => None,
+                    _ => None,
                 };
                 let mut value = self.eval(f, value)?;
+                if op.is_some() && is_late {
+                    let whole = self.root(f, place.root)?;
+                    before = Some(read(&whole, &steps)?);
+                }
                 if let (Some(op), Some(before)) = (op, before) {
                     let result = self.operator(*op, &before, &value);
                     let result = self.paid(result)?;
@@ -225,17 +234,20 @@ impl Eval<'_> {
                 into,
             } => {
                 let steps = self.steps(f, on)?;
-                let args = self.args(f, args, &self.program.funcs[*func].params)?;
+                let (mut args, lent) =
+                    self.args_and_places(f, args, &self.program.funcs[*func].params)?;
                 let whole = self.root(f, on.root)?;
                 let before = read(&whole, &steps)?;
+                self.read_lent(f, &lent, &mut args)?;
                 let (result, after) =
-                    self.call_and_self(f, *func, Vec::new(), args, Some(before))?;
+                    self.call_and_places(f, *func, Vec::new(), args, Some(before))?;
                 let whole = self.root(f, on.root)?;
                 self.set_root(
                     f,
                     on.root,
-                    write(&whole, &steps, after.expect("self has a value"))?,
+                    write(&whole, &steps, after.this.expect("self has a value"))?,
                 )?;
+                self.give_back(f, &lent, after.lent)?;
                 if let Some((id, _)) = into {
                     f.vars.push((*id, result));
                 }
@@ -317,7 +329,7 @@ impl Eval<'_> {
             .iter()
             .map(|step| match step {
                 Step::Field(_, n) | Step::Part(n) => Ok(Value::Int(IntKind::U64, *n as i128)),
-                Step::Index(e) => self.eval(f, e),
+                Step::Index(e) => self.index(f, e),
             })
             .collect()
     }

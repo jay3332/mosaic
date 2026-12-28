@@ -99,7 +99,7 @@ impl Gen {
     ) -> Vec<Arg> {
         let mut args = Vec::new();
         for (param, field) in params.iter().enumerate() {
-            if field.default.is_some() && self.chance(50) {
+            if field.lent || field.default.is_some() && self.chance(50) {
                 continue;
             }
             let ty = field.ty.with(given);
@@ -171,7 +171,7 @@ impl Gen {
         }
     }
 
-    fn type_with(&mut self, bound: Option<Bound>) -> Option<Type> {
+    pub(super) fn type_with(&mut self, bound: Option<Bound>) -> Option<Type> {
         if let Some(Bound::Trait(_)) = bound {
             let all: Vec<Type> = self
                 .p

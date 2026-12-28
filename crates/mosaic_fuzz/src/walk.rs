@@ -38,6 +38,7 @@ macro_rules! walker {
                         self.walk_expr(on);
                         self.walk_args(args);
                     }
+                    Kind::Lend(place) => self.walk_place(place),
                     Kind::Library { on, args, .. } => {
                         self.walk_expr(on);
                         if let Some(args) = args {
@@ -436,8 +437,16 @@ pub struct Uses(pub BTreeSet<Id>);
 
 impl Visit for Uses {
     fn expr(&mut self, e: &Expr) {
-        if let Kind::Var(id) = e.kind {
-            self.0.insert(id);
+        match &e.kind {
+            Kind::Var(id) => {
+                self.0.insert(*id);
+            }
+            Kind::Lend(place) => {
+                if let Root::Local(id) = place.root {
+                    self.0.insert(id);
+                }
+            }
+            _ => {}
         }
     }
     fn stmt(&mut self, stmt: &Stmt) {
@@ -474,6 +483,7 @@ pub fn is_alone(e: &Expr) -> bool {
             self.0 &= !matches!(
                 e.kind,
                 Kind::Var(_)
+                    | Kind::Lend(_)
                     | Kind::Member(_)
                     | Kind::Consumed(_)
                     | Kind::Shared(..)

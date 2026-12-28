@@ -1,6 +1,7 @@
 //! Statements.
 
 use super::expr::boxed;
+use super::lent::part_count;
 use super::own::{Own, own};
 use super::{Gen, Local};
 use crate::ast::*;
@@ -84,6 +85,7 @@ impl Gen {
                 self.effects && self.around.is_some() && self.lambdas == 0,
                 10,
             ),
+            n(has.lent && !self.lending.is_empty() && self.lambdas == 0, 9),
         ]);
         match way {
             1 => self.assign(d).into_iter().collect(),
@@ -143,6 +145,7 @@ impl Gen {
             10 => self.mutate_own(d).into_iter().collect(),
             11 => self.leave(d).into_iter().collect(),
             12 => self.part_stmt(d),
+            13 => self.lend(d).into_iter().collect(),
             _ => vec![self.let_stmt(d)],
         }
     }
@@ -355,7 +358,7 @@ impl Gen {
     }
 
     /// A way from a variable to a part of it.
-    fn place(
+    pub(super) fn place(
         &mut self,
         d: u32,
         test: &dyn Fn(&Self, &Type) -> bool,
@@ -396,6 +399,13 @@ impl Gen {
                         let at = self.rng.below(types.len());
                         path.push(Step::Field(def, at));
                         types[at].clone()
+                    }
+                    Type::List(_)
+                        if self.has.parts && !ends_with_part(&path) && self.chance(15) =>
+                    {
+                        let (range, _) = self.part_range();
+                        path.push(Step::Index(range));
+                        ty
                     }
                     Type::List(item) => {
                         let at = if self.chance(80) {
@@ -448,7 +458,15 @@ impl Gen {
             return Some(Stmt::Assign(place, Some(op), value));
         }
         let place = self.place(d, &|_, _| true, true)?;
-        let value = self.expr(&place.ty.clone(), d);
+        let ty = place.ty.clone();
+        let value = match (part_count(&place), &ty) {
+            // Another count stops the program.
+            (Some(count), Type::List(item)) if self.chance(85) => {
+                let items = (0..count).map(|_| self.expr(item, d)).collect();
+                Expr::new(Kind::List(items), ty)
+            }
+            _ => self.expr(&ty, d),
+        };
         Some(Stmt::Assign(place, None, value))
     }
 
@@ -459,8 +477,11 @@ impl Gen {
             false,
         )?;
         let arg = |label, value| LibArg { label, value };
+        // Most functions change the count, and then the program stops for a part.
+        let is_part = part_count(&on).is_some() && self.chance(85);
+        let way = if is_part { 9 } else { self.rng.below(10) };
         let (name, args, result) = match on.ty.clone() {
-            Type::List(item) => match self.rng.below(10) {
+            Type::List(item) => match way {
                 0..4 => ("push", vec![arg(None, self.expr(&item, d))], None),
                 4 => {
                     let value = self.expr(&item, d);
@@ -551,7 +572,14 @@ impl Gen {
             .zip(types.iter().cloned())
             .collect();
         let params = self.p.funcs[func].params.clone();
-        let mut args = self.args(&params, &given, false, d);
+        let open: Vec<Field> = (params.iter().cloned())
+            .map(|field| Field {
+                ty: field.ty.with(&given),
+                ..field
+            })
+            .collect();
+        let places = self.lent_places(&open, &[], &mut Vec::new(), true, Some(&on), d)?;
+        let mut args = self.args_around(places, &params, &given, false, d);
         self.arrange(&mut args, &params);
         let result = self.p.funcs[func].result.with(&given);
         let into = (result != Type::Void && self.chance(60)).then(|| (self.name(), result));
@@ -565,4 +593,9 @@ impl Gen {
             into,
         })
     }
+}
+
+/// Whether a path ends with a part of a list.
+fn ends_with_part(path: &[Step]) -> bool {
+    matches!(path.last(), Some(Step::Index(e)) if matches!(e.kind, Kind::Range(..)))
 }

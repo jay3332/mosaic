@@ -74,6 +74,22 @@ impl Frame {
     }
 }
 
+/// A place that a call lends.
+struct Lent<'a> {
+    /// The parameter it is for.
+    param: usize,
+    place: &'a Place,
+    /// The indexes on the way to it.
+    steps: Vec<Value>,
+}
+
+/// What a call leaves behind besides its result.
+struct After {
+    this: Option<Value>,
+    /// The values of the lent parameters, in their order.
+    lent: Vec<Value>,
+}
+
 /// Calls inside each other. The language allows at least 1000.
 const DEPTH: usize = 300;
 
@@ -248,7 +264,14 @@ impl<'p> Eval<'p> {
                 func, types, args, ..
             } => {
                 let types = types.iter().map(|t| t.with(&f.types)).collect();
-                let args = self.args(f, args, &self.program.funcs[*func].params)?;
+                let (mut args, lent) =
+                    self.args_and_places(f, args, &self.program.funcs[*func].params)?;
+                if !lent.is_empty() {
+                    self.read_lent(f, &lent, &mut args)?;
+                    let (value, after) = self.call_and_places(f, *func, types, args, None)?;
+                    self.give_back(f, &lent, after.lent)?;
+                    return Ok(value);
+                }
                 if self.program.funcs[*func].mode == Mode::Async {
                     return self.start_call(f, *func, args);
                 }
@@ -304,10 +327,14 @@ impl<'p> Eval<'p> {
             },
             Kind::Index(on, index) => {
                 let on = self.eval(f, on)?;
-                let index = self.eval(f, index)?;
+                let index = self.index(f, index)?;
                 match on {
                     Value::Map(entries) => {
                         Value::optional(find_key(&entries, &index).map(|i| entries[i].1.clone()))
+                    }
+                    Value::List(_) if matches!(index, Value::Tuple(_)) => {
+                        let part = places::read(&on, &[index]);
+                        self.paid(part)?
                     }
                     _ => match usize::try_from(index.as_int())
                         .ok()
@@ -318,6 +345,7 @@ impl<'p> Eval<'p> {
                     },
                 }
             }
+            Kind::Lend(_) => panic!("a call reads the places that it lends"),
             Kind::Chain(on, hole, rest) => match self.eval(f, on)? {
                 Value::None => {
                     if e.ty == Type::Void {
@@ -616,10 +644,34 @@ impl<'p> Eval<'p> {
         args: &[Arg],
         params: &[Field],
     ) -> Result<Vec<Value>, Exit> {
+        let (values, lent) = self.args_and_places(f, args, params)?;
+        assert!(lent.is_empty(), "nothing gives these places back");
+        Ok(values)
+    }
+
+    /// The same for a call that may lend places, whose values [`Self::read_lent`] puts in once all operands are evaluated.
+    fn args_and_places<'a>(
+        &mut self,
+        f: &mut Frame,
+        args: &'a [Arg],
+        params: &[Field],
+    ) -> Result<(Vec<Value>, Vec<Lent<'a>>), Exit> {
         let mut values = vec![None; params.len()];
+        let mut lent = Vec::new();
         for arg in args {
-            values[arg.param] = Some(self.eval(f, &arg.value)?);
+            values[arg.param] = Some(if let Kind::Lend(place) = &arg.value.kind {
+                let steps = self.steps(f, place)?;
+                lent.push(Lent {
+                    param: arg.param,
+                    place,
+                    steps,
+                });
+                Value::Unit
+            } else {
+                self.eval(f, &arg.value)?
+            });
         }
+        lent.sort_by_key(|lent| lent.param);
         let mut all = Vec::new();
         for (value, param) in values.into_iter().zip(params) {
             all.push(match (value, &param.default) {
@@ -628,7 +680,47 @@ impl<'p> Eval<'p> {
                 (None, None) => panic!("an argument is missing"),
             });
         }
-        Ok(all)
+        Ok((all, lent))
+    }
+
+    /// Reads the places that a call lends.
+    fn read_lent(
+        &mut self,
+        f: &mut Frame,
+        lent: &[Lent<'_>],
+        args: &mut [Value],
+    ) -> Result<(), Exit> {
+        for lent in lent {
+            let whole = self.root(f, lent.place.root)?;
+            args[lent.param] = places::read(&whole, &lent.steps)?;
+        }
+        Ok(())
+    }
+
+    /// Gives lent places what their parameters had at the end.
+    fn give_back(
+        &mut self,
+        f: &mut Frame,
+        lent: &[Lent<'_>],
+        after: Vec<Value>,
+    ) -> Result<(), Exit> {
+        assert_eq!(lent.len(), after.len(), "each lent parameter has a place");
+        for (lent, value) in lent.iter().zip(after) {
+            let whole = self.root(f, lent.place.root)?;
+            let whole = places::write(&whole, &lent.steps, value)?;
+            self.set_root(f, lent.place.root, whole)?;
+        }
+        Ok(())
+    }
+
+    /// The value of what stands in `[ ]`: for a range the first position and the one behind the last.
+    fn index(&mut self, f: &mut Frame, index: &Expr) -> Outcome {
+        let Kind::Range(a, b, closed) = &index.kind else {
+            return self.eval(f, index);
+        };
+        let a = self.eval(f, a)?;
+        let b = self.eval(f, b)?.as_int() + i128::from(*closed);
+        Ok(Value::Tuple(Rc::new(vec![a, Value::Int(IntKind::I64, b)])))
     }
 
     /// Evaluates arguments for a function of the program.
@@ -660,19 +752,19 @@ impl<'p> Eval<'p> {
         args: Vec<Value>,
         this: Option<Value>,
     ) -> Outcome {
-        self.call_and_self(f, func, types, args, this)
+        self.call_and_places(f, func, types, args, this)
             .map(|(value, _)| value)
     }
 
-    /// Calls a function. Also gives the value that `self` has at the end.
-    fn call_and_self(
+    /// Calls a function. Also gives the values that `self` and the lent parameters have at the end.
+    fn call_and_places(
         &mut self,
         f: &Frame,
         func: usize,
         types: Vec<Type>,
         args: Vec<Value>,
         this: Option<Value>,
-    ) -> Result<(Value, Option<Value>), Exit> {
+    ) -> Result<(Value, After), Exit> {
         let func = &self.program.funcs[func];
         let mut frame = Frame {
             types: func.generics.iter().map(|(id, _)| *id).zip(types).collect(),
@@ -694,14 +786,18 @@ impl<'p> Eval<'p> {
             &mut frame,
             func.body.as_ref().expect("the function has a body"),
         )?;
-        Ok((
-            value,
-            if has_self {
-                frame.var(func.this).cloned()
-            } else {
-                None
-            },
-        ))
+        let lent = (func.params.iter().filter(|param| param.lent))
+            .map(|param| {
+                let name = param.name.expect("parameters have names");
+                frame.var(name).cloned().expect("a parameter has a value")
+            })
+            .collect();
+        let this = if has_self {
+            frame.var(func.this).cloned()
+        } else {
+            None
+        };
+        Ok((value, After { this, lent }))
     }
 
     fn call_with_self_type(

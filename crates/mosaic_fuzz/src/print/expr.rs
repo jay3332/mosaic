@@ -351,6 +351,10 @@ impl<'p> Printer<'p> {
                 self.expr(index, 0);
                 self.put("]");
             }
+            Kind::Lend(place) => {
+                self.put("&");
+                self.place(place);
+            }
             Kind::Chain(on, hole, rest) => {
                 self.chains.push((*hole, on));
                 self.expr(rest, POSTFIX);

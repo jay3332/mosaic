@@ -487,7 +487,11 @@ impl Visit for Alike {
     fn expr(&mut self, e: &Expr) {
         if self.next == self.at && !self.is_done {
             self.is_done = true;
-            if !matches!(e.kind, Kind::Lit(..) | Kind::None | Kind::Var(_)) && e.ty != Type::Void {
+            let is_simple = matches!(
+                e.kind,
+                Kind::Lit(..) | Kind::None | Kind::Var(_) | Kind::Lend(_)
+            );
+            if !is_simple && e.ty != Type::Void {
                 self.choices.push(Edit::Simple(self.at));
                 let count = inside(e).len().min(INSIDE);
                 self.choices
@@ -509,7 +513,7 @@ fn inside(e: &Expr) -> Vec<Expr> {
         fn expr(&mut self, e: &Expr) {
             if !std::mem::take(&mut self.is_first)
                 && e.ty == self.of.ty
-                && !matches!(e.kind, Kind::Convert(_))
+                && !matches!(e.kind, Kind::Convert(_) | Kind::Lend(_))
             {
                 self.found.push(e.clone());
             }

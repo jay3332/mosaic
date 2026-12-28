@@ -71,6 +71,7 @@ impl Gen {
         for i in 0..count.max(params.len()) {
             let parts = match params.get(i) {
                 Some(id) => vec![Field {
+                    lent: false,
                     name: None,
                     ty: Type::Param(*id),
                     default: None,
@@ -172,7 +173,9 @@ impl Gen {
         let params: Vec<Field> = (0..count)
             .map(|_| {
                 let ty = self.random_type(1);
-                self.field(ty)
+                let mut field = self.field(ty);
+                field.lent = mode == Mode::Mutating && self.has.lent && self.chance(35);
+                field
             })
             .collect();
         let is_open = this.any(&|t| matches!(t, Type::Param(_)));
@@ -223,6 +226,7 @@ impl Gen {
     fn add_compare(&mut self, def: usize, ty: Type) {
         let other = self.p.add_name("other");
         let param = Field {
+            lent: false,
             name: Some(other),
             ty: ty.clone(),
             default: None,

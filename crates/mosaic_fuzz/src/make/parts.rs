@@ -627,6 +627,7 @@ impl Gen {
         if self.chance(50) {
             let ty = self.plain_type();
             let prop = Field {
+                lent: false,
                 default: self.chance(50).then(|| self.pure_value(&ty)),
                 ..self.field(ty.clone())
             };
@@ -684,6 +685,7 @@ impl Gen {
             .map(|p| {
                 let name = self.p.name(p.name.expect("a name")).to_string();
                 Field {
+                    lent: false,
                     name: Some(self.p.add_name(&name)),
                     ty: p.ty.clone(),
                     default: None,
@@ -848,6 +850,7 @@ impl Gen {
         if self.has.slots && self.chance(35) {
             let name = self.p.add_name("children");
             self.p.parts[part].props.push(Field {
+                lent: false,
                 name: Some(name),
                 ty: Type::View,
                 default: None,
