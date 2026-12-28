@@ -20,7 +20,7 @@ Not done: enums in `extern c` and `mosaic bind` (annotations.md 11, step 4), and
 ## How it was tested
 
 - With the command of Tool 52280535901, built from `local/lent`, which has this branch in it: the tests of `binary.mos` (6) and `case_numbers.mos` (5) pass in the interpreter.
-- Try 52271698087 failed. Its causes are corrected, except `effects_follow` in `mosaic_js/tests/pixels.rs`, where 17,810 pixels differ. Nobody has looked at that one yet.
+- Try 52271698087 failed. Its causes are corrected, except `effects_follow` in `mosaic_js/tests/pixels.rs`, which isn't from this branch: it passed in 12 other runs, and its script compared the pictures before the page had scrolled. That is corrected on `local/lent`.
 - **Not confirmed yet:** a whole run with the corrections.
 
 ## Questions
