@@ -4252,35 +4252,67 @@ import a
 === async let
 async func f() { async let x = g(1), y = 2 }
 ---
+1:18 error syntax.keyword at `async`: a call that goes on beside this code is started with `spawn`
+    fix (Certain): write `spawn`
+1:36 error syntax.declaration at `,`: each `let` declares one name
+    fix (Certain): write `let` before each
+---
+async func f() { let x = spawn g(1); let y = 2 }
 
 === async let with a value that is no call
 async func f() { async let x = await g(1) }
 ---
+1:18 error syntax.keyword at `async`: a call that goes on beside this code is started with `spawn`
+    fix (Likely): write `spawn`
+---
+async func f() { let x = spawn await g(1) }
 
 === for await
 async func f() { for await x in xs { g(x) } }
 ---
+1:22 error syntax.keyword at `await`: `for` takes what is there already, and doesn't wait for the next
+    note: For one after the other as they come: `while let x = await next() { … }`.
 
 === for await with parentheses
 async func f() { for await (const x of xs) { g(x) } }
 ---
+1:22 error syntax.keyword at `await`: `for` takes what is there already, and doesn't wait for the next
+    note: For one after the other as they come: `while let x = await next() { … }`.
+1:28 error syntax.for at `(`: a loop is written `for x in xs { … }`, without parentheses
+    fix (Certain): write `for … in`
 
 === launch
 component C { Button("Go", on click { launch { load(1) } }) }
 ---
+1:46 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `launch`
+    note: Work starts with the call of an `async func`: `load(id)` in a handler, and `spawn load(id)` in code that waits.
 
 === a limit in Kotlin
 async func f() { let x = withTimeout(5s) { load(1) } }
 ---
+1:42 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `withTimeout`
+    note: `within(5s, () => load(id))` from `std.tasks` gives `none` when the work takes longer.
 
 === select in Rust
 async func f() { tokio::select! { x = g(1) => h(x), _ = g(2) => h(0) } }
 ---
+1:25 error syntax.keyword at `select!`: `first` waits for the first of several works, and is a function
+    note: With `import std.tasks.{first}`: `await first(() => a(), () => b())` ends the other one. If they give different things, let them give the cases of an `enum`.
 
 === a shift without a sign
 func f(x: int) -> int = x >>> 3 | 1
 ---
+1:27 error syntax.operator at `>>>`: `>>` is the only shift to the right
+    note: It keeps the sign of a number. `x.to_bits() >> 3` fills with zeros from the left, and so does a type without a sign, such as `uint32`.
+    fix (Likely): write `>>`
+---
+func f(x: int) -> int = x >> 3 | 1
 
 === the same as an assignment
 func f(x: int) -> int { var y = x; y >>>= 2; return y >> 1 }
 ---
+1:38 error syntax.operator at `>>>=`: `>>=` is the only shift to the right
+    note: It keeps the sign of a number. `x.to_bits() >> 3` fills with zeros from the left, and so does a type without a sign, such as `uint32`.
+    fix (Likely): write `>>=`
+---
+func f(x: int) -> int { var y = x; y >>= 2; return y >> 1 }

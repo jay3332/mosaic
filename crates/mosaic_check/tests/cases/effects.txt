@@ -690,6 +690,6 @@ component Main {
   async func work() -> Work { await clock.sleep(1s); return Work(name: "x") }
 }
 >> async.task_value 8:79 `t`: a task can only be named, awaited or left alone, not used as a value
->>   note: nothing cancels a task from outside: it ends with the instance that it belongs to, or with the `watch` that started it
+>>   note: nothing cancels a task from outside: it ends with the instance that it belongs to, or with the `watch` that started it. So change the state that such a `watch` follows
 >> async.task_value 9:76 `t`: a task can only be named, awaited or left alone, not used as a value
 >>   fix (likely): wait for its result, a `Work`: 9:76 `` -> `(await `, 9:77 `` -> `)`
