@@ -516,6 +516,8 @@ pub struct App {
     pub routes: Vec<Route>,
     /// What the program has at other places: texts and bytes. Only programs for the web have them here; elsewhere `http.get` asks a function.
     pub files: Vec<OwnFile>,
+    /// The function that answers with what is in these files, which programs for the web don't need. It is only there until the program is made for a target.
+    pub own_answer: Option<FuncId>,
     /// Where it is on the web, as `https://example.com`, without a `/` at the end.
     pub site: Option<String>,
     /// Service implementations for the whole app, as calls that make instances.

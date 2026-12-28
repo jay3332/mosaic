@@ -758,6 +758,7 @@ pub fn sample() -> Sample {
         }],
         routes: vec![],
         files: vec![],
+        own_answer: None,
         site: None,
         provides: vec![],
         on_stop: None,

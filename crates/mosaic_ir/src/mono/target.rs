@@ -24,6 +24,11 @@ pub(super) fn settle(program: &mut Program, target: Symbol, with_tests: bool) {
         if target != "web" {
             // Elsewhere nobody asks for them from outside.
             app.files.clear();
+        } else if let Some(func) = app.own_answer.filter(|_| !with_tests)
+            && let FuncBody::Expr(body) = &mut program.funcs[func].body
+        {
+            // The server has them. Tests have no server.
+            body.kind = ExprKind::None;
         }
     }
     let Some((service, method)) = platform(program) else {

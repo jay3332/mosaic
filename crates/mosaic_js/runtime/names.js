@@ -59,6 +59,7 @@ export const parts = {
   LINK: 'links, in programs where the script has a say in clicks: with ROUTER, OPENS, LAYER, PRESS, `click`, `key` or `disabled`. Browsers follow the others',
   OPENS: 'links with controls in them, which no browser follows by itself',
   ROUTER: 'links to places in the app',
+  FILES: 'routes that are files, whose links the browser follows',
   ADOPT: 'a first screen that is in the HTML',
   HOME: '`render … with` services, and with that a place of their own',
   LOOKED: 'tests, which look at a window before the browser has painted it',

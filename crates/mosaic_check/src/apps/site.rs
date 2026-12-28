@@ -99,6 +99,9 @@ impl Checker<'_> {
         if files.is_empty() {
             return;
         }
+        if let Some(app) = &mut self.program.app {
+            app.own_answer = self.lang.own_answer;
+        }
         let list = self.program.funcs[names].ret;
         let Ty::List(entry) = *self.kind(list) else {
             return;

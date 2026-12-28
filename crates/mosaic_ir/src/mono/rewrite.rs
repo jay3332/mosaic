@@ -100,6 +100,7 @@ impl<'m, 'a> Rewrite<'m, 'a> {
             route.items = None;
             self.comp_id(&mut route.comp, None);
         }
+        app.own_answer = None;
         for file in &mut app.files {
             self.global_id(&mut file.content);
         }

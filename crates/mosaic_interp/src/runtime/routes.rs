@@ -25,10 +25,12 @@ impl Runtime {
     pub(crate) fn route_view(&mut self, path: &str) -> Value {
         let program = self.program.clone();
         let routes = program.app.iter().flat_map(|app| &app.routes);
-        let found = routes
-            .enumerate()
-            .find_map(|(at, (pattern, comp))| Some((at, *comp, matches(pattern, path)?)));
-        let Some((at, comp, found)) = found else {
+        let found = routes.enumerate().find_map(|(at, route)| {
+            let mut places = route.places.iter().enumerate();
+            let (item, found) = places.find_map(|(i, place)| Some((i, matches(place, path)?)))?;
+            Some((at, route, item, found))
+        });
+        let Some((at, shown, item, found)) = found else {
             let warning = Warning {
                 message: format!("no `route` matches {path:?}"),
                 span: Span::default(),
@@ -42,13 +44,20 @@ impl Runtime {
             self.routes.push(None);
         }
         let route = self.routes[at]
-            .get_or_insert_with(|| Rc::new(Route::new(&program, comp)))
+            .get_or_insert_with(|| Rc::new(Route::new(&program, shown.comp)))
             .clone();
         let value = |name: &Symbol| {
             let found = found.iter().find(|(n, _)| *n == name.as_str());
             Value::Str(found.map_or_else(|| Str::new(""), |(_, value)| Str::new(value)))
         };
-        let given = route.names.iter().map(value).collect();
+        let given = match shown.is_many {
+            // The number of the item comes before the names.
+            true => {
+                let names = route.names.iter().skip(1).map(value);
+                [Value::Int(item as i64)].into_iter().chain(names).collect()
+            }
+            false => route.names.iter().map(value).collect(),
+        };
         Value::View(Rc::new(View::Comp(Rc::new(Made {
             usage: route.usage.clone(),
             scope: None,
@@ -129,7 +138,7 @@ fn matches<'p>(pattern: &'p str, path: &str) -> Option<Vec<(&'p str, String)>> {
         rest = after;
         match part.strip_prefix(':') {
             Some(name) => found.push((name, decode(first))),
-            None if decode(first) == part => {}
+            None if decode(first) == decode(part) => {}
             None => return None,
         }
     }

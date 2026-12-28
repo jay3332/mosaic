@@ -235,6 +235,7 @@ fn app(main: CompId, routes: Vec<CompId>) -> App {
             })
             .collect(),
         files: vec![],
+        own_answer: None,
         site: None,
         provides: vec![],
         on_stop: None,

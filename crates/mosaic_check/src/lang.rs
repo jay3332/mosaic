@@ -45,6 +45,7 @@ pub(crate) struct Lang {
     pub own_site: Option<FuncId>,
     /// The files that the program has at addresses of its own, and what is in them.
     pub own_files: Option<FuncId>,
+    pub own_answer: Option<FuncId>,
     pub own_text: Option<FuncId>,
     pub own_bytes: Option<FuncId>,
     pub markdown_files: Option<FuncId>,
@@ -166,6 +167,7 @@ impl Checker<'_> {
         if let Some(module) = modules.find(|module| module.is_std && module.path == "core.services")
         {
             lang.own_files = module.func(Symbol::new("own_files"));
+            lang.own_answer = module.func(Symbol::new("own_answer"));
             lang.own_text = module.func(Symbol::new("own_text"));
             lang.own_bytes = module.func(Symbol::new("own_bytes"));
         }

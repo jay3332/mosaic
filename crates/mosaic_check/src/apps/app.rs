@@ -101,6 +101,7 @@ impl<'a> Checker<'a> {
             windows: Vec::new(),
             routes: Vec::new(),
             files: Vec::new(),
+            own_answer: None,
             site: None,
             provides: Vec::new(),
             on_stop: None,

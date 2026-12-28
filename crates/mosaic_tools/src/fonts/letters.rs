@@ -478,7 +478,7 @@ impl<'p> Look<'p> {
         let comps = app
             .routes
             .iter()
-            .map(|(_, comp)| &self.program.comps[*comp]);
+            .map(|route| &self.program.comps[route.comp]);
         let mut types = comps.flat_map(|c| c.props.iter().map(|prop| c.cells[prop.cell].ty));
         if types.any(|ty| self.has_text(ty)) || FromOutside::Push.find(self.program).is_some() {
             self.shown.outside("an address can have any text");

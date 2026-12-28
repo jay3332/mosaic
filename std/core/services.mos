@@ -137,8 +137,8 @@ export service http {
     query: Map<string, string> = [:],
   ) -> Result<Response, HttpError> {
     let address = with_query(url, query)
+    if let answer = own_answer(address) { return .ok(answer) }
     if system.platform() != "web" && is_own_place(address) {
-      if let answer = own_answer(address) { return .ok(answer) }
       if let whole = at_site(address) { return await send(Request(whole, headers: headers)) }
       return .error(.status(404, ""))
     }
@@ -171,7 +171,7 @@ func at_site(address: string) -> string? {
   return if whole == address { none } else { whole }
 }
 
-/// What a file of the program has in it, as a server would answer.
+// What a file of the program has in it, as a server would answer. Programs for the web ask the server: there, this gives nothing.
 func own_answer(address: string) -> Response? {
   let written = until("?", of: until("#", of: address))
   let path = url.decode(written) ?? written
