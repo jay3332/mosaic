@@ -60,7 +60,8 @@ export trait Binary {
 export func encode<T: Binary>(value: T, order: ByteOrder) -> Bytes = value.write_binary([], order)
 
 /// The bytes of all values of a list, one after the other. How many there are isn't among them: most formats have a number for it in front.
-export func encode_items<T: Binary>(items: List<T>, order: ByteOrder) -> Bytes = T.write_items(items, [], order)
+export func encode_items<T: Binary>(items: List<T>, order: ByteOrder) -> Bytes =
+  T.write_items(items, [], order)
 
 /// The value that these bytes are, no more and no less. For one after the other there is `Reader`.
 export func decode<T: Binary>(data: Bytes, order: ByteOrder) -> Result<T, BinaryError> {
@@ -140,7 +141,8 @@ extend uint8: Binary {
   }
   static func read_binary(data: Bytes, at: int, order: ByteOrder) -> uint8 = data[at]
   static func write_items(items: List<uint8>, out: Bytes, order: ByteOrder) -> Bytes = out.concat(items)
-  static func read_items(count: int, data: Bytes, at: int, order: ByteOrder) -> List<uint8> = data.slice(at, at + count)
+  static func read_items(count: int, data: Bytes, at: int, order: ByteOrder) -> List<uint8> =
+    data.slice(at, at + count)
 }
 
 extend int8: Binary {
