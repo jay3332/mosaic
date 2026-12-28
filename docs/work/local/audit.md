@@ -1,7 +1,7 @@
 # `mosaic audit`
 
 Status: working
-Updated: 2026-12-28 12:53 UTC
+Updated: 2026-12-28 13:00 UTC
 Paths: `crates/mosaic_tools/src/audit`, `crates/mosaic_cli/src/commands/audit.rs`, `crates/mosaic_scene/src/input`, `docs/guide/19-shipping.md`, `docs/design/tools.md`
 
 Step 4 of [standards.md](../../design/standards.md#6-steps), without what needs a browser.
@@ -16,7 +16,7 @@ Step 4 of [standards.md](../../design/standards.md#6-steps), without what needs 
 
 ## How it was tested
 
-Not yet.
+- Tool 52298369905 built the first version. With it, here: `mail`, `todo`, `checkout`, `chat`, `conduit` and `syncups`, 0.7 to 24 seconds each. What was wrong with that is corrected since, and not built yet.
 
 ## Questions
 
@@ -26,4 +26,5 @@ Not yet.
 ## For others
 
 - Missing: axe and Lighthouse for pages, more space between letters and lines (1.4.12), flashes (2.3.1), what appears on hover (1.4.13), messages about mistakes (3.3.1). They are questions for a person until then.
-- `mosaic mcp` doesn't have it as a tool yet. An agent can run the command.
+- `mosaic mcp` doesn't have it as a tool, against the design: each tool is read in every conversation, and `test` and `prove` aren't there either. An agent runs the command.
+- `--text-scale` was wrong for fields, switches and all that is made of the sizes of controls: what the optimizer had worked out from tokens stayed as it was. The audit has found it, and it is corrected here, in `crates/mosaic_interp/src/runtime/theme.rs`.
