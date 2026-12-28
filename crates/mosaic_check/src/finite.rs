@@ -69,7 +69,13 @@ impl Finite {
                 has_news |= self.settle(program, i);
             }
             if !has_news && self.keys.len() == count {
-                return self.holds(program, ty, Params::MAX);
+                if self.holds(program, ty, Params::MAX) {
+                    return true;
+                }
+                // With what is known about its arguments now, it can be another question than at first.
+                if self.keys.len() == count {
+                    return false;
+                }
             }
         }
     }

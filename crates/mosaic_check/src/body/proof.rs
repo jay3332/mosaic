@@ -18,7 +18,8 @@ use crate::comps::{Change, InstanceKind};
 use crate::consts::PendingProof;
 use crate::hash::Map;
 use crate::refine::{
-    Compare, Facts, Kind, Misfit, Number, Part, Range, Stability, Term, Terms, Verdict, fits,
+    Around, Compare, Facts, Kind, Misfit, Number, Part, Range, Stability, Term, Terms, Verdict,
+    fits,
 };
 
 /// The facts at the place that is being checked.
@@ -569,7 +570,13 @@ impl<'a> Body<'_, 'a> {
             }
             return;
         };
-        let diagnostic = self.unproved(id, &misfit, value, span);
+        let mut diagnostic = self.unproved(id, &misfit, value, span);
+        let facts = &self.flow.facts;
+        if misfit.verdict == Verdict::Sometimes
+            && let Some(about) = facts.changed_by_loops(&mut self.c.terms, term, refinement)
+        {
+            diagnostic = diagnostic.note(only_in_first_round(&about));
+        }
         if is_constant(value) {
             let mut conditions = Vec::new();
             let mut at = Some(id);
@@ -603,6 +610,19 @@ impl<'a> Body<'_, 'a> {
             &format!("`{text}`")
         };
         format!("{text} isn't a `{name}`, which is only for `{condition}`")
+    }
+
+    /// Ends what the body of a loop changes, before it begins. What it gives goes to `end_loop` behind the loop.
+    pub(super) fn begin_loop(&mut self, assigned: &Assigned) -> Around {
+        let before = self.flow.fork();
+        self.forget_assigned(assigned);
+        self.flow.facts.begin_loop(before)
+    }
+
+    pub(super) fn end_loop(&mut self, around: Option<Around>) {
+        if let Some(around) = around {
+            self.flow.facts.end_loop(around);
+        }
     }
 
     pub(super) fn unproved(
@@ -837,4 +857,11 @@ pub(super) fn is_constant(e: &Expr) -> bool {
         _ => {}
     });
     constant && used.iter().all(|l| own.contains(l))
+}
+
+/// Why something that was known in front of a loop isn't known in it.
+pub(super) fn only_in_first_round(about: &str) -> String {
+    format!(
+        "the loop can change {about}, so what was known before the loop holds only in its first round"
+    )
 }

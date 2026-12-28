@@ -1,7 +1,8 @@
 //! What is known at a place in the program.
 
+use super::answer::fits;
 use super::part::Part;
-use super::term::{Node, Stability, Term, Terms};
+use super::term::{Node, Refinement, Stability, Term, Terms};
 
 /// Something that holds whenever a place is reached.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -25,7 +26,13 @@ struct Fact {
 #[derive(Clone, Default, Debug)]
 pub struct Facts {
     list: Vec<Fact>,
+    /// What was known in front of the loops around this place, and only there, because they can change it. It proves nothing here, and is
+    /// for the message that says why.
+    ended: Vec<Fact>,
 }
+
+/// What the loops around a loop have ended.
+pub struct Around(Vec<Fact>);
 
 impl Facts {
     /// Nothing but what the types say.
@@ -144,7 +151,49 @@ impl Facts {
                     .is_some_and(|other| other.number == fact.number)
             });
         }
-        Facts { list }
+        Facts {
+            list,
+            ended: self.ended,
+        }
+    }
+
+    /// The body of a loop begins here, and `before` is what was known in front of it. Gives what has to go to [`Facts::end_loop`].
+    pub fn begin_loop(&mut self, before: Facts) -> Around {
+        let goes_on = |fact: &Fact| {
+            let here = &self.list;
+            here.binary_search_by_key(&fact.number, |f| f.number)
+                .is_ok()
+        };
+        let mut ended = before.ended;
+        ended.extend(before.list.into_iter().filter(|fact| !goes_on(fact)));
+        Around(std::mem::replace(&mut self.ended, ended))
+    }
+
+    /// Behind the loop.
+    pub fn end_loop(&mut self, around: Around) {
+        self.ended = around.0;
+    }
+
+    /// If a value would fit with what was known in front of the loops around this place: what they can change, for a message.
+    pub fn changed_by_loops(
+        &self,
+        terms: &mut Terms,
+        value: Term,
+        refinement: Refinement,
+    ) -> Option<String> {
+        let mut fits_with = |ended: &[Fact]| {
+            let mut list = [ended, &self.list].concat();
+            list.sort_by_key(|fact| fact.number);
+            let ended = Vec::new();
+            fits(terms, &Facts { list, ended }, value, refinement).is_ok()
+        };
+        let alone = self.ended.iter().find(|fact| fits_with(&[**fact]));
+        let needed = match alone {
+            Some(fact) => fact,
+            None if self.ended.len() > 1 && fits_with(&self.ended) => self.ended.last()?,
+            None => return None,
+        };
+        Some(terms.changeable(needed.known, value))
     }
 
     /// Everything known, from first to last.
@@ -177,10 +226,12 @@ impl Facts {
     }
 
     fn end(&mut self, has_changed: impl Fn(Term) -> bool) {
-        self.list.retain(|fact| match fact.known {
+        let holds = |fact: &Fact| match fact.known {
             Known::True(condition) => !has_changed(condition),
             Known::Same(place, value) => !has_changed(place) && !has_changed(value),
-        });
+        };
+        self.list.retain(holds);
+        self.ended.retain(holds);
     }
 
     fn add(&mut self, terms: &mut Terms, known: Known) {
