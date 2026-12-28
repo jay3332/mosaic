@@ -209,6 +209,19 @@ impl<'m, 'a> Rewrite<'m, 'a> {
         self.ty(&mut e.ty);
     }
 
+    /// Calls the instance of a service's function for the types of the values and the result.
+    fn call_service(&mut self, e: &mut Expr) {
+        let ExprKind::CallService(service, method, values) = &mut e.kind else {
+            return;
+        };
+        for value in values.iter_mut() {
+            self.expr(value);
+        }
+        self.ty(&mut e.ty);
+        *method = (self.m).method_of_service(*service, *method, values, e.ty, e.span);
+        self.service_id(service);
+    }
+
     /// `render` has no place for type arguments: they follow from the properties.
     fn render(&mut self, e: &mut Expr) {
         let ExprKind::Render(render) = &mut e.kind else {
@@ -309,6 +322,7 @@ impl VisitorMut for Rewrite<'_, '_> {
                 self.call_trait_mut(e, of, method);
             }
             ExprKind::Render(_) => self.render(e),
+            ExprKind::CallService(..) => self.call_service(e),
             ExprKind::Json(JsonOp::Decode, _) => {
                 self.m.decodes = true;
                 write::walk_expr(self, e);

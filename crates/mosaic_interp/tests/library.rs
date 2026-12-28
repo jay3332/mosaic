@@ -1663,6 +1663,12 @@ fn rest() {
 }
 
 #[test]
+fn generic_functions_of_services() {
+    let source = include_str!("library/service_generics.mos");
+    check("service_generics.mos", source, "");
+}
+
+#[test]
 fn simd() {
     check("simd.mos", include_str!("library/simd.mos"), "");
 }

@@ -1,0 +1,94 @@
+//! Generic functions of services: each has an instance for every combination of types that something calls it with.
+
+service store {
+  state texts: Map<string, string> = [:]
+  state asked = 0
+
+  func remember<T: Codable>(name: string, value: T) {
+    texts[name] = json.encode(value)
+  }
+  func recall<T: Codable>(name: string) -> T? {
+    let text = texts[name] else { return none }
+    return json.decode<T>(text).value
+  }
+  /// Only the arguments say what `T` is.
+  func count<T>(items: List<T>) -> int = items.count
+  func plain() -> int = asked
+  async func later<T>(value: T) -> List<T> {
+    asked += 1
+    return twice(value)
+  }
+  func pair<A, B>(a: A, b: B) -> (B, A) = (b, a)
+  func apply<A, B>(items: List<A>, change: (A) -> B) -> List<B> = items.map(x => change(x))
+  private func twice<T>(value: T) -> List<T> = [value, value]
+}
+
+/// Has its own of each.
+service EmptyStore for store {
+  state texts: Map<string, string> = [:]
+  state asked = 40
+  func remember<T: Codable>(name: string, value: T) {}
+  func recall<T: Codable>(name: string) -> T? = none
+  func count<T>(items: List<T>) -> int = -items.count
+  func plain() -> int = asked
+  async func later<T>(value: T) -> List<T> = [value]
+  func pair<A, B>(a: A, b: B) -> (B, A) = (b, a)
+  func apply<A, B>(items: List<A>, change: (A) -> B) -> List<B> = []
+}
+
+struct Point {
+  x: int
+  y: int
+}
+
+func kept<T: Codable>(name: string, value: T) -> T? needs { store } {
+  store.remember(name, value)
+  return store.recall<T>(name)
+}
+
+component Shows {
+  consume store
+  state line = ""
+  Column {
+    Text("${store.count([1, 2, 3])} ${store.count(["a"])} ${store.plain()}")
+    Button("Go", on click {
+      let ns = await store.later(7)
+      let words = await store.later("b")
+      line = "${ns.last ?? 0} ${ns.count} ${words[0]} ${words.count} ${store.plain()}"
+    })
+    Text(line)
+  }
+}
+
+test "values of several types" {
+  store.remember("n", 3)
+  store.remember("p", Point(1, 2))
+  expect store.recall<int>("n") == 3
+  expect store.recall<Point>("p") == Point(1, 2)
+  expect store.recall<string>("p") == none
+  expect kept("s", "text") == "text"
+  expect kept("l", [1.5, 2.5]) == [1.5, 2.5]
+}
+
+test "several type parameters" {
+  expect store.pair(1, "a") == ("a", 1)
+  expect store.pair("a", 1) == (1, "a")
+  expect store.apply([1, 2], x => "$x!") == ["1!", "2!"]
+}
+
+test "in a view and with a wait" {
+  let view = render Shows()
+  expect view.text == "3 1 0\nGo\n"
+  view.find(.button).click()
+  expect view.text == "3 1 2\nGo\n7 2 b 2 2"
+}
+
+test "another implementation" with { store: EmptyStore() } {
+  expect kept("n", 3) == none
+  expect store.count([1, 2]) == -2
+  expect store.pair(1, true) == (true, 1)
+  expect store.apply([1], x => x * 2) == []
+  let view = render Shows()
+  view.find(.button).click()
+  expect view.text == "-3 -1 40\nGo\n7 1 b 1 40"
+}
