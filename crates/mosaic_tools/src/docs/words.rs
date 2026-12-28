@@ -30,10 +30,16 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Callout", "alert banner notice information warning"),
     ("Canvas", "paint graphics context"),
     ("Card", "panel tile surface container"),
+    ("Carousel", "slider slideshow swiper gallery pager pageview"),
     ("Chart", "graph plot bar line visualization"),
     ("Checkbox", "tick toggle boolean"),
+    (
+        "ChipField",
+        "tags tag input token multiselect multiple select chips labels recipients",
+    ),
     ("Codable", "serializable serialize deserialize save"),
     ("Code", "monospace pre snippet"),
+    ("ColorField", "colorpicker color input swatch palette"),
     (
         "Column",
         "vertical vstack stack flex div below lazyvstack lazycolumn listview listviewbuilder",
@@ -58,6 +64,11 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Date.days_since", "difference between"),
     ("Date.text", "format"),
     ("DateField", "datepicker date picker input"),
+    ("DateRange", "period span days between"),
+    (
+        "DateRangeField",
+        "daterangepicker date range period from to calendar",
+    ),
     (
         "Dialog",
         "modal popup alert confirm confirmation prompt window overlay showdialog alertdialog",
@@ -167,7 +178,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Sheet", "drawer panel slide bottom side modal"),
     (
         "SidebarLayout",
-        "app shell navigation drawer appbar scaffold",
+        "app shell navigation drawer appbar scaffold bottomnavigation navigationbar navigationrail",
     ),
     ("Skeleton", "loading placeholder shimmer"),
     ("Slider", "range track volume"),
@@ -181,6 +192,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("SplitPane", "resizable splitter divider panels"),
     ("Stat", "metric kpi number figure"),
     ("Steps", "stepper wizard progress"),
+    (
+        "SwipeRow",
+        "dismissible swipeactions swipeable swipetodelete",
+    ),
     ("Switch", "toggle on off"),
     ("Table", "grid data spreadsheet"),
     ("Tabs", "tab bar view"),

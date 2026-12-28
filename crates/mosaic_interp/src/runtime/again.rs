@@ -29,6 +29,7 @@ impl Runtime {
             fonts: self.fonts.clone(),
             step_limit: self.step_limit,
             counts: self.counter.as_ref().map(|counter| counter.is_own()),
+            traces: self.recorder.is_some(),
             cancel: self.cancel.clone(),
             most_calls: self.most_calls,
             stack_limit: self.stack_limit,

@@ -3,7 +3,7 @@ import { stop } from './stop.js';
 import { emptyInside, finish, idle, inside, standIn, untilIdle } from './outside.js';
 import { randomFrom } from './service.js';
 import { sight } from './env.js';
-import { focusing, typesHere } from './focus.js';
+import { focusing, typingNow } from './focus.js';
 import { resume, wait } from './task.js';
 import { child, endRemoved, kill, now, top, turn } from './tree.js';
 
@@ -32,7 +32,7 @@ export const runTest = async (test, given) => {
   // What the last lines of the test have changed is followed before everything goes, and no view hears of that.
   turn(idle);
   focusing._nodes = [], focusing._around = [], focusing._past = [];
-  typesHere._v = false;                                                          //?TYPING
+  typingNow._v = false;                                                          //?TYPING
   turn(kill, o);
   top._in.splice(top._in.indexOf(o), 1);
   // Its services end in one turn, the last first. The next test makes new ones.
@@ -107,7 +107,7 @@ export const advance = (o, at, ms, alone) => {
   };
   for (let moments = 0; ;) {
     const now = o._moved, frame = motion?._goes() ? start + (Math.floor((now - start) / 16 + 1e-6) + 1) * 16 : Infinity,
-      next = Math.max(Math.min(timers[0]?.[0] ?? Infinity, frame), now);
+      next = Math.max(Math.min(timers[0]?.[0] ?? Infinity, frame, now + (motion?._next() ?? Infinity)), now);
     if (next > end || next === Infinity) break;
     if (next > now) moments = 0;
     else if (++moments > 10000) stop('turn.endless', 'things that wait for no time come again and again');

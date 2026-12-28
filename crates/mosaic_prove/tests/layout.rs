@@ -85,7 +85,7 @@ fn style(s: &LayoutStyle) -> Style {
 
 /// A model of a tree, and the numbers that make it that tree.
 struct Model {
-    geometry: Geometry,
+    geometry: Geometry<'static>,
     nodes: HashMap<u32, NodeId>,
     /// Unknowns with the values that they have in the tree.
     given: Vec<(Term, f32)>,

@@ -1,7 +1,7 @@
 // Events. Handlers are properties of elements: `el._click = (event, el) => …`. A listener on the document, one per kind that the program uses, finds them.
 // Generated code adds those at the start: `on('click', onClick)`.
 import { turn } from './tree.js';
-import { after } from './task.js';
+import { waits } from './task.js';
 import { FOCUSABLE, focusing } from './focus.js';
 import { isBehind } from './layer.js';
 import { insideOf } from './router.js';
@@ -253,7 +253,7 @@ export const moveDrag = (p, e, phase) => {
 export const startHold = (p, e) => {
   let nodes = first(p._nodes, n => n._hold);
   if (!nodes.length && e.pointerType === 'touch') nodes = first(p._nodes, n => n._menu);
-  if (nodes.length && !e.button && !p._owner) p._hold = after(500, () => {
+  if (nodes.length && !e.button && !p._owner) p._hold = waits._after(500, () => {
     // Another view may still claim the press, but there is no click.
     press._over = true;
     tell(nodes, n => n._hold || n._menu, e);

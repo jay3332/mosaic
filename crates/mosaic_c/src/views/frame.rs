@@ -348,14 +348,15 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
 
     /// Whether something can be made at the end of the frame's own list while the frame itself is new, which has to find its place then.
     pub(super) fn ends_open(&self) -> bool {
-        fn is_open(views: &[Piece]) -> bool {
-            match views.last() {
-                None | Some(Piece::Node(_)) => false,
-                Some(Piece::Provide(p)) => is_open(&p.views),
-                Some(_) => true,
-            }
+        /// What the last piece says that makes anything. A `provide` can have nothing in it.
+        fn is_open(views: &[Piece]) -> Option<bool> {
+            views.iter().rev().find_map(|piece| match piece {
+                Piece::Node(_) => Some(false),
+                Piece::Provide(p) => is_open(&p.views),
+                _ => Some(true),
+            })
         }
-        self.frame().block.is_some() && is_open(&self.frame().views)
+        self.frame().block.is_some() && is_open(&self.frame().views) == Some(true)
     }
 
     /// Lines that fill a new frame with views: `make` for the nodes, and then the rest in the order of the source.

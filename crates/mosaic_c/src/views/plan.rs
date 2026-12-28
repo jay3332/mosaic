@@ -114,7 +114,7 @@ pub(crate) struct Frame<'p> {
 impl Frame<'_> {
     /// The name of the pointer to it.
     pub fn var(&self) -> &'static str {
-        crate::code::function::FRAMES[self.depth.min(7)]
+        crate::names::frame(self.depth)
     }
     /// The way from its struct to its `mos_frame`.
     pub fn header(&self) -> &'static str {

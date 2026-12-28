@@ -2,6 +2,8 @@
 //! true, and the item of a key may not be there yet. The code itself knows where such a value is, but a function in it would look into the cells. So
 //! functions in conditions and keys capture these values here, and belong to the block around it.
 //!
+//! Values that never arrive get the type of their place back.
+//!
 //! The guard of an arm is written together with the value of its `match`, and has locals of its own. With any, it becomes a function that gets what the
 //! pattern gave.
 
@@ -10,14 +12,15 @@ use std::borrow::Cow;
 use mosaic_base::{BitSet, Idx, Symbol};
 use mosaic_ir::visit::{Visitor, VisitorMut, read, write};
 use mosaic_ir::{
-    BlockId, CellId, Code, CompId, Expr, ExprKind, Func, FuncBody, FuncId, Local, LocalId, Program,
-    ServiceId, View,
+    BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Expr, ExprKind, Func, FuncBody,
+    FuncId, Local, LocalId, Program, Provided, ServiceId, TyId, TypeTable, View,
 };
 
 use crate::maps::HashMap;
 
-/// Changes a program that has such functions or guards.
+/// Changes a program that has such functions or guards, or values that never arrive.
 pub(crate) fn lower(program: Cow<'_, Program>) -> Cow<'_, Program> {
+    let program = typed(program);
     let found: Vec<CompId> = (program.comps.iter_enumerated())
         .filter(|(_, comp)| {
             let mut search = Search(false);
@@ -41,6 +44,84 @@ pub(crate) fn lower(program: Cow<'_, Program>) -> Cow<'_, Program> {
         program.comps[comp] = component;
     }
     Cow::Owned(program)
+}
+
+/// A value that always stops the program has the type of that: the optimizer finds out that nothing comes of it. Here it gets the type of the place that
+/// waits for it, which has to be declared.
+fn typed(program: Cow<'_, Program>) -> Cow<'_, Program> {
+    struct Find(bool);
+    impl Visitor for Find {
+        fn code(&mut self, code: &Code) {
+            self.0 |= code.expr.ty == TypeTable::NEVER;
+            read::walk_code(self, code);
+        }
+    }
+    let mut find = Find(false);
+    read::walk_program(&mut find, &program);
+    if !find.0 {
+        return program;
+    }
+    let mut program = program.into_owned();
+    let cells = (program.comps.iter())
+        .map(|comp| comp.cells.iter().map(|cell| cell.ty).collect())
+        .collect();
+    let contexts = program.contexts.iter().map(|context| context.ty).collect();
+    let mut places = Places { cells, contexts };
+    write::walk_program(&mut places, &mut program);
+    Cow::Owned(program)
+}
+
+/// The types of places that get values.
+struct Places {
+    cells: Vec<Vec<TyId>>,
+    contexts: Vec<TyId>,
+}
+
+/// Says that a value which never arrives would have this type.
+fn give(code: &mut Code, ty: TyId) {
+    if code.expr.ty == TypeTable::NEVER {
+        code.expr.ty = ty;
+    }
+}
+
+impl VisitorMut for Places {
+    fn component(&mut self, comp: &mut Component) {
+        for cell in &mut comp.cells.raw {
+            let ty = cell.ty;
+            if let CellKind::State(code) | CellKind::Computed(code) | CellKind::Let(code) =
+                &mut cell.kind
+            {
+                give(code, ty);
+            }
+        }
+        for prop in &mut comp.props {
+            if let Some(default) = &mut prop.default {
+                give(default, comp.cells[prop.cell].ty);
+            }
+        }
+        write::walk_component(self, comp);
+    }
+
+    fn view(&mut self, block: BlockId, view: &mut View) {
+        if let View::ProvideContext { context, value, .. } = view {
+            give(value, self.contexts[context.index()]);
+        }
+        write::walk_view(self, block, view);
+    }
+
+    fn comp_use(&mut self, usage: &mut CompUse) {
+        for (cell, code) in &mut usage.props {
+            give(code, self.cells[usage.comp.index()][cell.index()]);
+        }
+        write::walk_comp_use(self, usage);
+    }
+
+    fn provided(&mut self, provided: &mut Provided) {
+        for (cell, code) in &mut provided.props {
+            give(code, self.cells[provided.comp.index()][cell.index()]);
+        }
+        write::walk_provided(self, provided);
+    }
 }
 
 /// Looks for a component with something to change.
@@ -160,7 +241,7 @@ fn needs(program: &Program, e: &Expr) -> Vec<ServiceId> {
         fn service_id(&mut self, id: &ServiceId) {
             self.1.push(*id);
         }
-        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<mosaic_ir::TyId>>) {
+        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
             self.1.extend(&self.0.funcs[*id].needs);
         }
     }

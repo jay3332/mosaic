@@ -61,6 +61,12 @@ fn questions_find_what_they_mean() {
         ("loading spinner", "Spinner"),
         ("snackbar", "toasts"),
         ("autocomplete", "Combobox"),
+        ("tag input", "ChipField"),
+        ("date range", "DateRangeField"),
+        ("submenu", "Submenu"),
+        ("color picker", "ColorField"),
+        ("slideshow", "Carousel"),
+        ("dismissible", "SwipeRow"),
         ("hstack", "Row"),
         ("vertical stack", "Column"),
         ("accordion", "Disclosure"),
@@ -163,7 +169,7 @@ fn questions_find_what_they_mean() {
         ("close on escape", "Layer.dismiss"),
         ("click outside", "Layer.dismiss"),
         ("right click", "Menu"),
-        ("swipe to delete", "gesture"),
+        ("swipe to delete", "SwipeRow"),
         ("drag and drop", "DropZone"),
         ("upload a file", "DropZone"),
         ("download a file", "files.save_as"),
@@ -822,7 +828,9 @@ fn every_component_can_be_shown() {
             text.contains(&page.name) && !text.contains("(abi)") && !text.contains(" abi\n"),
             "{text}"
         );
-        if page.declarations[0].kind == Kind::Component && page.name != "View" {
+        // Tests show what `cli.show` shows, and programs never do.
+        let is_shown = !["View", "CliView"].contains(&&*page.name);
+        if page.declarations[0].kind == Kind::Component && is_shown {
             match library.example(topic) {
                 Some(example) => assert!(example.text.contains(&page.name), "{example:?}"),
                 // Some have one in their description.

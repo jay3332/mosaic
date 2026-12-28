@@ -351,6 +351,99 @@ component PaneLine {
   }
 }
 
+/// Several things side by side, of which one or a few are seen, such as photos or cards. A finger, the wheel, the arrows and the keyboard
+/// lead to the others, and the points below say how many there are. Nothing moves by itself.
+///
+/// `Carousel("Rooms", item_width: 240px) { for room in rooms { RoomCard(room) } }`
+export component Carousel {
+  /// What is in it, for a screen reader.
+  property label: Words
+  /// The things, one after another. Each gets the same width.
+  property children: View
+  /// How wide each one is. It is never wider than the carousel, and without it exactly as wide.
+  property item_width: px = px.unlimited
+  /// The room between them.
+  property gap: px = space.md
+  state place: ScrollPosition = .start
+  /// How wide all things are together.
+  state whole: px = 0px
+
+  computed room = self.width
+  /// From the beginning of one thing to that of the next.
+  computed step = max(min(item_width, room), 1px) + gap
+  /// How many are seen at once, and so how far an arrow leads.
+  computed seen = max(((room + gap) / step).floor(), 1)
+  computed most = max(whole - room, 0px)
+  computed pages = 1 + max(((most - 1px) / (step * seen)).ceil(), 0)
+  computed page = if place.offset.x >= most - 1px {
+    pages - 1
+  } else {
+    (place.offset.x / (step * seen)).round().clamp(0, pages - 1)
+  }
+
+  func go(to: int) {
+    place = .at(x: min(step * seen * to.clamp(0, pages - 1), most))
+  }
+
+  Column(role: .region, label: label, width: .fill, gap: space.sm) {
+    WithRing(by: space.xs) {
+      Scroll(id: "strip", axis: .horizontal, position: bind place, pad: space.xs) {
+        Slides(width: min(item_width, room), gap: gap, on resize(size) => whole = size.width) { children }
+      }
+    }
+    if pages > 1 {
+      Row(gap: space.sm, justify: .center) {
+        IconButton(
+          icon: .chevron_back,
+          label: "Back",
+          disabled: place.offset.x <= 1px,
+          on click => go(page - 1),
+        )
+        if pages <= 8 {
+          Row(gap: space.xs, role: .image, label: "${page + 1} of $pages") {
+            for i in 0..<pages {
+              Box(
+                size: space.sm,
+                radius: radius.full,
+                animate: motion.quick,
+                background: if i == page { color.accent } else { color.track },
+              )
+            }
+          }
+        } else {
+          Text("${page + 1} of $pages", font: font.small.numeric, color: color.text_muted)
+        }
+        IconButton(
+          icon: .chevron_forward,
+          label: "Next",
+          disabled: page == pages - 1,
+          on click => go(page + 1),
+        )
+      }
+    }
+  }
+}
+
+/// Larger than its place by the same on all sides. What scrolls cuts off the ring of what has the keyboard, so it needs this room.
+layout WithRing(by: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[0].place(x: -by, y: -by, width: limits.width + by * 2)
+    return Size(limits.width, max(children[0].height - by * 2, 0px))
+  }
+}
+
+/// All side by side with the same width, and as high as the highest.
+layout Slides(width: px, gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var height = 0px
+    for child in children { height = max(height, child.measure(width: width).height) }
+    for (i, child) in children.enumerated() {
+      child.place(x: (width + gap) * i, y: 0px, width: width, height: height)
+    }
+    return Size(max((width + gap) * children.count - gap, 0px), height)
+  }
+}
+
 /// Goes through numbered pages. Where there is no room for the numbers, it says "160 of 1240".
 export component Pagination {
   /// The page shown, from 1.
@@ -371,7 +464,7 @@ export component Pagination {
         align: .center,
         font: font.small.numeric,
         when disabled { set opacity = 50% },
-      ) { Text("$page of $count", overflow: .clip) }
+      ) { Text("$page of $count", overflow: .ellipsis) }
     }
     IconButton(
       icon: .chevron_forward,
@@ -1591,4 +1684,72 @@ test "the arrow keys move the line between two parts to where they point" {
   expect line.value != before
   view.press(.right)
   expect line.value == before
+}
+
+component Rooms {
+  property wide: px = 200px
+  Column(pad: space.lg, width: 100%) {
+    Carousel("Rooms", item_width: wide) {
+      for name in ["Kitchen", "Hall", "Attic", "Cellar", "Garden"] {
+        Card { Text(name) }
+      }
+    }
+  }
+}
+
+test "arrows lead through a carousel, and stop at its ends" {
+  let view = render Rooms()
+  view.resize(width: 480px, height: 300px)
+  expect view.find(.button, "Back").disabled
+  expect view.has(.image, "1 of 3")
+  view.find(.button, "Next").click()
+  expect view.has(.image, "2 of 3")
+  expect view.find(.text, "Attic").bounds.x < 100px
+  view.find(.button, "Next").click()
+  expect view.has(.image, "3 of 3")
+  expect view.find(.button, "Next").disabled
+  view.find(.button, "Back").click()
+  expect view.has(.image, "2 of 3")
+}
+
+test "the ring around the first thing in a carousel isn't cut off" {
+  let view = render Rooms()
+  view.resize(width: 480px, height: 300px)
+  let rooms = view.find(.region, "Rooms").bounds
+  expect view.by_id("strip").bounds.x == rooms.x - 4px
+  expect view.by_id("strip").bounds.y == rooms.y - 4px
+  expect view.find(.text, "Kitchen").bounds.x == rooms.x + 17px
+}
+
+component Doors {
+  Carousel("Doors", item_width: 200px) {
+    for i in 1..5 {
+      CardButton(on click {}) { "Door $i" }
+    }
+  }
+}
+
+test "after a part of a page, there is a way back" {
+  let view = render Doors()
+  view.resize(width: 380px, height: 300px)
+  view.press(.tab)
+  view.press(.tab)
+  expect view.find(.button, "Door 2").focused
+  expect view.find(.button, "Door 1").bounds.x < 0px
+  view.find(.button, "Back").click()
+  expect view.find(.button, "Door 1").bounds.x == 0px
+}
+
+test "without a width, each thing takes all of it" {
+  let view = render Rooms(wide: px.unlimited)
+  view.resize(width: 300px, height: 300px)
+  expect view.has(.image, "1 of 5")
+  view.resize(width: 1300px, height: 300px)
+  expect view.has(.image, "1 of 5")
+}
+
+test "where everything fits, there is nothing to press" {
+  let view = render Rooms(wide: 100px)
+  view.resize(width: 900px, height: 300px)
+  expect !view.has(.button, "Next")
 }

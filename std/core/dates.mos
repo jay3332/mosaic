@@ -143,6 +143,28 @@ export struct Date {
   func start(offset: Duration = 0s) -> Instant = Instant(float(day_number) * 86400000.0 - offset / 1ms)
 }
 
+/// Days one after the other, with the first and the last one: `DateRange(Date(2026, 5, 4), Date(2026, 5, 8))` has five.
+export struct DateRange {
+  /// The first day.
+  first: Date
+  /// The last day, which belongs to it. It isn't before the first one.
+  last: Date
+
+  /// The days from one to another, whichever of them is earlier.
+  static func between(a: Date, b: Date) -> DateRange = if b < a { DateRange(b, a) } else { DateRange(a, b) }
+  /// So many days up to today, and with it: `DateRange.past(7, today: clock.today)`.
+  static func past(days: int, today: Date) -> DateRange = DateRange(today.plus_days(1 - max(days, 1)), today)
+  /// The whole month that a day is in.
+  static func month(of: Date) -> DateRange =
+    DateRange(of.first_of_month, of.first_of_month.plus_months(1).plus_days(-1))
+  /// How many days it has.
+  computed count: int = last.days_since(first) + 1
+  /// Whether a day is in it.
+  func contains(day: Date) -> bool = day >= first && day <= last
+  /// As people write it: "May 4 – 8, 2026".
+  func text(style: DateStyle = .medium) -> string = first.text_to(last, style: style)
+}
+
 /// A time of day.
 export struct Time {
   /// 0 to 23.

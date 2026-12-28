@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use mosaic_base::Symbol;
 
 use super::constant::Number;
+use super::facts::Known;
 use super::part::Part;
 use super::term::{
     Arith, Compare, HIDDEN, ITEMS, Info, Kind, Node, Refinement, Stability, Term, Terms, operands,
@@ -97,13 +98,22 @@ impl Terms {
     /// Whether a term is about one of these parts of variables, or about a state if `states`. What is derived from states counts for each of
     /// them.
     pub fn is_about(&self, term: Term, parts: &[Part], states: bool) -> bool {
-        let mut of_states = parts.iter().map(|part| self.stability(part.variable));
-        let states_change = states || of_states.any(|of| of == Stability::State);
+        let changed: Vec<Symbol> = parts
+            .iter()
+            .map(|part| &self.names[part.variable as usize])
+            .filter(|name| name.stability == Stability::State)
+            .map(|name| name.text)
+            .collect();
+        let states_change = states || !changed.is_empty();
         parts.iter().any(|part| self.touches(term, part))
             || states_change
                 && self.mentions(term, |name| match self.stability(name) {
-                    Stability::State => states,
-                    Stability::Derived => true,
+                    Stability::State | Stability::Given => states,
+                    Stability::Derived => {
+                        let reads = self.names[name as usize].reads.as_ref();
+                        states
+                            || reads.is_none_or(|reads| changed.iter().any(|it| reads.contains(it)))
+                    }
                     Stability::Fixed | Stability::Variable => false,
                 })
     }
@@ -149,6 +159,41 @@ impl Terms {
         let mut text = String::new();
         self.write(&mut text, term, 0, 6);
         text
+    }
+
+    /// For a message about what can change: `` `left` ``, or `a state` for all of them.
+    pub fn show_changed(&self, term: Term) -> String {
+        match self.show(term).as_str() {
+            // All states together have no name.
+            "…" => "a state".to_owned(),
+            name => format!("`{name}`"),
+        }
+    }
+
+    /// A name in a fact that can get another value, for a message. One that `value` has too comes first.
+    pub(super) fn changeable(&self, known: Known, value: Term) -> String {
+        let (first, second) = match known {
+            Known::True(condition) => (condition, condition),
+            Known::Same(place, value) => (place, value),
+        };
+        let mut found: Option<u32> = None;
+        let mut best: Option<u32> = None;
+        for term in [first, second] {
+            for part in self.within([term]) {
+                if let Node::Name(name) = *self.node(part)
+                    && self.stability(name) != Stability::Fixed
+                {
+                    found = found.or(Some(name));
+                    if self.mentions(value, |other| other == name) {
+                        best = best.or(Some(name));
+                    }
+                }
+            }
+        }
+        match best.or(found) {
+            Some(name) => format!("`{}`", self.names[name as usize].text),
+            None => "a state".to_owned(),
+        }
     }
 
     /// `strength` is that of the operator around it, and `depth` how many levels are still written.
@@ -267,6 +312,10 @@ impl Terms {
                     list(out, arguments);
                     out.push(')');
                 }
+                // The value of an optional that has one: what is compared is written without it.
+                (".some", [of]) => self.write(out, *of, strength, depth),
+                // A text that is written there.
+                (text, []) if text.starts_with('"') => out.push_str(text),
                 (member, [of, arguments @ ..])
                     if member.starts_with('.')
                         || member.starts_with("List.") && member != "List.filled" =>
@@ -278,6 +327,24 @@ impl Terms {
                         list(out, arguments);
                         out.push(')');
                     }
+                }
+                // The item that a `forall` is about, whatever its name is.
+                ("", []) => out.push_str("it"),
+                (word @ ("forall" | "exists"), [domain, conditions @ ..])
+                    if operation.as_str().contains(HIDDEN) =>
+                {
+                    out.push_str(word);
+                    out.push_str(" it in ");
+                    self.write(out, *domain, 0, depth - 1);
+                    if let [filter, _] = conditions {
+                        out.push_str(" where ");
+                        self.write(out, *filter, 0, depth - 1);
+                    }
+                    out.push_str(" { ");
+                    if let Some(body) = conditions.last() {
+                        self.write(out, *body, 0, depth - 1);
+                    }
+                    out.push_str(" }");
                 }
                 (sign, [a, b]) if !sign.starts_with(char::is_alphabetic) => {
                     binary(out, sign, 4, &[*a, *b]);

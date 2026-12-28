@@ -329,6 +329,9 @@ fn texts(scene: &mosaic_scene::Scene, field: NodeId, limits: &Limits) -> Vec<Str
     };
     let fits = match kind {
         Some(InputKind::Email) => "ana@example.com",
+        Some(InputKind::CardNumber) => "4111111111111111",
+        Some(InputKind::CardExpiry) => "04/29",
+        Some(InputKind::CardCode) => "123",
         Some(InputKind::Number | InputKind::Decimal) => "7",
         Some(InputKind::Phone) => "+31205550100",
         Some(InputKind::Url) => "https://example.com",

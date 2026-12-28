@@ -18,7 +18,8 @@ use crate::comps::{Change, InstanceKind};
 use crate::consts::PendingProof;
 use crate::hash::Map;
 use crate::refine::{
-    Compare, Facts, Kind, Misfit, Number, Part, Range, Stability, Term, Terms, Verdict, fits,
+    Around, Compare, Facts, Kind, Misfit, Number, Part, Range, Stability, Term, Terms, Verdict,
+    fits,
 };
 
 /// The facts at the place that is being checked.
@@ -141,20 +142,49 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let stability = match change {
-            Change::Derived | Change::Property => Stability::Derived,
+            Change::Derived => Stability::Derived,
+            Change::Property => Stability::Given,
             Change::Assigned => Stability::State,
         };
         let kind = self.c.kind_of(ty);
         let refinement = self.c.refinement_of(ty);
         let term = self.c.terms.declare(name, kind, stability, refinement);
         self.flow.cells.insert(cell, term);
+        if change == Change::Derived
+            && let Some(comp) = self.comp()
+            && let Some(states) = self.c.states_read_by(comp, cell)
+        {
+            self.c.terms.made_of(term, states);
+        }
     }
 
-    /// Views see a variable of the code around them as this cell.
-    pub(super) fn track_shown(&mut self, var: VarId, cell: CellId) {
-        if let Some(term) = self.flow.vars.get(&var) {
-            self.flow.cells.insert(cell, *term);
+    /// The same for the cell by which a component follows a cell of a service: it stands for what functions outside of components read.
+    pub(super) fn track_service_cell(&mut self, own: CellId, read: Expr) {
+        if self.flow.on && !self.flow.cells.contains_key(&own) {
+            let term = self.reader().term(&read);
+            self.flow.cells.insert(own, term);
         }
+    }
+
+    /// Views see a variable of the code around them as this cell. It gets another value when that code runs again, as a property does. So what
+    /// an `if` between the views says about it can end, but what the code around has shown is true of every value.
+    pub(super) fn track_shown(&mut self, var: VarId, cell: CellId) {
+        let Some(around) = self.flow.vars.get(&var).copied() else {
+            return;
+        };
+        let shown = match self.flow.cells.get(&cell) {
+            Some(shown) => *shown,
+            None => {
+                let (name, ty) = (self.vars[var].name, self.vars[var].ty);
+                let kind = self.c.kind_of(ty);
+                let refinement = self.c.refinement_of(ty);
+                let given = Stability::Given;
+                let shown = self.c.terms.declare(name, kind, given, refinement);
+                self.flow.cells.insert(cell, shown);
+                shown
+            }
+        };
+        self.flow.facts.same(&mut self.c.terms, shown, around);
     }
 
     /// What a value stands for in facts, for as long as its locals are there.
@@ -377,6 +407,13 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// Only what is known about names that never get another value stays.
+    pub(super) fn only_fixed(&mut self) {
+        if self.flow.on {
+            self.flow.facts.fixed(&self.c.terms);
+        }
+    }
+
     /// Checks the code of `exit`, which runs once more when the view leaves. The conditions around the view may no longer hold then. Only the names
     /// that a view binds keep their values.
     pub(super) fn when_leaving<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
@@ -547,7 +584,13 @@ impl<'a> Body<'_, 'a> {
             }
             return;
         };
-        let diagnostic = self.unproved(id, &misfit, value, span);
+        let mut diagnostic = self.unproved(id, &misfit, value, span);
+        let facts = &self.flow.facts;
+        if misfit.verdict == Verdict::Sometimes
+            && let Some(about) = facts.changed_by_loops(&mut self.c.terms, term, refinement)
+        {
+            diagnostic = diagnostic.note(only_in_first_round(&about));
+        }
         if is_constant(value) {
             let mut conditions = Vec::new();
             let mut at = Some(id);
@@ -581,6 +624,19 @@ impl<'a> Body<'_, 'a> {
             &format!("`{text}`")
         };
         format!("{text} isn't a `{name}`, which is only for `{condition}`")
+    }
+
+    /// Ends what the body of a loop changes, before it begins. What it gives goes to `end_loop` behind the loop.
+    pub(super) fn begin_loop(&mut self, assigned: &Assigned) -> Around {
+        let before = self.flow.fork();
+        self.forget_assigned(assigned);
+        self.flow.facts.begin_loop(before)
+    }
+
+    pub(super) fn end_loop(&mut self, around: Option<Around>) {
+        if let Some(around) = around {
+            self.flow.facts.end_loop(around);
+        }
     }
 
     pub(super) fn unproved(
@@ -815,4 +871,11 @@ pub(super) fn is_constant(e: &Expr) -> bool {
         _ => {}
     });
     constant && used.iter().all(|l| own.contains(l))
+}
+
+/// Why something that was known in front of a loop isn't known in it.
+pub(super) fn only_in_first_round(about: &str) -> String {
+    format!(
+        "the loop can change {about}, so what was known before the loop holds only in its first round"
+    )
 }

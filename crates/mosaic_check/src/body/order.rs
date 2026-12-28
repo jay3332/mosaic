@@ -10,6 +10,7 @@ use mosaic_ir::{Conversion, Expr, ExprKind, RefinedId};
 
 use super::Body;
 use super::changes::Changes;
+use super::proof::only_in_first_round;
 use crate::refine::{Facts, Term, fits};
 
 /// A value that was shown to be one of a refinement type.
@@ -179,15 +180,9 @@ impl Body<'_, '_> {
             else {
                 continue;
             };
-            let about = match self.c.terms.show(gone).as_str() {
-                // All states together have no name.
-                "…" => "a state".to_owned(),
-                name => format!("`{name}`"),
-            };
+            let about = self.c.terms.show_changed(gone);
             let note = match why {
-                Ended::InLoop => format!(
-                    "the loop can change {about}, so what was known before the loop holds only in its first round"
-                ),
+                Ended::InLoop => only_in_first_round(&about),
                 Ended::Before => format!(
                     "what stands in front of this can change {about}, so what was known about it before doesn't hold here"
                 ),

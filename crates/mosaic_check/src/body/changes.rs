@@ -5,15 +5,17 @@
 use mosaic_base::Symbol;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    Conversion, Expr, ExprKind, FuncId, Place, PlaceRoot, PlaceStep, Ty, TyId, TypeTable,
+    CellId, CompId, Conversion, Expr, ExprKind, FuncId, Place, PlaceRoot, PlaceStep, Ty, TyId,
+    TypeTable,
 };
 use mosaic_syntax::ast;
 
 use super::Body;
 use super::assigned::Assigned;
 use crate::checker::Checker;
-use crate::comps::{CellState, InstanceKind};
+use crate::comps::{CellState, Change, InstanceKind};
 use crate::decl::Owner;
+use crate::hash::Set;
 use crate::refine::{Part, Term};
 
 /// What an expression may change.
@@ -58,6 +60,10 @@ impl Visitor for Finder<'_, '_> {
 
     fn expr(&mut self, e: &Expr) {
         self.found.states |= match &e.kind {
+            // A lambda says itself what it does. Of any other function value, nobody knows it here.
+            ExprKind::Call(func, _, args) if self.c.asks_foreign(*func) => args.iter().any(|arg| {
+                !matches!(arg.kind, ExprKind::Closure(..)) && self.c.may_hold_function(arg.ty)
+            }),
             ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => self.c.call_changes(*func),
             ExprKind::CallTrait { of, method, .. } => {
                 let func = self.c.program.traits[*of].methods[*method as usize];
@@ -145,14 +151,17 @@ impl Checker<'_> {
             return false;
         }
         let is_consumed = |name| of.consumed.iter().any(|it| it.name.name == name);
-        let is_other = |name| of.members.contains_key(&name) || is_consumed(name);
+        let is_own = |name| of.members.contains_key(&name);
+        let is_other = |name| is_own(name) || is_consumed(name);
         // A place with another name is a variable of the function itself.
         if does
             .places
             .iter()
             .any(|(name, _)| name.is_none_or(is_other))
             || does.names.iter().any(|name| is_consumed(*name))
-            || does.calls.iter().any(|name| self.needing.contains(name))
+            || does.uses(&self.needing, is_own)
+            // It only reads, but gives something else each time.
+            || does.uses(&self.asking, is_own)
         {
             return false;
         }
@@ -175,6 +184,82 @@ impl Checker<'_> {
                 }
             }
         })
+    }
+
+    /// The names in some code, also in its lambdas, or nothing if it calls something that nobody can look into.
+    fn names_used_by(
+        &self,
+        comp: CompId,
+        look: impl FnOnce(&mut Assigned, &Set<Symbol>),
+    ) -> Option<Vec<Symbol>> {
+        let mut does = Assigned {
+            with_lambdas: true,
+            ..Assigned::default()
+        };
+        look(&mut does, &self.mutating);
+        let is_own = |name| self.comps[comp].members.contains_key(&name);
+        let calls_outside = does.uses(&self.needing, is_own) || does.uses(&self.asking, is_own);
+        (!does.calls_value && !calls_outside).then_some(does.names)
+    }
+
+    /// The names of the states that a computed value of a component is made of, or nothing if something else can lead to more of them. It may
+    /// have a few names too many: a variable can have the name of a state.
+    pub(super) fn states_read_by(&mut self, comp: CompId, cell: CellId) -> Option<Vec<Symbol>> {
+        let mut states = Vec::new();
+        let mut seen = Vec::new();
+        let mut open = Vec::new();
+        let of = &self.comps[comp];
+        // The type of a state can come from its code, which could need the one that is being checked.
+        if of.cells.iter().any(|cell| cell.state == CellState::Open) {
+            return None;
+        }
+        let value = of.cells.get(cell)?.value?;
+        open.extend(self.names_used_by(comp, |does, mutating| does.expr(value, mutating))?);
+        while let Some(name) = open.pop() {
+            if seen.contains(&name) {
+                continue;
+            }
+            seen.push(name);
+            let of = &self.comps[comp];
+            if of.consumed.iter().any(|it| it.name.name == name) {
+                return None;
+            }
+            match of.members.get(&name).map(|member| &member.kind) {
+                None => {}
+                Some(InstanceKind::Event(..)) => return None,
+                Some(InstanceKind::Func(func)) => {
+                    let info = &self.funcs[*func];
+                    let sig = info.sig.clone()?;
+                    let ast = info.source.func().filter(|_| info.needs.is_none())?;
+                    if sig.params.iter().any(|param| self.holds_function(param.ty)) {
+                        return None;
+                    }
+                    let body = ast.body.as_ref()?;
+                    open.extend(self.names_used_by(comp, |does, mutating| match body {
+                        ast::FuncBody::Expr(e) => does.expr(e, mutating),
+                        ast::FuncBody::Block(block) => does.in_block(block, mutating),
+                    })?);
+                }
+                Some(InstanceKind::Cell(cell, change)) => {
+                    let (cell, change) = (*cell, *change);
+                    if change == Change::Derived {
+                        let value = of.cells.get(cell)?.value?;
+                        open.extend(
+                            self.names_used_by(comp, |does, mutating| does.expr(value, mutating))?,
+                        );
+                    }
+                    let ty = self.cell_type(comp, cell, self.program.comps[comp].span);
+                    // It may lead to any state.
+                    if self.holds_function(ty) {
+                        return None;
+                    }
+                    if change == Change::Assigned {
+                        states.push(name);
+                    }
+                }
+            }
+        }
+        Some(states)
     }
 
     /// How [`Terms`](crate::refine::Terms) write a field of a type, and the type that it was declared with.

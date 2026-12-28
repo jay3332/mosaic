@@ -55,6 +55,7 @@ impl Profile {
     ) -> Result<Self, Refusal> {
         let mut play = Play::new(workspace, subject, around)?;
         play.counts = true;
+        play.traces = true;
         let sources = play.sources.clone();
         let begin = Instant::now();
         let mut stage = Stage::of(play)?;
@@ -68,7 +69,6 @@ impl Profile {
             time,
             code: session.runtime().take_spent(),
         }];
-        session.trace();
         session.take_turns();
         for told in &steps.all {
             let mut update = Update {

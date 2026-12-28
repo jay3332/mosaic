@@ -180,7 +180,9 @@ impl<'a> Body<'_, 'a> {
         };
         let shown = &self.shown[around];
         if let Some((_, cell)) = shown.captured.iter().find(|(v, _)| *v == var) {
-            return (*cell, ty);
+            let cell = *cell;
+            self.track_shown(var, cell);
+            return (cell, ty);
         }
         let block = shown.block;
         let (comp, _) = self.here();

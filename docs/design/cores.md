@@ -794,6 +794,8 @@ RowList(items: people, key: p => p.id, lazy: true, height: .fill, row: p => List
 - Up, Down, Page Up, Page Down, Home and End go from row to row, also to those that don't exist yet.
 - With more than 500 rows and no `lazy`, development says it (`list.not_lazy`).
 
+Built until then: a `Table` with more than 200 rows makes only those near the visible part by itself, without `lazy`. The page or the `Scroll` around it scrolls it, and a `RowList` still makes all rows.
+
 **Rows that are elsewhere**: in a file, in a database, on a server.
 
 ```mosaic

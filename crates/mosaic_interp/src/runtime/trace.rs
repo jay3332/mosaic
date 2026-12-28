@@ -113,7 +113,7 @@ pub struct Ran {
     pub because: Vec<String>,
 }
 
-/// An attribute of a view on the screen that was set again.
+/// An attribute of a view on the screen that has another value now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Updated {
     /// The window.
@@ -158,6 +158,8 @@ pub(crate) struct Recorder {
     turns: Vec<Turn>,
     /// The values of states as they were after the last turn.
     known: HashMap<(*const Scope, u16), (Weak<Scope>, Value)>,
+    /// The last value of each slot of the views: the window, the view, the style layer and the slot.
+    slots: RefCell<HashMap<(u32, NodeId, u8, u8), Value>>,
     /// What the pieces of code in the views of a component are for.
     parts: RefCell<HashMap<CompId, Rc<Vec<Vec<PartOf>>>>>,
 }
@@ -249,6 +251,10 @@ impl Runtime {
             return;
         };
         let notes = recorder.notes.take();
+        if !notes.removed.is_empty() {
+            let slots = recorder.slots.get_mut();
+            slots.retain(|(window, node, ..), _| self.view_of(*window, *node).is_some());
+        }
         let mut changes: Vec<(Rc<Scope>, u16, Vec<Writer>)> = Vec::new();
         for (scope, index, writer) in written {
             let known = changes
@@ -407,6 +413,13 @@ impl Runtime {
     /// A view gets the value of a slot of one of its style layers.
     #[cold]
     pub(super) fn trace_slot(&self, window: u32, node: NodeId, layer: u8, slot: u8, value: &Value) {
+        if let Some(recorder) = &self.recorder {
+            let mut slots = recorder.slots.borrow_mut();
+            let before = slots.insert((window, node, layer, slot), value.clone());
+            if before.is_some_and(|before| identical(&before, value)) {
+                return;
+            }
+        }
         let Some(view) = self
             .view_of(window, node)
             .filter(|view| !view.is_fresh.get())

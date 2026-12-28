@@ -167,6 +167,7 @@ impl Runtime {
                 fonts: self.fonts.clone(),
                 step_limit: None,
                 counts: None,
+                traces: false,
                 cancel: self.cancel.clone(),
                 most_calls: self.most_calls,
                 stack_limit: self.stack_limit,

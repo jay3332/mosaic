@@ -18,7 +18,7 @@ use mosaic_ir::{CompKind, Program};
 use mosaic_scene::{Problem, ProblemKind, Size};
 
 /// What is known to be wrong in the sources: the component, and how the message begins.
-const KNOWN: [(&str, &str); 17] = [
+const KNOWN: [(&str, &str); 19] = [
     // The rows of a table and the entries of a side panel touch the edge of what scrolls them.
     ("App", "Scroll with \"Name\" cuts off the focus ring"),
     ("App", "Scroll with \"Overview\" cuts off the focus ring"),
@@ -54,6 +54,10 @@ const KNOWN: [(&str, &str); 17] = [
     ("DateCell", "Box button \"Label\" listens to `click`"),
     // The arrow keys do the same in the field around it.
     ("StepButton", "Box button listens to `click`"),
+    // The arrow keys lead from the field to its chips.
+    ("PickedChip", "Row button \"Remove The first draft"),
+    // Only a finger pushes a row aside. The menu in it does the same.
+    ("SwipeRow", "Box listens to `pointer_down`"),
     // Drawing by hand needs something to point with.
     ("App", "Box image \"Drawing with 0 lines\" listens to"),
     // The addresses are made up.
@@ -135,6 +139,12 @@ fn show(project: &Project, is_wanted: &dyn Fn(&str) -> bool) -> (usize, Vec<Stri
                 Ok(session) => session,
                 // What takes things of any kind needs functions, which can't be made up. The tests of the library show it.
                 Err(why) if comp.name.as_str().contains('<') && why.0.contains("needs a value") => {
+                    break;
+                }
+                // It gets a function that writes its value. `ColorField` shows it.
+                Err(why)
+                    if comp.name.as_str() == "ColorTrack" && why.0.contains("needs a value") =>
+                {
                     break;
                 }
                 // The parts of a `Markdown` get a look with functions, or the view that they show.

@@ -1,0 +1,48 @@
+// A service that somebody consumes is made, also if nobody reads anything of it: it can have something to do.
+service base {
+  state n = 1
+  func up() {
+    n += 1
+  }
+}
+
+service log {
+  mount { print("log is there") }
+}
+
+service sees {
+  consume base
+  watch base.n { print("base is ${base.n}") }
+}
+
+service first {
+  consume base
+  state at = base.n
+}
+
+component Reads {
+  consume first
+  Text("first ${first.at}")
+}
+
+component App {
+  consume log, sees, first, base
+  state shows = false
+  Column {
+    Button("up", on click => base.up())
+    Button("show", on click => shows = true)
+    if shows { Reads() }
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.button, "up").click()
+  view.find(.button, "show").click()
+  print(view.text.words().join(" "))
+}
+
+// prints "log is there"
+// prints "base is 2"
+// prints "up show first 1"
+// ends

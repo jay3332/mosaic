@@ -10,8 +10,8 @@ import { frontLayer, dismissTop, isBehind, layerOf, placing, tabAround } from '.
  */
 export const focusing = { _nodes: [], _around: [], _asked: undefined, _past: [] };
 /** The cell of `focus.is_typing`. */
-export const typesHere = { _v: false, _subs: undefined };
-export const typingHere = () => typesHere;
+export const typingNow = { _v: false, _subs: undefined };
+export const typingHere = () => typingNow;
 /**
  * Sends `blur` to views that the focus has left, then `focus` to those that it has entered, from the inside out. If it `isGone` with its view, the place stays,
  * so what was around that hears nothing before the focus goes somewhere else.
@@ -23,7 +23,7 @@ export const setFocused = (target, isGone) => {
   focusing._around = isGone ? was.slice(1) : [];
   if (target) focusing._past = [...focusing._past.slice(-31), target];                                                 //?BACK
   const types = !!target?.matches('input,textarea');                                                                  //?TYPING
-  if (types !== typesHere._v) turn(() => setContext(typesHere, types));                                                       //?TYPING
+  if (types !== typingNow._v) turn(() => setContext(typingNow, types));                                                       //?TYPING
   heldKeys._waits = true;                                                                                             //?RELEASE
   tell(old.filter(n => !nodes.includes(n) && !focusing._around.includes(n)), n => n._blur);
   tell(nodes.filter(n => !old.includes(n)), n => n._focus);

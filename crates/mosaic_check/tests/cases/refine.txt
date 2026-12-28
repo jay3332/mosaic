@@ -68,6 +68,7 @@ func c() -> List<Percent> {
 >> refine.unproved 15:29 `i`: this can be below 0, and `Percent` is only for `self >= 0 && self <= 100`
 >>   note: for example, -1 doesn't fit
 >>   note: an `if` with the condition shows it, and `Percent.from(i)` gives a `Percent?`, which is `none` for other values
+>>   note: the loop can change `i`, so what was known before the loop holds only in its first round
 
 ## texts
 type Name = string where self.count > 0
@@ -273,6 +274,7 @@ func nothing() -> Pos {
 >> refine.unproved 18:52 `k`: nothing here shows that this is a `Pos`, which is only for `self > 0`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(k)` gives a `Pos?`, which is `none` for other values
+>>   note: the loop can change `k`, so what was known before the loop holds only in its first round
 >> effect.not_pure 18:64 `k`: this changes `k`, which pure code can't do
 >>   17:7 `k`: the variable is outside of the `forall` or `exists`
 >>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
@@ -576,9 +578,11 @@ func right(from: int) -> List<Pos> {
 >> refine.unproved 6:14 `n - i`: nothing here shows that this is a `Pos`, which is only for `self > 0`
 >>   note: for example, it is 0 when `n` is 0 and `i` is 0
 >>   note: an `if` with the condition shows it, and `Pos.from(n - i)` gives a `Pos?`, which is `none` for other values
+>>   note: the loop can change `n`, so what was known before the loop holds only in its first round
 >> refine.unproved 15:14 `rest.count - i`: nothing here shows that this is a `Pos`, which is only for `self > 0`
 >>   note: for example, it is 0 when `i` is 0 and `rest.count` is 0
 >>   note: an `if` with the condition shows it, and `Pos.from(rest.count - i)` gives a `Pos?`, which is `none` for other values
+>>   note: the loop can change `rest`, so what was known before the loop holds only in its first round
 
 ## a position that its own assignment changes, and what is still known
 type Pos = int where self > 0
@@ -985,6 +989,20 @@ component App {
   func order() -> int = if left >= 1 { [need(left), half(), need(left)].count } else { 0 }
   Text("${same() + loops(["a"], n => n > 1) + order()}", on click => calls())
 }
+>> refine.unproved 19:18 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 21:31 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 31:62 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 33:17 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> state.in_view 36:20 `loops`: `loops` changes `box`, and is called while views are made
+>>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
 
 ## calls that may change a state end what is known about it
 type Pos = int where self >= 1
@@ -1038,4 +1056,354 @@ component App {
     }
   }
   Button("a", on click { calls(); loops() })
+}
+>> refine.unproved 21:18 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 24:18 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 27:18 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 30:18 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 33:18 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 36:18 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 41:20 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>>   note: the loop can change `left`, so what was known before the loop holds only in its first round
+>> refine.unproved 47:20 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>>   note: the loop can change `left`, so what was known before the loop holds only in its first round
+
+## the same place read twice is the same value
+type Small = int where self < 10
+type Smalls = List<int> where forall x in self { x < 10 }
+func need(it: Small) -> int = it
+func all(them: Smalls) -> int = them.count
+func entry(m: Map<string, int>) -> Small {
+  if (m["a"] ?? 0) < 10 { return m["a"] ?? 0 }
+  return 1
+}
+func other(m: Map<string, int>) -> Small {
+  if (m["a"] ?? 0) < 10 { return m["b"] ?? 0 }
+  return 1
+}
+func quantified(xs: List<int>, ys: List<int>) -> int {
+  if forall n in xs { n < 10 } { return all(xs) }
+  if exists n in xs { n < 10 } { return all(xs) }
+  if forall n in xs { n < 11 } { return all(xs) }
+  if forall n in ys { n < 10 } { return all(xs) }
+  return 0
+}
+func late(n: int) -> int {
+  if n >= 10 { return 0 }
+  var m = n
+  defer {
+    let _ = need(n)
+    let _ = need(m)
+  }
+  m = 100
+  return 1
+}
+service store {
+  state left = 5
+  func add() { left += 1 }
+}
+component App {
+  consume store
+  property most: int
+  state page = 0
+  func twice() -> Small {
+    if store.left < 10 { return store.left }
+    return 1
+  }
+  func changed() -> Small {
+    if store.left >= 10 { return 1 }
+    store.add()
+    return store.left
+  }
+  func given() -> Small {
+    if most >= 10 { return 1 }
+    page = 100
+    return most
+  }
+  func given_later() -> Small {
+    if most >= 10 { return 1 }
+    store.add()
+    return most
+  }
+  mount { let _ = twice() + changed() + given() + given_later() }
+  Text("$page")
+}
+>> refine.unproved 10:34 `m["b"] ?? 0`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, it is 10 when `m["b"]` is 10
+>>   note: an `if` with the condition shows it, and `Small.from(m["b"] ?? 0)` gives a `Small?`, which is `none` for other values
+>> refine.unproved 15:45 `xs`: this is never a `Smalls`, which is only for `forall x in self { x < 10 }`
+>>   note: an `if` with the condition shows it, and `Smalls.from(xs)` gives a `Smalls?`, which is `none` for other values
+>> refine.unproved 16:45 `xs`: this is never a `Smalls`, which is only for `forall x in self { x < 10 }`
+>>   note: an `if` with the condition shows it, and `Smalls.from(xs)` gives a `Smalls?`, which is `none` for other values
+>> refine.unproved 17:45 `xs`: this is never a `Smalls`, which is only for `forall x in self { x < 10 }`
+>>   note: an `if` with the condition shows it, and `Smalls.from(xs)` gives a `Smalls?`, which is `none` for other values
+>> refine.unproved 25:18 `m`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(m)` gives a `Small?`, which is `none` for other values
+>> refine.unproved 45:18 `left`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(left)` gives a `Small?`, which is `none` for other values
+>> refine.unproved 55:12 `most`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(most)` gives a `Small?`, which is `none` for other values
+
+## an assignment to a state ends what is known about values that are computed from it
+type Small = int where self < 10
+component App {
+  state left = 5
+  state page = 0
+  state get: () -> int = () => 1
+  computed half = left / 2
+  computed quarter = half / 2
+  computed got = get()
+  func third() -> int = left / 3
+  computed ninth = third() / 3
+  func other() -> Small {
+    if quarter + ninth >= 10 { return 1 }
+    page = 100
+    return quarter + ninth
+  }
+  func same() -> Small {
+    if quarter >= 10 { return 1 }
+    left = 100
+    return quarter
+  }
+  func by_function() -> Small {
+    if ninth >= 10 { return 1 }
+    left = 100
+    return ninth
+  }
+  func by_value() -> Small {
+    if got >= 10 { return 1 }
+    page = 100
+    return got
+  }
+  mount { let _ = other() + same() + by_function() + by_value() }
+  Text("$page")
+}
+>> refine.unproved 19:12 `quarter`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(quarter)` gives a `Small?`, which is `none` for other values
+>> refine.unproved 24:12 `ninth`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(ninth)` gives a `Small?`, which is `none` for other values
+>> refine.unproved 29:12 `got`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(got)` gives a `Small?`, which is `none` for other values
+
+## a loop that changes what was known in front of it, by itself or through a call
+type Small = int where self < 10
+service store { func run(act: () -> void) { act() } }
+func need(it: Small) -> int = it
+component App {
+  consume store
+  state left = 5
+  func by_itself() -> int {
+    if left >= 10 { return 1 }
+    for _ in 0..1 {
+      let _ = need(left)
+      left = 100
+    }
+    return 1
+  }
+  func through_a_call() -> int {
+    if left >= 10 { return 1 }
+    while left > 3 {
+      let _ = need(left)
+      store.run(() => { left -= 1 })
+    }
+    return 1
+  }
+  func of_a_variable() -> int {
+    var low = left
+    if low >= 10 { return 1 }
+    for _ in 0..1 {
+      for _ in 0..1 { let _ = need(low) }
+      low = 100
+    }
+    return 1
+  }
+  func after_a_value() -> int {
+    if left >= 10 { return 1 }
+    for i in 0..1 {
+      left = i * 100
+      let _ = need(left)
+    }
+    return 1
+  }
+  func behind() -> int {
+    if left >= 10 { return 1 }
+    for i in 0..1 { left = i }
+    return need(left)
+  }
+  mount { let _ = by_itself() + through_a_call() + of_a_variable() + after_a_value() + behind() }
+  Text("$left")
+}
+>> refine.unproved 10:20 `left`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(left)` gives a `Small?`, which is `none` for other values
+>>   note: the loop can change `left`, so what was known before the loop holds only in its first round
+>> refine.unproved 18:20 `left`: this can be above 9, and `Small` is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(left)` gives a `Small?`, which is `none` for other values
+>>   note: the loop can change `left`, so what was known before the loop holds only in its first round
+>> refine.unproved 27:36 `low`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(low)` gives a `Small?`, which is `none` for other values
+>>   note: the loop can change `low`, so what was known before the loop holds only in its first round
+>> refine.unproved 36:20 `left`: this can be up to 100, and `Small` is only for `self < 10`
+>>   note: for example, it is 100 when `i` is 1
+>>   note: an `if` with the condition shows it, and `Small.from(left)` gives a `Small?`, which is `none` for other values
+>> refine.unproved 43:17 `left`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(left)` gives a `Small?`, which is `none` for other values
+
+## a function that is handed on reads states
+type Small = int where self < 10
+func need(it: Small) -> int = it
+func apply(get: () -> int) -> int = get()
+struct Holder { get: () -> int }
+extend Holder { func read() -> int = get() }
+trait Reads { func reads() -> int }
+extend Holder: Reads { func reads() -> int = get() }
+func via<T: Reads>(it: T) -> int = it.reads()
+component App {
+  state left = 5
+  func by_call() -> int {
+    let get = () => left
+    if apply(get) >= 10 { return 1 }
+    let same = need(apply(get))
+    left = 100
+    return same + need(apply(get))
+  }
+  func by_method() -> int {
+    let h = Holder(get: () => left)
+    if h.read() >= 10 { return 1 }
+    let same = need(h.read())
+    left = 100
+    return same + need(h.read())
+  }
+  func by_trait() -> int {
+    let h = Holder(get: () => left)
+    if h.reads() >= 10 { return 1 }
+    left = 100
+    return need(h.reads())
+  }
+  func by_generic() -> int {
+    let h = Holder(get: () => left)
+    if via(h) >= 10 { return 1 }
+    left = 100
+    return need(via(h))
+  }
+  func without(xs: List<int>) -> int {
+    if xs.count >= 10 { return 1 }
+    left = 100
+    return need(xs.count)
+  }
+  Button("$left", on click => print("${by_call() + by_method() + by_trait() + by_generic() + without([1])}"))
+}
+
+## a function with needs under another name
+type Pos = int where self >= 1
+func need(it: Pos) -> int = it
+service store {
+  state left = 5
+  func take() { left = 0 }
+}
+func zap() needs { store } { store.take() }
+component App {
+  consume store
+  state label = 5
+  func go() { let act = zap; act() }
+  func looks() -> int = label
+  func a() -> int {
+    if store.left < 1 { return 1 }
+    go()
+    return need(store.left)
+  }
+  func b() -> int {
+    if store.left < 1 { return 1 }
+    let _ = looks()
+    return need(store.left)
+  }
+  Button("$label", on click => print("${a() + b()}"))
+}
+
+## functions of another language may call what they are given, and give something else each time
+type Pos = int where self >= 1
+func need(it: Pos) -> int = it
+extern js "./files.js" {
+  func ask() -> int
+  func now(act: () -> void)
+  func told(n: int) -> int
+}
+component App {
+  property given: () -> void = () => {}
+  state left = 5
+  func set() { left = 0 }
+  func pick() -> int = ask()
+  func deep() -> int = pick() + 1
+  func by_value() -> int {
+    if left < 1 { return 1 }
+    let act = () => { left = 0 }
+    now(act)
+    return need(left)
+  }
+  func by_name() -> int {
+    if left < 1 { return 1 }
+    now(set)
+    return need(left)
+  }
+  func by_property() -> int {
+    if left < 1 { return 1 }
+    now(given)
+    return need(left)
+  }
+  func with_a_number() -> int {
+    if left < 1 { return 1 }
+    let _ = told(3)
+    return need(left)
+  }
+  func twice() -> int { if pick() >= 1 { return need(pick()) }; return 1 }
+  func deeper() -> int { if deep() >= 1 { return need(deep()) }; return 1 }
+  Button("$left", on click => print("${by_value() + by_name() + by_property() + with_a_number() + twice() + deeper()}"))
+}
+
+## what views see of the code around them can get another value
+type Pos = int where self >= 1
+func need(it: Pos) -> int = it
+func width(n: Pos) -> px = 1px * (10 / n)
+func waits(n: int, sure: Pos, tell: (int) -> void) -> View needs { clock } = Column {
+  if n >= 1 {
+    Button("now", on click => tell(need(n)))
+    Button("later", on click { await clock.sleep(1s); tell(need(n)) })
+    Button("sure", on click { await clock.sleep(1s); tell(need(sure)) })
+  }
+}
+func leaves(n: int) -> View = Column {
+  if n >= 1 { Box(exit: Transition(offset_x: width(n))) { Text("shown ${need(n)}") } }
+}
+component App {
+  consume clock
+  state left = 5
+  Column {
+    waits(left, sure: 1, tell: n => { left = n })
+    leaves(left)
+  }
 }

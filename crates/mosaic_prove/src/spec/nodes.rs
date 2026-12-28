@@ -50,8 +50,11 @@ impl Machine<'_> {
     fn is_shown(&mut self, id: NodeId, around: NodeId) -> Formula {
         let mut when = Formula::TRUE;
         if self.g.node(around).kind == NodeKind::Custom {
-            let why = self.g.cx.note("which children a `layout` shows");
-            when = when & self.g.cx.loose_truth(why);
+            let placed = self.g.is_placed(id, around);
+            when = placed.unwrap_or_else(|| {
+                let why = self.g.cx.note("which children a `layout` shows");
+                self.g.cx.loose_truth(why)
+            });
         }
         if self.g.node(id).kind == NodeKind::Layer {
             when = when & self.layer_is_open(id);

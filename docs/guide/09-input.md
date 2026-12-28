@@ -128,11 +128,9 @@ Mostly a handler is for some keys only. Then say which with `if`, as many times 
 ```mosaic
 export component Counter {
   state at = 0
-  Box(
-    focusable: true,
-    on key(k) if k.is(.escape) => at = 0,
-    on key(k) if let step = way(k) => at += step,
-  ) { "$at" }
+  Box(focusable: true, on key(k) if k.is(.escape) => at = 0, on key(k) if let step = way(k) => at += step) {
+    "$at"
+  }
   func way(k: Key) -> int? = if k.is(.up) { 1 } else if k.is(.down) { -1 } else { none }
 }
 ```
@@ -296,6 +294,8 @@ export component App {
 It is a small machine with **phases**. The first one, `idle`, is where it waits. `go` changes to another. In `pressed` it isn't clear yet whether this becomes a click or a swipe. When the finger has moved ten pixels to the side, it is a swipe: `claim()` takes the press for this gesture alone, so nothing scrolls and no click follows.
 
 There is a button with a cross, too. Not everybody can swipe, and nobody can see that it is possible.
+
+This shows how a gesture is made. For the rows of a list there is `SwipeRow`, which shows actions behind the row and has a menu with the same ones.
 
 ---
 

@@ -1,0 +1,12 @@
+//! paint 354 460 --click 'button:Label'
+
+export component Preview {
+  state tint: Color? = #2563eb
+  Column(pad_x: space.xl) {
+    ColorField(
+      label: "Label",
+      value: bind tint,
+      swatches: [("Red", #dc2626), ("Green", #16a34a), ("Blue", #2563eb), ("Gray", #64748b)],
+    )
+  }
+}

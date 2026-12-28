@@ -102,7 +102,7 @@ component PlacePage {
 
 ![Three links, below them the title "Read" and the words "Emma, Dune"](places.png)
 
-For a program with several places, `SidebarLayout` has a column with `NavItem`s, which becomes a menu on a narrow screen. `Tabs` changes between parts of one page, `Breadcrumbs` shows the way back.
+For a program with several places, `SidebarLayout` has a column with `NavItem`s, which becomes a menu on a narrow screen. With `main_places: Row { NavItem(…) … }`, the most important ones also stand in a bar at the bottom there. `Tabs` changes between parts of one page, `Breadcrumbs` shows the way back.
 
 ## A page for each item
 
@@ -114,10 +114,7 @@ struct Dish {
   text: string
 }
 
-const dishes = [
-  Dish("Rice with beans", "From the pot."),
-  Dish("Lemon cake", "With a thick crust."),
-]
+const dishes = [Dish("Rice with beans", "From the pot."), Dish("Lemon cake", "With a thick crust.")]
 
 app Restaurant {
   site = "https://ana.example"
@@ -289,7 +286,7 @@ export component App {
 | Use | For |
 |---|---|
 | `Tooltip("…")` | The name of a button with only an icon. `IconButton` has one by itself |
-| `Menu`, `MenuButton` | A few things to do with something |
+| `Menu`, `MenuButton` | A few things to do with something. A `Submenu` in it holds more of them, and `Menu(at_pointer: true)` opens where the right button of the mouse was pressed |
 | `Popover` | A small form or an explanation |
 | `Sheet` | Details, or a longer task beside the page |
 | `Dialog` | A question that must be answered now |

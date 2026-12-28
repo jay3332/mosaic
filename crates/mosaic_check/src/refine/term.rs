@@ -136,8 +136,17 @@ pub enum Stability {
     Variable,
     /// Where it is assigned, at calls with effects and at `await`: states of components and services.
     State,
-    /// Whenever some state can change: computed values, properties, contexts.
+    /// At calls with effects and at `await`: properties. What a component assigns itself doesn't change them.
+    Given,
+    /// Whenever some state can change: computed values, contexts.
     Derived,
+}
+
+impl Stability {
+    /// Whether something that has effects can change it.
+    pub(super) fn follows_states(self) -> bool {
+        matches!(self, Self::State | Self::Given | Self::Derived)
+    }
 }
 
 /// A comparison.
@@ -254,6 +263,8 @@ pub(super) struct Info {
 pub(super) struct NameInfo {
     pub text: Symbol,
     pub stability: Stability,
+    /// For what is derived: the names of the states that it is made of, if they are known.
+    pub reads: Option<Box<[Symbol]>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -323,8 +334,20 @@ impl Terms {
     ) -> Term {
         let name = self.names.len() as u32;
         let text = text.into();
-        self.names.push(NameInfo { text, stability });
+        self.names.push(NameInfo {
+            text,
+            stability,
+            reads: None,
+        });
         self.add(Node::Name(name), kind, refinement)
+    }
+
+    /// Something derived is made of these states and of no other one, so an assignment to another one doesn't change it.
+    pub fn made_of(&mut self, term: Term, states: Vec<Symbol>) {
+        if let Node::Name(name) = self.node(term) {
+            let name = *name as usize;
+            self.names[name].reads = Some(states.into());
+        }
     }
 
     /// The value of a pure expression that arithmetic can't look into: a field, an item, a call. The same operation

@@ -1,7 +1,7 @@
 # Into an existing program: React, SwiftUI, Android, Qt
 
 Status: ready
-Updated: 2026-12-28 22:51 UTC
+Updated: 2026-12-28 22:52 UTC
 Paths: docs/guide/into-*.md, crates/mosaic_cli/tests/examples/embedded*, .github/workflows/build.yml, `as_library` in crates/mosaic_tools/src/build/mod.rs
 
 By the ninth machine: row 12 of [reach.md, section 7](../../design/reach.md#7-what-a-first-release-needs).
@@ -14,13 +14,11 @@ By the ninth machine: row 12 of [reach.md, section 7](../../design/reach.md#7-wh
 - `crates/mosaic_cli/tests/examples/embedded.py` takes the files out of the guides, builds a program around them and uses it. The job `embedded` in `build.yml` runs it, only when started by hand: `gh workflow run build.yml --ref <branch> -f only=embedded`.
 - **`mosaic build --lib --target android`** (or any other system) made a library for this computer and said nothing. It is refused now, and the message names the guide.
 
-- **The runtime of pages had two things called `typed`** since `focus.is_typing` (c3652efe3): the one in `focus.js` is `typesHere` now. With a command built for development, every page with a script that was tried ended in "mosaic itself is broken". `local/profile`, `local/controls` and `local/focus-rules` still have it, and need the commit "Give what focus.is_typing asks a name of its own".
-
 ## How it was tested
 
 The programs in the guides with `docs/guide/check.py` on the ninth machine: no problems. That includes the other variants that the texts mention: `theme:` by a value from outside, and JSON as a property.
 
-On GitHub, [run 52401079789](https://github.com/jay3332/mosaic/actions/runs/52401079789), with the files as they stand in the guides. In each, the title and two stars go in, a press on the fourth star comes out, and what follows from it goes in again:
+On GitHub, [run 52401079789](https://github.com/jay3332/mosaic/actions/runs/52401079789), with the files as they stand in the guides, before `local/profile` was taken in once more. In each, the title and two stars go in, a press on the fourth star comes out, and what follows from it goes in again:
 
 | | |
 |---|---|
