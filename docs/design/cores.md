@@ -366,7 +366,7 @@ It is in `std.threads`. `work` is a lambda that is written there, or the name of
    Everything that the work reads is what it was at the call: variables, states, computed values, properties, contexts, tokens, sizes and the language, also if a function reads them that the lambda calls. What changes later isn't seen. So there is nothing that two cores could change at the same time, and no word for guarding it.
 
    ```mosaic
-import std.threads.{in_background}
+   import std.threads.{in_background}
 
    async func count() {
      let total = spawn in_background(() => items.count)   // 3 items
@@ -674,8 +674,8 @@ export struct File {
 2. **Line by line:** `whole_lines: true`. The part ends behind its last line break. If there is none in it, the reading goes on to the next one, and at the end of the file it goes to the end. So no line and no character is cut, and the next part begins at `from + 1b * part.count`. (A line that is still being written can come in two parts.)
 
    ```mosaic
-import std.files.{FileError}
-import std.threads.{in_background}
+   import std.files.{FileError}
+   import std.threads.{in_background}
 
    async func count_lines(path: string) -> Result<int, FileError> needs { files } {
      var (at, lines) = (0b, 0)

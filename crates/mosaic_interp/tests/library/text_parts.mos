@@ -1,5 +1,7 @@
 //! Components that are parts of a text, and properties that hold such parts.
 
+import std.ui.{Base, Button}
+
 component Term {
   property word: string
   state is_open = false

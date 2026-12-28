@@ -367,7 +367,7 @@ component Files {
 - A `computed`, a `let` outside of the view and a handler belong to the place of their component. A function belongs to the place of the code that calls it:
 
   ```mosaic
-import std.ui.{Base}
+  import std.ui.{Base}
 
   func tone(is_late: bool) -> Color = if is_late { color.danger } else { color.text }
 

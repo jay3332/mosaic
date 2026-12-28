@@ -138,7 +138,7 @@ The #term[prelude] is what every module knows without an import. It has these na
   [`bool` `char` `string` `int` `int8` `int16` `int64` `uint8` `uint16` `uint32` `uint64` `float` `float32` `void` `never`], [types of the language],
   [`px` `fr` `deg` `Color` `Duration` `Ratio` `ByteSize`], [types of literals: `4px`, `1fr`, `90deg`, `#fff`, `2s`, `50%`, `5MB`],
   [`List` `Map` `Set`], [the types of `[…]` and `[a: b]`, and of what `for` goes through],
-  [`View`], [the type of what a component shows, and of slots],
+  [`View` `TextPart`], [the types of what a component shows, of slots, and of parts of a text],
   [`Equatable` `Hashable` `Codable` `Comparable` `Order` `Describable`], [traits that types have by themselves, or that `<` and `"$x"` stand for],
   [`Result` `Load`], [what `try` and `?` take, and what an `async computed` gives],
   [`image` `asset`], [files of the program],

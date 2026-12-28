@@ -420,6 +420,7 @@ component Page {
   }
 }
 app Main { window Main(title: "Parts") { Page() } }
+import std.ui.{Base}
 
 ## what is no part of a text
 component Term { property word: string; Span(word) }

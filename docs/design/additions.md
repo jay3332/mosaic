@@ -831,7 +831,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 - **Parts of a text** (65, L 15). A component whose outermost view is a `Span` can stand in a `Text`: `Code("ls")`, `Link("guide", href: …)`, or one's own. And a property of the type `TextPart` takes what a `Text` takes, so that a paragraph of one's own is written like this:
 
   ```mosaic
-import std.ui.{Base}
+  import std.ui.{Base}
 
   component Paragraph {
     property children: TextPart
