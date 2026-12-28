@@ -1,6 +1,6 @@
 # The prover decides more of the library
 Status: ready
-Updated: 2026-12-28 21:33 UTC
+Updated: 2026-12-28 22:37 UTC
 Paths: `crates/mosaic_prove`, `crates/mosaic_solver/src/near.rs`
 
 ## Done
@@ -15,8 +15,9 @@ The reason "how many lines the line breaks in a text make" was misleading: a mes
 - **What is too hard** (`Solver::cases_near`, `refute_near`). Where the solver runs out of steps, it looks for cases in which a part is wrong and the facts near it hold, and adds the facts that a case gets wrong, six times at most. These cases may be impossible, so each is run, and only a run in which the statement is wrong is an answer. No limit was raised.
 - An outside function gives equal answers in an example. That only restricts the search.
 - A message said "`note` isn't `none`" where it is `none` that makes a statement wrong.
-
 - Parts of a question that have a name are taken apart too. A fact says that a name is the same as what it means, so this changes no answer, but smaller parts are easier.
+
+**Time.** With the examples for what is too hard, `Help` of `ports/drawing_board` took 10 s instead of 0.2 s, and 23 s on GitHub, which is over the limit of the library test. Finding the two examples took 0.1 s. The rest went into making them simple, with a run of the whole page for each of 64 strings, and into fixes, each of which was asked about to the end although one part was already too hard. Now strings are left out in groups, and a fix is given up at the first part that is too hard. That proves the same things, since all parts have to hold. Also, each part of a question is asked with few facts and then with all, before the next one, so that nothing is asked about parts for which no time is left. `Help` takes 2.2 s, and `PointerMenu`, the slowest one now, 6.4 s instead of 8.8 s. All 1143 components and kernels of the test get the same answers in the same words as before.
 
 ## How it was tested
 On Linux, after taking in the shared branch: all tests of `mosaic_prove` with `--features check` and of `mosaic_solver` pass, except those that are marked as ignored. Clippy has no warnings for either (`mosaic_prove` also without `check`), and `cargo check --workspace --tests` passes. The tests of other crates and other systems weren't run.
