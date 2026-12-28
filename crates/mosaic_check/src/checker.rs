@@ -457,6 +457,7 @@ impl<'a> Checker<'a> {
                 self.crosswise_calls();
                 self.lost_changes();
                 self.idle_watches();
+                self.unmet_conditions();
                 self.unheard_events();
             }
             self.check_themes();

@@ -52,14 +52,14 @@ A program runs in #term("turn")[turns]. Each turn has one #term[cause]. These ar
 #algorithm("Turn", takes: [a cause])[
   + Do what the cause asks for: make or remove instances, call a handler, continue a task, or set cells. Code runs until it returns or waits.
   + Finish the turn. Repeat this, each time being one _round_:
-    + While the ready queue isn't empty, take its first task away and continue it.
+    + While the ready queue isn't empty, take its first task away and continue it. When it is empty, ask the conditions of the calls of `until` that wait, the oldest call first (#sec("async-until")). End the first one that gives `true`, continue the task that awaits it, and begin this step again.
     + Go through all watches: the instances in tree order, and in each its watches in the order of their declarations. Start each one that is due when its turn comes (#sec("execution-watches")).
     + Go through all `async computed` in the same way. Start each one that is due (#sec("async-load")).
     + If neither of the last two steps has started anything, update the views (#sec("execution-updates")).
-    + If no task is ready, no watch or `async computed` is due and no view code is out of date, the turn is over.
+    + If no task is ready, no condition of an `until` holds, no watch or `async computed` is due and no view code is out of date, the turn is over.
 ]
 
-#stop-rule("turn.endless")[After 100 rounds a turn isn't over, or a frame needs more than 100 turns in its step 3.]
+#stop-rule("turn.endless")[After 100 rounds a turn isn't over, 10 000 calls of `until` have ended in one turn, or a frame needs more than 100 turns in its step 3.]
 
 #limit("Rounds in a turn", "100")[A turn that needs a round 101 stops the program. Each turn counts from zero.]
 
@@ -67,7 +67,8 @@ As transitions, with $n$ for the number of the round, $L$ for the watches and `a
 
 #step($conf(C, "idle")$, $conf(op("run")(c, C), 1, "tasks")$, name: "X-Cause", when: $c "is the next cause"$)
 #step($conf(C, n, "tasks")$, $conf(op("continue")(k, C), n, "tasks")$, name: "X-Resume", when: $Q_C = [k] dot.c Q'$)
-#step($conf(C, n, "tasks")$, $conf(C, n, L, "no")$, name: "X-Look", when: $Q_C = [] "and" L = op("watches")(T_C) dot.c op("asyncs")(T_C)$)
+#step($conf(C, n, "tasks")$, $conf(op("continue")(k, C), n, "tasks")$, name: "X-Until", when: $Q_C = [] "and" k "awaits the oldest" code("until") "whose condition holds"$)
+#step($conf(C, n, "tasks")$, $conf(C, n, L, "no")$, name: "X-Look", when: $Q_C = [], "no condition holds, and" L = op("watches")(T_C) dot.c op("asyncs")(T_C)$)
 #step($conf(C, n, [r] dot.c L, s)$, $conf(op("start")(r, C), n, L, "yes")$, name: "X-Start", when: $op("due")(r, C)$)
 #step($conf(C, n, [r] dot.c L, s)$, $conf(C, n, L, s)$, name: "X-Skip", when: $not op("due")(r, C)$)
 #step($conf(C, n, [], "no")$, $conf(op("update")(C), n, "end")$, name: "X-Update")

@@ -116,6 +116,24 @@ async func quarter(n: int) -> int {
 "#,
     ),
     error(
+        "async.until_constant",
+        "This would wait for ever",
+        "`until` asks its condition again when a state changes, or something else that the program shows. A condition that reads nothing of that kind gives the same each time. A lambda has its own copy of a `var`, so that doesn't change either. The time isn't asked again and again: `clock.sleep` and `clock.until` wait for it.",
+        r#"
+import std.tasks.{until}
+
+async func pause() needs { clock } {
+  let end = clock.now().plus(300ms)
+  await until(() => clock.now() >= end)
+}
+"#,
+        r#"
+async func pause() needs { clock } {
+  await clock.sleep(300ms)
+}
+"#,
+    ),
+    error(
         "async.task_value",
         "The result isn't there yet",
         "An async function gives its result later, so the call itself can't be used as a value. Write `await` in front of it, and parentheses around both if something is done with the result right away: `(await load()).count`.",

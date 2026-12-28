@@ -157,6 +157,37 @@ component Weather {
 ```
 ]
 
+=== Until something holds <async-until>
+
+`until(holds)` of the module `std.tasks` calls `holds`, a function `() -> bool`. If it gives `true`, `until` ends at once, and no other code runs in between. Otherwise it waits:
+
++ `holds` is called again in each round of each turn, when no task is ready any more and before the watches (#sec("execution-turns")). So what holds only in the middle of a handler isn't seen.
++ Of several calls that wait, only one ends at a time: the one that has waited longest among those whose condition holds. The task that awaits it goes on in the same step. The others are asked again when that task has ended or waits, and no other task is ready.
+
+So after `await until(holds)`, `holds()` is still `true`. If the call of `until` is a part of something else that is awaited, as a work of `first`, the task around that goes on later, and other code can run before.
+
+#error-rule("async.until_constant")[Nothing that the condition of an `until` reads can change: it reads no state, property, context or token, and of services only the time.]
+
+#example[Of the clicks, one sends at a time, in the order of the clicks.
+```mosaic
+import std.tasks.{until}
+
+component Sender {
+  consume http
+  state is_sending = false
+  state sent = 0
+
+  Button(on click {
+    await until(() => !is_sending)
+    is_sending = true
+    defer is_sending = false
+    let _ = await http.get("/send")
+    sent += 1
+  }) { "Sent $sent" }
+}
+```
+]
+
 === How tasks run <async-running>
 
 A configuration has for each task $k$ a record $K(k)$ with its owner, its state and what is left to run. $op("left")(k)$ is the number of tasks that $k$ still waits for, and $op("for")(k)$ is the sequence of tasks that wait for $k$, in the order in which they began to.

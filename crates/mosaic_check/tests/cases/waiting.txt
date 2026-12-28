@@ -55,3 +55,43 @@ async func a() needs { clock } {
   task.cancel()
   task.abort()
 }
+
+## until something holds
+import std.tasks.{until}
+service desk { state is_free = false }
+component Waits {
+  consume clock, desk
+  property limit: int
+  state count = 0
+  computed twice = count * 2
+  func is_done() -> bool = twice > limit
+  async func fine(ready: () -> bool, numbers: List<int>) {
+    await until(() => count > 1)
+    await until(() => twice > numbers.count)
+    await until(is_done)
+    await until(ready)
+    await until(() => desk.is_free)
+    await until(() => clock.now().since(clock.now()) > 1s && count == 1)
+  }
+  async func constant(numbers: List<int>) {
+    var is_ready = false
+    let end = clock.now().plus(1s)
+    is_ready = numbers.count > 2
+    await until(() => is_ready)
+    await until(() => numbers.contains(2))
+    await until(() => clock.now() >= end)
+    await until(() => true)
+  }
+  Text("$count")
+}
+async func a() { await waitUntil(() => true) }
+async func b() { await waitFor(() => true) }
+
+## until without the import
+component Waits {
+  state is_busy = false
+  Button("Go", on click {
+    await until(() => !is_busy)
+    is_busy = true
+  })
+}

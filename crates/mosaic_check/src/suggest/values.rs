@@ -31,6 +31,7 @@ const MATH: &str = "Functions of one number are its members, as in `x.abs()`, `x
 const WAIT: &str = "`await clock.sleep(300ms)` waits, in an `async func`, a `watch`, a `mount` or a handler. To repeat something, wait in a loop: `while true { tick(); await clock.sleep(1s) }`.";
 const LIMIT: &str = "`import std.tasks.{within}` has it: `await within(5s, () => load())` gives `none` when it takes longer, and ends the work.";
 const FIRST: &str = "`import std.tasks.{first}` has it: `await first(() => a(), () => b())` gives the result of the first one that ends, also an error, and ends the others.";
+const UNTIL: &str = "`import std.tasks.{until}` has it: `await until(() => !is_saving)` goes on as soon as the condition holds.";
 const CANCEL: &str = "Work ends with the component that started it, and with the `watch` that did when it starts again. So a state says what should run, and a `watch` of that state does it.";
 const LATER: &str = "A `watch` does something a while after the last change, because it starts again with each one: `watch text { await clock.sleep(300ms); search(text) }`.";
 const PARSE: &str =
@@ -272,6 +273,8 @@ pub(super) const VALUES: &[Foreign] = &[
     near("timeout", "within(5s, () => load())", LIMIT),
     near("asyncio", "", SETTLED),
     near("race", "first(() => a(), () => b())", FIRST),
+    near("waitUntil", "until(() => !is_saving)", UNTIL),
+    near("waitFor", "until(() => !is_saving)", UNTIL),
     near("sleep", "clock.sleep(300ms)", WAIT),
     near("delay", "clock.sleep(300ms)", WAIT),
     near(

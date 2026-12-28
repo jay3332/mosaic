@@ -172,7 +172,7 @@ A work can't be `() => slow` with a named task. It must be `async () => await sl
 4. That promise is only for `until` awaited directly. Inside `first`, the caller goes on a little later.
 5. What is true only in the middle of a handler isn't seen, as with `watch`.
 6. A condition that reads no state can never change. New error `async.until_constant`: "nothing in this condition can change; to wait for a time, use `clock.sleep`".
-7. Two tasks that wake each other for ever stop the program with `turn.endless`, as `watch`es do. The limit for it is to be chosen when it is built.
+7. Two tasks that wake each other for ever stop the program with `turn.endless`, as `watch`es do. 10,000 calls of `until` in one turn are the limit.
 
 `until` is for the interface's thread. Between threads, `Shared.update(when:)` does this.
 
@@ -293,12 +293,12 @@ Works are followed like several functions awaited together today: as tasks of th
 | --- | --- | --- |
 | Web pages | `first` as a generator of about 10 lines. `until` is a list that is looked at in each round | 108 bytes for `first`, 92 for `until`, 199 for both (compressed, beside a page script of 4,222 bytes). Nothing without the import |
 | Native code | `first` is a task with several calls, like `map_async`, and a mark "one is enough" in the place where a call ends | 53 lines. 100,000 random programs gave what a model gives, without memory errors or leaks. The random tests of today gave the same as before |
-| Native `until` | Next to the watches | Not tried |
+| Native `until` | A list in `task.c`, asked when no task is ready | 4,000 random programs against a model |
 | Interpreter, prover, checker | As above | Not tried |
 
 One thing stays true in native code: a task is never cancelled while it runs, because the losers always wait when the winner ends. A free `cancel()` would break that.
 
-**Built:** `first` and `within`, and the messages of section 12 that are about names. `until`, the rule of section 7, what the prover knows of `first`, and the messages about syntax (`select!`, `async let`, `for await`, a list of works) are not.
+**Built:** `first`, `within`, `until`, and the messages of section 12 that are about names. The rule of section 7, what the prover knows of `first`, and the messages about syntax (`select!`, `async let`, `for await`, a list of works) are not.
 
 Order: 1. the messages of section 12, which help today, 2. `first` and `within`, 3. `until`, 4. the rule of section 7, 5. the prover. The rule for channels goes into the design for threads now.
 

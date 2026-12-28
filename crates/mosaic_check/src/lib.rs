@@ -69,6 +69,7 @@ mod traits;
 mod types;
 mod unheard;
 mod unknown_member;
+mod unmet;
 mod unused;
 mod used;
 
