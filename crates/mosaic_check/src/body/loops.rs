@@ -79,8 +79,8 @@ impl<'a> Body<'_, 'a> {
         let iter_ast = iter;
         let (iter, item) = self.items(iter);
         let iter = iter.map(|iter| self.counted(iter));
+        let mut assigned = Assigned::default();
         if self.flow.is_on() {
-            let mut assigned = Assigned::default();
             assigned.in_block(body, &self.c.mutating);
             self.forget_assigned(&assigned);
         }
@@ -107,6 +107,8 @@ impl<'a> Body<'_, 'a> {
             }
             if let Some(iter) = &iter {
                 b.going_through(iter, &lowered.ir);
+                // The ends were worked out once, so from the second round on, a variable in them may have another value.
+                b.forget_assigned(&assigned);
             }
             b.frame().loops.push(false);
             let body = b.steps(body);

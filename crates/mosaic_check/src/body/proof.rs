@@ -6,7 +6,7 @@
 use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::{
     CellId, CellKind, Const, Conversion, Expr, ExprKind, Iter, LocalId, Pattern, PatternVar, Place,
-    PlaceRoot, PlaceStep, RefinedId, StmtKind, Ty, TyId, TypeTable,
+    PlaceRoot, PlaceStep, RefinedId, StmtKind, Ty, TyId, TypeTable, UnaryOp,
 };
 
 use super::assigned::Assigned;
@@ -16,7 +16,9 @@ use super::{Body, LocalName, VarId};
 use crate::comps::Change;
 use crate::consts::PendingProof;
 use crate::hash::Map;
-use crate::refine::{Compare, Facts, Kind, Misfit, Number, Range, Stability, Term, Verdict, fits};
+use crate::refine::{
+    Compare, Facts, Kind, Misfit, Number, Range, Stability, Term, Terms, Verdict, fits,
+};
 
 /// The facts at the place that is being checked.
 pub(super) struct Flow {
@@ -49,6 +51,16 @@ impl Flow {
     /// Goes on with other facts, and gives those that held so far.
     pub fn back(&mut self, facts: Facts) -> Facts {
         std::mem::replace(&mut self.facts, facts)
+    }
+
+    /// What a cell stands for, if anything asked for it.
+    pub fn cell(&self, cell: CellId) -> Option<Term> {
+        self.cells.get(&cell).copied()
+    }
+
+    /// Ends the facts about a variable.
+    pub fn forget(&mut self, terms: &Terms, variable: Term) {
+        self.facts.forget(terms, variable);
     }
 
     /// Goes on after branches that started with `before`. Only those whose end is reached are given.
@@ -159,12 +171,22 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// What a value stands for that was worked out just now. If it has changed something that it has read, too, nothing is known.
+    fn value_term(&mut self, value: &Expr) -> Term {
+        let term = self.reader().term(value);
+        let changes = self.changes_of(value);
+        if self.rests_on(term, &changes) {
+            return self.reader().fresh(value.ty);
+        }
+        term
+    }
+
     /// After `let x = value`.
     pub(super) fn has_value(&mut self, var: VarId, value: &Expr) {
         if !self.flow.on {
             return;
         }
-        let term = self.reader().term(value);
+        let term = self.value_term(value);
         if let Some(place) = self.flow.vars.get(&var) {
             self.flow.facts.set(&mut self.c.terms, *place, term);
         }
@@ -179,11 +201,27 @@ impl<'a> Body<'_, 'a> {
         if holds {
             self.bind_in(condition);
         }
-        let term = self.reader().term(condition);
-        if holds {
-            self.flow.facts.assume(&mut self.c.terms, term);
-        } else {
-            self.flow.facts.assume_not(&mut self.c.terms, term);
+        self.assume_halves(condition, holds);
+    }
+
+    /// The halves of `a && b` are worked out one after the other, and `b` may change what `a` is about.
+    fn assume_halves(&mut self, condition: &Expr, holds: bool) {
+        match (&condition.kind, holds) {
+            (ExprKind::And(a, b), true) | (ExprKind::Or(a, b), false) => {
+                self.assume_halves(a, holds);
+                let changes = self.changes_of(b);
+                self.end_changed(&changes);
+                self.assume_halves(b, holds);
+            }
+            (ExprKind::Unary(UnaryOp::Not, of), _) => self.assume_halves(of, !holds),
+            _ => {
+                let term = self.value_term(condition);
+                if holds {
+                    self.flow.facts.assume(&mut self.c.terms, term);
+                } else {
+                    self.flow.facts.assume_not(&mut self.c.terms, term);
+                }
+            }
         }
     }
 
@@ -211,6 +249,8 @@ impl<'a> Body<'_, 'a> {
             ty: value.ty,
         };
         let condition = reader.pattern(subject, pattern, &mut bound);
+        let changes = self.changes_of(value);
+        bound.retain(|(_, term)| !self.rests_on(*term, &changes));
         for (var, term) in bound {
             let name = match var {
                 PatternVar::Local(local) => self.frame().terms.get(&local).copied(),
@@ -220,7 +260,7 @@ impl<'a> Body<'_, 'a> {
                 self.flow.facts.set(&mut self.c.terms, name, term);
             }
         }
-        if assume {
+        if assume && !self.rests_on(condition, &changes) {
             self.flow.facts.assume(&mut self.c.terms, condition);
         }
     }
@@ -248,8 +288,11 @@ impl<'a> Body<'_, 'a> {
                 },
                 Pattern::Bind(var),
             ) => {
-                let mut reader = self.reader();
-                let (low, high) = (reader.term(start), reader.term(end));
+                let (mut low, high) = (self.value_term(start), self.value_term(end));
+                let changes = self.changes_of(end);
+                if self.rests_on(low, &changes) {
+                    low = self.reader().fresh(start.ty);
+                }
                 let how = if *exclusive { Compare::Lt } else { Compare::Le };
                 (*var, low, high, how)
             }
@@ -291,6 +334,7 @@ impl<'a> Body<'_, 'a> {
         if !self.flow.on {
             return;
         }
+        let value = value.map(|v| self.value_term(v));
         let mut reader = self.reader();
         let root = match place.root {
             PlaceRoot::Local(local) => reader.locals.get(&local).copied(),
@@ -299,7 +343,6 @@ impl<'a> Body<'_, 'a> {
         let Some(root) = root else {
             return;
         };
-        let value = value.map(|v| reader.term(v));
         // Only paths of fields have a type that is known here; an item is found by its position.
         let mut target = root;
         let mut is_exact = true;
@@ -340,8 +383,14 @@ impl<'a> Body<'_, 'a> {
             self.assigned(place, Some(value));
             return;
         }
-        let mut reader = self.reader();
-        let (target, value) = (reader.term(read), reader.term(value));
+        let target = self.reader().term(read);
+        let changes = self.changes_of(value);
+        if self.rests_on(target, &changes) {
+            // Its positions were worked out before.
+            self.assigned(place, None);
+            return;
+        }
+        let value = self.value_term(value);
         self.flow.facts.set(&mut self.c.terms, target, value);
     }
 
@@ -435,7 +484,7 @@ impl<'a> Body<'_, 'a> {
         let Some(refinement) = self.c.refinement(id) else {
             return;
         };
-        let term = self.reader().term(value);
+        let term = self.value_term(value);
         let Err(misfit) = fits(&mut self.c.terms, &self.flow.facts, term, refinement) else {
             return;
         };

@@ -396,7 +396,9 @@ impl<'a> Body<'_, 'a> {
         let before = self.flow.fork();
         self.assume(&left, op == Op::And);
         let right = self.condition(b);
-        self.flow.back(before);
+        // What the right side has changed isn't known any more, whether it ran or not.
+        let after = self.flow.fork();
+        self.flow.join(before, &[after]);
         let is_wrong = |e: &Expr| matches!(e.kind, ExprKind::Error);
         if is_wrong(&left) && is_wrong(&right) {
             self.not_conditions(op, reported, span, want);

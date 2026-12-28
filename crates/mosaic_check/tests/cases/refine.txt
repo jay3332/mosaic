@@ -462,3 +462,105 @@ component Page {
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(count)` gives a `Pos?`, which is `none` for other values
 >>   note: the code of `exit` runs once more when the view leaves, and then the conditions around the view may no longer hold: ask for them in this code, as in `if … { … } else { … }`
+
+## what a condition is about can change in it
+type Pos = int where self > 0
+func take(mutating n: int) -> int { n -= 1; return n }
+func both(start: int) -> Pos {
+  var n = start
+  if n > 0 && take(&n) > -5 { return n }
+  return 1
+}
+func left_out(start: int) -> Pos {
+  var n = start
+  if n <= 0 || take(&n) < -5 { return 1 }
+  return n
+}
+func otherwise(start: int) -> Pos {
+  var n = start
+  if n <= 0 { return 1 }
+  if take(&n) > 5 { return 1 }
+  return n
+}
+func half_run(start: int, other: int) -> Pos {
+  var n = start
+  if n <= 0 { return 1 }
+  let _ = other > 0 && take(&n) > 3
+  return n
+}
+func guard(start: int, other: int) -> Pos {
+  var n = start
+  if n <= 0 { return 1 }
+  return match other { case 1 if take(&n) > 3 => 1, case _ => n }
+}
+func value(start: int) -> Pos {
+  var n = start
+  let m = if n > 0 && take(&n) > -5 { n } else { 1 }
+  return m
+}
+func right(start: int) -> Pos {
+  var n = start
+  if take(&n) > -5 && n > 0 { return n }
+  return 1
+}
+component Counter {
+  state count = 5
+  func down() -> int { count -= 1; return count }
+  Button("Down", on click => {
+    if count > 0 && down() > -5 { show(count) }
+  })
+}
+func show(n: Pos) { print("$n") }
+>> refine.unproved 5:38 `n`: nothing here shows that this is a `Pos`, which is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(n)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 11:10 `n`: nothing here shows that this is a `Pos`, which is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(n)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 17:10 `n`: nothing here shows that this is a `Pos`, which is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(n)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 23:10 `n`: nothing here shows that this is a `Pos`, which is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(n)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 28:63 `n`: nothing here shows that this is a `Pos`, which is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(n)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 33:10 `m`: nothing here shows that this is a `Pos`, which is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(m)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 44:40 `count`: nothing here shows that this is a `Pos`, which is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(count)` gives a `Pos?`, which is `none` for other values
+
+## the ends of a loop can change in it
+type Pos = int where self > 0
+func down(from: int) -> List<Pos> {
+  var n = from
+  var all: List<Pos> = []
+  for i in 0..<n {
+    all.push(n - i)
+    n = 0
+  }
+  return all
+}
+func fewer(items: List<int>) -> List<Pos> {
+  var rest = items
+  var all: List<Pos> = []
+  for (i, item) in rest.enumerated() {
+    all.push(rest.count - i)
+    if item > 0 { let _ = rest.pop() }
+  }
+  return all
+}
+func right(from: int) -> List<Pos> {
+  var n = from
+  var all: List<Pos> = []
+  for i in 0..<n { all.push(n - i) }
+  for i in 0..<n {
+    all.push(i + 1)
+    n = 0
+  }
+  if n > 0 { all.push(n) }
+  return all
+}

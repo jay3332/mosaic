@@ -87,7 +87,8 @@ impl<'a> Checker<'a> {
 }
 
 impl Reader<'_, '_> {
-    fn fresh(&mut self, ty: TyId) -> Term {
+    /// A value of a type that nothing is known about.
+    pub(super) fn fresh(&mut self, ty: TyId) -> Term {
         let kind = self.c.kind_of(ty);
         let refinement = self.c.refinement_of(ty);
         self.c.terms.fresh(kind, refinement)
