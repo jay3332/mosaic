@@ -29,6 +29,6 @@ Ordered by how much it hurts somebody who has a program.
 5. **A view for windows of others**: `native.md`, section on libraries, promises "a native child view", and `view.h` has none.
 6. **The size that an instance would like** isn't told: something like `mosaic_natural(view, width, &height)`.
 7. **`Ask::Cursor` and `Ask::TextInput` are dropped** in `embed.rs` (`after`). So the pointer keeps its form, a phone wouldn't show its keyboard, and an input method can't show unfinished text or its window in the right place.
-8. **Lists of texts and of structs, and enums** can't cross to C as properties. JSON in a `string` works.
+8. **Lists of texts and of structs, enums, and optional numbers** can't cross to C as properties. JSON in a `string` works.
 9. A stop ends the whole process with code 70, also that of the program around the library. A function that hears of it first would let that program save.
 10. The files of a page have the same names in each version, so a server has to be told not to keep them.

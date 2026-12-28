@@ -98,7 +98,9 @@ def android(out):
     start.mkdir(exist_ok=True)
     (start / "settings.gradle").write_text("")
     run("gradle", "wrapper", "--gradle-version", "8.9", cwd=start)
-    environment = {**os.environ, "PATH": f"{MOSAIC.parent}{os.pathsep}{os.environ['PATH']}"}
+    # It doesn't run with the newest Java, and GitHub names the others so.
+    java = next((os.environ[name] for name in ("JAVA_HOME_17_X64", "JAVA_HOME_21_X64") if name in os.environ), os.environ.get("JAVA_HOME", ""))
+    environment = {**os.environ, "PATH": f"{MOSAIC.parent}{os.pathsep}{os.environ['PATH']}", "JAVA_HOME": java}
     print(run(start / "gradlew", "-p", folder, "--console=plain", ":app:assembleRelease", env=environment)[-1500:], end="")
     package = next(folder.glob("app/build/outputs/apk/release/*.apk"))
     run(adb, "install", "-r", package)

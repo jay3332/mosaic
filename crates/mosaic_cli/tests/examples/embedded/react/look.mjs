@@ -28,10 +28,10 @@ const look = async (name, address) => {
   await page.click('#title');
   await inside.getByText('Dune').waitFor();
   await chosen(4);
-  // Tab goes in, the arrow keys choose, and Tab goes out again.
+  // Tab goes in, the arrow up gives one more, and Tab goes out again.
   await page.keyboard.press('Tab');
   assert.equal(await focused(), 'iframe');
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowUp');
   await chosen(5);
   await page.keyboard.press('Tab');
   assert.equal(await focused(), 'wrong');

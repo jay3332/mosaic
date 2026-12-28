@@ -70,7 +70,7 @@ int main(int count, char **arguments) {
   before->setFocus();
   press(Qt::Key_Tab);
   CHECK(QApplication::focusWidget() == review);
-  press(Qt::Key_Right);
+  press(Qt::Key_Up);
   wait(100);
   CHECK(told == 5);
   press(Qt::Key_Tab);

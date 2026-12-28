@@ -348,7 +348,7 @@ target_link_libraries(shop PRIVATE Qt6::Widgets books)
 ## What is missing
 
 - **Screen readers** find nothing in the widget: the library tells nobody what is in its picture. `setAccessibleName` says at least what it is. If a program has to be usable with a screen reader, don't use this for anything that people need.
-- **Tab** goes to the first thing in the component and then to the next widget. Inside of the component, the library would go in a circle and never leave, so the class above doesn't ask it. The arrow keys work, as in the stars here. In a component with several fields, people reach the others only with the mouse.
+- **Tab** goes to the first thing in the component and then to the next widget. Inside of the component, the library would go in a circle and never leave, so the class above doesn't ask it. All other keys work: in the stars here, the arrow up gives one more. In a component with several fields, people reach the others only with the mouse.
 - **Its size** isn't known to Qt. Say it yourself, as with `setMinimumHeight` above.
 - The pointer keeps its form over links and text fields, and what an input method shows while somebody writes Chinese or Japanese appears only once it is finished.
 - `mosaic_open_window` and `mosaic_run` have a loop of their own. They are for programs without Qt, so don't call them here.
