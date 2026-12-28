@@ -6,6 +6,7 @@ const OPTIONAL: &str = "A value that may be missing has a `?` after its type: `s
 const FAILS: &str = "There are no exceptions. A function that can fail returns a `Result<T, E>`, where `E` is mostly an enum of your own.";
 const WAITS: &str =
     "An `async func` declares the type that it gives in the end: `async func load() -> Track`.";
+const TASK: &str = "An `async func` declares the type that it gives in the end: `async func load() -> Track`. A task can have a name, as in `let track = spawn load()`, but it can't be kept in a state: keep what should run.";
 const ANYTHING: &str = "Every value has a type that is known. For one of several kinds, declare an `enum` with a case for each.";
 const FUNCTION: &str =
     "The type of a function lists what it takes and gives: `(int, string) -> bool`.";
@@ -132,7 +133,7 @@ pub(super) const TYPES: &[Foreign] = &[
     near("Promise", "", WAITS),
     near("Future", "", WAITS),
     near("Deferred", "", WAITS),
-    near("Task", "", WAITS),
+    near("Task", "", TASK),
     near("Error", "", FAILS),
     near("Exception", "", FAILS),
     near("Throwable", "", FAILS),

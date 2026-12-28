@@ -29,6 +29,10 @@ const CONTEXT: &str = "Declare a `context` with a default, give it a value with 
 const PLATFORM: &str = "`system.platform()` is a text such as `\"web\"`, `\"ios\"` or `\"macos\"`.";
 const MATH: &str = "Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.";
 const WAIT: &str = "`await clock.sleep(300ms)` waits, in an `async func`, a `watch`, a `mount` or a handler. To repeat something, wait in a loop: `while true { tick(); await clock.sleep(1s) }`.";
+const LIMIT: &str = "`import std.tasks.{within}` has it: `await within(5s, () => load())` gives `none` when it takes longer, and ends the work.";
+const FIRST: &str = "`import std.tasks.{first}` has it: `await first(() => a(), () => b())` gives the result of the first one that ends, also an error, and ends the others.";
+const CANCEL: &str = "Work ends with the component that started it, and with the `watch` that did when it starts again. So a state says what should run, and a `watch` of that state does it.";
+const LATER: &str = "A `watch` does something a while after the last change, because it starts again with each one: `watch text { await clock.sleep(300ms); search(text) }`.";
 const PARSE: &str =
     "`int.parse(text)` and `float.parse(text)` give `none` if the text is not a number.";
 const TEXT: &str = "Values go into a text with `$`: `\"$count of ${items.count}\"`.";
@@ -41,7 +45,7 @@ const RANGE: &str = "`0..<n` leaves out the end, and `1..n` includes it.";
 const CHECK: &str = "`panic(\"…\")` stops the program with a message, and in a `test`, `expect` checks a condition.";
 const SCREEN: &str = "A component knows its own size: `if self.width >= 600px { … }`. What the system prefers is in `system`.";
 const PAGES: &str = "`router.path` is the current page, `router.push(\"/path\")` opens another, and `router.back()` goes back.";
-const SETTLED: &str = "`await (a(), b())` waits for several at once, and `await items.map_async(load)` does something for each part of a list.";
+const SETTLED: &str = "`await (a(), b())` waits for several at once, and `await items.map_async(load)` does something for each part of a list. `first` from `std.tasks` waits for the first of several.";
 const THEME: &str = "Colors come from the theme: `color.text`, `color.accent`, `color.surface`. Others are written `#3366ff` or `oklch(0.6, 0.2, 260)`.";
 const OK: &str = "`.ok(value)` and `.error(reason)` make a `Result`.";
 const EXPECT: &str =
@@ -256,6 +260,18 @@ pub(super) const VALUES: &[Foreign] = &[
     near("UserDefaults", "storage", STORE),
     near("setTimeout", "clock.sleep(300ms)", WAIT),
     near("setInterval", "clock.sleep(1s)", WAIT),
+    near("clearTimeout", "", CANCEL),
+    near("clearInterval", "", CANCEL),
+    near("AbortController", "", CANCEL),
+    near("AbortSignal", "", CANCEL),
+    near("CancellationToken", "", CANCEL),
+    near("debounce", "", LATER),
+    near("throttle", "", LATER),
+    near("withTimeout", "within(5s, () => load())", LIMIT),
+    near("withTimeoutOrNull", "within(5s, () => load())", LIMIT),
+    near("timeout", "within(5s, () => load())", LIMIT),
+    near("asyncio", "", SETTLED),
+    near("race", "first(() => a(), () => b())", FIRST),
     near("sleep", "clock.sleep(300ms)", WAIT),
     near("delay", "clock.sleep(300ms)", WAIT),
     near(

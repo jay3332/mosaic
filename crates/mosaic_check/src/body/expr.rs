@@ -21,7 +21,45 @@ impl<'a> Body<'_, 'a> {
         let outer = std::mem::replace(&mut self.task_ok, false);
         let value = self.expr(e, want);
         self.task_ok = outer;
+        if let Ty::Task(_) = self.c.kind(value.ty)
+            && self.takes_work(want)
+        {
+            return self.started_too_early(&value, e);
+        }
         self.as_value(value, e)
+    }
+
+    /// Whether a place expects an `async` function without parameters.
+    fn takes_work(&self, want: Want) -> bool {
+        let want = want.map(|ty| self.c.kind(self.c.below_optionals(ty)));
+        matches!(want, Some(Ty::Func { is_async: true, params, .. }) if params.is_empty())
+    }
+
+    /// `within(5s, load(1))`: the call has started its task before the function could.
+    fn started_too_early(&mut self, value: &Expr, e: &'a ast::Expr) -> Expr {
+        let diagnostic = Diagnostic::error(
+            "async.task_value",
+            e.span,
+            "a function is expected that starts the work, and this has started already",
+        );
+        self.report(if let ExprKind::Local(_) = value.kind {
+            diagnostic
+                .note("this task goes on, whatever happens to the one that waits for it")
+                .fix(
+                    FixStatus::Likely,
+                    "wait for it in a function",
+                    e.span.at_start(),
+                    "async () => await ".into(),
+                )
+        } else {
+            diagnostic.fix(
+                FixStatus::Certain,
+                "write the call as a function",
+                e.span.at_start(),
+                "() => ".into(),
+            )
+        });
+        self.error(e.span)
     }
 
     /// Reports an `if` without `else` whose value is needed.

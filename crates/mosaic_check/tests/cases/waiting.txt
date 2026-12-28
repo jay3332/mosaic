@@ -1,0 +1,57 @@
+Waiting for the first of several, and with a limit: `std.tasks`, and what people write for it out of habit.
+
+## the works are functions
+import std.tasks.{first, within}
+async func load(id: int) -> string needs { clock } {
+  await clock.sleep(1ms * id)
+  return "$id"
+}
+async func a() -> string? needs { clock } = await within(5s, load(1))
+async func b() -> string needs { clock } = await first(load(1), load(2))
+async func c() -> string? needs { clock } {
+  let task = spawn load(1)
+  return await within(5s, task)
+}
+async func d() -> string? needs { clock } {
+  let task = spawn load(1)
+  return await within(5s, async () => await task)
+}
+
+## without the import
+async func load(id: int) -> string needs { clock } {
+  await clock.sleep(1ms * id)
+  return "$id"
+}
+async func a() -> string? needs { clock } = await within(5s, () => load(1))
+async func b() -> string needs { clock } = await first(() => load(1), () => load(2))
+
+## names from other languages
+async func load(id: int) -> string needs { clock } {
+  await clock.sleep(1ms * id)
+  return "$id"
+}
+async func a() needs { clock } { print(await Promise.race([load(1), load(2)])) }
+async func b() needs { clock } { print(await withTimeout(5s, () => load(1))) }
+async func c() needs { clock } { print(await asyncio.wait_for(load(1), 5)) }
+async func d() needs { clock } { print(await race(load(1), load(2))) }
+component Search {
+  consume clock
+  state text = ""
+  state job: Task<string>? = none
+  state control = AbortController()
+  Button("Go", on click => {
+    clearTimeout(1)
+    debounce(() => load(1), 300)
+  })
+}
+
+## nothing cancels a task
+async func load(id: int) -> string needs { clock } {
+  await clock.sleep(1ms * id)
+  return "$id"
+}
+async func a() needs { clock } {
+  let task = spawn load(1)
+  task.cancel()
+  task.abort()
+}

@@ -306,14 +306,14 @@ impl<'a> Body<'_, 'a> {
             let end = member.find(|c: char| !c.is_alphanumeric() && c != '_');
             &member[..end.unwrap_or(member.len())]
         });
-        if name == Some("cancel")
+        if let Some(name @ ("cancel" | "abort")) = name
             && self
                 .c
-                .value_members(result, Symbol::new("cancel"), &self.env)
+                .value_members(result, Symbol::new(name), &self.env)
                 .is_empty()
         {
             return diagnostic.note(
-                "nothing cancels a task from outside: it ends with the instance that it belongs to, or with the `watch` that started it",
+                "nothing cancels a task from outside: it ends with the instance that it belongs to, or with the `watch` that started it. So change the state that such a `watch` follows",
             );
         }
         let gives_task = name.is_some_and(|name| self.is_async_member(result, name));
