@@ -238,6 +238,10 @@ export extend float {
   intrinsic func floored() -> float
   /// The nearest `float32`. Numbers that are too large become an infinity.
   intrinsic func to_float32() -> float32
+  /// Its 64 bits in the form of IEEE 754, for hashes and formats: `1.0.to_bits()` is `0x3ff0000000000000`. NaN has one pattern.
+  intrinsic func to_bits() -> uint64
+  /// The number with these bits.
+  static intrinsic func from_bits(bits: uint64) -> float
   /// Square root.
   intrinsic func sqrt() -> float
   /// Exactly `digits` decimals: `2.5.fixed(2)` is `"2.50"`. Halves go away from zero. Stops when
@@ -257,6 +261,10 @@ export extend float {
 }
 
 export extend float32 {
+  /// Its 32 bits in the form of IEEE 754: `float32(1).to_bits()` is `0x3f800000`. NaN has one pattern.
+  intrinsic func to_bits() -> uint32
+  /// The number with these bits.
+  static intrinsic func from_bits(bits: uint32) -> float32
   /// Square root.
   func sqrt() -> float32 = float(self).sqrt().to_float32()
   /// Largest whole number not above it, still a `float32`.

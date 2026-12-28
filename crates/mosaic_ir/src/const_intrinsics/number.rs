@@ -252,6 +252,16 @@ pub fn int64_from_float(value: f64) -> Option<i64> {
 pub fn int_from_float(value: f64) -> Option<i32> {
     to_int(value).filter(|i| f64::from(*i) == value)
 }
+/// `float.to_bits`. NaN has one pattern, whatever computed it.
+pub fn float_bits(value: f64) -> u64 {
+    let value = if value.is_nan() { f64::NAN } else { value };
+    value.to_bits()
+}
+/// `float32.to_bits`, in the same way.
+pub fn float32_bits(value: f32) -> u32 {
+    let value = if value.is_nan() { f32::NAN } else { value };
+    value.to_bits()
+}
 /// `float.round`: the nearest whole number, halves away from zero. `None`: stops.
 pub fn round(value: f64) -> Option<i32> {
     to_int(value.round())

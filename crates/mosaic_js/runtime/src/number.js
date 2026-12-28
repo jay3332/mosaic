@@ -47,6 +47,15 @@ export const bigToFloat32 = a => {
 /** `ByteSize * float`, `ByteSize / float`. */
 export const scaleBytes = a => (a = roundAway(a)) >= -(2 ** 63) && a < 2 ** 63 ? BigInt(a) : overflow();
 
+/** Eight bytes in which a number is written in one way and read in another. */
+export const eightBytes = new DataView(new ArrayBuffer(8));
+/** `to_bits()` of a `float`. NaN has one pattern, whatever computed it. */
+export const floatBits = a => a === a ? (eightBytes.setFloat64(0, a), eightBytes.getBigUint64(0)) : 0x7ff8000000000000n;
+export const floatOfBits = a => (eightBytes.setBigUint64(0, a), eightBytes.getFloat64(0));
+/** The same of a `float32`. */
+export const float32Bits = a => a === a ? (eightBytes.setFloat32(0, a), eightBytes.getUint32(0)) : 0x7fc00000;
+export const float32OfBits = a => (eightBytes.setUint32(0, a), eightBytes.getFloat32(0));
+
 // float to int. Each stops when the result is out of range or not a number.
 export const toInt32 = a => a >= -2147483648 && a <= 2147483647 ? a | 0 : stop('float.to_int', a + ' is not in the range of int');
 export const roundAway = a => { const t = Math.trunc(a); return Math.abs(a - t) >= .5 ? t + Math.sign(a) : t };

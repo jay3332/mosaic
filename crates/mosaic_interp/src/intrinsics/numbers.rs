@@ -78,14 +78,30 @@ pub(super) const TABLE: &Table = &[
         Now(|_, a| Ok(a[0].as_float().floor().into())),
     ),
     (
+        "float.from_bits",
+        Now(|_, a| Ok(f64::from_bits(a[0].as_uint64()).into())),
+    ),
+    (
         "float.parse",
         Now(|_, a| Ok(c::parse_float(a[0].as_str()).map(Value::Float).into())),
     ),
     ("float.round", Now(|_, a| whole(c::round, "round", &a[0]))),
     ("float.sqrt", Now(|_, a| Ok(a[0].as_float().sqrt().into()))),
     (
+        "float.to_bits",
+        Now(|_, a| Ok(Value::UInt64(c::float_bits(a[0].as_float())))),
+    ),
+    (
         "float.to_float32",
         Now(|_, a| Ok(f64::from(a[0].as_float() as f32).into())),
+    ),
+    (
+        "float32.from_bits",
+        Now(|_, a| Ok(f64::from(f32::from_bits(a[0].as_int() as u32)).into())),
+    ),
+    (
+        "float32.to_bits",
+        Now(|_, a| Ok(Value::Int(c::float32_bits(a[0].as_float() as f32).into()))),
     ),
     (
         "float.truncate",

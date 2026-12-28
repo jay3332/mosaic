@@ -23,6 +23,28 @@
 #define mos_fmaf fmaf
 #endif
 
+// `to_bits()` and `from_bits` of floats. NaN has one pattern, whatever computed it.
+MOS_INLINE uint64_t mos_f64_bits(double x) {
+  union { double x; uint64_t bits; } both;
+  both.x = x;
+  return x == x ? both.bits : UINT64_C(0x7ff8000000000000);
+}
+MOS_INLINE double mos_f64_of_bits(uint64_t bits) {
+  union { double x; uint64_t bits; } both;
+  both.bits = bits;
+  return both.x;
+}
+MOS_INLINE uint32_t mos_f32_bits(float x) {
+  union { float x; uint32_t bits; } both;
+  both.x = x;
+  return x == x ? both.bits : UINT32_C(0x7fc00000);
+}
+MOS_INLINE float mos_f32_of_bits(uint32_t bits) {
+  union { float x; uint32_t bits; } both;
+  both.bits = bits;
+  return both.x;
+}
+
 // `a + b`, `a - b`, `a * b` for one type: the result, or the program stops at `at`.
 #if defined(MOS_BUILTINS)
 #define MOS_CHECKED(S, T, Wide) \
