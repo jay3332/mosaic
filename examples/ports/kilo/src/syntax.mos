@@ -200,10 +200,12 @@ test "colors of a row" {
     ("inté int", ".....ttt", false),
     ("é1 é", "....", false),
   ] {
-    let got = highlight(text, false, syntax)
+    let got = highlight(text, open: false, syntax: syntax)
     expect got.kinds.map(k => if k is .plain { "." } else { k.name.slice(0, 1) }).join() == letters
     expect got.open == open
-    if let some = syntax { expect is_open_after(text, false, some) == open }
+    if let some = syntax {
+      expect is_open_after(text, open: false, syntax: some) == open
+    }
   }
 }
 
@@ -216,7 +218,7 @@ test "a row that starts in a comment" {
     ("\"*/ int", "ccc.ttt", false),
     ("a */1 /* b", "ccccn.cccc", true),
   ] {
-    let got = highlight(text, true, syntax)
+    let got = highlight(text, open: true, syntax: syntax)
     expect got.kinds.map(k => if k is .plain { "." } else { k.name.slice(0, 1) }).join() == letters
     expect got.open == open
   }
@@ -230,7 +232,7 @@ test "the syntax goes by the name of the file" {
 }
 
 test "text without a syntax is plain" {
-  let got = highlight("int x; /* 1", false, none)
+  let got = highlight("int x; /* 1", open: false, syntax: none)
   expect got == Highlight(List.filled(11, .plain), open: false)
 }
 

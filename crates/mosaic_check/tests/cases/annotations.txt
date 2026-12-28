@@ -6,8 +6,8 @@ func a() {
   let b = 1
   let c = 2
 }
->> warning name.unused 4:7 `c`: nothing uses `c`
->>   fix (likely): write `_`: 4:7 `c` -> `_`
+>> warning name.unused 4:7 `c`: nothing uses the name `c`
+>>   fix (likely): use `_` where a value isn't needed: 4:7 `c` -> `_`
 
 ## not what stands in braces
 @allow(name.unused, "soon")
@@ -15,9 +15,9 @@ func a() {
   let b = 1
 }
 >> warning annotation.unused 1:1 `@allow(name.unused, "soon")`: nothing here gives `name.unused`, so there is nothing to allow
->>   fix (certain): remove it: 1:1 `@allow(name.unused, "soon")⏎` -> ``
->> warning name.unused 3:7 `b`: nothing uses `b`
->>   fix (likely): write `_`: 3:7 `b` -> `_`
+>>   fix (certain): remove it: 1:1 `@allow(name.unused, "soon")…` -> ``
+>> warning name.unused 3:7 `b`: nothing uses the name `b`
+>>   fix (likely): use `_` where a value isn't needed: 3:7 `b` -> `_`
 
 ## what it takes
 func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "" }
@@ -35,6 +35,29 @@ func e() -> string = save("e", true)
 func f() -> string = save("f", true)
 @allow(call.unnamed, "why")
 func g() -> string = save("g", true)
+>> annotation.argument 2:8 `call.unnamed`: `@allow` needs a reason
+>>   note: whoever reads it later sees why the warning is wrong here: `@allow(layout.overflow, "it is meant to run off the edge")`
+>> warning call.unnamed 3:32 `true`: nobody sees here that `true` is `overwrite`
+>>   fix (certain): name it `overwrite`: 3:32 `` -> `overwrite: `
+>> annotation.argument 4:22 `" "`: `@allow` needs a reason, and this text is empty
+>>   note: whoever reads it later sees why the warning is wrong here: `@allow(layout.overflow, "it is meant to run off the edge")`
+>> warning call.unnamed 5:32 `true`: nobody sees here that `true` is `overwrite`
+>>   fix (certain): name it `overwrite`: 5:32 `` -> `overwrite: `
+>> annotation.argument 6:1 `@allow("why", call.unnamed)`: `@allow` takes the name of one warning and a reason
+>>   note: whoever reads it later sees why the warning is wrong here: `@allow(layout.overflow, "it is meant to run off the edge")`
+>> warning call.unnamed 7:32 `true`: nobody sees here that `true` is `overwrite`
+>>   fix (certain): name it `overwrite`: 7:32 `` -> `overwrite: `
+>> annotation.argument 8:1 `@allow`: `@allow` takes the name of one warning and a reason
+>>   note: whoever reads it later sees why the warning is wrong here: `@allow(layout.overflow, "it is meant to run off the edge")`
+>> warning call.unnamed 9:32 `true`: nobody sees here that `true` is `overwrite`
+>>   fix (certain): name it `overwrite`: 9:32 `` -> `overwrite: `
+>> annotation.argument 10:8 `call.unamed`: there is no warning `call.unamed`
+>>   fix (likely): use `call.unnamed`: 10:8 `call.unamed` -> `call.unnamed`
+>> warning call.unnamed 11:32 `true`: nobody sees here that `true` is `overwrite`
+>>   fix (certain): name it `overwrite`: 11:32 `` -> `overwrite: `
+>> annotation.argument 12:8 `type.mismatch`: `type.mismatch` is an error, and only warnings can be allowed
+>> warning call.unnamed 13:32 `true`: nobody sees here that `true` is `overwrite`
+>>   fix (certain): name it `overwrite`: 13:32 `` -> `overwrite: `
 
 ## inside of a component
 func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "" }
@@ -47,10 +70,18 @@ component A {
       save("b", true),
     )
     Text(save("c", true))
+    @allow(call.unnamed, "three") Row { Text(save(a, true)) }
   }
-  @allow(call.unnamed, "three") Row { Text(save(a, true)) }
 }
+>> warning call.unnamed 10:20 `true`: nobody sees here that `true` is `overwrite`
+>>   fix (certain): name it `overwrite`: 10:20 `` -> `overwrite: `
+>> warning annotation.unused 11:5 `@allow(call.unnamed, "three")`: nothing here gives `call.unnamed`, so there is nothing to allow
+>>   fix (certain): remove it: 11:5 `@allow(call.unnamed, "three") ` -> ``
+>> warning call.unnamed 11:54 `true`: nobody sees here that `true` is `overwrite`
+>>   fix (certain): name it `overwrite`: 11:54 `` -> `overwrite: `
 
 ## nothing is unused while there are errors
 @allow(name.unused, "why")
 func a() -> int = "b"
+>> type.mismatch 2:19 `"b"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("b")` reads a number, and gives `none` for other texts

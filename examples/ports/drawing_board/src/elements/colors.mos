@@ -115,13 +115,13 @@ export func color_label(text: string) -> string {
 }
 
 test "colors in the dark" {
-  expect ink("#ffffff", true) == #121212
-  expect ink("#1e1e1e", true) == #d3d3d3
-  expect ink("transparent", true) == Color.clear
-  expect ink("#e03131", true) == #ff8383
-  expect ink("#a5d8ff", true) == #154162
-  expect ink("#f08c00", true) == #b86200
-  expect ink("#e03131", false) == #e03131
+  expect ink("#ffffff", is_dark: true) == #121212
+  expect ink("#1e1e1e", is_dark: true) == #d3d3d3
+  expect ink("transparent", is_dark: true) == Color.clear
+  expect ink("#e03131", is_dark: true) == #ff8383
+  expect ink("#a5d8ff", is_dark: true) == #154162
+  expect ink("#f08c00", is_dark: true) == #b86200
+  expect ink("#e03131", is_dark: false) == #e03131
 }
 
 test "color texts" {

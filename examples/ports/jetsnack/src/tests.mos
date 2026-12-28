@@ -235,8 +235,8 @@ test "searching" {
 }
 
 test "what is shown below the search field" {
-  expect display_of("", false, []) == .categories
-  expect display_of("", true, snacks) == .suggestions
-  expect display_of("x", true, []) == .no_results
-  expect display_of("x", false, snacks) == .results
+  expect display_of("", searching_here: false, found: []) == .categories
+  expect display_of("", searching_here: true, found: snacks) == .suggestions
+  expect display_of("x", searching_here: true, found: []) == .no_results
+  expect display_of("x", searching_here: false, found: snacks) == .results
 }

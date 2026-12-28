@@ -121,6 +121,8 @@ const TOTAL: &[&str] = &[
     "float.sqrt",
     "float.to_float32",
     "float32.multiply_add",
+    "fonts_now",
+    "found",
     "func.once",
     "image.at",
     "image.bytes",
