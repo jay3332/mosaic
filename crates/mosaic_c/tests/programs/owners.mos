@@ -87,3 +87,58 @@ test "a task belongs to whoever has the function" {
   view.find(.button, "Turn").click()
   clock.advance(2s)
 }
+
+// A `defer` gives a variable a new value whose old one was given away before.
+
+func given_away_and_back(n: int) -> List<string> {
+  var q = ["a".repeated(n + 1)]
+  let h = q
+  print("${h.count}")
+  defer { q = h }
+  if n > 5 { return ["early".upper()] }
+  print("end")
+  return h
+}
+
+func back_before_a_jump(n: int) {
+  var q = ["a".repeated(n)]
+  let h = q
+  for i in 0..<n {
+    defer { q = h.map(x => "$x$i") }
+    if i == 1 { continue }
+    if i == 3 { break }
+    print("$i")
+  }
+  print(h.join("+"))
+}
+
+func read_after_a_jump(n: int) {
+  var q = ["b".repeated(n)]
+  let h = q
+  var i = 0
+  while i < n {
+    i += 1
+    q = ["new $i"]
+    defer { print(q.join("/")) }
+    if i == 2 { continue }
+    print("round $i")
+  }
+  print(h.join("+"))
+}
+
+func back_in_a_block(n: int) -> string {
+  var q = ["c".repeated(n)]
+  let h = q
+  if n > 1 {
+    defer { if h.count > 0 { q = ["in the block $n"] } }
+    print("block")
+  }
+  return "${h.count} ${q.join("-")}"
+}
+
+test "a new value in a defer" {
+  print("${given_away_and_back(1).count} ${given_away_and_back(9).count}")
+  back_before_a_jump(4)
+  read_after_a_jump(3)
+  print(back_in_a_block(2))
+}

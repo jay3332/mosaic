@@ -13,6 +13,7 @@ By the eighth machine, on top of `local/threads`. It contains `local/background-
 - **`print` and stops** come in the turn in which the value arrives, with the code, message and line of the work. A work that is cancelled before it begins never begins.
 - **Tests run in place**, so that they are the same each time. So do programs in a page, libraries, and programs from the compiler of Visual C++.
 - **Found on the way:** a finished native program with `in_background` and without tests didn't compile on `local/background-3`, because only tests included `work.h`. And 6 of 150 random programs were reported as wrong because their own text began with the sign that the comparison uses for itself.
+- **Found on the way, too:** a variable that had given its value away and got a new one in a `defer` never freed that one (natively). And `mosaic-fuzz shrink` ended without a word in the build that its README names, because finished builds abort at a panic: it has a profile of its own now, `--profile fuzz`.
 
 ## Measured
 
