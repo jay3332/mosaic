@@ -146,6 +146,29 @@ fn views_in_views() {
     none_doubles(&forms, true);
 }
 
+/// Calls without a type by themselves, where every call around them asks what is missing.
+#[test]
+fn calls_that_wait() {
+    const FUNCS: &str = "func same<A>(x: A) -> A = x
+func either<A>(a: List<A>, b: List<A>) -> List<A> = a.concat(b)
+";
+    let start = |code: &str| format!("{FUNCS}const a = {code}");
+    let starts = ["either([1], ", "[1] == same("].map(start);
+    let mut forms = Vec::new();
+    for start in &starts {
+        for (open, close) in [
+            ("same(", ")"),
+            ("either([], ", ")"),
+            ("either(", ", [])"),
+            ("either(b: [], a: ", ")"),
+            ("if true { ", " } else { [] }"),
+        ] {
+            forms.push(Form([start, open, "[]", close, ")\n"]));
+        }
+    }
+    none_doubles(&forms, true);
+}
+
 /// Whether a type can be compared, or be the key of a map, is asked once for each type and not on every way to it.
 #[test]
 fn types_in_types() {

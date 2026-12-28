@@ -1375,6 +1375,11 @@ fn parts_of_lists() {
 }
 
 #[test]
+fn values_that_wait_for_a_type() {
+    check_functions("waiting.mos", include_str!("library/waiting.mos"), "");
+}
+
+#[test]
 fn signs_of_types() {
     check_functions("signs.mos", include_str!("library/signs.mos"), "");
 }

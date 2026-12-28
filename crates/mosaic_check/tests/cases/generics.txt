@@ -161,8 +161,6 @@ const f = swap((1.5, -none))
 >>   note: write the type where the value goes, as in `let x: int? = none`
 >> type.unknown 7:31 `none`: nothing here says which type `none` has
 >>   note: write the type where the value goes, as in `let x: int? = none`
->> type.unknown 8:22 `none`: nothing here says which type `none` has
->>   note: write the type where the value goes, as in `let x: int? = none`
 >> type.unknown 9:22 `none`: nothing here says which type `none` has
 >>   note: write the type where the value goes, as in `let x: int? = none`
 >> type.unknown 10:23 `none`: nothing here says which type `none` has
@@ -188,6 +186,48 @@ func h(o: int?) -> bool {
 func i(o: int?) -> int? = flat(o, f: _ => none)
 >> warning call.unnamed 11:32 `true`: nobody sees here that `true` is `c`
 >>   fix (certain): name them `c` and `x`: 11:32 `` -> `c: `, 11:38 `` -> `x: `
+
+## a call whose type something beside it says
+enum Move { case leap, case crawl }
+enum Opt<A> { case some(A), case nothing }
+struct Input<A: Equatable> { held: List<A> = [] }
+struct Pair<A, B> { a: A, b: B }
+func count<A: Equatable>(first: A, inputs: List<Input<A>>) -> int = inputs.filter(i => i.held.contains(first)).count
+func value<A>(x: Opt<A>, or_else: A) -> A = match x { case some(value) => value, case nothing => or_else }
+func crossed<A, B>(x: List<Pair<A, B>>, y: B) -> (List<A>, B) = (x.map(p => p.a), y)
+func same<A>(x: A) -> A = x
+func one() -> Input<Move> = Input(held: [.leap])
+const a = count(Move.crawl, [Input(held: [.leap]), Input()])
+const b = count(inputs: [Input(held: [.leap])], first: Move.crawl)
+const c = one() == Input(held: [.leap]) || Input() == one() || Input() in [one()]
+const d: List<Input<Move>> = same([Input(), one(), same(Input(held: [.crawl]))])
+const e = ["a": Input(), "b": one()]
+const f = value(Opt.nothing, or_else: 3) + value(.some(1), or_else: 2) + value(.nothing, or_else: 2)
+const g = crossed([Pair(1, .leap), Pair(2, .crawl)], y: Move.leap)
+func h(o: Opt<int>, is_none: bool) -> bool = o == if is_none { Opt.nothing } else { Opt.some(3) }
+
+## a call that nothing gives a type
+enum Move { case leap, case crawl }
+struct Input<A: Equatable> { held: List<A> = [] }
+func both<A: Equatable>(a: Input<A>, b: Input<A>) -> bool = a == b
+func count<A: Equatable>(first: A, inputs: List<Input<A>>) -> int = inputs.filter(i => i.held.contains(first)).count
+const a = Input(held: [.leap])
+const b = both(Input(), Input())
+const c = Input() == Input()
+const d = [Input(), Input(held: [])]
+const e = count(3, [Input(held: [.leap])])
+const f = count(Move.leap, [Input(held: [3])])
+>> type.unknown 5:25 `leap`: nothing here says which type `.leap` belongs to
+>>   fix (likely): write `Move.leap`: 5:24 `` -> `Move`
+>> type.unknown 6:16 `Input`: nothing in this call says what `A` is
+>>   note: write it in `< >`, or give the result a type: `let x: … = Input(…)`
+>> type.unknown 7:11 `Input`: nothing in this call says what `A` is
+>>   note: write it in `< >`, or give the result a type: `let x: … = Input(…)`
+>> type.unknown 8:12 `Input`: nothing in this call says what `A` is
+>>   note: write it in `< >`, or give the result a type: `let x: … = Input(…)`
+>> type.unknown_implied 9:35 `leap`: `int` has nothing named `.leap`
+>>   note: it has `.least`, `.greatest`, `.wrapping`, `.from`, `.from_bits`, `.from_float`, `.parse` and `.zero`
+>> type.mismatch 10:17 `Move.leap`: this is a `Move`, and an `int` is expected
 
 ## a set and a map need keys
 struct Key { a: int, b: string }

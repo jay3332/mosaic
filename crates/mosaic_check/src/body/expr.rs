@@ -646,14 +646,21 @@ impl<'a> Body<'_, 'a> {
         if let Some(ty) = want {
             return (values.iter().map(|v| self.check(v, ty)).collect(), ty);
         }
+        self.joined_in(values, None)
+    }
+
+    /// Their join, where `place` is what is known of the type that is expected. Only those without a type of their own look
+    /// at it.
+    pub(super) fn joined_in(&mut self, values: &[&'a ast::Expr], place: Want) -> (Vec<Expr>, TyId) {
         let mut found: Vec<Option<Expr>> = Vec::with_capacity(values.len());
         let mut parts = Vec::new();
         for value in values {
-            if is_flexible(value) || is_float_literal(value) {
+            if is_flexible(value) || is_float_literal(value) || self.lacks_type(value, place) {
                 found.push(None);
                 continue;
             }
-            let expr = self.value(value, None);
+            let want = place.filter(|_| self.lacks_type(value, None));
+            let expr = self.value(value, want);
             parts.push(Part {
                 ty: expr.ty,
                 span: value.span,
@@ -693,14 +700,13 @@ impl<'a> Body<'_, 'a> {
         }
         if parts.iter().all(|p| p.ty == TypeTable::NEVER) {
             // Only flexible ones: the first that has a type by itself decides.
-            let own = values
-                .iter()
-                .zip(&mut found)
-                .find(|(v, f)| f.is_none() && !is_only_none(v));
-            if let Some((value, slot)) = own {
-                let expr = self.value(value, None);
+            let mut left = (0..values.len()).filter(|i| found[*i].is_none());
+            let own = left.clone().find(|i| !self.lacks_type(values[*i], place));
+            if let Some(i) = own.or_else(|| left.find(|i| !is_only_none(values[*i]))) {
+                let want = place.filter(|_| self.lacks_type(values[i], None));
+                let expr = self.value(values[i], want);
                 ty = expr.ty;
-                *slot = Some(expr);
+                found[i] = Some(expr);
             }
             if ty == TypeTable::NEVER
                 && let Some(value) = values.iter().find(|v| is_only_none(v))

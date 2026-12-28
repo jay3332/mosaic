@@ -1,0 +1,26 @@
+# Calls without a type by themselves
+
+Status: working
+Updated: 2026-12-28 11:59 UTC
+Paths: crates/mosaic_check, crates/mosaic_interp, crates/mosaic_js, crates/mosaic_c, spec/src/chapters
+
+On top of `local/both`. Writing three games in Mosaic showed three gaps.
+
+## Done
+
+Written, not compiled yet:
+
+- A call of a generic function, struct or case whose type arguments nothing in it says, such as `Input(held: [.left])` and `Input()`, waits like `none` and `[]` do: as an argument, as an item, as a branch and beside `==` and `in`. The rule is "Expressions without a type" in chapter 4, and the code `body/lacks.rs`. It looks at how something is written and at the heads of what is called, reports nothing, and remembers its answer for each expression, so that calls in calls stay cheap.
+- An expression only waits where it was `type.unknown` before, so no program that was accepted has other types.
+
+## How it was tested
+
+Not yet. New cases in `generics.txt`, forms in `nesting.rs`, and `library/waiting.mos` for the interpreter and for JavaScript.
+
+## Questions
+
+None.
+
+## For others
+
+`first([], 3)` and `both((1.5, none), 2.0)` were errors in the cases, and are right now.
