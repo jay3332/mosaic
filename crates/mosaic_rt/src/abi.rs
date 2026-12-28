@@ -668,6 +668,23 @@ pub struct PathCommand {
     pub points: [Point; 3],
 }
 
+/// `mos_sprite`
+#[repr(C)]
+pub struct Sprite {
+    /// Where it goes.
+    pub rect: Rect,
+    /// The part of the sheet, if it isn't all of it.
+    pub part: Opt<Rect>,
+    /// Whether left and right change places.
+    pub mirrored: bool,
+    /// Turned around its middle, in degrees.
+    pub rotate: f64,
+    /// `0.0..=1.0`
+    pub opacity: f64,
+    /// `0xRRGGBBAA`
+    pub tint: u32,
+}
+
 /// `mos_stroke`
 #[repr(C)]
 pub struct Stroke {
