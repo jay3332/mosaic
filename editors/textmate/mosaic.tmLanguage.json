@@ -576,7 +576,7 @@
     "declarations": {
       "patterns": [
         {
-          "begin": "(?<![\\w.$])(func)[ \\t]+([\\p{L}_]\\w*)(?=\\s*[<(])",
+          "begin": "(?<![\\w.$])(func)[ \\t]+([\\p{L}_]\\w*|[-+*/%&|^!])(?=\\s*[<(])",
           "beginCaptures": {
             "1": {
               "name": "storage.type.function.mosaic"

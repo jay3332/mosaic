@@ -708,6 +708,10 @@
               {
                 "type": "SYMBOL",
                 "name": "type_identifier"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "operator_name"
               }
             ]
           }
@@ -812,6 +816,10 @@
           ]
         }
       ]
+    },
+    "operator_name": {
+      "type": "PATTERN",
+      "value": "[-+*\\/%&|^!]"
     },
     "parameters": {
       "type": "SEQ",
