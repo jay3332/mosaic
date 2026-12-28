@@ -181,7 +181,7 @@ fn compare(name: &str, original: &Program, known: &HashMap<(String, u32), usize>
                 .collect();
             // Those that aren't pure belong to services, and this one asks what day it is.
             let is_there = match &f.body {
-                _ if f.name.as_str() == "day_after" => false,
+                _ if matches!(f.name.as_str(), "day_after" | "zone_now") => false,
                 FuncBody::Expr(_) | FuncBody::Kernel(_) => true,
                 // A page finds a file at another address than a program on a device, on purpose.
                 FuncBody::Intrinsic(name) if name.as_str() == "asset_address" => false,
