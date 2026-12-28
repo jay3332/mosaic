@@ -3,9 +3,11 @@
 //! value that is gone.
 
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{CellId, Expr, ExprKind, LocalId, Place, PlaceRoot, Ty, TypeTable};
+use mosaic_ir::{CellId, Expr, ExprKind, FuncId, LocalId, Place, PlaceRoot, Ty, TypeTable};
+use mosaic_syntax::ast;
 
 use super::Body;
+use super::assigned::Assigned;
 use crate::checker::Checker;
 use crate::refine::Term;
 
@@ -19,6 +21,16 @@ pub(super) struct Changes {
 }
 
 impl Changes {
+    /// A new value for a variable, or for a part of it.
+    pub fn to(root: PlaceRoot) -> Self {
+        let mut changes = Self::default();
+        match root {
+            PlaceRoot::Local(local) => changes.locals.push(local),
+            PlaceRoot::Cell(cell) => changes.cells.push(cell),
+        }
+        changes
+    }
+
     fn is_empty(&self) -> bool {
         self.locals.is_empty() && self.cells.is_empty() && !self.states
     }
@@ -36,6 +48,29 @@ struct Finder<'c, 'a> {
     found: Changes,
 }
 
+impl Finder<'_, '_> {
+    /// Whether a call may change states. Its head doesn't say it of a function of a component, but one that assigns and calls nothing
+    /// only reads them.
+    fn may_change(&self, func: FuncId) -> bool {
+        if !self.c.may_change_state(func) {
+            return false;
+        }
+        let info = &self.c.funcs[func];
+        let Some(ast) = info.source.func().filter(|_| info.needs.is_none()) else {
+            return true;
+        };
+        let mut does = Assigned::default();
+        match &ast.body {
+            Some(ast::FuncBody::Expr(e)) => does.expr(e, &self.c.mutating),
+            Some(ast::FuncBody::Block(block)) => does.in_block(block, &self.c.mutating),
+            None => return true,
+        }
+        let assigns = does.is_self || !does.names.is_empty();
+        let calls = does.calls_value || !does.calls.is_empty();
+        assigns || calls || does.waits || does.spawns || does.goes
+    }
+}
+
 impl Visitor for Finder<'_, '_> {
     fn place(&mut self, place: &Place) {
         match place.root {
@@ -47,12 +82,10 @@ impl Visitor for Finder<'_, '_> {
 
     fn expr(&mut self, e: &Expr) {
         self.found.states |= match &e.kind {
-            ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => {
-                self.c.may_change_state(*func)
-            }
+            ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => self.may_change(*func),
             ExprKind::CallTrait { of, method, .. } => {
                 let func = self.c.program.traits[*of].methods[*method as usize];
-                self.c.may_change_state(func)
+                self.may_change(func)
             }
             ExprKind::CallValue(f, _) => match self.c.kind(f.ty) {
                 Ty::Func { is_async, ret, .. } => *is_async || *ret == TypeTable::VOID,

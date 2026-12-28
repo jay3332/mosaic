@@ -564,3 +564,38 @@ func right(from: int) -> List<Pos> {
   if n > 0 { all.push(n) }
   return all
 }
+
+## a position that its own assignment changes, and what is still known
+type Pos = int where self > 0
+func moved() -> Pos {
+  var t = [0, -7]
+  t[t[0]] = 1
+  return t[t[0]]
+}
+func stays() -> Pos {
+  var t = [0, -7]
+  t[1] = 1
+  return t[1]
+}
+func both(xs: List<int>, n: int) -> Pos {
+  var left = xs
+  let (before, _) = (left.count, left.pop())
+  if before > 0 { return left.count }
+  if n > 0 && left.pop() == none { return n }
+  return 1
+}
+component Counter {
+  state count = 5
+  state most = 9
+  func is_full() -> bool = count >= most
+  Button("Show", on click => {
+    if count > 0 && !is_full() { show(count) }
+  })
+}
+func show(n: Pos) { print("$n") }
+>> refine.unproved 5:10 `t[t[0]]`: nothing here shows that this is a `Pos`, which is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(t[t[0]])` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 15:26 `left.count`: this can be down to 0, and `Pos` is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Pos.from(left.count)` gives a `Pos?`, which is `none` for other values

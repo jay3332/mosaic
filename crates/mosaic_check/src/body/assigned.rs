@@ -20,8 +20,12 @@ pub(super) struct Assigned {
     pub returns: bool,
     /// Something may leave the function from here: `return`, `e?` or `go`.
     pub leaves: bool,
+    /// There is a `go`.
+    pub goes: bool,
     /// Names of what is called.
     pub calls: Vec<Symbol>,
+    /// Something without a name is called, as in `acts[0]()`.
+    pub calls_value: bool,
 }
 
 impl Assigned {
@@ -65,7 +69,7 @@ impl Assigned {
                 self.expr(value, m);
                 self.in_block(body, m);
             }
-            StmtKind::Go(_) => (self.returns, self.leaves) = (true, true),
+            StmtKind::Go(_) => (self.returns, self.leaves, self.goes) = (true, true, true),
             StmtKind::Break | StmtKind::Continue => {}
         }
     }
@@ -170,7 +174,10 @@ impl Assigned {
                         self.is_self |= m.contains(name);
                         self.calls.push(*name);
                     }
-                    _ => self.expr(&call.callee, m),
+                    callee => {
+                        self.calls_value |= !matches!(callee, ExprKind::Implied(_));
+                        self.expr(&call.callee, m);
+                    }
                 }
                 for arg in call.args.iter().flatten() {
                     if let ArgKind::Value { value, mode, .. } = &arg.kind {

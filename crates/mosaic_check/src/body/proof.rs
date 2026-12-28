@@ -11,6 +11,7 @@ use mosaic_ir::{
 
 use super::assigned::Assigned;
 use super::call::unit_word;
+use super::changes::Changes;
 use super::terms::{Reader, Subject};
 use super::{Body, LocalName, VarId};
 use crate::comps::Change;
@@ -384,9 +385,16 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let target = self.reader().term(read);
+        let mut positions = place.path.iter().filter_map(|step| match step {
+            PlaceStep::Index(position) => Some(position),
+            _ => None,
+        });
+        // `t[t[0]] = 1` can change where it is.
+        let itself = Changes::to(place.root);
+        let moves = positions.any(|position| self.is_changed(position, &itself));
         let changes = self.changes_of(value);
-        if self.rests_on(target, &changes) {
-            // Its positions were worked out before.
+        if moves || self.rests_on(target, &changes) {
+            // The positions were worked out before the value.
             self.assigned(place, None);
             return;
         }
