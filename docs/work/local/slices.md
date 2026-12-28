@@ -1,7 +1,7 @@
 # Parts of a list with `xs[a..<b]`
 
 Status: working
-Updated: 2026-12-28 09:53 UTC
+Updated: 2026-12-28 09:54 UTC
 Paths: crates/mosaic_check/src/body/{parts,place,position,call}.rs, std/core/collections.mos, spec chapters 4 and 6, skills
 
 By the ninth machine, on top of `local/expect-items`. **Taken from the list:** step 6 of [low-level.md 10](../../design/low-level.md#10-order-of-building).
@@ -27,5 +27,5 @@ None.
 
 ## For others
 
-- **Native code** lends `slice`, and `part` is a function around it. After inlining both should look the same to `mosaic_c/src/code/parts.rs` of `local/layout`. Nobody has measured that.
+- **Native code** lends `slice`, and `part` is a function around it. In a release build it is put into its caller, and the C text has the check and the same `slice` (read, for a loop over a part). So `parts.rs` of `local/layout` should lend it too, once both are joined. Nobody has tried that.
 - When a part stops, the message shows the line in the library, as for `insert_all`. For `xs[i]` it is the line of the program.
