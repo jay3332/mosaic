@@ -534,6 +534,7 @@ impl Parser<'_> {
             let is_again = |(at, _): (usize, bool)| self.tokens[at].span.start == start;
             let beside = indent == own && self.recovery.let_again.is_some_and(is_again);
             if !(named && (deeper || beside)) {
+                let needs_sign = self.needs_sign(next);
                 self.structural(|_| {
                     let message = "statements are separated by line breaks, not commas";
                     // `(c, d) = pair` would get new values.
@@ -543,12 +544,12 @@ impl Parser<'_> {
                     } else {
                         FixStatus::Certain
                     };
-                    Diagnostic::error("syntax.separator", span, message).fix(
-                        status,
-                        "remove the comma",
-                        span,
-                        "",
-                    )
+                    let (title, text) = match needs_sign {
+                        true => ("write `;`", ";"),
+                        false => ("remove the comma", ""),
+                    };
+                    Diagnostic::error("syntax.separator", span, message)
+                        .fix(status, title, span, text)
                 });
                 self.bump();
                 return;
