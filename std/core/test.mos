@@ -37,6 +37,9 @@ export extend<E> TestView<E> {
   intrinsic func release(key: NamedKey)
   /// Presses the shortcut key with this character, and with Shift if that is wanted: `view.shortcut("z", shift: true)`.
   intrinsic func shortcut(text: string, shift: bool = false)
+  /// Presses the key that types this, with modifiers: `view.press_text("t", Modifiers(alt: true))`. With Alt, Control or Meta, it types nothing. With
+  /// Shift, a letter is a capital one.
+  intrinsic func press_text(text: string, modifiers: Modifiers = Modifiers())
   /// Types text into whatever has the focus.
   intrinsic func type(text: string)
   /// Lets time pass until nothing moves but what repeats forever. For `motion: true`.
@@ -72,6 +75,9 @@ export extend<E> TestView<E> {
   intrinsic func restart()
   /// Goes through the views as assistive technology reads them.
   intrinsic computed spoken: List<string>
+  /// What was read out while something was carried with keys, the last at the end: `"Offline maps, In progress, 3/5"`. Only the
+  /// last hundred are there.
+  intrinsic computed announced: List<string>
   /// What the components say with `page(title: …)`: the title of the window, or an empty text if none says one.
   intrinsic computed title: string
   /// Compares the picture with `name`.png beside the test, or makes it when there is none.
@@ -80,7 +86,15 @@ export extend<E> TestView<E> {
 
 export extend Found {
   /// Presses it in the middle of the part that can be seen, with a mouse. If something is in front, the test fails.
-  intrinsic func click()
+  ///
+  /// With `at`, it is pressed at this place, which counts from the start and the top of its box. If that can't be seen, the test fails too.
+  ///
+  /// ```mosaic
+  /// view.by_id("board").click(at: Point(30px, 10px))
+  /// ```
+  intrinsic func click(at: Point? = none)
+  /// Presses it with the secondary button of the mouse, at the same places as `click`, so that `on context_menu` hears it.
+  intrinsic func context_menu(at: Point? = none)
   /// Clicks twice in a row.
   intrinsic func double_click()
   /// Moves the mouse there.
@@ -89,8 +103,15 @@ export extend Found {
   intrinsic func type(text: string)
   /// Gives it the keyboard focus. If it can't have that, the test fails.
   intrinsic func focus()
-  /// Presses it, moves the pointer and lets go. With `over`, this takes as long, and the pointer has a speed at the end.
-  intrinsic func drag(by: Point, over: Duration = 0ms)
+  /// Presses it, moves the pointer and lets go. With `over`, this takes as long, and the pointer has a speed at the end. With `to`, the
+  /// pointer goes to the middle of that view, and from there on by `by`.
+  ///
+  /// ```mosaic
+  /// view.find(.group, "Paint the fence").drag(to: view.find(.group, "Done"))
+  /// ```
+  intrinsic func drag(by: Point = .zero, over: Duration = 0ms, to: Found? = none)
+  /// Drops files or text from another program onto it.
+  intrinsic func drop(items: List<DropItem>)
   /// Turns the wheel over it. More than `0px` in `y` is down.
   intrinsic func scroll(by: Point)
   /// The view with this role inside of this one, and with this label unless it is left out: the button of a dialog when the page behind it has

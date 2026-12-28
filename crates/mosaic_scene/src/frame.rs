@@ -42,6 +42,7 @@ impl Scene {
         self.settle(host);
         motion::after_layout(self);
         self.arrange(host);
+        input::land(self);
         self.draw_canvases(host);
         self.want_larger(host);
         edit::finish(self);
@@ -77,7 +78,7 @@ impl Scene {
             }
             if looks < MOST_LOOKS {
                 looks += 1;
-                input::after_layout(self);
+                input::after_layout(self, host);
                 edit::after_layout(self);
             }
             if !scrolls_told {
@@ -237,6 +238,7 @@ impl Scene {
             // Scrolls may just have moved again.
             let scrolled = std::mem::take(&mut self.scroll_moved) || scrolled;
             if laid_out || scrolled {
+                input::places_moved(self);
                 self.update_stickies();
             }
             if laid_out || scrolled || self.layers_stale {
@@ -316,16 +318,23 @@ impl Scene {
         true
     }
 
-    /// Makes the list of children for layout, without those that are leaving.
-    fn update_staying(&mut self, ix: u32) {
+    /// Makes the list of children for layout: without those that are leaving or carried, and with room for one that would
+    /// come here.
+    pub(crate) fn update_staying(&mut self, ix: u32) {
         if !self.nodes[ix].has(Flags::LIST_CHANGED) {
             return;
         }
         self.nodes[ix].clear(Flags::LIST_CHANGED);
         let all = self.nodes.children(ix);
-        let stays = |ix: &u32| !motion::is_out_of_layout(self, *ix);
-        let staying: Vec<u32> = all.iter().copied().filter(stays).collect();
-        let some_leave = staying.len() < all.len();
+        let carried = input::out_of_layout(self);
+        let stays = |ix: &u32| !motion::is_out_of_layout(self, *ix) && carried != Some(*ix);
+        let mut staying: Vec<u32> = all.iter().copied().filter(stays).collect();
+        let mut some_leave = staying.len() < all.len();
+        if let Some((room, before)) = input::room_in(self, ix) {
+            let at = before.and_then(|before| staying.iter().position(|&ix| ix == before));
+            staying.insert(at.unwrap_or(staying.len()), room);
+            some_leave = true;
+        }
         let leaving = all.iter().any(|&ix| self.nodes[ix].has(Flags::LEAVING));
         self.nodes[ix].put(Flags::HAS_LEAVING, leaving);
         self.nodes[ix]

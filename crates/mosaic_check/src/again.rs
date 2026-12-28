@@ -18,6 +18,7 @@ pub(crate) struct Before {
     straight: usize,
     passed: usize,
     quantified: usize,
+    drop_conditions: usize,
     works: usize,
     proofs: usize,
 }
@@ -35,6 +36,7 @@ impl Checker<'_> {
             straight: self.straight.len(),
             passed: self.passed.len(),
             quantified: self.quantified.len(),
+            drop_conditions: self.drop_conditions.len(),
             works: self.works.len(),
             proofs: self.pending_proofs.len(),
         }
@@ -77,6 +79,11 @@ impl Checker<'_> {
         keep(&mut self.quantified, before.quantified, |effects| {
             effects.iter().all(|e| outside(e.span))
         });
+        keep(
+            &mut self.drop_conditions,
+            before.drop_conditions,
+            |effects| effects.iter().all(|e| outside(e.span)),
+        );
         keep(&mut self.works, before.works, |w| outside(w.call));
         keep(&mut self.pending_proofs, before.proofs, |p| {
             outside(p.value.span)

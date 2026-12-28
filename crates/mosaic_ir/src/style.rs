@@ -343,8 +343,10 @@ impl<'p> Split<'p> {
     }
 
     fn attrs(&mut self, attrs: &'p [Attr]) {
-        // The theme isn't part of a style: a backend sets it for the node, and what is in it.
-        for attr in attrs.iter().filter(|attr| attr.prop != PropId::Theme) {
+        // The theme isn't part of a style: a backend sets it for the node, and what is in it. What a view carries isn't
+        // either: only the program knows it.
+        let is_apart = |attr: &&Attr| matches!(attr.prop, PropId::Theme | PropId::Carry);
+        for attr in attrs.iter().filter(|attr| !is_apart(attr)) {
             match self.given(attr, self.lowest) {
                 Given::Nothing => {}
                 Given::Value(value) => self.style.base.push((attr.prop, value)),
@@ -498,7 +500,9 @@ impl<'p> Split<'p> {
 
     fn handlers(&mut self, handlers: &[Handler]) {
         for handler in handlers {
-            if let HandlerEvent::Scene(event) = handler.event {
+            if let HandlerEvent::Scene(event) = handler.event
+                && !self.program.is_for_carried(handler)
+            {
                 self.events.insert(event);
             }
         }

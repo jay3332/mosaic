@@ -138,7 +138,7 @@ export component Window {
       is_narrow = size.width < narrow
       height = size.height / 1px
     },
-    on drop(items) {
+    on drop(items: List<DropItem>) {
       if let .file(_, data) = items.first { drop(data) }
     },
   ) {

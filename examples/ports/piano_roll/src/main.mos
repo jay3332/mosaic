@@ -108,7 +108,7 @@ export component Main {
     focusable: true,
     autofocus: true,
     on key(k) => press(k),
-    on drop(items) => take(items),
+    on drop(items: List<DropItem>) => take(items),
     on resize(size) => desk.set_narrow(size.width < narrow),
   ) {
     Bar { TopBar() }

@@ -6,6 +6,7 @@
 
 mod around;
 mod called;
+mod carrying;
 mod contrast;
 mod date;
 mod dragging;
@@ -127,6 +128,7 @@ impl Checker<'_> {
             &self.program,
             &is_library,
         ));
+        found.append(&mut carrying::carried(&self.program, &is_library));
         self.diagnostics.append(&mut found);
     }
 }

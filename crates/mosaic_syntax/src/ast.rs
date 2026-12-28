@@ -260,6 +260,21 @@ pub struct Param {
     pub given: Option<Box<Given>>,
 }
 
+impl Param {
+    /// A parameter that is only a name.
+    pub const fn named(name: Ident) -> Self {
+        Self {
+            is_out: false,
+            is_kept: false,
+            is_mutating: false,
+            name,
+            ty: None,
+            default: None,
+            given: None,
+        }
+    }
+}
+
 /// What a program has to know about memory that C gives it: `count: size free: "pack_free"`.
 #[derive(Clone, Debug)]
 pub struct Given {
@@ -789,8 +804,8 @@ pub struct Handler {
     pub span: Span,
     /// The event.
     pub event: Ident,
-    /// Parameter names; fewer than the event has is fine.
-    pub params: Vec<Ident>,
+    /// Parameter names; fewer than the event has is fine. Only those of `drop` have types.
+    pub params: Vec<Param>,
     /// `if g`, for a handler that only runs then.
     pub guard: Option<Guard>,
     /// The body; `=> s` is a block holding one statement.

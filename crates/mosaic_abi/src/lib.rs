@@ -453,6 +453,10 @@ props! {
     ScrollName = "scroll_name": Str, Meaning;
     /// Where that view goes: a [`ScrollAlign`].
     ScrollAlign = "scroll_align": Enum, Meaning;
+    /// The number that the compiler gives the type of what the view carries, 0 for nothing.
+    Carry = "carry": I32, Meaning;
+    /// A press on it picks up the innermost view around it that carries something.
+    Grip = "grip": Bool, Meaning;
 }
 
 impl PropId {
@@ -1031,6 +1035,10 @@ named_enum! {
         Selected = "selected",
         /// `checked` is on.
         Checked = "checked",
+        /// It is being carried to another place.
+        Carried = "carried",
+        /// What is being carried would go to it now, also files from another program.
+        Targeted = "targeted",
     }
 }
 

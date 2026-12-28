@@ -212,6 +212,39 @@ export component IconButton {
   }
 }
 
+/// A handle for the view around it that has a `carry`. A press on it picks that up, with a finger at once. So does a click or
+/// Enter, and then arrow keys move the view, and Enter puts it down.
+///
+/// ```mosaic
+/// Row(carry: task) {
+///   Grip(label: "Move ${task.title}")
+///   Text(task.title)
+/// }
+/// ```
+export component Grip {
+  /// What it does and to which view, for screen readers.
+  property label: Words
+  /// How large its picture is.
+  property icon_size: px = control.icon
+
+  Box(
+    grip: true,
+    role: .button,
+    label: label,
+    width: control.small,
+    height: control.small,
+    min_width: icon_size,
+    min_height: icon_size,
+    radius: radius.sm,
+    align: .center,
+    color: color.text_muted,
+    cursor: .grab,
+    animate: motion.quick,
+    when hovered && !disabled { set background = color.hover; set color = color.text },
+    when disabled { set opacity = 50%; set cursor = .not_allowed },
+  ) { Icon(.grip_vertical, size: icon_size) }
+}
+
 /// For tools and rows.
 export template Small for IconButton {
   set width = control.small + control.square - control.height

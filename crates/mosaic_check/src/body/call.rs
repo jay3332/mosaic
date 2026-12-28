@@ -281,9 +281,10 @@ impl<'a> Body<'_, 'a> {
     /// Checks a handler of an event that nothing has, so that the names in it are known. What it gets can be anything.
     pub(super) fn quietly_handler(&mut self, handler: &'a ast::Handler) {
         self.quietly_code(|b| {
-            for name in &handler.params {
+            for param in &handler.params {
+                let name = param.name;
                 if name.name != sym().underscore {
-                    let (var, _) = b.declare(*name, TypeTable::ERROR, VarKind::LambdaParam);
+                    let (var, _) = b.declare(name, TypeTable::ERROR, VarKind::LambdaParam);
                     b.vars[var].used = true;
                 }
             }

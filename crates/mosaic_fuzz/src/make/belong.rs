@@ -439,7 +439,7 @@ impl Gen {
     }
 
     /// A value of this type that is made of constants.
-    fn from_consts(&mut self, ty: &Type, reads: &[Expr]) -> Option<Expr> {
+    fn of_consts(&mut self, ty: &Type, reads: &[Expr]) -> Option<Expr> {
         if !ty.any(&Type::is_open) {
             return self.simple(ty, 1);
         }
@@ -449,10 +449,10 @@ impl Gen {
         }
         let kind = match ty {
             Type::Tuple(parts) => {
-                let parts = parts.iter().map(|ty| self.from_consts(ty, reads));
+                let parts = parts.iter().map(|ty| self.of_consts(ty, reads));
                 Kind::Tuple(parts.collect::<Option<_>>()?)
             }
-            Type::List(item) => Kind::List(vec![self.from_consts(item, reads)?]),
+            Type::List(item) => Kind::List(vec![self.of_consts(item, reads)?]),
             Type::Named(def, args) => {
                 let of = &self.p.types[*def];
                 let params = of.params.iter().copied();
@@ -466,7 +466,7 @@ impl Gen {
                     args.push(Arg {
                         param,
                         named: false,
-                        value: self.from_consts(&ty, reads)?,
+                        value: self.of_consts(&ty, reads)?,
                     });
                 }
                 Kind::New(args)
@@ -876,7 +876,7 @@ impl Gen {
                     reads.extend(self.consts_of(on, of, usize::MAX));
                 }
                 let value = if wanted.result.is_open() {
-                    let value = self.from_consts(&result, &reads);
+                    let value = self.of_consts(&result, &reads);
                     value.unwrap_or_else(|| self.leaf(&result))
                 } else {
                     reads.extend(self.own_consts(of, place));
