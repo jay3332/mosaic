@@ -138,6 +138,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/trait_types.mos",
     "crates/mosaic_interp/tests/library/traits_above.mos",
     "crates/mosaic_interp/tests/library/sign_traits.mos",
+    "crates/mosaic_interp/tests/library/view_lets.mos",
     "crates/mosaic_c/tests/programs/blocks.mos",
 ];
 /// These ask where something is, which needs a browser.
