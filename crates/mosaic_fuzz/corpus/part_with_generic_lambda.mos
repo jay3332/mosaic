@@ -11,8 +11,7 @@ enum Tower<Jetty> {
     return 1
   }
 }
-component App { Text("") }
-test "script" { print("${Tower.thyme(2).kiwi2()}") }
+func main() { print("${Tower.thyme(2).kiwi2()}") }
 
 // prints "1"
 // ends

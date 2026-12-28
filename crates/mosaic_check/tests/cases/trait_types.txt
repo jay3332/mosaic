@@ -422,3 +422,13 @@ const j = two(1.5, "a")
 >> type.mismatch 16:21 `"b"`: this is a `string`, and a `float` is expected
 >>   note: `float.parse("b")` reads a number, and gives `none` for other texts
 >> type.mismatch 23:15 `1.5`: this is a `float`, and a `Set<float>` is expected
+
+## a trait above has a type that the one below has set
+trait Base { type Kiln; func f() -> int }
+trait Upper: Base<Kiln = char> { }
+trait Highest: Upper { }
+struct Urn<A: Base> { a: A }
+extend<A: Base> Urn<A>: Base { type Kiln = List<A.Kiln>; func f() -> int = 3 }
+func a<G: Upper>(g: Urn<G>) -> G.Kiln = 'a'
+func b<G: Highest>(g: G) -> Urn<G> = Urn(g)
+func c<G: Upper>(g: G) -> int = Urn<Urn<G>>(Urn(g)).f()
