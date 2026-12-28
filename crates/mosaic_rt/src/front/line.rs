@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::ffi::{CStr, c_char, c_int};
+use std::ffi::{c_char, c_int};
 use std::path::Path;
 use std::sync::mpsc::channel;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -39,7 +39,7 @@ pub(super) unsafe fn given(count: c_int, arguments: *const *const c_char) -> Vec
     #[cfg(not(windows))]
     let mut words: Vec<String> = (0..usize::try_from(count).unwrap_or(0))
         // SAFETY: there are `count` of them, and each is a C string.
-        .map(|at| unsafe { CStr::from_ptr(*arguments.add(at)) })
+        .map(|at| unsafe { std::ffi::CStr::from_ptr(*arguments.add(at)) })
         .map(|word| word.to_string_lossy().into_owned())
         .collect();
     if let Some(name) = words.first_mut() {
