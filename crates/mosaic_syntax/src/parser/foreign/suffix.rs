@@ -3,6 +3,7 @@
 use mosaic_base::{Diagnostic, FixStatus};
 
 use super::super::Parser;
+use super::func::is_type_name;
 use super::loops::POSTFIX;
 use crate::ast::{Expr, ExprKind, Number, Type, TypeKind, UnaryOp};
 use crate::lexer::unit;
@@ -363,13 +364,40 @@ impl Parser<'_> {
         }
     }
 
+    /// `int[N]`, at the bracket. A type such as `int` has no type arguments, so `N` is meant to be a number.
+    #[cold]
+    fn named_count(&mut self, start: u32) -> Type {
+        let from = self.tok.span;
+        let mut counts = Vec::new();
+        while self.at(T::LBracket) && self.touching() {
+            counts.extend(self.list("a number", |p| Some(p.expr())));
+        }
+        let span = counts.first().map_or(from, |count| count.span);
+        self.report(
+            Diagnostic::error(
+                "type.fixed",
+                span,
+                "the number of items is written as a number from 0 to 2147483647, not as a name",
+            )
+            .note("`float32[16]` is a list of 16 numbers, and `List<float32>` one of any length"),
+        );
+        Type {
+            span: self.span_from(start),
+            kind: TypeKind::Error,
+        }
+    }
+
     /// `List[T]`, from Python, at the bracket. `start` is where the type starts.
     #[cold]
     pub(in super::super) fn bracketed_args(&mut self, ty: Type, start: u32) -> Type {
         let TypeKind::Named(path, _) = &ty.kind else {
             return ty;
         };
-        let name = match self.slice(ty.span) {
+        let word = self.slice(ty.span);
+        if is_type_name(word) && word.starts_with(char::is_lowercase) {
+            return self.named_count(start);
+        }
+        let name = match word {
             "list" => Some("List"),
             "dict" | "Dict" => Some("Map"),
             "set" => Some("Set"),

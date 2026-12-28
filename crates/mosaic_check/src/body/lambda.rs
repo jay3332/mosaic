@@ -68,6 +68,19 @@ impl<'a> Body<'_, 'a> {
                         self.maybe_none(ty, frame.returns_none)
                     }
                 };
+                let wants_some = shape
+                    .ret
+                    .is_some_and(|ret| matches!(self.c.kind(ret), Ty::Optional(_)));
+                let (found, again) = if wants_some && self.can_be_some(found) {
+                    // `x => x` for a `(T) -> K?`
+                    let whole = self.c.optional(found);
+                    if block.is_none() {
+                        code = self.convert(code, whole, l.body.span);
+                    }
+                    (whole, block.is_some())
+                } else {
+                    (found, again)
+                };
                 if again && self.attempts.can_repeat(span) {
                     self.undo(mark, span, &frame.closures);
                     (frame, code) = self.lambda_code(l, &shape, Some(found), span);
@@ -503,6 +516,12 @@ impl<'a> Body<'_, 'a> {
     }
 
     // Results that nobody has said
+
+    /// Whether a value of this type becomes one of an optional where that is expected.
+    fn can_be_some(&self, ty: TyId) -> bool {
+        !matches!(ty, TypeTable::ERROR | TypeTable::VOID | TypeTable::NEVER)
+            && !matches!(self.c.kind(ty), Ty::Optional(_))
+    }
 
     fn maybe_none(&mut self, ty: TyId, returns_none: Option<Span>) -> (TyId, bool) {
         let Some(mark) = returns_none else {

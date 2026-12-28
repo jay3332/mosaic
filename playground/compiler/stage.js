@@ -267,6 +267,8 @@ export class Stage {
       const by = event.deltaMode === 1 ? 100 / 3 : event.deltaMode === 2 ? place.clientHeight : 1;
       this.#send({ event: 'wheel', ...at(event), dx: event.deltaX * by, dy: event.deltaY * by, precise: event.deltaMode === 0 && (Math.abs(event.deltaY) < 50 || event.deltaX !== 0) });
     }, { passive: false });
+    /** @type {Map<string, { key: string, base?: string }>} What is held, by its place on the keyboard: without Shift, a key goes up with another name. */
+    const down = new Map();
     field.addEventListener('keydown', event => {
       const { key, shiftKey, ctrlKey, altKey, metaKey, repeat } = event;
       // An input method has it.
@@ -281,7 +283,18 @@ export class Stage {
       if (command && !/^([aczxyb]|Arrow\w+|Home|End|Backspace|Delete|Enter)$/i.test(base ?? key) || /^F\d+$/.test(key)) return;
       this.#lastTouched = performance.now();
       event.preventDefault();
+      down.set(event.code || key, { key, base });
       this.#send({ event: 'key', key, base, time: performance.now(), shift: shiftKey, control: ctrlKey, alt: altKey, meta: metaKey, repeated: repeat, command });
+    });
+    field.addEventListener('keyup', event => {
+      // While Command is held, Macs don't tell of other keys that go up.
+      const all = isApple && event.key === 'Meta' ? [...down.keys()] : [event.code || event.key];
+      for (const code of all) {
+        const held = down.get(code);
+        if (!held) continue;
+        down.delete(code);
+        this.#send({ event: 'key_up', ...held, time: performance.now() });
+      }
     });
     field.addEventListener('paste', event => {
       event.preventDefault();
@@ -292,7 +305,7 @@ export class Stage {
       if (event.isComposing) return;
       event.preventDefault();
       const key = /** @type {Record<string, string>} */ ({ deleteContentBackward: 'Backspace', deleteContentForward: 'Delete', insertLineBreak: 'Enter', insertParagraph: 'Enter' })[event.inputType];
-      if (key) this.#send({ event: 'key', key, time: performance.now() });
+      if (key) this.#send({ event: 'key', key, time: performance.now() }, { event: 'key_up', key, time: performance.now() });
       else if (event.data) this.#send({ event: 'text', text: event.data });
     });
     field.addEventListener('compositionstart', () => this.#isComposing = true);

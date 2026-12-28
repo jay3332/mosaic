@@ -289,8 +289,18 @@ impl<'w> Hands<'w> {
             .act(&mut |scene, _, _| scene.focus(Some(node), false))
     }
 
-    /// Presses a key. What it types goes into the text field that has the focus, unless the program or the scene uses the key.
+    /// Presses a key and lets it go. What it types goes into the text field that has the focus, unless the program or the scene uses the key.
     pub fn press(&mut self, named: NamedKey, text: &str, modifiers: Modifiers) -> Result<(), Trap> {
+        self.hold(named, text, modifiers)?;
+        // Nearly no view wants to know.
+        if self.window.scene()?.holds_keys() {
+            self.release(named, text)?;
+        }
+        Ok(())
+    }
+
+    /// Presses a key that stays down.
+    pub fn hold(&mut self, named: NamedKey, text: &str, modifiers: Modifiers) -> Result<(), Trap> {
         // The platform of tests isn't one of Apple's.
         let command = modifiers.control;
         let types = !(text.is_empty() || command || modifiers.meta);
@@ -308,6 +318,19 @@ impl<'w> Hands<'w> {
             if types && !is_used {
                 scene.input(Input::Text(Str::new(text)), host);
             }
+        })
+    }
+
+    /// Lets a key go.
+    pub fn release(&mut self, named: NamedKey, text: &str) -> Result<(), Trap> {
+        self.window.act(&mut |scene, host, time| {
+            let key = Key {
+                named,
+                text: Str::new(text),
+                base: Str::new(&text.to_lowercase()),
+                ..Key::default()
+            };
+            scene.input(Input::KeyUp { time, key }, host);
         })
     }
 

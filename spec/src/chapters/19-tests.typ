@@ -169,6 +169,7 @@ The value `v` that `render` gives has these members:
   [`v.text`], [All texts, as below],
   [`v.find(r, l)` `v.find_all(r)` `v.has(r, l)` `v.by_id(s)`], [See #sec("tests-finding")],
   [`v.press(k, m)`], [The key `k` with the modifiers `m` goes down and up (#sec("input-keyboard"))],
+  [`v.hold(k, m)`, `v.release(k)`], [The same in two steps. A key that is held doesn't repeat, and one that isn't held can't be let go: then nothing happens],
   [`v.shortcut(s)`], [The same for the key that types `s`, with the shortcut key],
   [`v.type(s)`], [Each grapheme cluster of `s` is typed, one after the other, as with a keyboard. `"\n"` is Enter],
   [`v.resize(w, h)`], [The window gets this size],
@@ -314,7 +315,7 @@ So a checkbox is `Buy milk, checkbox, not checked`. Real screen readers use othe
 == Expectations <tests-expect>
 
 `expect e` evaluates `e`, which has the type `bool`, once. If it is `false`, the test fails.
-The message shows the source of `e`. If `e` is a comparison, it also has the values of both sides, and for `&&` the first part that is `false`.
+The message shows the source of `e`. If `e` is a comparison, also one with `== none`, it also has the values of both sides, and for `&&` the first part that is `false`.
 
 *Pictures.* `matches_picture("name")` paints the window as with `.exact` fidelity and compares it with the file `name.png` in the folder of the module. The result is `true` if both have the same size and the same colors in all pixels. Pictures that the program names with `asset` are there in a test, and those from addresses aren't.
 If there is no such file, it is written, and the result is `true`. If the result is `false`, the new picture is written to `name.new.png`.

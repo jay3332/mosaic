@@ -349,6 +349,25 @@ test('key: from the inside out until one uses it', async () => {
   same(taken(), ['b x', 'b y', 'a y', 'b 4', 'a 4', 'b 1', 'a 1', 'click']);
   b.blur(), await input('press', 'q'), same(taken(), ['a q']);
 });
+test('key_up: for the view that used the key, once, or before it goes up', async () => {
+  listen();
+  let a, b, c;
+  page(`<div id=a ${size}><button id=b>B</button><button id=c>C</button></div>`, (o, find) => {
+    a = find('#a'), b = find('#b'), c = find('#c');
+    a._key = e => e.key === 'y', b._key = e => e.key === 'x';
+    for (const n of [a, b, c]) n._release = k => log.push(`${n.id} ${k.$text} ${k.$repeated}`);
+    b._blur = say('blur'), c._focus = say('focus');
+  });
+  b.focus(), await input('keydown', 'x'), await input('keydown', 'x'), await input('keydown', 'z'), same(taken(), []);
+  await input('keyup', 'x'), await input('keyup', 'z'), same(taken(), ['b x false']);
+  // What is around both keeps its key.
+  await input('keydown', 'x'), await input('keydown', 'y'), c.focus(), same(taken(), ['blur', 'focus', 'b x false']);
+  await input('keyup', 'x'), await input('keyup', 'y'), same(taken(), ['a y false']);
+  b.focus(), await input('keydown', 'x'), dispatchEvent(new Event('blur')), await input('keyup', 'x'), same(taken(), ['b x false']);
+  await input('keydown', 'x'), b.blur(), same(taken(), ['blur', 'b x false']), await input('keyup', 'x');
+  b.focus(), await input('keydown', 'x'), m.turn(() => b.disabled = true), same(taken(), ['blur', 'b x false']), await input('keyup', 'x');
+  b.disabled = false, b.focus(), await input('keydown', 'x'), m.turn(() => b.remove()), await input('keyup', 'x'), same(taken(), []);
+});
 test('Key.base: the key without Shift and Alt, in Latin letters', () => {
   const keys = [['s', 'KeyS'], ['S', 'KeyS', 1], ['a', 'KeyQ'], ['\u0441', 'KeyC'], ['\u0421', 'KeyC', 1], ['>', 'Period', 1], ['\u00df', 'KeyS', 0, 1], ['\u00f6', 'Semicolon'], [' ', 'Space'], ['Enter', 'Enter'], ['F1', 'F1']];
   same(keys.map(([key, code, shiftKey, altKey]) => { const k = m.keyData(new KeyboardEvent('keydown', { key, code, shiftKey: !!shiftKey, altKey: !!altKey })); return [k.$text, k.$base] }),

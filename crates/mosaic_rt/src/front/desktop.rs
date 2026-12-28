@@ -584,6 +584,7 @@ impl App for Program {
                         self.input(cx, window, place, typed);
                     }
                     if !used
+                        && key.pressed
                         && key.named == mosaic_shell::NamedKey::Back
                         && cfg!(target_os = "android")
                     {

@@ -136,14 +136,16 @@ fn unquoted(text: &str) -> &str {
 fn key(window: &mut Headless, name: &str) -> Result<(), String> {
     let key = key_called(name)?;
     let types = (!key.command && !key.modifiers.alt).then(|| key.text.clone());
+    let time = window.now;
     let used = window.input(Input::Key {
-        time: window.now,
-        key,
+        time,
+        key: key.clone(),
     });
     // As on a real keyboard: only a key that nobody used types something.
     if let Some(text) = types.filter(|text| !used && !text.is_empty()) {
         window.input(Input::Text(text));
     }
+    window.input(Input::KeyUp { time, key });
     Ok(())
 }
 

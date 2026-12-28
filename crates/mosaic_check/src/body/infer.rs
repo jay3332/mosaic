@@ -237,6 +237,10 @@ impl<'a> Body<'_, 'a> {
         let count = sig.generics.len();
         let mut known = callee.known.clone();
         known.resize(count, None);
+        for slot in &mut known {
+            // `.of(3)` where an `Opt<A>` is expected knows no more than that. The `A` is an unknown of the call around.
+            *slot = slot.filter(|ty| !self.c.is_open(*ty));
+        }
         self.written_type_args(&sig, &mut known, given, &mut failed);
         let fixed: Vec<bool> = known.iter().map(Option::is_some).collect();
 
@@ -604,6 +608,10 @@ impl<'a> Body<'_, 'a> {
                 arg.done = true;
                 continue;
             }
+            if found.is_none() && self.lacks_type(arg.value, Some(ty)) {
+                arg.class = Class::Flexible;
+                continue;
+            }
             self.passing = Some(Passing {
                 must_be_pure: must_be_pure(self.c, sig, param),
                 is_work: std::mem::take(&mut self.starts_work),
@@ -741,6 +749,7 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// Those that have a type by themselves come first. The others follow as soon as they have one, with what is known by then.
     fn flexible_arguments(
         &mut self,
         sig: &Sig,
@@ -751,6 +760,7 @@ impl<'a> Body<'_, 'a> {
     ) {
         // Several for one unknown are joined like the items of a list.
         let mut groups: Vec<Vec<usize>> = vec![Vec::new(); known.len()];
+        let mut waiting = Vec::new();
         for (i, arg) in args.iter_mut().enumerate() {
             if arg.class != Class::Flexible {
                 continue;
@@ -761,37 +771,100 @@ impl<'a> Body<'_, 'a> {
                 continue;
             };
             let ty = self.c.fill(types[param], known);
-            if !self.c.is_open(ty) {
-                arg.found = Some(self.check_argument(sig, param, value, ty));
-                arg.done = true;
-                continue;
-            }
             if let Ty::Infer(x) = self.c.kind(ty) {
                 groups[*x as usize].push(i);
-                continue;
+            } else if self.lacks_type(value, Some(ty)) {
+                waiting.push(i);
+            } else {
+                *failed |= !self.flexible_argument(sig, arg, param, types[param], known);
             }
-            let found = self.value(value, None);
-            if !self.unify_argument(ty, found.ty, known) {
-                *failed = true;
-                self.wrong_argument(sig, param, types[param], known, &found, value);
-            }
-            if self.c.has_error(found.ty) {
-                self.unknown_after_mistake(ty, known);
-            }
-            arg.found = Some(found);
         }
+        let mut last = Vec::new();
         for (x, group) in groups.into_iter().enumerate() {
-            if group.is_empty() {
-                continue;
+            if group.iter().all(|i| self.lacks_type(args[*i].value, None)) {
+                last.push((x, group));
+            } else {
+                *failed |= !self.flexible_group(args, group, x, known);
             }
-            let values: Vec<&'a ast::Expr> = group.iter().map(|i| args[*i].value).collect();
-            let (found, ty) = self.joined(&values, None);
-            for (i, found) in group.into_iter().zip(found) {
-                args[i].found = Some(found);
-            }
-            *failed |= ty == TypeTable::ERROR;
-            known[x] = Some(ty);
         }
+        while !waiting.is_empty() {
+            let mut next = 0;
+            for (at, i) in waiting.iter().enumerate() {
+                let arg = &args[*i];
+                let Some(param) = arg.param else {
+                    continue;
+                };
+                let ty = self.c.fill(types[param], known);
+                if !self.lacks_type(arg.value, Some(ty)) {
+                    next = at;
+                    break;
+                }
+            }
+            let arg = &mut args[waiting.remove(next)];
+            if let Some(param) = arg.param {
+                *failed |= !self.flexible_argument(sig, arg, param, types[param], known);
+            }
+        }
+        for (x, group) in last {
+            let Some(ty) = known[x] else {
+                *failed |= !group.is_empty() && !self.flexible_group(args, group, x, known);
+                continue;
+            };
+            for i in group {
+                let arg = &mut args[i];
+                if let Some(param) = arg.param {
+                    arg.found = Some(self.check_argument(sig, param, arg.value, ty));
+                    arg.done = true;
+                }
+            }
+        }
+    }
+
+    /// A flexible argument for a parameter of the type `declared`. Gives false after a mistake.
+    fn flexible_argument(
+        &mut self,
+        sig: &Sig,
+        arg: &mut Arg<'a>,
+        param: usize,
+        declared: TyId,
+        known: &mut [Option<TyId>],
+    ) -> bool {
+        let value = arg.value;
+        let ty = self.c.fill(declared, known);
+        if !self.c.is_open(ty) {
+            arg.found = Some(self.check_argument(sig, param, value, ty));
+            arg.done = true;
+            return true;
+        }
+        // What has a type by itself keeps it.
+        let want = self.lacks_type(value, None).then_some(ty);
+        let found = self.value(value, want);
+        let fits = self.unify_argument(ty, found.ty, known);
+        if !fits {
+            self.wrong_argument(sig, param, declared, known, &found, value);
+        }
+        if self.c.has_error(found.ty) {
+            self.unknown_after_mistake(ty, known);
+        }
+        arg.found = Some(found);
+        fits
+    }
+
+    /// Flexible arguments whose type is that of the type parameter `x`. Gives false after a mistake.
+    fn flexible_group(
+        &mut self,
+        args: &mut [Arg<'a>],
+        group: Vec<usize>,
+        x: usize,
+        known: &mut [Option<TyId>],
+    ) -> bool {
+        let values: Vec<&'a ast::Expr> = group.iter().map(|i| args[*i].value).collect();
+        let (found, ty) = self.joined(&values, None);
+        for (i, found) in group.into_iter().zip(found) {
+            args[i].found = Some(found);
+        }
+        known[x] = Some(ty);
+        ty != TypeTable::ERROR
     }
 
     fn lambda_arguments(

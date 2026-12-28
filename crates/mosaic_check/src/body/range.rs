@@ -41,7 +41,9 @@ impl<'a> Body<'_, 'a> {
         // Items such as `.name` take on the type of what is looked for, if that has one without them.
         let mut found = None;
         let mut want = None;
-        if self.is_flexible(s) && !self.is_flexible(x) && (needs_type(s) || !needs_type(x)) {
+        let is_flexible =
+            self.is_flexible(s) && !self.is_flexible(x) && (needs_type(s) || !needs_type(x));
+        if is_flexible || self.lacks_type(s, None) && !self.lacks_type(x, None) {
             let value = self.first_right(
                 x.span,
                 &[&|b| b.value(x, None), &|b| {

@@ -65,6 +65,12 @@ pub(super) fn input(input: &Input) -> Json {
             key.command.into(),
             (&*key.base).into(),
         ]),
+        Input::KeyUp { time, key } => list([
+            "key_up".into(),
+            num(*time),
+            key_number(key.named),
+            (&*key.base).into(),
+        ]),
         Input::Text(text) => texts("text", text),
         Input::Compose {
             text,
@@ -158,6 +164,14 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
                 repeated: repeated.as_bool()?,
                 command: command.as_bool()?,
                 base: text(base)?,
+            },
+        },
+        ("key_up", [time, named, base]) => Input::KeyUp {
+            time: read_num(time)?,
+            key: Key {
+                named: read_place(&KEYS, named)?,
+                base: text(base)?,
+                ..Key::default()
             },
         },
         ("text", [typed]) => Input::Text(text(typed)?),

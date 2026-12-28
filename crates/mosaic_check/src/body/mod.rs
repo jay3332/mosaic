@@ -42,6 +42,7 @@ mod items;
 mod json;
 mod kernel;
 mod keys;
+mod lacks;
 mod lambda;
 mod lanes;
 mod lend;
@@ -398,6 +399,8 @@ pub(crate) struct Body<'c, 'a> {
     calling: Map<Span, &'a ast::Lambda>,
     /// Stands for this body among all of them.
     number: u32,
+    /// Which expressions have no type by themselves in a place, for [`Body::lacks_type`]. They are known by their address.
+    lacking: Map<(usize, Want), bool>,
     /// How much of the code around is checked again.
     attempts: attempt::Attempts,
     flow: proof::Flow,
@@ -462,6 +465,7 @@ impl<'c, 'a> Body<'c, 'a> {
             in_row: false,
             calling: Map::default(),
             number,
+            lacking: Map::default(),
             attempts: Default::default(),
             flow,
         }

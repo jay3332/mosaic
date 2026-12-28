@@ -187,6 +187,18 @@ impl Stage {
         })
     }
 
+    pub fn let_go(&mut self, named: NamedKey) -> bool {
+        let time = self.now;
+        let key = Key {
+            named,
+            ..Key::default()
+        };
+        let world = &mut self.world;
+        world
+            .scene
+            .input(Input::KeyUp { time, key }, &mut world.host)
+    }
+
     pub fn shift(&mut self, named: NamedKey) -> bool {
         self.press_key(Key {
             named,

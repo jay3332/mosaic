@@ -58,6 +58,8 @@ pub(crate) struct InputState {
     /// The last one that began.
     last: Option<press::Last>,
     focus: focus::Focus,
+    /// Keys that a view has used, which hears when they are let go. In the order in which they went down.
+    held: Vec<keys::Held>,
     bars: bars::Shown,
     /// A press was the last thing that somebody did, and no key came after it: what gets the focus doesn't show it then.
     by_press: bool,
@@ -118,6 +120,7 @@ impl Scene {
         self.deliver(host);
         // Handlers may have removed or disabled what has the focus.
         self.check_focus();
+        self.check_keys();
         self.deliver(host);
         used
     }
@@ -172,6 +175,7 @@ impl Scene {
                 return self.wheel(time, position, delta, precise, modifiers, host);
             }
             Input::Key { key, .. } => return self.key(&key, host),
+            Input::KeyUp { key, .. } => return self.key_up(&key),
             Input::Text(text) | Input::Paste(text) => match self.text_input() {
                 Some(ix) => edit::insert(self, ix, &text, host),
                 None => return false,
@@ -375,6 +379,7 @@ pub(crate) fn after_layout(scene: &mut Scene) {
     scene.hold_presses(now);
     scene.end_lost_presses();
     scene.settle_focus();
+    scene.check_keys();
     if !scene.repaint.is_empty() {
         scene.update_hover(now);
     }

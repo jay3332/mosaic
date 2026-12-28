@@ -19,8 +19,22 @@ export extend<E> TestView<E> {
   intrinsic func by_id(id: string) -> Found
   /// True when there is a view with this role and label.
   intrinsic func has(role: Role, label: string = "") -> bool
-  /// Presses a key while whatever has the focus has it.
+  /// Presses a key and lets it go, while whatever has the focus has it.
   intrinsic func press(key: NamedKey, modifiers: Modifiers = Modifiers())
+  /// Presses a key that stays down, until `release` lets it go. It doesn't repeat.
+  ///
+  /// ```mosaic
+  /// test "it stops" {
+  ///   let view = render Game()
+  ///   view.hold(.right)
+  ///   expect view.text == "moving"
+  ///   view.release(.right)
+  ///   expect view.text == "standing"
+  /// }
+  /// ```
+  intrinsic func hold(key: NamedKey, modifiers: Modifiers = Modifiers())
+  /// Lets go of a key that `hold` has pressed.
+  intrinsic func release(key: NamedKey)
   /// Presses the shortcut key with this character.
   intrinsic func shortcut(text: string)
   /// Types text into whatever has the focus.

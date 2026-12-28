@@ -296,6 +296,7 @@ func lowest(all: List<int>, unused: int) -> int = all.index_of_min()
 func power(all: List<int>, exponent: int) -> int = all.count.pow(exponent)
 func part(all: List<int>, from: int) -> int = all[from..<from + 2].count
 func until(all: List<int>, to: int) -> int = all[1..<to].count
+func up_to(all: List<int>, last: int) -> int = all[0..last].count
 func set(all: List<int>, to: int) -> int { var new = all; new[1..<to] = [7]; return new[1] }
 func grow(all: List<int>, by: int) -> int { var new = all; new[0..<1].push(by); return new.count }
 ";
@@ -331,6 +332,15 @@ func grow(all: List<int>, by: int) -> int { var new = all; new[0..<1].push(by); 
         ("part", 3, -1, Err("[-1..<1] in a list of 3".into())),
         ("until", 3, 1, Ok(0)),
         ("until", 3, 0, Err("[1..<0] in a list of 3".into())),
+        ("up_to", 3, 2, Ok(3)),
+        ("up_to", 3, 3, Err("[0..<4] in a list of 3".into())),
+        // One more than this is no `int`.
+        (
+            "up_to",
+            3,
+            2_147_483_647,
+            Err("[0..<2147483647] in a list of 3".into()),
+        ),
         ("set", 3, 2, Ok(7)),
         (
             "set",
@@ -1375,6 +1385,11 @@ fn parts_of_lists() {
 }
 
 #[test]
+fn values_that_wait_for_a_type() {
+    check_functions("waiting.mos", include_str!("library/waiting.mos"), "");
+}
+
+#[test]
 fn signs_of_types() {
     check_functions("signs.mos", include_str!("library/signs.mos"), "");
 }
@@ -1437,6 +1452,11 @@ fn what_goes_by_its_own_size() {
 #[test]
 fn presses_that_end_early() {
     check("presses.mos", include_str!("library/presses.mos"), "");
+}
+
+#[test]
+fn keys_that_are_let_go() {
+    check("key_up.mos", include_str!("library/key_up.mos"), "");
 }
 
 #[test]

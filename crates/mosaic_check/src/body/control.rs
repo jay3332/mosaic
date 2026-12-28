@@ -287,10 +287,12 @@ impl<'a> Body<'_, 'a> {
         // Float literals come after the others, because they could be `float32`s.
         let mut order: Vec<usize> = (0..branches.len()).collect();
         order.sort_by_key(|i| is_float(&branches[*i]));
+        let lacks = |b: &Branch<'a>| self.block_lacks_type(b.block, &b.names);
+        let lacks: Vec<bool> = branches.iter().map(lacks).collect();
         for i in order {
             let branch = &branches[i];
             let is_flexible = last_value(branch.block).is_some_and(is_flexible);
-            if is_flexible || is_float(branch) && self.is_all_float32(&parts) {
+            if is_flexible || lacks[i] || is_float(branch) && self.is_all_float32(&parts) {
                 continue;
             }
             let (value, end) = self.branch(branch, |b, block| b.block_value(block, None));
@@ -304,9 +306,12 @@ impl<'a> Body<'_, 'a> {
         parts.sort_by_key(|p| p.span.start);
         // Only flexible ones: the first that has a type by itself decides.
         if parts.iter().all(|p| p.ty == TypeTable::NEVER) {
-            let own = branches.iter().enumerate().find(|(i, b)| {
+            let is_own = |(i, b): &(usize, &Branch<'a>)| {
                 found[*i].is_none() && last_value(b.block).is_some_and(|e| !can_be_none(e))
-            });
+            };
+            let mut all = branches.iter().enumerate().filter(is_own);
+            let own = all.clone().find(|(i, _)| !lacks[*i]);
+            let own = own.or_else(|| all.next());
             let own = own.or_else(|| {
                 branches
                     .iter()

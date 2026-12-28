@@ -1,9 +1,22 @@
-//! Keys: first for the handlers around what has the focus, and then for what keys usually do.
+//! Keys: first for the handlers around what has the focus, and then for what keys usually do. A view that has used one hears when it is let go.
 
 use mosaic_abi::EventId;
 
 use crate::node::Flags;
-use crate::{Button, EventData, Host, Key, Modifiers, NamedKey, PointerKind, Scene, edit};
+use crate::{Button, EventData, Host, Key, Modifiers, NamedKey, NodeId, PointerKind, Scene, edit};
+
+/// A key that is down.
+pub(super) struct Held {
+    /// The view that has used it.
+    node: NodeId,
+    /// As it was then.
+    key: Key,
+}
+
+/// Whether it is the same key of the keyboard. What it types depends on others that may have been let go before it.
+fn is_same(a: &Key, b: &Key) -> bool {
+    a.named == b.named && a.base == b.base
+}
 
 impl Scene {
     /// The layer in front that Escape closes, and that gets keys if nothing has the focus: a modal one, or one with a
@@ -88,6 +101,7 @@ impl Scene {
         for id in chain {
             let claims = self.claimed_presses();
             if self.tell_with(id, EventId::Key, &data, host) {
+                self.hold_key(id, key);
                 return true;
             }
             if self.claimed_presses() > claims {
@@ -96,6 +110,65 @@ impl Scene {
             }
         }
         false
+    }
+
+    // Keys that are held.
+
+    /// Whether a view waits for [`Input::KeyUp`](crate::Input::KeyUp).
+    pub fn holds_keys(&self) -> bool {
+        !self.input.held.is_empty()
+    }
+
+    /// Remembers that a view has used a key, if it listens to `key_up`. One that repeats is remembered already.
+    fn hold_key(&mut self, node: NodeId, key: &Key) {
+        let listens = |ix: u32| self.nodes[ix].listens(EventId::KeyUp);
+        let mut held = self.input.held.iter();
+        if self.there(node).is_some_and(listens)
+            && !held.any(|held| held.node == node && is_same(&held.key, key))
+        {
+            let key = Key {
+                repeated: false,
+                ..key.clone()
+            };
+            self.input.held.push(Held { node, key });
+        }
+    }
+
+    /// True if a view hears of it.
+    pub(super) fn key_up(&mut self, key: &Key) -> bool {
+        self.end_held(&|held| is_same(&held.key, key))
+    }
+
+    /// The window doesn't have the keyboard any longer.
+    pub(super) fn let_go_all(&mut self) {
+        self.end_held(&|_| true);
+    }
+
+    /// A view that keys don't get to any longer lets go of those that it has used: the focus is somewhere else, or something is `disabled`.
+    pub(super) fn check_keys(&mut self) {
+        if self.input.held.is_empty() {
+            return;
+        }
+        let from = self.key_start();
+        let reached: Vec<NodeId> = match self.is_off(from) {
+            true => Vec::new(),
+            false => self.chain(from).map(|ix| self.nodes.id(ix)).collect(),
+        };
+        self.end_held(&|held| !reached.contains(&held.node));
+    }
+
+    /// Raises `key_up` for some of the keys that are held. A view that was removed isn't told.
+    fn end_held(&mut self, is_over: &dyn Fn(&Held) -> bool) -> bool {
+        let mut is_heard = false;
+        for held in std::mem::take(&mut self.input.held) {
+            if !is_over(&held) {
+                self.input.held.push(held);
+            } else if let Some(ix) = self.there(held.node) {
+                self.raise(ix, EventId::KeyUp, EventData::Key(held.key));
+                is_heard = true;
+            }
+        }
+        is_heard
     }
 
     /// What a key does without Control, Alt and Meta if no handler has used it.

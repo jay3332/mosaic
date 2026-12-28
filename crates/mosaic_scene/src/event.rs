@@ -150,6 +150,13 @@ pub enum Input {
         /// Which.
         key: Key,
     },
+    /// A key was let go. Where nobody tells that, send it right after each [`Input::Key`].
+    KeyUp {
+        /// When.
+        time: f64,
+        /// Which. Only `named` and `base` count.
+        key: Key,
+    },
     /// Text from the keyboard or an input method, after `Key` was not used.
     Text(Str),
     /// Text that an input method is still composing, with the selected part in characters. Empty ends composing, and what it
@@ -327,7 +334,7 @@ pub enum EventData {
         /// Keys held.
         modifiers: Modifiers,
     },
-    /// `key`
+    /// `key`, `key_up`
     Key(Key),
     /// `resize`
     Size(Size),

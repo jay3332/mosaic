@@ -128,11 +128,8 @@ fn named(key: shell::NamedKey) -> Option<NamedKey> {
     })
 }
 
-/// What a press is for the scene, and what it types if nothing uses it.
+/// What a key that goes down or up is for the scene, and what it types if nothing uses it.
 pub(super) fn key(k: &shell::Key) -> Option<(Input, Option<Input>)> {
-    if !k.pressed {
-        return None;
-    }
     let named = named(k.named)?;
     let typed = k.text.chars().next().filter(|c| !c.is_control());
     let (text, base) = match named {
@@ -149,6 +146,9 @@ pub(super) fn key(k: &shell::Key) -> Option<(Input, Option<Input>)> {
         repeated: k.repeat,
         command: k.shortcut,
     };
+    if !k.pressed {
+        return Some((Input::KeyUp { time: k.time, key }, None));
+    }
     let typed = typed.filter(|_| !k.shortcut);
     Some((
         Input::Key { time: k.time, key },
@@ -287,6 +287,25 @@ mod tests {
         let enter = both(&press(shell::NamedKey::Enter, "", "\r", false)).unwrap();
         assert_eq!(enter, (NamedKey::Enter, String::new(), None));
         assert!(both(&press(shell::NamedKey::Shift, "", "", false)).is_none());
+    }
+
+    #[test]
+    fn keys_that_are_let_go() {
+        let up = shell::Key {
+            named: shell::NamedKey::Character,
+            character: "A".into(),
+            base: "a".into(),
+            ..shell::Key::default()
+        };
+        let Some((Input::KeyUp { key: up, .. }, None)) = key(&up) else {
+            panic!("a key that is let go, and types nothing")
+        };
+        assert_eq!((up.named, up.base.as_str()), (NamedKey::Character, "a"));
+        let shift = shell::Key {
+            named: shell::NamedKey::Shift,
+            ..shell::Key::default()
+        };
+        assert!(key(&shift).is_none());
     }
 
     #[test]
