@@ -172,6 +172,8 @@ export const after = (ms, f, from = clock._now()) => {
     if (i >= 0) list.splice(i, 1);
   };
 };
+/** `after` for what views wait for, such as a long press. A test puts another one in, which goes by the time that it lets pass. */
+export const waits = { _after: after };
 export const arm = () => {
   const list = timers._list;
   clock._clear(timers._id);

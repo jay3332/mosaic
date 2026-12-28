@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-28 21:00 UTC
+Updated: 2026-12-28 21:40 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -16,6 +16,8 @@ Between 15:20 and 16:10 both of us repaired the same four mistakes: arguments th
 Whoever wants it otherwise writes so in its own report. What one finds in the other's part goes under *For the ninth machine* or its like, and isn't repaired.
 
 ### For the ninth machine
+- `random_programs_have_no_wrong_value` (`mosaic_fuzz`, `facts`) still finds something known that is refused: program 132, `kept2 = whole2` in line 45. It was so on 6074ac0ca, in *Whole* 52388130871, and is the only test there that fails for something in the checker.
+- Mistakes in the library that the prover's report `prover-library.md` found: `Bar` with a title of several lines is lower than its title, `Pagination` cuts very large numbers without a sign, `ChartPanel` lets a long value stick out by 30 px, and the marks of a list in Markdown can be wider than their room.
 - The fix for an unknown `nme` beside a state `name` also adds `import std.paths.{name}` (case *events, what can't be bound*).
 - The order of a `watch` on a context. Chapter 14 says that `consume` of a context has what the provider's expression gives now. So with `provide level = n { … }` a `watch level` is due in the first round after `n` has changed. Native programs do that. The interpreter and pages set contexts only when the views are updated, one round later. This is close to `view-names`, so nothing was changed here.
 
@@ -30,6 +32,7 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
   - The C didn't compile when an `async computed` had a computed tuple or struct as its input, and with views more than seven levels deep in one component.
   - The C didn't compile when the value of a property, state, `let` or context always stops the program.
   - An item with a `provide` without views at its end was put behind everything that follows the list.
+- Hints, scroll bars and long presses in tests: with `render App() with { clock }`, a native program only knew the clock when something in the program had asked for the time, so `clock.advance(2s)` never brought a hint (`time_without_a_clock.mos`). On pages, both waited for real time and not for that of the test, and a press of 600 ms was a click (`long_press.mos`).
 - The test of the corpus only ran C for programs without views. It builds native apps now, too.
 - In native programs, a function in the condition of a view read what the branch had before, and not what the pattern gave (`patterns_and_functions.mos`). A function in a key could make C that doesn't compile (`keys_and_functions.mos`), and the guard of an arm with variables of its own could stop the compiler (`guards_with_variables.mos`). `mosaic_c/src/early.rs` changes these before the views are written.
 - On pages, an `async computed` missed changes of what its text names if the optimizer had found out that nothing needs it, as the value behind `??` (`named_but_not_needed.mos`).

@@ -3,6 +3,7 @@
 // because it does that only for real ones. So the code of a program runs as it does for people.
 import { stop, stopped } from './stop.js';
 import { inside, untilIdle } from './outside.js';
+import { waits } from './task.js';
 import { advance } from './test.js';
 import { child, kill, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
@@ -47,6 +48,7 @@ export const rest = () => {
     // What stopped the program was in a handler, and events don't pass that on.
     if (stopped._by) throw stopped._by;
     untilIdle();
+    if (endWaits()) untilIdle();
     playNow();
     holdMotion();
     const all = [...document.body.querySelectorAll('*')], measured = all.filter(el => observed._of.has(el)),
@@ -103,14 +105,45 @@ export const passMotion = ms => {
   const isGoing = a => a.playState === 'paused' && a.effect.getTiming().fill === 'forwards';
   document.querySelectorAll('[inert]').forEach(el => el._leaves && el._over && !el.getAnimations({ subtree: true }).some(isGoing) && el._over());
 };
+/** `after` for views. */
+export const viewWaits = (ms, f) => {
+  const list = inside._waits, wait = [hands._time + ms, f];
+  let i = list.length;
+  while (i && list[i - 1][0] > wait[0]) i--;
+  list.splice(i, 0, wait);
+  return () => {
+    i = list.indexOf(wait);
+    if (i >= 0) list.splice(i, 1);
+  };
+};
+/** How long it is until a view has waited long enough. */
+export const nextWait = () => {
+  const left = (inside._waits[0]?.[0] ?? Infinity) - hands._time;
+  // Sums of times aren't exact.
+  return left > 1e-6 ? left : 0;
+};
+/** Goes on with the views that have. True if there were any. */
+export const endWaits = () => {
+  // Those that come while these go on have to wait for the next round.
+  const due = inside._waits.filter(([at]) => at <= hands._time + 1e-6);
+  for (const wait of due) if (inside._waits.includes(wait)) {
+    inside._waits.splice(inside._waits.indexOf(wait), 1);
+    turn(wait[1]);
+  }
+  return !!due[0];
+};
 /** Lets time pass for the program and for what moves. */
 export const passTime = ms => {
   const clocks = [...inside._clocks];
   clocks.forEach(([o, at], i) => advance(o, at, ms, i > 0));
   if (clocks[0]) return;
-  inside._passed += ms;
-  passMotion(ms);
-  rest();
+  for (let left = ms; ;) {
+    const step = Math.max(Math.min(nextWait(), left), 0);
+    inside._passed += step;
+    passMotion(step);
+    rest();
+    if (!(left -= step)) return;
+  }
 };
 /** Until nothing moves but what repeats forever. */
 export const settleAll = view => {
@@ -189,7 +222,8 @@ export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
     fillWindow(view);
   });
   inside._moves = usual;
-  inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves) rest() } };
+  inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves || !nextWait()) rest() }, _next: nextWait };
+  waits._after = viewWaits;
   followMedia();
   rest();
   return view;

@@ -31,10 +31,6 @@ test "script" {
   print(view.text)
 }
 
-// prints "now 9"
-// prints "down"
-// prints "hello"
-// prints "now 9"
-// prints "down"
-// prints "hello"
+// prints "now 9\ndown\nhello"
+// prints "now 9\ndown\nhello"
 // ends
