@@ -28,6 +28,8 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
   - The value of a `provide` that nobody reads wasn't evaluated, also if it stops the program.
   - The arguments of an event that nobody listens to weren't evaluated.
   - The C didn't compile when an `async computed` had a computed tuple or struct as its input, and with views more than seven levels deep in one component.
+  - The C didn't compile when the value of a property, state, `let` or context always stops the program.
+  - An item with a `provide` without views at its end was put behind everything that follows the list.
 - The test of the corpus only ran C for programs without views. It builds native apps now, too.
 - In native programs, a function in the condition of a view read what the branch had before, and not what the pattern gave (`patterns_and_functions.mos`). A function in a key could make C that doesn't compile (`keys_and_functions.mos`), and the guard of an arm with variables of its own could stop the compiler (`guards_with_variables.mos`). `mosaic_c/src/early.rs` changes these before the views are written.
 - On pages, an `async computed` missed changes of what its text names if the optimizer had found out that nothing needs it, as the value behind `??` (`named_but_not_needed.mos`).
