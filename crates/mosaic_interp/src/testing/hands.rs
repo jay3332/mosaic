@@ -38,13 +38,9 @@ const FOLLOWS: u8 = 3;
 /// How many points of each side are tried to find a part of a text.
 const GRID: u8 = 16;
 
-/// Moves the scrolls around a view as little as needed to show it, or all of the text that it is a part of.
+/// Moves the scrolls around a view as little as needed to show it.
 pub(crate) fn reveal(window: &mut dyn Window, node: NodeId) -> Result<(), Trap> {
     let scene = window.scene()?;
-    let node = match scene.kind(node) {
-        Some(NodeKind::Span) => scene.parent(node).unwrap_or(node),
-        _ => node,
-    };
     let mut moved = Vec::new();
     let mut at = node;
     while let Some(scroll) = scene
@@ -55,7 +51,9 @@ pub(crate) fn reveal(window: &mut dyn Window, node: NodeId) -> Result<(), Trap> 
         let Some((offset, viewport, _)) = scene.scroll_state(scroll) else {
             continue;
         };
-        let (Some((view, size)), Some((corner, _))) = (scene.rect(node), scene.rect(scroll)) else {
+        let (Some((view, size)), Some((corner, _))) =
+            (scene.rect_of_letters(node), scene.rect(scroll))
+        else {
             break;
         };
         let thickness = |prop| {

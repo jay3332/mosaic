@@ -1,7 +1,7 @@
 //! Which view is at a point, and where a point is in a view.
 
 use mosaic_abi::NodeKind;
-use mosaic_paint::{IRect, Point as PxPoint, RRect};
+use mosaic_paint::{Affine, IRect, Point as PxPoint, RRect};
 
 use super::{Moment, minus};
 use crate::geometry::When;
@@ -57,7 +57,7 @@ impl Scene {
             let Some(layer) = self.nodes[ix].layer().filter(|layer| layer.open) else {
                 continue;
             };
-            if self.is_only_seen(ix) || self.nodes[ix].has(Flags::LEAVING) {
+            if self.nodes[ix].has(Flags::LEAVING) || self.is_out_of_reach(ix) {
                 continue;
             }
             if let Some(ix) = self.hit_in(ix, point) {
@@ -89,6 +89,15 @@ impl Scene {
             let node = &self.nodes[ix];
             node.is_inert() || node.layer().is_some_and(|layer| layer.hover_only)
         })
+    }
+
+    /// The same for what is behind a layer: a modal one that is `inert` itself still keeps everybody from that.
+    pub(super) fn is_out_of_reach(&self, layer: u32) -> bool {
+        let is_modal = self.nodes[layer].layer().is_some_and(|layer| layer.modal);
+        match is_modal && self.nodes[layer].is_inert() {
+            true => (self.nodes.parent(layer)).is_some_and(|around| self.is_only_seen(around)),
+            false => self.is_only_seen(layer),
+        }
     }
 
     /// Looks at nodes in the order they are painted in. The last one at the point is in front.
@@ -222,6 +231,30 @@ impl Scene {
             true => Point::new(-by.x, by.y),
             false => by,
         }
+    }
+
+    /// The same for what moves with the pointer: undoes how the views around it are turned and scaled, so that a view that
+    /// is moved by as much stays under the pointer.
+    pub(super) fn movement_around(&self, ix: u32, from: Point, to: Point) -> Point {
+        let around = self.nodes.parent(self.box_of(ix));
+        let around = around.filter(|_| !self.nodes[ix].is_layer());
+        let undone = |by| around.map_or(by, |around| self.turned_back(around, by));
+        self.movement(ix, Point::default(), undone(minus(to, from)))
+    }
+
+    /// A movement in the window as one in the coordinates of a view.
+    pub(super) fn turned_back(&self, ix: u32, by: Point) -> Point {
+        let m = self.geometry().window_of(self.box_of(ix), When::Now);
+        let turn = Affine {
+            e: 0.0,
+            f: 0.0,
+            ..m
+        };
+        let back = turn.invert().filter(|back| *back != Affine::IDENTITY);
+        back.map_or(by, |back| {
+            let p = back.apply(PxPoint::new(by.x, by.y));
+            super::finite(Point::new(p.x, p.y))
+        })
     }
 
     /// The middle of a view in the window.

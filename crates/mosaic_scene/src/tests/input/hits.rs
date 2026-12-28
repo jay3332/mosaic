@@ -142,3 +142,26 @@ fn links_in_a_text() {
         assert_eq!(stage.log() == ["d click"], clicked, "at {x}");
     }
 }
+
+/// What is dragged by the `offset` stays under the pointer, however the views around it are turned and scaled.
+#[test]
+fn what_is_dragged_stays_under_the_pointer() {
+    let inner = block(20.0, 20.0, RED).on(EventId::Drag);
+    let spec = block(100.0, 100.0, RED)
+        .f(PropId::Rotate, 90.0)
+        .f(PropId::Scale, 2.0)
+        .with([inner]);
+    let mut stage = Stage::new(column().pad(100.0).with([spec]));
+    stage.down(240.0, 60.0);
+    stage.world.host.take();
+    stage.moved(240.0, 100.0);
+    let calls = stage.world.host.take();
+    let drag = calls.iter().find_map(|call| match call {
+        Call::Event(_, _, EventData::Drag(drag)) => Some(*drag),
+        _ => None,
+    });
+    let drag = drag.expect("a drag");
+    // Down in the window is to the right in the view around it, and 40 px there are 20 in it.
+    let Point { x, y } = drag.offset;
+    assert!((x - 20.0).abs() < 0.01 && y.abs() < 0.01, "{drag:?}");
+}

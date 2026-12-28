@@ -36,9 +36,15 @@ impl<'a> Body<'_, 'a> {
         }
         if sig.target == ViewTarget::Node(NodeKind::Text)
             && let Some(children) = given.children
-            && let Some(first) = given.args.first()
-            && let ArgKind::Value { name, value, .. } = &first.kind
-            && name.is_none_or(|n| n.name == "text")
+            && let Some(value) =
+                (given.args.iter().enumerate()).find_map(|(n, arg)| match &arg.kind {
+                    ArgKind::Value { name, value, .. }
+                        if name.map_or(n == 0, |name| name.name == "text") =>
+                    {
+                        Some(value)
+                    }
+                    _ => None,
+                })
         {
             let brace = Span::new(
                 children.span.file,
