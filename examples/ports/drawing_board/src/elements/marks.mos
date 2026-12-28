@@ -260,8 +260,12 @@ export func marks_of(element: Element) -> List<Mark> {
       let line = line_strokes(element)
       let ops = line.flat_map(s => s.ops)
       var marks = with_ink(line, element, dash)
-      if let head = element.start_head { marks.append(head_marks(element, ops, true, head)) }
-      if let head = element.end_head { marks.append(head_marks(element, ops, false, head)) }
+      if let head = element.start_head {
+        marks.append(head_marks(element, ops, at_start: true, head: head))
+      }
+      if let head = element.end_head {
+        marks.append(head_marks(element, ops, at_start: false, head: head))
+      }
       return marks
     }
     case freehand {

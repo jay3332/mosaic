@@ -25,10 +25,10 @@ draw Lattice(scroll: Vec, zoom: float, grid: float, fine: Color, strong: Color) 
     let step = grid * zoom
     let (left, top) = ((-scroll.x / grid).floor(), (-scroll.y / grid).floor())
     for i in left..(left + (size.width / 1px / step).ceil() + 1) {
-      line(canvas, size, (float(i) * grid + scroll.x) * zoom, i, true)
+      line(canvas, size, (float(i) * grid + scroll.x) * zoom, i, is_upright: true)
     }
     for i in top..(top + (size.height / 1px / step).ceil() + 1) {
-      line(canvas, size, (float(i) * grid + scroll.y) * zoom, i, false)
+      line(canvas, size, (float(i) * grid + scroll.y) * zoom, i, is_upright: false)
     }
   }
 

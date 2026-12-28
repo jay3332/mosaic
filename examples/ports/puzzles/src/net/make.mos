@@ -248,7 +248,7 @@ struct Maker {
   mutating func break_loops() -> bool {
     var before = field.count + 1
     while true {
-      let marks = loops(field, tiles, [], false)
+      let marks = loops(field, tiles, [], sure_only: false)
       var count = 0
       for (tile, mark) in marks.enumerated() {
         if mark != 0 {

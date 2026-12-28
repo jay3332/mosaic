@@ -51,7 +51,7 @@ export struct Url {
       if let port = port, port != default_port(kind) { out += ":$port" }
       out += clean_path(if path == "" || path.starts_with("/") { path } else { "/$path" }, is_special)
     } else if path.starts_with("/") {
-      let path = clean_path(path, false)
+      let path = clean_path(path, is_special: false)
       // Without this, two slashes at the start would be a host.
       out += if path.starts_with("//") { "/.$path" } else { path }
     } else {
@@ -140,7 +140,8 @@ func parsed_url(text: string) -> Url? {
   let rest = if is_special { before.slice(0, mark).replace("\\", "/") } else { before.slice(0, mark) }
 
   if !is_special && !rest.starts_with("//") {
-    let path = if rest.starts_with("/") { clean_path(rest, false) } else { loose_path(escaped(rest, "")) }
+    let path =
+      if rest.starts_with("/") { clean_path(rest, is_special: false) } else { loose_path(escaped(rest, "")) }
     return Url(scheme, host: "", path: path, query: query, fragment: fragment, slashes: false)
   }
   // Those of the web need no slashes, and take any number of them.
@@ -154,7 +155,7 @@ func parsed_url(text: string) -> Url? {
   let slash = place.index_of("/") ?? place.count
   let (authority, path) = (place.slice(0, slash), clean_path(place.slice(slash), is_special))
   if scheme == "file" {
-    let host = parsed_host(authority, true) else { return none }
+    let host = parsed_host(authority, is_special: true) else { return none }
     return Url(
       scheme,
       host: if host == "localhost" { "" } else { host },
@@ -274,7 +275,7 @@ func parsed_ip6(text: string) -> List<int>? {
   if sides.count == 1 {
     return if left.count == 8 { left } else { none }
   }
-  let right = ip6_side(sides[1], true) else { return none }
+  let right = ip6_side(sides[1], is_last: true) else { return none }
   let missing = 8 - left.count - right.count
   // `::` stands for at least one of them.
   return if missing > 0 { left.concat(List.filled(missing, 0)).concat(right) } else { none }

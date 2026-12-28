@@ -72,16 +72,16 @@ export const instruments: List<string> = names.instruments
 test "every instrument has a name and a group" {
   expect instruments.count == 128
   expect categories.count == 16
-  expect category_of(0, false).name == "Piano"
-  expect category_of(127, false).name == "Sound Effects"
-  expect category_of(0, true).name == "Drum Kits"
+  expect category_of(0, is_rhythm: false).name == "Piano"
+  expect category_of(127, is_rhythm: false).name == "Sound Effects"
+  expect category_of(0, is_rhythm: true).name == "Drum Kits"
 }
 
 test "names of patches" {
-  expect instrument_name(Patch(program: 40), false) == "Violin"
-  expect instrument_name(Patch(program: 40), true) == "Brush Drum Kit"
-  expect instrument_name(Patch(program: 41), true) == "Drum Kit 41"
-  expect instrument_name(Patch(program: 0, msb: 8), false) == "Acoustic Grand Piano (8:0)"
+  expect instrument_name(Patch(program: 40), is_rhythm: false) == "Violin"
+  expect instrument_name(Patch(program: 40), is_rhythm: true) == "Brush Drum Kit"
+  expect instrument_name(Patch(program: 41), is_rhythm: true) == "Drum Kit 41"
+  expect instrument_name(Patch(program: 0, msb: 8), is_rhythm: false) == "Acoustic Grand Piano (8:0)"
 }
 
 test "drums are on the keys from 35 to 81" {

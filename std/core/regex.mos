@@ -711,8 +711,10 @@ struct Reader {
       case '(' => return group(start)
       case '[' => return .ok(one(set(start)?))
       case '.' => return .ok(one(CharSet(if flags.dot_all { [0, last_code] } else { [0, 9, 11, last_code] })))
-      case '^' => return .ok(Part(.place(if flags.by_line { .line_start } else { .text_start }), 1, true))
-      case '$' => return .ok(Part(.place(if flags.by_line { .line_end } else { .text_end }), 1, true))
+      case '^' =>
+        return .ok(Part(.place(if flags.by_line { .line_start } else { .text_start }), 1, can_be_empty: true))
+      case '$' =>
+        return .ok(Part(.place(if flags.by_line { .line_end } else { .text_end }), 1, can_be_empty: true))
       case '*' | '+' | '?' | '{' {
         let itself = "\\" + "$c"
         return wrong(
@@ -724,7 +726,7 @@ struct Reader {
         match escaped(start)? {
           case char(c) => return .ok(one(this(c, c)))
           case set(set) => return .ok(one(set))
-          case place(place) => return .ok(Part(.place(place), 1, true))
+          case place(place) => return .ok(Part(.place(place), 1, can_be_empty: true))
         }
       }
       case _ => return .ok(one(this(c, c)))
@@ -762,7 +764,7 @@ struct Reader {
         at,
       )
     }
-    if most == 0 { return .ok(Part(.row([]), 1, true)) }
+    if most == 0 { return .ok(Part(.row([]), 1, can_be_empty: true)) }
     let times = most ?? max(least, 1)
     if part.size + 1 > most_steps / times {
       return wrong(
@@ -1159,8 +1161,13 @@ func planned(part: Part, sets: List<CharSet>, names: List<string>) -> RegexPlan 
     for set in signature.drop(1) { accepts[(set - 1) * width + kind] = true }
   }
   let dead = List.filled((steps.count + 30) / 31 + 1, 0)
-  let forward =
-    RegexScan(false, ways, states: [dead], numbers: [key_of(dead): 0], table: List.filled(width, 0))
+  let forward = RegexScan(
+    is_backward: false,
+    ways: ways,
+    states: [dead],
+    numbers: [key_of(dead): 0],
+    table: List.filled(width, 0),
+  )
   let plan = RegexPlan(
     steps,
     start,
