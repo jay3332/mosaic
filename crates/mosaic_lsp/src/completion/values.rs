@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use mosaic_base::{FileId, Symbol};
-use mosaic_check::{Choice, ChoiceKind, DefinitionId, Origin, Parameter, Project};
+use mosaic_check::{Choice, ChoiceKind, DefinitionId, Origin, Parameter, Project, add_import};
 use mosaic_ir::{Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{Item, ItemKind, Member, MemberKind};
 use mosaic_syntax::token::TokenKind;
@@ -91,6 +91,14 @@ impl List<'_> {
                 entry.docs = docs.map(str::to_owned);
             }
             entry.insert = self.call_of(&analysis, choice);
+            if let Origin::Importable(module) = choice.origin {
+                let path = format!("std.{module}");
+                let (text, document) = (self.question.text(), self.question.parsed());
+                let own = self.question.file();
+                let edit = add_import(text, document, own, &path, choice.name.as_str());
+                entry.detail.clone_from(&path);
+                entry.import = Some((edit.span, edit.text, path));
+            }
             self.entries.push(entry);
         }
         if self.place == &Place::Dot && before.is_some_and(|name| self.is_kernel(name)) {
@@ -182,7 +190,8 @@ impl List<'_> {
             Origin::Instance => 10,
             Origin::Module => 20,
             Origin::Library => 30,
-            Origin::Importable(_) => 40,
+            // After those of the package.
+            Origin::Importable(_) => 80,
         };
         // Nothing begins with a group of tokens but a value. Where a token fits, all of them are offered with their groups.
         if choice.kind == ChoiceKind::Group {

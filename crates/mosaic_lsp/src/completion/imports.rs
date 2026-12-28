@@ -1,8 +1,9 @@
 //! Names of other modules: in imports, and for code that doesn't import them yet.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use mosaic_base::{FileId, Span, Symbol};
+use mosaic_check::library::{MODULES, Public};
 use mosaic_check::{Project, add_import};
 use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::{Ident, Item, ItemKind};
@@ -14,9 +15,21 @@ use crate::fuzzy;
 
 /// The parts that an import can go on with after `before`.
 pub fn paths(project: &Project, own: FileId, before: &[Symbol]) -> Vec<Entry> {
+    let is_small = project.has_small_prelude();
+    if is_small && matches!(before, [std] if *std == "std") {
+        let modules = MODULES.iter().map(|module| {
+            let mut entry = Entry::new(module.name, Kind::Module, 0);
+            entry.docs = Some(module.about.to_owned());
+            entry
+        });
+        return modules.collect();
+    }
     // Whether a path is a module, or only a folder of some.
     let mut found: BTreeMap<String, (bool, Option<FileId>)> = BTreeMap::new();
     for file in project.files().filter(|file| *file != own) {
+        if is_small && project.is_std(file) {
+            continue;
+        }
         let Some(path) = project.path_from(file, own) else {
             continue;
         };
@@ -35,7 +48,9 @@ pub fn paths(project: &Project, own: FileId, before: &[Symbol]) -> Vec<Entry> {
             *entry = (true, Some(file));
         }
     }
-    if before.is_empty() {
+    if before.is_empty() && is_small {
+        found.entry("std".into()).or_default();
+    } else if before.is_empty() {
         for name in ["json", "url"] {
             found.entry(name.into()).or_insert((true, None));
         }
@@ -58,13 +73,6 @@ pub fn paths(project: &Project, own: FileId, before: &[Symbol]) -> Vec<Entry> {
 pub fn names(project: &Project, own: FileId, path: &[Symbol], at: Span) -> Vec<Entry> {
     let path: Vec<&str> = path.iter().map(|part| part.as_str()).collect();
     let path = path.join(".");
-    let mut files = project.files();
-    let file = files.find(|file| {
-        *file != own && project.path_from(*file, own).as_deref() == Some(path.as_str())
-    });
-    let Some(file) = file else {
-        return Vec::new();
-    };
     let mut given = HashSet::new();
     for item in &project.parsed(own).module.items {
         if let ItemKind::Import(import) = &item.kind {
@@ -72,10 +80,40 @@ pub fn names(project: &Project, own: FileId, path: &[Symbol], at: Span) -> Vec<E
             given.extend(names.filter(|name| name.span != at).map(|name| name.name));
         }
     }
+    let public = MODULES.iter().find(|module| module.path() == path);
+    if let Some(public) = public.filter(|_| project.has_small_prelude()) {
+        let mut entries = names_of_public(project, public);
+        entries.retain(|entry| !given.contains(&Symbol::new(&entry.label)));
+        return entries;
+    }
+    let mut files = project.files();
+    let file = files.find(|file| {
+        *file != own && project.path_from(*file, own).as_deref() == Some(path.as_str())
+    });
+    let Some(file) = file else {
+        return Vec::new();
+    };
     let exported = exported(project, file).filter(|(name, _)| !given.contains(&name.name));
     let entries = exported.map(|(name, item)| {
         let mut entry = Entry::new(name.name.as_str(), kind_of(item), 0);
         entry.docs = item.docs.as_deref().map(|docs| docs.trim().to_owned());
+        entry
+    });
+    entries.collect()
+}
+
+/// What a public module of the library exports.
+fn names_of_public(project: &Project, public: &Public) -> Vec<Entry> {
+    let files = project.files().filter(|file| project.is_std(*file));
+    let mut items: HashMap<&str, &Item> = HashMap::new();
+    for (name, item) in files.flat_map(|file| exported(project, file)) {
+        items.entry(name.name.as_str()).or_insert(item);
+    }
+    let entries = public.names().map(|name| {
+        let item = items.get(name);
+        let mut entry = Entry::new(name, item.map_or(Kind::Struct, |item| kind_of(item)), 0);
+        let docs = item.and_then(|item| item.docs.as_deref());
+        entry.docs = docs.map(|docs| docs.trim().to_owned());
         entry
     });
     entries.collect()
