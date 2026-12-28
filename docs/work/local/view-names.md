@@ -1,7 +1,7 @@
 # A `let` of a view keeps what the views were updated with last
 
 Status: working
-Updated: 2026-12-28 19:13 UTC
+Updated: 2026-12-28 19:14 UTC
 Paths: `spec/src/chapters/{05,14}-*.typ`, `docs/design/{language,runtime}.md`, `crates/mosaic_ir/src/{text,view}.rs`, `crates/mosaic_ir/src/opt`, `crates/mosaic_interp/src/{plan,runtime}`, `crates/mosaic_js/src/code/view`, `crates/mosaic_c/src/views`, `crates/mosaic_prove/src/{exec,states}`, `crates/mosaic_fuzz/src/{eval,machine}`
 
 By the ninth machine, on top of [after-pass](after-pass.md). `if left < 10 { let few: Small = left; Button(on click => { left = 100; said = few }) }` gave `said` a 100, though `Small` is an `int where self < 10`: `few` was computed again when the handler read it. This was the way `view_names` of `tests/facts/open.txt`, which is empty now.
@@ -22,10 +22,10 @@ By the ninth machine, on top of [after-pass](after-pass.md). `if left < 10 { let
 
 With the command and `mosaic-fuzz` that were built from this branch:
 
-- `crates/mosaic_interp/tests/library/view_lets.mos`: 7 tests pass in the interpreter. They have the program from above, a child that calls two function values, a second `let`, a function value in a `let`, an `await`, an item of a `for`, and a block that is gone. `tests/facts/views.mos` passes too. Before, 5 or more of the 7 failed.
+- `crates/mosaic_interp/tests/library/view_lets.mos`: 7 tests pass in the interpreter. They have the program from above, a child that calls two function values, a second `let`, a function value in a `let`, an `await`, an item of a `for`, and a block that is gone. `tests/facts/views.mos` passes too. With the command from before the change, 6 of the 7 fail.
 - `mosaic-fuzz run facts`: 200 programs from seed 20000 and 3000 from 40000 have no wrong value. The command from before finds 18 wrong values by `view_names` in the first 1500 of those from 40000. Two kinds of right programs are refused, and it refuses them too.
 - `mosaic-fuzz run ui`: 60 programs, 150 from 15000 and 150 from 25000. `run pure`: 40. The interpreter and the reference machine agree on all.
-- The other tests in `tests/library` pass in the interpreter, except `private_user.mos`, which needs another module and can't be run alone. So do those of all programs in `examples` and `examples/ports` that have some.
+- The other tests in `tests/library` pass in the interpreter, except `private_user.mos`, which needs another module and can't be run alone. So do those of all programs directly in `examples`, `examples/apps` and `examples/ports` that have some.
 - The prover shows that `said` stays below 11 after a handler sets `left` to 20 and then reads `few`. The one from before refutes it. `checkout.mos` and `invite_row.mos` are proved as before.
 
 **Not confirmed**:
