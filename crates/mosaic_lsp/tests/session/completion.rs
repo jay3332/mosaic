@@ -532,8 +532,8 @@ fn imports_know_modules_and_names() {
         ("import ga‸", "garden"),
         ("import garden.{Mo‸}", "Mood"),
         ("import garden.{Plant, ‸}", "Mood"),
-        ("import std.icons.‸", "all"),
-        ("import std.icons.all.{‸}", "icons"),
+        ("import std.ic‸", "icons"),
+        ("import std.icons.{‸}", "icons"),
     ]);
     let mut editor = Editor::new();
     let list = editor.complete("import garden.{Plant, ‸}");

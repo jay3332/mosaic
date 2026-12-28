@@ -9,24 +9,27 @@ Nothing styles a view from elsewhere: everything that can decide a property of a
 
 A #term[token] is a named value in a group, written as `color.accent`. A token stands for the value that it has in the #t[theme in force] at the place where the code is shown (#sec("style-parts")). When the theme changes there, everything that uses the token follows.
 
-- The groups `look`, `color`, `space`, `control`, `font`, `radius`, `shadow`, `motion` and `code` are in the standard theme `Base`. A theme can add tokens to them, and add other groups.
+- A theme can add tokens to every group, and add other groups. The standard theme `Plain` has the groups `look`, `color`, `font` and `motion`, and `Base`, in `std.ui`, also `space`, `control`, `radius`, `shadow` and `code`.
+- A module knows the tokens of `Plain`; those that the themes of its own package declare or extend; those that the themes of its dependencies declare; and those of `Base`, if it imports anything from `std.ui`. A name is a group of tokens where the module knows a token in it. What a module imports never changes which tokens another module knows.
 - A name that is a group in any theme of the program or its dependencies is a group everywhere in the program. In a component it wins over a name of the module, but not over a parameter or a `let`. If a member has the name too, `name.x` is the token if the group has an `x`, and otherwise the member is meant (#sec("components-instances")). In a service, and in a function of a module or a type, their own names win.
   If a module has this name too, `name.x` is an item of the module if only the module has an `x`, and a token if only the group has one.
 - The first declaration of a token, in the theme from which the others are extended, gives its type: the written one, or that of the value.
 
 Tokens can be used in components, templates, themes, layouts and drawings, and in functions. A function sees the tokens of the place whose code calls it. There is no such place for a constant of a module, and none for a service.
 
-#error-rule("token.unknown")[A group has no token with the name.]
+#error-rule("token.unknown")[The module knows no token with the name, or a theme gives a value to one that it can't.]
 #error-rule("token.no_theme")[A token is used in a constant or a service, directly or through a function.]
 
 == Themes <style-themes>
 
-A #term[theme] is a list of groups of tokens, functions, and templates that are always used. `theme A: B` extends `B`. Without `: B` a theme extends `Base`.
+A #term[theme] is a list of groups of tokens, functions, and templates that are always used. `theme A: B` extends `B`. Without `: B` a theme extends `Plain`, which has the tokens that every program needs: `look.dark`, `color.surface`, `color.text`, `color.focus`, `font.body`, `motion.settle`, `motion.enter` and `motion.exit`. `Base`, in `std.ui`, extends `Plain` and is the theme of the components there.
+
+`t: T = e` declares the token $t$, unless a theme that is extended has it already. `t = e` gives a value to a token that a theme that is extended has, or that the module knows, and declares one where there is none. The tokens of the group `look` of `Base`, and its functions, need a theme that extends `Base`.
 
 A theme isn't a copy of the one it extends. The values are found when they are used, starting from the theme that is in force:
 
 #algorithm("Value of a token", takes: [a theme $T$ and a token $t$], gives: [a value])[
-  + Let $T_0 = T$, let $T_1$ be the theme that $T_0$ extends, and so on up to `Base`.
+  + Let $T_0 = T$, let $T_1$ be the theme that $T_0$ extends, and so on up to `Plain`.
   + Take the first $T_i$ in this order that has a value for $t$, and evaluate it.
   + While evaluating it, find every other token in the same way, again starting at $T$ and not at $T_i$. Do the same for functions of the theme.
 ]
@@ -45,7 +48,7 @@ In words: under the theme $T$, a token has the value of its nearest definition, 
 - Values may use other tokens in any order, constants, pure functions and the theme's functions. They can't use members, contexts or services.
 - The `func`s of a theme can be called only in that theme and in themes that extend it. A theme that declares a function with the same name and type replaces it.
 - A replaced token keeps its type: the new value must fit.
-- A token that is not in `Base` has a value in every theme: where neither the theme $T$ nor one that it extends defines it, that of the theme that adds the token, evaluated under $T$. So libraries can have tokens. In two cases that is most likely a mistake, and an error, if the project itself adds the token: when a theme of the project has no value for it, and when the `app` sets no `theme`.
+- A token that is not in `Plain` has a value in every theme: where neither the theme $T$ nor one that it extends defines it, that of the theme that adds the token, evaluated under $T$. So libraries can have tokens. In two cases that is most likely a mistake, and an error, if the project itself adds the token: when a theme of the project has no value for it, and when the `app` sets no `theme`.
 - The themes that the program uses are the light and the dark one of the app, every theme whose name stands in an expression, and the `dark` and `light` forms of all these if the program uses them.
 
 #error-rule("theme.cycle")[A token needs its own value, in a theme that the program uses.]
@@ -69,7 +72,7 @@ Under `Orchard`, `color.surface` has the hue 140, though only `Base` says how it
 
 The name of a theme is a value of the type `Theme`. For a theme $T$, `T.dark` is a theme that extends $T$ and sets only `look.dark = true`. `T.light` does the same with `false`.
 
-A program has a light theme and a dark one. `theme` in `app` names the first, and is `Base` without it. `dark_theme` names the second, and is `theme.dark` without it, or `theme` itself if that or a theme that it extends says `look.dark`: `look { dark = false }` is a theme that is always light. The dark one is in force while the system or the user asks for dark colors.
+A program has a light theme and a dark one. `theme` in `app` names the first, and is `Plain` without it, or `TerminalTheme` in a terminal. `dark_theme` names the second, and is `theme.dark` without it, or `theme` itself if that or a theme that it extends says `look.dark`: `look { dark = false }` is a theme that is always light. The dark one is in force while the system or the user asks for dark colors.
 The value `dark`, in conditions and expressions, is `look.dark` of the theme in force.
 
 === The theme of a part <style-parts>
@@ -86,7 +89,7 @@ At every place, one theme is #term("theme in force")[in force]. It is the progra
 ```mosaic
 import std.ui.{Base}
 
-theme Night { look { dark = true } }
+theme Night: Base { look { dark = true } }
 
 component Player {
   property song: string
@@ -134,7 +137,7 @@ The nearest theme that has a `use` for $C$ counts, and the others, further up, a
 
 == Contrast <style-contrast>
 
-A theme that the program uses must have readable colors. The following pairs of tokens are checked. The name of a group is left out where it is `color`:
+A theme that the program uses must have readable colors. The following pairs of tokens are checked, if the theme or one that it extends has a value for both. The name of a group is left out where it is `color`:
 
 #table(
   columns: (1fr, 1fr, auto),
@@ -154,6 +157,7 @@ and the contrast of two colors is $(L_1 + 0.05) \/ (L_2 + 0.05)$, where $L_1 >= 
 If a color isn't opaque, it is first painted over what is behind it. The color behind is painted over `surface`, and `surface` over white, or over black in a dark theme.
 
 #error-rule("theme.contrast")[A pair has less contrast than it needs. The diagnostic names the nearest color with the same hue that has enough.]
+#error-rule("theme.contrast_used", severity: "warning")[A component of the standard library that the program shows uses a color that the theme doesn't give, and it has too little contrast on `surface` of the theme.]
 #error-rule("theme.pair")[There is a color token `on_`$x$, but no $x$.]
 
 == Templates <style-templates>
@@ -163,7 +167,7 @@ A #term[template] is a named list of settings for one component. `template Prima
 - After `for` stands a component, or `View`. A template for a component can set its properties and universal arguments. A template for `View` can set universal arguments, and can be used on every view. What it sets is always the universal argument, also if the component has a property with the same name.
 - Its body holds `set p = e`, `when c { … }` and `use` of other templates for the same component or for `View`. It can't contain handlers.
 - It may have parameters, with defaults, like a function. Its expressions see the parameters, the properties of the component by their names, tokens, and names of the module. They don't see the component that uses the template.
-- Templates for different components may have the same name. An import brings all of them. `use N` on a call of $C$ means the template $N$ for $C$, or if there is none, the one for `View`. What $C$ is made of doesn't matter.
+- Templates for different components may have the same name. An import brings all of them. `use N` on a call of $C$ means the first of these: the template $N$ for $C$ that the module declares or imports; the exported one of the module that declares $C$; the template $N$ for `View` of the module; the exported one for `View` of the module that declares $C$. For a component of the standard library, that module is its public module. So `Button(use Primary)` needs only the import of `Button`. What $C$ is made of doesn't matter.
 - A required property counts as given only if it is an argument of the call. A template can't replace that.
 
 #error-rule("template.unknown")[`use` names no template for the component or for `View`, and no gesture.]
@@ -314,7 +318,7 @@ For `pad_start`: the call's `pad` gives `space.sm`, before `Wide` is asked. For 
 
 Colors, distances, corners, fonts, shadows and motions belong into tokens, so that a theme can change them. A value that is written out is pointed out:
 
-#error-rule("style.literal", severity: "warning")[A literal value is given to a property with a token, and has no `raw` in front.]
+#error-rule("style.literal", severity: "warning")[A literal value is given to a property for which the module knows a token that `Plain` doesn't have, and has no `raw` in front. Tokens of `Base` don't count in a package with themes of its own, if none of them extends `Base`.]
 
 The rule is about arguments and `set`s for `background`, `color`, `border` and its edges, `focus_ring`, `scrim`, `caret_color`, `selection_color`, `placeholder_color`, `pad` and its edges, `gap`, `line_gap`, `radius`, `font`, `shadow` and `animate`.
 

@@ -37,7 +37,7 @@ export component App {
 
 A **component** is a piece of interface with a name. This one is called `App`, and it shows one thing: a `Text`. `export` makes it visible outside of the file. A program without other instructions shows its component `App`.
 
-`Text` is a component too. It comes with Mosaic, in the *standard library*, together with buttons, fields, dialogs and about sixty others. What stands in the parentheses are its **arguments**: they say which text, which color, how large. The quotes around `"Hello, world"` make it a piece of text and not a name.
+`Text` is a component too. It comes with Mosaic, in the *standard library*, and is one of about a dozen plain ones that every file knows. What stands in the parentheses are its **arguments**: they say which text, which color, how large. The quotes around `"Hello, world"` make it a piece of text and not a name.
 
 Now start it:
 
@@ -52,22 +52,23 @@ A window opens. Leave it open, change the words in the file, and save. The windo
 A lonely text in a corner looks lost. Put it into a `Box` that fills the window and keeps what is inside in the middle:
 
 ```mosaic
-import std.ui.{Base}
+import std.ui.{Heading}
 
 export component App {
   Box(width: .fill, height: .fill, align: .center) {
-    Text("Hello, world", font: font.title, color: color.accent)
+    Heading("Hello, world", level: 1, color: color.accent)
   }
 }
 ```
 
 ![The same words, large and blue, in the middle of the window](hello-center.png)
 
-There are three new things here, and you will see them in every program:
+There are four new things here, and you will see them in every program:
 
+- **`import` fetches what a file needs.** `Heading` is a text that looks like a title. It lives in `std.ui`, the part of the library that has a design: buttons, fields, dialogs, tables. You don't have to know where something lives. Write its name, and the editor or `mosaic fix` writes this line.
 - **Braces hold what is inside.** `Box` has the text as its *child*. Its own arguments come before, in parentheses.
 - **A dot begins a choice.** `width` can be `.fill`, among others, and `align` can be `.center`. The word alone would look for something of yours with that name, so the dot says: one of the choices that belong here.
-- **`font.title` and `color.accent` come from the theme.** You ask for "the font for titles" and not for "28 pixels, bold". Then everything fits together, and can change together. [Chapter 8](08-look.md) is about that.
+- **`color.accent` comes from the theme.** You ask for "the color that stands out" and not for a blue of your own. Then everything fits together, and can change together. [Chapter 8](08-look.md) is about that.
 
 ## When something is wrong
 

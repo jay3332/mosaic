@@ -25,12 +25,12 @@ Each file whose name ends like this is a module (#sec("lexical")). A package tha
 
 An implementation can have more keys, and must reject the ones that it doesn't know.
 
-#error-rule("package.file")[`mosaic.toml` can't be read, lacks a required key, has one that isn't known, or has a value of the wrong form.]
+#error-rule("package.file")[`mosaic.toml` can't be read, lacks a required key, has one that isn't known, or has a value of the wrong form, or a dependency is called `std`.]
 
 The path of a module is its place below the source root, with `.` between the names and without the ending: `cards/track_row.mos` is `cards.track_row`. Each part must be a name that starts with a lower-case letter.
 Files and folders whose name starts with a dot, and folders with a `mosaic.toml` of their own, don't belong to the package.
 
-#error-rule("module.name")[The path of a file in the source root isn't the path of a module: it has a part that isn't a lower-case name or is a hard keyword, or two paths differ only in upper and lower case, or only in their endings.]
+#error-rule("module.name")[The path of a file in the source root isn't the path of a module: it has a part that isn't a lower-case name or is a hard keyword, or its first part is `std`, or two paths differ only in upper and lower case, or only in their endings.]
 
 The program is the package that is built, its dependencies, their dependencies, and the standard library. All modules in it are checked, whether something imports them or not.
 
@@ -111,35 +111,84 @@ The hash is the SHA-256 of a list with one line for each of the files, sorted by
 `import a.b.{X, y as z}` makes the items `X` and `y` of the module `a.b` known, `y` under the name `z`. The module itself isn't known by this.
 
 #algorithm("Find an imported module", takes: [a path $a_1 … a_n$], gives: [a module or an error])[
-  + If the package has a module or a folder named $a_1$ in its source root, the module is $a_1 … a_n$ in this package, unless that is the module with the import.
+  + If $a_1$ is `std`, the module is the public module $a_2 … a_n$ of the standard library (#sec("declarations-library")), and if there is none, there is no such module.
+  + Otherwise, if the package has a module or a folder named $a_1$ in its source root, the module is $a_1 … a_n$ in this package, unless that is the module with the import.
   + Otherwise, if $a_1$ is the name of a dependency, it is $a_2 … a_n$ in that package. For $n = 1$ it is the module there that has the name of the dependency.
-  + Otherwise, if the path is the name of a standard module, it is this one (#sec("declarations-prelude")).
   + Otherwise there is no such module.
 ]
 
-So a new version of a dependency or of the library never changes which module an existing import means.
+No folder, no dependency, and no file of a package with other modules can be called `std`. So a new version of a dependency or of the library never changes which module an existing import means.
 
 - Modules may import each other in a circle.
-- A module can't import itself. So `import markdown` in a file `markdown.mos` means the one of the library, and in all other files of the package it means this file.
+- A module can't import itself.
 - An import isn't passed on: other modules don't see it.
 
 #error-rule("import.unknown_module")[There is no module with the path of an import.]
 #error-rule("import.unknown_item")[The module has no item with an imported name.]
 #error-rule("import.not_exported")[An imported item isn't exported, or `module.item` names such an item.]
-#error-rule("import.unused", severity: "warning")[Nothing in the module uses an imported name.]
+#error-rule("import.unused", severity: "warning")[Nothing in the module uses an imported name. Removing the import, or the name from it, changes nothing.]
 
-=== The prelude <declarations-prelude>
+=== The standard library <declarations-library>
 
-The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except for those of the standard modules with a name:
-- `json` is `core/json.mos`, and `url` is `core/url.mos`. Their names belong to the prelude, so `json.encode(x)` and `url.encode(s)` work everywhere; `import json` and `import url` are allowed and change nothing. The other items of `core/json.mos` and `core/url.mos` are in the prelude.
-- `code` is `ui/code.mos`. All of its items have to be imported, with `import code` or `import code.{parts}`.
-- `markdown` is `ui/markdown.mos`. All of its items have to be imported, with `import markdown` or `import markdown.{Markdown}`. The modules beside it whose names begin with `markdown_` are parts of it: nothing outside of the standard library can import them.
-- `std.icons.all` is `icons/all.mos`. It has to be imported, and its constant `icons: List<IconData>` has every icon of the library, in the order of their names. Whether a program has their drawings depends on whether it uses the list.
-- `std.tasks` is `core/tasks.mos`. Its functions `first`, `within` and `until` have to be imported (#sec("async-first")).
-- `std.binary`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.num` and `std.paths` are the files of these names in `core`, such as `core/csv.mos`. All of their items have to be imported, with `import std.csv` for `csv.decode(text)`, or `import std.csv.{decode}`.
+The #term[prelude] is what every module knows without an import. It has these names:
 
-The functions of `core/asset.mos` are found through the function `asset`, as `asset.text(path)`, and nothing imports them.
-The icons are constants of `IconData`, so `.star` works where one is expected.
+#table(
+  columns: (1fr, 1.6fr),
+  table.header[Names][What they are],
+  [`bool` `char` `string` `int` `int8` `int16` `int64` `uint8` `uint16` `uint32` `uint64` `float` `float32` `void` `never`], [types of the language],
+  [`px` `fr` `deg` `Color` `Duration` `Ratio` `ByteSize`], [types of literals: `4px`, `1fr`, `90deg`, `#fff`, `2s`, `50%`, `5MB`],
+  [`List` `Map` `Set`], [the types of `[…]` and `[a: b]`, and of what `for` goes through],
+  [`View`], [the type of what a component shows, and of slots],
+  [`Equatable` `Hashable` `Codable` `Comparable` `Order` `Describable`], [traits that types have by themselves, or that `<` and `"$x"` stand for],
+  [`Result` `Load`], [what `try` and `?` take, and what an `async computed` gives],
+  [`image` `asset`], [files of the program],
+  [`min` `max` `run` `panic` `print`], [functions],
+  [`Row` `Column` `Box` `Grid` `Flow` `Scroll` `Spacer` `Text` `Span` `TextInput` `Image` `Icon` `Layer` `Router`], [views without a look],
+  [`Border` `Font` `Transition`], [what these views take and has no short form],
+)
+
+Every other exported item of the standard library belongs to exactly one #term[public module], and is known after an import:
+
+#table(
+  columns: (auto, 1fr, 2.2fr),
+  table.header[Module][What is in it][Names],
+  [`std.app`], [What the program itself can say and hear], [`Fidelity` `Optimize` `Problem` `ShareResult`],
+  [`std.binary`], [Bytes, and values as bytes], [`Binary` `BinaryError` `ByteOrder` `Bytes` `decode` `encode` `encode_items` `Reader` `size`],
+  [`std.cli`], [Programs for the command line], [`cli` `Ink` `parse` `TestCli`],
+  [`std.code`], [Programs as text in colors], [`CodeKind` `CodePart` `language_name` `parts`],
+  [`std.compression`], [Packing and unpacking gzip, zlib and deflate], [`pack` `PackError` `PackFormat` `unpack`],
+  [`std.csv`], [Tables as text], [`CsvError` `decode` `encode` `records`],
+  [`std.drawing`], [Drawing by hand, and layouts of your own], [`Canvas` `Child` `Children` `ClipShape` `FillRule` `Limits` `LineCap` `LineJoin` `Path` `PathCommand` `Point` `Rect` `Size` `Sprite` `Stroke`],
+  [`std.facts`], [What a page is about, for search engines, and opening hours], [`article` `event` `Hours` `is_open` `product` `questions` `restaurant` `shop`],
+  [`std.feed`], [Feeds in Atom, and texts in XML], [`Entry` `escape` `write`],
+  [`std.files`], [Answers of the service `files` and of `storage`], [`FileError` `StorageProblem`],
+  [`std.hash`], [Numbers and fingerprints that stand for values and bytes], [`crc32` `Hashed` `hmac_sha256` `is_same` `sha1` `sha256`],
+  [`std.http`], [Requests and their answers], [`HttpError` `Method` `Request` `Response`],
+  [`std.icons`], [The list of all icons], [`icons`],
+  [`std.input`], [Keys, pointers, dragging, editing text], [`claim` `Command` `Direction` `Drag` `DragPhase` `DropItem` `EditedText` `History` `Key` `Modifiers` `NamedKey` `Pointer` `PointerButton` `PointerKind` `ScrollAlign` `ScrollGoal` `ScrollPosition` `Shortcut` `TextRange` `Wheel`],
+  [`std.json`], [JSON], [`decode` `encode` `Json` `JsonError` `Names`],
+  [`std.locale`], [Languages and their ways to write], [`Listing` `Locale` `Measure` `TextLength` `Words`],
+  [`std.markdown`], [Texts in Markdown], [`Block` `Document` `files` `Item` `Markdown` `notes` `parse` `Part` `parts` `Pictures` `Piece` `summary` `with_links`],
+  [`std.num`], [More kinds of numbers], [`Add` `clamp` `Divide` `float2` `float3` `float4` `Lanes` `Multiply` `NumberBase` `Quantity` `Random` `Subtract` `Summable`],
+  [`std.paths`], [Paths of files as texts], [`between` `clean` `ending` `folder` `inside` `is_from_top` `join` `name` `stem` `with_ending`],
+  [`std.regex`], [Patterns in texts], [`Regex` `RegexError` `RegexGroup` `RegexMatch`],
+  [`std.style`], [Values for arguments and themes], [`Align` `Anchor` `Axis` `Blend` `ColumnSpan` `Corners` `Cursor` `curve` `ease` `ease_in_out` `ease_out` `Extent` `Fit` `gradient` `IconData` `InputKind` `Insets` `Justify` `Label` `linear` `LineStyle` `Live` `Motion` `Motions` `Offset` `oklch` `Overflow` `Paint` `palette` `Plain` `Repeat` `rgb` `Role` `Shadow` `ShadowLayer` `spring` `steps` `Sticky` `Stop` `TextAlign` `TextDirection` `TextSize` `TextWrap` `Theme` `Tracks` `Tristate`],
+  [`std.tasks`], [Waiting for several things, or not for too long], [`first` `until` `within`],
+  [`std.test`], [Stand-ins and checks for tests], [`accessible` `Component` `fits` `Found` `no_dead_ends` `Shown` `TestClipboard` `TestClock` `TestLog` `TestNotifications` `TestRandom` `TestStorage` `TestView` `ViewFacts`],
+  [`std.text`], [Searching in texts], [`match_score` `search`],
+  [`std.threads`], [Work beside the interface], [`in_background`],
+  [`std.time`], [Days, times and moments], [`ago` `Date` `DateStyle` `Instant` `Time` `Weekday`],
+  [`std.ui`], [Components with a design, and the theme that they share], [`Avatar` `Badge` `Bar` `BarEdge` `Base` `BaseDark` `Breadcrumbs` `Button` `Calendar` `Callout` `Card` `card_pad` `CardButton` `Chart` `ChartKind` `Checkbox` `Code` `Combobox` `CommandPalette` `Countdown` `Danger` `DateField` `Density` `DetailLayout` `Dialog` `Disclosure` `Divider` `Donut` `Dot` `DropZone` `EmptyState` `ErrorNote` `Field` `Heading` `Hue` `IconButton` `in_row_group` `Keys` `Large` `Link` `ListBox` `ListRow` `Menu` `MenuButton` `MenuItem` `MenuLine` `NavItem` `nice_step` `NumberField` `Outline` `Page` `PageScroll` `Pagination` `Photo` `PhotoViewer` `Popover` `Primary` `Progress` `Quiet` `RadioGroup` `Rating` `Redirect` `RowGroup` `RowList` `SearchField` `Section` `Segments` `Select` `SelectionBar` `Series` `Sheet` `SidebarLayout` `Skeleton` `Slider` `Small` `Sparkline` `Spinner` `SplitKeep` `SplitPane` `Stat` `Steppable` `Steps` `Strength` `Switch` `Table` `TableColumn` `Tabs` `TerminalTheme` `TextArea` `TextField` `TileList` `TimeField` `Timeline` `TimelineItem` `Toast` `Toasts` `toasts` `Tone` `Tooltip` `Tree` `TreeItem`],
+  [`std.url`], [Addresses], [`decode` `encode` `full` `join` `slug` `Url` `UrlQuery`],
+)
+
+The files that the library is made of can't be named, and `std` has no items of its own.
+
+The module `std.prelude` has the names of the prelude and the services below, so that a module with a `Row` of its own can write `import std.prelude.{Row as LibraryRow}`.
+
+The services `clock`, `random`, `http`, `storage`, `files`, `notifications`, `share`, `clipboard`, `router`, `window`, `focus`, `system` and `log`, and the context `locale`, are found where a service or context is meant: after `consume`, `needs`, `provide` and `with`, and in `service S for`. There, a service or context that the module declares or imports with this name is found first, and its other items don't count. In tests, explorations and the `app`, where nothing declares what is used, their names are looked up after everything else.
+
+The functions of `core/asset.mos` are found through `asset`, as `asset.text(path)`. The icons are constants of `IconData`, so `.star` works where one is expected. Whether a program has the drawings of all icons depends on whether it uses the list `icons` of `std.icons`.
 
 == Exports <declarations-exports>
 
@@ -232,12 +281,17 @@ func half<T: Scaled>(x: T) -> T = x * 0.5
 
 A name that doesn't stand after a `.` is looked up in these places, in this order. The first place that has it decides.
 
-+ *Built-in type names* that start with a lower-case letter: `bool` `char` `string` `int` `int8` `int16` `int64` `uint8` `uint16` `uint32` `uint64` `float` `float32` `float2` `float3` `float4` `px` `fr` `deg` `image` `void` `never`. They always mean the type.
-+ *Local names*, from the innermost block outward: what `let`, `var`, `for`, patterns and lambdas bind, then parameters, then the names in `needs`, then type parameters.
++ *Local names*, from the innermost block outward: what `let`, `var`, `for`, patterns and lambdas bind, then parameters, then the names in `needs`.
++ *Built-in type names* that start with a lower-case letter: `bool` `char` `string` `int` `int8` `int16` `int64` `uint8` `uint16` `uint32` `uint64` `float` `float32` `px` `fr` `deg` `void` `never`.
++ *Parameters* of types and templates, and the functions of the theme in a theme.
 + *Members* of the declaration around it. In a component or service: its members (#sec("components-instances")). In a type or an `extend`: the members for values, except in `static` functions and constants. These are the members of the type itself, what the standard library adds to it, and what an `extend` adds that is in the same module, or has `export` and can be seen here. What an `extend T: Trait` without `export` in another module gives needs `self.`, so that no other file changes what a name means.
-+ *Groups of tokens*, such as `color`, in components, templates, themes, layouts, drawings and gestures (#sec("style-tokens")). `color.accent` is the token also where a member is called `color`, provided that the group has an `accent`. In a function of a module or a type, they come after all other places. A package knows the groups of the standard library, of its own themes, and of the packages that it uses, but not those of packages that use it.
 + *Names of the module*: its items and what it imports, with equal rank.
-+ *The prelude.* In components, templates, layouts, drawings and gestures, `dark`, `reduced_motion`, `can_hover`, `direction` and `window` come before it (#sec("async-builtin")).
++ *Facts*, in components, templates, layouts, drawings and gestures: `dark`, `reduced_motion`, `can_hover`, `direction` and `window` (#sec("async-builtin")).
++ *Groups of tokens* that the module knows, such as `color` (#sec("style-tokens")).
++ *The prelude* (#sec("declarations-library")).
++ *Services of the standard library*, in tests, explorations and the `app`.
+
+For `a.b`, the first of these places whose `a` has a member `b` decides. If none has one, it is the token `b` of the group `a`. Where a type is expected, a name that isn't a type is passed over.
 
 `self` is the value that a function of a type is called on, with the type that is declared or extended. In a component or service it stands for the instance, and is followed by a member.
 `Self` is the type in a trait or an `extend`.
@@ -250,7 +304,7 @@ In an `extend`, members that need a bound are found only if the bounds of this `
 #error-rule("name.reserved")[A built-in type name is given to a variable, a parameter, an item or an import. A member can have such a name; it is then written with a dot: `random.int(1, 6)`, `self.int(0, 35)`.]
 #error-rule("name.self")[`self` is used where there is none: outside of types, components and services, or in a static function.]
 
-An inner name may hide an outer one, and a name of the module one of the prelude. This is never an error or a warning.
+An inner name may hide an outer one. This is never an error or a warning. So a program never has to avoid a name of the library, and a new name there changes no program.
 
 #example[
 ```mosaic

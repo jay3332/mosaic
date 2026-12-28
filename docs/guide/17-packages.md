@@ -71,7 +71,7 @@ version = "1.0.0"
 - A file only shows others what it `export`s. `size` stays in its file, so you can change it without looking anywhere else.
 - `import books.{Book, BookLine}` takes two things out of `src/books.mos`. For a file in a folder, `import lists.books.{Book}` reads `src/lists/books.mos`.
 - `import books` takes the file as a whole, and then you write `books.Book`. With `import books.{Book as Volume}` something gets another name.
-- The library of Mosaic needs no `import`.
+- What you use from the library is imported in the same way: `import std.time.{Date}`. Its modules all begin with `std`, and `mosaic docs std` lists them. You don't have to look them up: write the names, and `mosaic fix` writes the lines.
 - `///` before something describes it for people who use it: `mosaic docs BookLine` shows that. `//!` at the top describes the file, and `//` is a note to yourself.
 
 `mosaic outline` prints what is in all files of a package in a few lines. That is a good start in a program that you don't know.

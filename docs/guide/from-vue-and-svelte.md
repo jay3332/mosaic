@@ -63,6 +63,8 @@ export component BookList {
 }
 ```
 
+Components with a design are imported from `std.ui`; `mosaic fix` writes the line.
+
 ## What is what
 
 | Vue | Svelte | Mosaic | |

@@ -64,7 +64,6 @@ impl<'a> Checker<'a> {
     pub fn declare_tokens(&mut self) {
         let themes = (0..self.others.len()).map(|i| OtherId(i as u32));
         let themes = themes.filter(|id| matches!(self.others[*id].item.kind, ItemKind::Theme(_)));
-        let themes = themes.filter(|id| !self.is_left_out(*id));
         let mut themes: Vec<(usize, OtherId)> =
             themes.map(|id| (self.theme_depth(id), id)).collect();
         themes.sort_unstable();

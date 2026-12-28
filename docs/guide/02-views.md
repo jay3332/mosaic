@@ -23,6 +23,8 @@ export component App {
 
 ![A title, the name of the author in gray below it, and two small labels side by side](book.png)
 
+`space.md` and `color.text_muted` are names of the theme. They come with whatever a file imports from `std.ui`.
+
 `pad` is the space between the edge of a view and what is inside. `gap` and `pad` are all there is: a view has no space *around* itself, because that is for the view that holds it to decide.
 
 The third container is `Box`, which puts its children on top of each other. With one child, it is a frame for it.
@@ -73,6 +75,8 @@ export component App {
 
 ![A white card with round corners on a gray ground: on the left a blue field with an open book, on the right title, author and a sentence](book-card.png)
 
+This card uses no component of `std.ui`, only its colors and distances. They belong to its theme `Base`, so that is what the file imports.
+
 When arguments don't fit on one line, `mosaic fmt` gives each its own. A line has 110 columns, and every character counts as one, also a wide one such as `名`.
 
 `fill: true` means: take the space that is left. The picture is 72 pixels wide, so the column of texts gets the rest. [Chapter 7](07-layout.md) says exactly who gets how much.
@@ -85,7 +89,7 @@ A pixel here is not a dot of the display. It is the same size to the eye on ever
 
 ## Icons and pictures
 
-`Icon(.book_open)` draws one of about 2,200 icons. `mosaic icons delete` lists those that have to do with deleting. An icon has the color and roughly the size of a text, and `size:` changes that. For a button that leads back there is `.arrow_back`, which points the other way in languages that are written from right to left. `.arrow_left` always points left. A program that lets people choose an icon gets a list of all of them with `import std.icons.all.{icons}`.
+`Icon(.book_open)` draws one of about 2,200 icons. `mosaic icons delete` lists those that have to do with deleting. An icon has the color and roughly the size of a text, and `size:` changes that. For a button that leads back there is `.arrow_back`, which points the other way in languages that are written from right to left. `.arrow_left` always points left. A program that lets people choose an icon gets a list of all of them with `import std.icons.{icons}`.
 
 `Image` shows a picture, `Image(asset("cover.jpg"), label: "A desert under two moons")` one that comes with your program. The `label` is for people who can't see the picture: a program on their device reads it to them. If a picture is only decoration, say that: `label: .decorative`. Mosaic asks for one or the other.
 
@@ -130,6 +134,10 @@ export component App {
 ![A card with a heading, the author, a gray and a green label, and a sentence](book-library.png)
 
 The last line shows a shortcut. A text alone between views becomes a `Text`.
+
+## Plain views
+
+Without an import there are `Row`, `Column`, `Box`, `Grid`, `Flow`, `Scroll`, `Spacer`, `Text`, `Span`, `TextInput`, `Image`, `Icon`, `Layer` and `Router`, and distances and colors that you write out: `pad: 16px`, `background: #fff7e0`. They have no design. A `TextInput` is a place to type without a border, and a `Box(role: .button)` is only its text. That is where a design of your own begins. `mosaic new shop --template bare` starts there.
 
 ---
 

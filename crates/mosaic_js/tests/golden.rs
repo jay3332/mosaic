@@ -130,7 +130,7 @@ fn icons_that_a_program_has() {
         compile("icons.mos", button, false) == without,
         "the list costs something without an import"
     );
-    let picker = "import std.icons.all.{icons}
+    let picker = "import std.icons.{icons}
 func main(wanted: string) -> List<IconData> = icons.filter(icon => icon.name.contains(wanted))";
     assert_eq!(drawn(picker), paths.len());
 }

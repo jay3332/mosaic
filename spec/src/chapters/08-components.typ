@@ -325,7 +325,7 @@ A component that provides a context doesn't see its own `provide`. Code in a slo
 
 When the provided value changes, every instance that reads the context follows, as with a property.
 
-#error-rule("context.not_consumed")[A context or a service is used in a component without `consume`, or in a function without `needs`.]
+#error-rule("context.not_consumed")[A member of a context or service is used in a component without `consume`, or in a function without `needs`.]
 #error-rule("context.type")[The value of a `provide` doesn't fit the type of the context.]
 #error-rule("context.missing")[A place where a required context is used can be reached from the app or a `render` of a test, and nothing on the way provides it. Or the code of a test or of `on stop` uses it by itself, and `with` or the `app` gives it no value.]
 #error-rule("provide.outer", severity: "warning")[In the block of `provide name = …`, the component that writes the block uses `name` itself, in a value, a handler or a lambda. It has the value from around it.]

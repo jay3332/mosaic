@@ -35,5 +35,6 @@
   ("syntax.try", false, [There are no exceptions. Functions that can fail return a #raw("Result"), and postfix #raw("?") passes the error on.]),
   ("syntax.unwrap", false, [There is no #raw("!") after a value; #raw("if let"), #raw("??") and #raw("?") deal with #raw("none").]),
   ("syntax.watch", false, [Several values are watched together as #raw("watch (a, b) { … }").]),
+  ("theme.contrast_used", true, [A component of the standard library that the program shows uses a color that the theme doesn't give, and it has too little contrast on #raw("surface") of the theme. Such a color is the one of #raw("Base"), which was chosen for another ground. Give it a value, or let the theme extend #raw("Base"), so that it gives all colors that the library uses.]),
   ("theme.not_dark", true, [#raw("dark_theme") and #raw("terminal_dark_theme") are shown where dark colors are asked for. A theme is light unless it says #raw("look { dark = true }"), or extends one that does. Without it, every color that the theme doesn't set itself has its light form. An app without a #raw("dark_theme") gets the dark form of its own theme.]),
 )

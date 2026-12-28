@@ -174,15 +174,13 @@ impl<'a> Checker<'a> {
 
     fn unknown_theme(&mut self, name: Ident, module: ModuleId) {
         let near = |module_of: ModuleId| module_of == module || self.modules[module_of].is_std;
-        let known =
-            self.others
-                .iter_enumerated()
-                .filter_map(|(id, other)| match &other.item.kind {
-                    ItemKind::Theme(theme) if near(other.module) && !self.is_left_out(id) => {
-                        Some(theme.name.name.as_str())
-                    }
-                    _ => None,
-                });
+        let known = self
+            .others
+            .iter()
+            .filter_map(|other| match &other.item.kind {
+                ItemKind::Theme(theme) if near(other.module) => Some(theme.name.name.as_str()),
+                _ => None,
+            });
         let known = known.collect();
         self.unknown_of(name, module, Wanted::Theme, known);
     }

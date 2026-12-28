@@ -30,7 +30,7 @@ Settings have the form `name = e`, with a constant expression:
   [`version`], [`string`], [that of the package], [Its version for people],
   [`icon`], [`string`], [a plain icon], [A PNG or SVG file, relative to the package],
   [`site`], [`string`], [none], [Where the app is on the web, such as `https://ana.example` or `https://example.com/notes`. See `url.full` in #sec("apps-files")],
-  [`theme`], [`Theme`], [`Base`], [See #sec("style-themes")],
+  [`theme`], [`Theme`], [`Plain`], [See #sec("style-themes")],
   [`dark_theme`], [`Theme`], [made from `theme`], [See #sec("style-themes")],
   [`terminal_theme`], [`Theme`], [`TerminalTheme`], [The theme for the target `terminal`],
   [`terminal_dark_theme`], [`Theme`], [made from `terminal_theme`], [The same for terminals that say that their background is dark. `dark` says there what the terminal says, and is true if it says nothing],

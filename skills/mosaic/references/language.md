@@ -134,6 +134,12 @@ func describe(step: Step, track: Track) -> string = match step {
 
 ## Files
 
-A file is a module. `import cards.track_row.{TrackRow}` reads `src/cards/track_row.mos`. The library needs no import, except for `markdown`: `import std.markdown.{Markdown}`. `export` shows something to other files, and the types that it names need an `export` of their own.
+A file is a module. `import cards.track_row.{TrackRow}` reads `src/cards/track_row.mos`. `export` shows something to other files, and the types that it names need an `export` of their own.
+
+Known without an import are the basic types, `List Map Set Result Load`, `min max run print panic asset`, `Border Font Transition`, and the plain views `Row Column Box Grid Flow Scroll Spacer Text Span TextInput Image Icon Layer Router`. Everything else of the library is in a module that begins with `std.`: `std.ui` (every component with a design, themes, `toasts`), `std.style`, `std.drawing` (`Canvas`, `Point`, `Size`), `std.input` (`Key`, `Pointer`), `std.time` (`Date`, `Instant`), `std.http`, `std.files`, `std.binary` (`Bytes`), `std.num` (`clamp`), `std.text`, `std.threads`, `std.json`, `std.url`, `std.regex`, `std.locale`, `std.app`, `std.test` (`TestClock`), `std.markdown`, `std.code`, `std.icons`.
+
+**Don't look modules up and don't guess them: write the names, then run `mosaic fix`. It writes the import lines.**
+
+Without an import: services after `consume clock` or `needs { http }`, templates of an imported component (`Button(use Primary)`), members, and names behind a dot such as `.star`. `space.md`, `color.accent` and the other tokens come with any import from `std.ui`, or with `import std.ui.{Base}`. A theme made from the library's look says `theme Mine: Base`.
 
 `mosaic add github.com/ana/charts` adds a package and names the modules to import, and `mosaic docs` knows it then. Look in the library first, and ask before you add code of somebody else.
