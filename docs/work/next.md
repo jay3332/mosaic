@@ -46,6 +46,7 @@ They come before anything new. While they fail, nobody sees what else breaks.
 | | and proves something wrong | "proved" for `count >= 0`, though a function kept in a state sets it to -5. **Somebody works on it**: branch `claude/tender-archimedes-xxqk4s`. Look there first |
 | 5 | Lists are copied without need | `let last = xs.last ?? 0`, then `xs.push(…)` in a loop: 326 ms for 64,000 items and not 0.14 |
 | 6 | Each access in a loop is checked by itself | A blur over bytes takes 10.5 times as long as C, and 1.03 times with one check before the loop |
+| 7 | A package can't bring JavaScript of its own. `impl web "./day.js"` in a package, also `extern js "./…"`, is looked for in the folder of the **app**, so whoever uses the package gets "`./day.js` isn't there" | `mosaic_tools/src/build/web.rs` gives `ship_js` only names and the app's folder. Each name needs the folder of the package that wrote it. C files in `[link]` of a package are found |
 
 **2. `@allow(code, "reason")`**, as in [section 4 of the proposal](../design/proposal.md#4-silencing-a-warning). It is the first `@` of the language, so its grammar is the one of [annotations.md 8](../design/annotations.md#8-grammar).
 
@@ -55,4 +56,4 @@ They come before anything new. While they fail, nobody sees what else breaks.
 
 **5. New goals of Jay's**, written down on the same day and not begun: programs for the command line, phones as complete as with Flutter, games in 2D and 3D, small devices. [reach.md](../design/reach.md) has the decisions, the steps with a proof for each, what a first release needs, and the order. Its small part, a failed `expect forall` that names the item, can go with the repairs.
 
-**6. Standards on request**: WCAG 2.2 AA, pages that search and answer engines can read, and Lighthouse. [standards.md](../design/standards.md) has measurements, ten findings with their places, and the steps. **The nine findings can go with the repairs**: five of them are about WCAG, three of these are wrong in `examples/mail` today.
+**6. Standards on request**: WCAG 2.2 AA, pages that search and answer engines can read, and Lighthouse. [standards.md](../design/standards.md) has measurements, ten findings with their places, and the steps. **The ten findings can go with the repairs**: five of them are about WCAG, three of these are wrong in `examples/mail` today.
