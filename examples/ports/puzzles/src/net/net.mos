@@ -48,7 +48,10 @@ export struct NetHand {
   marks_loops: bool = true
 }
 
-extend Net: Puzzle<NetParams, NetHand> {
+extend Net: Puzzle {
+  type Params = NetParams
+  type Hand = NetHand
+
   static func about() -> About = About(
     name: "Net",
     word: "net",
@@ -259,7 +262,7 @@ extend Net: Puzzle<NetParams, NetHand> {
     return if is_done && lit == all { "" } else { "Active: $lit/$all" }
   }
 
-  func picture(scene: Scene<Net, NetHand>) -> View {
+  func picture(scene: Scene<Net>) -> View {
     Network(field: field, cells: cells(scene), width: .fill, height: .fill)
   }
 }
@@ -296,7 +299,7 @@ export extend Net {
   }
 
   /// What is to be seen, tile by tile from the corner of the picture.
-  func cells(scene: Scene<Net, NetHand>) -> List<Cell> {
+  func cells(scene: Scene<Net>) -> List<Cell> {
     let hand = scene.hand
     // While a tile turns, everything else is as it was before.
     let shown = scene.before ?? self

@@ -12,7 +12,7 @@ import tents.solver.{solved}
 import tents.squares.{Grid}
 import tents.tents.{Sweep, Tents, TentsHand}
 
-type Game = Midend<TentsParams, Tents, TentsHand>
+type Game = Midend<Tents>
 
 test "every preset gives puzzles with one solution, found with the right effort" {
   for p in TentsParams.presets() {
