@@ -278,6 +278,8 @@ fn strings(ty: &ast::Type, found: &mut Vec<Span>) {
             params.iter().for_each(|part| strings(part, found));
             strings(ret, found);
         }
+        TypeKind::Given(_, ty) => strings(ty, found),
+        TypeKind::Asked(_, bounds) => bounds.iter().for_each(|part| strings(part, found)),
         TypeKind::Named(path, args) => {
             if let [name] = path.parts[..]
                 && name.name == "string"

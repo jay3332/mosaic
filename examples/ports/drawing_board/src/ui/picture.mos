@@ -55,7 +55,7 @@ export draw Strokes(
     if angle != 0.0 {
       canvas.translate(point(pivot))
       canvas.rotate(degrees(angle))
-      canvas.translate(point(pivot.times(-1.0)))
+      canvas.translate(point(-pivot))
     }
     for mark in marks {
       if mark.is_filled {
@@ -163,7 +163,7 @@ export struct Sight {
   static func of(element: Element, board: Board) -> Sight = Sight(
     board.placed(element),
     board.bounds(element),
-    pivot: if element.angle == 0.0 { .zero } else { board.center(element).minus(element.at) },
+    pivot: if element.angle == 0.0 { .zero } else { board.center(element) - element.at },
     label: if element.kind == .arrow { board.label_of(element).map(l => board.placed(l).box) } else { none },
   )
 }
@@ -195,7 +195,7 @@ export component Picture {
       height: 1px * max(box.height, 1.0),
       opacity: 1% * opacity,
       marks: marks,
-      corner: element.at.minus(Vec(box.left, box.top)),
+      corner: element.at - Vec(box.left, box.top),
       pivot: sight.pivot,
       angle: element.angle,
       stroke: ink(element.look.stroke, is_dark),

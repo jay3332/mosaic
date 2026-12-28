@@ -240,6 +240,42 @@ pub struct GenericParam {
     pub name: Symbol,
     /// Traits it must implement, with their type arguments.
     pub bounds: Vec<(TraitId, Vec<TyId>)>,
+    /// Whether it is written or stands for a type of a trait.
+    pub origin: Origin,
+}
+
+impl GenericParam {
+    /// One that is written.
+    pub fn written(name: Symbol, bounds: Vec<(TraitId, Vec<TyId>)>) -> Self {
+        Self {
+            name,
+            bounds,
+            origin: Origin::Written,
+        }
+    }
+
+    /// Whether it stands in the `< >` of its declaration.
+    pub fn is_written(&self) -> bool {
+        self.origin == Origin::Written
+    }
+}
+
+/// Where a type parameter comes from. Those that aren't written stand behind those that are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// It stands in the `< >`.
+    Written,
+    /// `type Item` of the trait that has it. Implementations say what it is.
+    Own,
+    /// `S.Item`, which follows from what `S` is.
+    Of {
+        /// The number of `S`.
+        param: u32,
+        /// The trait that has the type.
+        of: TraitId,
+        /// Its place among the type arguments of the trait.
+        index: u32,
+    },
 }
 
 /// A local variable.

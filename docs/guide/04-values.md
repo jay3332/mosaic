@@ -152,6 +152,8 @@ export component App {
 
 In a `var` or a `state`, you can change a part of a value: `book.status = .finished`. To get a second book that differs in one thing, write `book.with(status: .finished)`. The old one stays as it is.
 
+A struct can also say what a sign does with it: with `func +(other: Money) -> Money = Money(cents + other.cents)` in `struct Money { cents: int }`, you write `price + shipping`, and `sum += price` works too. Do this only where everybody would write the sign on paper. Moments have it already: `clock.now() - began` is the time that has passed.
+
 ## Numbers and dates for people
 
 `"$n"` writes a number the same way everywhere: `38200.5`. People like it better as `38,200.5`, and in Germany as `38.200,5`. `.text()` writes a value as people read it, and it has some relatives:

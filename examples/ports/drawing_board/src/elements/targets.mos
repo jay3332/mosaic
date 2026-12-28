@@ -85,7 +85,7 @@ export extend Board {
     ]
     if target.kind == .diamond {
       // The middle of a round corner is a bit inside of its tip.
-      let tips = target.tips.map(p => p.plus(target.at))
+      let tips = target.tips.map(p => p + target.at)
       let across = (target.roundness?.radius((tips[0].x - tips[3].x).abs()) ?? 0.0) / 4.0
       let down = (target.roundness?.radius((tips[1].y - tips[0].y).abs()) ?? 0.0) / 4.0
       places = [
@@ -129,11 +129,11 @@ export extend Board {
     }
     let shorter = if target.kind == .rectangle { 15.0 } else { 0.0 }
     let diagonals = pairs.map(d => {
-      let way = d.to.minus(d.from).unit().times(shorter)
+      let way = shorter * (d.to - d.from).unit()
       let turned = (p: Vec) => p.turned(box.center, target.angle)
-      return Segment(turned(d.from.plus(way)), turned(d.to.minus(way)))
+      return Segment(turned(d.from + way), turned(d.to - way))
     })
-    let far = from.plus(place.minus(from).times(2.0 * from.distance(place) + box.width + box.height))
+    let far = from + (place - from) * (2.0 * from.distance(place) + box.width + box.height)
     let found = diagonals.compact_map(d => d.crossing(Segment(from, far))).min_by(p => p.distance(from))
     return if let hit = found {
       if is_inside(target, hit) { hit } else { place }

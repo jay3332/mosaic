@@ -91,7 +91,7 @@ export component EditorView {
 
   /// The work goes on: an old message goes away, and Ctrl-Q begins again to warn.
   func moved_on() {
-    if clock.now().since(said_at) >= message_time { message = "" }
+    if clock.now() - said_at >= message_time { message = "" }
     warnings_left = quit_times
   }
 

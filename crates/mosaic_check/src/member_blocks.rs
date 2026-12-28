@@ -9,6 +9,7 @@ use crate::functions::intrinsic_name;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
 use crate::signatures::{has_self, ids};
 use crate::syms::sym;
+use crate::trait_types::ExtendHead;
 use crate::types::TypeScope;
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, FuncBody, FuncId, GenericParam, Local, StructId, Ty, TyId, TypeTable};
@@ -94,8 +95,8 @@ impl<'a> Checker<'a> {
         }
     }
 
-    pub(crate) fn extend(&mut self, module: ModuleId, ast: &'a ast::Extend, exported: bool) {
-        let from = self.obligations.len();
+    /// What stands in front of the `{` of an `extend`, except for the trait.
+    pub(crate) fn extend_head(&mut self, module: ModuleId, ast: &'a ast::Extend) -> ExtendHead {
         let (mut generics, names) = self.generics(&ast.generics, &TypeScope::module(module));
         let scope = self.declared_scope(module, &names);
         self.bounds(&ast.generics, &mut generics, &scope);
@@ -117,12 +118,54 @@ impl<'a> Checker<'a> {
             self.report(diagnostic);
             ty = TypeTable::ERROR;
         }
-        let scope = TypeScope {
-            this: Some(ty),
-            ..scope
+        ExtendHead {
+            generics,
+            names,
+            ty,
+        }
+    }
+
+    pub(crate) fn extend(&mut self, module: ModuleId, ast: &'a ast::Extend, exported: bool) {
+        let from = self.obligations.len();
+        let giver = self.giver_at(ast);
+        let head = match giver {
+            // Its types were needed before, so its head was looked at then.
+            Some(at) => self.head_of_giver(at),
+            None => Some(self.extend_head(module, ast)),
         };
-        let implements = ast.implements.as_ref().map(|t| self.trait_ref(t, &scope));
-        self.settle(from, &mut generics);
+        let Some(ExtendHead {
+            mut generics,
+            names,
+            ty,
+        }) = head
+        else {
+            return;
+        };
+        let implements = match (giver, &ast.implements) {
+            (_, None) => None,
+            (Some(at), Some(_)) => {
+                let args = self.args_of_giver(at);
+                // Its bounds can say more now.
+                if let Some(head) = self.head_of_giver(at) {
+                    generics = head.generics;
+                }
+                let duties = std::mem::take(&mut self.trait_types.givers[at].duties);
+                self.obligations.extend(duties);
+                Some(Some((self.trait_types.givers[at].of, args)))
+            }
+            (None, Some(implements)) => {
+                let scope = TypeScope {
+                    this: Some(ty),
+                    ..self.declared_scope(module, &names)
+                };
+                let implements = self.trait_ref(implements, &scope, Some(ty));
+                self.settle(from, &mut generics);
+                Some(implements)
+            }
+        };
+        if ast.implements.is_none() {
+            self.settle(from, &mut generics);
+        }
         let package = self.modules[module].package;
         let is_std = package == crate::project::STD_PACKAGE;
         let is_trait = ast.implements.is_some();
@@ -145,7 +188,7 @@ impl<'a> Checker<'a> {
             self.homeless.extend(ast.members.iter().map(|m| match m {
                 TypeMember::Func(func) => func.name.name,
                 TypeMember::Const { decl: of, .. } => of.name.name,
-                TypeMember::Computed { name, .. } => name.name,
+                TypeMember::Computed { name, .. } | TypeMember::Type { name, .. } => name.name,
             }));
             return;
         }
@@ -184,6 +227,7 @@ impl<'a> Checker<'a> {
         let params: Vec<String> = self
             .type_params(def)
             .iter()
+            .filter(|p| p.is_written())
             .map(|p| p.name.to_string())
             .collect();
         if params.is_empty() {
@@ -290,6 +334,7 @@ impl<'a> Checker<'a> {
             module,
             names: extend.names.clone(),
             this: Some(this),
+            of: extend.implements.as_ref().map(|(of, _)| *of),
         };
         let mut type_name = match self.head(this) {
             Some(Head::List) => "List".to_string(),
@@ -387,7 +432,9 @@ impl<'a> Checker<'a> {
                         docs.as_deref(),
                         parent,
                     );
-                    if generics.is_empty() {
+                    let of_trait = self.extends[block].ast;
+                    let of_trait = of_trait.is_some_and(|ast| ast.implements.is_some());
+                    if generics.is_empty() && !of_trait {
                         let id = self.new_global(
                             Symbol::new(&type_name),
                             GlobalInfo {
@@ -406,6 +453,7 @@ impl<'a> Checker<'a> {
                     // The IR has no constants with type parameters, but functions with them.
                     let ret = match &ast.ty {
                         Some(ty) => self.written(ty, &scope),
+                        None if of_trait => self.type_from_trait(block, ast.name.name),
                         None => {
                             self.report(
                                 Diagnostic::error(
@@ -437,6 +485,7 @@ impl<'a> Checker<'a> {
                         *is_private,
                     );
                 }
+                TypeMember::Type { .. } => {}
             }
         }
     }

@@ -351,13 +351,9 @@ impl Writer {
         self.effect(var, ways);
     }
 
-    /// An assignment has changed a variable. A field is a part of `self`, so it changes with all others.
+    /// An assignment has changed a variable. The other fields of `self` keep their values.
     fn assigned(&mut self, var: usize) {
-        if self.vars[var].home == Home::Field {
-            self.effect(var, Ways::NONE);
-        } else {
-            self.changed(var, Ways::NONE);
-        }
+        self.changed(var, Ways::NONE);
     }
 
     /// Gives a place a value that fits.

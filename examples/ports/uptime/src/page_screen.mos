@@ -50,7 +50,7 @@ export component PageScreen {
     if router.path.contains("?edit") { edit() }
     while true {
       await clock.sleep(1s)
-      left = max(page.refresh_every, 5) - (clock.now().since(loaded) / 1s).floor()
+      left = max(page.refresh_every, 5) - ((clock.now() - loaded) / 1s).floor()
       if left <= 0 { load() }
     }
   }

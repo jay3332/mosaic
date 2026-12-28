@@ -8,7 +8,7 @@ import models.{Slug}
 import page.{Fresh}
 import settings.{SettingsScreen}
 
-const noon: Instant = Date(2019, 11, 8).start().plus(12h)
+const noon: Instant = Date(2019, 11, 8).start() + 12h
 const tides: Slug = Slug("how-to-read-a-tide-table")
 /// What `session` keeps while the person of the demo is signed in.
 const ana = "{\"user\":{\"username\":\"ana\",\"token\":\"demo-ana-8\"}}"

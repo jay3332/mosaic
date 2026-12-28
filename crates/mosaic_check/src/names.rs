@@ -293,11 +293,19 @@ impl<'a> Checker<'a> {
         if let Some(known) = known.or_else(|| self.prelude.get(&name)) {
             return is_it(known).then(Vec::new);
         }
-        let (found, _) = self.elsewhere(name, module, Wanted::Value);
-        let from = found
-            .iter()
-            .find(|e| self.modules[e.module].names.get(&name).is_some_and(is_it))?;
-        Some(vec![self.add_import(module, &from.path, name.as_str())])
+        let path = [Wanted::Value, Wanted::Trait]
+            .into_iter()
+            .find_map(|wanted| {
+                let (found, _) = self.elsewhere(name, module, wanted);
+                let of_package = found
+                    .into_iter()
+                    .find(|e| self.modules[e.module].names.get(&name).is_some_and(is_it));
+                of_package.map(|e| e.path).or_else(|| {
+                    let (path, def) = self.in_library(name, module, wanted)?;
+                    (self.definition_of(def) == Some(what)).then_some(path)
+                })
+            })?;
+        Some(vec![self.add_import(module, &path, name.as_str())])
     }
 
     /// The edits that give something at a place the name that it has here.
@@ -365,7 +373,7 @@ impl<'a> Checker<'a> {
             ast::ItemKind::Struct(of) => Some((item.span, &of.generics, of.name.span.end)),
             ast::ItemKind::Enum(of) => Some((item.span, &of.generics, of.name.span.end)),
             ast::ItemKind::Alias(of) => Some((item.span, &of.generics, of.name.span.end)),
-            ast::ItemKind::Trait(of) => in_func(of.funcs.iter().collect()),
+            ast::ItemKind::Trait(of) => in_func(of.funcs().collect()),
             ast::ItemKind::Extend(extend) => {
                 let ty = self.text(extend.ty.span);
                 let words = ty.split(|c: char| !c.is_alphanumeric() && c != '_');

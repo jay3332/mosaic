@@ -32,15 +32,14 @@ export func middles(count: int) -> List<float> = (0..<count).map(i => (float(i) 
 
 /// What there can be more or less of, in a cell or somewhere between cells.
 export trait Amount {
-  func multiplied(factor: float) -> Self
+  func +(other: Self) -> Self
+  func -(other: Self) -> Self
+  func *(factor: float) -> Self
   /// `by` is the part of the way from this one to `with`.
-  func mixed(with: Self, by: float) -> Self
+  func mixed(with: Self, by: float) -> Self = self + (with - self) * by
 }
 
-export extend float: Amount {
-  func multiplied(factor: float) -> float = self * factor
-  func mixed(with: float, by: float) -> float = self + (with - self) * by
-}
+export extend float: Amount { }
 
 /// A value for each cell of a grid. The first row is at the bottom, as in the original.
 export struct Field<T> {
@@ -69,9 +68,9 @@ export struct Field<T> {
   }
 }
 
-export extend<T: Summable> Field<T> {
-  func adding(other: Field<T>) -> Field<T> =
-    Field(grid, cells: cells.enumerated().map(it => it.1.adding(other.cells[it.0])))
+export extend<T: Amount> Field<T> {
+  func +(other: Field<T>) -> Field<T> =
+    Field(grid, cells: cells.enumerated().map(it => it.1 + other.cells[it.0]))
 }
 
 export extend<T: Amount> Field<T> {

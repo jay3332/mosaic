@@ -207,9 +207,14 @@ Payload     = (name ":")? Type Default?
 TypeMember  = Private? (Const | TypeComputed | Func)
 TypeComputed = "intrinsic" <same-line> "computed" <same-line> name TypeNote
             | "computed" <same-line> name TypeNote "=" Expr
-Trait       = "trait" <same-line> name Generics? "{" (";" | Annotation* Func)* "}"
+Trait       = "trait" <same-line> name TraitGenerics? (":" <joined> Type ("+" Type)*)? "{"
+                (";" | Annotation* TraitMember)* "}"
+TraitMember = Func | "const" name TypeNote ("=" Expr)?
+            | "type" <same-line> name (":" <joined> Type ("+" Type)*)? ("=" Type)?
+TraitGenerics = <same-line> "<" Generic ("=" Type)? ("," Generic ("=" Type)?)* ">"
 Extend      = "extend" Generics? <same-line> Type (":" <joined> Type)? "{"
-                (";" | Annotation* TypeMember)* "}"
+                (";" | Annotation* (TypeMember | GivenType))* "}"
+GivenType   = "type" <same-line> name "=" Type
 TypeAlias   = "type" <same-line> name Generics? "=" Type ("where" Expr)?
 IntrinsicType = "intrinsic" <same-line> "type" <same-line> name Generics?
 ```
@@ -230,7 +235,8 @@ FuncType    = "async"? "(" (FuncPart ("," FuncPart)* ","?)? ")" "->" <joined> Ty
 FuncPart    = (name ":")? Type
 TupleType   = "(" Type (("," Type)+ ","?)? ")"
 NamedType   = Path TypeArgs?
-TypeArgs    = <same-line> "<" Type ("," Type)* ">"
+TypeArgs    = <same-line> "<" TypeArg ("," TypeArg)* ">"
+TypeArg     = Type | name "=" Type | name ":" Type ("+" Type)*
 ```
 
 The names in a function type, as in `(row: int, column: int) -> string`, say what the values are for. They have no other meaning: a function with other names for its parameters has the same type.

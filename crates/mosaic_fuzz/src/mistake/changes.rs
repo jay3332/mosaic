@@ -249,7 +249,7 @@ fn marked(text: &str) -> String {
 }
 
 fn is_concrete(ty: &Type) -> bool {
-    !ty.any(&|t| matches!(t, Type::Param(_) | Type::View))
+    !ty.any(&|t| matches!(t, Type::Param(_) | Type::Of(..) | Type::View))
 }
 
 impl Breaker<'_> {
@@ -330,7 +330,10 @@ impl Breaker<'_> {
             }
             Break::Type => {
                 for func in &mut program.funcs {
-                    if let Some(Body::Expr(value)) = &mut func.body {
+                    // Without a type, what a constant of an `extend` must be is said by the trait.
+                    if let (Some(Body::Expr(value)), false) =
+                        (&mut func.body, func.mode == Mode::Const)
+                    {
                         self.mismatch(&func.result, value);
                     }
                 }

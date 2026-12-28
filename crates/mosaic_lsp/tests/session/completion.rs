@@ -221,6 +221,18 @@ fn the_first_value_fits() {
 }
 
 #[test]
+fn types_of_traits() {
+    let mut editor = Editor::new();
+    let source = "trait Source { type Item; type Key: Hashable; func next() -> Item? }\n";
+    let list = editor.complete(&format!(
+        "{source}func f<S: Source>(s: S) -> S.‸ = s.next()"
+    ));
+    assert_eq!(list.labels(), ["Item", "Key"]);
+    let list = editor.complete(&format!("{source}func f<S: Source>(s: S.It‸) {{}}"));
+    assert_eq!(list.labels()[0], "Item");
+}
+
+#[test]
 fn several_numbers_in_one_value() {
     first_is(&[
         ("func f(a: float3‸) {}", "float3"),

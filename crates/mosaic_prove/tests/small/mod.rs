@@ -297,7 +297,10 @@ impl Small {
                 self.b.func_ty(&params?, ret)
             }
             // The small library has no fixed lists.
-            ast::TypeKind::Fixed(_) | ast::TypeKind::Error => return None,
+            ast::TypeKind::Fixed(_)
+            | ast::TypeKind::Given(..)
+            | ast::TypeKind::Asked(..)
+            | ast::TypeKind::Error => return None,
         })
     }
 

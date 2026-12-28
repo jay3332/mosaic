@@ -169,7 +169,7 @@ export component Menu {
   /// Goes to the next entry that begins with what was typed.
   func seek(letter: string) {
     let now = clock.now()
-    typed = if now.since(typed_at) < 1s { typed + letter } else { letter }
+    typed = if now - typed_at < 1s { typed + letter } else { letter }
     typed_at = now
     // The same letter again and again goes from one to the next.
     let is_same = typed.chars().all(c => "$c" == letter)

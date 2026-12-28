@@ -42,7 +42,7 @@ func stops(places: List<Vec>, pressures: List<float>, pen: Pen) -> List<Stop> {
     let (from, to) = (places[0], places[1])
     input = [from, from.toward(to, 0.25), from.toward(to, 0.5), from.toward(to, 0.75), to]
   }
-  if input.count == 1 { input = [places[0], places[0].plus(Vec(1.0, 1.0))] }
+  if input.count == 1 { input = [places[0], places[0] + Vec(1.0, 1.0)] }
   let t = 0.15 + (1.0 - pen.streamline) * 0.85
   var out = [Stop(input[0], pressures.first ?? 0.25, Vec(1.0, 1.0))]
   var length = 0.0
@@ -60,7 +60,7 @@ func stops(places: List<Vec>, pressures: List<float>, pen: Pen) -> List<Stop> {
     }
     let pressure =
       if places.count == 1 { pressures.first } else if places.count == 2 { none } else { pressures.get(i) }
-    out.push(Stop(place, pressure ?? 0.5, before.minus(place).unit(), distance, length))
+    out.push(Stop(place, pressure ?? 0.5, (before - place).unit(), distance, length))
     before = place
   }
   out[0].back = out.get(1)?.back ?? .zero
@@ -114,11 +114,11 @@ export func variable_outline(places: List<Vec>, pressures: List<float>, pen: Pen
     let along = if is_last { 1.0 } else { p.back.dot(next) }
     let turns_back = along < 0.0
     if (p.back.dot(before) < 0.0 && !was_corner) || turns_back {
-      let off = before.left.times(radius)
+      let off = radius * before.left
       var t = 0.0
       while t <= 1.0 {
-        last_left = p.place.minus(off).turned(p.place, turn * t)
-        last_right = p.place.plus(off).turned(p.place, -turn * t)
+        last_left = (p.place - off).turned(p.place, turn * t)
+        last_right = (p.place + off).turned(p.place, -turn * t)
         left.push(last_left)
         right.push(last_right)
         t += 1.0 / 13.0
@@ -128,13 +128,13 @@ export func variable_outline(places: List<Vec>, pressures: List<float>, pen: Pen
     }
     was_corner = false
     if is_last {
-      let off = p.back.left.times(radius)
-      left.push(p.place.minus(off))
-      right.push(p.place.plus(off))
+      let off = radius * p.back.left
+      left.push(p.place - off)
+      right.push(p.place + off)
       continue
     }
-    let off = next.toward(p.back, along).left.times(radius)
-    let (one, other) = (p.place.minus(off), p.place.plus(off))
+    let off = radius * next.toward(p.back, along).left
+    let (one, other) = (p.place - off, p.place + off)
     if i <= 1 || last_left.distance_squared(one) > apart {
       left.push(one)
       last_left = one
@@ -149,11 +149,11 @@ export func variable_outline(places: List<Vec>, pressures: List<float>, pen: Pen
 
   let (first, end) = (points[0].place, points[count - 1])
   if count == 1 {
-    let start = first.minus(Vec(-1.0, 1.0).unit().times(first_radius ?? radius))
+    let start = first - (first_radius ?? radius) * Vec(-1.0, 1.0).unit()
     return cap(start, first, 13, 2.0)
   }
   // Goes around one and a half times, for lines that end in a sharp turn.
-  let end_start = end.place.plus(end.back.right.times(radius))
+  let end_start = end.place + radius * end.back.right
   let end_cap = cap(end_start, end.place, 29, 3.0)
   return left.concat(end_cap).concat(right.reversed()).concat(cap(right[0], first, 13, 1.0))
 }

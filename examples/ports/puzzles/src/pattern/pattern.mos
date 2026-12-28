@@ -68,7 +68,10 @@ export struct PatternHand {
   shows_cursor: bool = false
 }
 
-extend Pattern: Puzzle<PatternParams, PatternHand> {
+extend Pattern: Puzzle {
+  type Params = PatternParams
+  type Hand = PatternHand
+
   static func about() -> About = About(
     name: "Pattern",
     word: "pattern",
@@ -234,7 +237,7 @@ extend Pattern: Puzzle<PatternParams, PatternHand> {
   func extent() -> (float, float) =
     (float(sheet.w + room(sheet.w)) + 1.25, float(sheet.h + room(sheet.h)) + 1.25)
 
-  func picture(scene: Scene<Pattern, PatternHand>) -> View {
+  func picture(scene: Scene<Pattern>) -> View {
     let hand = scene.hand
     let third = (scene.flashed / 43.3ms).truncate()
     let is_flipped = scene.flashed > 0s && third != 1

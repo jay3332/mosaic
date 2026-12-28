@@ -79,6 +79,17 @@ impl<'a> Walker<'a> {
                 self.space();
                 self.ty(ret);
             }
+            TypeKind::Given(_, ty) => {
+                self.any();
+                self.space();
+                self.tok(T::Eq);
+                self.space();
+                self.ty(ty);
+            }
+            TypeKind::Asked(_, bounds) => {
+                self.any();
+                self.bounds(bounds);
+            }
             TypeKind::Optional(_) | TypeKind::Fixed(_) | TypeKind::Error => self.lost = true,
         }
     }
@@ -150,18 +161,29 @@ impl<'a> Walker<'a> {
                 self.space();
             }
             self.any();
-            for (n, bound) in generic.bounds.iter().enumerate() {
-                if n == 0 {
-                    self.tok(T::Colon);
-                } else {
-                    self.space();
-                    self.tok(T::Plus);
-                }
+            self.bounds(&generic.bounds);
+            if let Some(default) = &generic.default {
                 self.space();
-                self.ty(bound);
+                self.tok(T::Eq);
+                self.space();
+                self.ty(default);
             }
         }
         self.tok(T::Gt);
+    }
+
+    /// `: A + B` behind a name, if there are any.
+    pub fn bounds(&mut self, bounds: &'a [Type]) {
+        for (n, bound) in bounds.iter().enumerate() {
+            if n == 0 {
+                self.tok(T::Colon);
+            } else {
+                self.space();
+                self.tok(T::Plus);
+            }
+            self.space();
+            self.ty(bound);
+        }
     }
 
     // Patterns.

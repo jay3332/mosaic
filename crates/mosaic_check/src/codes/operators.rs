@@ -1,6 +1,6 @@
 //! `operator`.
 
-use super::{Entry, error};
+use super::{Entry, error, warning};
 
 pub const ENTRIES: &[Entry] = &[
     error(
@@ -82,6 +82,30 @@ struct Money {
 
   func *(count: int) -> Money = Money(cents * count)
   func share(part: float) -> Money = Money((float(cents) * part).round())
+}
+"#,
+    ),
+    warning(
+        "operator.lost_part",
+        "A sign forgets a part of the other value",
+        "`a + b` gives a value of the same type, and has a part of `a` in it without looking at the one of `b`. Nobody sees in `a + b` that this part is lost: a sum of euros and dollars would be in euros. Compare the parts first, or give the function a name that says what happens.",
+        r#"
+struct Money {
+  cents: int
+  currency: string
+
+  func +(other: Money) -> Money = Money(cents + other.cents, currency)
+}
+"#,
+        r#"
+struct Money {
+  cents: int
+  currency: string
+
+  func +(other: Money) -> Money {
+    if currency != other.currency { panic("$currency and ${other.currency} don't add up") }
+    return Money(cents + other.cents, currency)
+  }
 }
 "#,
     ),

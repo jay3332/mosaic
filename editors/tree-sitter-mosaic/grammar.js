@@ -202,8 +202,10 @@ export default grammar({
     type_parameters: $ => seq('<', commaSep1($.type_parameter), '>'),
     type_parameter: $ => seq(
       field('name', $.type_identifier),
-      optional(seq(':', field('bound', $.type), repeat(seq('+', field('bound', $.type))))),
+      optional($._bounds),
+      optional(seq('=', field('default', $.type))),
     ),
+    _bounds: $ => seq(':', field('bound', $.type), repeat(seq('+', field('bound', $.type)))),
 
     struct_declaration: $ => seq(
       optional($.modifiers),
@@ -274,6 +276,7 @@ export default grammar({
       'trait',
       field('name', $._new_type),
       optional(field('type_parameters', $.type_parameters)),
+      optional($._bounds),
       field('body', $.declaration_body),
     ),
     extend_declaration: $ => seq(
@@ -284,10 +287,17 @@ export default grammar({
       optional(seq(':', field('trait', $.type))),
       field('body', $.declaration_body),
     ),
+    /** `type Item: Hashable` in a trait, `type Item = int` in an `extend`, and `type Output = Self` in both. */
+    associated_type: $ => prec.right(seq(
+      'type',
+      field('name', $._new_type),
+      optional($._bounds),
+      optional(seq('=', field('type', $.type))),
+    )),
     /** What `trait`, `extend`, `layout` and `draw` hold. */
     declaration_body: $ => seq(
       '{',
-      lines($, choice($._type_member, $.spec_block)),
+      lines($, choice($._type_member, $.associated_type, $.spec_block)),
       '}',
     ),
 
@@ -577,7 +587,12 @@ export default grammar({
       field('name', choice($._type_name, $.scoped_type)),
       field('type_arguments', $.type_arguments),
     )),
-    type_arguments: $ => seq('<', commaSep1($.type), '>'),
+    type_arguments: $ => seq('<', commaSep1(choice($.type, $.type_binding)), '>'),
+    /** `Item = int` and `Item: Hashable` in the bound `Source<…>`. */
+    type_binding: $ => seq(
+      field('name', $.type_identifier),
+      choice(seq('=', field('type', $.type)), $._bounds),
+    ),
     optional_type: $ => prec(PREC.postfix, seq($.type, '?')),
     // `float32[16]`
     fixed_list_type: $ => prec(PREC.postfix, seq(field('item', $.type), token.immediate('['), field('count', $.integer), ']')),

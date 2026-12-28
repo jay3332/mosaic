@@ -108,6 +108,7 @@ pub fn part_text(of: Kind, part: &Part) -> String {
         (_, PartKind::State) => "state ",
         (_, PartKind::Computed) => "computed ",
         (_, PartKind::Const) => "const ",
+        (_, PartKind::Type) => "type ",
         _ => "",
     };
     // Some texts have the word already.

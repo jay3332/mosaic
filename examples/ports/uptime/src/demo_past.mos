@@ -7,8 +7,8 @@ import uptime_calculator.{Bucket, Unit, UptimeCalculator}
 
 /// What was measured of a machine until now.
 export func past_of(machine: Machine, now: Instant) -> Record {
-  let end = now.plus(-24h * machine.paused_days)
-  let first = now.plus(-24h * machine.days)
+  let end = now - 24h * machine.paused_days
+  let first = now - 24h * machine.days
   let buckets = (unit: Unit) => past_buckets(machine, unit, first, end, now)
   let calculator = UptimeCalculator(buckets(.minute), hours: buckets(.hour), days: buckets(.day))
   let seen = machine.troubles.filter(t => t.start(now).ms < end.ms)
@@ -96,11 +96,11 @@ func ceil_to(count: float, limit: int) -> int = if count <= 0.05 { 0 } else { mi
 
 func past_beats(machine: Machine, end: Instant, begin: Instant) -> List<Beat> {
   // The last beat is some seconds ago, and for each monitor it is another time
-  let newest = end.plus(-1s * (noise(machine.id, 1) * 0.8 * float(machine.interval)).round())
+  let newest = end - 1s * (noise(machine.id, 1) * 0.8 * float(machine.interval)).round()
   let count = min(kept_beats, machine.days * 86400 / machine.interval)
   var beats: List<Beat> = []
   for i in 0..<count {
-    let at = newest.plus(-1s * machine.interval * (count - 1 - i))
+    let at = newest - 1s * machine.interval * (count - 1 - i)
     beats.push(beat_at(machine, at, begin, beats.last))
   }
   return beats

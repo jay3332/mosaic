@@ -399,8 +399,10 @@ fn with_own_traits(case: &Case, number: usize) -> Case {
         .iter()
         .flat_map(|t| &t.funcs)
         .chain(program.impls.iter().flat_map(|i| &i.funcs));
+    let types = program.traits.iter().flat_map(|t| &t.types);
     let names: std::collections::BTreeSet<_> = funcs
         .map(|f| program.funcs[*f].name)
+        .chain(types.map(|(id, _)| *id))
         .filter(|id| *id >= program.fixed)
         .collect();
     for id in names {

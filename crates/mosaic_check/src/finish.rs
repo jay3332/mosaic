@@ -163,7 +163,7 @@ impl<'a> Checker<'a> {
             ast::ItemKind::Struct(of) => &of.members,
             ast::ItemKind::Enum(of) => &of.members,
             ast::ItemKind::Trait(declared) => {
-                for func in &declared.funcs {
+                for func in declared.funcs() {
                     self.broken.unit(func.span);
                 }
                 return;
@@ -179,7 +179,9 @@ impl<'a> Checker<'a> {
             let end = members.first().map_or(item.span.end, |m| match m {
                 ast::TypeMember::Func(func) => func.span.start,
                 ast::TypeMember::Const { decl: of, .. } => of.name.span.start,
-                ast::TypeMember::Computed { name, .. } => name.span.start,
+                ast::TypeMember::Computed { name, .. } | ast::TypeMember::Type { name, .. } => {
+                    name.span.start
+                }
             });
             self.broken
                 .heads

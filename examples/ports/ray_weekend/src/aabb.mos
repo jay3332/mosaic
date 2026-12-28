@@ -16,7 +16,7 @@ export struct Aabb {
   )
 
   func longest_axis() -> Axis {
-    let size = high.minus(low)
+    let size = high - low
     if size.x > size.y {
       return if size.x > size.z { .x } else { .z }
     }

@@ -29,7 +29,7 @@ export enum Outline {
 
   func distance(place: Vec) -> float = match self {
     case way(_, _) => sides.fold(float.infinity, (best, s) => min(best, s.distance(place)))
-    case ellipse(center, radii) => ellipse_distance(place.minus(center), radii)
+    case ellipse(center, radii) => ellipse_distance(place - center, radii)
   }
 
   /// Where a line crosses it, from the start of the line on.
@@ -93,7 +93,7 @@ func ellipse_distance(place: Vec, radii: Vec) -> float {
 }
 
 func ellipse_crossings(line: Segment, center: Vec, radii: Vec) -> List<Vec> {
-  let (way, off) = (line.to.minus(line.from), line.from.minus(center))
+  let (way, off) = (line.to - line.from, line.from - center)
   let scale = Vec(1.0 / (radii.x * radii.x), 1.0 / (radii.y * radii.y))
   let a = way.x * way.x * scale.x + way.y * way.y * scale.y
   let b = way.x * off.x * scale.x + way.y * off.y * scale.y
@@ -116,7 +116,7 @@ func corner(from: Vec, out: Vec, into: Vec, to: Vec, grown: float) -> List<Vec> 
     let place = curve.at(t)
     if grown == 0.0 { return place }
     let along = curve.direction(t)
-    return place.plus(Vec(along.y, -along.x).times(grown))
+    return place + grown * Vec(along.y, -along.x)
   })
 }
 
@@ -124,12 +124,7 @@ extend Cubic {
   /// Where it goes at `t`, one long.
   func direction(t: float) -> Vec {
     let u = 1.0 - t
-    return out
-      .minus(from)
-      .times(u * u)
-      .plus(into.minus(out).times(2.0 * u * t))
-      .plus(to.minus(into).times(t * t))
-      .unit()
+    return (u * u * (out - from) + 2.0 * u * t * (into - out) + t * t * (to - into)).unit()
   }
 }
 
@@ -140,8 +135,8 @@ func rectangle_way(element: Element, grown: float) -> List<Vec> {
   let radius = max(element.roundness?.radius(side) ?? 0.0, 0.01)
   if radius == 0.01 && grown == 0.0 { return box.corners }
   let at = (corner_of: Vec, before: Vec, after: Vec) => {
-    let from = corner_of.plus(before.minus(corner_of).unit().times(radius))
-    let to = corner_of.plus(after.minus(corner_of).unit().times(radius))
+    let from = corner_of + radius * (before - corner_of).unit()
+    let to = corner_of + radius * (after - corner_of).unit()
     return corner(from, from.toward(corner_of, 2.0 / 3.0), to.toward(corner_of, 2.0 / 3.0), to, grown)
   }
   let c = box.corners
@@ -152,12 +147,12 @@ func rectangle_way(element: Element, grown: float) -> List<Vec> {
 }
 
 func diamond_way(element: Element, grown: float) -> List<Vec> {
-  let tips = element.tips.map(p => p.plus(element.at))
+  let tips = element.tips.map(p => p + element.at)
   let (top, right, bottom, left) = (tips[0], tips[1], tips[2], tips[3])
   let across = element.roundness?.radius((top.x - left.x).abs()) ?? (top.x - left.x) * 0.01
   let down = element.roundness?.radius((right.y - top.y).abs()) ?? (right.y - top.y) * 0.01
   if element.roundness == none && grown == 0.0 { return tips }
-  let at = (tip: Vec, from: Vec, to: Vec) => corner(tip.plus(from), tip, tip, tip.plus(to), grown)
+  let at = (tip: Vec, from: Vec, to: Vec) => corner(tip + from, tip, tip, tip + to, grown)
   return at(right, Vec(-across, -down), Vec(-across, down))
     .concat(at(bottom, Vec(across, -down), Vec(-across, -down)))
     .concat(at(left, Vec(across, down), Vec(across, -down)))
@@ -168,10 +163,10 @@ func diamond_way(element: Element, grown: float) -> List<Vec> {
 export func way_of(element: Element) -> List<Vec> {
   let points = element.points
   if points.count < 2 || element.roundness == none || element.is_elbow {
-    return points.map(p => p.plus(element.at))
+    return points.map(p => p + element.at)
   }
   let all = [points[0]].concat(points).concat([points[points.count - 1]])
-  return points_on_curves(curve_points(all), tolerance: 0.05).map(p => p.plus(element.at))
+  return points_on_curves(curve_points(all), tolerance: 0.05).map(p => p + element.at)
 }
 
 func curve_points(places: List<Vec>) -> List<Vec> = through(places).flat_map(op => match op {
@@ -187,7 +182,7 @@ export func outline_of(element: Element, grown: float = 0.0) -> Outline = match 
   case diamond => Outline.way(diamond_way(element, grown), true)
   case arrow => Outline.way(way_of(element), false)
   case line => Outline.way(way_of(element), false)
-  case freehand => Outline.way(freehand_outline(element).map(p => p.plus(element.at)), true)
+  case freehand => Outline.way(freehand_outline(element).map(p => p + element.at), true)
   case _ => Outline.way(rectangle_way(element, grown), true)
 }
 

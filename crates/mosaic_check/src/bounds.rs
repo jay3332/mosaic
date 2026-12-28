@@ -6,7 +6,7 @@ use mosaic_ir::{TraitId, Ty, TyId};
 use mosaic_syntax::ast::{self, Generic, ItemKind, TypeMember};
 
 use crate::checker::Checker;
-use crate::decl::Structural;
+use crate::decl::{Def, Structural};
 use crate::members::Env;
 use crate::text::is_inside;
 
@@ -26,7 +26,12 @@ impl<'a> Checker<'a> {
         let part = structural.and_then(|what| self.culprit(ty, what, env));
         let part = part.unwrap_or(ty);
         if let Ty::Param(..) = self.kind(part) {
-            return self.with_bound(diagnostic, part, &name, at);
+            // `Summable` of `std.num` has to be imported for it.
+            let known = self.program.traits[of].name;
+            let place = self.definition_of(Def::Trait(of));
+            let import = place.and_then(|place| self.reach(env.module, known, place));
+            let import = import.unwrap_or_default();
+            return self.with_bound_and(diagnostic, part, &name, at, import);
         }
         if structural == Some(Structural::Codable)
             && let Some(diagnostic) = self.with_codable(diagnostic.clone(), part)
@@ -53,6 +58,18 @@ impl<'a> Checker<'a> {
         wanted: &str,
         at: Span,
     ) -> Diagnostic {
+        self.with_bound_and(diagnostic, ty, wanted, at, Vec::new())
+    }
+
+    /// The same with changes that go with it, such as the import of the trait.
+    pub fn with_bound_and(
+        &self,
+        diagnostic: Diagnostic,
+        ty: TyId,
+        wanted: &str,
+        at: Span,
+        mut edits: Vec<Edit>,
+    ) -> Diagnostic {
         let Ty::Param(_, param) = *self.kind(ty) else {
             return diagnostic;
         };
@@ -67,11 +84,12 @@ impl<'a> Checker<'a> {
             span: after.at_end(),
             text,
         };
+        edits.push(edit);
         // Everything that uses the declaration has to have the trait then.
         diagnostic.fix_edits(
             FixStatus::Likely,
             format!("ask for it with the bound `{param}: {wanted}`"),
-            vec![edit],
+            edits,
         )
     }
 
@@ -86,7 +104,7 @@ impl<'a> Checker<'a> {
             ItemKind::Extend(of) => (&of.generics, &of.members),
             ItemKind::Alias(of) => (&of.generics, &[]),
             ItemKind::Trait(of) => {
-                let func = of.funcs.iter().find(|func| is_inside(at, func.span));
+                let func = of.funcs().find(|func| is_inside(at, func.span));
                 (func.map_or(&[], |func| &func.generics), &[])
             }
             _ => return None,

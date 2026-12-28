@@ -231,7 +231,7 @@ export service playground {
     runs += 1
     let started = clock.now()
     let answer = await sqlite.run(sql)
-    let took = (clock.now().since(started) / 1ms).round()
+    let took = ((clock.now() - started) / 1ms).round()
     database.query = sql
     match answer {
       case ok(rows) {

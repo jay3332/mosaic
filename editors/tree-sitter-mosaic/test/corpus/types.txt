@@ -296,3 +296,75 @@ const c: int?[4][3] = d
         (integer))
       (integer))
     (identifier)))
+
+================================================================================
+Types that belong to a trait
+================================================================================
+
+trait Source: Named + Sized {
+  type Item: Hashable
+  type Other
+  const limit: int
+  func next() -> Item?
+}
+extend int: Source { type Item = List<int> }
+func f<S: Source<Item = int>, T: Source<Item: Show>>(s: S) -> S.Item { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (trait_declaration
+    (type_identifier)
+    (type_identifier)
+    (type_identifier)
+    (declaration_body
+      (associated_type
+        (type_identifier)
+        (type_identifier))
+      (associated_type
+        (type_identifier))
+      (const_declaration
+        (identifier)
+        (type_identifier))
+      (function_declaration
+        (identifier)
+        (parameters)
+        (optional_type
+          (type_identifier)))))
+  (extend_declaration
+    (type_identifier)
+    (type_identifier)
+    (declaration_body
+      (associated_type
+        (type_identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier))))))
+  (function_declaration
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_binding
+              (type_identifier)
+              (type_identifier)))))
+      (type_parameter
+        (type_identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_binding
+              (type_identifier)
+              (type_identifier))))))
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (scoped_type
+      (type_identifier)
+      (type_identifier))
+    (block)))

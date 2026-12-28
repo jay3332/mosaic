@@ -16,7 +16,7 @@ func beats(monitor: Monitor, answers: List<Answer?>) -> List<Outcome> {
   var at = start
   for answer in answers {
     let next = next_beat(monitor, all.last?.beat, answer, at)
-    at = at.plus(next.wait)
+    at += next.wait
     all.push(next)
   }
   return all
@@ -246,29 +246,28 @@ test "groups" {
 test "a call in time is enough" {
   let monitor = Monitor(kind: .push)
   let up = Beat(.up, at: start)
-  expect overdue(monitor, up, start.plus(61s)) == none
-  expect overdue(monitor, up, start.plus(62s))?.message == "No heartbeat in the time window"
+  expect overdue(monitor, up, start + 61s) == none
+  expect overdue(monitor, up, start + 62s)?.message == "No heartbeat in the time window"
   expect overdue(monitor, none, start) != none
   // After a call that was bad, each interval without a good one is another beat
-  expect overdue(monitor, Beat(.down, at: start), start.plus(1s)) != none
-  expect overdue(monitor.with(is_upside_down: true), Beat(.down, at: start), start.plus(1s)) == none
+  expect overdue(monitor, Beat(.down, at: start), start + 1s) != none
+  expect overdue(monitor.with(is_upside_down: true), Beat(.down, at: start), start + 1s) == none
 }
 
 test "a call becomes a beat" {
   let monitor = Monitor(kind: .push)
   let after = (call: Call, previous: Beat?) =>
-    receive(monitor, previous, call, is_maintained: false, at: start.plus(30s), next_check: start.plus(60s))
+    receive(monitor, previous, call, is_maintained: false, at: start + 30s, next_check: start + 60s)
   expect after(Call(), none).map(o => o?.beat.message) == .ok("OK")
   expect after(Call(message: "done", ping: 7), none).map(o => o?.beat.ping) == .ok(7.0)
   expect after(Call(ping: 0), none).map(o => o?.beat.ping ?? none) == .ok(none)
   expect after(Call(ping: -1), none) is .error("Invalid ping value. Must be between 0 and 100000000000 ms.")
   // The same again in the same interval isn't written down, and something else is
-  let up = Beat(.up, at: start.plus(10s))
+  let up = Beat(.up, at: start + 10s)
   expect after(Call(), up) == .ok(none)
   expect after(Call(status: "down"), up).map(o => o?.beat.status) == .ok(.down)
-  expect after(Call(), up.with(at: start.plus(-10s))).map(o => o == none) == .ok(false)
-  let maintained =
-    receive(monitor, up, Call(), is_maintained: true, at: start.plus(30s), next_check: start.plus(60s))
+  expect after(Call(), up.with(at: start - 10s)).map(o => o == none) == .ok(false)
+  let maintained = receive(monitor, up, Call(), is_maintained: true, at: start + 30s, next_check: start + 60s)
   expect maintained.map(o => o?.beat.status) == .ok(.maintenance)
 }
 

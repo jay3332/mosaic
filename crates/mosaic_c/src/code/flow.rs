@@ -119,7 +119,7 @@ impl Visitor for Flow<'_> {
             iter: Iter::Value(of),
             ..
         } = &s.kind
-            && let ExprKind::Local(id) = of.kind
+            && let ExprKind::Local(id) = super::held::plain(of).kind
         {
             self.look(id);
         }

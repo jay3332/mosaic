@@ -37,19 +37,19 @@ export extend Random {
   mutating func scatter(ray: Ray, rec: HitRecord) -> Scatter? {
     match rec.material {
       case lambertian(albedo) {
-        let direction = rec.normal.plus(unit_vector())
+        let direction = rec.normal + unit_vector()
         // The two can cancel each other, and then there is no direction.
         return Scatter(albedo, Ray(rec.p, if direction.is_near_zero { rec.normal } else { direction }))
       }
       case metal(albedo, fuzz) {
         let mirrored = ray.direction.reflected(rec.normal)
-        let direction = mirrored.unit.plus(unit_vector().scaled(fuzz))
+        let direction = mirrored.unit + fuzz * unit_vector()
         return if direction.dot(rec.normal) > 0.0 { Scatter(albedo, Ray(rec.p, direction)) } else { none }
       }
       case dielectric(refraction_index) {
         let ratio = if rec.front_face { 1.0 / refraction_index } else { refraction_index }
         let from = ray.direction.unit
-        let cos_theta = min(from.negated.dot(rec.normal), 1.0)
+        let cos_theta = min((-from).dot(rec.normal), 1.0)
         let sin_theta = (1.0 - cos_theta * cos_theta).sqrt()
         let cannot_refract = ratio * sin_theta > 1.0
         let direction = if cannot_refract || reflectance(cos_theta, ratio) > self.float() {

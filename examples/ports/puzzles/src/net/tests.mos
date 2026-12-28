@@ -11,7 +11,7 @@ import net.params.{NetParams}
 import net.solver.{solved}
 import net.tiles.{Field, locked, wires}
 
-type Game = Midend<NetParams, Net, NetHand>
+type Game = Midend<Net>
 
 /// The test cases that the original names above its solver, with the puzzles they have to give.
 const first_note: string =

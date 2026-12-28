@@ -10,7 +10,11 @@ use crate::value::Value;
 impl Gen {
     /// `let` with a new name, or with a tuple of them.
     pub(crate) fn let_stmt(&mut self, d: u32) -> Stmt {
-        let ty = self.near_type(2);
+        let ty = if !self.open_types.is_empty() && self.chance(50) {
+            self.open_type()
+        } else {
+            self.near_type(2)
+        };
         self.let_of(&ty, d)
     }
 
@@ -86,6 +90,8 @@ impl Gen {
                 10,
             ),
             n(has.lent && !self.lending.is_empty() && self.lambdas == 0, 9),
+            n(!self.open_funcs.is_empty(), 14),
+            n(!self.families.is_empty() && self.lambdas == 0, 5),
         ]);
         match way {
             1 => self.assign(d).into_iter().collect(),
@@ -146,6 +152,8 @@ impl Gen {
             11 => self.leave(d).into_iter().collect(),
             12 => self.part_stmt(d),
             13 => self.lend(d),
+            14 => self.use_open(d).into_iter().collect(),
+            15 => self.mutate_by_trait(d).into_iter().collect(),
             _ => vec![self.let_stmt(d)],
         }
     }
@@ -226,7 +234,7 @@ impl Gen {
             let e = self.interpolation(d);
             return Stmt::Print(e);
         }
-        let ty = self.matching_type(|g, t| g.is_describable(t) || g.is_codable(t));
+        let ty = self.matching_open(|g, t| g.is_describable(t) || g.is_codable(t));
         let value = self.alone_of(&ty, d);
         Stmt::Print(self.shown(value))
     }
@@ -241,6 +249,7 @@ impl Gen {
 
     fn for_stmt(&mut self, d: u32) -> Stmt {
         let inner = d.saturating_sub(1);
+        let fixed = self.fixed_lists();
         let (over, item) = if self.chance(45) {
             let low = self.rng.range(-2, 3);
             let high = low + self.rng.range(-1, 5);
@@ -250,6 +259,9 @@ impl Gen {
                 self.chance(60),
             );
             (Expr::new(range, INT.list()), INT)
+        } else if !fixed.is_empty() && self.chance(20) {
+            let (ty, item) = self.rng.pick(&fixed).clone();
+            (self.fixed_of(&ty, d), item)
         } else {
             let ty = self.matching_type(|_, t| {
                 matches!(t, Type::List(_) | Type::Set(_) | Type::Map(..) | Type::Str)
@@ -386,6 +398,10 @@ impl Gen {
                         path.push(Step::Part(at));
                         parts[at].clone()
                     }
+                    Type::Named(def, _) if let Some((item, count)) = self.fixed_list_of(def) => {
+                        path.push(Step::Index(self.position_in(count, d)));
+                        item
+                    }
                     Type::Named(def, args) => {
                         let of = &self.p.types[def];
                         let Shape::Struct(fields) = &of.shape else {
@@ -395,7 +411,9 @@ impl Gen {
                             break;
                         }
                         let given: Vec<_> = of.params.iter().copied().zip(args).collect();
-                        let types: Vec<Type> = fields.iter().map(|f| f.ty.with(&given)).collect();
+                        let types: Vec<Type> = (fields.iter())
+                            .map(|f| self.p.filled(&f.ty, &given))
+                            .collect();
                         let at = self.rng.below(types.len());
                         path.push(Step::Field(def, at));
                         types[at].clone()
@@ -574,14 +592,14 @@ impl Gen {
         let params = self.p.funcs[func].params.clone();
         let open: Vec<Field> = (params.iter().cloned())
             .map(|field| Field {
-                ty: field.ty.with(&given),
+                ty: self.p.filled(&field.ty, &given),
                 ..field
             })
             .collect();
         let places = self.lent_places(&open, &[], &mut Vec::new(), true, Some(&on), d)?;
         let mut args = self.args_around(places, &params, &given, false, d);
         self.arrange(&mut args, &params);
-        let result = self.p.funcs[func].result.with(&given);
+        let result = self.p.filled(&self.p.funcs[func].result, &given);
         let into = (result != Type::Void && self.chance(60)).then(|| (self.name(), result));
         if let Some((id, ty)) = &into {
             self.bind(*id, ty.clone(), false);

@@ -19,7 +19,7 @@ func smooth(points: List<Point>) -> Path {
   var path = Path()
   let start = points.first else { return path }
   path.move_to(start)
-  if points.count == 1 { path.line_to(start.plus(Point(0.01px, 0px))) }
+  if points.count == 1 { path.line_to(start + Point(0.01px, 0px)) }
   for i in 1..<points.count {
     let (a, b) = (points[i - 1], points[i])
     path.quad_to(a, Point((a.x + b.x) / 2, (a.y + b.y) / 2))

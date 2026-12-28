@@ -104,13 +104,13 @@ func bravo() -> int = «alpha(‹1¦"b"›)»
 let alpha = «[1px, ‹2px¦true›]»
 === type.no_join
 func alpha(a: bool) -> string { let b = «if a { 'c' } else { ‹'d'¦2.5› }»; return "$b" }
-=== trait.missing_function
+=== trait.missing_member
 trait Alpha { func a() -> int; func b() -> int }
 extend «int: Alpha» { func a() -> int = 1‹; func b() -> int = 2¦› }
-=== trait.missing_function
+=== trait.missing_member
 trait Alpha { func a() -> int }
 extend «int: Alpha { func a() -> ‹int = 1¦string = "b"› }»
-=== trait.missing_function
+=== trait.missing_member
 trait Alpha { func a() -> int }
 extend «int: Alpha { func a() -> int = 1‹¦; func b() -> int = 1› }»
 === trait.foreign
@@ -120,6 +120,31 @@ extend «‹Alpha¦List<int>›: Describable» { func describe() -> string = "al
 trait Alpha { func a() -> int }
 extend int: Alpha { func a() -> int = 1 }
 extend ‹string¦int›: Alpha { func a() -> int = 2 }
+=== trait.cycle
+trait Alpha { type Beta‹¦: Alpha›; func a() -> Beta }
+=== trait.missing_member
+trait Alpha { type Beta; func a() -> Beta }
+extend «int»: Alpha { ‹type Beta = int; ¦›func a() -> int = 1 }
+=== trait.missing_member
+trait Alpha { const a: int }
+extend int: Alpha { const a: «‹int¦string›» = ‹1¦"b"› }
+=== generic.bound
+trait Alpha { type Beta: Hashable; func a() -> int }
+extend int: Alpha { type Beta = «‹int¦() -> int›»; func a() -> int = 1 }
+=== generic.bound
+trait Alpha { func a() -> int }
+trait Beta: Alpha { func b() -> int }
+‹extend int: Alpha { func a() -> int = 1 }¦›
+extend int: «Beta» { func b() -> int = 2 }
+=== type.unknown_member
+trait Alpha { type Beta; func a() -> Beta }
+func alpha<T: Alpha>(b: T) -> T.«‹Beta¦Elem›» = b.a()
+=== trait.parameter
+trait Alpha‹¦<Beta>› { func a() -> ‹int¦Beta› }
+=== trait.unclear_type
+trait Alpha { type Key; func a() -> Key }
+trait Beta { type ‹Other¦Key›; func b() -> int }
+func gamma<T: Alpha + Beta>(b: T) -> «T.Key» = b.a()
 === generic.bound
 func alpha<T‹: Comparable¦›>(a: T, b: T) -> T = «max(a, b)»
 === type.unknown_member
@@ -323,6 +348,8 @@ struct Alpha { a: int; func *(by: ‹int¦string›) -> Alpha = self }
 struct Alpha { a: int; func +(other: Alpha) -> ‹Alpha¦float› = ‹other¦1.5› }
 === operator.twice
 struct Alpha { a: int; func *(by: int) -> Alpha = self; func ‹+¦*›(by: float) -> Alpha = self }
+=== operator.lost_part warning
+struct Alpha { a: int; b: int; func +(other: Alpha) -> Alpha = Alpha(a + other.a, ‹b + other.b¦b›) }
 === operator.foreign
 struct Alpha { a: int }
 extend int { func ‹alpha¦*›(by: float) -> Alpha = Alpha(1) }

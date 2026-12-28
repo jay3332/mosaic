@@ -14,8 +14,8 @@ use crate::maps::HashMap;
 
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    Expr, ExprKind, FuncBody, LocalId, Place, PlaceRoot, PlaceStep, Program, Stmt, StmtKind, Ty,
-    TyId, intrinsics,
+    Conversion, Expr, ExprKind, FuncBody, LocalId, Place, PlaceRoot, PlaceStep, Program, Stmt,
+    StmtKind, TyId, intrinsics,
 };
 
 use super::Fun;
@@ -42,6 +42,7 @@ impl Spot {
                 spot.fields.push(*field);
                 Some(spot)
             }
+            ExprKind::Convert(Conversion::Refine, of) => Self::of(of),
             _ => None,
         }
     }
@@ -321,9 +322,9 @@ impl<'p> Fun<'_, 'p> {
         let mut ty = self.locals[spot.local].ty;
         for field in &spot.fields {
             place = member(&place, &self.member_name(ty, *field));
-            ty = match self.cx.program.types.get(self.cx.layouts.base(ty)) {
-                Ty::Struct(id, _) => self.cx.program.structs[*id].fields[*field as usize].ty,
-                Ty::Tuple(parts) => parts[*field as usize],
+            ty = match &self.cx.layouts.get(ty).repr {
+                Repr::Struct(id) => self.cx.layouts.field_ty(*id, *field),
+                Repr::Tuple(parts) => parts[*field as usize],
                 _ => return None,
             };
         }
