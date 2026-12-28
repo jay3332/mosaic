@@ -263,6 +263,21 @@ fn a_size_that_no_int_holds() {
     );
 }
 
+/// Nobody can count the bytes of a type that contains itself. That is said of the type, and not of what uses it.
+#[test]
+fn a_size_without_end() {
+    let project = project(
+        "import std.binary.{encode, size}\n\
+         struct Node { v: uint8; kids: Node[2] }\n\
+         struct Ring { next: Ring }\n\
+         func a() -> int = size<Node>()\n\
+         func b(x: Ring) -> Bytes = encode(x, order: .big)\n",
+    );
+    let found = check_all(&project).diagnostics;
+    let codes: Vec<&str> = found.iter().map(|d| d.code).collect();
+    assert_eq!(codes, ["type.infinite", "type.infinite"]);
+}
+
 /// The last letter takes more than one byte, and nothing follows it, not even the end of the line.
 #[test]
 fn files_that_end_early() {

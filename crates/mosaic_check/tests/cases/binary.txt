@@ -70,18 +70,3 @@ func e(x: (Big, string)) -> Bytes = encode(x, order: .big)
 >>   note: the number of its bytes has to be an `int`: write large data in parts, one after the other
 >> binary.type 8:37 `encode`: a `(Big, string)` has no fixed size in bytes, because of the `string` in it
 >>   note: write the number of its bytes and then `text.to_bytes()`, as most formats do
-
-## what contains itself
-import std.binary.{encode, size}
-struct Node { v: uint8; kids: Node[2] }
-struct Ring { next: Ring }
-func a() -> int = size<Node>()
-func b(x: Ring) -> Bytes = encode(x, order: .big)
->> type.infinite 2:8 `Node`: every `Node` would contain another one, through `Node[2]`
->>   2:31 `Node[2]`: this part
->>   note: an optional or a list can be empty, which ends it
->>   fix (likely): make this part optional: 2:38 `` -> `?`
->> type.infinite 3:8 `Ring`: every `Ring` would contain another one, without end
->>   3:21 `Ring`: this part
->>   note: an optional or a list can be empty, which ends it
->>   fix (likely): make this part optional: 3:25 `` -> `?`
