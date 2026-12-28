@@ -140,12 +140,13 @@ def scenarios(printed):
 
 def wrong_counts(scratch):
     """Counting without atomics must be found, or the test of threads is worth nothing."""
-    build = Build("wrong counts", ["clang"], [*RACES, "-DMOS_WRONG_COUNTS"])
+    # It ends at the first race: later, lists of free blocks can lead back to themselves, and it would go round for ever.
+    build = Build("wrong counts", ["clang"], [*RACES, "-DMOS_WRONG_COUNTS"], env={"TSAN_OPTIONS": "halt_on_error=1"})
     if build.missing():
         return
     sources = [TESTS / "fake_scene.c", *sorted((RUNTIME / "src").glob("*.c"))]
     exe = compile_one(build, TESTS / "threads.c", scratch / "wrong", sources)
-    code, _, errors = call([str(exe)], build)
+    code, _, errors = call([str(exe)], build, timeout=300)
     if code == 0 or "data race" not in errors:
         yield "tests/threads.c", f"doesn't notice when the counts are wrong:\n{errors[:1000]}"
 
