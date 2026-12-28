@@ -390,7 +390,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 for gesture in outer.gestures.iter().rev() {
                     self.remove_use(t, gesture, "false", true);
                 }
-                self.disappear(t, outer);
+                self.disappear(t, outer, true);
             }
             if is_root && self.tells_root() {
                 t.line("if (self->dress) self->dress(self->cx, f, 0);");

@@ -217,6 +217,8 @@ pub struct Screen<'p> {
     pub(crate) window: Option<PlaceId>,
     /// How many places, nodes and spots there were when the walk that updates the views began.
     pub(crate) there: [usize; 3],
+    /// What was removed and whose code hasn't run yet, each with its nodes from last to first.
+    pub(crate) ending: Vec<(PlaceId, Vec<usize>)>,
     /// Instances and nodes that wait for their first layout.
     pub(crate) fresh: Vec<Content>,
     /// The time of the clock of the test.

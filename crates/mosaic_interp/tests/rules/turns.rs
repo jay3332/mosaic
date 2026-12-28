@@ -254,6 +254,7 @@ test "again" {
 }
 
 /* log
+other sees 1
 before 1
 child 1
 after 1

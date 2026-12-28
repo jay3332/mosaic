@@ -27,12 +27,12 @@ export const runWatches = o => o._watches?.forEach(w => {
 
 /**
  * An `async computed`. `inputs` gives the cells that `call` depends on, as a list or as one value, for `same`. `_v` is the `Load`, `_last` the last ready value.
- * `bit` is the cell's own, `fallible` tells that the function gives a `Result`. It starts with `startLoads(o)`, when all of the instance are there, since one
- * can read another. One that only computes has `late`, which calls a function when a run has been outdated for as long as it may, and gives one that drops
+ * `bit` is the cell's own, `fallible` tells that the function gives a `Result`. `startLoads(o)`, when all of the instance are there, says that they have
+ * to start, which they do in the next step of the turn. One that only computes has `late`, which calls a function when a run has been outdated for as long as it may, and gives one that drops
  * that: such a run may arrive until then. `wraps` tells that the last value can be `none`, so that it needs something around it.
  */
 export const load = (o, bit, fallible, inputs, call, same = Object.is, late, wraps) => {
-  const a = { _v: loading, _last: undefined, _inputs: inputs, _call: call, _same: same, _seen: undefined, _task: undefined, _bit: bit, _fallible: fallible, _again: false };
+  const a = { _v: loading, _last: undefined, _inputs: inputs, _call: call, _same: same, _seen: undefined, _task: undefined, _bit: bit, _fallible: fallible, _again: true };
   if (wraps) a._wraps = wraps;
   a._late = late;                                 //?LATE
   a._drop = undefined;                            //?LATE
@@ -40,11 +40,7 @@ export const load = (o, bit, fallible, inputs, call, same = Object.is, late, wra
   (o._asyncs ||= []).push(a);
   return a;
 };
-export const startLoads = o => o._asyncs.forEach(a => {
-  a._seen = unknown;                              //?SIZE
-  if (a._inputs() !== unknown)                    //?SIZE
-  runLoad(o, a);
-});
+export const startLoads = o => mark(o, 0);
 export const loading = { _tag: 0 };
 export const runLoad = (o, a) => {
   a._seen = a._inputs();
@@ -77,10 +73,7 @@ export const mayGoOn = (o, a) => {
 export const runAsyncs = o => o._asyncs?.forEach(a => {
   const inputs = a._inputs();
   if (inputs === unknown) return;                 //?SIZE
-  if (a._again
-    || a._seen === unknown                        //?SIZE
-    || !a._same(a._seen, inputs)
-  ) {
+  if (a._again || !a._same(a._seen, inputs)) {
     if (mayGoOn(o, a)) return;                    //?LATE
     isCurrent(a);                                 //?LATE
     a._again = false;

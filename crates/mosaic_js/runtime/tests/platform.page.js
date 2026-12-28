@@ -290,7 +290,7 @@ test('http: cancelling aborts', async () => {
   const real = globalThis.fetch;
   globalThis.fetch = (url, options) => { options.signal.addEventListener('abort', () => log.push('aborted')); return real(url, options) };
   program(up => { o = child(up), o._n = document.createElement('div'); return o });
-  turn(() => start(o, function* () { yield* m.send(request('slow')) }())), m.kill(o), globalThis.fetch = real, same(taken(), ['aborted']);
+  turn(() => start(o, function* () { yield* m.send(request('slow')) }())), m.kill(o), m.endRemoved(), globalThis.fetch = real, same(taken(), ['aborted']);
 });
 test('storage', async () => {
   m.setKept('k', 'v'), same([m.getKept('k'), m.getKept('nothing'), localStorage.getItem('k')], ['v', undefined, 'v']), m.removeKept('k'), same(m.getKept('k'), undefined);

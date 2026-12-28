@@ -50,6 +50,7 @@ impl<'p> Eval<'p> {
 
     fn settle(&mut self) -> Result<(), Exit> {
         for _ in 0..ROUNDS {
+            self.end_removed()?;
             while !self.tasks.ready.is_empty() {
                 let task = self.tasks.ready.remove(0);
                 self.resume(task, None)?;
@@ -103,7 +104,7 @@ impl<'p> Eval<'p> {
     }
 
     fn is_unfinished(&mut self) -> Result<bool, Exit> {
-        if !self.tasks.ready.is_empty() {
+        if !self.tasks.ready.is_empty() || !self.screen.ending.is_empty() {
             return Ok(true);
         }
         for inst in self.instances() {
@@ -336,14 +337,15 @@ impl<'p> Eval<'p> {
     pub fn close(&mut self) -> Result<(), Exit> {
         if let Some(window) = self.screen.window {
             self.turn(|this| {
-                this.remove(window)?;
+                this.remove(window);
                 this.screen.window = None;
                 Ok(())
             })?;
         }
         self.turn(|this| {
             while let Some(service) = this.screen.services.last().copied() {
-                this.remove(service)?;
+                this.remove(service);
+                this.end_removed()?;
                 this.screen.services.pop();
             }
             Ok(())
