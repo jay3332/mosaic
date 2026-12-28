@@ -161,19 +161,16 @@ component Chain {
     let a = n + 1
     let b = a * 10
     let (c, d) = (b + 1, b + 2)
-    let nobody = 10 / (n - 3)
     Button(on click => { n += 1; said = "$b $d" }) { "Next" }
     Text("$c, said $said.")
-    if n != 3 { Text("nobody $nobody") }
   }
 }
 
-test "a `let` that reads others, and one that only views read" {
+test "a `let` that reads others" {
   let view = render Chain()
-  expect view.text.contains("21, said .") && view.text.contains("nobody -5")
+  expect view.text.contains("21, said .")
   view.find(.button).click()
-  expect view.text.contains("31, said 20 22.") && view.text.contains("nobody -10")
-  // `nobody` can't be computed now, and nobody asks for it.
+  expect view.text.contains("31, said 20 22.")
   view.find(.button).click()
-  expect view.text.contains("41, said 30 32.") && !view.text.contains("nobody")
+  expect view.text.contains("41, said 30 32.")
 }

@@ -1,0 +1,26 @@
+// A `let` that only views read is computed when one of them looks at it. Pages compute it with every update, so this doesn't run there yet:
+// see `values_that_nobody_needs` in `crates/mosaic_js/tests/views.rs`.
+
+component Share {
+  state n = 1
+  state said = ""
+  Column {
+    let next = n + 1
+    let share = 10 / (n - 3)
+    Button(on click => { n += 1; said = "$next" }) { "Next" }
+    Text("$n, said $said.")
+    if n != 3 { Text("share $share") }
+  }
+}
+
+test "a `let` that no view looks at now" {
+  let view = render Share()
+  expect view.text.contains("1, said .") && view.text.contains("share -5")
+  view.find(.button).click()
+  expect view.text.contains("2, said 2.") && view.text.contains("share -10")
+  // `share` can't be computed now, and nobody asks for it.
+  view.find(.button).click()
+  expect view.text.contains("3, said 3.") && !view.text.contains("share")
+  view.find(.button).click()
+  expect view.text.contains("4, said 4.") && view.text.contains("share 10")
+}
