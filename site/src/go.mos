@@ -40,7 +40,7 @@ export component Go {
     cursor: .pointer,
     animate: motion.quick,
     on hover(now) => inside = now,
-    on click => click(),
+    on click,
   ) {
     Text(text, font: letters(if size == .small { 16px } else { 17px }, 1.2, weight: 600), color: front)
     if is_link { Icon(.chevron_right, size: 20px, color: front) }

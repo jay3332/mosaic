@@ -81,7 +81,7 @@ app Shop {
 }
 ```
 
-A `context` is a value for a part of the tree: `context compact: bool = false`, `provide compact = true { … }`, `consume compact`.
+A `context` is a value for a part of the tree: `context compact: bool = false`, `provide compact = true { … }`, `consume compact`. Without `= …` something has to provide it (`context.missing`): a `provide` around the views, `provide currency = "EUR"` in the `app`, or `with { currency: "EUR" }` in a test. Leave the default out if no value is right everywhere. The component that writes `provide` doesn't see the value, also not inside of the braces (`provide.outer`): put the views into a component of their own.
 
 ## Loading
 
@@ -242,16 +242,16 @@ A `Scroll` around the `Router` stays where it is when the page changes. With `ke
 
 ## What stays after closing
 
-`storage` keeps texts between runs, on the web and in native programs. It needs `consume storage`. In a test it is empty at first and gone at the end, so a second `render` is the next start of the program:
+`storage` keeps values between runs with `save` and `load`, and texts with `set` and `get`, on the web and in native programs. It needs `consume storage`. In a test it is empty at first and gone at the end, so a second `render` is the next start of the program:
 
 ```mosaic
 struct Item { name: string, bought: bool = false }
 
 component Shopping {
   consume storage
-  state items = json.decode<List<Item>>(storage.get("items") ?? "[]").or([])
+  state items: List<Item> = storage.load("items") ?? []
   state draft = ""
-  watch items { storage.set("items", json.encode(items)) }
+  watch items { storage.save("items", items) }
 
   func add() {
     let name = draft.trim()
@@ -279,8 +279,9 @@ test "keeps the list after closing" {
 
 ## The system
 
-These are services too: `storage` keeps small texts between runs, `files.choose(types: ["png"])` and `files.save_as(name, text.to_bytes())` open the system's dialogs, and there are `clipboard`, `notifications`, `share` and `random`.
+These are services too: `storage` keeps small values between runs, `files.choose(types: ["png"])` and `files.save_as(name, text.to_bytes())` open the system's dialogs, and there are `clipboard`, `notifications`, `share` and `random`.
 - `await clipboard.write_text(text)` and `await notifications.ask()` give a `bool`. Browsers allow both only right after a press, so nothing else may be awaited before them in the handler. Say "Copied" only after a `true`.
+- A new field in something that `storage.save` keeps needs a default. What doesn't fit any more is `none` for `load`, and the next `save` puts it under `"key.old"`.
 - `storage.problem` is `none`, `.full` or `.refused`. A program whose texts matter shows it: `if storage.problem != none { Text("Your changes can't be saved on this device.") }`.
 - `files.write(path, text, overwrite: false)` only makes a new file, and gives `.error(.already_exists)` otherwise.
 - `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count.

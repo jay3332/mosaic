@@ -42,7 +42,7 @@ Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `
 | `first.text_to(last)`, `day.ago(today)`, `duration.text()` | `Dec 24 – 26, 2026`, `in 3 days`, `1 hr, 30 min` |
 | `names.listed()` | `Ana, Ben, and Cleo` |
 
-Views and `computed` can't ask the clock. With `consume clock`, today is `state today = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))`.
+With `consume clock`, `clock.today` is the date where the person is. Views and `computed` can read it, and follow it after midnight. They can't ask for `clock.now()` or `clock.time()`, which stand still.
 
 One and many are two whole sentences: `if n == 1 { "1 photo is new" } else { "${n.text()} photos are new" }`. `mosaic docs Date` shows the styles of dates.
 

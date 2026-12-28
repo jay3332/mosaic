@@ -1366,6 +1366,11 @@ fn contexts_of_function_values() {
 }
 
 #[test]
+fn contexts_without_a_value() {
+    check("options.mos", include_str!("library/options.mos"), "");
+}
+
+#[test]
 fn members_for_bits() {
     check_functions(
         "bit_members.mos",
@@ -1526,6 +1531,11 @@ fn views_with_a_key() {
 }
 
 #[test]
+fn the_date_of_today() {
+    check("today.mos", include_str!("library/today.mos"), "");
+}
+
+#[test]
 fn events_that_are_passed_on() {
     check("passed_on.mos", include_str!("library/passed_on.mos"), "");
 }
@@ -1533,6 +1543,16 @@ fn events_that_are_passed_on() {
 #[test]
 fn keys_that_are_let_go() {
     check("key_up.mos", include_str!("library/key_up.mos"), "");
+}
+
+#[test]
+fn values_in_storage() {
+    check("keeping.mos", include_str!("library/keeping.mos"), "");
+}
+
+#[test]
+fn keys_with_conditions() {
+    check("guards.mos", include_str!("library/guards.mos"), "");
 }
 
 #[test]

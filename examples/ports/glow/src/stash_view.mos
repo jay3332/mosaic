@@ -88,12 +88,7 @@ export component StashView {
         // See `PagerView`: what doesn't fit is cut off, and the help stays in the window.
         Column(height: 0px, width: .fill) {
           if stash.visible.is_empty {
-            EmptyView(
-              stash: stash,
-              on ask => press("o"),
-              on read_guide => read_guide(),
-              on choose_file => choose_file(),
-            )
+            EmptyView(stash: stash, on ask => press("o"), on read_guide, on choose_file)
           } else {
             Column(role: .list, label: "Documents in $folder", width: .fill) {
               for (i, document) in stash.on_page.enumerated() key document.path {
@@ -111,7 +106,7 @@ export component StashView {
         }
       }
       Row(height: cell_height, pad_start: cell_width * 3) {
-        if stash.pages > 1 { PagesView(stash: stash, on go_to(page) => go_to(page)) }
+        if stash.pages > 1 { PagesView(stash: stash, on go_to) }
       }
       Column(
         pad_top: cell_height,
@@ -207,7 +202,7 @@ export component Offer {
     underline: true,
     focus_ring: .clear,
     cursor: .pointer,
-    on click => click(),
+    on click,
     when hovered || focused { set color = color.glow.fuchsia },
   )
 }

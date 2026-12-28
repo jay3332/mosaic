@@ -1,6 +1,6 @@
-use mosaic_ir::{CompId, Component, ServiceId};
+use mosaic_ir::{CompId, Component, ContextId, ServiceId};
 
-use super::{Needs, Start};
+use super::{Need, Needs, Start};
 use crate::{Project, check};
 
 const SERVICES: &str = "
@@ -11,13 +11,16 @@ service FileStore for store { consume log; func save(text: string) { log.write(t
 service PaidStore for store { consume pay; func save(text: string) { pay.charge(text.count) } }
 service DoubleStore for store { consume store; func save(text: string) { store.save(text + text) } }
 service OldPay for pay { func charge(cents: int) { } }
+context day: int
+component Today { consume day; Text(day) }
+component Week { property children: View; provide day = 1 { Column { children } } }
 component Save { consume store; Box(on click => store.save(\"a\"), label: \"Save\") }
 component Card { property children: View; Column { children } }
 component Safe { property children: View; Column { provide store = FileStore() { Card { children } } } }
 component Half { property children: View; property more: View; Column { provide store = FileStore() { children }; more } }
 ";
 
-/// What is missing for `component Page`, as `service in component`. `provided` are services of the app.
+/// What is missing for `component Page`, as `service in component`. `provided` is what the app provides.
 fn missing(page: &str, provided: &[&str]) -> Vec<String> {
     let project = Project::single("main.mos", format!("{SERVICES}\n{page}"));
     let checked = check(&project);
@@ -33,22 +36,28 @@ fn missing(page: &str, provided: &[&str]) -> Vec<String> {
     let mut comps = program.comps.iter();
     let page = comps.position(|c| c.name == "Page" && is_own(c));
     let service = |name: &str| program.services.iter().position(|s| s.name == name);
-    let provided: Vec<ServiceId> = provided
-        .iter()
-        .map(|name| ServiceId(service(name).unwrap() as u32))
-        .collect();
+    let context = |name: &str| program.contexts.iter().position(|c| c.name == name);
+    let need = |name: &&str| match service(name) {
+        Some(id) => Need::Service(ServiceId(id as u32)),
+        None => Need::Context(ContextId(context(name).unwrap() as u32)),
+    };
+    let provided: Vec<Need> = provided.iter().map(need).collect();
+    let required = context("day").map(|id| ContextId(id as u32));
     let start = Start {
         comp: CompId(page.unwrap() as u32),
         props: None,
         provided,
         own: None,
     };
-    let mut found: Vec<String> = Needs::new(program)
+    let mut found: Vec<String> = Needs::new(program, required.into_iter().collect())
         .missing(&start)
         .iter()
         .map(|m| {
-            let (service, user) = (&program.services[m.service], &program.comps[m.user]);
-            format!("{} in {}", service.name, user.name)
+            let name = match m.what {
+                Need::Service(id) => program.services[id].name,
+                Need::Context(id) => program.contexts[id].name,
+            };
+            format!("{name} in {}", program.comps[m.user].name)
         })
         .collect();
     found.sort();
@@ -202,4 +211,24 @@ fn what_is_taken_over_from_the_library_stays_its_own() {
         })
         .collect();
     assert_eq!(taken, ["clipboard.read_text"]);
+}
+
+#[test]
+fn contexts_without_a_value_are_followed_like_services() {
+    let needs = ["day in Today"];
+    assert_eq!(missing("component Page { Card { Today() } }", &[]), needs);
+    assert!(missing("component Page { Week { Card { Today() } } }", &[]).is_empty());
+    assert!(missing("component Page { Today() }", &["day"]).is_empty());
+    assert_eq!(
+        missing("component Page { Column { Week { \"a\" }; Today() } }", &[]),
+        needs
+    );
+    // What it provides itself isn't there for its own code.
+    assert_eq!(
+        missing(
+            "component Page { consume day; provide day = day + 1 { Today() } }",
+            &[]
+        ),
+        ["day in Page"]
+    );
 }

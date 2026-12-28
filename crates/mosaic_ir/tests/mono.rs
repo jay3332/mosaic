@@ -404,6 +404,83 @@ fn rendering_a_generic_component() {
     assert_eq!(p.comps.raw[0].path, "Box<int>");
 }
 
+/// What the app provides counts everywhere but in tests, which have the declared value or their own.
+#[test]
+fn contexts_of_the_app() {
+    let mut b = Builder::new();
+    let context = b.program.contexts.push(Context {
+        name: "size".into(),
+        ty: T::INT,
+        default: Code::constant(int(1)),
+        span: Span::default(),
+    });
+    let shown = b.component("Shown");
+    b.cell(shown, "size", T::INT, CellKind::Context(context));
+    let rendered = b.ty(Ty::Rendered(shown));
+    let given = [vec![], vec![(context, Code::constant(int(2)))]];
+    for contexts in given {
+        let test = b.func("test", &[], T::VOID, |f| {
+            let render = Render {
+                comp: shown,
+                props: vec![],
+                services: vec![],
+                contexts: vec![],
+                size: None,
+            };
+            let (_, set) = f.bind("view", make(ExprKind::Render(Box::new(render)), rendered));
+            steps(vec![set])
+        });
+        b.program.funcs[test].is_async = true;
+        b.program.tests.push(Test {
+            name: "t".into(),
+            func: test,
+            services: Vec::new(),
+            contexts,
+            span: Span::default(),
+        });
+    }
+    let theme = ThemeId(0);
+    b.program.app = Some(App {
+        name: "Small".into(),
+        id: "small".into(),
+        title: "Small".into(),
+        titles: vec![],
+        version: String::new(),
+        icon: None,
+        targets: vec![],
+        theme,
+        dark_theme: theme,
+        terminal_theme: theme,
+        terminal_dark_theme: theme,
+        fidelity: Fidelity::default(),
+        optimize: Optimize::default(),
+        windows: vec![Window {
+            name: "Main".into(),
+            comp: shown,
+            args: vec![],
+            titles: vec![],
+        }],
+        routes: vec![],
+        files: vec![],
+        own_answer: None,
+        site: None,
+        provides: vec![],
+        contexts: vec![(context, Code::constant(int(3)))],
+        on_stop: None,
+        is_command: false,
+        span: Span::default(),
+    });
+    let p = mono(b.finish()).unwrap();
+    let value = |code: &Code| match code.expr.kind {
+        ExprKind::Const(Const::Int(value)) => value,
+        _ => panic!("{:?}", code.expr),
+    };
+    assert!(p.app.as_ref().unwrap().contexts.is_empty());
+    assert_eq!(value(&p.contexts.raw[0].default), 3);
+    let in_tests = p.tests.iter().map(|test| value(&test.contexts[0].1));
+    assert_eq!(in_tests.collect::<Vec<_>>(), [1, 2]);
+}
+
 /// Tests use `TestClock` in the place of the clock, also when they don't name it.
 #[test]
 fn tests_keep_what_stands_in_for_the_platform() {

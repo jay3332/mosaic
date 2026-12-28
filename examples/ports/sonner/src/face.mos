@@ -153,7 +153,7 @@ component CloseButton {
     cursor: .pointer,
     animate: motion.quick,
     when disabled { set cursor = .not_allowed },
-    on click => click(),
+    on click,
   ) {
     Box(
       size: 20px,

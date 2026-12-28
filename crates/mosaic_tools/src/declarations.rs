@@ -415,8 +415,11 @@ impl Source<'_> {
             ItemKind::Context(c) => {
                 found = Declaration::new(Kind::Context, c.name);
                 let ty = self.text(c.ty.span);
-                let default = self.value(c.default.span);
-                found.head.push_str(&format!(": {ty} = {default}"));
+                found.head.push_str(&format!(": {ty}"));
+                if let Some(default) = &c.default {
+                    let default = self.value(default.span);
+                    found.head.push_str(&format!(" = {default}"));
+                }
             }
             ItemKind::Service(s) => {
                 found = Declaration::new(Kind::Service, s.name);

@@ -1,0 +1,70 @@
+// The date of today.
+
+component Due {
+  property day: Date
+  consume clock
+  if day < clock.today {
+    "late"
+  } else if day == clock.today {
+    "today"
+  } else {
+    "later"
+  }
+}
+
+/// Counts the days in which it was there, and those that somebody saw who waits for midnight.
+component Diary {
+  consume clock
+  state days = 0
+  state seen: List<int> = []
+  watch clock.today { days += 1 }
+  mount {
+    while true {
+      await clock.until(clock.today.plus_days(1).start())
+      seen.push(clock.today.day)
+    }
+  }
+  "$days, ${seen.map(n => "$n").join(" ")}"
+}
+
+test "a day ends at midnight" {
+  let clock = TestClock(at: Date(2026, 12, 30).start())
+  let view = render Due(day: Date(2026, 12, 31)) with { clock }
+  expect view.text == "later"
+  clock.advance(23h)
+  expect view.text == "later"
+  clock.advance(1h)
+  expect view.text == "today"
+  expect clock.now() == Date(2026, 12, 31).start()
+  clock.advance(25h)
+  expect view.text == "late"
+  expect clock.today == Date(2027, 1, 1) && clock.time() == Time(1, 0, 0)
+}
+
+test "each day on the way" {
+  let clock = TestClock(at: Date(2026, 12, 30).start())
+  let view = render Diary() with { clock }
+  clock.advance(72h)
+  expect view.text == "3, 31 1 2"
+}
+
+test "days that a computer slept" {
+  let clock = TestClock(at: Date(2026, 12, 30).start())
+  let view = render Diary() with { clock }
+  clock.skip(72h)
+  expect view.text == "1, 2"
+}
+
+test "what lasts for no time or less" {
+  let clock = TestClock(at: Date(2026, 12, 30).start())
+  clock.advance(0s)
+  clock.advance(-5h)
+  clock.skip(-48h)
+  expect clock.today == Date(2026, 12, 30) && clock.now() == Date(2026, 12, 30).start()
+}
+
+/// A test has a clock that begins in 1970.
+test "without a clock of one's own" {
+  let view = render Due(day: Date(1970, 1, 2))
+  expect view.text == "later"
+}

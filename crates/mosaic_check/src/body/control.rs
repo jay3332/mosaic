@@ -514,14 +514,23 @@ impl<'a> Body<'_, 'a> {
 
     /// The conditions of an `if`, and what holds in its branches.
     pub(super) fn if_head(&mut self, i: &'a ast::If) -> (Expr, Branch<'a>, Facts, Facts) {
+        self.tested(&i.cond, &i.then)
+    }
+
+    /// The same for a condition and what runs if it holds.
+    pub(super) fn tested(
+        &mut self,
+        cond: &'a ast::Condition,
+        block: &'a ast::Block,
+    ) -> (Expr, Branch<'a>, Facts, Facts) {
         let before = self.flow.fork();
         let from = self.names.len();
         let outer = std::mem::replace(&mut self.block, from);
-        let condition = self.condition_list(&i.cond, Some(i.then.span));
+        let condition = self.condition_list(cond, Some(block.span));
         let names = self.names.split_off(from);
         self.block = outer;
         let then = Branch {
-            block: &i.then,
+            block,
             names,
             facts: self.flow.fork(),
         };

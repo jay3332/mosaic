@@ -1180,8 +1180,8 @@ export component Table<T> {
           selected: selected,
           chosen: chosen,
           name: item => name(item),
-          on select(item) => select(item),
-          on chosen_change(keys) => chosen_change(keys),
+          on select,
+          on chosen_change,
         )
       },
     ) { table() }
@@ -1680,7 +1680,7 @@ component Papers {
     ],
     open: ["roof"],
     chosen: bind picked,
-    on select(id) => select(id),
+    on select,
   )
   watch picked { chosen(picked) }
 }

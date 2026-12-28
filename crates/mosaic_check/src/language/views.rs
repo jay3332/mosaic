@@ -92,6 +92,11 @@ impl<'c, 'a> Flow<'c, 'a> {
             for (_, provided) in &app.provides {
                 flow.properties(provided.comp, &provided.props);
             }
+            for (id, value) in &app.contexts {
+                let ast = c.contexts[*id].ast;
+                let to = To::new(flow.written(&ast.ty), ast.name.span);
+                flow.code(value, &to);
+            }
             for window in &app.windows {
                 for (_, value) in &window.args {
                     flow.give(value, &To::default());

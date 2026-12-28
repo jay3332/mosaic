@@ -105,6 +105,9 @@ impl Checker<'_> {
         for (_, provided) in app.iter_mut().flat_map(|app| &mut app.provides) {
             speak.provided(provided);
         }
+        for (_, value) in app.iter_mut().flat_map(|app| &mut app.contexts) {
+            speak.code(value);
+        }
         let mut titles = std::mem::take(&mut self.notes.titles);
         for title in &mut titles {
             speak.code(&mut title.code);

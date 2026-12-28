@@ -107,6 +107,7 @@ pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program,
     if let Some(target) = options.target {
         target::settle(&mut program, target, options.tests);
     }
+    contexts_of_app(&mut program);
     let mut m = Mono::new(program, options);
     m.roots();
     m.work();
@@ -129,6 +130,27 @@ pub fn mono_with(mut program: Program, options: &MonoOptions) -> Result<Program,
         effects::compute(&mut new);
     }
     Ok(new)
+}
+
+/// Gives contexts the values of the app where nothing else provides them. A test doesn't have those: there, a context has the value that it is
+/// declared with.
+fn contexts_of_app(program: &mut Program) {
+    let Some(app) = &mut program.app else { return };
+    for (context, value) in std::mem::take(&mut app.contexts) {
+        let declared = std::mem::replace(&mut program.contexts[context].default, value);
+        if matches!(
+            declared.expr.kind,
+            ExprKind::Convert(crate::Conversion::FromNever, _)
+        ) {
+            // It has none, and a test says itself what it is.
+            continue;
+        }
+        for test in &mut program.tests {
+            if test.contexts.iter().all(|(given, _)| *given != context) {
+                test.contexts.push((context, declared.clone()));
+            }
+        }
+    }
 }
 
 /// What type parameters stand for in the copy being made.

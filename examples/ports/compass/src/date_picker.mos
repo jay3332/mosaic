@@ -42,7 +42,7 @@ export component DateRangePicker {
         if let dates = choice.range { save(dates) }
       },
     ) { texts.save },
-    on close => close(),
+    on close,
   ) {
     // The rings of the focus need room at the top
     Row(gap: space.sm, pad_y: space.xs, pad_end: space.xs) {

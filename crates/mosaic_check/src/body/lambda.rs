@@ -7,7 +7,8 @@ use mosaic_ir::{
 };
 use mosaic_syntax::ast;
 
-use super::{Body, Frame, Part, Ret, Returned, VarKind, Want};
+use super::instance::Waits;
+use super::{Body, Brings, Frame, Part, Ret, Returned, VarKind, Want};
 use crate::checker::Mention;
 use crate::comps::CellInfo;
 use crate::decl::{Def, FuncInfo, Owner, TypeDef};
@@ -460,6 +461,30 @@ impl<'a> Body<'_, 'a> {
         });
         self.flow.back(facts);
         (self.leave(), code)
+    }
+
+    /// Code that waits, as an `async` function without parameters. `handler` says what the handler gets that it belongs to.
+    pub(super) fn waiting_code(&mut self, block: &'a ast::Block, handler: Brings) -> Expr {
+        let shape = Shape {
+            params: Vec::new(),
+            ret: Some(TypeTable::VOID),
+            is_async: true,
+            is_short: false,
+            is_wrong: false,
+            sync_wanted: false,
+            is_work: false,
+        };
+        let facts = self.flow.fork();
+        self.enter(Ret::Known(TypeTable::VOID), true);
+        let frame = self.frame();
+        frame.lambda = Some(block.span);
+        frame.handler = Some(handler);
+        frame.must_wait = Waits::of(block).waits;
+        self.states_changed();
+        let code = self.steps(block);
+        self.flow.back(facts);
+        let frame = self.leave();
+        self.closure(frame, code, TypeTable::VOID, &shape, block.span)
     }
 
     fn lambda_body(&mut self, l: &'a ast::Lambda, shape: &Shape, known: Want) -> Expr {

@@ -1,0 +1,68 @@
+// Contexts without a value of their own: whoever uses them has to stand inside of something that provides them.
+
+/// The value of the option that is chosen.
+context chosen: string
+/// Chooses another one.
+context choose: (string) -> void
+
+/// Options of which one is chosen.
+component Options {
+  property label: string
+  property value: string
+  property children: View
+  event change(value: string)
+  provide chosen = value {
+    provide choose = v => change(v) {
+      Column(role: .radio_group, label: label) { children }
+    }
+  }
+}
+
+component Option {
+  property value: string
+  property children: View
+  consume chosen, choose
+  Row(role: .radio, checked: chosen == value, focusable: true, on click => choose(value)) { children }
+}
+
+component Sizes {
+  state size = "small"
+  Column {
+    Options(label: "Size", value: size, on change(to) => size = to) {
+      Option(value: "small") { "Small" }
+      Option(value: "large") { "Large" }
+    }
+    Text("It is $size")
+  }
+}
+
+test "an option asks what is around it" {
+  let view = render Sizes()
+  expect view.text.contains("It is small")
+  view.find(.radio, "Large").click()
+  expect view.text.contains("It is large")
+}
+
+test "a test provides it itself" with { chosen: "a", choose: _ => {} } {
+  let view = render Option(value: "a") { "A" }
+  expect view.find(.radio, "A").checked == true
+  let other = render Option(value: "a") { "A" } with { chosen: "b" }
+  expect other.find(.radio, "A").checked == false
+}
+
+/// How much something costs, in the money of whoever looks.
+context rate: float
+
+func price(euros: float) -> float needs { rate } = euros * rate
+
+component Total {
+  property euros: float
+  consume rate
+  Text("${price(euros)}")
+}
+
+test "a function needs it as well" with { rate: 2.0 } {
+  expect price(3.0) == 6.0
+  expect (render Total(euros: 1.5)).text == "3"
+  expect (render Total(euros: 1.5) with { rate: 4.0 }).text == "6"
+}

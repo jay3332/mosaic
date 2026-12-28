@@ -676,9 +676,10 @@ export const releaseKey = (view, key) => {
 };
 /** Held for a shortcut, by the system of the browser. */
 export const shortcutKey = () => isApple() ? { $meta: true } : { $control: true };
-export const pressShortcut = (view, text) => {
+export const pressShortcut = (view, text, shift) => {
   using(view);
-  strike(text === ' ' ? 3 : 0, text, shortcutKey());
+  // With Shift, a letter is a capital one.
+  strike(text === ' ' ? 3 : 0, shift ? text.toUpperCase() : text, { ...shortcutKey(), $shift: shift });
 };
 export const typeText = (view, text) => {
   using(view);

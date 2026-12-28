@@ -137,12 +137,7 @@ export component CellGrid {
               on double_click => typing_change(sheet.cells[place]?.text ?? ""),
             ) {
               if place == area.from, let text = typing {
-                CellInput(
-                  place: place,
-                  text: text,
-                  on change(text) => typing_change(text),
-                  on finish(text, x, y) => finish(text, x, y),
-                )
+                CellInput(place: place, text: text, on change(text) => typing_change(text), on finish)
               } else {
                 Text(
                   shown,
@@ -184,7 +179,7 @@ component ColumnHead {
       text_align: .center,
       font: font.caption.semibold,
       color: if chosen { color.text_accent } else { color.text_muted },
-      on click => click(),
+      on click,
     )
     Box(
       role: .slider,
@@ -217,7 +212,7 @@ component CellInput {
     pad_x: space.xs,
     font: font.small,
     autofocus: true,
-    on change(v) => change(v),
+    on change,
     on submit => finish(text, 0, 1),
     on key(k) {
       if k.is(.escape) {

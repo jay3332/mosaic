@@ -127,6 +127,9 @@ impl<'p> Reach<'p> {
             reach.at = app.span;
             reach.provided(provided);
         }
+        for (_, value) in &app.contexts {
+            reach.code(value);
+        }
         for window in &app.windows {
             reach.visit(Item::Comp(window.comp), app.span);
             for (_, value) in &window.args {

@@ -336,9 +336,8 @@ extend Other: Scaled {
 >> trait.missing_member 7:8 `Money`: `Money` lacks `+` for the trait `Sum`
 >>   1:18 `+`: asked for here
 >>   fix (likely): add what is missing, to be written: 7:20 ` ` -> `\n  func +(other: Money) -> Money { panic("+ isn't written yet") }\n`
->> trait.missing_member 8:8 `Money`: `Money` lacks `*` for the trait `Scaled`
->>   2:21 `*`: asked for here
->>   note: its `*` gives a `float`, and the trait asks for a `Money`
+>> trait.missing_member 8:8 `Money`: `*` of a `Money` gives a `float`, and with `Scaled` it must be a `Money`
+>>   5:8 `*`: the sign is declared here
 >> trait.missing_member 9:8 `int`: `int` lacks `*` for the trait `Scaled`
 >>   2:21 `*`: asked for here
 >> trait.missing_member 13:10 `by`: `by` must be a `float`, and is an `int`
@@ -369,9 +368,9 @@ func e<T: Sum>(x: T) -> T = x + 1
 >> type.operator 3:41 `x + y`: `+` doesn't work on a `T`
 >>   fix (likely): ask for it with the bound `T: Sum`: 3:20 `` -> ` + Sum`
 >> type.operator 4:30 `x - y`: `-` doesn't work on a `T`
->>   note: a type parameter has what its bounds ask for: with `trait Alike { func -(other: Self) -> Self }`, that is `T: Alike`
+>>   fix (likely): ask for it with the bound `T: Subtract`: 4:9 `` -> `: Subtract`, 1:1 `` -> `import std.num.{Subtract}\n\n`
 >> type.operator 5:29 `x - x`: `-` doesn't work between two `T`
->>   note: a type parameter has what its bounds ask for: with `trait Alike { func -(other: Self) -> Self }`, that is `T: Alike`
+>>   fix (likely): ask for it with the bound `T: Subtract`: 5:14 `` -> ` + Subtract`, 1:1 `` -> `import std.num.{Subtract}\n\n`
 >> type.operator 6:29 `x + 1`: `+` doesn't work between a `T` and a number
 >>   note: `T` has `a + b`
 
@@ -413,7 +412,8 @@ extend Money: Add {
 }
 func twice<T: AdditiveArithmetic>(x: T) -> T = x
 >> name.unknown 2:15 `Add`: there is no trait `Add` here
->>   note: An operator is a function with the sign as its name: `func +(other: Money) -> Money`. A trait of your own can ask for it.
+>>   note: the module `std.num` of the library exports it
+>>   fix (likely): import it from `std.num`: 1:1 `` -> `import std.num.{Add}\n\n`
 >> name.unknown 5:15 `AdditiveArithmetic`: there is no trait `AdditiveArithmetic` here
 >>   note: An operator is a function with the sign as its name: `func +(other: Money) -> Money`. A trait of your own can ask for it.
 
@@ -511,4 +511,3 @@ component App { Text("${two.cents} ${right.cents} $zero") }
 >>   note: beside an operator, a name takes the type of the other side: write the type in front of one of them
 >> type.unknown 5:28 `one`: nothing here says which type `.one` belongs to
 >>   note: beside an operator, a name takes the type of the other side: write the type in front of one of them
->> type.operator 7:19 `.zero + .zero`: `+` doesn't work on a `() -> int`

@@ -610,6 +610,9 @@ pub struct App {
     pub site: Option<String>,
     /// Service implementations for the whole app, as calls that make instances.
     pub provides: Vec<(ServiceId, Provided)>,
+    /// Values for contexts wherever nothing nearer provides them. Tests go without them. There are none after [`crate::mono`], which puts them in
+    /// the place of the declared ones.
+    pub contexts: Vec<(ContextId, Code)>,
     /// `on stop(problem) { … }`: a function that gets a `Problem`, and runs once when the program has stopped.
     pub on_stop: Option<FuncId>,
     /// `run = main`: a program for the command line. Its only window shows nothing. It calls the function when it opens, and ends the program
