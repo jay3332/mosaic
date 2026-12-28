@@ -822,7 +822,7 @@ struct Stock {
   mutating func sell() {
     if left > 0 {
       sold += 1
-      names.add("sold")
+      names.push("sold")
       self.size.width = 3
       let _: Pos = left
       left -= 1
