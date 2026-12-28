@@ -238,7 +238,7 @@ if (branch != self->if_9) {
 
 **The `exit` of what leaves** is computed once more right before it goes, because what a handler has just changed may say how. `X_leave(f)`, the member `leave` of the `mos_kind`, sets every slot with an `exit` in the frame again, whether something has changed or not, in the order of the tree: `Row_if_9_leave(self)` for a branch, `mos_each_leave` for a `for`, `mos_frame_leave` for the instance of a component and for what a slot shows. The code above calls it, and `mos_each_update`, `mos_lazy_update` and `mos_slot_change` do so for all that go, before the first of them is removed. A `let` has the value of its function there, not its field, which is as old as the last update. A program that computes no `exit` has none of this.
 
-A value bound by `if let` or a pattern is a cell of its own, because handlers in the branch read it. `on disappear` of nodes in a branch runs in its remove function, after its contents are gone, and only `if (mos_appeared(&self->wait_12))`: a node that never had a layout gets neither `appear` nor `disappear`. `mos_appear` fills that cell when the node is made.
+A value bound by `if let` or a pattern is a cell of its own, because handlers in the branch read it. The remove function of a branch says that `on disappear` of its nodes has to run, after its contents are gone: `if (mos_appeared(&self->wait_12)) mos_ending(f, App_12_disappear);`, because a node that never had a layout gets neither `appear` nor `disappear`. `mos_appear` fills that cell when the node is made.
 
 ### `for`
 
@@ -273,7 +273,7 @@ A service is an instance without nodes, made at first use (`todos_use`), and a `
 
 ### Taking away
 
-`mos_frame_remove(f, nodes)` does everything in the order of the specification: contents, tasks, `on disappear`, `defer`s of `mount`. A frame that never had a layout gets none of the last two. Its cells stay until nothing refers to the frame any more. So handlers and tasks that are running may still use `self`, also after they removed it. Only what goes to nodes must stop, because numbers of nodes are used again: `mos_set_…` stands only in `show`, which doesn't run any more, and `focus.to` and `claim` have functions that look (section 11).
+`mos_frame_remove(f, nodes)` takes a frame away with its contents, and runs no code of the program. What the program does then waits for the next round of `mos_settle`, which begins with `mos_end_removed`: for each frame, in the order of removal, tasks, `on disappear`, `defer`s of `mount`. A frame that never had a layout gets none of the last two. `undress` of a `mos_kind` runs at once: it tells the use of a component that the root which it dressed is gone. Its cells stay until nothing refers to the frame any more. So handlers and tasks that are running may still use `self`, also after they removed it. Only what goes to nodes must stop, because numbers of nodes are used again: `mos_set_…` stands only in `show`, which doesn't run any more, and `focus.to` and `claim` have functions that look (section 11).
 
 **Circles.** A function or view in a cell can keep the frame that has the cell: `state undo = () => {}` … `undo = () => count += 1`. Such frames would never be freed, so the runtime looks for them, if their kinds have a `visit`. Which need one is described at "Circles" in `inst.h`; few programs have any.
 

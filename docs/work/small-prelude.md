@@ -11,7 +11,7 @@ Planned against commit 58e5eddc5f. "Tried" means with the finished compiler of t
 
 ## 0 The rules on one page
 
-1. Without an import, a file knows the 58 names of the **prelude** (section 1) and nothing else of the library.
+1. Without an import, a file knows the 59 names of the **prelude** (section 1) and nothing else of the library.
 2. `std` itself exports nothing. Every other name has exactly one home, a **public module**: `import std.ui.{Button}`. `import std.json` as a whole works as for every module, then `json.encode(x)`. There is no `*`.
 3. A path that begins with `std` always means the library. No file in a folder of modules, no folder and no dependency can be called `std`.
 4. 13 services and the context `locale` are found only behind `consume`, `needs`, `provide`, `with` and `service X for`. This list is closed: a service that comes later is imported from its module, as `toasts` is.
@@ -21,14 +21,14 @@ Planned against commit 58e5eddc5f. "Tried" means with the finished compiler of t
 8. Nobody looks modules up: `mosaic fix`, the editor and every message write the import.
 9. A module that is only planned isn't created, not even empty.
 
-## 1 The prelude: 58 names
+## 1 The prelude: 59 names
 
 | Names | Why |
 |---|---|
 | `bool` `char` `string` `int` `int8` `int16` `int64` `uint8` `uint16` `uint32` `uint64` `float` `float32` `void` `never` | Types of the language. They stay reserved |
 | `px` `fr` `deg` `Color` `Duration` `Ratio` `ByteSize` | Types of literals: `4px`, `1fr`, `90deg`, `#fff`, `2s`, `50%`, `5MB` |
 | `List` `Map` `Set` | Types of `[…]`, `[a: b]` and of what `for` goes through |
-| `View` | The type of what a component shows, and of slots |
+| `View` `TextPart` | The type of what a component shows, and of slots; the same for what stands in a `Text`. The checker itself knows both |
 | `Equatable` `Hashable` `Codable` | Structural traits that the compiler gives by itself, needed in bounds |
 | `Comparable` `Order` `Describable` | Behind `<`, `sorted()` and `"$x"`. Who writes `compare` must name `Order` |
 | `Result` `Load` | Behind `try` and `?`; what `async computed` gives |
@@ -40,7 +40,7 @@ Planned against commit 58e5eddc5f. "Tried" means with the finished compiler of t
 
 Doubtful ones, decided: `Describable`, `ByteSize`, `asset` and `Spacer` were attacked and stay. The first two are behind a form of the language. `asset` is the only way to a picture. `Spacer` in `std.ui` would bring the tokens of a design into a bare file. An own type of the same name wins over all of them.
 
-**For later additions:** a name joins the prelude only if the language itself knows it, if nearly every program needs it, if it is a view without a look, or if a view without a look can't be used without writing it. When in doubt it is imported. A test lists the 58, so each new one is a decision.
+**For later additions:** a name joins the prelude only if the language itself knows it, if nearly every program needs it, if it is a view without a look, or if a view without a look can't be used without writing it. When in doubt it is imported. A test lists the 59, so each new one is a decision.
 
 ## 2 Where every other name lives
 
@@ -78,7 +78,7 @@ Doubtful ones, decided: `Describable`, `ByteSize`, `asset` and `Spacer` were att
 | `std.code` (4) | Programs as text in colors | CodeKind CodePart language_name parts |
 | `std.markdown` (13) | Texts in Markdown | Block Document files Item Markdown notes parse Part parts Pictures Piece summary with_links |
 | `std.icons` (1) | The list of all icons | icons |
-| `std.prelude` (72) | The prelude and the services, for a file that has a name of its own in their place | the 58 of section 1 and the 14 of 2.1, only useful with `as` |
+| `std.prelude` (72) | The prelude and the services, for a file that has a name of its own in their place | the 59 of section 1 and the 14 of 2.1, only useful with `as` |
 
 **Gone:** RegexPlan RegexPlain RegexScan RegexStep RegexPlace. They lose `export`, the field `plan` of `Regex` becomes `private`, and so `Regex` is no longer `Codable`.
 **Renamed:** `markdown.File` becomes `Document`, because a file or folder of `files` will be `std.files.File` (`docs/design/cores.md` part 9), and one name shouldn't mean two types.
@@ -523,7 +523,7 @@ Everybody keeps the tests green without the variable, and uses `MOSAIC_PRELUDE=s
 | A Names and services | `mosaic_check/src/`: `body/` without `body/{bare_tokens,css}.rs` and `body/view/{style,sheet,template,literal}.rs`; `functions.rs`, `look.rs`, `misfits.rs`, `unknown_member.rs`, `lang.rs`, `syms.rs`, `exports.rs`, `language/`, `comps/`, `apps/` | New cases `cases/own_names.txt` (one for each word of rule 5, for `image`, for `a.b`), `cases/services.txt`; the counter of 7.5 |
 | B Look | `mosaic_check/src/`: `templates.rs`, `tokens.rs`, `themes/`, the six files that A leaves out | New cases `cases/bare.txt`, `cases/template_home.txt`; the list in section 11 |
 | C Words of others | `mosaic_check/src/{suggest,codes}/`, `mosaic_syntax/` | Every fix of every table, applied, gives no unknown name; the table of 3.2 as cases in `certain.txt` |
-| D Editor | `mosaic_lsp/`, `editors/vscode/snippets.json` | 58 names in an empty file; a completion with an import gives a right file; go to definition of `std.ui` and of a name in an import |
+| D Editor | `mosaic_lsp/`, `editors/vscode/snippets.json` | 59 names in an empty file; a completion with an import gives a right file; go to definition of `std.ui` and of a name in an import |
 | E Command line | `mosaic_tools/` without `src/docs/language.md`, `mosaic_cli/`, `mosaic_mcp/`, `mosaic_play/`, `mosaic_preview/`, `mosaic_live/` | `mosaic new` with each template: check, test and build without a warning; `mosaic docs Button`, `docs std`, `docs std.num` |
 | F Makers | `mosaic_bind/`, `mosaic_fuzz/` | Their own tests, one short run of random programs |
 | G Tests of the checker | `mosaic_check/tests/` (existing files), tests in files of `mosaic_check/src` that A, B and C don't have | `golden`, `lowered`, `certain`, with and without the variable |
@@ -559,7 +559,7 @@ Tests that must exist, each a mistake that somebody would make:
 - `space { md: Ratio = 50% }` in a bare package, with a `Button` in another file: right.
 - `import std.ui.{Button}` in one file changes no message in another.
 - Removing the last `Button` from a file with `space.md`: the fix leaves a file without errors.
-- Each of the 58 names and 14 services can be declared by a program and used, and the library's is reached with `as`.
+- Each of the 59 names and 14 services can be declared by a program and used, and the library's is reached with `as`.
 - Own `space`, `dark`, `window`, `image`, `log`, `Order`, `Text`.
 - Own `Small for View` beside `Button(use Small)`: the library's.
 - A package with 60 files without imports: `mosaic fix` in one round.

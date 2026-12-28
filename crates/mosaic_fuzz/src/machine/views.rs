@@ -236,7 +236,8 @@ impl<'p> Eval<'p> {
                         call,
                         cell,
                         last,
-                        is_asked: false,
+                        // It starts when the views are up to date.
+                        is_asked: true,
                         inputs: Vec::new(),
                         run: None,
                     };
@@ -252,9 +253,6 @@ impl<'p> Eval<'p> {
                 let cell = self.new_cell(value);
                 self.screen.places[i].cells.push((*id, cell));
             }
-        }
-        for load in 0..self.instance(i).loads.len() {
-            self.start_load(i, load)?;
         }
         let scope = self.screen.places[i].scope;
         self.make_all(&part.root, i, scope)?;
@@ -470,7 +468,7 @@ impl<'p> Eval<'p> {
             return Ok(());
         }
         while let Some(old) = self.screen.spots[spot].contents.last().copied() {
-            self.remove(old)?;
+            self.remove(old);
             self.screen.spots[spot].contents.pop();
         }
         self.screen.spots[spot].shown = branch;
@@ -501,7 +499,7 @@ impl<'p> Eval<'p> {
         let old = self.screen.spots[spot].contents.clone();
         for (key, block) in old_keys.iter().zip(&old).rev() {
             if !keys.iter().any(|k| is_same(k, key)) {
-                self.remove(*block)?;
+                self.remove(*block);
                 self.screen.spots[spot].contents.retain(|b| b != block);
             }
         }
@@ -661,35 +659,22 @@ impl<'p> Eval<'p> {
         }
     }
 
-    /// "Removing an instance or a block instance."
-    pub(super) fn remove(&mut self, place: PlaceId) -> Result<(), Exit> {
+    /// "Remove an instance or block instance." It is gone at once, and what it does last waits.
+    pub(super) fn remove(&mut self, place: PlaceId) {
         self.screen.places[place].is_gone = true;
         let mut inner = Vec::new();
         self.places_in(Content::Place(place), &mut inner);
         for inner in inner.into_iter().rev() {
-            self.remove(inner)?;
-        }
-        let is_instance = self.screen.places[place].instance.is_some();
-        while is_instance && let Some(task) = self.instance(place).tasks.last().copied() {
-            self.cancel(task)?;
+            self.remove(inner);
         }
         let mut nodes = Vec::new();
         self.nodes_in(Content::Place(place), &mut nodes);
-        for node in nodes.into_iter().rev() {
-            self.screen.nodes[node].is_gone = true;
-            self.node_event(node, "disappear", Vec::new())?;
+        nodes.reverse();
+        for node in &nodes {
+            self.screen.nodes[*node].is_gone = true;
         }
-        if is_instance {
-            for task in self
-                .instance(place)
-                .finished_mounts
-                .clone()
-                .into_iter()
-                .rev()
-            {
-                self.run_kept(task)?;
-            }
-        } else {
+        self.screen.ending.push((place, nodes));
+        if self.screen.places[place].instance.is_none() {
             let inst = self.screen.places[place].inst;
             self.instance(inst).blocks.retain(|b| *b != place);
         }
@@ -700,6 +685,26 @@ impl<'p> Eval<'p> {
             Content::Node(node) => !nodes[*node].is_gone,
             Content::Spot(_) => true,
         });
+    }
+
+    /// "End an instance or block instance", for all that were removed, in this order.
+    pub(super) fn end_removed(&mut self) -> Result<(), Exit> {
+        while !self.screen.ending.is_empty() {
+            let (place, nodes) = self.screen.ending.remove(0);
+            let is_instance = self.screen.places[place].instance.is_some();
+            while is_instance && let Some(task) = self.instance(place).tasks.last().copied() {
+                self.cancel(task)?;
+            }
+            for node in nodes {
+                self.node_event(node, "disappear", Vec::new())?;
+            }
+            if is_instance {
+                let left = self.instance(place).finished_mounts.clone();
+                for task in left.into_iter().rev() {
+                    self.run_kept(task)?;
+                }
+            }
+        }
         Ok(())
     }
 

@@ -202,17 +202,54 @@ static void end_tasks(mos_inst *i, bool resting) {
   }
 }
 
+// What was removed, or the handler of a node in a branch, in the order in which the code runs. Nothing of it runs while views are updated.
+typedef struct {
+  mos_frame *frame;
+  bool (*call)(void *cx, const void *data); // null for the frame itself
+  bool rests;                               // for the `defer`s that its `mount`s have left
+} ending;
+static ending *endings;
+static uint32_t ending_at, ending_count, ending_room; // the next one that runs, how many there are, and for how many there is room
+
+static void add_ending(mos_frame *f, bool (*call)(void *cx, const void *data), bool rests) {
+  if (ending_count == ending_room) {
+    uint32_t room = ending_room ? ending_room * 2 : 8;
+    endings = endings ? mos_realloc(endings, ending_room * sizeof *endings, room * sizeof *endings) : mos_alloc(room * sizeof *endings);
+    ending_room = room;
+  }
+  endings[ending_count++] = (ending){mos_frame_keep(f), call, rests};
+}
+void mos_ending(mos_frame *f, bool (*call)(void *cx, const void *data)) { add_ending(f, call, false); }
+
+bool mos_end_removed(void) {
+  if (!ending_count) return false;
+  // The code can remove more, and come back here: a service at the end of a test.
+  while (ending_at < ending_count) {
+    ending e = endings[ending_at++];
+    if (e.call) {
+      e.call(e.frame, NULL);
+    } else {
+      if (e.frame->flags & MOS_FRAME_INST) end_tasks((mos_inst *)e.frame, e.rests);
+      if (!e.rests && e.frame->kind->disappear && !(e.frame->flags & MOS_FRAME_UNSEEN)) e.frame->kind->disappear(e.frame);
+    }
+    mos_frame_drop(e.frame);
+  }
+  ending_at = ending_count = 0;
+  return true;
+}
+
 void mos_frame_remove(mos_frame *f, bool nodes) {
   if (!f) return;
   f->flags |= MOS_FRAME_QUEUED | MOS_FRAME_REMOVED;
   if (nodes) mos_frame_nodes(f, mos_node_remove);
   if (f->kind->remove) f->kind->remove(f);
-  if (f->flags & MOS_FRAME_INST) end_tasks((mos_inst *)f, false);
-  if (f->kind->disappear && !(f->flags & MOS_FRAME_UNSEEN)) f->kind->disappear(f);
-  if (f->flags & MOS_FRAME_INST) end_tasks((mos_inst *)f, true);
+  bool seen = !(f->flags & MOS_FRAME_UNSEEN), tasks = f->flags & MOS_FRAME_INST && ((mos_inst *)f)->tasks;
+  if (tasks || (seen && f->kind->disappear)) add_ending(f, NULL, false);
+  if (seen && f->kind->undress) f->kind->undress(f);
+  if (tasks) add_ending(f, NULL, true);
   if (f->owners > 1) {
     // Until now it was enough that the frame around it was there.
-    mos_frame *self = f->flags & MOS_FRAME_ITEM && !f->keeps_self ? ((mos_block *)f)->self : NULL;
+    mos_frame *self = f->flags & MOS_FRAME_ITEM && !(f->flags & MOS_FRAME_INST) && !f->keeps_self ? ((mos_block *)f)->self : NULL;
     if (self) f->keeps_self = true, mos_frame_keep(self);
     if (f->kind->visit) mos_circle_maybe(f);
   }
@@ -236,6 +273,7 @@ void mos_global_end(mos_inst *service) {
   global_count--;
   for (uint32_t i = service->frame.index; i < global_count; i++) (globals[i] = globals[i + 1]).inst->frame.index = i;
   mos_frame_remove(&service->frame, false);
+  mos_end_removed();
 }
 #endif
 
@@ -272,6 +310,12 @@ void mos_queue(mos_frame *f) {
   title_due = true;
   // What comes before the place where a pass is had its turn.
   row_add(!place.up || order(&place, f) < 0 ? &queue : &later, f);
+}
+
+void mos_loads_new(mos_inst *i) {
+  // In a pass it can have its turn before the next step.
+  if (place.up) i->frame.flags |= MOS_FRAME_AGAIN;
+  if (!(i->frame.flags & MOS_FRAME_QUEUED)) mos_queue(&i->frame);
 }
 
 static void say_titles(void);
@@ -415,13 +459,14 @@ void mos_settle(void) {
 #endif
     return;
   }
-  if (!handled && (mos_tasks_ready() || queue.count || later.count)) begun = NULL;
+  if (!handled && (ending_count || mos_tasks_ready() || queue.count || later.count)) begun = NULL;
   handled = false;
   // What a `watch` has changed last may be what somebody waits for, though nothing shows it.
-  for (rounds = 1; mos_tasks_ready() || queue.count || later.count || mos_let_go(); rounds++) {
+  for (rounds = 1; ending_count || mos_tasks_ready() || queue.count || later.count || mos_let_go(); rounds++) {
     // The round after the last one only looks whether something is left to do.
     bool over = rounds > MOST_ROUNDS;
-    if (over && mos_tasks_ready()) endless();
+    if (over && (ending_count || mos_tasks_ready())) endless();
+    mos_end_removed();
     mos_tasks_run();
     spread();
     bool watched = start(false), fetched = start(true);
@@ -435,7 +480,7 @@ void mos_settle(void) {
 }
 
 #if defined(MOS_TESTS)
-bool mos_test_is_settled(void) { return !(mos_tasks_ready() || queue.count || later.count); }
+bool mos_test_is_settled(void) { return !(ending_count || mos_tasks_ready() || queue.count || later.count); }
 #endif
 
 bool mos_mounted(void) {
@@ -646,13 +691,16 @@ void mos_end(void) {
   while (global_count) {
     mos_inst *i = globals[--global_count].inst;
     void *slot = globals[global_count].slot;
-    // What it does last can still look for it.
+    // What it does last can still look for it, and for those before it.
     mos_frame_remove(&i->frame, false);
+    mos_end_removed();
     if (slot) memset(slot, 0, sizeof i);
   }
   if (ends) mos_settle();
   if (globals) mos_free(globals, global_room * sizeof *globals);
   globals = NULL, global_room = 0;
+  if (endings) mos_free(endings, ending_room * sizeof *endings);
+  endings = NULL, ending_room = 0;
   row *rows[] = {&queue, &later, &unseen, &titled};
   for (int i = 0; i < 4; i++) {
     for (uint32_t j = 0; j < rows[i]->count; j++) mos_frame_drop(rows[i]->items[j]);
@@ -778,6 +826,8 @@ bool mos_source_changed(mos_source *source, uint32_t cells) {
     mos_frame *f = &link->who->frame;
     uint32_t dirty = follow(link, cells).dirty;
     if (f->flags & MOS_FRAME_REMOVED || !dirty) continue;
+    // Views can change it: a theme, for example. The instance has its turn in this pass then, which doesn't look at its watches.
+    if (place.up && (f->kind->watch || f->kind->fetch)) f->flags |= MOS_FRAME_AGAIN;
     // A computed cell that code reads early notes its bits in `dirty` too, but queues nothing.
     if (!(f->flags & MOS_FRAME_QUEUED)) mos_queue(f);
     else if (!(dirty & ~f->dirty)) continue;

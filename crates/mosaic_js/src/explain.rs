@@ -433,8 +433,11 @@ mod tests {
         let without: Vec<Part> = (Part::ALL.iter().copied())
             .filter(|part| belongings.of(part.name()).is_none())
             .collect();
-        // Others ask for them, components for `ORDER`, and works in the background and an `async computed` for `LATE`.
-        assert_eq!(without, [SETTLE, LOOP, ORDER, AFTER, STAGE, SHOW, LATE]);
+        // Others ask for them, the runtime itself for `UNDO`, components for `ORDER`, and works in the background and an `async computed` for `LATE`.
+        assert_eq!(
+            without,
+            [SETTLE, LOOP, UNDO, ENDS, ORDER, AFTER, STAGE, SHOW, LATE]
+        );
         for (module, _) in MODULES {
             let uses = USES.iter().filter(|of| of.modules.contains(module)).count();
             assert_eq!(uses, usize::from(!OF_ALL.contains(module)), "{module}");

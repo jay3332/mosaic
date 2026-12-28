@@ -38,7 +38,7 @@ Six modules have no section below, only comments: `again.js` hands the state of 
 
 *Statements.* Each `export`, and each `const` or `function` that only its own module uses, is one statement that needs only the names in it. Take those that generated code uses, and what they use in turn. All names are different, so everything goes into one scope. The order of the modules in `names.js` works.
 
-*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM`, `HOLD` and `LOST`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `GONE` from `LAYER`, `SHARED` and `STATE`; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`; `LINK` from `ROUTER` and `OPENS`.
+*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` and `ENDS` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM`, `HOLD` and `LOST`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `UNDO` from `LAYER`, `SHARED`, `STATE` and views of a platform; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`; `LINK` from `ROUTER` and `OPENS`.
 Any other line is always valid, whichever parts are left out.
 
 *Constants.* `ALL` is the sum of `VIEWS` (1), `WATCHES` (2, with `WATCH`) and `ASYNCS` (4, with `ASYNC`). Write in constants that are used once or are short.
@@ -106,7 +106,7 @@ const Stepper = (up, step, change) => {            // property step, event chang
 
 *Computed.* One that only views read is a variable that `_u` sets before its users, under the bits it depends on. One that is cheap is a function. Otherwise `const total = memo(o, bits, () => …)`, and `total()` gives the value. A computed that a computed reads adds its bits to the reader's.
 
-*Lifetime.* In this order in the constructor: cells and `follow`s, `load`s, `startLoads(o)`, `watchSize`, `mount`s, views, `watch`es.
+*Lifetime.* In this order in the constructor: cells and `follow`s, `load`s, `startLoads(o)`, which notes them for the next round, `watchSize`, `mount`s, views, `watch`es.
 
 ```js
 mount(o, () => …);                                 // `mount { … }` without `await` and `defer`
@@ -117,7 +117,7 @@ mount(b, () => …, n1);                             // `appear` of the view n1;
 mount(b, () => gone(b, () => …), n1);              // `disappear`: only a view that has appeared can
 ```
 
-`kill(o)` removes an instance, inside first, and in it: tasks, the latest first, then `gone`s, the last first, then parked `defer`s. Blocks do it, never generated code.
+`kill(o)` removes an instance, inside first. Blocks do it, never generated code. What the program does then runs when the views are up to date (`endRemoved`), in the same order, and in each instance: tasks, the latest first, then `gone`s, the last first, then parked `defer`s. `undo(o, f)` is for what has to be taken back at once, and `f` runs no code of the program.
 
 *Order.* Parts of views that are marked update from the outside in, in the order of the tree. With the part `ORDER`, a component that is out of date is updated just before something that comes after it in the source is made, updated or removed. Only effects can tell the difference, so programs that have none in views leave it out. With it, `_u` has to
 
@@ -319,7 +319,7 @@ yield* work(() => sum(rows2));                     // await in_background(() => 
 ```js
 const w0 = watch(o, () => query, () => start(o, search()), same);   // watch query { … }
 const list = load(o, 4, true, () => query, () => find(query));      // async computed list = find(query)
-startLoads(o);                                                      // right after the last `load`, before the views
+startLoads(o);                                                      // right after the last `load`. They start when the views are up to date
 ```
 
 - `watch(o, read, run, same)`: several values are an array, with a `same` for it. `run` gives the task if the block is async, which is cancelled when the value changes again, after the new value is remembered. `read` calls `share` for collections.
@@ -475,7 +475,7 @@ n0._motion = settle;                               // animate
 - `with_parent`: an `exit` that also runs together with what is around it has `_exit` and the attribute `data-leave`. An `enter` like that is an animation in CSS, and so is one that repeats.
 - While a view leaves, it keeps its place on the screen but takes no room, unless it collapses: it has the class `leaves`, whose rule is in the part `exit` of `reset.css`, outside of the layer. The element around blocks with `exit` or `animate` has the class `rel` for this. The runtime sets `position: relative` where it is missing.
 - `animate` of size and look is `transition` in CSS. `_motion` is needed for moving among siblings, springs that are interrupted, and `shared`. A view only moves among siblings if a block (`if`, `match`, `for`, a slot or a value) in the same element can change: only then does it have `_motion` for this, and the program the part `PLACES`.
-- `shared: name`: `gone(b, shareView(n0, name, settle))`, with the view's `animate`. If the name changes, call what `shareView` gave, and `shareView` again.
+- `shared: name`: `undo(b, shareView(n0, name, settle))`, with the view's `animate`. If the name changes, call what `shareView` gave, and `shareView` again.
 
 ## 13. Scroll, `lazy`, `layout`, `draw`
 

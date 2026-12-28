@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, PropId};
+use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_ir::{BlockId, CellId, Sides};
 use mosaic_scene::{NodeId, Size, Str};
 
@@ -73,9 +73,9 @@ impl Runtime {
                 scope.cells[last as usize].value.replace(Value::None);
             }
         }
-        // 3. First values, 4. What loads
+        // 3. First values
         self.begin_cells(scope)?;
-        // 5. Views
+        // 4. Views
         if plan
             .blocks
             .get(BlockId(0))
@@ -89,7 +89,7 @@ impl Runtime {
             };
             self.fill(scope, &place)?;
         }
-        // 6. Watches
+        // 5. Watches
         for watch in &plan.watches {
             let mut known = Watch::default();
             if !watch.value.waits || inst.is_sized.get() {
@@ -110,7 +110,7 @@ impl Runtime {
         Ok(())
     }
 
-    /// Gives states their first values and starts what loads. This is on its own because what is around it is on the stack once for each
+    /// Gives states their first values and notes what has to load. This is on its own because what is around it is on the stack once for each
     /// component around a component.
     #[inline(never)]
     fn begin_cells(&mut self, scope: &Rc<Scope>) -> Result<(), Trap> {
@@ -139,7 +139,8 @@ impl Runtime {
                 None => false,
             };
             if !load.waits && !is_done {
-                self.start_load(scope, at)?;
+                // It starts in the next step of the turn, when all views are made.
+                scope.flag(Flags::LOADS);
             }
         }
         Ok(())
@@ -364,7 +365,12 @@ impl Runtime {
     ) -> Result<Rc<NodeView>, Trap> {
         let window = place.window;
         let style = self.style_for(window, plan.layer.style)?;
-        let id = self.scene_of(window).create(plan.kind, style);
+        // A component that is a part of a text, and that a window shows without one around it, as a preview does.
+        let kind = match plan.kind {
+            NodeKind::Span if place.is_all_of_a_window() => NodeKind::Text,
+            kind => kind,
+        };
+        let id = self.scene_of(window).create(kind, style);
         let level = self.level_of(plan, scope, place)?;
         if let Some(level) = &level {
             self.use_theme(window, id, level);
@@ -544,9 +550,7 @@ impl Runtime {
     /// Makes a box in place of the root view of a component that waits for its size.
     fn make_stand_in(&mut self, scope: &Rc<Scope>, place: &Place) -> Result<Rc<NodeView>, Trap> {
         let style = self.stand_in_style(scope, place.window)?;
-        let id = self
-            .scene_of(place.window)
-            .create(mosaic_abi::NodeKind::Box, style);
+        let id = self.scene_of(place.window).create(NodeKind::Box, style);
         let view = Rc::new(self.plain_view(id, scope, place));
         self.settle_in(&view, place)?;
         Ok(view)
@@ -561,7 +565,7 @@ impl Runtime {
     ) -> Result<Rc<NodeView>, Trap> {
         let style = self.text_style(place.window);
         let scene = self.scene_of(place.window);
-        let id = scene.create(mosaic_abi::NodeKind::Text, style);
+        let id = scene.create(NodeKind::Text, style);
         scene.set(id, 0, 0, mosaic_scene::Value::Str(text.clone()));
         let view = Rc::new(self.plain_view(id, scope, place));
         self.settle_in(&view, place)?;
