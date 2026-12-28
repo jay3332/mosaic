@@ -29,14 +29,21 @@ extend Circle: Shape {
 export func touches<S: Shape, T: Shape>(a: S, b: T) -> bool {
   let (one, other) = (a.core(), b.core())
   let reach = a.reach() + b.reach()
-  if reach <= 0px {
-    return one.x < other.right && other.x < one.right && one.y < other.bottom && other.y < one.bottom
-  }
-  // How far the two cores are apart, sideways and up and down.
-  let x = max(max(other.x - one.right, one.x - other.right), 0px) / 1px
-  let y = max(max(other.y - one.bottom, one.y - other.bottom), 0px) / 1px
+  // How far the two cores are apart, sideways and up and down. Most things are far away from each other, so that is asked first, and with `if`
+  // because `max` takes longer.
+  let right = other.x - one.x - one.width
+  if right >= reach { return false }
+  let left = one.x - other.x - other.width
+  if left >= reach { return false }
+  let below = other.y - one.y - one.height
+  if below >= reach { return false }
+  let above = one.y - other.y - other.height
+  if above >= reach { return false }
+  // Only something round can still miss: at a corner.
+  let x = (if right > left { right } else { left }) / 1px
+  let y = (if below > above { below } else { above }) / 1px
   let r = reach / 1px
-  return x * x + y * y < r * r
+  return x <= 0.0 || y <= 0.0 || x * x + y * y < r * r
 }
 
 /// The box around a point, for a thing that is kept by its middle.

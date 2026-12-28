@@ -1,0 +1,63 @@
+//! What is always true of this game.
+
+import game.{Input, play}
+import game.rules.{breaks, shortest}
+import levels.{levels}
+import world.{Board, Move, World}
+
+/// The shortest way to the end of a level.
+export func solution(level: int) -> List<Input<Move>>? {
+  let choices = [Move.left, .right, .up, .down].map(move => [Input(pressed: [move])])
+  let itself: (World) -> Board? = world => world.board
+  return shortest(World.new(level), choices, alike: itself, goal: world => world.is_done)
+}
+
+test "every level can be won, with as many moves as it says" {
+  expect levels.indices.map(level => solution(level)?.count ?? -1) == levels.map(level => level.least)
+}
+
+/// How many boxes and places there are, and whether two things share a square or stand in a wall.
+func is_sound(world: World) -> bool {
+  let map = world.map
+  let boxes = world.board.boxes
+  return boxes.count == map.places('o').count + map.places('O').count
+    && boxes
+      .to_list()
+      .concat([world.board.player])
+      .all(at => !map.is_wall(at.column, at.row) && map.at(at.column, at.row) != none)
+    && !boxes.contains(world.board.player)
+}
+
+test "nobody and no box gets into a wall or out of a level" {
+  expect forall level in levels.indices {
+    breaks(World.new(level), actions: Move.cases, holds: is_sound, games: 5) == none
+  }
+}
+
+test "going back leads to the beginning, step by step" {
+  for level in levels.indices {
+    let start = World.new(level)
+    let way = solution(level) ?? []
+    let end = play(start, way)
+    expect end.is_done && end.past.count == way.count
+    let again = play(end, List.filled(way.count + 3, Input(pressed: [Move.back])))
+    expect again.board == start.board && again.past.is_empty
+  }
+}
+
+test "a box isn't pulled, and two aren't pushed" {
+  let start = World.new(0)
+  let up = play(start, [Input(pressed: [Move.up])])
+  expect up.board.boxes == start.board.boxes
+  let down = play(start, [Input(pressed: [Move.down])])
+  // There is a wall below.
+  expect down.board == start.board && down.moves == 0
+}
+
+test "a tap is a move to that side" {
+  let start = World.new(0)
+  let at = start.map.box(start.board.player.column, start.board.player.row).center
+  let tapped = play(start, [Input<Move>(taps: [at + Point(60px, 10px)])])
+  expect tapped.board == play(start, [Input(pressed: [Move.right])]).board
+  expect play(start, [Input<Move>(taps: [at])]).board == start.board
+}
