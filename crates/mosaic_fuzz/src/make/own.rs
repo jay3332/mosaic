@@ -114,7 +114,8 @@ impl Types<'_> {
         FUNCS.with_borrow_mut(|funcs| {
             funcs.clear();
             funcs.extend(self.0.funcs.iter().map(|f| {
-                let generics = f.generics.iter().map(|(id, _)| *id).collect();
+                let generics = f.generics.iter().map(|(id, _)| *id);
+                let generics = generics.filter(|id| !self.0.is_pinned(*id)).collect();
                 (
                     generics,
                     f.params.iter().map(|p| p.ty.clone()).collect(),

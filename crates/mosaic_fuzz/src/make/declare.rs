@@ -27,7 +27,7 @@ impl Gen {
         self.random_type(1)
     }
 
-    fn new_type(&mut self, name: Id, params: Vec<Id>, shape: Shape) -> usize {
+    pub(super) fn new_type(&mut self, name: Id, params: Vec<Id>, shape: Shape) -> usize {
         self.p.types.push(TypeDef {
             name,
             params,

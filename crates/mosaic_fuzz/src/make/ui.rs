@@ -476,6 +476,9 @@ impl Gen {
         self.add_trace();
         let count = self.rng.below(size + 1);
         self.add_types(count);
+        if self.has.members && self.chance(50) {
+            self.add_family();
+        }
         for _ in 0..self.rng.below(2) {
             self.add_const();
         }

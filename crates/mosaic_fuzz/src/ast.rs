@@ -792,6 +792,8 @@ pub struct Trait {
     pub above: Vec<Ask>,
     /// The types that belong to it, with their bounds. Each name belongs to one trait only.
     pub types: Vec<(Id, Vec<Ask>)>,
+    /// What some of these are in an `extend` that doesn't say it.
+    pub defaults: Vec<(Id, Type)>,
     /// Its functions and constants: positions in [`Program::funcs`].
     pub funcs: Vec<usize>,
 }
@@ -805,7 +807,7 @@ pub struct Impl {
     pub ty: Type,
     /// The type parameters in it. Their bounds are in [`Program::asks`].
     pub params: Vec<Id>,
-    /// What it gives for the types of the trait.
+    /// What it gives for the types of the trait, also if that is the default.
     pub types: Vec<(Id, Type)>,
     /// Its functions and constants: positions in [`Program::funcs`].
     pub funcs: Vec<usize>,

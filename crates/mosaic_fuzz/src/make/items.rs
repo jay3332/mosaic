@@ -235,6 +235,7 @@ impl Gen {
             name,
             above: Vec::new(),
             types: Vec::new(),
+            defaults: Vec::new(),
             funcs: funcs.clone(),
         });
         self.p.items.push(Item::Trait(of));
@@ -327,6 +328,7 @@ impl Gen {
             self.result.take(),
         );
         let around = self.around.take();
+        let open = std::mem::take(&mut self.open_types);
         let mut made = None;
         for _ in 0..4 {
             let e = self.expr(ty, 2);
@@ -342,6 +344,7 @@ impl Gen {
         });
         (self.effects, self.result) = saved;
         self.around = around;
+        self.open_types = open;
         self.scopes = scopes;
         e
     }
@@ -528,7 +531,7 @@ impl Gen {
 
     /// Takes `needs` away from a function that has nothing to show for it, because that is a
     /// warning.
-    fn fix_needs(&mut self, func: usize) {
+    pub(super) fn fix_needs(&mut self, func: usize) {
         if self.p.funcs[func].needs.is_some() && !uses_services(&self.p, func) {
             self.p.funcs[func].needs = Some(Vec::new());
         }

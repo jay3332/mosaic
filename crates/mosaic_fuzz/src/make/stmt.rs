@@ -234,7 +234,7 @@ impl Gen {
             let e = self.interpolation(d);
             return Stmt::Print(e);
         }
-        let ty = self.matching_type(|g, t| g.is_describable(t) || g.is_codable(t));
+        let ty = self.matching_open(|g, t| g.is_describable(t) || g.is_codable(t));
         let value = self.alone_of(&ty, d);
         Stmt::Print(self.shown(value))
     }

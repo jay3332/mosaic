@@ -38,6 +38,10 @@ impl Gen {
         d: u32,
     ) -> Option<Expr> {
         let generics = self.p.funcs[func].generics.clone();
+        let is_rich = |(id, _): &(Id, Option<Bound>)| self.p.asks.iter().any(|(of, _)| of == id);
+        if generics.iter().any(is_rich) {
+            found = self.instance(func, &found)?;
+        }
         for (id, bound) in &generics {
             let given = match found.iter().find(|(x, _)| x == id) {
                 Some((_, ty)) => ty.clone(),
@@ -103,9 +107,12 @@ impl Gen {
                 continue;
             }
             let ty = self.p.filled(&field.ty, given);
-            let is_param = field
-                .ty
-                .any(&|t| matches!(t, Type::Param(id) if given.iter().any(|(x, _)| x == id)));
+            let is_given = |id: &Id| given.iter().any(|(x, _)| x == id);
+            let is_param = field.ty.any(&|t| match t {
+                Type::Param(id) => is_given(id),
+                Type::Of(..) => true,
+                _ => false,
+            });
             let value = match &ty {
                 Type::Func(from, to) => {
                     let value = self.lambda(from, to, d, false);
@@ -224,7 +231,7 @@ impl Gen {
                         let ty = if asks.is_empty() {
                             self.plain_type()
                         } else {
-                            self.type_that_has(&asks, &[], 1)?
+                            self.type_that_has(&asks, &found, 1)?
                         };
                         found.push((id, ty));
                     }
@@ -245,6 +252,10 @@ impl Gen {
             self.p.funcs[func].mode,
             self.p.filled(&self.p.funcs[func].result, &found),
         );
+        // Another member of the same type can give a type of a trait, which doesn't say what the type parameter is.
+        if result != *ty {
+            return None;
+        }
         if mode == Mode::Static {
             let generics = self.p.types[def].params.clone();
             let is_open = !generics.is_empty() && self.chance(50);

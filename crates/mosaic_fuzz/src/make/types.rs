@@ -48,15 +48,17 @@ impl Gen {
             return None;
         }
         let def = LIBRARY + self.rng.below(count);
-        let mut args = Vec::new();
+        let mut given: Vec<(Id, Type)> = Vec::new();
         for id in self.p.types[def].params.clone() {
             let asks = self.p.asked(id);
-            args.push(if asks.is_empty() {
+            let ty = if asks.is_empty() {
                 self.random_type(depth)
             } else {
-                self.type_that_has(&asks, &[], depth)?
-            });
+                self.type_that_has(&asks, &given, depth)?
+            };
+            given.push((id, ty));
         }
+        let args = given.into_iter().map(|(_, ty)| ty).collect();
         Some(Type::Named(def, args))
     }
 

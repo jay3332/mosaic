@@ -52,6 +52,27 @@ impl Program {
         all
     }
 
+    /// The traits that a type with this one has, too.
+    pub fn known_above(&self, of: usize) -> Vec<usize> {
+        let mut all = vec![of];
+        let mut at = 0;
+        while let Some(of) = all.get(at) {
+            for ask in &self.traits[*of].above {
+                if let Bound::Trait(above) = ask.of {
+                    all.push(above);
+                }
+            }
+            at += 1;
+        }
+        all.split_off(1)
+    }
+
+    /// Whether a type parameter is what another one's bound says: the `K` of `<K, S: Source<Item = K>>`.
+    pub fn is_pinned(&self, id: Id) -> bool {
+        let mut said = self.asks.iter().flat_map(|(_, asks)| asks).flat_map(|ask| &ask.types);
+        said.any(|(_, known)| *known == Known::Is(Type::Param(id)))
+    }
+
     /// Whether a type has a trait of the program.
     pub fn has_trait(&self, ty: &Type, of: usize) -> bool {
         if ty.is_open() {

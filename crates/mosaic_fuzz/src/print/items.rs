@@ -1,11 +1,12 @@
 //! Declarations.
 
 use super::*;
+use crate::program::SELF_TYPE;
 
 /// Something in the braces of a trait or an `extend` with one.
 enum Member<'p> {
-    /// `type Item: B`.
-    Asked(Id, &'p [Ask]),
+    /// `type Item: B`, and what it is if nobody says it.
+    Asked(Id, &'p [Ask], Option<&'p Type>),
     /// `type Item = T`.
     Given(Id, &'p Type),
     /// A function or constant.
@@ -34,7 +35,12 @@ impl<'p> Printer<'p> {
                 self.name(of.name);
                 self.bounds(&of.above);
                 self.put(" ");
-                let types = of.types.iter().map(|(id, asks)| Member::Asked(*id, asks));
+                let default = |id: &Id| {
+                    let mut all = of.defaults.iter();
+                    all.find(|(name, _)| name == id).map(|(_, ty)| ty)
+                };
+                let types = of.types.iter();
+                let types = types.map(|(id, asks)| Member::Asked(*id, asks, default(id)));
                 self.members(types.collect(), &of.funcs);
             }
             Item::Impl(of) => {
@@ -49,8 +55,17 @@ impl<'p> Printer<'p> {
                 if let Bound::Trait(of) = of.of {
                     self.inside = Some(of);
                 }
-                let types = of.types.iter().map(|(id, ty)| Member::Given(*id, ty));
-                self.members(types.collect(), &of.funcs);
+                // Half of the types that are the default anyway aren't written.
+                let given = [(SELF_TYPE, of.ty.clone())];
+                let is_default = |id: Id, ty: &Type| {
+                    let mut all = self.program.traits.iter().flat_map(|of| &of.defaults);
+                    all.any(|(name, default)| *name == id && default.with(&given) == *ty)
+                };
+                let types = (of.types.iter())
+                    .filter(|(id, ty)| id % 2 == 0 || !is_default(*id, ty))
+                    .map(|(id, ty)| Member::Given(*id, ty));
+                let types = types.collect();
+                self.members(types, &of.funcs);
             }
             Item::Part(part) => self.part(&self.program.parts[*part]),
             Item::Raw(text) => self.raw(text),
@@ -64,10 +79,14 @@ impl<'p> Printer<'p> {
         let program = self.program;
         all.extend(funcs.iter().map(|func| Member::Func(&program.funcs[*func])));
         self.braces(";", &all, |p, member| match member {
-            Member::Asked(id, asks) => {
+            Member::Asked(id, asks, default) => {
                 p.put("type ");
                 p.name(*id);
                 p.bounds(asks);
+                if let Some(ty) = default {
+                    p.put(" = ");
+                    p.ty(ty);
+                }
             }
             Member::Given(id, ty) => {
                 p.put("type ");
