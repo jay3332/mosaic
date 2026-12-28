@@ -309,6 +309,40 @@ fn a_page_without_a_first_screen_says_what_it_is_about() {
     );
 }
 
+/// An option can't have anything in it that is used by itself, and a row of a grid can.
+#[test]
+fn rows_that_can_be_pressed_are_those_of_a_grid() {
+    let html = only(
+        "component Main { state open = \"\"
+  Column {
+    RowList(
+      label: \"Letters\",
+      items: [\"Ana\", \"Ben\"],
+      key: name => name,
+      row: name => ListRow(title: name) { Button(on click => open = \"\") { \"Close $name\" } },
+      selected: open,
+      on select(name) => open = name,
+    )
+    RowList(items: [\"One\"], key: name => name, row: name => ListRow(title: name))
+  }
+}",
+    );
+    let count = |what: &str| html.matches(what).count();
+    assert_eq!(count("role=grid"), 1, "{html}");
+    assert_eq!(count("role=row"), 2, "{html}");
+    assert_eq!(count("role=cell"), 2, "{html}");
+    assert_eq!(count("aria-label=Letters"), 1, "{html}");
+    assert!(
+        !html.contains("role=option") && !html.contains("role=listbox"),
+        "{html}"
+    );
+    assert_eq!(
+        tags(&html, "li").len() + count("role=listitem"),
+        1,
+        "{html}"
+    );
+}
+
 /// Browsers ask for `/favicon.ico` when a page says nothing about its icon.
 #[test]
 fn a_page_says_that_it_has_no_icon() {

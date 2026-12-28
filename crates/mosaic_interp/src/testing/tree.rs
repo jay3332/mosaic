@@ -244,7 +244,9 @@ fn value(scene: &Scene, node: NodeId) -> String {
 pub(crate) fn describe(scene: &Scene, node: NodeId) -> Item {
     let role = role(scene, node);
     let mut label = string(scene, node, PropId::Label);
-    if label.is_empty() && is_named_by_texts(role) {
+    // A row that can be pressed gets the focus, and then it is read as a whole. What is in it stays there, too.
+    let is_pressed_row = role == Role::TableRow && is_control(scene, node);
+    if label.is_empty() && (is_named_by_texts(role) || is_pressed_row) {
         label = texts_inside(scene, node);
     }
     Item {

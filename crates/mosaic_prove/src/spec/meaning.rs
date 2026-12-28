@@ -134,10 +134,17 @@ impl Machine<'_> {
         if is_true(&set) {
             return own;
         }
+        // A row that can be pressed gets the focus, and then it is read as a whole.
+        let clicks = (self.seen(id).handlers.iter()).any(|h| h.0 == EventId::Click);
+        let is_pressed = clicks || !is_false(&settings.is_set(PropId::Href));
         let named = self
             .roles(id)
             .into_iter()
-            .filter(|(_, role)| role.is_some_and(|r| NAMED_BY_CONTENT.contains(&r)))
+            .filter(|(_, role)| {
+                role.is_some_and(|r| {
+                    NAMED_BY_CONTENT.contains(&r) || r == Role::TableRow && is_pressed
+                })
+            })
             .map(|(when, _)| when);
         let named = Formula::or(named);
         let content = if is_false(&named) {

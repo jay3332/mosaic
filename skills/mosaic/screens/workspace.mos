@@ -139,7 +139,7 @@ export component Main {
 
 test "an answer lets the ticket wait" {
   let view = render Main() at (1280px, 800px)
-  view.find_all(.option)[0].click()
+  view.find_all(.table_row)[0].click()
   view.find(.text_field, "Your reply").type("It is on its way again")
   view.press(.enter)
   expect view.text.contains("It is on its way again")
@@ -149,5 +149,5 @@ test "an answer lets the ticket wait" {
 test "finds a ticket by its title" {
   let view = render Main()
   view.find(.search_field, "Search tickets").type("sign in")
-  expect view.find_all(.option).count == 1
+  expect view.find_all(.table_row).count == 1
 }

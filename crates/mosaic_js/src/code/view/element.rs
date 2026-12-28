@@ -19,6 +19,8 @@ pub(super) struct Facts {
     /// Only the running program knows its level.
     level_changes: bool,
     has_href: bool,
+    /// The arrow keys go through what is in it.
+    is_focus_group: bool,
     /// It can always have the focus.
     is_stop: bool,
     /// Pressing it always does something.
@@ -204,6 +206,11 @@ impl Facts {
             level,
             level_changes: level.is_none() && styles().any(|style| has(style, PropId::Level)),
             has_href,
+            is_focus_group: styles().any(|style| {
+                has(style, PropId::FocusGroup)
+                    && constant(style, PropId::FocusGroup)
+                        .is_none_or(|e| !matches!(e.kind, ExprKind::None))
+            }),
             is_stop: is_focusable && sure.focusable,
             clicks: sure.click,
             can_be_disabled: is_set(PropId::Disabled),
@@ -249,6 +256,8 @@ pub(in crate::code) struct Element {
     pub is_stop: bool,
     /// The program sets the role.
     pub sets_role: bool,
+    /// As a table, it is one to use, which ARIA calls a grid. Screen readers leave the arrow keys to the program there.
+    is_grid: bool,
     /// Only some calls of its component give it a handler for clicks, and those make it a button.
     pub sets_click: bool,
     /// `disabled` is an attribute.
@@ -291,12 +300,21 @@ pub(in crate::code) const fn aria(role: Role) -> &'static str {
     }
 }
 
-/// The words of [`aria`] for all roles, by number, for roles that the program computes.
-pub(in crate::code) fn aria_words() -> Vec<&'static str> {
-    Role::ALL.iter().map(|role| aria(*role)).collect()
+/// [`aria`] for a view in which the arrow keys go from one thing to the next, or for another.
+const fn word(role: Role, is_grid: bool) -> &'static str {
+    match role {
+        Role::Table if is_grid => "grid",
+        other => aria(other),
+    }
 }
 
 impl Element {
+    /// The values of `role` for all roles, by number, for those that the program computes.
+    pub fn role_words(&self) -> Vec<&'static str> {
+        let words = Role::ALL.iter().map(|role| word(*role, self.is_grid));
+        words.collect()
+    }
+
     pub(super) fn new(facts: &Facts, inside: &Inside) -> Self {
         use Role as R;
         let has_click = facts.clicks;
@@ -308,10 +326,12 @@ impl Element {
             can_be_empty: facts.can_be_empty,
             is_multiline: facts.is_multiline,
             sets_role: facts.role_changes,
+            is_grid: facts.is_focus_group,
             sets_click: facts.events.contains(EventId::Click) && !has_click,
             ..Self::default()
         };
-        let known = |role: Role| Some(aria(role)).filter(|word| !word.is_empty());
+        let is_grid = facts.is_focus_group;
+        let known = |role: Role| Some(word(role, is_grid)).filter(|word| !word.is_empty());
         let other_stop = has_click || facts.is_stop;
         if matches!(
             facts.kind,
