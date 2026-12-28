@@ -1,0 +1,33 @@
+// The guard of an arm in a view has variables of its own.
+func same<T>(value: T) -> T = value
+
+component App {
+  state n = 3
+  Column {
+    Button("go", on click => n += 1)
+    match same<int?>(n) {
+      case none if (if let w = same<int?>(1) { w } else { 0 }) > 5 => Text("none")
+      case v if (if let w = same<int?>(1) { w + v } else { 0 }) > 5 => Text("large $v")
+      case _ => Text("small")
+    }
+    match same<string?>("ab") {
+      case none if json.decode<bool>(json.encode(false)).or(true) => Text("none")
+      case word if (if let w = same<string?>(word) { w.count + n } else { 0 }) > 5 => Text("long $word")
+      case _ => Text("short")
+    }
+  }
+}
+
+test "script" {
+  let view = render App()
+  for _ in 0..<4 {
+    print(view.text.words().join(" "))
+    view.find(.button, "go").click()
+  }
+}
+
+// prints "go small short"
+// prints "go small long ab"
+// prints "go large 5 long ab"
+// prints "go large 6 long ab"
+// ends

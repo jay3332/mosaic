@@ -106,7 +106,7 @@ fn what_is_offered_exists() {
             "events" => &["event"],
             "values" => &["func", "self"],
             "constants" => &["const"],
-            _ => &["func", "computed"],
+            _ => &["func", "computed", "case"],
         };
         for entry in entries.iter().filter(|entry| entry.fix.is_some()) {
             if !has(words, entry.write) && entry.write != "self" {

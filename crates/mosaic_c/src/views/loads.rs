@@ -4,7 +4,7 @@ use mosaic_ir::CellKind;
 
 use super::frame::Writer;
 use super::inst::{links_of, provides};
-use super::plan::{LoadPlan, Provides};
+use super::plan::{LoadPlan, Provides, Remembered};
 use super::site::Site;
 use super::text::{Text, not};
 use crate::code::value::Fx;
@@ -361,8 +361,13 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let bit = plan.gives.get(&pos).copied().unwrap_or(0);
             let place = format!("self->{name}.value");
             let from = plan.gives_from.get(&pos).cloned().unwrap_or_default();
+            let mark = plan.mark_of(Remembered::Given(pos), bit);
+            let bit_name = plan.bit_names(bit);
             let body = t.aside(1, |t| {
-                t.line(&format!("f->stale &= ~(uint32_t){};", plan.bit_names(bit)));
+                t.line(&match &mark {
+                    None => format!("f->stale &= ~(uint32_t){bit_name};"),
+                    Some(mark) => format!("{mark} = false;"),
+                });
                 for look in links_of(plan, &from) {
                     t.line(&format!("{look};"));
                 }
@@ -370,7 +375,13 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 let flag = format!("self->{name}.has");
                 views.store_computed(t, value, &place, &flag, Some(bit), plan);
             });
-            t.line(&format!("if (f->stale & {}) {{", plan.bit_names(bit)));
+            if mark.is_some() {
+                t.line(&super::cells::mark_all("self->inst.frame", &bit_name));
+            }
+            t.line(&match &mark {
+                None => format!("if (f->stale & {bit_name}) {{"),
+                Some(mark) => format!("if ({mark}) {{"),
+            });
             t.out.push_str(&body);
             t.line("}");
             let ty = code.expr.ty;

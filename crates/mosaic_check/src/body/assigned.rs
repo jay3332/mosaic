@@ -26,6 +26,10 @@ pub(super) struct Assigned {
     pub calls: Vec<Symbol>,
     /// Something without a name is called, as in `acts[0]()`.
     pub calls_value: bool,
+    /// Looks into lambdas too, because what gets one may call it.
+    pub with_lambdas: bool,
+    /// Every name that is used by itself, with that of what is called. Only [`Self::with_lambdas`].
+    pub names: Vec<Symbol>,
 }
 
 impl Assigned {
@@ -124,14 +128,24 @@ impl Assigned {
             | ExprKind::None
             | ExprKind::Char(_)
             | ExprKind::Color(_)
-            | ExprKind::Name(_)
             | ExprKind::SelfValue
             | ExprKind::Implied(_)
-            // What a lambda or view does happens later, and to copies.
-            | ExprKind::Lambda(_)
+            // What a view does happens later.
             | ExprKind::Views(_)
             | ExprKind::Render(_)
             | ExprKind::Error => {}
+            ExprKind::Name(name) => {
+                if self.with_lambdas {
+                    self.names.push(*name);
+                }
+            }
+            // This happens later, too, and to copies, if nothing calls it before.
+            ExprKind::Lambda(lambda) => {
+                if self.with_lambdas {
+                    self.waits |= lambda.is_async;
+                    self.expr(&lambda.body, m);
+                }
+            }
             ExprKind::Str(parts) => {
                 for part in parts {
                     if let StrPart::Expr(e) = part {
@@ -188,6 +202,7 @@ impl Assigned {
                     ExprKind::Name(name) => {
                         self.is_self |= m.contains(name);
                         self.calls.push(*name);
+                        self.expr(&call.callee, m);
                     }
                     callee => {
                         self.calls_value |= !matches!(callee, ExprKind::Implied(_));

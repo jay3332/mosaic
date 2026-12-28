@@ -22,7 +22,12 @@ fn old_mistakes_stay_away() {
         #[cfg(feature = "c")]
         {
             use mosaic_fuzz::compare::c::{C, Way};
+            use mosaic_fuzz::compare::native::{self, Native};
             parts = parts.with(C::new(Way::Checked).expect("clang is there"));
+            // The other one takes no programs with views.
+            let mut ways = native::Way::ALL.into_iter();
+            let way = ways.find(|way| way.name == "native").expect("it is one");
+            parts = parts.with(Native::new(way).expect("clang is there"));
         }
         let mut wrong = String::new();
         for (path, entry) in programs(&folder()).expect("the files can be read") {

@@ -12,6 +12,7 @@ use mosaic_ir::{
 use super::facts::Facts;
 use super::plan::*;
 use super::reads;
+use crate::analysis::can_stop;
 use crate::code::Problem;
 use crate::context::Cx;
 use crate::names::{self, Names};
@@ -30,7 +31,7 @@ pub(crate) fn plan<'p>(
     let mut fields = Names::default();
     for name in [
         "inst", "block", "shown", "shows", "on", "cx", "given", "dress", "dress_cx", "source",
-        "calls", "has_size", "size",
+        "calls", "has_size", "size", "heard", "is_old",
     ] {
         fields.reserve(name);
     }
@@ -182,6 +183,7 @@ pub(crate) fn plan<'p>(
         stale: BTreeMap::new(),
         from: BTreeMap::new(),
         tells: BTreeMap::new(),
+        may_stop: 0,
         gives: BTreeMap::new(),
         gives_from: BTreeMap::new(),
         events: crate::types::layout::members(comp.events.iter().map(|e| e.name.as_str())),
@@ -306,6 +308,11 @@ fn number(cx: &Cx, plan: &mut Plan) {
                 How::Computed if own != 0 => {
                     plan.stale.insert(cell, own);
                     plan.tells.insert(cell, own);
+                    if let CellKind::Computed(code) = &plan.comp.cells[cell].kind
+                        && can_stop(cx, id, &code.expr)
+                    {
+                        plan.may_stop |= own;
+                    }
                 }
                 _ => {}
             }
@@ -443,6 +450,12 @@ impl<'p> Builder<'_, '_, 'p> {
         }
         let uses = super::codes::uses_of(self.cx, self.id);
         found.extend(uses.services.into_iter().map(LinkTo::Service));
+        // Others are made with it too if somebody can notice that.
+        found.extend(
+            (self.comp.consumes.iter())
+                .filter(|service| super::codes::is_noticed(self.cx, **service, &mut Vec::new()))
+                .map(|service| LinkTo::Service(*service)),
+        );
         if uses.theme {
             found.insert(LinkTo::Around);
         }

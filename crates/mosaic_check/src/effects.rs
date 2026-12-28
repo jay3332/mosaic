@@ -148,8 +148,8 @@ impl<'a> Checker<'a> {
                 | EffectKind::Print
                 | EffectKind::Local
                 | EffectKind::Refused => false,
-                EffectKind::Call(func) => self.may_change_state(func),
-                EffectKind::Closure(func) => self.changes_states(func),
+                EffectKind::Call(func) => self.call_changes(func),
+                EffectKind::Closure(func) => self.changes_when_called(func),
                 _ => true,
             })
     }
