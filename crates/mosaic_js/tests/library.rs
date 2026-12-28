@@ -89,6 +89,11 @@ fn is_about_all_cases(call: &str) -> bool {
     call.starts_with("other_cases(") || call.starts_with("Reader.this(")
 }
 
+/// Whether a function asks what time it is.
+fn asks_the_time(call: &str) -> bool {
+    call.starts_with("day_after(") || call.starts_with("zone_now(")
+}
+
 /// The functions that ask for something of a theme or for the size of a text, themselves or through others. Those belong to views, and
 /// need a page: `runtime/tests/ruler.page.js` compares sizes with texts.
 fn of_views(program: &Program) -> BitSet {
@@ -285,7 +290,10 @@ fn compare(name: &str, original: &Program, known: &HashMap<(String, u32), usize>
                         }
                         (a, b) => {
                             values += 1;
-                            a == b || is_no_json(shown, a, b) || is_about_all_cases(shown)
+                            a == b
+                                || is_no_json(shown, a, b)
+                                || is_about_all_cases(shown)
+                                || asks_the_time(shown)
                         }
                     };
                 if !is_same {
