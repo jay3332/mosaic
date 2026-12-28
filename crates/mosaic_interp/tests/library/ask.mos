@@ -59,7 +59,7 @@ test "it asks, one after the other" with { cli: TestCli(at_terminal: true) } {
   let code = spawn main(["Ada", "Bob"])
   expect view.text == "Ada\nBob"
   view.find(.button, "Bob").click()
-  expect view.text == "One more\nOrder 0"
+  expect view.text == "One more Order 0"
   view.find(.button, "One more").click()
   view.find(.button, "One more").click()
   view.find(.button, "Order 2").click()

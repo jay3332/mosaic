@@ -79,7 +79,8 @@ async func main(args: List<string>) -> int needs { cli } {
     case error(code) => return code
   }
   let lines = (await cli.input()).trim_suffix("\n").split("\n")
-  let line = await cli.show<string>(answer => Picker(options, lines, on pick(line) => answer(line))) else {
+  let line =
+    await cli.show<string>(answer => Picker(options, lines: lines, on pick(line) => answer(line))) else {
     return 1
   }
   cli.print(line)
