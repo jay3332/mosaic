@@ -310,7 +310,7 @@ impl Parser<'_> {
                         self.drop_word("syntax.visibility", message, None);
                     } else if self.word_in(PRIVATE_WORDS) {
                         self.private_word(&mut hiding);
-                    } else if !self.empty_word(true) {
+                    } else if !self.operator_word() && !self.empty_word(true) {
                         return hiding;
                     }
                 }

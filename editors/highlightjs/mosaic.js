@@ -84,6 +84,11 @@ export default function mosaic(hljs) {
       match: [re`${START}(?:func|kernel|(?:event|on)(?=[ \t]+${NOT_INFIX}[\p{L}_]))`, /[ \t]+/, NAME],
       scope: { 1: 'keyword', 3: 'title.function' },
     },
+    // `func +(other: Money)`
+    {
+      match: [`${START}func`, /[ \t]+/, /[-+*/%&|^!](?=[ \t]*\()/],
+      scope: { 1: 'keyword', 3: 'title.function' },
+    },
     { scope: 'keyword', match: `${START}(?:${keywords.join('|')})` },
     { scope: 'literal', match: re`${START}(?:false|none|true)${END}(?!\s*:)` },
     { scope: 'variable.language', match: `${START}self${END}` },

@@ -54,6 +54,8 @@ test('gives each part its token', () => {
     '1..9': 'number number',
     'struct Point { x: T }': 'keyword declaration argument class-name',
     'func area() -> float': 'keyword function-declaration class-name',
+    'func +(b: A) -> A': 'keyword function-declaration argument class-name class-name',
+    'func !() -> A = a & b': 'keyword function-declaration class-name',
     "'\\u{41}' + self.x": 'char self',
     'impl web "map.js"': 'keyword string',
     '"text".count': 'string',

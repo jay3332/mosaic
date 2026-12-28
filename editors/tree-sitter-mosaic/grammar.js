@@ -181,13 +181,15 @@ export default grammar({
       optional($.modifiers),
       optional('const'),
       'func',
-      field('name', choice(alias($._member_name, $.identifier), $.type_identifier)),
+      field('name', choice(alias($._member_name, $.identifier), $.type_identifier, $.operator_name)),
       optional(field('type_parameters', $.type_parameters)),
       field('parameters', $.parameters),
       optional(seq('->', field('return_type', $.type))),
       optional($.needs_clause),
       optional(choice(seq('=', field('body', $.expression)), field('body', $.block))),
     ),
+    /** The sign of `func +(other: Money) -> Money`. */
+    operator_name: _ => /[-+*\/%&|^!]/,
     parameters: $ => seq('(', commaSep($.parameter), ')'),
     parameter: $ => seq(
       optional('out'),

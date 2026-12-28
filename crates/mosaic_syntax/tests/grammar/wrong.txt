@@ -399,3 +399,16 @@ component C { self.a.Card { } }
 const a = 99999999999999999999px
 ---
 const a = 18446744073709551616%
+---
+struct A { func +=(b: A) -> A = b }
+---
+struct A { func ==(b: A) -> bool = true }
+---
+struct A { func <<(b: int) -> A = self }
+---
+struct A { func [](b: int) -> A = self }
+---
+struct A { func +<T>(b: T) -> A = self }
+---
+struct A { func
+  +(b: A) -> A = b }

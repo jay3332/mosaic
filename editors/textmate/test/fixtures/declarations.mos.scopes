@@ -1148,3 +1148,30 @@ service session { private state token: string? = none; private property a: int; 
     =  keyword.operator.assignment
     1  constant.numeric.decimal
     }  punctuation.section.block.end
+struct Money {
+    struct  storage.type.struct
+    Money  entity.name.type.struct
+    {  punctuation.section.block.begin
+  func +(other: Money) -> Money = other
+    func  storage.type.function
+    +  entity.name.function
+    (  punctuation.definition.parameters.begin
+    other  variable.parameter
+    :  punctuation.separator.type
+    Money  entity.name.type
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    Money  entity.name.type
+    =  keyword.operator.assignment
+    other  variable.other.readwrite
+  func !() -> Money = self
+    func  storage.type.function
+    !  entity.name.function
+    (  punctuation.definition.parameters.begin
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    Money  entity.name.type
+    =  keyword.operator.assignment
+    self  variable.language.self
+}
+    }  punctuation.section.block.end

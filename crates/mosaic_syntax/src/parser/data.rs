@@ -11,6 +11,13 @@ use crate::ast::{
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
+    /// The members of a type, whose functions can have a sign as their name.
+    fn type_members(&mut self, what: &str, member: impl FnMut(&mut Self, usize)) {
+        let outer = std::mem::replace(&mut self.in_type, true);
+        self.members(what, member);
+        self.in_type = outer;
+    }
+
     /// `struct S<T> { … }`
     pub(super) fn structure(&mut self) -> Struct {
         let word = self.tok;
@@ -34,7 +41,7 @@ impl Parser<'_> {
             }
         }
         self.conformance(name);
-        self.members("a field, a function or `}`", |p, _| {
+        self.type_members("a field, a function or `}`", |p, _| {
             let docs = p.docs();
             let hiding = p.member_words(Hiding::Open);
             let is_private = hiding == Hiding::Private;
@@ -251,7 +258,7 @@ impl Parser<'_> {
         self.conformance(name);
         let mut cases = Vec::new();
         let mut members = Vec::new();
-        self.members("`case`, a function or `}`", |p, open| {
+        self.type_members("`case`, a function or `}`", |p, open| {
             let docs = p.docs();
             if p.word() == "indirect" && p.nth(1) == T::Case && !p.nth_token(1).newline_before {
                 p.indirect_case();
@@ -341,7 +348,7 @@ impl Parser<'_> {
         let generics = self.generics();
         self.conformance(name);
         let mut funcs = Vec::new();
-        self.members("`func` or `}`", |p, _| {
+        self.type_members("`func` or `}`", |p, _| {
             let docs = p.docs();
             let hiding = p.member_words(Hiding::Impossible);
             let modifiers = p.modifiers(Modifiers {
@@ -387,7 +394,7 @@ impl Parser<'_> {
             Some(_) => Hiding::Impossible,
             None => Hiding::Open,
         };
-        self.members("`func`, `const`, `computed` or `}`", |p, _| {
+        self.type_members("`func`, `const`, `computed` or `}`", |p, _| {
             let docs = p.docs();
             let hiding = p.member_words(hiding);
             members.extend(p.type_member(docs, hiding));

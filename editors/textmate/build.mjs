@@ -253,7 +253,7 @@ const repository = {
     patterns: [
       // Names with parameters.
       {
-        begin: re`${START}(func)[ \t]+(${NAME})(?=\s*[<(])`,
+        begin: re`${START}(func)[ \t]+(${NAME}|[-+*/%&|^!])(?=\s*[<(])`,
         beginCaptures: captures('storage.type.function', 'entity.name.function'),
         end: re`(?<=\))|${TOP}`,
         patterns: include('#comments', '#type-parameters', '#parameters'),

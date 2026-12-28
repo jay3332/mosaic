@@ -370,3 +370,9 @@ theme A {
 theme A { b { c = () => let d = 1, e = 2 } }
 ---
 func f() { match a { case b => let c = 1, case d => return, case e => return f, } }
+---
+struct A { func +(b: A) -> A = b func -() -> A = self; func *(b: A) -> A = b
+  func /(b: A) -> A = b func %(b: A) -> A = b func &(b: A) -> A = b
+  func |(b: A) -> A = b func ^(b: A) -> A = b func !() -> A = self }
+---
+trait A { static const func +(b: Self) -> Self func - () -> Self }

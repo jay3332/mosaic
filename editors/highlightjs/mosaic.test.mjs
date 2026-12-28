@@ -64,6 +64,8 @@ test('gives each part its class', () => {
     '1..9': 'number number',
     'struct Point { x: T }': 'keyword title.class attr type',
     'func area() -> float': 'keyword title.function type',
+    'func +(b: A) -> A': 'keyword title.function attr type type',
+    'func !() -> A = a & b': 'keyword title.function type',
     "'\\u{41}' + self.x": 'string variable.language',
     '"text".count': 'string',
   };

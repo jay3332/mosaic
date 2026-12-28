@@ -1016,3 +1016,10 @@ func f() {
 2:19 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
     fix (Likely): use braces
 2:33 error syntax.expected at ``: expected an expression, but the line ends
+
+=== a sign without anything behind it
+struct A {
+  func +
+  func -(
+}
+---

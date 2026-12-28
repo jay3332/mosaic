@@ -1358,3 +1358,23 @@ func f() {
   a <<= 3
   a >>= 4
 }
+
+=== signs as names of functions
+struct A{ func+(other:A)->A=other
+ func - ( )->A=self
+private  func  | (b:A)->A{return b}
+ func !()->A=a & !b
+}
+trait B { func %(b:Self)->Self
+func/(b:Self)->Self }
+---
+struct A {
+  func +(other: A) -> A = other
+  func -() -> A = self
+  private func |(b: A) -> A { return b }
+  func !() -> A = a & !b
+}
+trait B {
+  func %(b: Self) -> Self
+  func /(b: Self) -> Self
+}

@@ -1488,3 +1488,29 @@ func f() {
       (^= (. a b) 2)
       (<<= a 3)
       (>>= a (+ 4 1)))))
+
+=== signs as names of functions
+struct A {
+  func +(other: A) -> A = other
+  func -() -> A = self
+  func |(b: A) -> A { return b }
+  private const func *(b: A) -> A = b
+}
+trait B { func %(b: Self) -> Self func !() -> Self }
+extend<T> C<T>: B { func ^(b: T) -> T = b; func /(b: T) -> T = b; func &(b: T) -> T = b }
+---
+(module
+  (struct
+    A
+    (func + (params (param other (: A))) (-> A) (= other))
+    (func - (-> A) (= self))
+    (func | (params (param b (: A))) (-> A) (block (return b)))
+    (func const private * (params (param b (: A))) (-> A) (= b)))
+  (trait B (func % (params (param b (: Self))) (-> Self)) (func ! (-> Self)))
+  (extend
+    (generics T)
+    (<> C T)
+    (: B)
+    (func ^ (params (param b (: T))) (-> T) (= b))
+    (func / (params (param b (: T))) (-> T) (= b))
+    (func & (params (param b (: T))) (-> T) (= b))))

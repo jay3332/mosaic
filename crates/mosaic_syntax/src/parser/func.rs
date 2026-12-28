@@ -4,7 +4,7 @@ use mosaic_base::{Diagnostic, FixStatus};
 
 use super::Parser;
 use super::naming::Case;
-use crate::ast::{Func, FuncBody, Ident, Param};
+use crate::ast::{Func, FuncBody, Ident, Param, is_sign};
 use crate::token::TokenKind as T;
 
 /// Words before `func`, `type`, `component` and `computed`.
@@ -84,7 +84,7 @@ impl Parser<'_> {
             && func.is_some_and(|n| {
                 // A constant can be called `def`.
                 (self.nth(n) == T::Func || self.func_word_at(n))
-                    && self.nth(n + 1).is_name()
+                    && self.names_func(n + 1)
                     && (1..=n + 1).all(|n| !self.nth_token(n).newline_before)
             })
     }
@@ -162,7 +162,14 @@ impl Parser<'_> {
         start: u32,
     ) -> Func {
         let word = self.prev.span;
-        let name = if self.tok.kind.is_word() && self.same_line() {
+        let name = if let Some(sign) = self.sign_name() {
+            sign
+        } else if self.tok.kind.is_word()
+            && self.same_line()
+            && let Some(sign) = self.sign_by_name()
+        {
+            sign
+        } else if self.tok.kind.is_word() && self.same_line() {
             // After `func` every word is a name: `func is(key: NamedKey)` is called `k.is(.enter)`.
             let name = self.ident();
             self.declare(name, Case::Snake, "function");
@@ -257,7 +264,7 @@ impl Parser<'_> {
         if body.is_none() && !modifiers.is_intrinsic && self.lacks_body() {
             body = Some(FuncBody::Block(self.block()));
         }
-        Func {
+        let func = Func {
             docs,
             is_private: modifiers.hiding == Hiding::Private,
             span: self.span_from(start),
@@ -274,7 +281,11 @@ impl Parser<'_> {
             needs,
             needs_span,
             body,
+        };
+        if is_sign(func.name.name.as_str()) {
+            self.sign_func(&func);
         }
+        func
     }
 
     /// `needs { http, clock }`
