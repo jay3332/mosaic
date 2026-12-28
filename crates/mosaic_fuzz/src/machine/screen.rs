@@ -189,6 +189,8 @@ impl Eval<'_> {
                     }
                     let value = Value::text(&typed);
                     self.turn(|this| this.node_event(item.node, "change", vec![value]))?;
+                    // Each key is an action of its own, so works in the background arrive before the next.
+                    self.idle()?;
                     typed = self.text_of(item.node, "value");
                 }
                 self.idle()

@@ -1,22 +1,20 @@
 //! The page of a game as a player uses it.
 
 import icons.{net_icon}
-import net.net.{Net, NetHand}
-import net.params.{NetParams}
+import net.net.{Net}
 import table.{GameTable, game_key}
-import tents.params.{TentsParams}
-import tents.tents.{Tents, TentsHand}
-import untangle.untangle.{Untangle, UntangleHand, UntangleParams}
+import tents.tents.{Tents}
+import untangle.untangle.{Untangle}
 
 // `render` takes the types of a component from its properties, and the page of a game has none.
 component NetPage {
-  GameTable<NetParams, Net, NetHand>()
+  GameTable<Net>()
 }
 component TentsPage {
-  GameTable<TentsParams, Tents, TentsHand>()
+  GameTable<Tents>()
 }
 component UntanglePage {
-  GameTable<UntangleParams, Untangle, UntangleHand>()
+  GameTable<Untangle>()
 }
 
 /// Keeps texts as long as the test runs.

@@ -276,7 +276,6 @@ impl Scene {
         let around = self.layer_of(group).unwrap_or(self.root);
         let mut items = self.stops_in(around).all;
         items.retain(|stop| stop.group == Some(group));
-        sort_by(&mut items, Stop::key);
         let count = items.len();
         if count == 0 {
             return false;

@@ -262,7 +262,7 @@ test "delete the sync up" {
 }
 
 test "delete a past meeting" {
-  let mock = SyncUp.mock(Instant(1234567890000.0).plus(1h * 24 * 7))
+  let mock = SyncUp.mock(Instant(1234567890000.0) + 1h * 24 * 7)
   let view = render SyncUpDetail(sync_up: mock) with { speech: FakeSpeech() }
   expect view.has(.link, "February 13, 2009, 11:31 PM")
   view.find(.button, "Delete the meeting of February 13, 2009, 11:31 PM").click()

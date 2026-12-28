@@ -1,14 +1,12 @@
 //! A small collection of logic puzzles.
 
 import look.{Cabinet}
-import net.net.{Net, NetHand}
-import net.params.{NetParams}
-import pattern.pattern.{Pattern, PatternHand, PatternParams}
+import net.net.{Net}
+import pattern.pattern.{Pattern}
 import shelf.{Shelf}
 import table.{GameTable}
-import tents.params.{TentsParams}
-import tents.tents.{Tents, TentsHand}
-import untangle.untangle.{Untangle, UntangleHand, UntangleParams}
+import tents.tents.{Tents}
+import untangle.untangle.{Untangle}
 
 app Puzzles {
   id = "com.example.puzzles"
@@ -16,10 +14,10 @@ app Puzzles {
   theme = Cabinet
 
   route "/" => Shelf()
-  route "/net" => GameTable<NetParams, Net, NetHand>()
-  route "/pattern" => GameTable<PatternParams, Pattern, PatternHand>()
-  route "/tents" => GameTable<TentsParams, Tents, TentsHand>()
-  route "/untangle" => GameTable<UntangleParams, Untangle, UntangleHand>()
+  route "/net" => GameTable<Net>()
+  route "/pattern" => GameTable<Pattern>()
+  route "/tents" => GameTable<Tents>()
+  route "/untangle" => GameTable<Untangle>()
   route "/*rest" => Shelf()
 
   window Main(width: 1100px, height: 780px, min_width: 320px, min_height: 480px) {

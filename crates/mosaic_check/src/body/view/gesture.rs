@@ -72,10 +72,7 @@ impl<'a> Body<'_, 'a> {
         let (first, rest) = name.parts.split_first()?;
         let mut def = self.c.lookup(self.env.module, first.name)?.def;
         for part in rest {
-            let Def::Module(inside) = def else {
-                return None;
-            };
-            def = self.c.modules[inside].names.get(&part.name)?.def;
+            def = self.c.names_in(def.inside()?).get(&part.name)?.def;
         }
         match def {
             Def::Other(id) if self.c.others[id].is_gesture() => Some(id),

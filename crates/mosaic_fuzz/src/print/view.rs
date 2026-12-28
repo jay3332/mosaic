@@ -151,6 +151,13 @@ impl<'p> Printer<'p> {
                     }
                 });
             }
+            View::For(Pat::Any, over, Some(key), body) if matches!(&over.kind, Kind::List(items) if items.len() == 1) =>
+            {
+                self.put("key ");
+                self.expr(key, 0);
+                self.put(" ");
+                self.views(body);
+            }
             View::For(pat, over, key, body) => {
                 self.put("for ");
                 self.pat(pat);

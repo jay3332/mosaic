@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Span, Symbol, obj};
-use mosaic_check::{DefinitionId, Here, Project};
+use mosaic_check::{DefinitionId, Here, Origin, Project};
 use mosaic_syntax::ast::{ArgKind, ItemKind};
 use mosaic_syntax::token::TokenKind;
 
@@ -562,10 +562,13 @@ impl List<'_> {
         if self.probe.is_in_text() {
             return;
         }
-        let mut known: HashSet<Symbol> = self.here.choices.iter().map(|c| c.name).collect();
+        let choices = self.here.choices.iter();
+        let choices = choices.filter(|choice| !matches!(choice.origin, Origin::Importable(_)));
+        let mut known: HashSet<Symbol> = choices.map(|choice| choice.name).collect();
         let project = self.probe.project.clone();
         let own = self.question.file();
-        known.extend(self.entries.iter().map(|entry| Symbol::new(&entry.label)));
+        let here = self.entries.iter().filter(|entry| entry.import.is_none());
+        known.extend(here.map(|entry| Symbol::new(&entry.label)));
         let found = imports::elsewhere(&project, own, &self.probe.typed, wanted, &known);
         let (document, text) = (self.question.parsed(), self.question.text());
         for one in &found {

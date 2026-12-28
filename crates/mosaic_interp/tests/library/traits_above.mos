@@ -1,0 +1,50 @@
+//! Traits that need other traits.
+
+trait Named { func name() -> string }
+
+/// Asks for `Named`, too.
+trait Ranked: Named {
+  func rank() -> int
+  func title() -> string = "${rank()}. ${self.name()}"
+}
+
+struct Track { label: string; place: int }
+extend Track: Named { func name() -> string = label }
+extend Track: Ranked { func rank() -> int = place }
+
+func all<T: Ranked>(of: List<T>) -> string = of.map(x => "${x.title()} (${x.name()})").join(", ")
+func only_names<T: Named>(of: List<T>) -> List<string> = of.map(x => x.name())
+func through<T: Ranked>(of: List<T>) -> List<string> = only_names(of)
+
+trait Listed: Ranked {
+  type Group: Hashable
+  func group() -> Group
+  func line() -> string = "${self.title()} in ${Self.kind}"
+  const kind: string = "a list"
+}
+extend Track: Listed { type Group = bool; func group() -> bool = place > 1 }
+
+func groups<T: Listed>(of: List<T>) -> Set<T.Group> = Set.from(of.map(x => x.group()))
+func three<T: Listed>(of: T) -> string = "${of.name()} ${of.rank()} ${of.line()}"
+
+trait Holder { type Held; func held() -> Held }
+trait Counter: Holder<Held = int> { func twice() -> int = self.held() * 2 }
+struct Bag { count: int }
+extend Bag: Holder { type Held = int; func held() -> int = count }
+extend Bag: Counter { }
+func twice<C: Counter>(of: C) -> int = of.twice() + of.held()
+
+test "a type parameter has the functions of the traits above" {
+  expect all([Track("A", 1), Track("B", 2)]) == "1. A (A), 2. B (B)"
+  expect through([Track("A", 1)]) == ["A"]
+  expect Track("C", 3).title() == "3. C"
+}
+
+test "two above" {
+  expect three(Track("A", 1)) == "A 1 1. A in a list"
+  expect groups([Track("A", 1), Track("B", 2), Track("C", 3)]).count == 2
+}
+
+test "a trait says what the type of one above is" {
+  expect twice(Bag(5)) == 15
+}

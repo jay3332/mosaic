@@ -1,7 +1,7 @@
 //! The frame that every game shares: the list of positions with undo and redo, game IDs, new
 //! games, solving, and the movement on the screen.
 
-import frame.puzzle.{Input, Params, Puzzle, Scene}
+import frame.puzzle.{Input, Puzzle, Scene}
 import frame.random.{Random}
 import frame.settings.{Setting, read, written}
 
@@ -32,11 +32,11 @@ export enum Meaning {
   case desc
 }
 
-export struct Midend<P: Params, S: Puzzle<P, U>, U> {
+export struct Midend<S: Puzzle> {
   /// For the next game. `current` belongs to this one and can say more, such as how hard it was to
   /// be made.
-  params: P
-  current: P
+  params: S.Params
+  current: S.Params
   desc: string
   /// What the puzzle was made from, if it was made here.
   seed: string? = none
@@ -45,7 +45,7 @@ export struct Midend<P: Params, S: Puzzle<P, U>, U> {
   /// Every position since the start. The ones after `at` were undone.
   turns: List<Turn<S>>
   at: int = 0
-  hand: U
+  hand: S.Hand
   /// Letters without Control as shortcuts, such as `u` for undo.
   one_key: bool = true
 
@@ -60,15 +60,15 @@ export struct Midend<P: Params, S: Puzzle<P, U>, U> {
   held: PointerButton? = none
   /// The games before and after this one, each at most one, for undo over "new game". They are lists
   /// because a struct can't hold itself.
-  earlier: List<Midend<P, S, U>> = []
-  later: List<Midend<P, S, U>> = []
+  earlier: List<Midend<S>> = []
+  later: List<Midend<S>> = []
 
   computed position: S = turns[at].position
   computed is_moving: bool = motion > 0s || flash > 0s
   computed can_undo: bool = at > 0 || earlier.any(g => g.is_like(self))
   computed can_redo: bool = at < turns.count - 1 || later.any(g => g.is_like(self))
   computed can_restart: bool = at > 0
-  computed scene: Scene<S, U> =
+  computed scene: Scene<S> =
     Scene(hand: hand, before: before, forward: forward, moved: moved, flashed: flashed)
 
   /// The ID that says what the first position is.
@@ -77,7 +77,7 @@ export struct Midend<P: Params, S: Puzzle<P, U>, U> {
   computed seed_id: string? = if let text = seed { "${current.encoded(true)}#$text" } else { none }
 
   /// Undo over "new game" is only for a wrong key, so it doesn't change the parameters.
-  func is_like(other: Midend<P, S, U>) -> bool =
+  func is_like(other: Midend<S>) -> bool =
     params.encoded(true) == other.params.encoded(true) && current.encoded(true) == other.current.encoded(true)
 
   // ---- games
@@ -89,7 +89,7 @@ export struct Midend<P: Params, S: Puzzle<P, U>, U> {
     stop_motion()
     forget_undone()
     let left = put_away()
-    self = made<P, S, U>(params, params, seed).with_choices_of(self)
+    self = made<S>(params, params, seed).with_choices_of(self)
     earlier = [left]
     return none
   }
@@ -121,7 +121,7 @@ export struct Midend<P: Params, S: Puzzle<P, U>, U> {
     if let text = head {
       // A description says little about how a puzzle is made, so the rest is what the player had. A
       // seed has to mean the same for everybody.
-      next_current = (if desc_part != none { params } else { P.standard() }).decoded(text)
+      next_current = (if desc_part != none { params } else { S.Params.standard() }).decoded(text)
       next_params = if desc_part == none && seed_part == none {
         next_current
       } else {
@@ -131,27 +131,27 @@ export struct Midend<P: Params, S: Puzzle<P, U>, U> {
     if let fault = next_current.fault(desc_part == none) { return fault }
     if let text = desc_part {
       if let fault = S.desc_fault(next_current, text) { return fault }
-      self = opened<P, S, U>(next_params, next_current, text).with_choices_of(self)
+      self = opened<S>(next_params, next_current, text).with_choices_of(self)
     } else {
-      self = made<P, S, U>(next_params, next_current, seed_part ?? fresh).with_choices_of(self)
+      self = made<S>(next_params, next_current, seed_part ?? fresh).with_choices_of(self)
     }
     return none
   }
 
   /// This game with the preferences of another one.
-  func with_choices_of(other: Midend<P, S, U>) -> Midend<P, S, U> = self.with(
+  func with_choices_of(other: Midend<S>) -> Midend<S> = self.with(
     hand: position.with_preferences(hand, other.position.preferences(other.hand)),
     one_key: other.one_key,
   )
 
   /// A new hand for this game, with what a file or a game that was left has kept of the old one.
-  func new_hand(kept: string?) -> U {
+  func new_hand(kept: string?) -> S.Hand {
     let empty = turns[0].position.hand(seed ?? desc)
     return if let text = kept { position.with_hand_text(empty, text) } else { empty }
   }
 
   /// This game as undo and redo bring it back later: a drag or a flash doesn't go on then.
-  func put_away() -> Midend<P, S, U> = self.with(
+  func put_away() -> Midend<S> = self.with(
     hand: new_hand(position.hand_text(hand)),
     held: none,
     flash: 0s,
@@ -355,7 +355,7 @@ export struct Midend<P: Params, S: Puzzle<P, U>, U> {
 }
 
 /// A new game from a seed.
-export func made<P: Params, S: Puzzle<P, U>, U>(params: P, current: P, seed: string) -> Midend<P, S, U> {
+export func made<S: Puzzle>(params: S.Params, current: S.Params, seed: string) -> Midend<S> {
   let puzzle = S.invent(current, Random.from(seed))
   let first = S.start(current, puzzle.desc)
   return Midend(
@@ -370,7 +370,7 @@ export func made<P: Params, S: Puzzle<P, U>, U>(params: P, current: P, seed: str
 }
 
 /// A game from a description without fault.
-export func opened<P: Params, S: Puzzle<P, U>, U>(params: P, current: P, desc: string) -> Midend<P, S, U> {
+export func opened<S: Puzzle>(params: S.Params, current: S.Params, desc: string) -> Midend<S> {
   let first = S.start(current, desc)
   return Midend(
     params: params,

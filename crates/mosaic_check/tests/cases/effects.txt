@@ -704,3 +704,35 @@ func f(xs: List<int>) -> bool {
   let c = forall x in xs { [x].map(y => { var own = y; return bump(&own) }).sum() > 0 }
   return a && b && c && xs.all(x => bump(&n) > x)
 }
+
+## a lambda that a mutating function could keep
+struct Kept {
+  all: List<() -> int> = []
+  mutating func add(make: () -> int) { all.push(make) }
+}
+struct Sum {
+  total: int = 0
+  mutating func add(make: () -> int) { total += make() }
+}
+func keep(mutating all: List<() -> int>, make: () -> int) { all.push(make) }
+component Page {
+  state n = 0
+  state kept = Kept()
+  state sum = Sum()
+  state all: List<() -> int> = []
+  func next() -> int { n += 1; return n }
+  computed read = kept.all.map(f => f()).sum() + all.map(f => f()).sum()
+  Column {
+    Button(on click => sum.add(() => next())) { "a" }
+    Button(on click => kept.add(() => next())) { "b" }
+    Button(on click => keep(&all, () => next())) { "c" }
+    Button(on click => kept.add(() => n)) { "d" }
+    "$read ${sum.total}"
+  }
+}
+>> effect.hidden 19:33 `() => next()`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
+>>   note: it calls `next`, which changes a state
+>> effect.hidden 20:35 `() => next()`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
+>>   note: it calls `next`, which changes a state

@@ -1309,7 +1309,7 @@ fn guarded() {
     check(
         "guarded.mos",
         include_str!("library/guarded.mos"),
-        "part of 2\npart of 50",
+        "part of 2\npart of 50\npart 5\npart 7",
     );
 }
 
@@ -1414,6 +1414,30 @@ fn own_type_in_expressions() {
 }
 
 #[test]
+fn constants_of_traits() {
+    let source = include_str!("library/trait_constants.mos");
+    check_functions("trait_constants.mos", source, "");
+}
+
+#[test]
+fn types_of_traits() {
+    let source = include_str!("library/trait_types.mos");
+    check_functions("trait_types.mos", source, "");
+}
+
+#[test]
+fn traits_above_traits() {
+    let source = include_str!("library/traits_above.mos");
+    check_functions("traits_above.mos", source, "");
+}
+
+#[test]
+fn traits_of_signs() {
+    let source = include_str!("library/sign_traits.mos");
+    check_functions("sign_traits.mos", source, "");
+}
+
+#[test]
 fn numbers_of_cases() {
     let source = include_str!("library/case_numbers.mos");
     check_functions("case_numbers.mos", source, "");
@@ -1498,6 +1522,17 @@ fn what_goes_by_its_own_size() {
 #[test]
 fn presses_that_end_early() {
     check("presses.mos", include_str!("library/presses.mos"), "");
+}
+
+#[test]
+fn views_with_a_key() {
+    let printed = "-a\n-b\n-b";
+    check("keyed.mos", include_str!("library/keyed.mos"), printed);
+}
+
+#[test]
+fn events_that_are_passed_on() {
+    check("passed_on.mos", include_str!("library/passed_on.mos"), "");
 }
 
 #[test]

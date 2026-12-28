@@ -333,15 +333,15 @@ struct Other { cents: int }
 extend Other: Scaled {
   func *(by: int) -> Other = self
 }
->> trait.missing_function 7:8 `Money`: `Money` lacks `+` for the trait `Sum`
+>> trait.missing_member 7:8 `Money`: `Money` lacks `+` for the trait `Sum`
 >>   1:18 `+`: asked for here
 >>   fix (likely): add what is missing, to be written: 7:20 ` ` -> `\n  func +(other: Money) -> Money { panic("+ isn't written yet") }\n`
->> trait.missing_function 8:8 `Money`: `Money` lacks `*` for the trait `Scaled`
+>> trait.missing_member 8:8 `Money`: `Money` lacks `*` for the trait `Scaled`
 >>   2:21 `*`: asked for here
 >>   note: its `*` gives a `float`, and the trait asks for a `Money`
->> trait.missing_function 9:8 `int`: `int` lacks `*` for the trait `Scaled`
+>> trait.missing_member 9:8 `int`: `int` lacks `*` for the trait `Scaled`
 >>   2:21 `*`: asked for here
->> trait.missing_function 13:10 `by`: `by` must be a `float`, and is an `int`
+>> trait.missing_member 13:10 `by`: `by` must be a `float`, and is an `int`
 >>   2:21 `*`: `Scaled.*` is declared here
 
 ## a trait with a sign that is there twice
@@ -462,7 +462,7 @@ extend Money: Sum {
   func +(other: Money) -> Money = other
   func -(other: Money) -> Money = other
 }
->> trait.missing_function 5:8 `-`: the trait `Sum` has no function `-`
+>> trait.missing_member 5:8 `-`: the trait `Sum` has no function `-`
 >>   note: it has `+`; other members go into an `extend Money` without a trait
 
 ## signs of enums and structs beside each other
@@ -476,6 +476,27 @@ func a(x: Date, y: Date) -> Date = x + (x - y)
 func b(x: Date, y: Days) -> Date = y + x
 >> type.operator 8:36 `y + x`: `+` doesn't work between a `Days` and a `Date`
 >>   note: `Date` has `a + Days` and `a - Date`
+
+## a sign that forgets a part
+struct Money {
+  cents: int
+  currency: string
+  note: string = ""
+  func +(other: Money) -> Money = Money(cents + other.cents, currency)
+  func -(other: Money) -> Money = self.with(cents: cents - other.cents)
+  func *(other: Money) -> Money = if same(other) { Money(cents * other.cents, currency) } else { self }
+  func /(by: int) -> Money = Money(cents / by, currency)
+  func %(other: Money) -> Money = Money(cents % other.cents, if note == other.note { currency } else { other.currency })
+  func same(other: Money) -> bool = currency == other.currency
+}
+struct Point2 { x: int; y: int; func +(other: Point2) -> Point2 = Point2(x + other.x, y + other.y) }
+struct First { x: int; y: int; func +(other: First) -> First = First(x + other.x, y + 1) }
+>> warning operator.lost_part 5:8 `+`: `+` never looks at `currency` of `other`, so the result silently has that of the left side
+>>   note: compare them first, or give the function a name that says what happens
+>> warning operator.lost_part 6:8 `-`: `-` never looks at `currency` and `note` of `other`, so the result silently has those of the left side
+>>   note: compare them first, or give the function a name that says what happens
+>> warning operator.lost_part 13:37 `+`: `+` never looks at `y` of `other`, so the result silently has that of the left side
+>>   note: compare them first, or give the function a name that says what happens
 
 ## names on both sides of an operator
 struct Money { cents: int

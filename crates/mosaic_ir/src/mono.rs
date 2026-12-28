@@ -288,6 +288,7 @@ impl<'a> Mono<'a> {
             }
         });
         (self.new.tokens, self.new.themes) = (tokens, themes);
+        self.new.usual = self.old.usual;
 
         for (_, id) in self.old.lang.structs.clone() {
             if self.old.structs[id].generics.is_empty() {
@@ -583,6 +584,7 @@ impl<'a> Mono<'a> {
         let new = self.new.services.push(Service {
             name: old.name,
             span: old.span,
+            is_library: old.is_library,
             methods: Vec::new(),
             cells: Vec::new(),
             default: None,

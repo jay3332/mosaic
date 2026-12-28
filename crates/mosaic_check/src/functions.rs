@@ -33,6 +33,7 @@ impl<'a> Checker<'a> {
             module: scope.module,
             names: names.clone(),
             this: scope.this,
+            of: scope.of,
         };
         self.bounds(&ast.generics, &mut generics, &scope);
 
@@ -200,7 +201,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             self.names_here(name.span, module, Wanted::Need);
-            let what = match self.lookup(module, name.name) {
+            let what = match self.need(module, name.name) {
                 None => {
                     self.unknown_name(*name, module, Wanted::Need, &[]);
                     Needed::Error

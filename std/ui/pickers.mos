@@ -202,7 +202,7 @@ component Entries<T: Equatable> {
         if let item = items.get(at) { choose(item) }
       } else if k.is(.character) {
         let now = clock.now()
-        typed = if now.since(typed_at) < 1s { "$typed${k.text.lower()}" } else { k.text.lower() }
+        typed = if now - typed_at < 1s { "$typed${k.text.lower()}" } else { k.text.lower() }
         typed_at = now
         if let next = jump(items.map(name), typed, at) { go(next) }
       } else {

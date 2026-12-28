@@ -117,7 +117,7 @@ export component App {
       role: .image,
       label: "Magnifying glass",
       hint: "Arrow keys move it",
-      on drag(d) => lens = lens.plus(d.delta),
+      on drag(d) => lens += d.delta,
       on key(k) {
         let by = if k.is(.left) {
           Point(-16px, 0px)
@@ -130,7 +130,7 @@ export component App {
         } else {
           return false
         }
-        lens = lens.plus(by)
+        lens += by
         return true
       },
     )

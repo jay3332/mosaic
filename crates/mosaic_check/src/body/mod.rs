@@ -54,6 +54,7 @@ mod members;
 mod mismatch;
 mod moments;
 mod motions;
+mod named_signs;
 mod names;
 mod operands;
 mod ops;
@@ -104,6 +105,8 @@ use mosaic_syntax::ast;
 pub(crate) use call::unit_word;
 pub(crate) use content::limited;
 pub(crate) use crosswise::Order;
+#[cfg(test)]
+pub(crate) use instance::FACTS;
 pub(crate) use meant::{COLORS, is_color_name};
 pub(crate) use proof::has_errors;
 pub(crate) use simple::{Default as DefaultValue, is_literal};
@@ -370,6 +373,8 @@ pub(crate) struct Body<'c, 'a> {
     needs_wrong: bool,
     /// Names that were reported as unknown in this code.
     unknown: Set<Symbol>,
+    /// What is called to show a view, which is a component if nothing has its name.
+    view_called: Option<Span>,
     /// The next expression can be a call that starts a task.
     task_ok: bool,
     /// Where an `await` or `spawn` starts that is a statement.
@@ -388,6 +393,8 @@ pub(crate) struct Body<'c, 'a> {
     skipping: (Span, Vec<u32>),
     /// The member that was last found to stand where no `none` can.
     needs_value: Span,
+    /// The last member that a type doesn't have: what stands before the `.`, its type, and the name.
+    unfound: Option<(&'a ast::Expr, TyId, ast::Ident)>,
     /// The variable whose new value is being checked.
     growing: Option<LocalId>,
     /// The place that is assigned to, while it is looked at.
@@ -417,6 +424,7 @@ impl<'c, 'a> Body<'c, 'a> {
             module: env.module,
             names,
             this,
+            of: env.this_trait,
         };
         c.bodies += 1;
         let number = c.bodies;
@@ -454,6 +462,7 @@ impl<'c, 'a> Body<'c, 'a> {
             theme: None,
             needs_wrong: false,
             unknown: Set::default(),
+            view_called: None,
             task_ok: false,
             statement: None,
             not_first: None,
@@ -463,6 +472,7 @@ impl<'c, 'a> Body<'c, 'a> {
             quiet_implied: false,
             skipping: (Span::default(), Vec::new()),
             needs_value: Span::default(),
+            unfound: None,
             growing: None,
             assigning: None,
             raws: Vec::new(),

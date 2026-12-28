@@ -111,8 +111,6 @@ ways! {
     traits,
     /// `clamp` gets a number that is none, and has only one end.
     clamps,
-    /// The value in a rule of a style is computed also while its condition doesn't hold.
-    rules,
     /// The code of `exit` runs once more when its view leaves, because the `if` around it doesn't hold any more.
     exits,
     /// A handler changes a state and then reads a `let` of the view, which is evaluated only now.

@@ -382,6 +382,7 @@ component C {
 component C {
   A(on click=>a(), on key(k)=>{ return false }, on hover(inside){ hot=inside }, on drag => { })
   A(on click => open = !open)
+  A(on   click,on change , day:day)
   A(on click => if open { close() })
   A(on click => match a { case b => c  case d => e })
   A(on pointer_move(p) => { a(); b() })
@@ -391,6 +392,7 @@ component C {
 component C {
   A(on click => a(), on key(k) { return false }, on hover(inside) { hot = inside }, on drag {})
   A(on click => open = !open)
+  A(on click, on change, day: day)
   A(on click => if open { close() })
   A(on click => match a { case b => c, case d => e })
   A(on pointer_move(p) {
@@ -591,7 +593,9 @@ func f() {
 }
 test "words" { expect a==b
   expect (a||b) && c }
-component C { provide theme.color = red { Text("a") } }
+component C { provide theme.color = red { Text("a") } key   a.b{Text("a")}
+ key (a,b) {
+ }}
 gesture G { when idle { on pointer_up { let _ = f(); go tracking } } }
 ---
 func f() {
@@ -610,6 +614,8 @@ test "words" {
 }
 component C {
   provide theme.color = red { Text("a") }
+  key a.b { Text("a") }
+  key (a, b) {}
 }
 gesture G {
   when idle {

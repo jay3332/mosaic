@@ -46,8 +46,8 @@ export func recent_points(beats: List<Beat>, interval: int) -> List<Reading> {
   var points: List<Reading> = []
   var last: Instant? = none
   for beat in beats {
-    if let before = last, beat.at.since(before) > 1s * interval * 10 {
-      points.append([Reading(before.plus(1s * interval)), Reading(beat.at.plus(-1s * interval))])
+    if let before = last, beat.at - before > 1s * interval * 10 {
+      points.append([Reading(before + 1s * interval), Reading(beat.at - 1s * interval)])
     }
     points.push(Reading(
       beat.at,
@@ -155,7 +155,7 @@ export func round_steps(highest: float) -> List<float> {
 
 /// Moments for the words below the chart: full minutes, hours or days of the place, and at most `about` of them.
 export func time_marks(first: Instant, last: Instant, offset: Duration, about: int) -> List<Instant> {
-  let span = last.since(first)
+  let span = last - first
   let steps = [1min, 2min, 5min, 10min, 15min, 30min, 1h, 2h, 3h, 6h, 12h, 24h, 48h]
   let step = steps.find(s => span / s <= float(max(about, 1))) ?? 168h
   let start = ((first.ms + offset / 1ms) / (step / 1ms)).ceil()
@@ -163,7 +163,7 @@ export func time_marks(first: Instant, last: Instant, offset: Duration, about: i
   var next = Instant(float(start) * (step / 1ms) - offset / 1ms)
   while next.ms <= last.ms {
     marks.push(next)
-    next = next.plus(step)
+    next += step
   }
   return marks
 }
@@ -172,7 +172,7 @@ const noon: Instant = Instant(1760011200000.0)
 
 func calculator(statuses: List<(int, Status, float)>) -> UptimeCalculator {
   var all = UptimeCalculator()
-  for (minute, status, ping) in statuses { all.add(status, ping, noon.plus(1min * minute)) }
+  for (minute, status, ping) in statuses { all.add(status, ping, noon + 1min * minute) }
   return all
 }
 
@@ -188,16 +188,16 @@ test "push datapoint shows a ping only when something was up" {
 test "a beat is a point, and a long silence is a gap" {
   let beats = [
     Beat(.up, at: noon, ping: 10),
-    Beat(.down, at: noon.plus(1min), ping: 99),
-    Beat(.pending, at: noon.plus(2min)),
-    Beat(.maintenance, at: noon.plus(3min)),
-    Beat(.up, at: noon.plus(20min), ping: 20),
+    Beat(.down, at: noon + 1min, ping: 99),
+    Beat(.pending, at: noon + 2min),
+    Beat(.maintenance, at: noon + 3min),
+    Beat(.up, at: noon + 20min, ping: 20),
   ]
   let points = recent_points(beats, interval: 60)
   expect points.map(p => p.average) == [10.0, none, none, none, none, none, 20.0]
   expect points.map(p => p.mark) == [.nothing, .down, .mixed, .maintenance, .nothing, .nothing, .nothing]
-  expect points[4].at == noon.plus(4min)
-  expect points[5].at == noon.plus(19min)
+  expect points[4].at == noon + 4min
+  expect points[5].at == noon + 19min
 }
 
 test "a few buckets are shown one by one" {
@@ -205,7 +205,7 @@ test "a few buckets are shown one by one" {
     calculator([(0, .up, 10.0), (1, .up, 30.0), (1, .down, 0.0), (2, .down, 0.0)]),
     .hours_3,
     interval: 60,
-    now: noon.plus(3min),
+    now: noon + 3min,
   )
   expect points.map(p => p.average) == [10.0, 30.0, none]
   expect points.map(p => p.mark) == [.nothing, .mixed, .down]
@@ -213,7 +213,7 @@ test "a few buckets are shown one by one" {
 
 test "many are taken together, half of them twice" {
   let minutes = (0..<12).map(i => (i, Status.up, float(i)))
-  let points = period_points(calculator(minutes), .hours_3, interval: 60, now: noon.plus(12min))
+  let points = period_points(calculator(minutes), .hours_3, interval: 60, now: noon + 12min)
   // From the newest: 11 10 9 8, then 9 8 7 6, and so on, and what is left
   expect points.compact_map(p => p.average) == [0.5, 1.5, 3.5, 5.5, 7.5, 9.5]
   expect points.compact_map(p => p.lowest) == [0.0, 0.0, 2.0, 4.0, 6.0, 8.0]
@@ -222,16 +222,16 @@ test "many are taken together, half of them twice" {
 
 test "a bucket that was down ends what is taken together" {
   let minutes = (0..<12).map(i => (i, if i == 6 { Status.down } else { .up }, 5.0))
-  let points = period_points(calculator(minutes), .hours_6, interval: 60, now: noon.plus(12min))
-  expect points.filter(p => p.mark is .down).map(p => p.at) == [noon.plus(6min)]
+  let points = period_points(calculator(minutes), .hours_6, interval: 60, now: noon + 12min)
+  expect points.filter(p => p.mark is .down).map(p => p.at) == [noon + 6min]
   expect points.all(p => p.average == 5.0 || p.mark is .down)
 }
 
 test "a gap in the past" {
   let points =
-    period_points(calculator([(0, .up, 1.0), (30, .up, 2.0)]), .hours_3, interval: 60, now: noon.plus(30min))
+    period_points(calculator([(0, .up, 1.0), (30, .up, 2.0)]), .hours_3, interval: 60, now: noon + 30min)
   expect points.map(p => p.average) == [1.0, none, none, 2.0]
-  expect points.map(p => p.at) == [noon, noon.plus(1min), noon.plus(29min), noon.plus(30min)]
+  expect points.map(p => p.at) == [noon, noon + 1min, noon + 29min, noon + 30min]
 }
 
 test "round numbers beside the chart" {
@@ -241,8 +241,8 @@ test "round numbers beside the chart" {
 }
 
 test "marks below the chart are full hours of the place" {
-  let marks = time_marks(noon.plus(7min), noon.plus(6h), offset: 30min, about: 6)
-  expect marks.map(m => m.since(noon) / 1h) == [0.5, 1.5, 2.5, 3.5, 4.5, 5.5]
-  expect time_marks(noon, noon.plus(20min), offset: 0h, about: 4).count == 5
+  let marks = time_marks(noon + 7min, noon + 6h, offset: 30min, about: 6)
+  expect marks.map(m => (m - noon) / 1h) == [0.5, 1.5, 2.5, 3.5, 4.5, 5.5]
+  expect time_marks(noon, noon + 20min, offset: 0h, about: 4).count == 5
   expect time_marks(noon, noon, offset: 0h, about: 4) == [noon]
 }

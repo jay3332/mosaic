@@ -232,7 +232,10 @@ fn needs(part: &Part) -> bool {
         PartKind::Event => !part.text.contains(&format!("{}?", part.name)),
         // A `match` has to have every case, and a stand-in for a service every function.
         PartKind::Case | PartKind::Func => true,
-        PartKind::State | PartKind::Computed | PartKind::Const | PartKind::Token => false,
+        // Only in a trait one of them can be without what it is.
+        PartKind::Const => part.value.is_none(),
+        PartKind::Type => !part.text.contains(" = "),
+        PartKind::State | PartKind::Computed | PartKind::Token => false,
     }
 }
 

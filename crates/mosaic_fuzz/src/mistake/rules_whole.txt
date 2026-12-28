@@ -101,6 +101,8 @@ Text("alpha", color: raw «‹#000000¦#eeeeee›», background: raw #ffffff)
 Button(label: «"‹alpha¦charlie›"», on click => {}) { "alpha" }
 === access.only_drag warning
 component Alpha { state a = 0px; Box(width: 40px, height: 40px, offset_x: a, «on drag(d) => a += d.‹position¦delta›.x») }
+=== focus.no_view warning
+component Alpha { consume focus; Column { Box(id: "‹bravo¦charlie›", focusable: true) { "a" }; Button(on click => focus.to(«"bravo"»)) { "b" } } }
 === key_up.unused warning view
 Box(focusable: true, ‹on key(k) => k.is(.up), ¦›«on key_up(k) => print(k.text)»)
 === access.heading_jump warning view

@@ -40,7 +40,7 @@ const pages = 387
 export component App {
   state page = 1
   computed left = pages - page
-  computed part = 1x * (float(page) / float(pages))
+  computed part = Ratio.of(page, pages)
 
   Column(pad: space.xl, gap: space.lg, max_width: 480px) {
     Text(if left == 0 { "Finished!" } else { "$left pages to go" }, font: font.heading)
@@ -60,7 +60,7 @@ export component App {
 - `if … { … } else { … }` gives one of two values. It works wherever a value is needed.
 - `disabled: left == 0` turns the button off when there is nothing left to read. `==` asks whether two things are equal.
 - `min(page + 10, pages)` is the smaller of two numbers, so the last click doesn't go past the end.
-- `float(page) / float(pages)` is a division with a fraction as its result. `1x *` makes a ratio of it, like `50%`, which is what a bar wants. [The next chapter](04-values.md) has more about numbers.
+- `Ratio.of(page, pages)` is the share that has been read, such as `50%`, which is what a bar wants. `page / pages` would be 0 until the last page, because a division of two whole numbers gives a whole number. [The next chapter](04-values.md) has more about numbers.
 
 The rule of thumb: **remember as little as possible, calculate the rest**.
 

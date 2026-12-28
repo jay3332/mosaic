@@ -495,7 +495,7 @@ app Notes {
     error(
         "route.duplicate",
         "Two pages have one address",
-        "Two items of a `for` give the same address, or one that another route has. Only one of them could be shown. Addresses that differ only in upper and lower case are one file on many systems, and a file can't be a folder with others in it.",
+        "Two items of a `for` give the same address, or one that another route has. Only one of them could be shown. Addresses that differ only in upper and lower case are one file on many systems, and a file can't be a folder with others in it. A build for the web has files of its own too, such as `/app.js`.",
         r#"
 component Page { property name: string; Text(name) }
 

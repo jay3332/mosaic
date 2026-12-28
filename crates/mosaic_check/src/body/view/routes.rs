@@ -234,11 +234,12 @@ impl<'a> Body<'_, 'a> {
                     if self.is_near(of) {
                         return true;
                     }
-                    match self.c.lookup(module, of).map(|e| e.def) {
-                        Some(Def::Module(of)) => {
-                            let found = self.c.modules[of].names.get(&name.name).map(|e| e.def);
-                            !self.is_view_def(found, name.name)
-                        }
+                    let def = self.c.lookup(module, of).map(|e| e.def);
+                    if let Some(inside) = def.and_then(Def::inside) {
+                        let found = self.c.names_in(inside).get(&name.name).map(|e| e.def);
+                        return !self.is_view_def(found, name.name);
+                    }
+                    match def {
                         Some(Def::Error) => false,
                         Some(_) => true,
                         None => !looks_like_view(name.name),

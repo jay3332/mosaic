@@ -227,7 +227,7 @@ Dot: 1 proved
 
 The program is tried as it starts and at the end of each test, 1280 px wide in light and dark, 320 px wide, and with text at 200%. There it asks for the same problems as `mosaic tree`, and goes through the window with Tab: whether the focus gets out of everything, can be seen, and opens nothing by itself.
 
-In a package it writes `audit.md` and `audit.json`. Only what stands behind `Answer:` in `audit.md` stays when it writes again. An answer is `yes` or `no`, a name and a day. It counts as long as the declarations with these places are the same but for white space. Exit code 1 if something is broken, and with `--complete` also while a question is open. A program with other errors isn't looked at.
+In a package it writes `audit.md` and `audit.json`. Only what stands behind `Answer:` in `audit.md` stays when it writes again, and once the code has changed, the old answer stands there until there is a new one. Places are seen from the folder of the package. An answer is `yes` or `no`, a name and a day. It counts as long as the declarations with these places are the same but for white space. Exit code 1 if something is broken, and with `--complete` also while a question is open. A program with other errors isn't looked at.
 
 ## What changed: `diff`
 
@@ -273,7 +273,7 @@ It looks at:
 
 It doesn't take the states that `test` blocks reach, and tries nothing at the addresses of an app other than its start. `more_to_reach` in JSON says that there is more than it has tried. Where a function computes each pixel, it looks for problems only at the first width, and says so. A fault that needs more than three steps isn't seen, but what has another source is always named: `also changed` has all of it that nothing was seen of.
 
-`--component Entry` compares only one, with all that is different in it, and tries everything there. `--json` has `different` with `kind`, `name`, `how` (`not touched`, `changed`, `new`, `gone`), `source`, `breaks`, `because_of`, `changes`, `more_to_reach`, `differences` (`view`, `what`, `name`, `from`, `to`, `seen`, `source`) and `seen_in`, and besides that `weaker_specs`, `allowed_warnings` (`code`, `reason`, `source`), `also_changed`, `not_compared` and `bytes`. The older version is a copy in a private temporary folder, without links, which is gone afterwards. In `mosaic mcp` it can only have what was in the folder of the server.
+`--component Entry` compares only one, with all that is different in it, and tries everything there. `--json` has `different` with `kind`, `name`, `how` (`not touched`, `changed`, `new`, `gone`), `source`, `breaks`, `because_of`, `changes`, `more_to_reach`, `differences` (`view`, `what`, `name`, `from`, `to`, `seen`, `source`) and `seen_in`, and besides that `weaker_specs`, `allowed_warnings` (`code`, `reason`, `source`), `also_changed`, `not_compared`, `errors_before` (only if something couldn't be compared because of them) and `bytes`. The older version is a copy in a private temporary folder, without links, which is gone afterwards. In `mosaic mcp` it can only have what was in the folder of the server.
 
 Exit code 1 if something stops that didn't stop before, or if a spec promises less and nobody has approved that. A difference by itself is no problem.
 

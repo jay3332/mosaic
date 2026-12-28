@@ -16,6 +16,9 @@ use crate::first::{self, Screen, Wait};
 use crate::js::Script;
 use crate::output::{Made, Options, Output, START, files_of, make_small, script};
 
+/// The page for all places that aren't there, as [`Shown::place`] has it.
+pub(crate) const ELSEWHERE: &str = "/404.html";
+
 /// The places of an app, by how their pages can be made.
 pub(crate) struct Places<'p> {
     /// What stands before all addresses of the program, without a `/` at the end.
@@ -23,6 +26,8 @@ pub(crate) struct Places<'p> {
     pub site: Option<&'p str>,
     /// Those with a page of their own, `/` first, as in [`Route::places`].
     pub fixed: Vec<&'p str>,
+    /// Whether something is shown at `/`. Without a route for it, its page is there for the script only.
+    has_home: bool,
     /// Routes for places that only a browser knows.
     pub named: Vec<&'p Route>,
     /// `/*rest`: what the program shows for all other places.
@@ -42,6 +47,10 @@ impl<'p> Places<'p> {
         let (rest, named): (Vec<&Route>, Vec<&Route>) = open
             .into_iter()
             .partition(|route| route.pattern.starts_with("/*"));
+        let shows_home = |route: &Route| {
+            address::fits(&route.pattern, "/") || route.places.iter().any(|place| place == "/")
+        };
+        let has_home = routes.iter().any(shows_home);
         let mut places = vec!["/"];
         let fixed = fixed.into_iter().flat_map(|route| &route.places);
         places.extend(fixed.map(|place| &**place).filter(|place| *place != "/"));
@@ -53,6 +62,8 @@ impl<'p> Places<'p> {
         Self {
             home: options.base_path.trim_end_matches('/').to_owned(),
             site: app.and_then(|app| app.site.as_deref()),
+            // Without any place that is known, the one page is for all of them.
+            has_home: has_home || places.len() == 1,
             fixed: places,
             named,
             rest: rest.first().copied(),
@@ -80,6 +91,11 @@ impl<'p> Places<'p> {
             return false;
         };
         self.paths.contains(path.trim_end_matches('/'))
+    }
+
+    /// Whether the program shows something at a place with a page of its own.
+    pub fn is_there(&self, place: &str) -> bool {
+        self.has_home || place != "/"
     }
 
     fn has_file(&self, place: &str) -> bool {
@@ -165,7 +181,7 @@ impl<'a, 'p> Looks<'a, 'p> {
         let screen = first::show(self.script, &path).ok()?;
         let other = first::show(self.script, &self.places.path("/-/1")).ok()?;
         (screen == other).then(|| Shown {
-            place: "/404.html",
+            place: ELSEWHERE,
             said: self.said(Some(rest), &path),
             goes_to: (screen.goes_to.clone()).filter(|_| files::only_redirects(self.program, rest)),
             screen: Ok(screen),
@@ -214,6 +230,13 @@ pub(crate) fn with_screens(
         && made.needs.stays.is_empty()
         && lost.is_empty()
         && pages.iter().chain(&elsewhere).all(Shown::is_still);
+    // What only leads on is a page without a script, so it isn't the reason for one.
+    let routes = program.app.iter().flat_map(|app| &app.routes);
+    let redirects = routes.filter_map(|route| files::way_to_redirect(program, route));
+    let redirects: Vec<Span> = redirects.flatten().collect();
+    made.needs
+        .live
+        .retain(|need| !redirects.contains(&need.at) || need.at == Span::default());
     let needs = reasons(&pages, sources, &made, &open, &lost);
     if !has_screens {
         // Then it doesn't need what finds its nodes in a page.
@@ -225,7 +248,7 @@ pub(crate) fn with_screens(
     }
     let mut page = made.page.take().expect("an app has pages");
     let mut output = Output {
-        broken: links::broken(program, sources, &places, &pages),
+        broken: links::broken(program, sources, &places, &pages, elsewhere.as_ref()),
         ..Output::default()
     };
     for shown in &pages {
@@ -251,13 +274,13 @@ pub(crate) fn with_screens(
         );
     }
     let has_routes = program.app.iter().any(|app| !app.routes.is_empty());
-    if has_routes && !places.has_file("/404.html") {
+    if has_routes && !places.has_file(ELSEWHERE) {
         // Where a server gives this page for all places without a file, the program can still show those that it knows.
         let elsewhere = elsewhere.as_ref().filter(|_| places.named.is_empty());
         let html = write.for_others(elsewhere, open.is_empty(), &pages);
         output.add("404.html", html);
     }
-    for (path, text) in files::about_the_site(&places, &pages, program) {
+    for (path, text) in files::about_the_site(&places, &pages) {
         if !places.has_file(&format!("/{path}")) {
             output.add(&path, text);
         }
@@ -291,7 +314,11 @@ impl Write<'_, '_> {
         let screen = shown.screen.as_ref().ok();
         let is_shared = self.is_shared && shown.place == "/";
         let only_at = is_shared.then(|| format!("{}/", self.places.home));
-        let head = self.head(shown, Some(&own));
+        let is_there = self.places.is_there(shown.place);
+        let mut head = self.head(shown, is_there.then_some(own.as_str()));
+        if !is_there && !is_shared && shown.said.is_listed {
+            head.push_str(head::NOT_LISTED);
+        }
         head + &self.body(screen, only_at.as_deref())
     }
 
@@ -319,9 +346,12 @@ impl Write<'_, '_> {
         let mut link = String::new();
         attribute(&mut link, "href", &format!("{}/", self.places.home));
         let title = escaped(&self.page.title, false);
-        let body = format!(
-            "<main style=\"padding:2rem;text-align:center\"><h1>404</h1><a{link}>{title}</a></main>"
-        );
+        let home = match self.places.is_there("/") {
+            true => format!("<a{link}>{title}</a>"),
+            false => title,
+        };
+        let body =
+            format!("<main style=\"padding:2rem;text-align:center\"><h1>404</h1>{home}</main>");
         let head = self.page.before_script("404", None, head::NOT_LISTED);
         [head.as_str(), &self.page.body, &body].concat()
     }

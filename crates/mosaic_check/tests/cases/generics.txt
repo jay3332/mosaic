@@ -94,7 +94,7 @@ const b = sum(["a"])
 trait Zero { static func zero() -> Self }
 extend int: Zero { static func zero() -> int = 0 }
 >> extend.clash 2:32 `zero`: `int` already has a member with the name `zero`
->>   collections.mos `zero`: the other one is here
+>>   num.mos `zero`: the other one is here
 
 ## a trait with a default that uses the other functions
 trait Animal {
@@ -113,6 +113,7 @@ trait Animal { func name() -> string }
 func all(xs: List<Animal>) -> List<string> = xs.map(x => x.name())
 >> type.not_a_type 2:19 `Animal`: `Animal` is a trait, not a type
 >>   note: to take every type that has the trait, use a type parameter: `func f<T: Animal>(value: T)`
+>>   note: for values of several types side by side, declare an enum with a case for each: `case circle(Circle)`
 
 ## results of generic functions as arguments
 func pick<T>(ok: bool, a: T, b: T) -> T = if ok { a } else { b }
@@ -279,7 +280,7 @@ func sum(xs: List<Wrapped>) -> Wrapped = xs.sum()
 >> type.not_describable 5:35 `x`: a `T` has no text
 >>   fix (likely): ask for it with the bound `T: Describable`: 5:12 `` -> `: Describable`
 >> generic.missing 8:38 `sum`: `sum` needs the trait `Summable`, which `T` doesn't have
->>   fix (likely): ask for it with the bound `T: Summable`: 8:13 `` -> `: Summable`
+>>   fix (likely): ask for it with the bound `T: Summable`: 1:1 `` -> `import std.num.{Summable}\n\n`, 8:13 `` -> `: Summable`
 >> type.not_equatable 11:28 `a == b`: two values of type `T` can't be compared with `==`
 >>   fix (likely): ask for it with the bound `T: Equatable`: 10:9 `` -> `: Equatable`
 >> generic.missing 12:47 `contains`: `contains` needs the trait `Equatable`, which `U` doesn't have
@@ -399,7 +400,7 @@ trait Keyed { func key() -> string }
 struct User { id: int }
 extend User: Keyed { func key() -> int = "user/$id" }
 func main() { print(User(1).key()) }
->> trait.missing_function 3:36 `int`: the result of `key` must be `string`
+>> trait.missing_member 3:36 `int`: the result of `key` must be `string`
 >>   1:20 `key`: `Keyed.key` is declared here
 >>   fix (likely): change it to `string`: 3:36 `int` -> `string`
 

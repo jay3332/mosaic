@@ -5,6 +5,7 @@ use std::fmt::Write;
 use mosaic_base::Symbol;
 use mosaic_ir::{Const, Expr, ExprKind, FuncBody, IntTy, Ty, TyId};
 
+use super::held::plain;
 use super::value::{Own, Val};
 use super::{Aside, Fun};
 use crate::context::Cx;
@@ -156,9 +157,8 @@ impl Cx<'_> {
     pub(crate) fn is_static(&self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Const(_) | ExprKind::None => true,
-            ExprKind::Struct(parts) | ExprKind::Tuple(parts) => {
-                parts.iter().all(|p| self.is_static(p))
-            }
+            ExprKind::Struct(parts) | ExprKind::Tuple(parts) => (parts.iter().enumerate())
+                .all(|(i, part)| self.is_static_in(part, self.field_in(e, i))),
             ExprKind::Variant(case, parts) => {
                 let boxes = match self.program.types.get(self.layouts.base(e.ty)) {
                     Ty::Enum(id, _) => {
@@ -189,6 +189,51 @@ impl Cx<'_> {
         }
     }
 
+    /// The type that a part of a struct or a tuple has where it lies.
+    fn field_in(&self, whole: &Expr, i: usize) -> TyId {
+        match &self.layouts.get(whole.ty).repr {
+            Repr::Struct(id) => self.layouts.field_ty(*id, i as u32),
+            Repr::Tuple(parts) => parts[i],
+            _ => whole.ty,
+        }
+    }
+
+    /// The same for what goes into a place of this type, where a list can lie in it.
+    fn is_static_in(&self, e: &Expr, ty: TyId) -> bool {
+        let Repr::Fixed { item, count, .. } = self.layouts.get(ty).repr else {
+            return self.is_static(e);
+        };
+        match &plain(e).kind {
+            ExprKind::List(items) => {
+                items.len() == count as usize && items.iter().all(|e| self.is_static_in(e, item))
+            }
+            ExprKind::Const(Const::Bytes(bytes)) => bytes.len() == count as usize,
+            _ => false,
+        }
+    }
+
+    /// The initializer of static data in a place of this type.
+    fn initial_in(
+        &self,
+        needs: &mut Needs,
+        before: &mut Vec<String>,
+        name: &str,
+        e: &Expr,
+        ty: TyId,
+    ) -> String {
+        let Repr::Fixed { item, .. } = self.layouts.get(ty).repr else {
+            return self.initial(needs, before, name, e);
+        };
+        let items: Vec<String> = match &plain(e).kind {
+            ExprKind::List(items) => (items.iter())
+                .map(|e| self.initial_in(needs, before, name, e, item))
+                .collect(),
+            ExprKind::Const(Const::Bytes(bytes)) => bytes.iter().map(u8::to_string).collect(),
+            _ => vec!["0".into()],
+        };
+        format!("{{{{{}}}}}", items.join(", "))
+    }
+
     /// The initializer of static data. Lists in it are declared first, in `before`, with names that start with `name`.
     pub(crate) fn initial(
         &self,
@@ -213,9 +258,8 @@ impl Cx<'_> {
             },
             ExprKind::Struct(parts) if parts.is_empty() => "{0}".into(),
             ExprKind::Struct(parts) | ExprKind::Tuple(parts) => {
-                let mut parts: Vec<String> = parts
-                    .iter()
-                    .map(|p| self.initial(needs, before, name, p))
+                let mut parts: Vec<String> = (parts.iter().enumerate())
+                    .map(|(i, p)| self.initial_in(needs, before, name, p, self.field_in(e, i)))
                     .collect();
                 // They have no names here, so they stand as in memory.
                 if let Repr::Struct(id) = layout.repr {

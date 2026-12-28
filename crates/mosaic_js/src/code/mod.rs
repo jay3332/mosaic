@@ -830,6 +830,7 @@ type Defaults = IndexVec<ServiceId, Option<CompId>>;
 fn defaults(program: &Program, is_test: bool) -> Defaults {
     let stand_in = |id: ServiceId, service: &Service| {
         let name = match service.name.as_str() {
+            _ if !service.is_library => return None,
             "clock" => "TestClock",
             "random" => "TestRandom",
             _ => return None,

@@ -2,7 +2,7 @@
 
 import frame.midend.{Midend}
 import frame.pointing.{Pointing}
-import frame.puzzle.{Input, Params, Puzzle}
+import frame.puzzle.{Input, Puzzle}
 
 /// How large a tile gets at most. A small puzzle would look silly on a large screen.
 const largest_tile: px = 112px
@@ -16,8 +16,8 @@ export func tile_in(room: Size, extent: (float, float)) -> int {
 }
 
 /// Who shows it listens to `key`, which comes here first when the picture has the focus.
-export component Board<P: Params, S: Puzzle<P, U>, U> {
-  property game: Midend<P, S, U>
+export component Board<S: Puzzle> {
+  property game: Midend<S>
   event input(input: Input)
 
   state pointing = Pointing()

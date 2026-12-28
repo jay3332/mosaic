@@ -13,14 +13,10 @@ export func game_key(word: string) -> string = "game/$word"
 func preferences_key(word: string) -> string = "preferences/$word"
 
 /// The game that was left, or a new one.
-func remembered<P: Params, S: Puzzle<P, U>, U>(
-  saved: string?,
-  choices: string?,
-  seed: string,
-) -> Midend<P, S, U> {
-  var game: Midend<P, S, U> = made(P.standard(), P.standard(), seed)
+func remembered<S: Puzzle>(saved: string?, choices: string?, seed: string) -> Midend<S> {
+  var game: Midend<S> = made(S.Params.standard(), S.Params.standard(), seed)
   if let text = saved {
-    let opened: Result<Midend<P, S, U>, SaveError> = game_from(text)
+    let opened: Result<Midend<S>, SaveError> = game_from(text)
     if let .ok(old) = opened { game = old }
   }
   if let text = choices { game.read_preferences(text) }
@@ -34,7 +30,7 @@ enum Panel {
   case help
 }
 
-export component GameTable<P: Params, S: Puzzle<P, U>, U> {
+export component GameTable<S: Puzzle> {
   consume clock
   consume random
   consume storage
@@ -44,7 +40,7 @@ export component GameTable<P: Params, S: Puzzle<P, U>, U> {
   consume router
   consume toasts
 
-  state game: Midend<P, S, U> =
+  state game: Midend<S> =
     remembered(storage.get(game_key(about.word)), storage.get(preferences_key(about.word)), fresh_seed())
   state panel: Panel? = none
   state has_menu = false
@@ -118,7 +114,7 @@ export component GameTable<P: Params, S: Puzzle<P, U>, U> {
     return true
   }
 
-  func start(params: P) {
+  func start(params: S.Params) {
     game.params = params
     do(.new_game)
   }
@@ -151,7 +147,7 @@ export component GameTable<P: Params, S: Puzzle<P, U>, U> {
   async func load() {
     let chosen = await files.choose(types: ["sav"])
     let .file(_, data) = chosen.first else { return }
-    let opened: Result<Midend<P, S, U>, SaveError> = game_from(string.from_bytes(data) ?? "")
+    let opened: Result<Midend<S>, SaveError> = game_from(string.from_bytes(data) ?? "")
     match opened {
       case ok(next) {
         game = next.with_choices_of(game)
@@ -188,7 +184,7 @@ export component GameTable<P: Params, S: Puzzle<P, U>, U> {
     ) {
       IconButton(icon: .arrow_back, label: "All games", on click => leave())
       Heading(about.name, level: 1, font: font.heading)
-      Sizes<P>(params: game.params, on pick(params) => start(params), on custom => show(.custom))
+      Sizes<S.Params>(params: game.params, on pick(params) => start(params), on custom => show(.custom))
       Spacer()
       if is_wide {
         Button(use Quiet, icon: .rotate_ccw, disabled: !game.can_restart, on click => do(.restart)) {

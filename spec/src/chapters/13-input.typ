@@ -117,7 +117,7 @@ When a press with the primary button or a finger ends without a claim and withou
 
 An `href` that is followed is either a path, which begins with `/` and not with `//` or `/\`, or an address that begins with `http:`, `https:`, `mailto:`, `tel:` or `sms:`, in small or capital letters, with something behind it that isn't a space. Spaces around it don't count. With any other address, or one that contains a control character, a link leads nowhere: a click does only what its handler does. This holds on every target, also where the target would follow such a link by itself, because programs show addresses that others have written.
 
-#error-rule("link.nowhere", severity: "warning")[An address is written out, or begins with something that is, and leads nowhere, whatever follows. This is the value of an `href`, or of the argument of `window.open_url`, which opens no path either. An empty text is allowed: there is no link then.]
+#error-rule("link.nowhere", severity: "warning")[An address is written out, or begins with something that is, and leads nowhere, whatever follows. This is the value of an `href`, or of the argument of `window.open_url`, which opens no path either. The `to` of a `Redirect` leads nowhere if it is outside of the program. An empty text is allowed: there is no link then.]
 
 So a press can be taken back by moving away before letting go. A button inside a link or a clickable row is clicked alone, and the link isn't followed.
 If the platform opens links in another window or tab with a modifier key, it does that instead of both steps.
@@ -221,6 +221,7 @@ A key can so do one thing only. Left and Right are those of the keyboard, and Ri
 `command` is whether Command is held on Apple systems, and Control elsewhere.
 
 `k.shortcut(s)` is `true` if `command` holds, and $s$ is `base` while Alt isn't held, or $s$ is `text` and that is another character than `base`. So `"s"` is the same key with and without Shift, and `">"` is found on every keyboard, whatever has to be held to type it.
+`k.types(s)` is `true` if $s$ is `text`, and neither `command` holds nor Control or Meta is held.
 
 #note[Handlers come before typing. A handler around a text field that uses the letter "s" keeps it from being typed. `k.shortcut("s")` doesn't have this problem.]
 
@@ -288,10 +289,11 @@ The item that Tab goes to is the first of these that exists:
 
 A group that gets the focus from code, as below, or a view with a group in it whose first view with a possible focus is an item, gives it to the same one. If an item has it already, it stays there.
 
-Inside, Down goes to the next item in a `.vertical` group, Right in a `.horizontal` one, and both do in a `.both` one. Up and Left go to the previous one. After the last item comes the first. Home and End go to the first and the last.
+Inside, the items are in the order of the tree, whatever their `tab_index`. Down goes to the next one in a `.vertical` group, Right in a `.horizontal` one, and both do in a `.both` one. Up and Left go to the previous one. After the last item comes the first. Home and End go to the first and the last.
 If the focused item is a `TextInput`, only Up and Down do this, and only if it has a single line.
 
 *Moving it from code.* `focus.to("id")` acts when the views have been updated at the end of the turn. It looks for the first view in the order of the tree that has this `id` and belongs to the component that calls, or that attaches the gesture that does: the views that it makes itself, in its layers too, and the root views of the components that it uses, as in `SearchField(id: "search")`, but nothing else inside of those. If that can't have the focus, the first view in it that can is taken. If there is none, nothing happens.
+#error-rule("focus.no_view", severity: "warning")[The `id` in a call of `focus.to` in a component is written out, and no view has it that the call could find. Nothing is reported if one of the `id`s that it looks at is computed, or if the outermost view of the component can get one from outside.]
 The last call in a turn wins. If it finds no view, it is as if the turn had no call. Without a call, the first new view with `autofocus` gets the focus that can have it, or has a view in it that can: then the first of these is taken, as with `focus.to`. So `autofocus` works on a use of a component. It counts only when the view is made.
 
 If the view with the focus is removed or can't have it any longer, nothing has the focus after the turn.

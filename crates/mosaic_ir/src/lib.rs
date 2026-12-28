@@ -136,6 +136,8 @@ pub struct Program {
     pub tokens: IndexVec<TokenId, Token>,
     /// Themes that can be used at run time.
     pub themes: IndexVec<ThemeId, Theme>,
+    /// Those of them that count without an [`App`].
+    pub usual: Usual,
     /// Foreign libraries.
     pub externs: IndexVec<ExternId, Extern>,
     /// Kernels.
@@ -153,6 +155,40 @@ pub struct Program {
     pub languages: Vec<Symbol>,
     /// Comments and defaults, for a program that reads its arguments. Not used after [`mono`].
     pub shown: shape::Sources,
+}
+
+/// The themes of a program without an [`App`]. They are those of the library, whatever themes with the same names the program has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Usual {
+    /// For windows.
+    pub light: ThemeId,
+    /// For windows when dark colors are preferred. The same as `light` if there is none of its own.
+    pub dark: ThemeId,
+    /// For terminals.
+    pub terminal: ThemeId,
+    /// For terminals when dark colors are preferred.
+    pub terminal_dark: ThemeId,
+}
+
+impl Default for Usual {
+    /// The first theme for everything, as in a program with one.
+    fn default() -> Self {
+        let first = ThemeId(0);
+        Self {
+            light: first,
+            dark: first,
+            terminal: first,
+            terminal_dark: first,
+        }
+    }
+}
+
+impl Program {
+    /// The service of the library with a name, which isn't one that the program itself calls so.
+    pub fn library_service(&self, name: &str) -> Option<(ServiceId, &Service)> {
+        let mut services = self.services.iter_enumerated();
+        services.find(|(_, service)| service.is_library && service.name == name)
+    }
 }
 
 /// Well-known declarations of the standard library, by name: `Result`, `Load`, `Font`, `Pointer`, …
@@ -240,6 +276,42 @@ pub struct GenericParam {
     pub name: Symbol,
     /// Traits it must implement, with their type arguments.
     pub bounds: Vec<(TraitId, Vec<TyId>)>,
+    /// Whether it is written or stands for a type of a trait.
+    pub origin: Origin,
+}
+
+impl GenericParam {
+    /// One that is written.
+    pub fn written(name: Symbol, bounds: Vec<(TraitId, Vec<TyId>)>) -> Self {
+        Self {
+            name,
+            bounds,
+            origin: Origin::Written,
+        }
+    }
+
+    /// Whether it stands in the `< >` of its declaration.
+    pub fn is_written(&self) -> bool {
+        self.origin == Origin::Written
+    }
+}
+
+/// Where a type parameter comes from. Those that aren't written stand behind those that are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    /// It stands in the `< >`.
+    Written,
+    /// `type Item` of the trait that has it. Implementations say what it is.
+    Own,
+    /// `S.Item`, which follows from what `S` is.
+    Of {
+        /// The number of `S`.
+        param: u32,
+        /// The trait that has the type.
+        of: TraitId,
+        /// Its place among the type arguments of the trait.
+        index: u32,
+    },
 }
 
 /// A local variable.
@@ -262,6 +334,8 @@ pub struct Service {
     pub name: Symbol,
     /// Where it is declared.
     pub span: Span,
+    /// The library declares it.
+    pub is_library: bool,
     /// Functions callers can use. Bodies are [`FuncBody::None`].
     pub methods: Vec<FuncId>,
     /// `state` and `computed` that consumers can read.
@@ -316,12 +390,20 @@ impl Context {
 /// A theme token, or a pure expression over tokens such as `color.accent.lighter(0.05)`.
 #[derive(Clone, Debug)]
 pub struct Token {
-    /// `color.accent`; derived ones have a made-up unique name.
+    /// `color.accent`; derived ones have a made-up unique name. `kit/color.accent` is one that a package has beside that of the library.
     pub name: Symbol,
     /// Its type.
     pub ty: TyId,
     /// The expression, for derived tokens.
     pub derived: Option<Expr>,
+}
+
+impl Token {
+    /// Its name as code writes it, without the package.
+    pub fn written(&self) -> &'static str {
+        let name = self.name.as_str();
+        name.split_once('/').map_or(name, |(_, name)| name)
+    }
 }
 
 /// A theme.

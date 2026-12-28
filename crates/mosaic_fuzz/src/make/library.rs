@@ -58,7 +58,7 @@ impl Gen {
         ]);
         match way {
             0 => {
-                let ty = self.matching_type(Self::is_equatable);
+                let ty = self.matching_open(Self::is_equatable);
                 let mut a = self.fixed_of(&ty, d);
                 let b = self.expr(&ty, d);
                 // On its own, `Convert` has the type below, and the two still have one in common
@@ -75,7 +75,7 @@ impl Gen {
             }
             1 => {
                 let ty =
-                    self.matching_type(|g, t| g.is_comparable(t) && !matches!(t, Type::Float32));
+                    self.matching_open(|g, t| g.is_comparable(t) && !matches!(t, Type::Float32));
                 let a = self.fixed_of(&ty, d);
                 let b = self.expr(&ty, d);
                 let b = if matches!(super::own::own(&b), super::own::Own::Not) {
@@ -755,7 +755,7 @@ impl Gen {
                     parts.push(Piece::Text(text));
                 }
             }
-            let ty = self.matching_type(Self::is_describable);
+            let ty = self.matching_open(Self::is_describable);
             let value = self.alone_of(&ty, d);
             parts.push(Piece::Value(value));
         }
@@ -885,8 +885,10 @@ impl Gen {
                     let of = self.matching_type(Self::is_codable);
                     let value = self.alone_of(&of, d);
                     let mut e = self.static_call(None, "json.encode", vec![value], ty);
+                    // In a page, a field with one line leaves line breaks out.
                     if let Kind::LibraryStatic { args, .. } = &mut e.kind
                         && self.chance(20)
+                        && self.set.measures
                     {
                         args.push(LibArg {
                             label: Some("pretty"),

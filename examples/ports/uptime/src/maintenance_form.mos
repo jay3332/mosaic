@@ -28,7 +28,7 @@ export component MaintenanceForm {
     // A new one is for the next hour
     if draft.first == none && draft.strategy is .single && task is .add {
       draft.first = Moment.at(wall.now, offset)
-      draft.last = Moment.at(wall.now.plus(1h), offset)
+      draft.last = Moment.at(wall.now + 1h, offset)
     }
   }
 
@@ -130,7 +130,7 @@ export component MaintenanceForm {
                 use Small,
                 disabled: draft.first == none,
                 on click =>
-                  draft.last = draft.first.map(m => Moment.at(m.instant(offset).plus(1min * length), offset)),
+                  draft.last = draft.first.map(m => Moment.at(m.instant(offset) + 1min * length, offset)),
               ) { texts.minutes_or_hours(length) }
             }
           }

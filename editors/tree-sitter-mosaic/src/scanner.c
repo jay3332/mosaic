@@ -379,7 +379,7 @@ static enum Follower follower_of(const char *word) {
         "platform", "private", "property", "provide",  "pure",    "render",  "service", "state", "static",  "template",
         "theme",  "type",      "use",
     };
-    static const char *const BEFORE_VALUES[] = {"bind", "expect", "raw", "watch", "when"};
+    static const char *const BEFORE_VALUES[] = {"bind", "expect", "key", "raw", "watch", "when"};
     if (IS_ANY_OF(word, BEFORE_NAMES)) {
         return NAME_FOLLOWS;
     }

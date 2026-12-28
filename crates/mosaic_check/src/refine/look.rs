@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use mosaic_base::Symbol;
 
 use super::constant::Number;
+use super::part::Part;
 use super::term::{
     Arith, Compare, HIDDEN, ITEMS, Info, Kind, Node, Refinement, Stability, Term, Terms, operands,
 };
@@ -93,29 +94,32 @@ impl Terms {
             .any(|part| matches!(self.node(*part), Node::Name(name) if wanted(*name)))
     }
 
-    /// Whether a term is about one of these variables, or about a state if `states`. What is derived from states counts for each of them.
-    pub fn is_about(&self, term: Term, variables: &[Term], states: bool) -> bool {
-        let names: Vec<u32> = variables.iter().filter_map(|v| self.variable(*v)).collect();
-        let mut of_states = names.iter().map(|name| self.stability(*name));
+    /// Whether a term is about one of these parts of variables, or about a state if `states`. What is derived from states counts for each of
+    /// them.
+    pub fn is_about(&self, term: Term, parts: &[Part], states: bool) -> bool {
+        let mut of_states = parts.iter().map(|part| self.stability(part.variable));
         let states_change = states || of_states.any(|of| of == Stability::State);
-        self.mentions(term, |name| {
-            names.contains(&name)
-                || match self.stability(name) {
+        parts.iter().any(|part| self.touches(term, part))
+            || states_change
+                && self.mentions(term, |name| match self.stability(name) {
                     Stability::State => states,
-                    Stability::Derived => states_change,
+                    Stability::Derived => true,
                     Stability::Fixed | Stability::Variable => false,
-                }
-        })
+                })
     }
 
-    /// The name in a term that makes it one that [`Self::is_about`] finds.
-    pub(super) fn changed_in(&self, term: Term, variables: &[Term], states: bool) -> Option<Term> {
-        if !self.is_about(term, variables, states) {
+    /// The name or the field in a term that makes it one that [`Self::is_about`] finds.
+    pub(super) fn changed_in(&self, term: Term, parts: &[Part], states: bool) -> Option<Term> {
+        if !self.is_about(term, parts, states) {
             return None;
         }
-        let mut parts = self.within([term]).into_iter();
-        parts.find(|part| {
-            matches!(self.node(*part), Node::Name(_)) && self.is_about(*part, variables, states)
+        let mut changed = parts.iter();
+        let itself = changed.find_map(|part| self.find_part(term, part));
+        itself.or_else(|| {
+            let mut names = self.within([term]).into_iter();
+            names.find(|name| {
+                matches!(self.node(*name), Node::Name(_)) && self.is_about(*name, parts, states)
+            })
         })
     }
 

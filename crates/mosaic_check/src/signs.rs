@@ -3,12 +3,12 @@
 use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{FuncId, Local, TraitId, Ty, TyId, TypeTable};
+use mosaic_ir::{FuncId, Local, Origin, TraitId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, is_sign};
 
 use crate::checker::Checker;
 use crate::decl::{
-    ExtendId, FuncInfo, Head, MemberId, MemberKind, Owner, ParamSig, Sig, TypeParams,
+    ExtendId, FuncInfo, Head, MemberId, MemberKind, Owner, ParamSig, Sig, Source, TypeParams,
 };
 use crate::hash::Set;
 use crate::index::DefinitionId;
@@ -438,6 +438,68 @@ impl<'a> Checker<'a> {
         None
     }
 
+    /// Reports a sign that the type has already for the operand of a trait, but with another result: `*` gives a `Total`, and nobody has
+    /// written `type Output = Total`.
+    fn other_result(
+        &mut self,
+        block: ExtendId,
+        of: TraitId,
+        args: &[TyId],
+        method: FuncId,
+    ) -> bool {
+        let want = self.sig(method);
+        let sign = want.name;
+        let extend = &self.extends[block];
+        let (this, ast) = (extend.ty, extend.ast);
+        let env = Env {
+            module: extend.module,
+            generics: extend.generics.clone().into(),
+            this_trait: None,
+        };
+        if !is_sign(sign.as_str()) || self.wrong_signs.contains(&method) {
+            return false;
+        }
+        let operand = want.params.first().map(|p| p.ty);
+        let operand = operand.map(|ty| self.subst(ty, args, Some(this)));
+        let ret = self.subst(want.ret, args, Some(this));
+        let all = self.sign_funcs(this, sign, want.params.len(), false, &env);
+        let same = all.iter().find(|f| f.operand == operand);
+        let (Some(same), Some(ast)) = (same, ast) else {
+            return false;
+        };
+        if same.ret == ret || self.has_error(ret) || self.has_error(same.ret) {
+            return false;
+        }
+        let place = self.program.funcs[same.func].span;
+        let (shown, found) = (self.show(this), self.show(same.ret));
+        let trait_name = self.program.traits[of].name;
+        let mut diagnostic = Diagnostic::error(
+            "trait.missing_member",
+            ast.ty.span,
+            format!(
+                "`{sign}` of a `{shown}` gives a `{found}`, and with `{trait_name}` it must be a `{}`",
+                self.show(ret)
+            ),
+        )
+        .label(place, "the sign is declared here");
+        // `-> Output`
+        if let Ty::Param(at, _) = *self.kind(want.ret)
+            && let Some(param) = self.program.traits[of].generics.get(at as usize)
+            && param.origin == Origin::Own
+        {
+            let name = param.name.as_str().rsplit('.').next().unwrap_or_default();
+            diagnostic = self.with_given(
+                diagnostic,
+                FixStatus::Certain,
+                ast,
+                Symbol::new(name),
+                &found,
+            );
+        }
+        self.report(diagnostic);
+        true
+    }
+
     /// Finds the functions that implementations leave out: signs that the type has already, and defaults. Reports the others.
     pub fn left_out(&mut self, left: Left) {
         let block = left.block;
@@ -453,8 +515,15 @@ impl<'a> Checker<'a> {
                 self.program.impls[left.index].methods[i] = func;
                 continue;
             }
-            let ast = self.funcs[method].source.func();
-            if ast.is_none_or(|f| f.body.is_none()) && !self.wrong_signs.contains(&method) {
+            if self.other_result(block, of, &args, method) {
+                continue;
+            }
+            let is_there = match self.funcs[method].source {
+                Source::Func(ast) => ast.body.is_some(),
+                Source::Value(_) => true,
+                _ => false,
+            };
+            if !is_there && !self.wrong_signs.contains(&method) {
                 missing.push(method);
             }
         }
@@ -510,6 +579,7 @@ impl<'a> Checker<'a> {
             if sig.this.is_none()
                 || sig.params.len() != operands
                 || self.wrong_signs.contains(&func)
+                || self.is_sign_of_language(ty, of)
                 || !self.is_trait_known(ty, of, Written::Dotted, env)
             {
                 continue;
@@ -536,6 +606,20 @@ impl<'a> Checker<'a> {
             }
         }
         found
+    }
+
+    /// Whether `std.num` says that a type has a trait for a sign. This only writes down for generic code what the language does with the
+    /// type, and the operators of `Body` know that better: `n * x` isn't there for an `int` and a `float`.
+    fn is_sign_of_language(&self, ty: TyId, of: TraitId) -> bool {
+        let Some(module) = self.traits[of].map(|place| place.module) else {
+            return false;
+        };
+        self.modules[module].is_std
+            && self.extends.iter().any(|extend| {
+                extend.module == module
+                    && extend.ty == ty
+                    && extend.implements.as_ref().is_some_and(|(id, _)| *id == of)
+            })
     }
 
     /// Whether a type has a function for a sign that is reported, so that nothing has to be said where it is used.

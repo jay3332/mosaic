@@ -104,7 +104,7 @@ export extend SyncUp {
     id: Id("design"),
     attendees: people(["Blob", "Blob Jr", "Blob Sr", "Blob Esq", "Blob III", "Blob I"]),
     duration: 60s,
-    meetings: [Meeting(id: Id("first"), date: now.plus(-1h * 24 * 7), transcript: lorem_ipsum)],
+    meetings: [Meeting(id: Id("first"), date: now - 1h * 24 * 7, transcript: lorem_ipsum)],
     theme: .orange,
     title: "Design",
   )

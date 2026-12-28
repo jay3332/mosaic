@@ -6,6 +6,7 @@ use crate::ast::*;
 use crate::eval::Eval;
 use crate::program::{LOAD, LOADING, READY};
 use crate::ui::*;
+use crate::value::Value;
 
 /// Names of keys that do nothing here but move the focus.
 const TEXTS: &[&str] = &["", "a", "hi", "x1", "one two", "é", "12", "\"", "ä🙂"];
@@ -210,7 +211,7 @@ impl Gen {
                     .zip(args.iter().cloned())
                     .collect();
                 for (i, field) in fields.iter().enumerate() {
-                    if field.ty.with(&given) == *ty {
+                    if self.p.filled(&field.ty, &given) == *ty {
                         found.push(Place {
                             root,
                             path: vec![Step::Field(*def, i)],
@@ -381,7 +382,21 @@ impl Gen {
         })
     }
 
+    /// `key value { … }`, which is what a `for` over a list of one with this key is.
+    fn key_view(&mut self, depth: u32) -> View {
+        let ty = self.matching_type(|g, t| g.is_equatable(t));
+        let key = self.alone_of(&ty, 1);
+        let one = Expr::new(
+            Kind::List(vec![Expr::lit(Value::Bool(true), Type::Bool)]),
+            Type::Bool.list(),
+        );
+        View::For(Pat::Any, one, Some(key), self.view_block(depth - 1))
+    }
+
     fn items_view(&mut self, depth: u32) -> View {
+        if self.chance(25) {
+            return self.key_view(depth);
+        }
         let item = self.item_type();
         let list = self.alone_of(&item.clone().list(), 1);
         self.scoped(|g| {
@@ -477,6 +492,9 @@ impl Gen {
         self.add_trace();
         let count = self.rng.below(size + 1);
         self.add_types(count);
+        if self.has.members && self.chance(50) {
+            self.add_family();
+        }
         for _ in 0..self.rng.below(2) {
             self.add_const();
         }

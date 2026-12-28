@@ -699,7 +699,7 @@ impl<'a> Body<'_, 'a> {
             _ => false,
         };
         if matches!(self.c.kind(ty), Ty::View | Ty::Str)
-            || !self.c.prelude.get(&name).is_some_and(is_component)
+            || !self.c.library.get(&name).is_some_and(is_component)
         {
             return false;
         }

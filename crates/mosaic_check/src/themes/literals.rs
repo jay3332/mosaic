@@ -1,6 +1,6 @@
 //! Values that are written out where the theme has something, and which token comes closest.
 
-use mosaic_base::{Diagnostic, FixStatus, Idx, Span, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::const_intrinsics::{chroma, color_hex, hue, lightness};
 use mosaic_ir::opt::evaluate::Evaluator;
 use mosaic_ir::{Const, Conversion, Expr, ExprKind, Program, Ty, TyId, TypeTable};
@@ -117,7 +117,7 @@ impl Checker<'_> {
         }
         let mut reports = Vec::new();
         {
-            let base = self.std_theme("Base");
+            let base = self.usual_theme();
             let theme = self.themes.app.map(|app| app.light).or(base);
             // Without all themes, their values aren't known.
             let theme = theme.filter(|id| !self.program.themes[*id].values.is_empty());
@@ -134,6 +134,10 @@ impl Checker<'_> {
                     let is_meant =
                         |(name, _): &(&'static str, _)| is_meant_for(literal.name.as_str(), name);
                     (tokens, others) = tokens.into_iter().partition(is_meant);
+                }
+                // What every program has says nothing about its look.
+                if self.is_strict() && tokens.iter().all(|(_, id)| self.is_plain_token(*id)) {
+                    continue;
                 }
                 let value = values.as_ref().and_then(|values| {
                     let (_, value) = evaluator.in_theme(values, literal.value.as_ref()?);
@@ -208,10 +212,8 @@ impl Checker<'_> {
         if !self.knows_group(module, group) {
             return Vec::new();
         }
-        let tokens = self.tokens.groups[&group].iter();
-        let mut tokens: Vec<_> = tokens.map(|(name, id)| (name.as_str(), *id)).collect();
-        tokens.sort_unstable_by_key(|(_, id)| id.index());
-        tokens
+        let tokens = self.tokens_of_look(module, group).into_iter();
+        tokens.map(|(name, id)| (name.as_str(), id)).collect()
     }
 }
 

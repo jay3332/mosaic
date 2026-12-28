@@ -292,6 +292,18 @@ fn asked(workspace: &Workspace, question: &'static Question, given: Option<&Give
         About::All => Vec::new(),
         About::Uses(names) => uses(workspace, names),
         About::Words(words) => said(workspace, words),
+        About::UsesOrWords(names, words) => {
+            let mut places = uses(workspace, names);
+            let line = |span: &Span| {
+                let file = workspace.sources().file(span.file);
+                (span.file, file.line_col(span.start).line)
+            };
+            // `Link("Pears", href: "/pears")` is one place.
+            let known: Vec<_> = places.iter().map(line).collect();
+            let more = said(workspace, words).into_iter();
+            places.extend(more.filter(|span| !known.contains(&line(span))));
+            places
+        }
     };
     if places.is_empty() && question.about != About::All {
         return match question.about {
@@ -389,11 +401,28 @@ impl Audit<'_> {
 
     /// The two files, each with its name and what is in it.
     pub fn files(&self) -> [(&'static str, String); 2] {
-        [(PAGE, self.page()), (DATA, self.json().pretty() + "\n")]
+        let data = self.data(&|span| self.in_package(span));
+        [(PAGE, self.page()), (DATA, data.pretty() + "\n")]
     }
 
     fn at(&self, span: Span) -> String {
         self.workspace.sources().locate(span)
+    }
+
+    /// A place as the files have it: the same from whichever folder the command runs.
+    fn in_package(&self, span: Span) -> String {
+        let folder = &self.workspace.package().folder;
+        let place = self.workspace.place(span.file);
+        let Some(inside) = place.and_then(|place| place.strip_prefix(folder).ok()) else {
+            return self.at(span);
+        };
+        let parts: Vec<_> = inside.iter().map(|part| part.to_string_lossy()).collect();
+        let at = self
+            .workspace
+            .sources()
+            .file(span.file)
+            .line_col(span.start);
+        format!("{}:{}:{}", parts.join("/"), at.line, at.col)
     }
 
     fn summary(&self) -> String {
@@ -466,11 +495,26 @@ impl Answer for Audit<'_> {
     }
 
     fn json(&self) -> Json {
+        self.data(&|span| self.at(span))
+    }
+
+    fn exit(&self) -> Exit {
+        let is_open = self.complete && self.count(Outcome::Open) > 0;
+        match self.count(Outcome::Broken) > 0 || is_open {
+            true => Exit::Problem,
+            false => Exit::Fine,
+        }
+    }
+}
+
+impl Audit<'_> {
+    /// All of it for programs, with places as `at` writes them.
+    fn data(&self, at: &dyn Fn(Span) -> String) -> Json {
         let rows = self.rows.iter().map(|row| {
             let findings = row.findings.iter().map(|finding| {
                 obj! {
                     "message" => finding.message.as_str(),
-                    "at" => finding.span.map(|span| self.at(span)),
+                    "at" => finding.span.map(at),
                     "seen" => finding.seen.clone(),
                 }
             });
@@ -485,7 +529,7 @@ impl Answer for Audit<'_> {
                 fields.push(("findings".to_owned(), Json::Arr(findings.collect())));
             }
             if let Some(asked) = &row.question {
-                let places: Vec<String> = asked.places.iter().map(|at| self.at(*at)).collect();
+                let places: Vec<String> = asked.places.iter().map(|span| at(*span)).collect();
                 fields.push(("question".to_owned(), asked.ask.into()));
                 fields.push(("places".to_owned(), places.into()));
             }
@@ -495,7 +539,7 @@ impl Answer for Audit<'_> {
             obj! {
                 "code" => one.code.as_str(),
                 "reason" => one.reason.as_str(),
-                "at" => self.at(one.span),
+                "at" => at(one.span),
             }
         });
         obj! {
@@ -509,14 +553,6 @@ impl Answer for Audit<'_> {
             "not_tried" => self.not_tried.clone(),
             "criteria" => Json::Arr(rows.collect()),
             "exceptions" => Json::Arr(exceptions.collect()),
-        }
-    }
-
-    fn exit(&self) -> Exit {
-        let is_open = self.complete && self.count(Outcome::Open) > 0;
-        match self.count(Outcome::Broken) > 0 || is_open {
-            true => Exit::Problem,
-            false => Exit::Fine,
         }
     }
 }

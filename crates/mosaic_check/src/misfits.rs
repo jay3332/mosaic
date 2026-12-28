@@ -169,7 +169,8 @@ impl<'a> Checker<'a> {
             .filter(|n| !n.is_empty());
         names.all(|name| {
             let name = Symbol::new(name);
-            self.modules[module].names.contains_key(&name) || self.prelude.contains_key(&name)
+            self.modules[module].names.contains_key(&name)
+                || self.known_in(module).contains_key(&name)
         })
     }
 }
@@ -187,7 +188,17 @@ fn declared_in<'a>(item: &'a ast::Item, out: &mut Vec<Typed<'a>>) {
         }
         ItemKind::Enum(of) => type_members(&of.members, out),
         ItemKind::Extend(of) => type_members(&of.members, out),
-        ItemKind::Trait(of) => of.funcs.iter().for_each(|func| function(func, out)),
+        ItemKind::Trait(of) => {
+            for member in &of.members {
+                match member {
+                    ast::TraitMember::Type(_) => {}
+                    ast::TraitMember::Const(of) => {
+                        one(of.name.span, &of.ty, of.value.as_ref(), out);
+                    }
+                    ast::TraitMember::Func(func) => function(func, out),
+                }
+            }
+        }
         ItemKind::Component(of) => members(&of.members, out),
         ItemKind::Service(of) => members(&of.members, out),
         ItemKind::Gesture(of) => {
@@ -245,6 +256,7 @@ fn type_members<'a>(members: &'a [TypeMember], out: &mut Vec<Typed<'a>>) {
                 name, ty, value, ..
             } => one(name.span, ty, value.as_ref(), out),
             TypeMember::Func(func) => function(func, out),
+            TypeMember::Type { .. } => {}
         }
     }
 }

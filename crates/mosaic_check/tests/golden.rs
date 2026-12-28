@@ -4,6 +4,8 @@
 //! A program without any must be right, and then its code is validated, made concrete and optimized too.
 //! `UPDATE=1 cargo test -p mosaic_check --test golden` writes the diagnostics anew. Read them all before keeping them.
 //! `CASES=views,state` takes only files with these names, and `CASES_IN=folder` those of another folder.
+//!
+//! In a file that begins with the line `# small prelude`, programs know only the small prelude, as with `MOSAIC_PRELUDE=small`.
 
 mod common;
 
@@ -12,23 +14,36 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{apply, check_all, project, same_with_less, sound};
+use common::{apply, check_all, same_with_less, sound};
 use mosaic_base::{Diagnostic, FixStatus};
 use mosaic_check::Project;
 
 /// One program of a file.
 struct Case {
     name: String,
+    has_small_prelude: bool,
     code: String,
     expected: String,
 }
 
+impl Case {
+    fn project(&self, code: &str) -> Project {
+        let mut project = common::project(code);
+        if self.has_small_prelude {
+            project.use_small_prelude();
+        }
+        project
+    }
+}
+
 fn cases(text: &str) -> Vec<Case> {
+    let has_small_prelude = text.lines().next() == Some("# small prelude");
     let mut cases: Vec<Case> = Vec::new();
     for line in text.lines() {
         if let Some(name) = line.strip_prefix("## ") {
             cases.push(Case {
                 name: name.to_owned(),
+                has_small_prelude,
                 code: String::new(),
                 expected: String::new(),
             });
@@ -110,12 +125,12 @@ fn shown(project: &Project, diagnostics: &[Diagnostic]) -> String {
 
 /// What is wrong with a case: another result than the expected one, or a fix that doesn't help.
 fn run(case: &Case) -> (String, Vec<String>) {
-    let project = project(&case.code);
+    let project = case.project(&case.code);
     let checked = check_all(&project);
     let found = shown(&project, &checked.diagnostics);
     let mut problems = Vec::new();
     problems.extend(same_with_less(&project, &checked).err());
-    fixes_help(&project, &case.code, &checked.diagnostics, &mut problems);
+    fixes_help(&project, case, &checked.diagnostics, &mut problems);
     if !checked.diagnostics.iter().any(Diagnostic::is_error) {
         problems.extend(sound(checked.program));
     }
@@ -125,7 +140,7 @@ fn run(case: &Case) -> (String, Vec<String>) {
 /// Each fix by itself removes its diagnostic, and brings no error that wasn't there.
 fn fixes_help(
     project: &Project,
-    code: &str,
+    case: &Case,
     diagnostics: &[Diagnostic],
     problems: &mut Vec<String>,
 ) {
@@ -139,7 +154,7 @@ fn fixes_help(
     let before = errors(diagnostics);
     for d in diagnostics {
         for fix in &d.fixes {
-            let Some(fixed) = apply(project, code, fix) else {
+            let Some(fixed) = apply(project, &case.code, fix) else {
                 problems.push(format!("`{}` changes something else", fix.title));
                 continue;
             };
@@ -147,7 +162,7 @@ fn fixes_help(
             if fixed.contains('…') {
                 continue;
             }
-            let after = check_all(&common::project(&fixed)).diagnostics;
+            let after = check_all(&case.project(&fixed)).diagnostics;
             let left = errors(&after);
             let count = |all: &[&str], code: &str| all.iter().filter(|c| **c == code).count();
             // Without a mistake in the syntax, more of the code is checked.
@@ -248,7 +263,7 @@ fn golden() {
 /// How large a type made from type parameters is shows only when the code is made concrete.
 #[test]
 fn a_size_that_no_int_holds() {
-    let project = project(
+    let project = common::project(
         "import std.binary.{Binary, size}\n\
          func twice<T: Binary>() -> int = size<(T, T)>()\n\
          func a() -> int = twice<uint8[2147483647]>()\n",
@@ -266,7 +281,7 @@ fn a_size_that_no_int_holds() {
 /// Nobody can count the bytes of a type that contains itself. That is said of the type, and not of what uses it.
 #[test]
 fn a_size_without_end() {
-    let project = project(
+    let project = common::project(
         "import std.binary.{encode, size}\n\
          struct Node { v: uint8; kids: Node[2] }\n\
          struct Ring { next: Ring }\n\

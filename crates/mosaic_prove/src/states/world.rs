@@ -132,7 +132,7 @@ impl World {
     /// Gives a service an implementation that asks the world.
     fn service(&mut self, id: ServiceId) {
         let service = self.program.services[id].clone();
-        let is_clock = service.name.as_str() == CLOCK;
+        let is_clock = service.is_library && service.name.as_str() == CLOCK;
         if is_clock && service.default.is_some() {
             return;
         }

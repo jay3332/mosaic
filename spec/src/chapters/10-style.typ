@@ -169,6 +169,7 @@ A #term[template] is a named list of settings for one component. `template Prima
 
 `when c { set p = e }` is a #term[rule]. It can stand in the arguments of a call and in a template. While $c$ holds, the settings in the block apply.
 A rule may contain further rules and `use`. They apply while all conditions around them hold.
+The value of a `set` is computed only while the conditions of the program around it hold, so what they say is known in it (#sec("types-facts")).
 
 $c$ is a pure expression of the type `bool`. These names mean something in it that can't be read elsewhere:
 

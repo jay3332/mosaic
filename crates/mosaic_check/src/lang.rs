@@ -88,7 +88,7 @@ pub(crate) struct Lang {
 impl Checker<'_> {
     /// Finds what the language itself refers to in the standard library.
     pub fn well_known(&mut self) {
-        let entries: Vec<(Symbol, Def)> = self.prelude.iter().map(|(n, e)| (*n, e.def)).collect();
+        let entries: Vec<(Symbol, Def)> = self.library.iter().map(|(n, e)| (*n, e.def)).collect();
         let lang = &mut self.lang;
         for (name, def) in entries {
             match def {
@@ -229,10 +229,7 @@ impl Checker<'_> {
             param(self, 0, "K"),
             param(self, 1, "V"),
         );
-        let generic = |name, bounds| GenericParam {
-            name: Symbol::new(name),
-            bounds,
-        };
+        let generic = |name, bounds| GenericParam::written(Symbol::new(name), bounds);
         let list = self.list(item);
         let map = self.ty(Ty::Map(key, value));
         let found = self.optional(value);

@@ -17,8 +17,8 @@ use crate::comps::specs::Takes;
 use crate::comps::{CompInfo, ViewSig};
 use crate::decl::{
     AliasDecl, AliasId, DefaultOf, Entry, Extend, ExtendId, FuncInfo, Head, Member, MemberId,
-    Module, ModuleId, OpaqueDecl, OpaqueDeclId, Other, OtherId, Owner, ParamSig, Place, Sig,
-    Structural, TypeParams,
+    Module, ModuleId, OpaqueDecl, OpaqueDeclId, Other, OtherId, Owner, ParamSig, Place, PublicId,
+    PublicModule, Sig, Structural, TypeParams,
 };
 use crate::effects::Effect;
 use crate::externs::ExternInfo;
@@ -125,8 +125,13 @@ pub(crate) struct Checker<'a> {
     pub index: SemanticIndex,
 
     pub modules: IndexVec<ModuleId, Module<'a>>,
+    /// What the files of the library know: all of it, except for the parts that nothing else in it uses.
+    pub library: Map<Symbol, Entry>,
     /// What every module knows without an import.
     pub prelude: Map<Symbol, Entry>,
+    /// Services and contexts of the library that are found where one is meant.
+    pub behind_words: Map<Symbol, Entry>,
+    pub publics: IndexVec<PublicId, PublicModule>,
     pub structs: IndexVec<StructId, Place<&'a ast::Struct>>,
     /// Those that are made for the events of a component have no declaration.
     pub enums: IndexVec<EnumId, Place<Option<&'a ast::Enum>>>,
@@ -180,6 +185,7 @@ pub(crate) struct Checker<'a> {
     pub trait_methods: Map<Symbol, Vec<(TraitId, u32)>>,
     /// Functions with a sign as their name that are reported.
     pub wrong_signs: Set<FuncId>,
+    pub trait_types: crate::trait_types::TypesOfTraits<'a>,
 
     pub struct_names: IndexVec<StructId, TypeParams>,
     pub enum_names: IndexVec<EnumId, TypeParams>,
@@ -319,7 +325,10 @@ impl<'a> Checker<'a> {
             diagnostics: Vec::new(),
             index: SemanticIndex::default(),
             modules: IndexVec::new(),
+            library: Map::default(),
             prelude: Map::default(),
+            behind_words: Map::default(),
+            publics: IndexVec::new(),
             structs: IndexVec::new(),
             enums: IndexVec::new(),
             traits: IndexVec::new(),
@@ -354,6 +363,7 @@ impl<'a> Checker<'a> {
             impl_blocks: Vec::new(),
             trait_methods: Map::default(),
             wrong_signs: Set::default(),
+            trait_types: Default::default(),
             struct_names: IndexVec::new(),
             enum_names: IndexVec::new(),
             trait_names: IndexVec::new(),
@@ -470,6 +480,7 @@ impl<'a> Checker<'a> {
                 self.stale_lambdas();
                 self.crosswise_calls();
                 self.lost_changes();
+                self.lost_parts();
                 self.idle_watches();
                 self.unmet_conditions();
                 self.unheard_events();
@@ -488,6 +499,8 @@ impl<'a> Checker<'a> {
         if self.look.files.is_none() && !self.is_for_show() {
             self.unused_declarations();
         }
+        self.needs_no_base();
+        self.imports_for_fixes();
         self.finish_diagnostics();
         if self.used.lacks_icons {
             return None;

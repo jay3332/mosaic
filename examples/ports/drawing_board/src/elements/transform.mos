@@ -69,7 +69,7 @@ export extend Board {
     let angle = angle_to(center, pointer, steps)
     for e in arrows_last(some) {
       let middle = self.center(e)
-      let moved = middle.turned(center, angle).minus(middle)
+      let moved = middle.turned(center, angle) - middle
       out.change(e.id, e => e.moved(moved).with(angle: full_turn(angle + e.angle)))
       out.place_label(e.id)
       out.follow(e.id, except: Set.from(ids))
@@ -99,7 +99,7 @@ export extend Board {
       Vec(box.center.x - x * box.width / 2.0, box.center.y - y * box.height / 2.0)
     }
     let double = if by.is_centered { 2.0 } else { 1.0 }
-    let way = pointer.minus(still)
+    let way = pointer - still
     var wide = if x == 0.0 { 1.0 } else { way.x.abs() * double / max(box.width, 0.0001) }
     var high = if y == 0.0 { 1.0 } else { way.y.abs() * double / max(box.height, 0.0001) }
     let is_even = by.keeps_ratio || some.any(e => e.angle != 0.0 || e.kind == .text || !e.groups.is_empty)
@@ -131,10 +131,10 @@ export extend Board {
     let sign = Vec(if flips.0 { -1.0 } else { 1.0 }, if flips.1 { -1.0 } else { 1.0 })
     for e in arrows_last(some) {
       let (width, height) = (e.width * by.x, e.height * by.y)
-      let off = e.at.minus(still)
+      let off = e.at - still
       let corner = Vec(still.x + sign.x * off.x * by.x, still.y + sign.y * off.y * by.y)
       let own = Vec(if flips.0 { width } else { 0.0 }, if flips.1 { height } else { 0.0 })
-      let at = if e.kind.has_points { corner } else { corner.minus(own) }
+      let at = if e.kind.has_points { corner } else { corner - own }
       let size = if e.kind == .text { e.words.size * by.x } else { e.words.size }
       if size < 1.0 { return none }
       out.change(
@@ -269,12 +269,12 @@ func stretched_to(element: Element, box: Bounds, size: Vec, keeps: Vec) -> Eleme
     if element.width == 0.0 { 1.0 } else { size.x / element.width },
     if element.height == 0.0 { 1.0 } else { size.y / element.height },
   )
-  let own = box.moved(element.at.times(-1.0))
+  let own = box.moved(-element.at)
   let place = Vec(own.left + own.width * keeps.x, own.top + own.height * keeps.y)
-  let still = element.at.plus(own.center).plus(place.minus(own.center).turned(.zero, element.angle))
+  let still = element.at + own.center + (place - own.center).turned(.zero, element.angle)
   let scaled = (p: Vec) => Vec(p.x * by.x, p.y * by.y)
   let center = scaled(own.center)
-  let at = still.minus(center).minus(scaled(place).minus(center).turned(.zero, element.angle))
+  let at = still - center - (scaled(place) - center).turned(.zero, element.angle)
   if element.kind.has_points {
     return element.with(
       x: at.x,

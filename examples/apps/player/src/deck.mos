@@ -36,7 +36,7 @@ export service deck {
 
   computed song: Song? = queue.get(at)
   computed length: Duration = song?.track.length ?? 0s
-  computed progress: Ratio = if length > 0s { position / length * 1x } else { 0% }
+  computed progress: Ratio = Ratio.of(position, length)
   computed has_next: bool = at + 1 < queue.count || loop != .off
 
   /// Moves on with time for as long as something plays.

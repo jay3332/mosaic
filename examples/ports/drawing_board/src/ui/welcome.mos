@@ -23,7 +23,7 @@ component Guide {
     look: hand,
     roundness: .proportional,
     seed: 11,
-    points: through.map(p => p.minus(through[0])),
+    points: through.map(p => p - through[0]),
     end_head: .arrow,
   )
   Strokes(

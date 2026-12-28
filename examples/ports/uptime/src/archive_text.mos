@@ -72,16 +72,10 @@ test "a record can be read again" {
   for i in 0..<300 {
     let status: Status = if i % 50 == 7 { .down } else if i % 90 == 1 { .maintenance } else { .up }
     let ping = if status is .up { run<float?>(() => 10.25 + float(i % 7)) } else { none }
-    record.take(Beat(
-      status,
-      at: noon.plus(7min * i),
-      message: "a \"b\"\nc",
-      ping: ping,
-      important: i % 40 == 0,
-    ))
+    record.take(Beat(status, at: noon + 7min * i, message: "a \"b\"\nc", ping: ping, important: i % 40 == 0))
   }
   let text = write_record(record)
-  let again = read_record(text, noon.plus(7min * 299))
+  let again = read_record(text, noon + 7min * 299)
   expect again?.beats == record.beats
   expect again?.events == record.events
   expect again?.calculator.minutes == record.calculator.minutes

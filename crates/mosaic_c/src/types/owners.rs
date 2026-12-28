@@ -188,6 +188,7 @@ impl Cx<'_> {
     /// `Point_eq`, `List_int_some_eq`, …
     pub(crate) fn op_name(&self, ty: TyId, op: Op) -> String {
         if matches!(op, Op::Read | Op::ReadKey | Op::Unpack)
+            && !self.layouts.is_held(ty)
             && let Ty::Refined(id) = self.program.types.get(ty)
         {
             return format!("{}_{}", self.layouts.refined_name(*id), op.name());

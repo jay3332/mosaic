@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{FuncId, Impl, TraitId, Ty, TyId, TypeTable};
+use mosaic_ir::{FuncId, Impl, Origin, TraitId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, TypeMember, is_sign};
 
 use crate::checker::{Checker, each_part};
@@ -31,6 +31,10 @@ impl<'a> Checker<'a> {
             if self.extends[id].implements.is_some() && !self.implementation(id, &mut left) {
                 wrong.insert(id);
             }
+        }
+        // A type can have the trait above in a block further down.
+        for left in &left {
+            self.given_types_fit(left.block, &wrong);
         }
         for left in left {
             self.left_out(left);
@@ -128,7 +132,14 @@ impl<'a> Checker<'a> {
                     own.and_then(|m| self.members[m].kind.func())
                 }
             };
+            let is_const = self.is_const_of_trait(*method);
             match own {
+                // A constant for a function, or the other way around, which is reported below.
+                Some(func) if is_const != self.is_constant(func) => chosen.push(*method),
+                Some(func) if is_const => match self.same_constant(block, &args, *method, func) {
+                    true => chosen.push(func),
+                    false => chosen.push(*method),
+                },
                 Some(func) => {
                     // What is wrong with a sign itself is reported.
                     let is_wrong = [*method, func].iter().any(|f| self.wrong_signs.contains(f));
@@ -150,26 +161,54 @@ impl<'a> Checker<'a> {
                 TypeMember::Func(f) => f.name,
                 TypeMember::Const { decl: c, .. } => c.name,
                 TypeMember::Computed { name, .. } => *name,
+                TypeMember::Type { .. } => continue,
             };
             // `-a` and `a - b` are two functions.
             let operands = match member {
                 TypeMember::Func(f) if is_sign(f.name.name.as_str()) => Some(f.params.len()),
                 _ => None,
             };
-            let known = methods.iter().any(|m| {
+            let known = methods.iter().copied().find(|m| {
                 let sig = self.sig(*m);
                 sig.name == name.name && operands.is_none_or(|count| count == sig.params.len())
             });
-            if !known || !matches!(member, TypeMember::Func(_)) {
+            let is_const = known.map(|m| self.is_const_of_trait(m));
+            let fits = match member {
+                TypeMember::Func(_) => is_const == Some(false),
+                TypeMember::Const { .. } => is_const == Some(true),
+                _ => false,
+            };
+            if let (false, Some(asked)) = (fits, known) {
+                let what = match is_const {
+                    Some(true) => "a constant",
+                    _ => "a function",
+                };
+                let first = self.program.funcs[asked].span;
+                self.report(
+                    Diagnostic::error(
+                        "trait.missing_member",
+                        name.span,
+                        format!(
+                            "the trait `{trait_name}` asks for `{}` as {what}",
+                            name.name
+                        ),
+                    )
+                    .label(first, "asked for here"),
+                );
+            } else if !fits {
+                let what = match member {
+                    TypeMember::Const { .. } => "constant",
+                    _ => "function",
+                };
                 let names = match methods.is_empty() {
                     true => "no functions".to_owned(),
                     false => list_of_names(methods.iter().map(|m| self.sig(*m).name)),
                 };
                 self.report(
                     Diagnostic::error(
-                        "trait.missing_function",
+                        "trait.missing_member",
                         name.span,
-                        format!("the trait `{trait_name}` has no function `{}`", name.name),
+                        format!("the trait `{trait_name}` has no {what} `{}`", name.name),
                     )
                     .note(format!(
                         "it has {names}; other members go into an `extend {shown}` without a trait"
@@ -210,7 +249,7 @@ impl<'a> Checker<'a> {
         let shown = self.show(ty);
         let names = list_of_names(missing.iter().map(|m| self.sig(*m).name));
         let mut diagnostic = Diagnostic::error(
-            "trait.missing_function",
+            "trait.missing_member",
             span,
             format!("`{shown}` lacks {names} for the trait `{trait_name}`"),
         )
@@ -280,6 +319,7 @@ impl<'a> Checker<'a> {
                 TypeMember::Computed { ty, value, .. } => {
                     value.as_ref().map_or(ty.span.end, |v| v.span.end)
                 }
+                TypeMember::Type { ty, .. } => ty.span.end,
             })
             .max()
             .unwrap_or(extend.implements.as_ref()?.span.end);
@@ -287,6 +327,16 @@ impl<'a> Checker<'a> {
         let mut out = String::new();
         for func in missing {
             let sig = self.sig(*func);
+            if self.is_const_of_trait(*func) {
+                let ty = self.subst(sig.ret, args, Some(this));
+                let value = self.first_value(ty)?;
+                out.push_str(&format!(
+                    "\n  const {}: {} = {value}",
+                    sig.name,
+                    self.show(ty)
+                ));
+                continue;
+            }
             let ast = self.funcs[*func].source.func()?;
             let mut params = Vec::new();
             for param in &sig.params {
@@ -418,6 +468,7 @@ impl<'a> Checker<'a> {
             problem = Some((place, message));
         }
         let mut fix = None;
+        let mut because = None;
         if problem.is_none() {
             for (a, b) in want.params.iter().zip(&have.params) {
                 let ty = self.subst(a.ty, &to, Some(this));
@@ -431,6 +482,7 @@ impl<'a> Checker<'a> {
                     break;
                 }
                 if ty != b.ty && !self.has_error(ty) && !self.has_error(b.ty) {
+                    because = self.because_of_types(&want.generics, a.ty, args);
                     problem = Some((
                         b.span,
                         format!(
@@ -449,6 +501,7 @@ impl<'a> Checker<'a> {
             if ret != have.ret && !self.has_error(ret) && !self.has_error(have.ret) {
                 let written = have_ast.and_then(|f| f.ret.as_ref()).map(|t| t.span);
                 let shown = self.show(ret);
+                because = self.because_of_types(&want.generics, want.ret, args);
                 if let Some(written) = written {
                     fix = Some((written, shown.clone()));
                 }
@@ -468,8 +521,11 @@ impl<'a> Checker<'a> {
         let Some((span, message)) = problem else {
             return true;
         };
-        let mut diagnostic = Diagnostic::error("trait.missing_function", span, message)
+        let mut diagnostic = Diagnostic::error("trait.missing_member", span, message)
             .label(first, format!("`{trait_name}` is declared here"));
+        if let Some(because) = because {
+            diagnostic = diagnostic.note(because);
+        }
         if let Some((at, text)) = fix {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
@@ -567,7 +623,14 @@ impl<'a> Checker<'a> {
                     let b_ty = b.ty;
                     let (na, nb) = (a.generics.len(), b.generics.len());
                     // Together, as one type parameter can stand in the type and in the arguments of the trait.
-                    let args = a.args.iter().copied().zip(b.args.iter().copied());
+                    // Its types follow from these, so they can't tell two apart.
+                    let written = self.written_params(of);
+                    let args = a
+                        .args
+                        .iter()
+                        .copied()
+                        .zip(b.args.iter().copied())
+                        .take(written);
                     let pairs: Vec<_> = std::iter::once((a.ty, b_ty)).chain(args).collect();
                     if !self.can_be_same(&pairs, na, nb) {
                         continue;
@@ -693,18 +756,22 @@ impl<'a> Checker<'a> {
     fn duty(&mut self, obligation: Obligation) {
         let env = Env {
             generics: obligation.generics.into(),
+            this_trait: obligation.this_trait,
             ..Env::module(ModuleId(0))
         };
         match obligation.duty {
             Duty::Key(ty, span) => self.must_be_hashable(ty, span, "the keys of a map", &env),
             Duty::Item(ty, span) => self.must_be_hashable(ty, span, "the items of a set", &env),
             Duty::Applied(def, args, spans) => {
-                for (i, param) in self.type_params(def).into_iter().enumerate() {
+                let params = self.type_params(def);
+                let mut is_wrong = false;
+                for (i, param) in params.iter().enumerate() {
                     for (of, trait_args) in &param.bounds {
                         let trait_args = self.subst_all(trait_args, &args, None);
                         if self.implements(args[i], *of, &trait_args, &env) {
                             continue;
                         }
+                        is_wrong = true;
                         if let Some(diagnostic) = self.not_binary(args[i], *of, spans[i], &env) {
                             self.report(diagnostic);
                             continue;
@@ -728,6 +795,27 @@ impl<'a> Checker<'a> {
                         );
                         self.report(how);
                     }
+                }
+                let unknown =
+                    params
+                        .iter()
+                        .zip(&args)
+                        .position(|(param, arg)| match param.origin {
+                            Origin::Of { param, .. } => {
+                                *arg == TypeTable::ERROR && !self.has_error(args[param as usize])
+                            }
+                            _ => false,
+                        });
+                if let (Some(at), false) = (unknown, is_wrong) {
+                    let name = params[at].name;
+                    self.report(
+                        Diagnostic::error(
+                            "type.unknown",
+                            spans[at],
+                            format!("it isn't known here what `{name}` is"),
+                        )
+                        .note("what is given for the types of a trait can't need this declaration itself"),
+                    );
                 }
             }
         }
@@ -754,11 +842,21 @@ impl<'a> Checker<'a> {
     /// A trait as it is written.
     pub fn show_trait(&self, of: TraitId, args: &[TyId]) -> String {
         let name = self.program.traits[of].name;
-        if args.is_empty() {
-            return name.to_string();
+        let mut shown = Vec::new();
+        for (param, arg) in self.program.traits[of].generics.iter().zip(args) {
+            // `Self.Item`, but not `Self.Item.Key`, which follows from it.
+            let own = param.name.as_str().strip_prefix("Self.");
+            match (own, self.kind(*arg)) {
+                (None, _) if param.is_written() => shown.push(self.show(*arg)),
+                (_, Ty::Error | Ty::Param(..) | Ty::Infer(_)) | (None, _) => {}
+                (Some(own), _) if own.contains('.') => {}
+                (Some(own), _) => shown.push(format!("{own} = {}", self.show(*arg))),
+            }
         }
-        let args: Vec<String> = args.iter().map(|a| self.show(*a)).collect();
-        format!("{name}<{}>", args.join(", "))
+        match shown.is_empty() {
+            true => name.to_string(),
+            false => format!("{name}<{}>", shown.join(", ")),
+        }
     }
 
     // Names of members
@@ -837,7 +935,7 @@ impl<'a> Checker<'a> {
                 );
             } else {
                 let shown = self.show(self.extends[second.of].ty);
-                self.report(
+                self.report_clash(
                     Diagnostic::error(
                         "extend.clash",
                         second.span,
@@ -847,9 +945,23 @@ impl<'a> Checker<'a> {
                         ),
                     )
                     .label(first.span, "the other one is here"),
+                    first.of,
+                    second.of,
                 );
             }
         }
+    }
+
+    /// Says what to do if both members are there for the same trait, as in `extend Id: From<int>` and `extend Id: From<string>`.
+    fn report_clash(&mut self, clash: Diagnostic, first: ExtendId, second: ExtendId) {
+        let of = |id: ExtendId| self.extends[id].implements.as_ref().map(|(of, _)| *of);
+        let is_same = of(first).is_some() && of(first) == of(second);
+        self.report(match is_same {
+            true => clash.note(
+                "a type has the functions of a trait only once; functions of its own have different names, such as `from_text`",
+            ),
+            false => clash,
+        });
     }
 
     /// Members that the language gives to types can't be declared again.

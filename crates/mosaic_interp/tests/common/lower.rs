@@ -230,7 +230,7 @@ impl Lower {
                 params: params.iter().map(|param| self.ty(param)).collect(),
                 ret: self.ty(ret),
             },
-            TypeKind::Error => panic!("a broken type"),
+            TypeKind::Given(..) | TypeKind::Asked(..) | TypeKind::Error => panic!("a broken type"),
         };
         self.b.ty(made)
     }
@@ -269,6 +269,8 @@ impl Lower {
                     let service = Service {
                         name: s.name.name,
                         span: item.span,
+                        // Tests write what they need of the library themselves.
+                        is_library: true,
                         methods: Vec::new(),
                         cells: Vec::new(),
                         default: None,

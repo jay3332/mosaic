@@ -727,7 +727,7 @@ impl Lexer<'_> {
             self.pos = start + 2 + c.len_utf8();
             return self.push(T::Char, start, self.pos);
         }
-        if self.loop_label(start) {
+        if self.loop_label(start) || self.lifetime(start) {
             return;
         }
         let mut end = start + 1;
@@ -752,6 +752,73 @@ impl Lexer<'_> {
             return self.push(T::Char, start, self.pos);
         }
         self.single_quotes(start, end);
+    }
+
+    /// `read<'a, 'b, T>`, `Item<'a>` and `&'a T`, from Rust. Leaves out what is only about lifetimes.
+    #[cold]
+    fn lifetime(&mut self, start: usize) -> bool {
+        let text = self.text;
+        let name = |at: usize| {
+            let rest = &text[at..];
+            let is_part = |c: char| c == '_' || unicode_ident::is_xid_continue(c);
+            let len = rest.find(|c| !is_part(c)).unwrap_or(rest.len());
+            (len > 0).then_some(at + len)
+        };
+        let past_spaces = |at: usize| {
+            let rest = &text[at..];
+            at + rest.len() - rest.trim_start_matches(' ').len()
+        };
+        let Some(mut end) = name(start + 1) else {
+            return false;
+        };
+        let (from, to) = match text[..start].chars().next_back() {
+            Some('&') => {
+                let next = past_spaces(end);
+                let goes_on = text[next..].starts_with(|c: char| {
+                    matches!(c, '[' | '(') || unicode_ident::is_xid_start(c)
+                });
+                if next == end || !goes_on {
+                    return false;
+                }
+                (start, next)
+            }
+            // Without a space in front of the `<`, it isn't a comparison.
+            Some('<') if !text[..start - 1].ends_with([' ', '<']) => loop {
+                let next = past_spaces(end);
+                if text[next..].starts_with('>') {
+                    break (start, next);
+                }
+                if !text[next..].starts_with(',') {
+                    return false;
+                }
+                let after = past_spaces(next + 1);
+                match text[after..].starts_with('\'').then(|| name(after + 1)) {
+                    Some(Some(further)) => end = further,
+                    Some(None) => return false,
+                    None => break (start, after),
+                }
+            },
+            _ => return false,
+        };
+        // `<'a>` goes with its brackets.
+        let is_all = text[..from].ends_with('<') && text[to..].starts_with('>');
+        let last_is_open = self.out.tokens.last().is_some_and(|t| t.kind == T::Lt);
+        let (from, to) = match is_all && last_is_open {
+            true => {
+                self.out.tokens.pop();
+                (from - 1, to + 1)
+            }
+            false => (from, to),
+        };
+        let span = self.span(from, to);
+        let shown = text[from..to].trim_end();
+        self.report(
+            Diagnostic::error("syntax.unexpected", span, "there are no lifetimes")
+                .note("a value is there for as long as something uses it, and what is lent ends with the call")
+                .fix(FixStatus::Certain, format!("remove `{shown}`"), span, ""),
+        );
+        self.pos = to;
+        true
     }
 
     /// `'rows: for …` and `break 'rows`, from Rust.

@@ -41,6 +41,7 @@ impl Parser<'_> {
                 self.tok.kind,
                 T::LParen | T::Async | T::LBracket | T::Amp | T::Star | T::None
             )
+            || self.at_type_as_trait()
     }
 
     fn ty_here(&mut self) -> Type {
@@ -229,6 +230,7 @@ impl Parser<'_> {
                 }
             }
             kind if kind.is_name() => self.named_type(),
+            T::Lt if self.at_type_as_trait() => self.type_as_trait(),
             _ => {
                 self.expected("a type");
                 self.missing_type()
@@ -262,30 +264,81 @@ impl Parser<'_> {
 
     fn named_type(&mut self) -> Type {
         let start = self.tok.span.start;
-        let path = self.path();
+        let mut path = self.path();
+        while self.at(T::Colon) && self.touching() && self.nth(1) == T::Colon {
+            if !self.colons_for_dot(&mut path) {
+                break;
+            }
+        }
         let args = if self.at(T::Lt) && self.same_line() {
             self.type_args()
         } else {
             Vec::new()
         };
+        if !args.is_empty() && self.at(T::Dot) && self.touching() && self.nth(1).is_name() {
+            return self.type_behind_args(start);
+        }
         Type {
             span: self.span_from(start),
             kind: TypeKind::Named(path, args),
         }
     }
 
+    /// `Pairs<A, B>.Item`: only a name has types behind it.
+    #[cold]
+    fn type_behind_args(&mut self, start: u32) -> Type {
+        let from = self.tok.span.start;
+        while self.eat(T::Dot) {
+            self.path_part();
+        }
+        let behind = self.span_from(from);
+        let shown = self.slice(behind);
+        let diagnostic = Diagnostic::error(
+            "syntax.type",
+            behind,
+            format!("`{shown}` can stand behind a name, but not behind type arguments"),
+        )
+        .note(format!(
+            "write the type that it is; generic code asks for it with a type parameter, as in `<S: Source>` and `S{shown}`"
+        ));
+        self.report(diagnostic);
+        Type {
+            span: self.span_from(start),
+            kind: TypeKind::Error,
+        }
+    }
+
     /// `<A, B>`, starting at `<`.
     pub(super) fn type_args(&mut self) -> Vec<Type> {
-        self.angle_list(
-            "a type",
-            |p| {
-                if p.starts_type() { Some(p.ty()) } else { None }
-            },
-        )
+        self.angle_list("a type", |p| {
+            let part = p.type_of_trait();
+            part.or_else(|| p.starts_type().then(|| p.ty()))
+        })
     }
 
     /// `<T: A + B, U>` if there is one.
     pub(super) fn generics(&mut self) -> Vec<Generic> {
+        let all = self.generics_of_trait();
+        for generic in &all {
+            let Some(default) = &generic.default else {
+                continue;
+            };
+            let name = generic.bounds.last().map_or(generic.name.span, |b| b.span);
+            let span = Span::new(name.file, name.end, default.span.end);
+            self.report(
+                Diagnostic::error(
+                    "syntax.misplaced",
+                    default.span,
+                    "only a type parameter of a trait has a type of its own when none is given",
+                )
+                .fix(FixStatus::Likely, "remove it", span, ""),
+            );
+        }
+        all
+    }
+
+    /// The same for a trait, whose type parameters can have a default: `<By = Self>`.
+    pub(super) fn generics_of_trait(&mut self) -> Vec<Generic> {
         if !(self.at(T::Lt) && self.same_line()) {
             return Vec::new();
         }
@@ -295,17 +348,55 @@ impl Parser<'_> {
             }
             let name = p.ident();
             p.declare(name, Case::Upper, "type parameter");
-            let mut bounds = Vec::new();
             if p.word_in(&["extends", "implements"]) {
                 p.bounds_word();
             }
-            if p.eat(T::Colon) {
-                bounds.push(p.ty_after("`:`"));
-                while p.eat(T::Plus) || p.at(T::Amp) && p.and_between_bounds() {
-                    bounds.push(p.ty_next("`+`"));
-                }
-            }
-            Some(Generic { name, bounds })
+            let bounds = if p.eat(T::Colon) {
+                p.bounds()
+            } else {
+                Vec::new()
+            };
+            let default = p.eat(T::Eq).then(|| p.ty_after("`=`"));
+            Some(Generic {
+                name,
+                bounds,
+                default,
+            })
+        })
+    }
+
+    /// `A + B` behind a `:`.
+    pub(super) fn bounds(&mut self) -> Vec<Type> {
+        let mut bounds = vec![self.ty_after("`:`")];
+        while self.eat(T::Plus) || self.at(T::Amp) && self.and_between_bounds() {
+            bounds.push(self.ty_next("`+`"));
+        }
+        bounds
+    }
+
+    /// `Item = int` and `Item: Hashable` between the `<` and `>` of a trait.
+    fn type_of_trait(&mut self) -> Option<Type> {
+        let start = self.tok.span.start;
+        let asks = match self.nth(1) {
+            T::Eq => false,
+            T::Colon if self.nth(2) != T::Colon => true,
+            _ => return None,
+        };
+        if !self.tok.kind.is_name() {
+            return None;
+        }
+        let name = self.ident();
+        self.bump();
+        if !self.wrap() {
+            return Some(self.missing_type());
+        }
+        let kind = match asks {
+            true => TypeKind::Asked(name, self.bounds()),
+            false => TypeKind::Given(name, Box::new(self.ty_after("`=`"))),
+        };
+        Some(Type {
+            span: self.span_from(start),
+            kind,
         })
     }
 
@@ -709,6 +800,10 @@ impl Parser<'_> {
             }
             if kind(i) == T::Lt {
                 i = self.scan_type_args(i, depth + 1)?;
+                // A type that a trait asks for, as in `List<int>.Item`.
+                while kind(i) == T::Dot && kind(i + 1).is_name() {
+                    i += 2;
+                }
             }
         } else {
             return None;

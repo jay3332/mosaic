@@ -157,7 +157,7 @@ test "reads an article" {
   expect article.slug == Slug("tides")
   expect article.description == ""
   expect article.tags == ["sea", "moon"]
-  expect article.created == Date(2018, 2, 14).start().plus(9h + 30min)
+  expect article.created == Date(2018, 2, 14).start() + 9h + 30min
   expect article.favorited && article.favorites == 7
   expect article.author == Author(Username("ines"), profile: Profile(), bond: .following)
 }

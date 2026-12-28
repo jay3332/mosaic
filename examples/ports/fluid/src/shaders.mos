@@ -6,19 +6,17 @@ import light.{Light}
 
 /// How fast the smoke moves, in cells of its own grid per second. `y` goes up.
 export struct Velocity {
+  const zero: Velocity = Velocity(0.0, 0.0)
+
   x: float
   y: float
+
+  func +(other: Velocity) -> Velocity = Velocity(x + other.x, y + other.y)
+  func -(other: Velocity) -> Velocity = Velocity(x - other.x, y - other.y)
+  func *(factor: float) -> Velocity = Velocity(x * factor, y * factor)
 }
 
-extend Velocity: Summable {
-  static func zero() -> Velocity = Velocity(0.0, 0.0)
-  func adding(other: Velocity) -> Velocity = Velocity(x + other.x, y + other.y)
-}
-
-export extend Velocity: Amount {
-  func multiplied(factor: float) -> Velocity = Velocity(x * factor, y * factor)
-  func mixed(with: Velocity, by: float) -> Velocity = Velocity(x + (with.x - x) * by, y + (with.y - y) * by)
-}
+export extend Velocity: Amount {}
 
 /// How much of a splat arrives this far from its middle.
 export func splat(x: float, y: float, radius: float) -> float = (-(x * x + y * y) / radius).exp()
@@ -70,7 +68,7 @@ export func bloom_prefilter(light: Light, threshold: float, knee: float) -> Ligh
   let brightness = light.peak
   let over = (brightness - (threshold - knee)).clamp(0.0, 2.0 * knee)
   let soft = 0.25 / knee * over * over
-  return light.multiplied(max(soft, brightness - threshold) / max(brightness, 0.0001))
+  return light * (max(soft, brightness - threshold) / max(brightness, 0.0001))
 }
 
 /// How much light comes through. Even thin smoke holds back most of it.

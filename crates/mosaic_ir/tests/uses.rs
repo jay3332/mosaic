@@ -358,6 +358,7 @@ fn borrowing_from_cells() {
     b.program.services.push(Service {
         name: "shop".into(),
         span: Span::default(),
+        is_library: false,
         methods: vec![buy, look],
         cells: vec![("items".into(), strs)],
         default: Some(CompId(0)),

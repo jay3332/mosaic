@@ -132,6 +132,39 @@ fn makes_no_page_with_a_broken_link() {
     assert!(folder.read("dist/web/404.html").contains("404"));
 }
 
+/// Without this, a page would lose its script, or the message would only say that a file can't be written.
+#[test]
+fn no_route_takes_the_name_of_a_file_of_the_build() {
+    for (route, message) in [
+        (
+            "\"/app.js\" => \"mine\"",
+            "another file with the address `/app.js`",
+        ),
+        (
+            "\"/a/index.html\" => \"mine\"",
+            "another file with the address `/a/index.html`",
+        ),
+        (
+            "\"/404.html\" => Text(\"mine\")",
+            "a file with the address `/404.html`",
+        ),
+    ] {
+        let main = format!(
+            "component Home {{ state n = 0; Button(\"$n\", on click => n += 1) }}\n\
+             app Small {{\n  route \"/\" => Home()\n  route \"/a\" => Text(\"a\")\n  route {route}\n}}\n"
+        );
+        let folder = Folder::package(&main);
+        let ran = folder.run(&["build", "-t", "web"]);
+        assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+        assert!(
+            ran.out.contains("route.duplicate") && ran.out.contains(message),
+            "{}",
+            ran.out
+        );
+        assert!(ran.out.contains("src/main.mos:5"), "{}", ran.out);
+    }
+}
+
 #[test]
 fn leaves_the_last_one_when_something_is_wrong() {
     let folder = Folder::package(APP);

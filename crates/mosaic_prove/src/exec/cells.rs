@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use mosaic_base::Symbol;
 use mosaic_ir::stacks::{PileId, Window};
-use mosaic_ir::{CellId, CellKind, Ty, TyId};
+use mosaic_ir::{CellId, CellKind, ThemeId, Ty, TyId};
 use mosaic_solver::{Formula, Term};
 
 use super::{Cells, Leaf, Machine, Origin, Rounded};
@@ -222,12 +222,14 @@ impl Machine<'_> {
                 }
                 None => {
                     // Their sizes are cells of a terminal, so only an app for terminals has them.
-                    let all = self.program.themes.iter_enumerated();
-                    let all = all.filter(|(_, theme)| {
-                        theme.name != "TerminalTheme" && theme.name != "TerminalThemeDark"
-                    });
+                    let usual = self.program.usual;
+                    let in_windows = |id: &ThemeId| {
+                        [usual.light, usual.dark].contains(id)
+                            || ![usual.terminal, usual.terminal_dark].contains(id)
+                    };
+                    let all = self.program.themes.indices().filter(in_windows);
                     let pile = |id| self.stacks.on(window(false), id, None);
-                    all.map(|(id, _)| pile(id)).collect()
+                    all.map(pile).collect()
                 }
             };
             let mut seen = HashSet::new();

@@ -291,12 +291,19 @@ impl<'p> Printer<'p> {
                     // Type arguments only stand before `(`. They come from the arguments or the
                     // expected type.
                     Type::Named(def, _) => self.name(self.program.types[*def].name),
-                    _ => self.ty(of),
+                    _ => {
+                        // Before a dot, a type of the trait isn't written alone.
+                        let inside = self.inside.take();
+                        self.ty(of);
+                        self.inside = inside;
+                    }
                 }
                 self.put(".");
                 let func = &self.program.funcs[*func];
                 self.name(func.name);
-                self.args(args, &func.params);
+                if func.mode != Mode::Const {
+                    self.args(args, &func.params);
+                }
             }
             Kind::Library { on, name, args } => {
                 self.before_dot(on);

@@ -103,7 +103,7 @@ fn choices(program: &mut Program, param: &GenericParam) -> Vec<TyId> {
         .iter()
         .map(|(id, _)| name(program, *id))
         .collect();
-    if bounds.iter().any(|b| b == "Summable") {
+    if bounds.iter().any(|b| b == "Summable" || b == "Quantity") {
         return vec![TypeTable::INT, TypeTable::PX, TypeTable::FLOAT];
     }
     if bounds.iter().any(|b| b == "Binary") {

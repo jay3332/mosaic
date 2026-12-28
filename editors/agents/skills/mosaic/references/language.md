@@ -26,7 +26,7 @@ func demo() -> string {
 | `T?` | `none`, or any `T` |
 | `List<T>`, `Set<T>`, `Map<K, V>` | `[1, 2]`, `["a": 1]`, `[:]` for an empty map |
 
-Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `x.round()` (an `int`). `a / b` of two `int`s cuts. Their share is `float(done) / float(count) * 1x`. Operators also work on `Point` and on `float2`, `float3`, `float4` (`x`, `y`, `z`, `w`): `(a + b) * 0.5`. Your own structs have none; give them functions.
+Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `x.round()` (an `int`). `a / b` of two `int`s cuts. Their share is `Ratio.of(done, count)`, which is 0% when `count` is 0; `Progress(label: "Done", value: .of(done, count))`. Operators also work on `Point` and on `float2`, `float3`, `float4` (`x`, `y`, `z`, `w`): `(a + b) * 0.5`. Your own structs have none; give them functions.
 `px`, `deg` and `Duration` round to a step: `width.floor()` to whole pixels, `y.rounded(to: 8px)` to a grid, `time.ceil(to: 5min)`.
 
 ### Texts for people
@@ -122,7 +122,10 @@ func describe(step: Step, track: Track) -> string = match step {
 - For numbers of a file or protocol: `enum Kind: uint8 { case hello = 1, case bye = 2 }`. Then `kind.number` is a `uint8`, and `Kind.from(7)` a `Kind?`. Every case has a number, or none has.
 - A function that changes what its caller has: `func add_all(from: List<int>, mutating into: List<int>)`, called as `add_all([2, 3], into: &all)`. After `&` stands a `var`, a `state`, a field, an item or a part of a list. Use it for two results in place or for rows of large lists; everywhere else give the new value back. Not for `async` functions, lambdas or traits.
 - A part of a list is `xs[a..<b]`, which stops outside of the list, or `xs.slice(a, b)`, which takes what is there. `xs[a..<b] = ys` changes as many items as `ys` has, and `xs[a..<b].swap(0, 1)` works too. A text only has `slice`.
+- Signs for a type of your own: `func +(other: Money) -> Money = Money(cents + other.cents)` in it, only for signs that one would write on paper. `a += b` comes by itself, `n * v` means `v * n`, `func -() -> Money` stands in front. Moments and points have them: `clock.now() - began`, `at + step`. Generic code asks for signs with `import std.num.{Add, Subtract, Multiply, Divide, Summable}`: `<T: Add + Multiply<float, Output = T>>`. A type with `func +` gets it with `extend Money: Add {}`, and `items.sum()` needs `extend Money: Summable { const zero = Money(0) }` too
 - `extend Track { func shout() -> string = title.upper() }` adds to any type. `extend Track: Comparable { func compare(other: Track) -> Order = id.compare(other.id) }` implements a trait.
+- A trait has functions, constants and types: `trait Source { type Item; const name: string; mutating func next() -> Item? }`. The `extend` says `type Item = string` and `const name = "words"`. Then `S.Item` and `S.name` belong to a type parameter `S: Source`. `type Output = Self` and `trait Scaled<By = Self>` are defaults, and a bound can ask for more: `S: Source<Item = int>`, `S: Source<Item: Hashable>`. What the implementation decides goes there, not into `trait Source<T>`. No `where` and no `::`.
+- `trait Ranked: Named` can only be given to what has `Named`, and `T: Ranked` has both. A trait is no type of a value: for a list of different kinds, write an `enum`.
 - `key.hash()` is an `int` for every value that can be the key of a map, the same on every target, for tables of your own: `struct Table<K: Hashable> { … }`. No type can define it for others.
 - `private` keeps a field or function to its file. A struct with a private field that has no default needs a `static func new(…)`.
 - `const func` asks for calls with constant arguments to be computed while the program is checked, so that a mistake such as `Regex.of("a(b")` is found there and the work is done once.

@@ -174,9 +174,7 @@ fn used_themes(program: &Program, app: Option<&App>) -> Vec<bool> {
 
 /// The themes of a program without an `app`, for windows and for terminals.
 fn base_themes(program: &Program) -> [usize; 2] {
-    let named = |name: &str| program.themes.iter().position(|t| t.name.as_str() == name);
-    let base = named("Base").unwrap_or(0);
-    [base, named("TerminalTheme").unwrap_or(base)]
+    [program.usual.light, program.usual.terminal].map(|id| id.0 as usize)
 }
 
 impl<'c, 'p> Views<'c, 'p> {
@@ -317,7 +315,8 @@ impl<'c, 'p> Views<'c, 'p> {
             ("time_zone", "travelled", "travelled", "void", &[]),
         ] {
             let found = program.services.iter_enumerated().find(|(id, s)| {
-                s.name.as_str().rsplit('.').next() == Some(service)
+                s.is_library
+                    && s.name.as_str().rsplit('.').next() == Some(service)
                     && !self.implementations[*id].is_empty()
             });
             let Some((id, of)) = found else { continue };

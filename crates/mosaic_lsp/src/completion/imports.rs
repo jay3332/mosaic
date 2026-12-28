@@ -1,9 +1,10 @@
 //! Names of other modules: in imports, and for code that doesn't import them yet.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use mosaic_base::{FileId, Span, Symbol};
-use mosaic_check::Project;
+use mosaic_check::library::{MODULES, Public};
+use mosaic_check::{Project, add_import};
 use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::{Ident, Item, ItemKind};
 use mosaic_tools::declarations::first_sentence;
@@ -14,10 +15,22 @@ use crate::fuzzy;
 
 /// The parts that an import can go on with after `before`.
 pub fn paths(project: &Project, own: FileId, before: &[Symbol]) -> Vec<Entry> {
+    let is_small = project.has_small_prelude();
+    if is_small && matches!(before, [std] if *std == "std") {
+        let modules = MODULES.iter().map(|module| {
+            let mut entry = Entry::new(module.name, Kind::Module, 0);
+            entry.docs = Some(module.about.to_owned());
+            entry
+        });
+        return modules.collect();
+    }
     // Whether a path is a module, or only a folder of some.
     let mut found: BTreeMap<String, (bool, Option<FileId>)> = BTreeMap::new();
     for file in project.files().filter(|file| *file != own) {
-        let Some(path) = project.import_path(file, own) else {
+        if is_small && project.is_std(file) {
+            continue;
+        }
+        let Some(path) = project.path_from(file, own) else {
             continue;
         };
         let mut parts = path.split('.');
@@ -35,7 +48,9 @@ pub fn paths(project: &Project, own: FileId, before: &[Symbol]) -> Vec<Entry> {
             *entry = (true, Some(file));
         }
     }
-    if before.is_empty() {
+    if before.is_empty() && is_small {
+        found.entry("std".into()).or_default();
+    } else if before.is_empty() {
         for name in ["json", "url"] {
             found.entry(name.into()).or_insert((true, None));
         }
@@ -58,13 +73,6 @@ pub fn paths(project: &Project, own: FileId, before: &[Symbol]) -> Vec<Entry> {
 pub fn names(project: &Project, own: FileId, path: &[Symbol], at: Span) -> Vec<Entry> {
     let path: Vec<&str> = path.iter().map(|part| part.as_str()).collect();
     let path = path.join(".");
-    let mut files = project.files();
-    let file = files.find(|file| {
-        *file != own && project.import_path(*file, own).as_deref() == Some(path.as_str())
-    });
-    let Some(file) = file else {
-        return Vec::new();
-    };
     let mut given = HashSet::new();
     for item in &project.parsed(own).module.items {
         if let ItemKind::Import(import) = &item.kind {
@@ -72,10 +80,40 @@ pub fn names(project: &Project, own: FileId, path: &[Symbol], at: Span) -> Vec<E
             given.extend(names.filter(|name| name.span != at).map(|name| name.name));
         }
     }
+    let public = MODULES.iter().find(|module| module.path() == path);
+    if let Some(public) = public.filter(|_| project.has_small_prelude()) {
+        let mut entries = names_of_public(project, public);
+        entries.retain(|entry| !given.contains(&Symbol::new(&entry.label)));
+        return entries;
+    }
+    let mut files = project.files();
+    let file = files.find(|file| {
+        *file != own && project.path_from(*file, own).as_deref() == Some(path.as_str())
+    });
+    let Some(file) = file else {
+        return Vec::new();
+    };
     let exported = exported(project, file).filter(|(name, _)| !given.contains(&name.name));
     let entries = exported.map(|(name, item)| {
         let mut entry = Entry::new(name.name.as_str(), kind_of(item), 0);
         entry.docs = item.docs.as_deref().map(|docs| docs.trim().to_owned());
+        entry
+    });
+    entries.collect()
+}
+
+/// What a public module of the library exports.
+fn names_of_public(project: &Project, public: &Public) -> Vec<Entry> {
+    let files = project.files().filter(|file| project.is_std(*file));
+    let mut items: HashMap<&str, &Item> = HashMap::new();
+    for (name, item) in files.flat_map(|file| exported(project, file)) {
+        items.entry(name.name.as_str()).or_insert(item);
+    }
+    let entries = public.names().map(|name| {
+        let item = items.get(name);
+        let mut entry = Entry::new(name, item.map_or(Kind::Struct, |item| kind_of(item)), 0);
+        let docs = item.and_then(|item| item.docs.as_deref());
+        entry.docs = docs.map(|docs| docs.trim().to_owned());
         entry
     });
     entries.collect()
@@ -173,7 +211,7 @@ pub fn elsewhere<'a>(
             if !fits || fuzzy::score(typed, name.name.as_str()).is_none() {
                 continue;
             }
-            let path = path.get_or_insert_with(|| project.import_path(file, own));
+            let path = path.get_or_insert_with(|| project.path_from(file, own));
             if let Some(path) = path {
                 found.push(Found {
                     name,
@@ -186,6 +224,17 @@ pub fn elsewhere<'a>(
     found
 }
 
+/// Whether an import of a file names something.
+pub fn has_imported(document: &Parsed, name: Symbol) -> bool {
+    document.module.items.iter().any(|item| match &item.kind {
+        ItemKind::Import(import) => {
+            let mut names = import.names.iter().flatten();
+            names.any(|one| one.name.name == name)
+        }
+        _ => false,
+    })
+}
+
 /// An entry that also imports what it names.
 pub fn with_import(document: &Parsed, text: &str, found: &Found, file: FileId) -> Entry {
     let mut entry = Entry::new(found.name.name.as_str(), kind_of(found.item), 60);
@@ -196,46 +245,7 @@ pub fn with_import(document: &Parsed, text: &str, found: &Found, file: FileId) -
         "" => head,
         docs => format!("{}\n\n{head}", first_sentence(docs)),
     });
-    let (at, text) = import(document, text, &found.path, found.name.name.as_str(), file);
-    entry.import = Some((at, text, found.path.clone()));
+    let edit = add_import(text, document, file, &found.path, found.name.name.as_str());
+    entry.import = Some((edit.span, edit.text, found.path.clone()));
     entry
-}
-
-/// The change of a document that imports a name.
-pub fn import(
-    document: &Parsed,
-    text: &str,
-    path: &str,
-    name: &str,
-    file: FileId,
-) -> (Span, String) {
-    let items = &document.module.items;
-    let mut last = None;
-    for item in items {
-        let ItemKind::Import(import) = &item.kind else {
-            continue;
-        };
-        last = Some(item);
-        let parts: Vec<&str> = import.path.iter().map(|part| part.name.as_str()).collect();
-        if parts.join(".") == path
-            && let Some(names) = &import.names
-            && let Some(end) = names.last()
-        {
-            let end = end.alias.unwrap_or(end.name).span;
-            return (end.at_end(), format!(", {name}"));
-        }
-    }
-    let line = format!("import {path}.{{{name}}}");
-    if let Some(last) = last {
-        return (last.span.at_end(), format!("\n{line}"));
-    }
-    // Below the description of the module.
-    let lines = text.split_inclusive('\n');
-    let docs = lines.take_while(|line| line.starts_with("//!"));
-    let docs: usize = docs.map(str::len).sum();
-    let at = Span::new(file, docs as u32, docs as u32);
-    match docs {
-        0 => (at, format!("{line}\n\n")),
-        _ => (at, format!("\n{line}\n")),
-    }
 }

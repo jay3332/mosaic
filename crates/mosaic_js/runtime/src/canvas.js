@@ -320,7 +320,7 @@ export const drawSprites = (c, address, list, smooth) => {
     const alpha = Math.min(opacity, 1) * (color & 255) / 255;
     if (!(w > 0 && h > 0 && pw && ph && alpha > 0)) continue;
     // From its own middle to the screen.
-    const angle = rotate * Math.PI / 180, cos = Math.cos(angle), sin = Math.sin(angle);
+    const angle = isFinite(rotate) ? rotate * Math.PI / 180 : 0, cos = Math.cos(angle), sin = Math.sin(angle);
     const ma = near(m.a * cos + m.c * sin), mb = near(m.b * cos + m.d * sin), mc = near(m.c * cos - m.a * sin), md = near(m.d * cos - m.b * sin);
     const mx = x + w / 2, my = y + h / 2, midX = m.a * mx + m.c * my + m.e, midY = m.b * mx + m.d * my + m.f;
     // How far it reaches to the right and down.

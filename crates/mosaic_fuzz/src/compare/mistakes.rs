@@ -4,7 +4,7 @@ use mosaic_base::Severity;
 use mosaic_check::{Checked, Project, check};
 
 use super::Finding;
-use super::check::is_foreseen;
+use super::check::{is_foreseen, with_imports};
 use crate::mistake::{File, Mistake};
 
 /// One diagnostic of a file.
@@ -30,7 +30,7 @@ fn package(files: &[File], names: impl Fn(usize) -> String) -> (Project, Vec<mos
             let language = path.strip_prefix("languages/");
             match language.and_then(|name| name.strip_suffix(".toml")) {
                 Some(tag) => project.add_translations(package, tag, &path, text),
-                None => project.add_file(package, &path, text),
+                None => project.add_file(package, &path, with_imports(&project, text)),
             }
         })
         .collect();

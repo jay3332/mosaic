@@ -380,7 +380,7 @@ fn what_to_show(
     if is_own && !items.is_empty() {
         // Files that import this one show what it is good for, best of all where they use what the cursor is in.
         let imports = |other: &FileId| {
-            let path = project.import_path(file, *other);
+            let path = project.path_from(file, *other);
             path.is_some_and(|path| {
                 project
                     .parsed(*other)

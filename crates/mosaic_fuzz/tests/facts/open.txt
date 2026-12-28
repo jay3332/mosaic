@@ -3,28 +3,6 @@ type. The numbers are those of docs/work/findings, where 9-10.3 stands in chapte
 found later. Behind it stands the way in which random programs come upon it, as in `Ways` of src/facts/mod.rs. Whoever corrects one takes
 out its programs, and with the last program of a way the random programs of tests/facts.rs have that way too.
 
-=== 9-10.3 rules
-type Small = int where self < 10
-func shown(it: Small) -> Ratio = 50%
-component App {
-  property n: int
-  Text("", when n < 10 { set opacity = shown(n) })
-}
-test "0" { let _ = render App(100) }
-
-=== 9-10.3 rules
-type Small = int where self < 10
-func shown(it: Small) -> Ratio = 50%
-component App {
-  state all: List<int> = [5, 100]
-  Column {
-    for n in all key n {
-      Text("", when hovered && n < 10 { set opacity = shown(n) })
-    }
-  }
-}
-test "0" { let _ = render App() }
-
 === - view_names
 type Small = int where self < 10
 component App {

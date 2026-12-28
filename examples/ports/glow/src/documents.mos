@@ -67,7 +67,7 @@ const months: List<string> =
 
 /// `just now`, `3 minutes ago`, and from one week on the day and the time.
 export func relative_time(then: Instant, now: Instant, offset: Duration = 0s) -> string {
-  let ago = now.since(then)
+  let ago = now - then
   if ago < 1min { return "just now" }
   if ago < 1h { return counted((ago / 1min).truncate(), "minute") }
   if ago < 24h { return counted((ago / 1h).truncate(), "hour") }
@@ -112,8 +112,8 @@ test "titles" {
 }
 
 test "times" {
-  let now = Date(2026, 6, 10).start().plus(9h + 30min)
-  let before = (ago: Duration) => relative_time(now.plus(-ago), now)
+  let now = Date(2026, 6, 10).start() + 9h + 30min
+  let before = (ago: Duration) => relative_time(now - ago, now)
   expect before(0s) == "just now"
   expect before(59s) == "just now"
   expect before(-5s) == "just now"

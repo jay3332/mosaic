@@ -4,12 +4,14 @@ use std::collections::BTreeMap;
 
 use mosaic_base::json::Json;
 use mosaic_base::obj;
+use mosaic_check::library::{Home, homes};
 
 use crate::answer::Answer;
 use crate::declarations::{Declaration, Kind, PartKind, first_sentence};
 use crate::outline::head;
 use crate::style::{Style, printable, prose, table};
 
+use super::modules::Which;
 use super::{Entry, Example, Library, Page, Topic};
 
 /// An answer from the documentation.
@@ -25,6 +27,8 @@ enum View {
     Overview,
     /// Every token of every theme.
     Tokens,
+    /// The public modules of the library, or one of them.
+    Modules(Which),
     Found {
         question: String,
         /// What is shown completely.
@@ -47,6 +51,11 @@ impl<'a> Docs<'a> {
 
     pub(super) fn tokens(library: &'a Library<'a>) -> Self {
         let view = View::Tokens;
+        Self { library, view }
+    }
+
+    pub(super) fn modules(library: &'a Library<'a>, which: Which) -> Self {
+        let view = View::Modules(which);
         Self { library, view }
     }
 
@@ -269,6 +278,9 @@ impl<'a> Docs<'a> {
                 }
             }
             None => {
+                if let Some(how) = self.how_to_reach(page) {
+                    out.push_str(&format!("{}\n\n", style.dim(&how)));
+                }
                 let mut is_first = true;
                 for declaration in &page.declarations {
                     if declaration.parts.is_empty() && declaration.kind == Kind::Extend {
@@ -301,6 +313,33 @@ impl<'a> Docs<'a> {
             quoted.push(example);
         }
         out
+    }
+
+    /// How a file gets to know something of the library, if it doesn't know all of it.
+    fn how_to_reach(&self, page: &Page) -> Option<String> {
+        if !self.library.project.has_small_prelude() || page.package.is_some() {
+            return None;
+        }
+        // Functions of some modules are shown with the module in front: `json.encode`.
+        let (before, name) = page.name.rsplit_once('.').unwrap_or(("", &page.name));
+        if before == "asset" {
+            return Some("known without an import".to_owned());
+        }
+        let module = before.strip_prefix("std.").unwrap_or(before);
+        let homes = homes(name);
+        if homes
+            .iter()
+            .any(|home| matches!(home, Home::Module(of) if *of == module))
+        {
+            return Some(format!("import std.{module}"));
+        }
+        let ways = homes.iter().map(|home| match home {
+            Home::Prelude => "known without an import".to_owned(),
+            Home::Behind => format!("known after `consume {name}`"),
+            Home::Module(module) => format!("import std.{module}.{{{name}}}"),
+        });
+        let ways: Vec<String> = ways.collect();
+        (!ways.is_empty()).then(|| ways.join(", or "))
     }
 
     fn declaration_text(&self, page: &Page, d: &Declaration, style: Style, out: &mut String) {
@@ -537,6 +576,7 @@ impl Answer for Docs<'_> {
         let (question, shown, others, found) = match &self.view {
             View::Overview => return self.overview_text(style),
             View::Tokens => return self.tokens_text(style),
+            View::Modules(which) => return self.library.modules_text(*which, style),
             View::Found {
                 question,
                 shown,
@@ -589,6 +629,7 @@ impl Answer for Docs<'_> {
                 let found = found.map(|topic| self.topic_json(topic, false));
                 obj! { "ok" => true, "found" => Json::Arr(found.collect()) }
             }
+            View::Modules(which) => self.library.modules_json(*which),
             View::Tokens => {
                 let sources = self.library.sources();
                 let mut themes = BTreeMap::new();

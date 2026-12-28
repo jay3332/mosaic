@@ -168,7 +168,7 @@ gesture Hands(works: bool, in_scroll: bool) {
       go pulling
     }
     on pointer_move(p) {
-      let way = p.window_position.minus(start)
+      let way = p.window_position - start
       let far = way.x.abs() > way.y.abs() || !(p.kind is .touch && in_scroll)
       if far && p.window_position.distance(start) > if p.kind is .mouse { 3px } else { 10px } { go near }
     }
@@ -206,7 +206,7 @@ gesture Hands(works: bool, in_scroll: bool) {
     places[p.id] = p.window_position
     let (to, after) = measured()
     if before > 0px { pinch(after / before) }
-    if moves || before > 0px { move(to.minus(from)) } else { turn(to.minus(from)) }
+    if moves || before > 0px { move(to - from) } else { turn(to - from) }
   }
 }
 

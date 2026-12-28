@@ -11,7 +11,7 @@ use mosaic_fuzz::compare::parts::{Pair, Parts, TOGETHER, same};
 use mosaic_fuzz::compare::syntax::{accepts, agrees};
 use mosaic_fuzz::compare::{Backend, Ending, Job, Outcome};
 use mosaic_fuzz::grammar::{Grammar, Texts};
-use mosaic_fuzz::make::{Case, Settings, any, interface, pure};
+use mosaic_fuzz::make::{Case, Features, Settings, any, interface, pure};
 use mosaic_fuzz::mistake::{Finder, Mistake, Rule, rules};
 
 /// What the programs of `corpus/open` still show, except for what any mistake of a backend shows.
@@ -128,6 +128,24 @@ fn optionals_of_optionals_do_what_is_known_about_them() {
         ..Settings::default()
     };
     on_large_stack(move || compare(48, |seed| pure(seed, settings)));
+}
+
+/// Half of the programs have nothing else that could hide a mistake.
+#[test]
+fn traits_with_types_do_what_is_known_about_them() {
+    on_large_stack(|| {
+        let mut alone = Settings {
+            allowed: Features::none(),
+            mixing: 100,
+            ..Settings::default()
+        };
+        alone.allowed.members = true;
+        let all = Settings {
+            mixing: 100,
+            ..Settings::default()
+        };
+        compare(64, |seed| pure(seed, if seed < 32 { alone } else { all }));
+    });
 }
 
 #[test]
