@@ -7,8 +7,8 @@ use mosaic_ir::{
 };
 use mosaic_syntax::ast;
 
-use super::super::Body;
 use super::super::control::to_type;
+use super::super::{Body, LocalName};
 use super::args::{EventOf, Handled, Use, Value};
 use super::guard::answer;
 use super::handler::Handling;
@@ -31,7 +31,7 @@ impl Checker<'_> {
     }
 
     /// Reports the types of parameters where the event has them.
-    pub(super) fn no_types_here(&mut self, handler: &ast::Handler) {
+    pub(crate) fn no_types_here(&mut self, handler: &ast::Handler) {
         for param in &handler.params {
             let Some(ty) = &param.ty else {
                 continue;
@@ -146,12 +146,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Reports a handler that nothing reaches, because one before it takes everything of the type.
-    fn not_asked(
-        &mut self,
-        ty: TyId,
-        ast: &'a ast::Handler,
-        before: &[(TyId, &'a ast::Handler)],
-    ) {
+    fn not_asked(&mut self, ty: TyId, ast: &'a ast::Handler, before: &[(TyId, &'a ast::Handler)]) {
         if self.c.has_error(ty) {
             return;
         }
@@ -159,7 +154,10 @@ impl<'a> Body<'_, 'a> {
         let Some((_, first)) = first else {
             return;
         };
-        let message = format!("each `{}` goes to the `drop` before this one", self.show(ty));
+        let message = format!(
+            "each `{}` goes to the `drop` before this one",
+            self.show(ty)
+        );
         self.report(
             Diagnostic::error("event.duplicate", ast.event.span, message)
                 .label(first.event.span, "this one has no condition")
@@ -265,8 +263,8 @@ impl<'a> Body<'_, 'a> {
         };
         for (i, param) in ast.params.iter().enumerate() {
             let name = param.name.name;
-            let var = (self.names.iter().rev()).find_map(|(n, var)| (*n == name).then_some(*var));
-            let is_used = var.is_some_and(|var| self.vars[var].used);
+            let known = (self.names.iter().rev()).find(|(known, _)| *known == name);
+            let is_used = matches!(known, Some((_, LocalName::Var(var))) if self.vars[*var].used);
             let why = match i {
                 0 if !self.c.is_from_outside(types[0]) => continue,
                 0 => "other programs only say what they bring when it is let go",

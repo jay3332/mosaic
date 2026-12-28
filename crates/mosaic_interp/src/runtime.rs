@@ -218,7 +218,7 @@ pub struct Runtime {
     clock_service: Option<ServiceId>,
     test_clock_comp: Option<CompId>,
     warnings: Vec<Warning>,
-    let_go: Option<carry::LetGo>,
+    last_drop: Option<carry::LetGo>,
 
     // Tools
     /// Paths for instances, once somebody wants them.
@@ -435,7 +435,7 @@ impl Runtime {
             clock_service,
             test_clock_comp,
             warnings: Vec::new(),
-            let_go: None,
+            last_drop: None,
             names: None,
             keeping: None,
             recorder: None,
