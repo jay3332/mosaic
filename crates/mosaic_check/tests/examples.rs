@@ -78,7 +78,6 @@ struct Track { id: int64, title: string }
 struct Failure { message: string }
 async func fetch_tracks(album: int64) -> Result<List<Track>, Failure> = .ok([Track(id: album, title: \"One\")])
 component TrackRow { property track: Track; event play(); Button(track.title, on click => play()) }
-component ErrorNote { property message: string; event retry(); Button(message, on click => retry()) }
 service analytics { func log(event: string, about: string) { print(\"$event: $about\") } }
 struct Session { id: int; func close() needs { } { print(\"closed $id\") } }
 service audio { func open_session() -> Session = Session(1) }

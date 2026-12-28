@@ -1,6 +1,6 @@
 # Which component to use
 
-`mosaic docs <name>` shows properties, events and an example. All of these follow the theme, work with keyboard and assistive technology, and look right in light, dark and in a terminal. Prefer them to your own from `Box`.
+`mosaic docs <name>` shows properties, events and an example. All of these follow the theme, work with keyboard and assistive technology, and look right in light, dark and in a terminal. Prefer them to your own from `Box`. All components here are in `std.ui`, except the plain views such as `Row`, `Text`, `Icon` and `Image`, which need no import.
 
 | Need | Use | Not |
 |---|---|---|

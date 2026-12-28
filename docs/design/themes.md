@@ -197,7 +197,7 @@ This is the one rule. All others follow from it.
 
 **At each place in the window, themes lie on each other like sheets of paper. A sheet says some tokens, and leaves the others to the sheets below it.** All sheets at a place are its *pile*.
 
-1. A window begins with the theme of the `app`, below it the one that this extends, and so on down to `Base`.
+1. A window begins with the theme of the `app`, below it the one that this extends, and so on down to `Plain`, which has the eight tokens that every program needs.
 2. `theme: T` on a view puts `T` on top. The themes that `T` extends come with it, down to the first one that is there already. If `T` itself is there already, it moves to the top.
 3. `provide color.accent = e { … }` puts a sheet with one token on top.
 4. The value of a token comes from the highest sheet in which an entry for the token holds. In this sheet it is the last one that holds. ("Holds" is about [`when`](#3-when-in-a-theme). An entry outside of a `when` always holds.) If there is none, it is the value in the theme that declares the token.
@@ -633,7 +633,7 @@ always on top              |  as in a window
 Additions 19 (58) decided that groups of tokens belong to packages. This is the rest.
 
 - **A token is package, group and name.** Two packages can both have a `color.toast`, and neither notices the other.
-- **A file sees** the tokens of `Base`, of its own package, and of the packages that it depends on. The names of groups are names only there.
+- **A file sees** the tokens of `Plain`, those that the themes of its package declare or extend, those that the themes of its dependencies declare, and those of `Base` if it imports anything from `std.ui`. The names of groups are names only there.
 - **A theme can say every token that its file sees**, without extending the theme that declares it. It may still extend one of the package, `theme Paper: ToastLook`, and that means the same.
 - **Without a word from the program**, a token has the value of the theme that declares it, worked out in the pile of the program (rule 4 of part 2). So a package that writes `toast: Color = color.surface_raised` looks like the program at once. That is how packages should do it.
 - **What a package shares** is what stands in its exported themes. Tokens of a theme that isn't exported can be used in the package, and nobody else can see them.
@@ -733,7 +733,7 @@ Tried with today's checker for `#2269dc`, `#ffd84d`, `#7c5cff`, `#757575`, black
 
 - `Color.readable_on` is written in Mosaic, so it is the same everywhere: first the color itself, then for each `i` from 1 to 100 this color `i / 100` darker, and `i / 100` lighter. The first one that has enough contrast on all is taken. (Both in turn, so that a white that is a little too weak becomes white, and not black.) If none has, black or white, whichever has more on the worst one. With an empty list it is the color itself.
 - `look.dark` has no value any more. `BaseDark` goes.
-- Types with ranges, exported beside `Base` and known everywhere like it:
+- Types with ranges, exported beside `Base` and imported like it from `std.ui`:
 
   | Type | From, to | For |
   | --- | --- | --- |

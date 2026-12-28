@@ -288,10 +288,17 @@ async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
 kernel test explore app`. `export` makes an item visible to other modules, and in a library build to host languages. What it names must be exported too (`export.private_type`). The members of an exported type or service are visible with it, except for those with `private`, which may name what isn't exported.
 
 **Imports.** `import cards.track_row.{TrackRow, Track}` names a file `cards/track_row.mos` under the package's source root.
-`import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency
-from `mosaic.toml`, then a standard module such as `json`. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
-Nine parts of the library have to be imported. The names of two are too common to be known everywhere: `code` with its `parts`, and `markdown` with its `parse`. The third is `std.tasks` with `first`, `within` and `until`. The fourth is `import std.icons.all.{icons}`: a list of every icon with its `name`, for a program that lets people choose one. A program that doesn't name it gets only the icons that it uses. The others are `std.csv` (`csv.decode(text)`, `csv.records(text)` with the names of the columns, `csv.encode(rows)`), `std.paths` (`paths.join(folder, name)`, `name`, `stem`, `ending`, `folder`, `clean`, `between`, and `inside` for names from others, which gives `none` when the path leads out of the folder), `std.compression` (`pack(bytes)` and `unpack(bytes)`, gzip if nothing else is said), and `std.hash` (`sha256`, `hmac_sha256`, `is_same`, `sha1`, `crc32`), and `std.binary` (`encode(value, order: .big)`, `decode<Head>(bytes, order: .big)`, `size<Head>()`, and a `Reader` for one after the other). What such a module is made of, such as `ui.markdown_blocks`, can't be imported.
-Names are looked up among built-in types, locals, members, token groups, the module with its imports, and the prelude, in this order. In functions outside of components, token groups come last, and a service has none. Where a module has the name of a token group, as `code` has, what stands behind the point decides: `code.parts` is the function, and `code.word` the color. Modules may import each other in cycles; constants may not depend on each other in cycles.
+`import icons` binds the module name, used as `icons.play`. A path that begins with `std` is a public module of the library, and no folder, no dependency and no file of a package with other modules can be called `std`. Any other first segment is looked up as a local module, then as a dependency from `mosaic.toml`. `import x.{A as B}` renames.
+
+**The library.** 58 names are known without an import, the *prelude*: the basic types and types of literals, `List`, `Map`, `Set`, `Result`, `Load`, `View`, the traits behind operators and bounds, `image` and `asset`, `min`, `max`, `run`, `panic` and `print`, the views without a look (`Row`, `Column`, `Box`, `Grid`, `Flow`, `Scroll`, `Spacer`, `Text`, `Span`, `TextInput`, `Image`, `Icon`, `Layer`, `Router`), and `Border`, `Font` and `Transition`. Every other name lives in exactly one public module, such as `std.ui`, `std.style`, `std.time` or `std.json`, and is imported from there. Nobody looks modules up: `mosaic fix`, the editor and every message write the import. `mosaic docs std` lists the modules.
+
+- The files that the library is made of, such as `ui.markdown_blocks`, can't be imported, and `std` has no items of its own. `std.prelude` has the names of the prelude and the services, for a file with a name of its own in their place.
+- Services such as `clock`, and the context `locale`, are found behind words: after `consume`, `needs`, `provide` and `with`.
+- `import std.icons.{icons}` is a list of every icon with its `name`, for a program that lets people choose one. A program that doesn't name it gets only the icons that it uses.
+
+**For later additions:** a name joins the prelude only if the language itself knows it, if nearly every program needs it, if it is a view without a look, or if a view without a look can't be used without writing it. When in doubt it is imported.
+
+**Looking names up.** A name is looked up among locals, built-in types, parameters of types and templates with the functions of the theme, members, the module with its imports, facts such as `dark`, groups of tokens that the module knows, the prelude, and in tests, explorations and the `app` the services of the library, in this order. For `a.b`, the first of these whose `a` has a `b` decides: with `import std.code`, `code.parts` is the function, and `code.word` the color. An inner name may hide an outer one without a word, so a program never has to avoid a name of the library, and a new name there changes no program. Modules may import each other in cycles; constants may not depend on each other in cycles.
 
 **Constants** `const max_items: int = 50` are evaluated at compile time and must be pure. One that would stop is an error.
 A call of a `const func` with constant arguments is evaluated then too, wherever it stands, and only once: `Regex.of("a(b")` in a function is an error there, and `Regex.of(typed)` runs as always.
@@ -437,7 +444,6 @@ component TrackList {
 A view block contains: component calls, string expressions (become `Text`), other `View` expressions, `if`/`else`, `match`, `for`, `let`, and `provide`.
 
 ```mosaic
-import std.markdown.{Item}
 import std.ui.{Base}
 
 component Rows {
@@ -502,7 +508,7 @@ A component that declares a property or event with one of these names gets it in
 ## 9 Style
 
 ```mosaic
-import std.style.{oklch}
+import std.style.{oklch, spring}
 import std.ui.{Base, Button}
 
 theme Studio: Base {

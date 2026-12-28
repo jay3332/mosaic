@@ -358,7 +358,7 @@ The video itself needs nothing from this document but `File`: a film of 8 GB is 
 async func in_background<T>(work: () -> T) -> T
 ```
 
-It is in the prelude, like `print`. `work` is a lambda that is written there, or the name of a function. The call is an operation like `http.get`: `await`, `spawn`, tuples, `map_async` and `async computed` do with it what they always do.
+It is in `std.threads`. `work` is a lambda that is written there, or the name of a function. The call is an operation like `http.get`: `await`, `spawn`, tuples, `map_async` and `async computed` do with it what they always do.
 
 ### The rules
 
@@ -1090,7 +1090,7 @@ Those that would find real mistakes, not those that show that it works.
 
 ## 18 Not added
 
-- **Threads, locks, channels, atomics, actors.** With values that don't change there is nothing to guard, and nobody has asked. Two works that talk to each other would be two programs.
+- **Threads, locks, channels and atomics** aren't part of this design. Somebody has asked for them by now, and they will be in `std.threads`, which has `in_background` already. Actors aren't planned.
 - **A word on a function** (`background func`). Whoever calls knows whether there is time, not whoever writes the function.
 - **`await f(x)` for a pure `f`** as a short form. It would need no new name, but in `await f(hard(x))` the hard part would stay in the turn, and a forgotten `async` would no longer be found.
 - **Progress from inside of a work**, such as a function `report(50%)`. It would be an effect in pure code. Cut the work, or ask C for calls of a function.
