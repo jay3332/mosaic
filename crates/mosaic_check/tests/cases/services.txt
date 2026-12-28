@@ -1267,3 +1267,14 @@ component Page {
 >> warning provide.outer 7:18 `name`: `store` here isn't the one that this block provides
 >>   note: a component doesn't see what it provides itself, only the components inside do
 >>   note: put what is inside into a component of its own, which consumes it
+
+## what belongs to a service, called on what implements it
+test "keeps" {
+  let kept = TestStorage()
+  kept.save("n", 5)
+  expect kept.load<int>("n") == 5
+}
+>> type.unknown_member 3:8 `save`: `TestStorage` has no member `save`
+>>   note: `storage.save` belongs to the service and not to what implements it: components that get this one from a `with` can call it
+>> type.unknown_member 4:15 `load`: `TestStorage` has no member `load`
+>>   note: `storage.load` belongs to the service and not to what implements it: components that get this one from a `with` can call it
