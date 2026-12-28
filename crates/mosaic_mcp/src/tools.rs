@@ -490,7 +490,7 @@ fn audit(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure
     let given = page.and_then(|page| std::fs::read_to_string(page).ok());
     let known = look_at(workspace, &given.unwrap_or_default(), false);
     let known = known.map_err(|refusal| seeing::refused(refusal, workspace))?;
-    let mut out = known.findings(Style::default());
+    let mut out = known.overview(Style::default());
     if known.count(Outcome::Open) > 0 {
         out.push_str("\nFor a person:");
     }
