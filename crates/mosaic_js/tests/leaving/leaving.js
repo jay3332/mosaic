@@ -29,6 +29,7 @@ const server = http.createServer((request, response) => {
       [...document.querySelectorAll('body *')].some(el => getComputedStyle(el).backgroundColor === color && el.getAnimations().length)));
     assert.strictEqual(await at(page, 'rgb(255, 0, 0)', 500), left, button);
     assert.strictEqual(await at(page, 'rgb(0, 255, 0)', 500), inside, `${button}: what is inside goes twice as far`);
+    assert.strictEqual(await at(page, 'rgb(255, 0, 255)', 500), 200, 'the value from before, because now the code stops');
     assert.strictEqual(await at(page, 'rgb(0, 0, 255)', 500), 150, 'what stays is where it was');
     await page.evaluate(() => document.getAnimations().forEach(a => a.finish()));
     await page.waitForFunction(() => ![...document.querySelectorAll('body *')].some(el => getComputedStyle(el).backgroundColor === 'rgb(255, 0, 0)'));
