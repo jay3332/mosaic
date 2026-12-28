@@ -18,7 +18,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | not built | 2 | large |
 | [10](#10-storage-keeps-values) | `storage` keeps values, not only text | built, as `load` and `save` | 2 | small |
 | [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | built, but for the tools that show one component by itself | 2 | medium |
-| [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | not built | 3 | large |
+| [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | written in full for the checker, and for mouse and finger in the interpreter; not yet keys, lazy columns, JavaScript, C and the terminal | 3 | large |
 | [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | built | 3 | small |
 | [14](#14-is-anybody-looking-and-keys-that-are-let-go) | `window.visible`, `window.active`, `on key_up` | built | 3 | medium |
 | [15](#15-sound) | `asset` for sounds, `sounds`, `player`, `PlayerBar` | not built | 4 | large |

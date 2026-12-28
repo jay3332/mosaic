@@ -212,6 +212,7 @@ If the view stands in an item of a list whose target takes it (see below), the w
 
 The _target_ is the innermost view of the chain under the pointer that has a handler which takes the value. It isn't in the carried view, nor `disabled`. It is `targeted`.
 The _items_ of a handler with `before` are those of the one `for` in the target whose items carry the type of `before`, at any depth, but not in another target with a handler for the same types. The view in which these items stand is a `Column`, `Row`, `Flow` or `Grid`.
+An item that carries `none` now has no place in front of it. While the `for` isn't shown, because something else stands there for an empty list, there is only the last place.
 The _place_ is found so: leave out the carried item. The corner of a place is the start corner of the item behind it, and for the last place the corner where one more item would begin. The corner of the place where the carried item comes from is the one that it had. The place with the corner that is closest to the start corner of the carried view counts, and the first of several.
 
 Both are looked for in the _resting layout_: the one with the carried view in its old place, no room for it anywhere, no view `targeted`, and without motion. So what is shown on the way never changes where the view would go.

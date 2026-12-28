@@ -1570,6 +1570,12 @@ fn whether_somebody_looks_at_the_window() {
     check("looking.mos", include_str!("library/looking.mos"), "");
 }
 
+/// `carry` and `on drop`, with a mouse.
+#[test]
+fn carrying() {
+    check("carrying.mos", include_str!("library/carrying.mos"), "");
+}
+
 #[test]
 fn where_scrolls_are() {
     check("scrolls.mos", include_str!("library/scrolls.mos"), "");
