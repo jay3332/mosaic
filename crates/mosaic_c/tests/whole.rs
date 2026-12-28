@@ -111,7 +111,7 @@ fn works_run_beside_the_window() {
         let program = checked("works.mos", include_str!("whole/works.mos"));
         let file = build_of(program, name, &options, &[]).expect("it is built");
         let folder = file.parent().expect("a folder");
-        std::fs::write(folder.join("script.txt"), "click Start\nwait 3000\ntree\n").unwrap();
+        std::fs::write(folder.join("script.txt"), "click Start\nfinish\ntree\n").unwrap();
         for _ in 0..5 {
             let done = Command::new(&file)
                 .current_dir(folder)

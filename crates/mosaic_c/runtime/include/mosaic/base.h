@@ -117,7 +117,7 @@ MOS_INLINE bool mos_mark(const void *block) {
 // The thread that called `mos_start`.
 extern MOS_PER_THREAD bool mos_is_main;
 
-// Must be the last thing of the runtime that a thread calls: gives its free blocks to the others.
+// Gives the free blocks of a thread to the others. A thread calls it before it ends or rests, and can go on afterwards.
 void mos_thread_ends(void);
 #else
 #define MOS_PER_THREAD
