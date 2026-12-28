@@ -49,7 +49,7 @@ pub use graph::{Here, Origin, Package, Packages, Resolver, Sources, canonical};
 pub use lock::{Lock, LockedVersion};
 pub use manifest::{
     AssetFolder, CATEGORIES, Dependency, Link, LinkSettings, Manifest, PERMISSIONS, Publish,
-    RENDERERS, Source, read_manifest, read_size,
+    RENDERERS, Source, Standards, Wcag, read_manifest, read_size,
 };
 pub use names::{is_module_name, is_package_name, snake_case};
 pub use problem::Problem;

@@ -15,7 +15,7 @@ use crate::comps::rules::walk::blocks_of;
 const LONGEST: usize = 60;
 
 /// So many components and values are followed into each other, and so many views looked at.
-const DEEPEST: u32 = 16;
+pub(super) const DEEPEST: u32 = 16;
 const MOST: u32 = 500;
 
 /// A text that is always the same, and where it is written.
@@ -23,10 +23,10 @@ type Written = (String, Span);
 
 /// A component, with what a call gives it.
 #[derive(Clone, Copy)]
-struct Scope<'s> {
-    comp: &'s Component,
-    call: Option<(&'s CompUse, &'s Scope<'s>)>,
-    depth: u32,
+pub(super) struct Scope<'s> {
+    pub comp: &'s Component,
+    pub call: Option<(&'s CompUse, &'s Scope<'s>)>,
+    pub depth: u32,
 }
 
 /// Collects the texts that can be read in a control. `None` stands for one that only the running program knows.
@@ -152,7 +152,7 @@ fn plain(text: &str) -> String {
 }
 
 /// Whether nobody sees or hears a view.
-fn is_hidden(attrs: &[Attr]) -> bool {
+pub(super) fn is_hidden(attrs: &[Attr]) -> bool {
     attrs.iter().any(|attr| {
         attr.prop == PropId::Hidden
             && matches!(attr.value.expr.kind, ExprKind::Const(Const::Bool(true)))
@@ -306,7 +306,7 @@ impl Read<'_> {
 
 impl Scope<'_> {
     /// Looks at the value of a cell in the component that wrote it. `None` if it is no property that a call gives, and isn't computed either.
-    fn follow<T>(
+    pub fn follow<T>(
         &self,
         cell: CellId,
         look: impl FnOnce(&Scope<'_>, &Code) -> Option<T>,

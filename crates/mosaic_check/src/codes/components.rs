@@ -184,6 +184,27 @@ component Marker {
 "#,
     ),
     warning(
+        "access.heading_jump",
+        "The headings leave out a level",
+        "Whoever can't see the screen jumps from heading to heading, and the levels say what belongs to what. After a heading of level 1, one of level 3 is a part of a part that isn't there. How large a heading is has nothing to do with it: that is its `font`. WCAG doesn't forbid it, so this is only a hint.",
+        r#"
+component Trip {
+  Column {
+    Heading("Lisbon", level: 1)
+    Heading("Where to eat", level: 3)
+  }
+}
+"#,
+        r#"
+component Trip {
+  Column {
+    Heading("Lisbon", level: 1)
+    Heading("Where to eat", level: 2, font: font.subheading)
+  }
+}
+"#,
+    ),
+    warning(
         "access.no_effect",
         "Nobody hears what is said here",
         "A button is called by its own `label`, or by the texts in it, and people who only hear the program aren't told more about what is inside. The value of a field is always the text in it.",

@@ -3,6 +3,7 @@
 use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
 use mosaic_base::{Severity, obj};
+use mosaic_check::codes::wcag::{Criterion, criteria};
 use mosaic_check::codes::{self, Entry, files};
 
 use crate::answer::{Answer, Failure};
@@ -93,6 +94,13 @@ fn severity(entry: &Entry, style: Style) -> String {
     }
 }
 
+/// `WCAG 2.2: 1.4.3 Contrast (Minimum), AA, decided by the compiler`
+fn criterion(one: &Criterion) -> String {
+    let (number, name) = (one.number, one.name);
+    let (level, by) = (one.level.name(), one.by.name());
+    format!("WCAG 2.2: {number} {name}, {level}, decided by {by}")
+}
+
 /// Adds an example with a heading.
 fn example(heading: &str, example: &str, style: Style, out: &mut String) {
     let files = files(example);
@@ -120,6 +128,10 @@ impl Answer for Explained {
                     style.bold(&prose(entry.title, Style::default())),
                     style.wrap(&prose(entry.text, style), 0, 0)
                 );
+                for (i, one) in criteria(entry.code).enumerate() {
+                    let gap = if i == 0 { "\n" } else { "" };
+                    out.push_str(&format!("{gap}{}\n", style.wrap(&criterion(one), 0, 0)));
+                }
                 example(&style.bad("wrong"), entry.wrong, style, &mut out);
                 example(&style.good("right"), entry.right, style, &mut out);
                 out
@@ -140,15 +152,32 @@ impl Answer for Explained {
 
     fn json(&self) -> Json {
         match self {
-            Self::One(entry) => obj! {
-                "ok" => true,
-                "code" => entry.code,
-                "severity" => entry.severity.name(),
-                "title" => entry.title,
-                "text" => entry.text,
-                "wrong" => entry.wrong,
-                "right" => entry.right,
-            },
+            Self::One(entry) => {
+                let mut answer = obj! {
+                    "ok" => true,
+                    "code" => entry.code,
+                    "severity" => entry.severity.name(),
+                    "title" => entry.title,
+                    "text" => entry.text,
+                    "wrong" => entry.wrong,
+                    "right" => entry.right,
+                };
+                let wcag = criteria(entry.code).map(|one| {
+                    obj! {
+                        "number" => one.number,
+                        "name" => one.name,
+                        "level" => one.level.name(),
+                        "decided_by" => one.by.name(),
+                    }
+                });
+                let wcag: Vec<Json> = wcag.collect();
+                if !wcag.is_empty()
+                    && let Json::Obj(fields) = &mut answer
+                {
+                    fields.push(("wcag".into(), Json::Arr(wcag)));
+                }
+                answer
+            }
             Self::Many(entries) => {
                 let codes = entries.iter().map(|entry| {
                     obj! {
@@ -186,6 +215,22 @@ mod tests {
         // The end is enough when only one code has it.
         assert_eq!(code("not_callable"), "call.not_callable");
         assert_eq!(code("format.style"), "format.style");
+    }
+
+    #[test]
+    fn codes_of_wcag_name_their_criteria() {
+        let shown = |code| explain(code).unwrap();
+        let text = shown("access.contrast").text(Style::default());
+        let line = "WCAG 2.2: 1.4.3 Contrast (Minimum), AA, decided by the compiler\n";
+        assert!(text.contains(line), "{text}");
+        assert!(
+            !shown("type.mismatch")
+                .text(Style::default())
+                .contains("WCAG")
+        );
+        let json = shown("access.only_drag").json().to_string();
+        assert!(json.contains("\"2.5.7\""), "{json}");
+        assert!(!shown("type.mismatch").json().to_string().contains("wcag"));
     }
 
     #[test]

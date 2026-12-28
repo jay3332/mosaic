@@ -8,6 +8,7 @@ mod around;
 mod called;
 mod contrast;
 mod dragging;
+mod headings;
 mod lines;
 mod overflow;
 mod pictures;
@@ -99,6 +100,13 @@ impl Checker<'_> {
             }
         }
         let is_library = |span: Span| self.project.is_std(span.file);
+        let with_headings = headings::WithHeadings::of(&self.program);
+        for (comp, of) in self.program.comps.iter_enumerated() {
+            if !is_library(of.span) {
+                let program = &self.program;
+                found.extend(headings::jumps(program, &with_headings, &is_library, comp));
+            }
+        }
         found.append(&mut overflow::lists_without_scroll(
             &self.program,
             &is_library,

@@ -19,6 +19,7 @@ mod stops;
 mod style;
 mod syntax;
 mod types;
+pub mod wcag;
 
 #[cfg(test)]
 mod tests;
