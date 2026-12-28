@@ -127,7 +127,8 @@ pub const COMMANDS: &[Command] = &[
         name: "new",
         about: "Makes a package to start from",
         details: "The package gets the name of the folder. `app` is for windows and the web, `site` has pages with addresses, \
-                  `terminal` runs in a terminal, and `library` is for components that others use.",
+                  `terminal` runs in a terminal, `tool` is for the command line, `game` is one with a world that goes on in steps, and \
+                  `library` is for components that others use.",
         arguments: &[Argument {
             name: "folder",
             about: "Where it goes. The folder has to be new or empty",

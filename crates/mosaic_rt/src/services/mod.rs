@@ -142,7 +142,11 @@ pub extern "C" fn mos_cli_given() -> *mut List<TextRef> {
 pub extern "C" fn mos_cli_fact(about: u8) -> bool {
     #[cfg(feature = "command-line")]
     if crate::front::is_line() {
-        return crate::streams::fact(about.into());
+        // The last one is about the terminal, and not about the streams.
+        return match about {
+            4 => crate::front::can_show(),
+            _ => crate::streams::fact(about.into()),
+        };
     }
     let _ = about;
     false
@@ -172,6 +176,23 @@ pub extern "C" fn mos_cli_chunk(op: *mut Op) {
         return crate::front::chunk(op);
     }
     crate::ops::answer_later(op, crate::ops::Answer::Text(None));
+}
+
+/// `cli.screen`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_cli_screen(op: *mut Op) {
+    #[cfg(feature = "command-line")]
+    if crate::front::is_line() {
+        return crate::front::screen(op);
+    }
+    crate::ops::answer_later(op, crate::ops::Answer::Done(false));
+}
+
+/// `cli.leave`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_cli_leave() {
+    #[cfg(feature = "command-line")]
+    crate::front::leave_prompt();
 }
 
 /// `cli.finish`

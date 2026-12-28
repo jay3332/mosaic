@@ -42,7 +42,7 @@ impl Inline {
     pub fn ask() -> Option<Self> {
         let mut capabilities = Capabilities::guess(sys::var)?;
         // Another program has the keyboard while this one is in the background, and would be the one to get the answers.
-        if !capabilities.can_be_asked || !Terminal::is_there() || !sys::is_in_front() {
+        if !capabilities.can_be_asked || !Terminal::is_there(false) || !sys::is_in_front() {
             return None;
         }
         let mut terminal = Terminal::open(false).ok()?;

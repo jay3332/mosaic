@@ -1,0 +1,93 @@
+//! What is always true of this game, however it is played.
+
+import game.{Input, play, script}
+import game.replay.{Replay}
+import game.rules.{breaks, shortest}
+import levels.{levels}
+import world.{Move, World}
+
+/// A way through a level without losing a life, or `none`.
+export func way_through(level: int) -> List<Input<Move>>? {
+  let choices = [
+    script([([Move.right], 8)]),
+    script([([Move.right, .jump], 20)]),
+    script([([Move.jump], 12)]),
+    script([([Move.left], 8)]),
+  ]
+  return shortest(
+    World.new(level),
+    choices,
+    alike: world => if world.lives < 3 {
+      none
+    } else {
+      ((world.hero.box.x / 16px).round(), (world.hero.box.y / 16px).round(), world.slugs.count)
+    },
+    goal: world => world.stage == .won,
+  )
+}
+
+test "every level can be won without losing a life" {
+  expect forall level in levels.indices { way_through(level) != none }
+}
+
+test "nobody falls out of a level or gets into a wall" {
+  for level in levels.indices {
+    let inputs = breaks(World.new(level), actions: Move.cases, holds: world => {
+      let box = world.hero.box
+      let size = world.map.size
+      return !world.map.stops(box) && box.x >= 0px && box.right <= size.width && box.y < size.height + 40px
+    })
+    expect inputs == none
+  }
+}
+
+test "lives are never below zero, and coins don't come from nowhere" {
+  for level in levels.indices {
+    let start = World.new(level)
+    let holds = (world: World) =>
+      world.lives >= 0
+      && (world.lives == 0) == (world.stage == .lost)
+      && world.found + world.coins.count == start.coins.count
+    expect breaks(start, actions: Move.cases, holds: holds, games: 10, steps: 1200) == none
+  }
+}
+
+test "the same inputs give the same end, also after they were saved" {
+  var replay: Replay<Move> = Replay()
+  replay.add(way_through(1) ?? [])
+  let end = play(World.new(1), replay.inputs())
+  expect end.stage == .won
+  let back = json.decode<Replay<Move>>(json.encode(replay)).value?.inputs() ?? []
+  expect play(World.new(1), back) == end
+}
+
+test "a jump is as high as three squares, and lower when it is let go" {
+  let ground = play(World.new(0), List.filled(30, Input<Move>()))
+  let top = (inputs: List<Input<Move>>) => {
+    var world = ground
+    var best = world.hero.box.y
+    for input in inputs {
+      world.step(input)
+      best = min(best, world.hero.box.y)
+    }
+    return ground.hero.box.y - best
+  }
+  let high = top(script([([Move.jump], 60)]))
+  expect high >= 48px && high < 64px
+  expect top(script([([Move.jump], 2), ([], 60)])) < 24px
+}
+
+test "one can still jump shortly after an edge" {
+  // The first level ends at square 18. Somebody runs over that edge.
+  var world = World.new(0)
+  world.hero.box = world.hero.box.with(x: 270px)
+  var inputs = 0
+  while world.hero.in_air == 0 || inputs < 5 {
+    world.step(Input(held: [.right]))
+    inputs += 1
+  }
+  let fallen = play(world, script([([Move.right], 3), ([Move.right, .jump], 1)]))
+  expect fallen.hero.speed.y < 0px
+  let late = play(world, script([([Move.right], 9), ([Move.right, .jump], 1)]))
+  expect late.hero.speed.y > 0px
+}

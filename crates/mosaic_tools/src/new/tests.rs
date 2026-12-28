@@ -39,6 +39,7 @@ fn every_template_is_right() {
         let text = created.text(Style::default());
         let next = match *name {
             "library" => "mosaic check --watch",
+            "tool" => "mosaic run -- --help",
             _ => "mosaic run",
         };
         assert!(

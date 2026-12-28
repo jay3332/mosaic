@@ -1,0 +1,86 @@
+//! From keys and fingers to actions.
+
+import game.{Input}
+
+/// A key that can do something in a game. It can be saved, so a player can choose others.
+export enum Trigger {
+  /// A key with a name, such as `.key(.left)` or `.key(.space)`.
+  case key(NamedKey)
+  /// The key that types this without any other, such as `.letter("a")`.
+  case letter(string)
+
+  /// For showing it as the system writes it: `Keys(shortcut: trigger.shortcut)`.
+  computed shortcut: Shortcut = match self {
+    case key(name) => Shortcut.key(name)
+    case letter(text) => Shortcut.types(text)
+  }
+
+  /// The one that was just pressed, for a screen on which players choose their keys.
+  static func of(k: Key) -> Trigger = if k.named == .character {
+    .letter(if k.base == "" { k.text.lower() } else { k.base })
+  } else {
+    .key(k.named)
+  }
+}
+
+/// What this key does, or `none`. Keys that belong to the system or the program around the game, such as Ctrl+R, do nothing.
+export func pressed_by<A: Hashable>(k: Key, keys: Map<A, List<Trigger>>) -> A? {
+  if k.command || k.modifiers.control || k.modifiers.alt || k.modifiers.meta { return none }
+  let trigger = Trigger.of(k)
+  for (action, triggers) in keys {
+    if triggers.contains(trigger) { return action }
+  }
+  return none
+}
+
+/// What holds an action.
+export enum Holder {
+  case key(Trigger)
+  case finger(int)
+}
+
+/// The same keys, where this one does nothing but `action` now. For a screen on which players choose their keys.
+export func rebound<A: Hashable>(
+  keys: Map<A, List<Trigger>>,
+  action: A,
+  trigger: Trigger,
+) -> Map<A, List<Trigger>> {
+  var all: Map<A, List<Trigger>> = [:]
+  for (other, triggers) in keys { all[other] = triggers.filter(t => t != trigger) }
+  all[action] = [trigger]
+  return all
+}
+
+struct Hold<A> {
+  action: A
+  by: Holder
+}
+
+/// What is held at the moment, and what was pressed since the last step.
+export struct Hands<A: Equatable> {
+  private holds: List<Hold<A>> = []
+  private pressed: List<A> = []
+  private taps: List<Point> = []
+  pointer: Point? = none
+
+  /// A key or a finger goes down.
+  mutating func press(action: A, by: Holder) {
+    let_go(by)
+    holds.push(Hold(action: action, by: by))
+    pressed.push(action)
+  }
+  mutating func let_go(by: Holder) { holds.remove_where(h => h.by == by) }
+  mutating func let_go_all() { self = Hands(pointer: pointer) }
+  mutating func tap(at: Point) {
+    taps.push(at)
+    pointer = at
+  }
+
+  /// The input for the next step. What was pressed is in one step only, also if it was let go already.
+  mutating func take() -> Input<A> {
+    let input = Input(held: holds.map(h => h.action), pressed: pressed, taps: taps, pointer: pointer)
+    pressed = []
+    taps = []
+    return input
+  }
+}

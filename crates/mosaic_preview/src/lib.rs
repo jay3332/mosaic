@@ -22,6 +22,7 @@ mod interrupt;
 mod line;
 mod live;
 mod preview;
+mod prompt;
 mod shown;
 mod source;
 mod tell;

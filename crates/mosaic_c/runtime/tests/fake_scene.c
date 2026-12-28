@@ -841,6 +841,8 @@ mos_strs mos_cli_given(void) { return (mos_strs)mos_list_new(0, sizeof(mos_str))
 bool mos_cli_fact(uint8_t about) { return MOS_UNUSED(about), false; }
 void mos_cli_put(mos_str text, bool is_complaint) { printf("  %s: %.*s", is_complaint ? "complains" : "writes", FAKE_TEXT(text)); }
 void mos_cli_chunk(mos_op *op) { later(op, CLIPBOARD, NULL, NULL); }
+void mos_cli_screen(mos_op *op) { later(op, YES, NULL, NULL); }
+void mos_cli_leave(void) {}
 void mos_cli_finish(int32_t code) { printf("  ends with %d\n", code); }
 // What makes a picture the same as another one: where it is from, how wide it is, and its text or bytes.
 typedef struct fake_image { struct mos_image_data shared; int32_t width; uint32_t count; bool is_values; uint8_t data[]; } fake_image;

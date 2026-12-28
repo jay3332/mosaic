@@ -1663,6 +1663,11 @@ fn rest() {
 }
 
 #[test]
+fn views_below_the_prompt() {
+    check("ask.mos", include_str!("library/ask.mos"), "");
+}
+
+#[test]
 fn simd() {
     check("simd.mos", include_str!("library/simd.mos"), "");
 }
@@ -1699,7 +1704,7 @@ component Term {
 export component App { if 1 < 2 { Term() } }
 "#;
     let tree = session(source, 200.0, 40.0).tree();
-    assert!(tree.contains("Text \"a word\" 0,0"), "{tree}");
+    assert!(tree.contains("App Term \"a word\" 0,0"), "{tree}");
 }
 
 /// Nothing in this program names the router, which the window has that it doesn't write.

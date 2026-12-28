@@ -1,0 +1,209 @@
+//! Maps made of squares, which are written as text.
+
+/// A map. Each character is a square, and those in `walls` stop what moves.
+///
+/// ```mosaic
+/// const level = Tiles.parse("""
+/// #.....#
+/// #.o...#
+/// ###.###
+/// """, edge: 16px, walls: "#")
+/// ```
+///
+/// Left and right of the map there are walls. Above and below there is nothing, so that something can fall out of it.
+export struct Tiles {
+  columns: int
+  rows: int
+  /// How long the side of a square is. Whole numbers keep everything exact.
+  edge: px
+  /// Row by row, from the top.
+  private cells: List<char>
+  private solid: List<bool>
+
+  computed size: Size = Size(edge * columns, edge * rows)
+
+  /// Reads a map. Empty lines at the beginning and the end don't count, and a line that is shorter than others ends with spaces.
+  static func parse(text: string, edge: px, walls: string) -> Tiles {
+    var lines = text.split("\n").map(line => line.chars())
+    while !lines.is_empty && lines[0].is_empty { let _ = lines.remove(at: 0) }
+    while !lines.is_empty && lines[lines.count - 1].is_empty { lines.pop() }
+    let columns = lines.map(line => line.count).fold(0, (a, b) => max(a, b))
+    let cells = lines.flat_map(line => line.concat(List.filled(columns - line.count, ' ')))
+    let stops = walls.chars()
+    return Tiles(
+      columns: columns,
+      rows: lines.count,
+      edge: edge,
+      cells: cells,
+      solid: cells.map(c => stops.contains(c)),
+    )
+  }
+
+  /// What stands there, and `none` outside of the map.
+  func at(column: int, row: int) -> char? = if column < 0 || column >= columns || row < 0 || row >= rows {
+    none
+  } else {
+    cells[row * columns + column]
+  }
+  /// Whether something stops here.
+  func is_wall(column: int, row: int) -> bool =
+    column < 0 || column >= columns || row >= 0 && row < rows && solid[row * columns + column]
+  /// The square at a place, as a box.
+  func box(column: int, row: int) -> Rect = Rect(edge * column, edge * row, edge, edge)
+  /// Every square with this character: where things are at the beginning.
+  func places(of: char) -> List<Rect> =
+    cells.enumerated().filter(c => c.1 == of).map(c => self.box(c.0 % columns, c.0 / columns))
+  /// The columns and rows that a box covers a part of, for what is painted. Only those that are in the map.
+  func covered(area: Rect) -> List<(int, int)> {
+    var all: List<(int, int)> = []
+    for row in max(first(area.y), 0)..<min(end(area.bottom), rows) {
+      for column in max(first(area.x), 0)..<min(end(area.right), columns) { all.push((column, row)) }
+    }
+    return all
+  }
+  /// Whether the box is in a wall.
+  func stops(box: Rect) -> bool {
+    for row in first(box.y)..<end(box.bottom) {
+      for column in first(box.x)..<end(box.right) {
+        if is_wall(column, row) { return true }
+      }
+    }
+    return false
+  }
+
+  /// Moves a box until something stops it: first sideways, then up or down. However fast it is, it never gets through a wall. If it begins in
+  /// one, it can leave it.
+  func moved(box: Rect, by: Point) -> Moved {
+    var to = box.with(x: box.x + by.x)
+    var hits = Moved(box: box)
+    let rows = first(box.y)..<end(box.bottom)
+    if by.x > 0px {
+      for column in end(box.right)..<end(to.right) {
+        if rows.any(row => is_wall(column, row)) {
+          to = to.with(x: edge * column - box.width)
+          hits.right = true
+          break
+        }
+      }
+    } else if by.x < 0px {
+      for i in 1..first(box.x) - first(to.x) {
+        let column = first(box.x) - i
+        if rows.any(row => is_wall(column, row)) {
+          to = to.with(x: edge * (column + 1))
+          hits.left = true
+          break
+        }
+      }
+    }
+    let from = to
+    to = to.with(y: box.y + by.y)
+    let columns = first(from.x)..<end(from.right)
+    if by.y > 0px {
+      for row in end(box.bottom)..<end(to.bottom) {
+        if columns.any(column => is_wall(column, row)) {
+          to = to.with(y: edge * row - box.height)
+          hits.below = true
+          break
+        }
+      }
+    } else if by.y < 0px {
+      for i in 1..first(box.y) - first(to.y) {
+        let row = first(box.y) - i
+        if columns.any(column => is_wall(column, row)) {
+          to = to.with(y: edge * (row + 1))
+          hits.above = true
+          break
+        }
+      }
+    }
+    hits.box = to
+    return hits
+  }
+
+  /// The square in which this position is, and the first one behind a box that ends here.
+  private func first(at: px) -> int = (at / edge).floor()
+  private func end(at: px) -> int = (at / edge).ceil()
+}
+
+/// Where something is after [Tiles.moved], and on which sides a wall has stopped it.
+export struct Moved {
+  box: Rect
+  left: bool = false
+  right: bool = false
+  above: bool = false
+  below: bool = false
+}
+
+const small = Tiles.parse(
+  """
+  #....#
+  #..o.#
+  ##.###
+  """,
+  edge: 10px,
+  walls: "#",
+)
+
+test "a map is read from a text" {
+  expect (small.columns, small.rows) == (6, 3)
+  expect small.at(3, row: 1) == 'o'
+  expect small.at(3, row: 9) == none
+  expect small.places('o') == [Rect(30px, 10px, 10px, 10px)]
+  expect small.is_wall(0, row: 0) && !small.is_wall(1, row: 0)
+  // Beside it are walls, above and below there is nothing.
+  expect small.is_wall(-1, row: 1) && small.is_wall(6, row: 1)
+  expect !small.is_wall(2, row: -1) && !small.is_wall(2, row: 3)
+}
+
+test "short lines end with spaces" {
+  let map = Tiles.parse("##\n#", edge: 8px, walls: "#")
+  expect map.columns == 2
+  expect map.at(1, row: 1) == ' '
+  expect Tiles.parse("", edge: 8px, walls: "#").size == .zero
+}
+
+test "a wall stops what moves" {
+  let box = Rect(12px, 0px, 6px, 6px)
+  expect small.moved(box, by: Point(-5px, 0px)) == Moved(box: box.with(x: 10px), left: true)
+  expect small.moved(box, by: Point(100px, 0px)) == Moved(box: box.with(x: 44px), right: true)
+  expect small.moved(box, by: Point(0px, 100px)) == Moved(box: box.with(y: 14px), below: true)
+  expect small.moved(box, by: Point(4px, 3px)) == Moved(box: Rect(16px, 3px, 6px, 6px))
+  // Through the hole, and out of the map.
+  expect small.moved(box.with(x: 22px), by: Point(0px, 100px)).box.y == 100px
+}
+
+test "nothing gets into a wall, however fast it is" {
+  var random = Random(seed: 11)
+  for _ in 1..300 {
+    var text = ""
+    for _ in 1..6 {
+      for _ in 1..8 {
+        text += if random.int(1, 4) == 1 { "#" } else { "." }
+      }
+      text += "\n"
+    }
+    let map = Tiles.parse(text, edge: 10px, walls: "#")
+    var box =
+      Rect(1px * random.int(0, 70), 1px * random.int(0, 50), 1px * random.int(1, 14), 1px * random.int(1, 14))
+    if map.stops(box) { continue }
+    for _ in 1..10 {
+      let by = Point(1px * random.int(-60, 60), 1px * random.int(-60, 60))
+      let moved = map.moved(box, by: by)
+      expect !map.stops(moved.box)
+      // The same as one pixel after the other.
+      var slow = box
+      for _ in 0..<(by.x / 1px).abs().round() {
+        let next = slow.with(x: slow.x + if by.x > 0px { 1px } else { -1px })
+        if map.stops(next) { break }
+        slow = next
+      }
+      for _ in 0..<(by.y / 1px).abs().round() {
+        let next = slow.with(y: slow.y + if by.y > 0px { 1px } else { -1px })
+        if map.stops(next) { break }
+        slow = next
+      }
+      expect moved.box == slow
+      box = moved.box
+    }
+  }
+}

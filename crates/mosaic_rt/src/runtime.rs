@@ -279,7 +279,7 @@ impl Runtime {
     /// The theme that is right for a window.
     pub fn theme_for(&self, dark: bool) -> u8 {
         let app = self.app;
-        match (crate::front::is_terminal(), dark) {
+        match (crate::front::has_cells(), dark) {
             (true, true) => app.terminal_dark_theme,
             (true, false) => app.terminal_theme,
             (false, true) => app.dark_theme,

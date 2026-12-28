@@ -1,0 +1,284 @@
+//! Games in two dimensions. A world is one value, which is moved on in steps of the same length and painted as often as the screen shows
+//! pictures. The rest is in `game.keys`, `game.shapes`, `game.tiles`, `game.replay` and `game.rules`.
+
+import keys.{Hands, Trigger, pressed_by}
+import replay.{Replay}
+import std.tasks.{until}
+
+/// What a [Game] can show.
+///
+/// ```mosaic
+/// extend World: Playable {
+///   type Action = Move
+///   mutating func step(input: Input<Move>) { ship.x += 2px * input.way(.left, .right) }
+///   func draw(canvas: Canvas, before: World, part: float) {
+///     canvas.fill_circle(mixed(before.ship, ship, part), radius: 6px, paint: color.accent)
+///   }
+/// }
+/// ```
+export trait Playable {
+  /// What a player can do, mostly an enum: `enum Move { case left, case right, case jump }`.
+  type Action: Hashable
+  /// Moves the world on. A step is always as long as any other: 1/60 s, unless the [Game] says something else. Chance comes from a
+  /// [Random] in the world, so that the same inputs always give the same end.
+  mutating func step(input: Input<Action>)
+  /// Paints the world. `before` is the world one step earlier, and `part` says how far the picture is on the way from there to this one,
+  /// from 0 to 1. `before` can have fewer things or others, so don't take a thing from it by its position in a list.
+  func draw(canvas: Canvas, before: Self, part: float)
+}
+
+/// What a player does during one step.
+export struct Input<A: Equatable> {
+  /// What is held, in the order in which it was pressed.
+  held: List<A> = []
+  /// What was pressed since the last step, also if it was let go again before this one.
+  pressed: List<A> = []
+  /// Where a mouse or a finger was pressed since the last step, as the world counts.
+  taps: List<Point> = []
+  /// Where the mouse or the finger is. A finger that doesn't touch is nowhere.
+  pointer: Point? = none
+
+  /// Whether this is held, or was at least pressed for a moment.
+  func holds(action: A) -> bool = held.contains(action) || pressed.contains(action)
+  /// Whether this was pressed since the last step: for a jump, which holding the key shouldn't repeat.
+  func presses(action: A) -> bool = pressed.contains(action)
+  /// -1 for `back`, 1 for `on`, and 0 for neither. Of both, the one that was pressed last counts.
+  func way(back: A, on: A) -> float {
+    let last = pressed.find_last(a => a == back || a == on) ?? held.find_last(a => a == back || a == on)
+    return if last == none { 0.0 } else if last == on { 1.0 } else { -1.0 }
+  }
+}
+
+/// The world after these inputs, one step for each. For tests, and for everything that has to know how a game ends.
+///
+/// ```mosaic
+/// test "a shot counts" { expect play(World(), [Input(pressed: [.fire])]).score == 1 }
+/// ```
+export func play<W: Playable>(world: W, inputs: List<Input<W.Action>>) -> W {
+  var now = world
+  for input in inputs { now.step(input) }
+  return now
+}
+
+/// Inputs for a test: what is held, and for how many steps. What wasn't held before counts as pressed at the first of them.
+///
+/// ```mosaic
+/// let end = play(World(), script([([.right], 30), ([.right, .jump], 5), ([], 20)]))
+/// ```
+export func script<A: Equatable>(parts: List<(List<A>, int)>) -> List<Input<A>> {
+  var inputs: List<Input<A>> = []
+  var last: List<A> = []
+  for (held, steps) in parts {
+    for i in 0..<steps {
+      inputs.push(Input(held: held, pressed: if i == 0 { held.filter(a => !last.contains(a)) } else { [] }))
+    }
+    if steps > 0 { last = held }
+  }
+  return inputs
+}
+
+/// The place between two others: `from` for 0, `to` for 1.
+export func mixed(from: Point, to: Point, part: float) -> Point = from + (to - from) * part
+
+/// An action that has a button on the screen where there is no keyboard.
+export struct TouchButton<A> {
+  action: A
+  icon: IconData
+  label: Words
+}
+
+/// As many steps are made up for after a pause. The rest of the time is lost, so that a slow computer slows the game down instead of
+/// falling behind more and more.
+const most_steps = 5
+
+/// A world that goes on by itself and is painted. Ordinary views, such as the score, stand beside it or in a `Box` above it.
+///
+/// ```mosaic
+/// component Match {
+///   state world = World()
+///   Box {
+///     Game(world: bind world, area: Size(320px, 180px), keys: [.left: [.key(.left)], .right: [.key(.right)]])
+///     Text("${world.score}")
+///   }
+/// }
+/// ```
+export component Game<W: Playable> {
+  /// The world. It begins as this says, and `bind` keeps what becomes of it. For another game, show another `Game`: with an `if`, or in
+  /// `for id in [round] key id { … }`.
+  property world: W
+  /// How large the part of the world is that can be seen. It is made larger or smaller to fit, and what is outside isn't painted. Without
+  /// it, a `px` of the world is one of the screen.
+  property area: Size? = none
+  /// Which keys do what. Players can change them, if this is a state.
+  property keys: Map<W.Action, List<Trigger>> = [:]
+  /// Buttons for fingers, from start to end. They appear with the first touch, or if nothing can hover.
+  property buttons: List<TouchButton<W.Action>> = []
+  /// How many steps there are in a second.
+  property steps: int = 60
+  /// Stands still, for as long as a menu is open.
+  property paused: bool = false
+  /// Plays this instead of listening to the player.
+  property replay: Replay<W.Action>? = none
+  /// Its name for screen readers.
+  property label: Words = "Game"
+  /// The world has changed. This comes at most once for each picture.
+  event change(world: W)
+  /// The inputs of the steps that were just made, for [Replay.add].
+  event played?(inputs: List<Input<W.Action>>)
+  /// The `replay` is over.
+  event replayed?()
+
+  consume clock
+
+  /// The world one step ago.
+  state before: W = world
+  /// Time that has passed and isn't a whole step yet.
+  state owed: Duration = 0s
+  state hands: Hands<W.Action> = Hands()
+  /// How many inputs of the `replay` were used.
+  state used: int = 0
+  state is_touched: bool = false
+
+  /// How long a step is. A replay has the steps with which it was recorded.
+  computed length: Duration = 1s / float(max(replay?.steps ?? steps, 1))
+  /// Whether somebody plays at the moment.
+  computed is_open: bool = !paused && replay == none
+  computed script: List<Input<W.Action>> = if let r = replay { r.inputs() } else { [] }
+
+  mount {
+    while true {
+      await until(() => !paused)
+      pass(await clock.frame())
+    }
+  }
+  watch paused { hands.let_go_all() }
+  watch replay { used = 0 }
+
+  /// Makes the steps for this time.
+  func pass(time: Duration) {
+    if paused { return }
+    let due = ((owed + time) / length).floor()
+    // What is less than a step stays, so that no time is lost while everything is quick enough.
+    owed = owed + time - length * float(due)
+    if due < 1 { return }
+    var now = world
+    var made: List<Input<W.Action>> = []
+    let count = min(due, most_steps)
+    for i in 1..count {
+      let input =
+        if replay == none { hands.take() } else if used < script.count { script[used] } else { break }
+      if replay != none { used += 1 }
+      made.push(input)
+      // Only the last one is ever shown, and each that is kept costs a copy.
+      if i == count { before = now }
+      now.step(input)
+    }
+    if made.is_empty { return }
+    if made.count < count { before = now }
+    change(now)
+    played(made)
+    if replay != none && used == script.count { replayed() }
+  }
+
+  /// A place in the view, as the world counts.
+  func inside(p: Pointer) -> Point = fitted(p.view_size, area).inside(p.position)
+
+  Box(
+    width: .fill,
+    height: .fill,
+    focusable: true,
+    autofocus: true,
+    label: label,
+    clip: true,
+    on key(k) {
+      let action = pressed_by(k, keys) else { return false }
+      if is_open && !k.repeated { hands.press(action, by: .key(Trigger.of(k))) }
+      return is_open
+    },
+    on key_up(k) => hands.let_go(.key(Trigger.of(k))),
+  ) {
+    Stage(
+      paints: canvas => world.draw(canvas, before: before, part: owed / length),
+      area: area,
+      label: .decorative,
+      on pointer_down(p) {
+        if p.kind == .touch { is_touched = true }
+        if is_open { hands.tap(inside(p)) }
+      },
+      on pointer_move(p) => hands.pointer = inside(p),
+      on pointer_up(p) => if p.kind == .touch { hands.pointer = none },
+      on pointer_cancel(p) => if p.kind == .touch { hands.pointer = none },
+    )
+    if !buttons.is_empty && (is_touched || !can_hover) {
+      Row(align_self: .bottom, width: .fill, pad: space.lg, gap: space.md) {
+        for (i, button) in buttons.enumerated() key button.action {
+          // The first half is for the left hand, the others are for the right one.
+          if i * 2 == buttons.count || i * 2 == buttons.count + 1 { Box(fill: true) }
+          HoldButton(
+            icon: button.icon,
+            label: button.label,
+            on hold(finger) => hands.press(button.action, by: .finger(finger)),
+            on let_go(finger) => hands.let_go(.finger(finger)),
+          )
+        }
+      }
+    }
+  }
+}
+
+component HoldButton {
+  property icon: IconData
+  property label: Words
+  event hold(finger: int)
+  event let_go(finger: int)
+
+  Box(
+    size: 56px,
+    align: .center,
+    radius: radius.full,
+    background: color.surface_raised,
+    opacity: 80%,
+    label: label,
+    on pointer_down(p) => hold(p.id),
+    on pointer_up(p) => let_go(p.id),
+    on pointer_cancel(p) => let_go(p.id),
+    // For screen readers, and for a keyboard that reaches it.
+    on click(p) {
+      if p.kind == .assistive || p.kind == .keyboard {
+        hold(-1)
+        let_go(-1)
+      }
+    },
+  ) { Icon(icon, size: 24px) }
+}
+
+/// Where the world is in a view.
+struct Fitted {
+  corner: Point
+  scale: float
+
+  func inside(p: Point) -> Point = (p - corner) / scale
+}
+
+func fitted(size: Size, area: Size?) -> Fitted {
+  let area = area else { return Fitted(corner: .zero, scale: 1.0) }
+  if size.shortest <= 0px || area.shortest <= 0px { return Fitted(corner: .zero, scale: 1.0) }
+  let scale = min(size.width / area.width, size.height / area.height)
+  return Fitted(
+    corner: Point((size.width - area.width * scale) / 2, (size.height - area.height * scale) / 2),
+    scale: scale,
+  )
+}
+
+/// Gives its canvas to a function, because a `draw` can't have type parameters.
+draw Stage(paints: (Canvas) -> void, area: Size?) {
+  func paint(canvas: Canvas, size: Size) {
+    let place = fitted(size, area)
+    canvas.save()
+    canvas.translate(place.corner)
+    canvas.scale(place.scale)
+    if let area = area { canvas.clip(Rect(0px, 0px, area.width, area.height)) }
+    paints(canvas)
+    canvas.restore()
+  }
+}

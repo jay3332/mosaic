@@ -81,6 +81,16 @@ pub fn restore() {
     sys::restore();
 }
 
+/// Whether [`run`] can show some lines below the prompt to somebody, with `full_screen: false`.
+pub fn can_ask() -> bool {
+    Capabilities::guess(sys::var).is_some() && sys::Terminal::is_there(true)
+}
+
+/// Milliseconds on the clock of [`Shell::now`], for a program that runs in the terminal only now and then.
+pub fn now() -> f64 {
+    app::now()
+}
+
 /// How far the clocks on this computer are ahead of UTC at a time, both in ms. The time counts from 1970.
 pub fn utc_offset(at: f64) -> f64 {
     sys::utc_offset(at)
