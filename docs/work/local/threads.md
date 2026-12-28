@@ -20,7 +20,7 @@ All of it is behind `MOS_THREADS` in the C core. Without it the machine code of 
 - `runtime/tests/threads.c`: four threads copy, change, join, give up and free the same lists and texts at the same moment, 3,000 times. The same without threads has to give the same.
 - All 21 programs of the runtime's tests, with and without `MOS_THREADS` (Clang -O2). Unit tests of `mosaic_scene` and `mosaic_rt`.
 - `MOS_WRONG_COUNTS` counts marked blocks without atomics. It crashes, and `tests/run.py` demands that.
-- New builds in `tests/run.py`: threads with the address sanitizer, with the thread sanitizer, and for aarch64. These have only been written, not run: the sanitizers don't fit into the limit for memory here, so GitHub has to do it.
+- New builds in `tests/run.py`: threads with the address sanitizer, with the thread sanitizer, and for aarch64. `tests/core.rs` runs them with `cargo test -p mosaic_c`, because only CI ran that program so far, and CI doesn't run for branches like this one. The sanitizers don't fit into the limit for memory here, so GitHub has to do it.
 
 ## To do
 
