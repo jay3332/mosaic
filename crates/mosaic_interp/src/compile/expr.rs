@@ -7,9 +7,9 @@ use mosaic_ir::{
     visit::{Visitor, read},
 };
 
-use super::{Compiler, constant};
+use super::{Compiler, Label, constant};
 use crate::cells::{can_be_none, holds, underlying};
-use crate::code::{Class, N, Op, Register, Repr, Text, V};
+use crate::code::{Among, Class, N, Op, Register, Repr, Text, V};
 use crate::{List, Map, Set, Value};
 
 /// How many parts are put into a list, set or map at once.
@@ -736,6 +736,24 @@ impl<'p> Compiler<'p> {
 
     /// Goes through every combination, the last name fastest, until the answer is known.
     fn quantifier(&mut self, q: &'p Quantifier, d: N) {
+        let (known, end) = (self.label(), self.label());
+        self.rounds(q, known);
+        self.emit(Op::Int {
+            d,
+            k: i32::from(!q.exists),
+        });
+        self.jump(end);
+        self.place(known);
+        self.emit(Op::Int {
+            d,
+            k: i32::from(q.exists),
+        });
+        self.place(end);
+    }
+
+    /// The loops of `forall` and `exists`. They jump to `known` at the first item that decides it, and go on below if none does. Gives the
+    /// register of the list or set, and the items.
+    pub(super) fn rounds(&mut self, q: &'p Quantifier, known: Label) -> (V, Vec<Among>) {
         let domain = self.new_value();
         self.value_into(&q.domain, domain);
         let is_set = matches!(
@@ -744,8 +762,8 @@ impl<'p> Compiler<'p> {
                 .get(underlying(self.program, q.domain.ty)),
             Ty::Set(_)
         );
-        let (known, end) = (self.label(), self.label());
         let mut nexts = Vec::new();
+        let mut items = Vec::new();
         for name in &q.names {
             let i = self.new_number();
             self.emit(Op::Int { d: i, k: 0 });
@@ -771,6 +789,12 @@ impl<'p> Compiler<'p> {
             self.open_into(self.registers[*name], item);
             self.top = mark;
             nexts.push((head, done));
+            items.push(Among {
+                name: Some(self.locals[*name].name),
+                ty: self.locals[*name].ty,
+                value: self.registers[*name],
+                next: (!is_set).then_some(i),
+            });
         }
         let innermost = nexts.last().map(|n| n.0);
         if let (Some(filter), Some(head)) = (&q.filter, innermost) {
@@ -781,17 +805,7 @@ impl<'p> Compiler<'p> {
             self.emit(Op::Again { to: head.0 });
             self.place(done);
         }
-        self.emit(Op::Int {
-            d,
-            k: i32::from(!q.exists),
-        });
-        self.jump(end);
-        self.place(known);
-        self.emit(Op::Int {
-            d,
-            k: i32::from(q.exists),
-        });
-        self.place(end);
+        (domain, items)
     }
 }
 

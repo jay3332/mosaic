@@ -1,12 +1,13 @@
 //! Statements, and leaving blocks.
 
 use mosaic_ir::{
-    BinaryOp, Expr, ExprKind, IntTy, Iter, LocalId, Pattern, PatternVar, Stmt, StmtKind, Ty, TyId,
+    BinaryOp, Expr, ExprKind, FuncId, IntTy, Iter, LocalId, Pattern, PatternVar, Stmt, StmtKind,
+    Ty, TyId,
 };
 
 use super::{Compiler, Deferred, Label, Loop};
 use crate::cells::underlying;
-use crate::code::{Expect, Op, Register, Repr};
+use crate::code::{Among, Expect, N, Op, Register, Repr, V};
 
 impl<'p> Compiler<'p> {
     pub(super) fn block(
@@ -374,6 +375,30 @@ impl<'p> Compiler<'p> {
                 self.operate(*op, a.ty, b.ty, e.ty, first, second, s);
                 self.expects(s, Some([(first, a.ty), (second, b.ty)]));
             }
+            ExprKind::Quantifier(q) => {
+                let (known, end) = (self.label(), self.label());
+                let (list, items) = self.rounds(q, known);
+                if q.exists {
+                    self.fails(Some((list, q.domain.ty)));
+                    self.place(known);
+                } else {
+                    self.jump(end);
+                    self.place(known);
+                    let around = self.among.len();
+                    self.among.extend(items);
+                    // It is false for these items. Once more, as an `expect` of its own, it says which part and why. It has no effects.
+                    self.expect(&q.body);
+                    self.fails(None);
+                    self.among.truncate(around);
+                    self.place(end);
+                }
+            }
+            ExprKind::Call(func, _, args)
+                if let [list, test] = &args[..]
+                    && let Some(is_all) = self.goes_through(*func, list.ty) =>
+            {
+                self.expect_items(is_all, list, test);
+            }
             _ => {
                 let s = self.number_of(e);
                 self.expects(s, None);
@@ -382,9 +407,96 @@ impl<'p> Compiler<'p> {
         self.span = outer;
     }
 
-    fn expects(&mut self, s: crate::code::N, sides: Option<[(Register, TyId); 2]>) {
+    /// Whether a function is `list.all`, or `list.any`, of the standard library.
+    fn goes_through(&self, func: FuncId, list: TyId) -> Option<bool> {
+        let func = &self.program.funcs[func];
+        let is_all = match func.name.as_str() {
+            "List.all" => true,
+            "List.any" => false,
+            _ => return None,
+        };
+        let params = func.locals.raw.iter().map(|param| param.name.as_str());
+        let is_of_list = matches!(self.program.types.get(list), Ty::List(_));
+        (is_of_list && params.take(func.params as usize).eq(["self", "test"])).then_some(is_all)
+    }
+
+    /// `expect list.all(test)` and `any`: calls `test` as those do, and knows for which item it says no.
+    fn expect_items(&mut self, is_all: bool, list: &'p Expr, test: &'p Expr) {
+        let Ty::List(ty) = *self.program.types.get(list.ty) else {
+            unreachable!("it is a list");
+        };
+        let name = match &test.kind {
+            ExprKind::Closure(func, _) => {
+                let func = &self.program.funcs[*func];
+                let param = func.locals.raw.get(func.captures as usize);
+                param.map(|param| param.name)
+            }
+            _ => None,
+        };
+        let items = self.new_value();
+        self.value_into(list, items);
+        let f = self.new_value();
+        self.value_into(test, f);
+        let next = self.new_number();
+        self.emit(Op::Int { d: next, k: 0 });
+        let value = self.fresh(self.repr(ty));
+        let (head, done, known) = (self.label(), self.label(), self.label());
+        self.place(head);
+        let mark = self.top;
+        let item = self.new_value();
+        self.emit(Op::NextItem {
+            d: item,
+            list: items,
+            i: next,
+            to: done.0,
+        });
+        self.open_into(value, item);
+        self.top = mark;
+        let s = self.asks(f, value, ty);
+        self.top = mark;
+        self.emit(if is_all {
+            Op::IfNot { s, to: known.0 }
+        } else {
+            Op::If { s, to: known.0 }
+        });
+        self.emit(Op::Again { to: head.0 });
+        self.place(done);
+        if is_all {
+            let end = self.label();
+            self.jump(end);
+            self.place(known);
+            self.among.push(Among {
+                name,
+                ty,
+                value,
+                next: Some(next),
+            });
+            self.fails(None);
+            self.among.pop();
+            self.place(end);
+        } else {
+            self.fails(Some((items, list.ty)));
+            self.place(known);
+        }
+    }
+
+    /// An `expect` that is known to be false when it is reached.
+    fn fails(&mut self, tried: Option<(V, TyId)>) {
+        let s = self.new_number();
+        self.emit(Op::Int { d: s, k: 0 });
+        self.expects(s, None);
+        if let Some(last) = self.chunk.expects.last_mut() {
+            last.tried = tried;
+        }
+    }
+
+    fn expects(&mut self, s: N, sides: Option<[(Register, TyId); 2]>) {
         let k = self.chunk.expects.len() as u32;
-        self.chunk.expects.push(Expect { sides });
+        self.chunk.expects.push(Expect {
+            sides,
+            among: self.among.clone(),
+            tried: None,
+        });
         self.emit(Op::Expect { s, k });
     }
 

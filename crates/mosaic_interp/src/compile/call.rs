@@ -7,7 +7,7 @@ use mosaic_ir::{
 
 use super::Compiler;
 use crate::cells::hops;
-use crate::code::{Library, Op, Register, Repr, V};
+use crate::code::{Library, N, Op, Register, Repr, V};
 use crate::intrinsics::{self, Intrinsic};
 
 impl<'p> Compiler<'p> {
@@ -67,6 +67,21 @@ impl<'p> Compiler<'p> {
             self.top = mark;
         }
         window
+    }
+
+    /// Calls a function with one value, and says where its `bool` is.
+    pub(super) fn asks(&mut self, f: V, value: Register, ty: TyId) -> N {
+        let window = (self.top.numbers, self.top.values);
+        let d = self.fresh(self.repr(ty));
+        self.shift(d, value);
+        self.emit_call(Op::CallValue {
+            f,
+            n: window.0,
+            v: window.1,
+            awaited: false,
+        });
+        (self.top.numbers, self.top.values) = window;
+        self.new_number()
     }
 
     /// Emits a call, and notes how many values it gets: all above the window.

@@ -13,7 +13,7 @@ use mosaic_ir::{BinaryOp, BlockId, CellId, FuncId, IntTy, ServiceId, TyId};
 
 use crate::Value;
 
-pub(crate) use chunk::{Chunk, Expect, Library, Path, Register, Render, Size, Step, Text};
+pub(crate) use chunk::{Among, Chunk, Expect, Library, Path, Register, Render, Size, Step, Text};
 
 /// A register with a number.
 pub(crate) type N = u16;

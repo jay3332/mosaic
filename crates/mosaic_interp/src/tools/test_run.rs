@@ -162,6 +162,11 @@ impl Failure {
                 }
             }
         }
+        if let (Some(items), Some(_)) = (self.trap.items(), self.trap.sides()) {
+            for line in items.lines(str::to_owned) {
+                let _ = writeln!(out, "    {line}");
+            }
+        }
         if let Some(turn) = self.trap.turn() {
             let _ = writeln!(out, "  after: {turn}");
         }

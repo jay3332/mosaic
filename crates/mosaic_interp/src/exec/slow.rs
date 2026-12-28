@@ -2,10 +2,11 @@
 
 use std::rc::Rc;
 
-use mosaic_ir::{CompId, FuncBody, FuncId, JsonOp, ServiceId};
+use mosaic_ir::{CompId, FuncBody, FuncId, JsonOp, ServiceId, Ty, TyId};
 
 use super::{Next, Runtime, too_deep};
-use crate::code::{Chunk, Op, Pc, Register, Repr, bits};
+use crate::cells::underlying;
+use crate::code::{Chunk, Expect, Op, Pc, Register, Repr, bits};
 use crate::context::{Cx, Outside};
 use crate::foreign;
 use crate::instance::Scope;
@@ -13,6 +14,7 @@ use crate::intrinsics::{Intrinsic, Wait};
 use crate::proofs;
 use crate::stack::Frame;
 use crate::task::{Body, Pending, State, Task, Told};
+use crate::trap::{Item, Items};
 use crate::value::{Block, Callee, Closure, View};
 use crate::views::Made;
 use crate::{Code, Fields, Trap, Value};
@@ -25,6 +27,61 @@ struct Window {
 }
 
 impl Runtime {
+    /// What to tell about an `expect` that failed. `base` is where the registers of the call begin.
+    #[cold]
+    fn not_true(&self, expect: &Expect, (nb, vb): (usize, usize)) -> Trap {
+        let written = |register: Register, ty: TyId| {
+            let value = match register {
+                Register::None => Value::Void,
+                Register::N(n) => match self.facts.repr(ty) {
+                    Repr::Number(class) => class.value(self.stack.numbers[nb + n as usize]),
+                    _ => Value::Void,
+                },
+                Register::V(v) => self.stack.values[vb + v as usize].clone(),
+            };
+            crate::value::show(&self.program, ty, &value)
+        };
+        let mut trap = Trap::new(Code::TestExpect, "this isn't true");
+        if let Some(sides) = &expect.sides {
+            trap = trap.with_sides(sides.map(|(register, ty)| written(register, ty)));
+        }
+        if let Some((list, ty)) = expect.tried {
+            let list = &self.stack.values[vb + list as usize];
+            let mut first = Vec::new();
+            let mut show = |ty: TyId, value: &Value| {
+                first.push(crate::value::show(&self.program, ty, value));
+            };
+            let count = match self.program.types.get(underlying(&self.program, ty)) {
+                Ty::Set(ty) => {
+                    let set = list.as_set();
+                    set.iter()
+                        .take(Items::SHOWN)
+                        .for_each(|item| show(*ty, item));
+                    set.len()
+                }
+                Ty::List(ty) => {
+                    let list = list.as_list();
+                    (0..Items::SHOWN)
+                        .map_while(|i| list.get(i))
+                        .for_each(|item| show(*ty, &item));
+                    list.len()
+                }
+                _ => 0,
+            };
+            trap = trap.with_items(Items::NoneOf { count, first });
+        } else if !expect.among.is_empty() {
+            let among = expect.among.iter().map(|item| Item {
+                name: item.name.map(|name| name.as_str().to_owned()),
+                value: written(item.value, item.ty),
+                at: item.next.map(|next| {
+                    (self.stack.numbers[nb + next as usize] as usize).saturating_sub(1)
+                }),
+            });
+            trap = trap.with_items(Items::For(among.collect()));
+        }
+        trap
+    }
+
     /// An instruction that the loop doesn't do itself. `base` is where the registers of the call begin.
     #[inline(never)]
     #[allow(clippy::too_many_lines)]
@@ -353,26 +410,7 @@ impl Runtime {
                 if self.stack.numbers[nb + s as usize] != 0 {
                     return Ok(Next::Same);
                 }
-                let mut trap = Trap::new(Code::TestExpect, "this isn't true");
-                if let Some(sides) = &chunk.expects[k as usize].sides {
-                    let [a, b] = sides.map(|(register, ty)| {
-                        let value = match register {
-                            Register::None => Value::Void,
-                            Register::N(n) => match self.facts.repr(ty) {
-                                Repr::Number(class) => {
-                                    class.value(self.stack.numbers[nb + n as usize])
-                                }
-                                _ => Value::Void,
-                            },
-                            Register::V(v) => self.stack.values[vb + v as usize].clone(),
-                        };
-                        crate::value::show(&self.program, ty, &value)
-                    });
-                    let message =
-                        format!("this isn't true: the left side is {a}, the right side is {b}");
-                    trap = trap.with_message(message).with_sides([a, b]);
-                }
-                Err(trap)
+                Err(self.not_true(&chunk.expects[k as usize], (nb, vb)))
             }
             Op::Proved { s, ty } => {
                 let value = self.stack.values[vb + s as usize].clone();

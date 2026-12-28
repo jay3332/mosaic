@@ -344,10 +344,15 @@ fn each(chunk: &Chunk, op: &Op, call: Option<V>, f: &mut impl FnMut(V, Access)) 
             f(d, Write);
         }
         Op::Expect { k, .. } => {
-            for (register, _) in chunk.expects[k as usize].sides.iter().flatten() {
+            let expect = &chunk.expects[k as usize];
+            let sides = expect.sides.iter().flatten().map(|side| side.0);
+            for register in sides.chain(expect.among.iter().map(|item| item.value)) {
                 if let Register::V(v) = register {
-                    f(*v, Read);
+                    f(v, Read);
                 }
+            }
+            if let Some((v, _)) = expect.tried {
+                f(v, Read);
             }
         }
         _ => {}

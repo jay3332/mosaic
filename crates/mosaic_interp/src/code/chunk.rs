@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_base::Span;
+use mosaic_base::{Span, Symbol};
 use mosaic_ir::{CellId, CompId, ContextId, FuncId, JsonOp, ServiceId, TyId};
 
 use super::{N, Op, Pc, Repr, V};
@@ -108,6 +108,21 @@ pub(crate) struct Library {
 pub(crate) struct Expect {
     /// Both sides of a comparison, with their types, in registers that hold them.
     pub sides: Option<[(Register, TyId); 2]>,
+    /// The items for which it had to hold, those of the outermost `forall` first.
+    pub among: Vec<Among>,
+    /// The list or set in which nothing fits, for `exists`.
+    pub tried: Option<(V, TyId)>,
+}
+
+/// An item of `forall`, or of `list.all`.
+#[derive(Clone, Debug)]
+pub(crate) struct Among {
+    /// Nothing if the program gives it no name.
+    pub name: Option<Symbol>,
+    pub ty: TyId,
+    pub value: Register,
+    /// Holds the position after it. Items of a set have none.
+    pub next: Option<N>,
 }
 
 /// What replaces a service: a new instance of a component with values for these cells, or an instance that is there.

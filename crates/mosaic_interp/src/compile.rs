@@ -20,7 +20,7 @@ use mosaic_ir::{
 };
 
 use crate::cells::{Facts, can_be_none};
-use crate::code::{Chunk, Class, N, Op, Pc, Register, Repr, Size, V};
+use crate::code::{Among, Chunk, Class, N, Op, Pc, Register, Repr, Size, V};
 use crate::intrinsics;
 use crate::{Trap, Value};
 
@@ -180,6 +180,8 @@ struct Compiler<'p> {
     /// A `mount` keeps the `defer`s that stand directly in its body: these.
     mount: bool,
     mount_defers: Vec<&'p Expr>,
+    /// The items of the `forall`s around an `expect`.
+    among: Vec<Among>,
     above_locals: Size,
 }
 
@@ -233,6 +235,7 @@ impl<'p> Compiler<'p> {
             ret: Repr::Value,
             mount: false,
             mount_defers: Vec::new(),
+            among: Vec::new(),
             above_locals: Size::default(),
         }
     }

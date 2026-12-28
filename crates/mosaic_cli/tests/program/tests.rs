@@ -94,6 +94,28 @@ fn a_failure_says_what_was_seen() {
 }
 
 #[test]
+fn a_failure_names_the_item() {
+    let tests = "test \"prices\" { expect forall x in [4, -3] { x > 0 } }\ntest \"one\" { expect [4, -3].any(x => x == 0) }\n";
+    let folder = Folder::package(&format!("{COUNTER}{tests}"));
+    let out = folder.run(&["test"]).ended(1);
+    for part in [
+        "  left:  -3\n  right: 0\n  `x` is -3, at position 1\n",
+        "  none of the 2 items fits: 4, -3\n",
+    ] {
+        assert!(out.contains(part), "{part:?} is missing in\n{out}");
+    }
+    let json = folder.run(&["test", "--json"]).json(1);
+    let failures = json.at("failures").and_then(Json::as_arr).unwrap();
+    let item = &failures[0].at("items").and_then(Json::as_arr).unwrap()[0];
+    assert_eq!(
+        (text(item, "name"), text(item, "value")),
+        ("x".into(), "-3".into())
+    );
+    assert_eq!(number(item, "at"), 1);
+    assert_eq!(number(&failures[1], "none_of"), 2);
+}
+
+#[test]
 fn some_of_them() {
     let other = "test \"sums\" {\n  expect 1 + 1 == 2\n}\n";
     let folder = Folder::new(&[

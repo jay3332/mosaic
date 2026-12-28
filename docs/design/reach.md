@@ -116,7 +116,7 @@ error[test.expect]: this isn't true for every item
 - `mosaic test --json` gives the same as fields, for agents.
 - `li.all(…)` and `li.any(…)` directly behind `expect` can say it too, because the compiler knows these two functions. With a list that was changed before, only the last list counts.
 
-It starts in `crates/mosaic_interp/src/exec/slow.rs`, where the two sides of a comparison are already written. Small, and useful every day.
+Built, in `local/expect-items`. The position stands behind the value, `` `x` is -3, at position 1 ``, because a list can also be a call.
 
 ## 4 Small devices
 

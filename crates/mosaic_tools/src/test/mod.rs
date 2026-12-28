@@ -15,7 +15,7 @@ use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, FileId, SourceMap, Span, obj};
 use mosaic_interp::tools::{Outcome, TestOptions, TestResult, run_tests};
-use mosaic_interp::{Code, Trap, Warning};
+use mosaic_interp::{Code, Items, Trap, Warning};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
@@ -267,6 +267,11 @@ impl Tested {
             let _ = writeln!(out, "  left:  {}", printable(&left));
             let _ = writeln!(out, "  right: {}", printable(&right));
         }
+        if let Some(items) = failure.trap.items() {
+            for line in items.lines(shortened) {
+                let _ = writeln!(out, "  {}", printable(&line));
+            }
+        }
         if let Some(turn) = failure.trap.turn() {
             let _ = writeln!(out, "  it ran because of {}", printable(turn));
         }
@@ -303,6 +308,27 @@ impl Tested {
         if let Some([left, right]) = failure.trap.sides() {
             fields.push(("left".into(), left.as_str().into()));
             fields.push(("right".into(), right.as_str().into()));
+        }
+        match failure.trap.items() {
+            Some(Items::For(items)) => {
+                let items = items.iter().map(|item| {
+                    let mut fields = Vec::new();
+                    if let Some(name) = &item.name {
+                        fields.push(("name".to_owned(), name.as_str().into()));
+                    }
+                    fields.push(("value".into(), item.value.as_str().into()));
+                    if let Some(at) = item.at {
+                        fields.push(("at".into(), at.into()));
+                    }
+                    Json::Obj(fields)
+                });
+                fields.push(("items".into(), Json::Arr(items.collect())));
+            }
+            Some(Items::NoneOf { count, first }) => {
+                fields.push(("none_of".into(), (*count).into()));
+                fields.push(("first".into(), first.clone().into()));
+            }
+            None => {}
         }
         if let Some(turn) = failure.trap.turn() {
             fields.push(("after".into(), turn.into()));
@@ -462,6 +488,14 @@ fn lines(out: &mut String, text: &str) {
     }
     if all > LINES {
         let _ = writeln!(out, "    … {}", count(all - LINES, "more line"));
+    }
+}
+
+/// The beginning of a long value.
+fn shortened(text: &str) -> String {
+    match text.char_indices().nth(VALUE) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
     }
 }
 

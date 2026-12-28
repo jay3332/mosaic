@@ -141,6 +141,64 @@ struct Details {
     span: Option<Span>,
     turn: Option<String>,
     sides: Option<[String; 2]>,
+    items: Option<Items>,
+}
+
+/// For which items something isn't true.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Items {
+    /// It should be true for every item, and isn't for these: one of each `forall`, the outermost first.
+    For(Vec<Item>),
+    /// It should be true for one, and is for none.
+    NoneOf {
+        /// How many there are.
+        count: usize,
+        /// The first ones, at most [`Items::SHOWN`].
+        first: Vec<String>,
+    },
+}
+
+/// An item that breaks what should be true for all.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    /// What the program calls it.
+    pub name: Option<String>,
+    /// As it would be written in the program.
+    pub value: String,
+    /// Its position in a list. Sets have none.
+    pub at: Option<usize>,
+}
+
+impl Items {
+    /// How many items are written out where nothing fits.
+    pub const SHOWN: usize = 3;
+
+    /// `` `x` is -3, at position 1 ``, a line for each. `short` makes long values shorter.
+    pub fn lines(&self, short: impl Fn(&str) -> String) -> Vec<String> {
+        match self {
+            Self::For(items) => (items.iter())
+                .map(|item| {
+                    let name = match &item.name {
+                        Some(name) if !name.is_empty() && name != "_" => format!("`{name}`"),
+                        _ => "the item".to_owned(),
+                    };
+                    let place = item.at.map(|at| format!(", at position {at}"));
+                    let value = short(&item.value);
+                    format!("{name} is {value}{}", place.unwrap_or_default())
+                })
+                .collect(),
+            Self::NoneOf { count: 0, .. } => vec!["there are no items".to_owned()],
+            Self::NoneOf { count, first } => {
+                let which = match count {
+                    1 => "the only item doesn't fit".to_owned(),
+                    _ => format!("none of the {count} items fits"),
+                };
+                let first: Vec<_> = first.iter().map(|value| short(value)).collect();
+                let more = if *count > first.len() { ", …" } else { "" };
+                vec![format!("{which}: {}{more}", first.join(", "))]
+            }
+        }
+    }
 }
 
 impl Trap {
@@ -153,6 +211,7 @@ impl Trap {
             span: None,
             turn: None,
             sides: None,
+            items: None,
         }))
     }
 
@@ -202,9 +261,25 @@ impl Trap {
         self.0.sides.as_ref()
     }
 
+    /// The items for which it wasn't true, if it was said about items.
+    pub fn items(&self) -> Option<&Items> {
+        self.0.items.as_ref()
+    }
+
     /// The same with the sides of a comparison.
     pub(crate) fn with_sides(mut self, sides: [String; 2]) -> Self {
+        let [a, b] = &sides;
+        self.0.message += &format!(": the left side is {a}, the right side is {b}");
         self.0.sides = Some(sides);
+        self
+    }
+
+    /// The same with the items that break it.
+    pub(crate) fn with_items(mut self, items: Items) -> Self {
+        for line in items.lines(str::to_owned) {
+            self.0.message += &format!("; {line}");
+        }
+        self.0.items = Some(items);
         self
     }
 
