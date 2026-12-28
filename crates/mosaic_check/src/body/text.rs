@@ -5,6 +5,7 @@ use mosaic_ir::{Const, Conversion, Expr, ExprKind, TraitId, Ty, TyId, TypeTable}
 use mosaic_syntax::ast::StrPart;
 
 use super::Body;
+use super::instance::Instead;
 use crate::checker::Mention;
 use crate::effects::EffectKind;
 use crate::text::list_of_names;
@@ -139,13 +140,11 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         if let Some(loaded) = self.loaded_type(ty) {
-            diagnostic = diagnostic.note(self.how_to_read(at));
+            diagnostic = diagnostic.note(self.how_to_read(ty, at));
             if self.c.underlying(loaded) == TypeTable::STR
-                && self.loaded_or_empty(loaded, at).is_some()
+                && let Some(Instead { title, new }) = self.loaded_or_empty(ty, at)
             {
-                let title = "show what is loaded, and nothing before that";
-                diagnostic =
-                    diagnostic.fix(FixStatus::Likely, title, at.at_end(), ".value ?? \"\"");
+                diagnostic = diagnostic.fix(FixStatus::Likely, title, at, new);
             }
             self.report(diagnostic);
             return;

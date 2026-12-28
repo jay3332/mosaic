@@ -212,6 +212,24 @@ app Small {
 >>   fix (likely): use `first`: 5:47 `frist` -> `first`
 >> route.value 6:32 `id`: the pattern of this route has no `:id`
 
+## a route alone
+component Place { property a: string; "$a" }
+app Small {
+  window Main { Router() }
+  route "/e/:x" => Place(a: route)
+  route "/f/:x/:y" => Place(a: route)
+  route "/g" => Place(a: route)
+  route "/h/:x" => Place(a: "$route")
+}
+>> name.unknown 4:29 `route`: `route` is no value itself, it only has the parts that the pattern names
+>>   fix (likely): use `route.x`: 4:29 `route` -> `route.x`
+>> name.unknown 5:32 `route`: `route` is no value itself, it only has the parts that the pattern names
+>>   note: here it has `route.x` and `route.y`
+>> name.unknown 6:26 `route`: `route` is no value itself, it only has the parts that the pattern names
+>>   note: in the route `"/notes/:id"`, `route.id` is the part after `/notes/`
+>> name.unknown 7:31 `route`: `route` is no value itself, it only has the parts that the pattern names
+>>   fix (likely): use `route.x`: 7:31 `route` -> `{route.x}`
+
 ## what routes show
 component Note { property id: string; "$id" }
 func name() -> string { print("n"); return "" }

@@ -13,6 +13,7 @@ async.operand: remove `…`
 background.effect: do it here, without `…`
 budget.form: turn it around
 call.arguments: ask a list of them
+call.arguments: call `…`
 call.not_callable: remove the parentheses
 component.unknown_argument: handle the event
 component.unknown_argument: name it `…`
@@ -44,6 +45,7 @@ name.unknown: import it from `…`
 name.unknown: leave out `…`
 name.unknown: use `…`
 name.unknown: write `…`
+name.unknown: write `…`, which changes the phase
 name.unused: only test whether there is a value
 name.unused: use `…` where a value isn't needed
 needs.missing: add `…` to `…`

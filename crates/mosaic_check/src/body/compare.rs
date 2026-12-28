@@ -115,15 +115,20 @@ impl<'a> Body<'_, 'a> {
         if self.is_there_twice(&x, &y) {
             return;
         }
+        let lost = self.lost_fraction(left, right.ty);
+        if let Some(lost) = lost.or_else(|| self.lost_fraction(right, left.ty)) {
+            self.report(lost);
+            return;
+        }
         let span = a.span.to(b.span);
         let mut diagnostic = Diagnostic::error(
             "type.operator",
             span,
             format!("`{}` can't compare a `{x}` with a `{y}`", op.text()),
         );
-        for (value, e) in [(left, a), (right, b)] {
-            if self.loaded_type(value.ty).is_some() {
-                self.report(diagnostic.note(self.how_to_read(e.span)));
+        for (value, e, other) in [(left, a, right), (right, b, left)] {
+            if self.loaded_type(value.ty).is_some() && self.loaded_type(other.ty).is_none() {
+                self.report(diagnostic.note(self.how_to_read(value.ty, e.span)));
                 return;
             }
         }
