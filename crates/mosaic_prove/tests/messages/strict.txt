@@ -74,3 +74,11 @@ error[spec.refuted]: `Text` sticks out of its `Row` by 59.75px when `name` is 13
   note: `--strict` asks this for widths from 320px to 7680px. A `given self.width in …` in a `spec` says what the component is made for
   fix (proved): cut `name` with `overflow: .ellipsis`
   fix (proved): let long words of `name` break with `min_width: 0px`
+
+error[spec.refuted]: a text of `Cut` is cut without a sign when `self.width` is 320px and `name` is 378px wide
+  --> app.mos:47:3
+47 |   Title(text: name, overflow: .clip)
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+  note: it is 320px wide and 24px high, at 0px from the start and 0px from the top
+  note: in this example, `name` is "Maximiliane Oberhauser-Brandstetter von Hohenlohe"
+  note: `--strict` asks this for widths from 320px to 7680px. A `given self.width in …` in a `spec` says what the component is made for
