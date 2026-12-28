@@ -1,10 +1,10 @@
 # The small prelude
 
 Status: working
-Updated: 2026-12-28 14:32 UTC
+Updated: 2026-12-28 16:43 UTC
 Paths: crates/mosaic_check, crates/mosaic_ir, crates/mosaic_tools/src/{diff,docs,fix,stage}, crates/mosaic_lsp/src, crates/mosaic_fuzz/src, places that read themes and services by name in mosaic_js, mosaic_c, mosaic_interp and mosaic_prove, docs/work/small-prelude.md
 
-By the ninth machine, for [small-prelude.md](../small-prelude.md). `origin/prelude-base` is merged on top of `local/both-next`. The state `c65b4bfdb` compiled on GitHub at the first attempt, and `ac98714b2` ran through the tests of `mosaic_check` (Try 52325964366). What they showed is corrected. **Not compiled yet**: that `Plain` is left out of programs, the dark form of themes that extend `Base`, and the uses of tokens in explorations and themes.
+By the ninth machine, for [small-prelude.md](../small-prelude.md). `origin/prelude-base` is merged on top of `local/both-next`. The state `c65b4bfdb` compiled on GitHub at the first attempt, and `ac98714b2` ran through the tests of `mosaic_check` (Try 52325964366). What they showed is corrected. **Not compiled yet**: that `Plain` is left out of programs.
 
 ## Done
 
@@ -36,7 +36,19 @@ By the ninth machine, for [small-prelude.md](../small-prelude.md). `origin/prelu
 - `Base` still has all its tokens and doesn't extend `Plain`. `File` in `markdown.mos` keeps its name, and `std.markdown` calls it `Document`. Both change with step 3.
 - `theme.contrast_used` waits for step 3: its example in `codes` and its random mistake are checked without the variable, where it can't come up.
 
-MOVED
+## The moved programs, `local/prelude-moved`
+
+Moved with `tools/imports.py`, 938 files. They are meant to be right with and without the variable. An import of a name that is known anyway gives no warning without it, so nothing had to be decided there.
+
+| Moved | Files | Checked |
+|---|---|---|
+| Examples, ports, site, playground | 460 | 42 packages and single files of `examples` and `site` say the same as before, in both modes. The rest was compared the same way with an older command |
+| Programs in the guide, the skills, the tutorials, the design documents and the READMEs | 78 | `docs/guide/check.py` and `skills/check.py` in both modes: every name is known. Three chapters aren't formatted, and weren't before |
+| Specification with its model, and examples in the comments of `std` | 56 | `spec/check_grammar.py`. The scenarios of the model haven't been run |
+| `.mos` files, templates and golden cases under `crates` | 244 | 497 golden cases against before. Without the variable, all the same. With it, three differ on purpose: no `style.literal` without tokens of `Base`, no `needs.unused` in a component with an error, and another module in a message |
+| Programs in strings of Rust | 101 | 479 programs: the same as before without the variable. With it, 14 say something else, 7 of them because `style.literal` is silent without tokens of `Base` |
+
+No test in Rust has run on that branch, since nothing can be compiled here. Expect failures where a test names a place in the library or in an example, or the last lines of a program, and generated files that need `UPDATE=1`.
 
 What the moves showed, and what was corrected in the checker:
 
@@ -49,7 +61,13 @@ What the moves showed, and what was corrected in the checker:
 - Tokens in `explore … across` and in themes didn't count as uses of an import, so `import std.ui.{Base}` counted as unused.
 - A name that is visible anyway got an import in the fixes.
 
-LEFT
+### Left to move
+
+- 233 strings of Rust with `{{`, which `format!` still changes. `tools/imports.py` leaves them alone, and how many of them need an import hasn't been counted. Most are in `mosaic_check` (83), `mosaic_fuzz` (34), `mosaic_c` (24), `mosaic_js` (16) and `mosaic_interp` (15).
+- `crates/mosaic_check/src/library` and `crates/mosaic_fuzz/src`, which are about the names themselves, and `cases/names.txt`, which tests the old paths.
+- The template `bare`, and the one for a library without a design. They wait for step 3.
+- Sentences that say "the library needs no import", in `skills/mosaic/references/language.md`, `crates/mosaic_tools/src/docs/language.md` and the guide. They are true until step 3, and 9.3 and 12 of the plan have the new ones. The same goes for the sentences about the prelude in the specification.
+- Pieces in design documents and in the grammar chapters that name things which don't exist. They keep these mistakes.
 
 ## What steps 3 and 4 need
 
