@@ -360,7 +360,13 @@ impl Lower {
         node.handlers = args
             .handlers
             .iter()
-            .map(|handler| self.handler(env, handler, None))
+            .map(|handler| match handler.event.name.as_str() {
+                // To the scene, `change` is something that a person can do to a field.
+                "change" if node.kind == NodeKind::Scroll => {
+                    self.handler_of(env, handler, None, "scroll".into())
+                }
+                _ => self.handler(env, handler, None),
+            })
             .collect();
         node.gestures = args
             .gestures

@@ -38,7 +38,7 @@ By the ninth machine, for [small-prelude.md](../small-prelude.md). `origin/prelu
 
 ## The moved programs, `local/prelude-moved`
 
-Moved with `tools/imports.py`, 938 files. They are meant to be right with and without the variable. An import of a name that is known anyway gives no warning without it, so nothing had to be decided there.
+Moved with `tools/imports.py`, 942 files at `1a19fcba9`, on top of `4d88b6f02`. What came into `local/both-next` later has to be moved too. They are meant to be right with and without the variable. An import of a name that is known anyway gives no warning without it, so nothing had to be decided there.
 
 | Moved | Files | Checked |
 |---|---|---|

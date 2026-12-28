@@ -233,7 +233,7 @@ const repository = {
   parameters: region(re`\(`, re`\)`, 'definition.parameters', [
     ...include('#comments'),
     {
-      begin: re`(?:\b(out|keep)[ \t]+)?(${NAME})\s*(:)`,
+      begin: re`(?:\b(out|keep|mutating)[ \t]+)?(${NAME})\s*(:)`,
       beginCaptures: captures('storage.modifier.out', 'variable.parameter', 'punctuation.separator.type'),
       end: re`(?=[=,)]|$)`,
       patterns: include('#types'),

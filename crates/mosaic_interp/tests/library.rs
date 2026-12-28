@@ -1569,7 +1569,10 @@ fn keys_that_are_let_go() {
 
 #[test]
 fn values_in_storage() {
-    check("keeping.mos", include_str!("library/keeping.mos"), "");
+    // It says why it can't use something.
+    let said =
+        "error: what `storage` has under \"todos\" doesn't fit at `0.name`: there is no \"name\"";
+    check("keeping.mos", include_str!("library/keeping.mos"), said);
 }
 
 #[test]

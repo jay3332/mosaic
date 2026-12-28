@@ -42,6 +42,8 @@ theme Dark {
   }
 }
 
+enum TextDirection { case left_to_right, case right_to_left }
+
 /// Everything is inside of what it is in, and every text is there as a whole or says that it isn't.
 func fits(c: Component) -> bool =
   (forall v in c.descendants { v.inside(v.parent) })
