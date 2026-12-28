@@ -256,13 +256,21 @@ impl<'a> Body<'a> {
                 push(StmtKind::Defer(e));
             }
             StmtKind::Expect(mut e) => {
-                // What a failure shows depends on how it is written, so that stays the same.
-                match &mut e.kind {
-                    ExprKind::Local(_) | ExprKind::Field(..) => self.expr(&mut e),
-                    _ => write::walk_expr(self, &mut e),
-                }
+                self.expected(&mut e);
                 push(StmtKind::Expect(e));
             }
+        }
+    }
+
+    /// The condition of an `expect`. What a failure shows depends on how it is written, so that stays the same, also in the parts of an `&&`.
+    fn expected(&mut self, e: &mut Expr) {
+        match &mut e.kind {
+            ExprKind::Local(_) | ExprKind::Field(..) => self.expr(e),
+            ExprKind::And(a, b) => {
+                self.expected(a);
+                self.expected(b);
+            }
+            _ => write::walk_expr(self, e),
         }
     }
 

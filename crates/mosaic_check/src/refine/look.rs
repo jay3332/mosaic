@@ -2,9 +2,11 @@
 
 use std::collections::HashSet;
 
+use mosaic_base::Symbol;
+
 use super::constant::Number;
 use super::term::{
-    Arith, Compare, ITEMS, Info, Kind, Node, Refinement, Stability, Term, Terms, operands,
+    Arith, Compare, HIDDEN, ITEMS, Info, Kind, Node, Refinement, Stability, Term, Terms, operands,
 };
 
 impl Terms {
@@ -106,6 +108,17 @@ impl Terms {
         })
     }
 
+    /// The name in a term that makes it one that [`Self::is_about`] finds.
+    pub(super) fn changed_in(&self, term: Term, variables: &[Term], states: bool) -> Option<Term> {
+        if !self.is_about(term, variables, states) {
+            return None;
+        }
+        let mut parts = self.within([term]).into_iter();
+        parts.find(|part| {
+            matches!(self.node(*part), Node::Name(_)) && self.is_about(*part, variables, states)
+        })
+    }
+
     /// The operands of a term.
     pub(super) fn operands(&self, term: Term) -> &[Term] {
         operands(self.node(term))
@@ -141,7 +154,9 @@ impl Terms {
             return;
         }
         let list = |out: &mut String, terms: &[Term]| {
-            for (i, term) in terms.iter().enumerate() {
+            // That a call reads states isn't written there either.
+            let terms = terms.iter().filter(|term| Some(**term) != self.states);
+            for (i, term) in terms.enumerate() {
                 if i > 0 {
                     out.push_str(", ");
                 }
@@ -229,7 +244,7 @@ impl Terms {
                 self.write(out, *other, 0, depth - 1);
                 out.push_str(" }");
             }
-            Node::Unknown(operation, operands) => match (operation.as_str(), &**operands) {
+            Node::Unknown(operation, operands) => match (written(operation), &**operands) {
                 ("[]", [of, index]) => {
                     self.write(out, *of, 9, depth - 1);
                     out.push('[');
@@ -241,13 +256,20 @@ impl Terms {
                     list(out, items);
                     out.push(']');
                 }
+                // A function of the program can have the same name.
+                ("call", [function, arguments @ ..]) if operation.as_str() == "call" => {
+                    self.write(out, *function, 9, depth - 1);
+                    out.push('(');
+                    list(out, arguments);
+                    out.push(')');
+                }
                 (member, [of, arguments @ ..])
                     if member.starts_with('.')
                         || member.starts_with("List.") && member != "List.filled" =>
                 {
                     self.write(out, *of, 9, depth - 1);
                     out.push_str(member.trim_start_matches("List"));
-                    if !arguments.is_empty() {
+                    if arguments.iter().any(|a| Some(*a) != self.states) {
                         out.push('(');
                         list(out, arguments);
                         out.push(')');
@@ -265,4 +287,10 @@ impl Terms {
             },
         }
     }
+}
+
+/// How an operation is written in messages.
+fn written(operation: &Symbol) -> &str {
+    let name = operation.as_str();
+    name.split_once(HIDDEN).map_or(name, |(shown, _)| shown)
 }

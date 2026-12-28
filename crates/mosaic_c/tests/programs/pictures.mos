@@ -27,6 +27,24 @@ draw Drawn(n: int) {
   }
 }
 
+// Every tile twice, the second time as in a mirror and in another color, and one that is turned.
+draw Tiles(n: int) {
+  func paint(canvas: Canvas, size: Size) {
+    let sheet = made(n)
+    let tile = (at: int, y: px, mirrored: bool) => Sprite(
+      Rect(5.4px * at, y, 5.4px, 8px),
+      part: Rect(1px * (at % 2), 0px, 1px, 2px),
+      mirrored: mirrored,
+      tint: if mirrored { #ffc080 } else { #ffffff },
+    )
+    canvas.scale(1.3)
+    canvas.sprites(sheet, [0, 1, 2, 3, 4, 5].map(at => tile(at, 0px, false)), smooth: false)
+    canvas.sprites(sheet, [0, 1, 2, 3, 4, 5].map(at => tile(at, 8px, true)))
+    canvas.sprites(sheet, [Sprite(Rect(12px, 4px, 8px, 8px), rotate: 30deg + 90deg * n, opacity: 80%)])
+    canvas.sprites(sheet, [])
+  }
+}
+
 export component App {
   state count = 0
   state open = true
@@ -50,6 +68,7 @@ export component App {
       Image(ring("green"), label: .decorative, width: 30px + 10px * count, height: 40px, fit: .contain)
       Box(width: 60px, height: 40px, background: raw .picture(ring("purple"))) {}
       Rings(n: count, width: 40px, height: 40px)
+      Tiles(n: count, width: 44px, height: 24px)
       Box(scale: 2.0, pad: 20px) { Image(ring("blue"), label: .decorative, width: 20px, height: 20px) }
     }
     Box {

@@ -762,7 +762,7 @@ These types have the trait without an `extend`:
 A struct with a private field is `Codable` only if its module says so (#sec("declarations-private")). Apart from that, `Equatable`, `Hashable` and `Codable` can't be given with `extend`, because they always mean the same. `Comparable` and `Describable` can, for structs and enums.
 The library itself writes some of the rows above as `extend`s, for example `extend int: Comparable`. That can't be observed: a second one for the same type is the error #code-ref("trait.overlap") in either case.
 For the types in the table, `compare` agrees with `<` of #sec("expressions-operators"). For `float`, `float32` and dimensions it also orders NaN: it is equal to itself and greater than everything else. `false` is less than `true`.
-A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A map whose keys have the type of a type parameter isn't `Codable`, whatever bounds the parameter has, because it can stand for a type that isn't among the keys above. A refinement type has every trait of its base, and may have its own `Describable`.
+A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A map whose keys have the type of a type parameter isn't `Codable`, whatever bounds the parameter has, because it can stand for a type that isn't among the keys above. A refinement type has every trait of its base, except those with functions that give or change a `Self`, and may have its own `Describable`. Where such a trait is needed, its values count as values of the base, and so do the items of a list on which a function is called: `percents.sum()` is an `int`.
 
 `extend T: Comparable` should describe a total order that agrees with `==`. Nothing checks this. `sorted_with` and the others give the result that their source defines, whatever `compare` does.
 
@@ -852,6 +852,7 @@ An error gives the first problem in the order of the text. `path` leads there, w
 - The base may be any type, also another refinement type. A refinement type can't have type parameters.
 - Everything that works on the base works on the refinement type, and the result has the type that it has for the base: `p + 1` is an `int`.
 - `Percent.from(e)` has the type `Percent?`. `e` fits the base; the result is `none` if the condition doesn't hold, also if it stops.
+- If the condition is a range of numbers with constant ends that belong to it, and some value fits, `Percent.clamp(e)` has the type `Percent` and is the value in the range that is nearest to `e`. For NaN it is the upper end if there is one, and otherwise the lower one.
 
 A value goes from the base to the refinement type without a word where the condition is _proved_, as below. A constant expression proves it by its value.
 
@@ -870,7 +871,7 @@ A #term[fact] is a condition that holds whenever a place in the program is reach
 + In a branch chosen by `is` or a pattern with literals or ranges: what the pattern says about the numbers in it.
 + `xs.count >= 0` for every list, set, map and text.
 
-A fact that mentions a variable ends where the variable is assigned, where a mutating function is called on it, and at the start of the body of a loop or quantifier that does either. If the variable is a state, it also ends at every call that has effects, and at `await`. The parts of an expression count one after the other: in `n > 0 && take(&n) > 1`, the second part ends the fact of the first. An assignment such as `t[t[0]] = 1` gives no fact, because it can change its own position.
+A fact that mentions a variable ends where the variable is assigned, where a mutating function is called on it, and at the start of the body of a loop or quantifier that does either. If the variable is a state, it also ends at every call that has effects, and at `await`, and at the start of the body of a loop with one of these. What a `defer` does, it does at the end of its block. The parts of an expression count one after the other as they are written, arguments too: in `n > 0 && take(&n) > 1`, the second part ends the fact of the first, and in `f(xs.pop(), xs.count)`, a fact about `xs` holds in the first argument and not in the second. An assignment such as `t[t[0]] = 1` gives no fact, because it can change its own position.
 
 === What follows <types-entailment>
 
@@ -879,8 +880,8 @@ A condition is proved if it follows from the facts in linear arithmetic, with wh
 - `&&`, `||`, `!`, comparisons, `==` on `bool`, and `if` with branches of a number type or `bool` have their meaning.
 - `+`, `-`, unary `-`, `*` by a constant, `/` and `%` by a constant other than 0, `min`, `max`, `clamp`, `abs` on integers have their exact meaning. Because these stop when a result is out of range, the result is also known to be in the range of its type.
 - Names bound by `let` stand for their expressions as long as nothing in these has changed.
-- A comparison of a `float` or a dimension with a constant has its meaning for numbers and is `false` for NaN. `min`, `max` and `clamp` on them have theirs. Every other computation with them gives an unknown value.
-- Any other pure expression is an unknown value of its type. The same expression with the same operands, where no variable in it has been assigned in between, is the same unknown.
+- A comparison of a `float` or a dimension with a constant has its meaning for numbers and is `false` for NaN. Computations with constants alone give what they give in the program, so 0 and -0 are told apart. `min`, `max` and `clamp` on them have theirs. Every other computation with them gives an unknown value.
+- Any other pure expression is an unknown value of its type. The same expression with the same operands, where no variable in it has been assigned in between, is the same unknown. The same expression means the same functions, not only the same names. The call of a function value may read every state, so it is the same unknown only as long as no state may have changed. Each call of a foreign function that isn't `pure` is another unknown.
 
 This question can always be decided, so all implementations accept the same programs.
 

@@ -15,6 +15,11 @@ export extern c "./shapes.h" link "shapes" {
     y: float
   }
 
+  struct shape_length {
+    length: float
+    unit: uint32
+  }
+
   /// The version, as a text.
   const SHAPES_VERSION: string
   const SHAPES_NUMBER: uint32
@@ -25,20 +30,44 @@ export extern c "./shapes.h" link "shapes" {
   const SHAPES_FILL: int
   const SHAPES_LINE: int
 
-  // `shapes_result`: What went wrong.
-  const SHAPES_OK: uint32
-  /// Something else.
-  const SHAPES_FAILED: uint32
+  /// What went wrong.
+  enum ShapesResult = "shapes_result" {
+    case ok = "SHAPES_OK"
+    /// Something else.
+    case failed = "SHAPES_FAILED"
+  }
 
-  // `shape_kind`
-  const SHAPE_NONE: int
-  const SHAPE_CIRCLE: int
-  const SHAPE_RECT: int
+  enum ShapeKind = "enum shape_kind" {
+    case shape_none = "SHAPE_NONE"
+    case circle = "SHAPE_CIRCLE"
+    case rect = "SHAPE_RECT"
+  }
+
+  // `shape_style`: Flags stay numbers, and so does an enum in a struct.
+  const SHAPE_BOLD: uint32
+  const SHAPE_WIDE: uint32
+  const SHAPE_DARK: uint32
+
+  // `shape_unit`
+  const UNIT_CM: uint32
+  const UNIT_INCH: uint32
 
   /// Makes a shape. The caller has to free it.
-  func shape_new(kind: int, name: string) -> Shape?
+  func shape_new(kind: ShapeKind, name: string) -> Shape?
 
   func shape_free(it: Shape)
+
+  /// What kind of shape it is.
+  func shape_kind_of(it: Shape) -> ShapeKind?
+
+  func shape_draw(it: Shape, style: uint32)
+
+  /// Gets the last error.
+  // Check: Does `result` get exactly one value, and is it never read? The header only says that it is a
+  // pointer. More than one value would destroy memory, and one that is read is always 0.
+  func shape_last_error(it: Shape, out result: ShapesResult?) -> int
+
+  func shape_set_length(it: Shape, length: shape_length, shown: uint32)
 
   /// Another shape like this one.
   func shape_copy(it: Shape) -> Shape?
@@ -55,8 +84,8 @@ export extern c "./shapes.h" link "shapes" {
   /// Gets the size. `width` and `height` are set to it.
   func shape_exact_size(it: Shape, out width: float, out height: float)
 
-  func picture_open(path: string, out out: Picture?) -> uint32 needs { files }
-  func picture_write(to: Picture, data: Bytes) -> uint32
+  func picture_open(path: string, out out: Picture?) -> ShapesResult? needs { files }
+  func picture_write(to: Picture, data: Bytes) -> ShapesResult?
   func picture_points(to: Picture, values: List<float32>)
   func picture_close(it: Picture) -> int
   func shape_name(it: Shape) -> string?
@@ -80,6 +109,7 @@ export extern c "./shapes.h" link "shapes" {
 }
 
 // Left out:
+// - is another name for a case: `SHAPE_SQUARE`, `SHAPE_ROUND`
 // - is another name for a function: `SHAPES_DEFAULT`
 // - gives a handle that may belong to somebody else, and would be closed twice: `shape_child`
 // - gives a text that the caller has to free: `shape_text`

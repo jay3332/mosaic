@@ -91,7 +91,39 @@ impl Facts {
         });
     }
 
-    /// The same for code that runs later, when only what `keeps` names has the values from before.
+    /// Ends the facts that `old` has too and that are about one of these variables, or about a state if `states`. Gives the name in the
+    /// first one that has changed.
+    pub fn end_old(
+        &mut self,
+        terms: &Terms,
+        old: &Facts,
+        changed: &[Term],
+        states: bool,
+    ) -> Option<Term> {
+        let mut gone = None;
+        self.list.retain(|fact| {
+            let is_old = old.list.binary_search_by_key(&fact.number, |f| f.number);
+            if is_old.is_err() {
+                return true;
+            }
+            let ended = match fact.known {
+                Known::True(condition) => terms.changed_in(condition, changed, states),
+                Known::Same(place, value) => terms
+                    .changed_in(place, changed, states)
+                    .or_else(|| terms.changed_in(value, changed, states)),
+            };
+            gone = gone.or(ended);
+            ended.is_none()
+        });
+        gone
+    }
+
+    /// Whether nothing is known.
+    pub fn is_empty(&self) -> bool {
+        self.list.is_empty()
+    }
+
+    /// Every state may have changed, for code that runs later, when only what `keeps` names has the values from before.
     pub fn later(&mut self, terms: &Terms, keeps: &[Term]) {
         let keeps: Vec<u32> = keeps.iter().filter_map(|t| terms.variable(*t)).collect();
         self.end(terms, |name| {

@@ -10,6 +10,7 @@ use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, Ty
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
 use super::flexible::{is_flexible, is_float_literal};
+use super::order::Parts;
 use super::raw::RAW_ELSEWHERE;
 use super::unnamed::Matched;
 use super::{Body, Direct, Part, Passing, Want};
@@ -255,7 +256,8 @@ impl<'a> Body<'_, 'a> {
 
         let marks = self.c.diagnostics.len();
         let from_want = self.use_expected(ret, want, &mut known);
-        self.plain_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        let mut parts = self.parts();
+        self.plain_arguments(&sig, &mut args, &types, &mut known, &mut failed, &mut parts);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
         let mut without_none = None;
         if let (Ty::Infer(i), Some(below)) = (self.c.kind(ret), from_want) {
@@ -265,7 +267,7 @@ impl<'a> Body<'_, 'a> {
                 without_none = want.filter(|want| *want != below);
             }
         }
-        self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed, &mut parts);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
         if self.quiet_implied
             || want.is_some_and(|ty| self.c.has_error(ty))
@@ -276,9 +278,11 @@ impl<'a> Body<'_, 'a> {
                 slot.get_or_insert(TypeTable::ERROR);
             }
         }
+        self.below_bounds(&sig, &mut args, &types, &mut known, &fixed);
         let marks_of_lambdas = self.c.diagnostics.len();
-        self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed, &mut parts);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
+        self.below_bounds(&sig, &mut args, &types, &mut known, &fixed);
         if let [Some(ty)] = known[..]
             && !fixed.contains(&true)
         {
@@ -337,12 +341,14 @@ impl<'a> Body<'_, 'a> {
             } else if let Some(is_right) = arg.bound {
                 self.value_of_bind(value, sig.params[param].name, ty, is_right)
             } else {
-                self.convert(value, ty, arg.value.span)
+                let at = arg.value.span;
+                self.part_again(&mut parts, at, |b| b.convert(value, ty, at))
             };
             failed |= matches!(value.kind, ExprKind::Error);
             values[param] = Some(value);
             order.push(param);
         }
+        self.parts_end(&parts);
         Inferred {
             values,
             order,
@@ -365,13 +371,23 @@ impl<'a> Body<'_, 'a> {
         fixed: &[bool],
     ) {
         for changed in self.follow(&sig.generics, unknowns, known, fixed) {
-            let mut others: Vec<Option<TyId>> =
-                unknowns.iter().map(|_| Some(TypeTable::INT)).collect();
-            others[changed] = None;
-            for arg in args.iter_mut().filter(|arg| arg.done) {
-                let ty = arg.param.map(|param| self.c.fill(types[param], &others));
-                arg.done = !ty.is_some_and(|ty| self.c.is_open(ty));
-            }
+            self.not_done(args, types, unknowns.len(), changed);
+        }
+    }
+
+    /// The type argument with the number `changed`, of `count`, is another one than when the arguments were checked.
+    pub(super) fn not_done(
+        &mut self,
+        args: &mut [Arg<'a>],
+        types: &[TyId],
+        count: usize,
+        changed: usize,
+    ) {
+        let mut others = vec![Some(TypeTable::INT); count];
+        others[changed] = None;
+        for arg in args.iter_mut().filter(|arg| arg.done) {
+            let ty = arg.param.map(|param| self.c.fill(types[param], &others));
+            arg.done = !ty.is_some_and(|ty| self.c.is_open(ty));
         }
     }
 
@@ -573,6 +589,7 @@ impl<'a> Body<'_, 'a> {
         types: &[TyId],
         known: &mut [Option<TyId>],
         failed: &mut bool,
+        parts: &mut Parts,
     ) {
         let mut notes: Vec<Vec<Part>> = vec![Vec::new(); known.len()];
         // Float literals come after the others, because they could be `float32`s.
@@ -583,14 +600,15 @@ impl<'a> Body<'_, 'a> {
             if arg.class != Class::Plain {
                 continue;
             }
+            let value = arg.value;
             let Some(param) = arg.param else {
-                arg.found = Some(self.value(arg.value, None));
+                arg.found = Some(self.part(parts, value.span, |b| b.value(value, None)));
                 continue;
             };
             let ty = self.c.fill(types[param], known);
             let is_open = self.c.is_open(ty);
             if arg.lent.is_some() {
-                let found = self.lent_value(arg.value);
+                let found = self.part(parts, value.span, |b| b.lent_value(value));
                 if is_open && !self.unify_argument(ty, found.ty, known) {
                     *failed = true;
                     self.wrong_argument(sig, param, types[param], known, &found, arg.value);
@@ -617,7 +635,10 @@ impl<'a> Body<'_, 'a> {
                 is_work: std::mem::take(&mut self.starts_work),
             });
             if !is_open {
-                arg.found = Some(self.check_argument(sig, param, arg.value, ty));
+                let found = self.part(parts, value.span, |b| {
+                    b.check_argument(sig, param, value, ty)
+                });
+                arg.found = Some(found);
                 arg.done = true;
                 continue;
             }
@@ -636,7 +657,7 @@ impl<'a> Body<'_, 'a> {
             // The name of a function can be generic itself, so it needs to see what is expected.
             let found = match found {
                 Some(found) => found,
-                None => self.value(arg.value, Some(ty)),
+                None => self.part(parts, value.span, |b| b.value(value, Some(ty))),
             };
             self.passing = None;
             match unknown {
@@ -757,6 +778,7 @@ impl<'a> Body<'_, 'a> {
         types: &[TyId],
         known: &mut [Option<TyId>],
         failed: &mut bool,
+        parts: &mut Parts,
     ) {
         // Several for one unknown are joined like the items of a list.
         let mut groups: Vec<Vec<usize>> = vec![Vec::new(); known.len()];
@@ -767,7 +789,10 @@ impl<'a> Body<'_, 'a> {
             }
             let value = arg.value;
             let Some(param) = arg.param else {
-                arg.found = Some(self.value(value, Some(TypeTable::ERROR)));
+                let found = self.part(parts, value.span, |b| {
+                    b.value(value, Some(TypeTable::ERROR))
+                });
+                arg.found = Some(found);
                 continue;
             };
             let ty = self.c.fill(types[param], known);
@@ -776,7 +801,7 @@ impl<'a> Body<'_, 'a> {
             } else if self.lacks_type(value, Some(ty)) {
                 waiting.push(i);
             } else {
-                *failed |= !self.flexible_argument(sig, arg, param, types[param], known);
+                *failed |= !self.flexible_argument(sig, arg, param, types[param], known, parts);
             }
         }
         let mut last = Vec::new();
@@ -784,7 +809,7 @@ impl<'a> Body<'_, 'a> {
             if group.iter().all(|i| self.lacks_type(args[*i].value, None)) {
                 last.push((x, group));
             } else {
-                *failed |= !self.flexible_group(args, group, x, known);
+                *failed |= !self.flexible_group(args, group, x, known, parts);
             }
         }
         while !waiting.is_empty() {
@@ -802,18 +827,22 @@ impl<'a> Body<'_, 'a> {
             }
             let arg = &mut args[waiting.remove(next)];
             if let Some(param) = arg.param {
-                *failed |= !self.flexible_argument(sig, arg, param, types[param], known);
+                *failed |= !self.flexible_argument(sig, arg, param, types[param], known, parts);
             }
         }
         for (x, group) in last {
             let Some(ty) = known[x] else {
-                *failed |= !group.is_empty() && !self.flexible_group(args, group, x, known);
+                *failed |= !group.is_empty() && !self.flexible_group(args, group, x, known, parts);
                 continue;
             };
             for i in group {
                 let arg = &mut args[i];
                 if let Some(param) = arg.param {
-                    arg.found = Some(self.check_argument(sig, param, arg.value, ty));
+                    let value = arg.value;
+                    let found = self.part(parts, value.span, |b| {
+                        b.check_argument(sig, param, value, ty)
+                    });
+                    arg.found = Some(found);
                     arg.done = true;
                 }
             }
@@ -828,17 +857,21 @@ impl<'a> Body<'_, 'a> {
         param: usize,
         declared: TyId,
         known: &mut [Option<TyId>],
+        parts: &mut Parts,
     ) -> bool {
         let value = arg.value;
         let ty = self.c.fill(declared, known);
         if !self.c.is_open(ty) {
-            arg.found = Some(self.check_argument(sig, param, value, ty));
+            let found = self.part(parts, value.span, |b| {
+                b.check_argument(sig, param, value, ty)
+            });
+            arg.found = Some(found);
             arg.done = true;
             return true;
         }
         // What has a type by itself keeps it.
         let want = self.lacks_type(value, None).then_some(ty);
-        let found = self.value(value, want);
+        let found = self.part(parts, value.span, |b| b.value(value, want));
         let fits = self.unify_argument(ty, found.ty, known);
         if !fits {
             self.wrong_argument(sig, param, declared, known, &found, value);
@@ -857,9 +890,10 @@ impl<'a> Body<'_, 'a> {
         group: Vec<usize>,
         x: usize,
         known: &mut [Option<TyId>],
+        parts: &mut Parts,
     ) -> bool {
         let values: Vec<&'a ast::Expr> = group.iter().map(|i| args[*i].value).collect();
-        let (found, ty) = self.joined(&values, None);
+        let (found, ty) = self.joined_parts(&values, None, parts);
         for (i, found) in group.into_iter().zip(found) {
             args[i].found = Some(found);
         }
@@ -874,10 +908,15 @@ impl<'a> Body<'_, 'a> {
         types: &[TyId],
         known: &mut [Option<TyId>],
         failed: &mut bool,
+        parts: &mut Parts,
     ) {
         for arg in args.iter_mut().filter(|a| a.class == Class::Lambda) {
+            let value = arg.value;
             let Some(param) = arg.param else {
-                arg.found = Some(self.value(arg.value, Some(TypeTable::ERROR)));
+                let found = self.part(parts, value.span, |b| {
+                    b.value(value, Some(TypeTable::ERROR))
+                });
+                arg.found = Some(found);
                 continue;
             };
             let ty = self.c.fill(types[param], known);
@@ -885,7 +924,7 @@ impl<'a> Body<'_, 'a> {
                 must_be_pure: must_be_pure(self.c, sig, param),
                 is_work: std::mem::take(&mut self.starts_work),
             });
-            let found = self.value(arg.value, Some(ty));
+            let found = self.part(parts, value.span, |b| b.value(value, Some(ty)));
             if !self.c.is_open(ty) {
                 arg.found = Some(self.convert(found, ty, arg.value.span));
                 arg.done = true;

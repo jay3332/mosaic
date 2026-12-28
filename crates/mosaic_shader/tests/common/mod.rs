@@ -83,7 +83,9 @@ pub fn find(program: &Program, name: &str) -> FuncId {
     let found = program
         .funcs
         .iter_enumerated()
-        .find(|(_, f)| f.name.as_str() == name);
+        .filter(|(_, f)| f.name.as_str() == name)
+        // The library can have one of this name, too, and its files come first.
+        .max_by_key(|(_, f)| f.span.file.0);
     found.unwrap_or_else(|| panic!("there is no {name}")).0
 }
 

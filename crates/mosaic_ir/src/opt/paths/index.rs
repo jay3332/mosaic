@@ -69,6 +69,8 @@ pub(super) enum Each {
     One,
     /// Every item of it.
     Item,
+    /// The position of every item of it.
+    Position,
     /// Every number between the two in it, with the last one or without it.
     Number {
         exclusive: bool,
@@ -677,6 +679,21 @@ impl Visitor for Walk<'_, '_> {
                 };
                 self.index.sources.insert(name, Rc::new(source));
             }
+        }
+        // The page of a route in a `for` gets the number of its item from the outside.
+        let program = self.index.program;
+        let mut routes = program.app.iter().flat_map(|app| &app.routes);
+        if let Some(route) = routes.find(|route| route.comp == id)
+            && let (Some(items), Some(number)) = (route.items, comp.props.first())
+        {
+            let items = Expr::new(
+                ExprKind::Global(items),
+                program.globals[items].ty,
+                program.globals[items].span,
+            );
+            let from = self.piece_of(&Code::constant(items));
+            let number = Pattern::Bind(PatternVar::Cell(number.cell));
+            self.binds(&number, Each::Position, from);
         }
         read::walk_component(self, comp);
     }

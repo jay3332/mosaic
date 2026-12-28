@@ -2,7 +2,7 @@
 
 use mosaic_base::json::Json;
 use mosaic_base::{SourceMap, Span, Symbol};
-use mosaic_ir::{FuncId, Optimize, PageFact, Program};
+use mosaic_ir::{FuncId, Optimize, PageFact, Program, Route};
 
 use crate::code::given::follow_defaults;
 use crate::code::landmark::with_main;
@@ -320,12 +320,15 @@ fn with_screens(
     } = script(program, sources, options)?;
     let mut page = page.expect("an app has pages");
     let routes = program.app.iter().flat_map(|app| &app.routes);
-    let has_names = |route: &str| route.contains(['*', ':']);
-    let (open, fixed): (Vec<&str>, Vec<&str>) = routes
-        .map(|(route, _)| &**route)
-        .partition(|route| has_names(route));
+    let (fixed, open): (Vec<&Route>, Vec<&Route>) = routes.partition(|route| route.is_fixed());
     let mut places = vec!["/"];
-    places.extend(fixed.into_iter().filter(|route| *route != "/"));
+    let fixed = fixed.into_iter().flat_map(|route| &route.places);
+    places.extend(fixed.map(|place| &**place).filter(|place| *place != "/"));
+    let own_files = program.app.iter().flat_map(|app| &app.files);
+    let own_files: Vec<&str> = own_files
+        .flat_map(|file| &file.places)
+        .map(|place| &**place)
+        .collect();
     let home = options.base_path.trim_end_matches('/');
     let addresses: Vec<String> = (places.iter())
         .map(|place| format!("{home}{place}"))
@@ -342,7 +345,7 @@ fn with_screens(
     }
     let stills = screens.iter().flatten().flat_map(|screen| &screen.still);
     let mut lost: Vec<&String> = stills.flat_map(|still| &still.leads_to).collect();
-    lost.retain(|address| !has_page(address, home, &places));
+    lost.retain(|address| !has_page(address, home, &places) && !has_page(address, home, &own_files));
     lost.sort_unstable();
     lost.dedup();
     let reasons = |is_site: bool| {
@@ -360,7 +363,7 @@ fn with_screens(
             all.extend(later_needs(&screens, sources));
         }
         all.extend(open.iter().map(|route| Need {
-            what: format!("the route `{route}`"),
+            what: format!("the route `{}`", route.pattern),
             at: Span::default(),
             why: "stands for places that have no page of their own".to_owned(),
         }));
@@ -400,8 +403,8 @@ fn with_screens(
         let description = description.clone().filter(|text| !text.is_empty());
         let description = description.or_else(|| {
             let mut routes = program.app.iter().flat_map(|app| &app.routes);
-            let (_, comp) = routes.find(|(route, _)| route == place)?;
-            written_description(program, *comp)
+            let route = routes.find(|route| route.places.iter().any(|of| of == place))?;
+            written_description(program, route.comp)
         });
         let mut html = page.before_script(title, description.as_deref());
         if still.is_none() {
@@ -422,7 +425,7 @@ fn with_screens(
                 html.push_str(&check(&conditions));
             }
         }
-        let folder = place.trim_matches('/');
+        let folder = name_of_folder(place);
         let slash = if folder.is_empty() { "" } else { "/" };
         output.add(&format!("{folder}{slash}index.html"), html);
     }
@@ -434,6 +437,12 @@ fn with_screens(
         output.packages = script.packages;
     }
     Ok(output)
+}
+
+/// The folder of the page at a place. Some signs of a name stand in [`Route::places`] as they stand in addresses.
+fn name_of_folder(place: &str) -> String {
+    let name = place.trim_matches('/').replace("%3A", ":");
+    name.replace("%2A", "*").replace("%25", "%")
 }
 
 /// Whether an address in the program is that of a place that has a page. What it says behind a `?` is only known in the browser.

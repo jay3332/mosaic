@@ -163,7 +163,8 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 if let Ok(args) = self.applies(&member, Some(ty), written, env) {
-                    found.push(Candidate::Member { id, args, on: ty });
+                    let on = self.applies_to(&member, &args, ty);
+                    found.push(Candidate::Member { id, args, on });
                 }
             }
             self.keep_most_specific(&mut found);
@@ -231,7 +232,14 @@ impl<'a> Checker<'a> {
         let generics = extend.generics.clone();
         self.fill_params(&generics, &mut args, env);
         let bounds: Vec<_> = generics.into_iter().map(|g| g.bounds).collect();
-        let known: Vec<TyId> = args.iter().map(|a| a.unwrap_or(TypeTable::ERROR)).collect();
+        let mut known: Vec<TyId> = args.iter().map(|a| a.unwrap_or(TypeTable::ERROR)).collect();
+        if self.is_for_lists(member)
+            && let Some(base) = self.base_with(known[0], &bounds[0], &known, env)
+        {
+            // `sum` of percents adds them as numbers.
+            args[0] = Some(base);
+            known[0] = base;
+        }
         for (arg, bounds) in known.iter().zip(&bounds) {
             for (of, trait_args) in bounds {
                 let trait_args = self.subst_all(trait_args, &known, None);
@@ -241,6 +249,27 @@ impl<'a> Checker<'a> {
             }
         }
         Ok(args)
+    }
+
+    /// Whether a member is a function in an `extend<T: …> List<T>` that changes nothing.
+    fn is_for_lists(&self, member: &Member) -> bool {
+        let extend = &self.extends[member.of];
+        extend.generics.len() == 1
+            && matches!(member.kind, MemberKind::Func(_) | MemberKind::Computed(_))
+            && matches!(self.kind(extend.ty), Ty::List(item) if matches!(self.kind(*item), Ty::Param(..)))
+    }
+
+    /// The type of the value that a member is called on, for one that applies to `ty`: a list of refined values can count as one of
+    /// their base.
+    fn applies_to(&mut self, member: &Member, args: &[Option<TyId>], ty: TyId) -> TyId {
+        match (self.kind(ty), args) {
+            (&Ty::List(item), [Some(arg)])
+                if matches!(self.kind(item), Ty::Refined(_)) && self.is_for_lists(member) =>
+            {
+                self.list(*arg)
+            }
+            _ => ty,
+        }
     }
 
     /// Functions that a type has from a trait: by the bounds of a type parameter, by a default, or built in.

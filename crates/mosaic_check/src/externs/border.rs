@@ -176,6 +176,12 @@ impl Checker<'_> {
                     }
                     return inside(ok);
                 }
+                if lang == Lang::C && is_result {
+                    return refused(
+                        "C has no `Result`: take the number that says what went wrong, and make one of it in a function around this"
+                            .into(),
+                    );
+                }
                 let cases = &self.program.enums[*id].cases;
                 let has_payload = cases.iter().any(|case| !case.payload.is_empty());
                 match lang {

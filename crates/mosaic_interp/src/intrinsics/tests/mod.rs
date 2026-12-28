@@ -42,6 +42,7 @@ const BUILT_IN: &[&str] = &[
     mosaic_ir::locale::CURRENT,
     mosaic_ir::locale::FONTS,
     mosaic_ir::locale::STORAGE_PROBLEM,
+    mosaic_ir::shape::SHAPE_OF,
     "bytes",
     "names",
     "text",

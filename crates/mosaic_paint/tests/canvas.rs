@@ -213,11 +213,7 @@ fn images_of_the_right_size_are_copied() {
     // An even color stays even at any size.
     let gray = Image::new(Pixmap::from_straight(3, 5, &[90, 90, 90, 255].repeat(15)).unwrap());
     for size in [1.0, 2.0, 7.0, 40.0] {
-        let paint_it = ImagePaint {
-            image: &gray,
-            rect: Rect::new(0.0, 0.0, size, size),
-            opacity: 1.0,
-        };
+        let paint_it = ImagePaint::new(&gray, Rect::new(0.0, 0.0, size, size), 1.0);
         let p = paint(|p| p.fill_rrect(&paint_it.rect.into(), &paint_it.into()));
         let end = size as u32;
         check(&p, |x, y| {
@@ -228,6 +224,45 @@ fn images_of_the_right_size_are_copied() {
             }
         });
     }
+}
+
+#[test]
+fn pictures_are_flipped_and_tinted_and_keep_their_pixels() {
+    // Red, green, blue and white, in two rows.
+    let colors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]];
+    let bytes: Vec<u8> = colors
+        .iter()
+        .flat_map(|c| [c[0], c[1], c[2], 255])
+        .collect();
+    let image = Image::new(Pixmap::from_straight(2, 2, &bytes).unwrap());
+    for n in 0..8 {
+        let is = |bit: u32| n & bit != 0;
+        let size: u32 = if is(1) { 2 } else { 10 };
+        let area = Rect::new(4.0, 6.0, size as f32, size as f32);
+        let paint_it = ImagePaint {
+            tint: Color::rgb(255, 128, 255),
+            flipped: [is(2), is(4)],
+            hard: true,
+            ..ImagePaint::new(&image, area, 1.0)
+        };
+        let p = paint(|p| p.fill_rrect(&area.into(), &paint_it.into()));
+        check(&p, |x, y| {
+            if !(4..4 + size).contains(&x) || !(6..6 + size).contains(&y) {
+                return WHITE;
+            }
+            let right = (x >= 4 + size / 2) != is(2);
+            let low = (y >= 6 + size / 2) != is(4);
+            let [r, g, b] = colors[usize::from(low) * 2 + usize::from(right)];
+            [r, if g == 255 { 128 } else { 0 }, b, 255]
+        });
+    }
+    // The opacity of the tint counts too.
+    let paint_it = ImagePaint {
+        tint: Color::rgba(0, 0, 0, 128),
+        ..ImagePaint::new(&image, Rect::new(0.0, 0.0, 40.0, 40.0), 1.0)
+    };
+    let p = paint(|p| p.fill_rrect(&paint_it.rect.into(), &paint_it.into()));
+    check(&p, |_, _| [127, 127, 127, 255]);
 }
 
 #[test]

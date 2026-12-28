@@ -29,6 +29,8 @@ pub enum Exit {
     Usage,
     /// The tool couldn't do its work.
     Failure,
+    /// A program for the command line has given this code.
+    Program(u8),
 }
 
 impl Exit {
@@ -39,6 +41,7 @@ impl Exit {
             Self::Problem => 1,
             Self::Usage => 2,
             Self::Failure => 3,
+            Self::Program(code) => code,
         }
     }
 }

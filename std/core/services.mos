@@ -119,24 +119,71 @@ export struct Response {
 
 /// HTTP requests.
 export service http {
+  consume system
   /// Sends a request. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Statuses outside 200 to 299 give `.error(.status(…))`.
   async intrinsic func send(request: Request) -> Result<Response, HttpError>
   /// Asks for what is at an address: `http.get("https://ada.dev/search", query: ["name": name])` asks for
   /// `https://ada.dev/search?name=Ada%20Lovelace`. The names and values of `query` can have any characters.
+  ///
+  /// An address that begins with `/` is one of the program's own. `http.get("/dishes.json")` gives what a route of the `app` has written there, which
+  /// needs no network outside of a browser. For all other ones, the server at the `site` of the `app` is asked.
   async func get(
     url: string,
     headers: Map<string, string> = [:],
     query: Map<string, string> = [:],
-  ) -> Result<Response, HttpError> = await send(Request(with_query(url, query), headers: headers))
-  /// Sends `body` to an address. For JSON, the header is `["Content-Type": "application/json"]`. `query` is as in `get`.
+  ) -> Result<Response, HttpError> {
+    let address = with_query(url, query)
+    if let answer = own_answer(address) { return .ok(answer) }
+    if system.platform() != "web" && is_own_place(address) {
+      if let whole = at_site(address) { return await send(Request(whole, headers: headers)) }
+      return .error(.status(404, ""))
+    }
+    return await send(Request(address, headers: headers))
+  }
+  /// Sends `body` to an address. For JSON, the header is `["Content-Type": "application/json"]`. `query` and addresses that begin with `/` are as in `get`.
   async func post(
     url: string,
     body: string,
     headers: Map<string, string> = [:],
     query: Map<string, string> = [:],
-  ) -> Result<Response, HttpError> =
-    await send(Request(with_query(url, query), method: .post, headers: headers, body: body))
+  ) -> Result<Response, HttpError> {
+    let address = with_query(url, query)
+    if system.platform() != "web" && is_own_place(address) {
+      if let whole = at_site(address) {
+        return await send(Request(whole, method: .post, headers: headers, body: body))
+      }
+      return .error(.status(404, ""))
+    }
+    return await send(Request(address, method: .post, headers: headers, body: body))
+  }
 }
+
+/// Whether an address is a place in the program.
+func is_own_place(address: string) -> bool = address.starts_with("/") && !address.starts_with("//")
+
+/// The whole address of a place in the program, if the `app` says where it is.
+func at_site(address: string) -> string? {
+  let whole = url.full(address)
+  return if whole == address { none } else { whole }
+}
+
+// What a file of the program has in it, as a server would answer. Programs for the web ask the server: there, this gives nothing.
+func own_answer(address: string) -> Response? {
+  let written = until("?", of: until("#", of: address))
+  let path = url.decode(written) ?? written
+  if let found = own_files().find(file => file.0 == path) {
+    let (_, file, item, is_text) = found
+    let body = if is_text { own_text(file, item) } else { string.from_bytes(own_bytes(file, item)) ?? "" }
+    return Response(status: 200, headers: [:], body: body, url: address)
+  }
+  return none
+}
+
+// The routes of the `app` that are files. The compiler writes these: each address, with the number of its route and that of its item in a `for`, and whether it
+// is a text; and what is in a file with these two numbers.
+func own_files() -> List<(string, int, int, bool)> = []
+func own_text(file: int, item: int) -> string = ""
+func own_bytes(file: int, item: int) -> Bytes = []
 
 /// An address with more in its query.
 func with_query(url: string, query: Map<string, string>) -> string {

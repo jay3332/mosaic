@@ -1,0 +1,38 @@
+// The index of `xs[f()] *= y` ran twice in C, when `y` could do something.
+
+struct Row { names: List<string>; sizes: List<float> }
+
+func said(a: int) -> int {
+  print("said $a")
+  return a
+}
+
+func main() {
+  var row = Row(names: ["a", "b", "c"], sizes: [1.5, 2.5])
+  row.names[said(1)] += "x"
+  row.names[said(1)] += "${said(7)}"
+  row.sizes[said(0)] += 2.0
+  row.sizes[said(0)] *= float(said(3))
+  var all = [[1, 2], [3, 4]]
+  all[said(1)][said(0)] += said(5)
+  all[said(0)][said(1)] *= (-11.0).floor()
+  print(row.names.join(" "))
+  print(row.sizes.map(x => "$x").join(" "))
+  print(all.map(x => x.map(y => "$y").join(",")).join(" "))
+}
+
+// prints "said 1"
+// prints "said 1"
+// prints "said 7"
+// prints "said 0"
+// prints "said 0"
+// prints "said 3"
+// prints "said 1"
+// prints "said 0"
+// prints "said 5"
+// prints "said 0"
+// prints "said 1"
+// prints "a bx7 c"
+// prints "10.5 2.5"
+// prints "1,-22 8,4"
+// ends

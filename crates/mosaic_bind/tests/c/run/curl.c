@@ -25,10 +25,10 @@ int main(int count, char **args) {
   CHECK(m_curl_easy_setopt_int64(curl, c_CURLOPT_NOBODY(), 1) == c_CURLE_OK());
   CHECK(m_curl_easy_perform(curl) == c_CURLE_OK());
   int64_t length = 0;
-  CHECK(m_curl_easy_getinfo_int64(curl, c_CURLINFO_CONTENT_LENGTH_DOWNLOAD_T(), &length) == c_CURLE_OK());
+  CHECK(m_curl_easy_getinfo_int64(curl, e_Curlinfo_content_length_download_t(), &length) == c_CURLE_OK());
   CHECK(length == 12);
   double time = -1;
-  CHECK(m_curl_easy_getinfo_float(curl, c_CURLINFO_TOTAL_TIME(), &time) == c_CURLE_OK());
+  CHECK(m_curl_easy_getinfo_float(curl, e_Curlinfo_total_time(), &time) == c_CURLE_OK());
   CHECK(time >= 0 && time < 100);
 
   void *copy = m_curl_easy_duphandle(curl);
@@ -49,12 +49,12 @@ int main(int count, char **args) {
 
   void *address = m_curl_url();
   CHECK(address);
-  CHECK(m_curl_url_set(address, c_CURLUPART_URL(), "https://example.com:81/a?b", 0) == c_CURLUE_OK());
-  CHECK(m_curl_url_get(address, c_CURLUPART_HOST(), &text, 0) == c_CURLUE_OK());
+  CHECK(m_curl_url_set(address, e_CURLUPart_url(), "https://example.com:81/a?b", 0) == e_CURLUcode_ok());
+  CHECK(m_curl_url_get(address, e_CURLUPart_host(), &text, 0) == e_CURLUcode_ok());
   CHECK(is(m_curl_text(text, ""), "example.com"));
   close_CurlText(text);
   text = NULL;
-  CHECK(m_curl_url_get(address, c_CURLUPART_USER(), &text, 0) == c_CURLUE_NO_USER());
+  CHECK(m_curl_url_get(address, e_CURLUPart_user(), &text, 0) == e_CURLUcode_no_user());
   CHECK(!text);
 
   // Two texts in a list, which the first call begins with nothing.

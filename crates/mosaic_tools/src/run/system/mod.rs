@@ -153,6 +153,8 @@ pub struct System {
     utc_offset: fn(f64) -> f64,
     random: (RandomState, u64),
     folder: PathBuf,
+    /// Where the paths of files begin.
+    files_in: PathBuf,
     storage: Option<Storage>,
     desk: Desk,
     wake: Wake,
@@ -182,6 +184,8 @@ pub struct Around {
     pub utc_offset: fn(f64) -> f64,
     /// Where the program keeps its things. See [`folder_for`].
     pub folder: PathBuf,
+    /// Where the paths of its files begin, if not in that folder. For a program of the command line that is where somebody is.
+    pub files_in: Option<PathBuf>,
     /// How many ms ago the time of the runtime began.
     pub ago: f64,
     /// Called on any thread when something has finished.
@@ -242,6 +246,9 @@ impl System {
             }),
             utc_offset: around.utc_offset,
             random: (RandomState::new(), 0),
+            files_in: around
+                .files_in
+                .unwrap_or_else(|| around.folder.join("files")),
             folder: around.folder,
             storage: None,
             desk,
@@ -278,9 +285,18 @@ impl System {
     /// Does something with a file, after everything that was asked for before.
     fn with_file(&mut self, id: OperationId, path: &Str, work: Work) {
         let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
-        let (folder, path) = (self.folder.clone(), path.to_string());
+        let (folder, path) = (self.files_in.clone(), path.to_string());
         let watch = self.watch.clone();
+        // Only folders among the program's own things are for nobody else.
+        let is_for_others = !folder.starts_with(&self.folder);
         let job: Job = Box::new(move || {
+            if is_for_others
+                && matches!(work, Work::Write { .. })
+                && let Some(parent) = folder.join(&path).parent()
+            {
+                // If it can't be made, writing says why.
+                let _ = std::fs::create_dir_all(parent);
+            }
             let done = watch.work(&folder, &path, work);
             if to_here.send((Some(id), Found::File(done))).is_ok() {
                 wake();
@@ -377,7 +393,7 @@ impl Platform for System {
             } => self.with_file(id, &path, Work::Write { bytes, overwrite }),
             Request::FileChanged(path) => {
                 let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
-                self.watch.wait(&self.folder, &path, id, move |id| {
+                self.watch.wait(&self.files_in, &path, id, move |id| {
                     if to_here.send((Some(id), Found::Changed)).is_ok() {
                         wake();
                     }
@@ -395,7 +411,8 @@ impl Platform for System {
                 let (title, text) = (title.to_string(), text.to_string());
                 self.on_thread(Some(id), move || Found::Agreed(notify(&app, &title, &text)));
             }
-            request @ (Request::ChooseFiles { .. }
+            request @ (Request::ReadInput
+            | Request::ChooseFiles { .. }
             | Request::SaveAs(..)
             | Request::Share { .. }
             | Request::Foreign { .. }) => self.desk.wish(Wish::Ask(id, request)),
@@ -554,6 +571,7 @@ mod tests {
             language: "de-DE".into(),
             utc_offset: |_| 3_600_000.0,
             folder: folder.path().to_owned(),
+            files_in: None,
             ago: 0.0,
             wake: Arc::new(|| {}),
         };

@@ -700,7 +700,14 @@ impl<'p> Gen<'p> {
         let routes: Vec<_> = (self.program.app.iter())
             .flat_map(|app| app.routes.iter().cloned())
             .collect();
-        let patterns = routes.iter().map(|(pattern, _)| js::Expr::str(pattern));
+        // The places of a route in a `for` are a list of their own.
+        let patterns = routes.iter().map(|route| {
+            let mut places = route.places.iter().map(|place| js::Expr::str(place));
+            match (route.is_many, places.next()) {
+                (false, Some(only)) => only,
+                (_, first) => js::Expr::Array(first.into_iter().chain(places).collect()),
+            }
+        });
         let patterns = js::Expr::Array(patterns.collect());
         let list = match self.views.routes {
             Some(var) => var,
@@ -710,9 +717,7 @@ impl<'p> Gen<'p> {
                 self.constant_item(var, patterns);
                 let makers = self.var("pages");
                 self.views.pages = Some(makers);
-                let pages = routes
-                    .iter()
-                    .map(|(pattern, comp)| self.page_maker(pattern, *comp));
+                let pages = routes.iter().map(|route| self.page_maker(route));
                 let pages = js::Expr::Array(pages.collect());
                 self.constant_item(makers, pages);
                 var
@@ -726,17 +731,24 @@ impl<'p> Gen<'p> {
         )
     }
 
-    /// `view((b, [id]) => …)` for the component of a route, whose properties are the values of the pattern's names.
-    fn page_maker(&mut self, pattern: &str, comp: mosaic_ir::CompId) -> js::Expr {
+    /// `view((b, [id]) => …)` for the component of a route, whose properties are the values of the pattern's names. In a `for`, the number of the item
+    /// comes after these.
+    fn page_maker(&mut self, route: &mosaic_ir::Route) -> js::Expr {
         let program = self.program;
-        let names: Vec<&str> = (pattern.split('/'))
-            .filter_map(|part| part.strip_prefix([':', '*']))
-            .collect();
+        let comp = route.comp;
+        let names: Vec<&str> = route.names().collect();
         let of = &program.comps[comp];
         let maker = self.component_maker(comp);
         let plan = self.plan();
         let [b, v, d, c, new] = ["b", "v", "d", "c", "v"].map(|name| self.var(name));
+        let number = route
+            .is_many
+            .then(|| of.props.first().map(|prop| prop.cell));
+        let number = number.flatten();
         let value = |of_: Var, i: usize| -> js::Expr {
+            if number == Some(of.props[i].cell) {
+                return js::Expr::from(of_).index(js::Expr::int(names.len() as i64));
+            }
             let name = of.cells[of.props[i].cell].name;
             match names.iter().position(|n| *n == name.as_str()) {
                 Some(at) => js::Expr::from(of_).index(js::Expr::int(at as i64)),
@@ -778,6 +790,7 @@ fn on_canvas(name: &str) -> Option<&'static str> {
         "canvas.text" => "drawText",
         "canvas.measure" => "measureText",
         "canvas.image" => "drawImage",
+        "canvas.sprites" => "drawSprites",
         "canvas.translate" => "moveBy",
         "canvas.rotate" => "turnBy",
         "canvas.scale" => "scaleBy",

@@ -245,6 +245,29 @@ app Alpha { route "/a/:b" => Bravo(a: «route.‹b¦c›»); window Main() { Rou
 === route.unreachable warning
 component Bravo { "bravo" }
 app Alpha { route "/*a" => Bravo()‹¦; route "/b" => Bravo()›; window Main() { Router() } }
+=== route.constant
+component Bravo { "bravo" }
+func charlie() -> string { print("charlie"); return "a" }
+app Alpha { for delta in [‹"a"¦«charlie»()›] { route "/$delta" => Bravo() }; window Main() { Router() } }
+=== route.duplicate
+component Bravo { "bravo" }
+app Alpha { for delta in ["a", ‹"b"¦"a"›] { route «"/$delta"» => Bravo() }; window Main() { Router() } }
+=== route.address
+component Bravo { "bravo" }
+app Alpha { for delta in [‹"a"¦"a?"›] { route «"/$delta"» => Bravo() }; window Main() { Router() } }
+=== route.kind
+component Bravo { "bravo" }
+app Alpha { route "/a" => «‹"a"¦2›»; route "/" => Bravo(); window Main() { Router() } }
+=== route.file_name
+component Bravo { "bravo" }
+app Alpha { route «"/‹a¦:a›"» => "a"; route "/" => Bravo(); window Main() { Router() } }
+=== route.circle
+component Bravo { "bravo" }
+app Alpha { route «"/a"» => Redirect(to: ‹"/b"¦"/a"›); route "/b" => Bravo(); window Main() { Router() } }
+=== site.address
+app Alpha { site = «‹"https://a.example"¦"a.example"›»; window Main() { "alpha" } }
+=== site.missing
+app Alpha { ‹site = "https://a.example"; ¦›window Main() { Text(url.«full»("/a")) } }
 === route.none
 component Bravo { "bravo" }
 app Alpha { ‹route "/" => Bravo(); ¦›window Main() { «Router()» } }
@@ -308,3 +331,55 @@ export component Bravo { Alpha(title: «"Photos"») }
 export func alpha() -> Words = "Save"
 --- languages/‹de¦german›.toml
 «»"Save" = "Sichern"
+=== app.run
+app Alpha { run = «main» }
+func main(args: List<string>) -> ‹int¦string› needs { } = ‹0¦"a"›
+=== app.run
+app Alpha { run = «main» }
+func main(‹args: List<string>¦n: int›) -> int needs { } = 0
+=== cli.options
+import std.cli.{cli}
+app Alpha { run = main }
+struct Bravo { a: ‹int¦Map<int, int>› }
+func main(args: List<string>) -> int needs { cli } = match cli.«parse»<Bravo>(args) { case ok(bravo) => bravo.a‹¦.count›, case error(code) => code }
+=== async.until_constant
+import std.tasks.{until}
+component Alpha { state n = 0; mount { «await until(() => ‹n > 2¦true›)»; print("a") }; Button("$n", on click => { n += 1 }) }
+=== binary.type
+import std.binary.{encode}
+struct Alpha { a: int; b: ‹uint8¦string› }
+func bravo(x: Alpha) -> Bytes = «encode»(x, order: .big)
+=== enum.number
+enum Alpha: uint8 { case bravo = 1, case «charlie»‹ = 2¦› }
+=== enum.number
+enum Alpha: uint8 { case bravo = 1, case charlie = «‹2¦1›» }
+=== extern.count
+extern c "alpha.h" { func alpha(n: int) -> «Bytes»‹ count: n¦› }
+=== extern.free
+extern c "alpha.h" { func alpha(n: int) -> Bytes count: n free: «"‹let_go¦let go›"» }
+=== int.shift
+func alpha(a: int) -> int = a << «‹3¦40›»
+=== lend.missing
+func alpha(mutating a: int) { a += 1 }
+func bravo() -> int { var n = 1; alpha(‹&¦›«n»); return n }
+=== lend.needless
+func alpha(a: int) -> int = a + 1
+func bravo(b: int) -> int { var n = b; n += 1; return alpha(«‹¦&›n») }
+=== lend.parameter
+func alpha(‹¦mutating ›a: int = «1») { print("$a") }
+=== lend.place
+func alpha(mutating a: int) { a += 1 }
+func bravo() -> int { ‹var¦let› n = 1; alpha(&«n»); return n }
+=== lend.twice
+func alpha(mutating a: int, mutating b: int) { a += b }
+func bravo() -> int { var n = 1; var m = 2; alpha(&n, &«‹m¦n›»); return n + m }
+=== lend.value
+func alpha(‹¦mutating ›a: int) -> int = a + 1
+func bravo(xs: List<int>) -> List<int> = xs.map(«alpha»)
+=== lend.waits
+‹¦async ›func alpha(mutating «a»: int) { a += 1 }
+=== list.outside
+func alpha(xs: int[3]) -> int = xs[«‹2¦3›»]
+=== type.fixed
+const bravo: int = 3
+func alpha(xs: int[«‹3¦bravo›»]) -> int = xs.count

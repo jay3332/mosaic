@@ -7,7 +7,7 @@ use mosaic_scene::{FillRule, Room};
 
 use super::Intrinsic::Now;
 use super::Table;
-use crate::drawing::{font, paint, path, point, rect, stroke};
+use crate::drawing::{font, paint, path, point, rect, sprites, stroke};
 use crate::value::{ChildHandle, Handle};
 use crate::{Cx, Trap, Value};
 
@@ -69,6 +69,7 @@ pub(super) const TABLE: &Table = &[
     ("canvas.rotate", draw!(|c, a| c.rotate(px(&a[1])))),
     ("canvas.save", draw!(|c, _a| c.save())),
     ("canvas.scale", draw!(|c, a| c.scale(px(&a[1])))),
+    ("canvas.sprites", Now(many)),
     (
         "canvas.stroke_circle",
         draw!(|c, a| c.stroke_circle(point(&a[1]), px(&a[2]), stroke(&a[3]))),
@@ -134,6 +135,13 @@ fn align(value: &Value) -> TextAlign {
 fn image(cx: &mut Cx<'_>, args: &mut [Value]) -> Result {
     let image = cx.images().of(args[1].as_image());
     cx.canvas(|canvas| canvas.image(image, rect(&args[2])))?;
+    Ok(Value::Void)
+}
+
+fn many(cx: &mut Cx<'_>, args: &mut [Value]) -> Result {
+    let sheet = cx.images().of(args[1].as_image());
+    let smooth = args[3].as_bool();
+    cx.canvas(|canvas| canvas.sprites(sheet, sprites(&args[2]), smooth))?;
     Ok(Value::Void)
 }
 

@@ -452,10 +452,13 @@ impl<'a> Checker<'a> {
             self.background();
             self.endless_copies();
             self.type_circles();
+            self.settle_site();
             self.constants();
             self.tell_handled();
             self.finish_sized();
             self.finish_apps();
+            self.finish_routes();
+            self.own_files();
             self.what_targets_have();
             if !self.is_for_show() {
                 self.unused_imports();

@@ -1083,6 +1083,23 @@ app Notes {
     (provide payments (call StripePayments ()))
     (window Main (args (: title "Notes") (: width 960px)) (block (call Router ())))))
 
+=== routes for each item of a list
+app Blog {
+  for post in posts {
+    route "/${post.name}" => Post(post: post)
+    for (a, b) in post.pairs { route "$a" => b }
+  }
+}
+---
+(module
+  (app
+    Blog
+    (for
+      post
+      posts
+      (route (str "/" (. post name)) (call Post (() (: post post))))
+      (for (tuple a b) (. post pairs) (route (str a) b)))))
+
 === provide
 component A {
   provide locale = "fr" { provide clock = c { "x" } }

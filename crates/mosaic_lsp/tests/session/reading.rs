@@ -144,8 +144,9 @@ fn hovers_know_what_is_read_while_compiling() {
 
 #[test]
 fn hovers_know_what_a_window_has() {
-    let mut session =
-        Session::new("component A { Text(\"a\", opacity: if window.visible { 100% } else { 50% }) }");
+    let mut session = Session::new(
+        "component A { Text(\"a\", opacity: if window.visible { 100% } else { 50% }) }",
+    );
     let found = hover(&mut session, "window.vis‸ible");
     assert!(
         found.starts_with("```mosaic\nvisible: bool\n```\n\nWhether the window can be seen"),

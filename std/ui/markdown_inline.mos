@@ -846,9 +846,11 @@ func only_pictures(nodes: List<Leaf>, marks: List<Mark>, pictures: Pictures) -> 
   return found
 }
 
-/// Whether an address leads to nothing outside of the program: it names no scheme and no host. Browsers leave out some signs and read `\` as `/`, so this
-/// does it too.
+/// Whether an address leads to nothing outside of the program: it names no scheme and no host, or those of the `site` of the `app`. Browsers leave out some
+/// signs and read `\` as `/`, so this does it too.
 func is_own(address: string) -> bool {
+  let home = url.full("/")
+  if home != "/" && address.starts_with(home) { return true }
   let signs = address.chars().filter(sign => sign.code > 0x20)
   if signs.count > 1 && is_slash(signs[0]) && is_slash(signs[1]) { return false }
   return signs.find(sign => sign == ':' || is_slash(sign) || sign == '?' || sign == '#') != ':'

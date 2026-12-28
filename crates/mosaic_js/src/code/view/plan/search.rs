@@ -143,8 +143,8 @@ pub(super) fn reachable(program: &Program, entry: &Entry) -> Vec<CompId> {
             at += 1;
             walk::walk_component(&mut search, &program.comps[comp]);
         } else if std::mem::take(&mut search.uses_router) {
-            for (_, comp) in program.app.iter().flat_map(|app| &app.routes) {
-                search.add(*comp);
+            for route in program.app.iter().flat_map(|app| &app.routes) {
+                search.add(route.comp);
             }
         } else {
             return search.found;

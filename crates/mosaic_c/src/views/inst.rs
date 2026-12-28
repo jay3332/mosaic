@@ -279,11 +279,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 } else {
                     "mos_around_of(up, pos)"
                 };
-                (
-                    start.to_owned(),
-                    format!("self->{field}->source"),
-                    map,
-                )
+                (start.to_owned(), format!("self->{field}->source"), map)
             }
             LinkTo::Context(context) => {
                 t.need(Item::Context(context));

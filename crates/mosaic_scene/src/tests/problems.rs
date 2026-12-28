@@ -302,7 +302,7 @@ fn a_place_to_go_on_from_needs_no_ring() {
         list.role(Role::List)
             .p(PropId::Label, string("Places"))
             .p(PropId::Focusable, Value::Bool(true))
-            .p(PropId::TabIndex, Value::Int(step))
+            .p(PropId::TabIndex, Value::I32(step))
             .p(PropId::FocusRing, Value::Color(0))
     };
     let mut world = shown(&list(-1), 300.0, 200.0, 1.0);
@@ -637,7 +637,10 @@ fn touch_needs_more_space() {
         LIGHT.button("Fine for all").high(44.0),
     ]);
     expect("touch", &mut world, &[]);
-    let found = world.scene.problems(Checks { touch: true });
+    let found = world.scene.problems(Checks {
+        touch: true,
+        each: false,
+    });
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!((found[0].kind, found[0].needed), (Kind::Small, 44.0));
     assert_eq!(words(&world, found[0].node), "Fine for a mouse");

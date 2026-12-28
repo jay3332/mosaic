@@ -75,6 +75,7 @@ mod scene;
 mod scroll;
 mod sheet;
 mod sort;
+mod sprites;
 mod str;
 mod style;
 #[cfg(test)]
@@ -107,6 +108,7 @@ pub use pixels::{PixelFunction, Pixels, ShaderTexts};
 pub use ruler::{Room, Ruler, TextSize};
 pub use scene::Scene;
 pub use sheet::StyleId;
+pub use sprites::Sprite;
 pub use str::{MARKED, STATIC, Str, StrHeader, StrMemory, keep, left};
 pub use style::*;
 pub use theme::ThemeId;

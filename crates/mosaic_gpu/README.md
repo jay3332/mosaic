@@ -26,7 +26,8 @@ windows are those of X11 or of Wayland.
   software. They stay in an atlas until nothing has used them for 120 frames. Large ones are cut up, so that what is empty or solid takes no room. The same
   path at another whole pixel is the same mask.
 - Shadows of upright shapes are nine pieces of a small blurred mask. Images up to 128 pixels are in an atlas, larger ones have textures of their own; both
-  are sent in the size in which they are seen, which is `mosaic_paint`'s own choice of a smaller version.
+  are sent in the size in which they are seen, which is `mosaic_paint`'s own choice of a smaller version. Those whose pixels stay hard when they are
+  enlarged are in a second atlas, because the texture decides how it is read.
 - Layers go side by side into two textures, one for odd and one for even depths, all layers of a depth in one pass. A layer that doesn't need to be one is
   painted directly.
 - What blurs or blends with its backdrop interrupts the pass for a copy of what is there. Blurs work on smaller copies: a whole window blurred by 30

@@ -799,6 +799,12 @@ impl Parser<'_> {
         if self.at(T::Await) {
             self.for_await();
         }
+        let pattern = self.for_names();
+        self.for_rest(start, pattern)
+    }
+
+    /// The names after `for`, with the `in` behind them.
+    pub(super) fn for_names(&mut self) -> crate::ast::Pattern {
         let first = self.tok.span.start;
         let mut pattern = if self.starts_pattern() {
             self.beside(Self::pattern)
@@ -815,7 +821,7 @@ impl Parser<'_> {
             self.type_in_pattern(T::In);
             self.expect(T::In);
         }
-        self.for_rest(start, pattern)
+        pattern
     }
 
     /// The part of `for` after `in`.
