@@ -716,15 +716,15 @@ pub struct ThemeToken {
     pub value: Expr,
 }
 
-/// `context c: T = e`
+/// `context c: T = e` or `context c: T`
 #[derive(Clone, Debug)]
 pub struct Context {
     /// Its name.
     pub name: Ident,
     /// Its type.
     pub ty: Type,
-    /// The value outside any `provide`.
-    pub default: Expr,
+    /// The value outside any `provide`. Without one, something has to provide it.
+    pub default: Option<Expr>,
 }
 
 /// `service s { … }` declares one; `service S for s { … }` implements one.

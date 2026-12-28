@@ -103,6 +103,10 @@ func bravo()‹ needs { alpha }¦› { «alpha».up() }
 context alpha: int = 1
 component Charlie { consume alpha; "$alpha" }
 component Bravo { provide alpha = ‹2¦"b"› { Charlie() } }
+=== provide.outer warning
+context alpha: int = 1
+component Charlie { consume alpha; "$alpha" }
+component Bravo { consume alpha; provide alpha = alpha + 1 { Column { Charlie()‹¦; Text("${«alpha»}")› } } }
 === watch.type
 component Alpha { state a = 1; state f: List<() -> int> = [() => 1]; watch «‹a¦f›» { print("a") }; "$a ${f.count}" }
 === watch.never_starts warning

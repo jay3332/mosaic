@@ -81,7 +81,7 @@ app Shop {
 }
 ```
 
-A `context` is a value for a part of the tree: `context compact: bool = false`, `provide compact = true { … }`, `consume compact`.
+A `context` is a value for a part of the tree: `context compact: bool = false`, `provide compact = true { … }`, `consume compact`. Without `= …` something has to provide it (`context.missing`): a `provide` around the views, `provide currency = "EUR"` in the `app`, or `with { currency: "EUR" }` in a test. Leave the default out if no value is right everywhere. The component that writes `provide` doesn't see the value, also not inside of the braces (`provide.outer`): put the views into a component of their own.
 
 ## Loading
 

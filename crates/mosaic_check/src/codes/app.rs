@@ -47,27 +47,27 @@ export component App { Greeting(name: "Ana") }
     ),
     error(
         "app.provide",
-        "Only services are provided here",
-        "`provide` in an `app` chooses the implementation of a service for the whole app. The value of a context is given around the views that need it.",
+        "This can't be provided",
+        "`provide` in an `app` gives the whole app an implementation of a service, or a value for a context. Each is there once.",
         r#"
-context locale: string = "en"
-
 component Hello { Text("Hello") }
 
 app Greeter {
-  provide locale = "de"
+  provide Hello = "de"
   window Main(title: "Hello") { Hello() }
 }
 "#,
         r#"
 context locale: string = "en"
 
-component Hello { Text("Hello") }
+component Hello {
+  consume locale
+  Text(if locale == "de" { "Hallo" } else { "Hello" })
+}
 
 app Greeter {
-  window Main(title: "Hello") {
-    provide locale = "de" { Hello() }
-  }
+  provide locale = "de"
+  window Main(title: "Hello") { Hello() }
 }
 "#,
     ),

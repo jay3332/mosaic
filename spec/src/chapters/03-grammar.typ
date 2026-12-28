@@ -137,7 +137,7 @@ ImportName  = name ("as" name)?
 Path        = name ("." <same-line> name)*
 
 Const       = "const" <same-line> name TypeNote? "=" Expr
-Context     = "context" <same-line> name TypeNote "=" Expr
+Context     = "context" <same-line> name TypeNote ("=" Expr)?
 TypeNote    = ":" <joined> Type
 Default     = "=" Expr
 ```
@@ -146,7 +146,7 @@ A module is a list of items.
 Statements and views can't stand at the top level.
 
 #error-rule("syntax.misplaced")[A statement or a view is at the top level of a module, or a declaration is in a block. For `let` and `var` at the top level it is `syntax.keyword`, which suggests `const`.]
-#error-rule("syntax.missing_value")[A constant, state, computed value, context or token has no `=` with a value, and isn't left open in a service.]
+#error-rule("syntax.missing_value")[A constant, state, computed value or token has no `=` with a value, and isn't left open in a service.]
 #error-rule("syntax.missing_type")[A property, a parameter of a function, a context, or a computed value of a type has no written type.]
 
 == Annotations <grammar-annotations>

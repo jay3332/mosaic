@@ -137,7 +137,7 @@ export component App {
 
 | Service | For |
 |---|---|
-| `clock` | What time it is, and waiting |
+| `clock` | What time it is, the date of today, and waiting |
 | `random` | Chance, and names for new things |
 | `http` | Talking to servers |
 | `storage`, `files` | Keeping things |
@@ -209,6 +209,11 @@ export component App {
 ![The same two titles twice, on the left with much room, on the right small and close](compact.png)
 
 `context` declares it with a value that holds when nobody says otherwise. `provide` gives another one to everything inside of its braces. `consume` reads it.
+
+Two things to know:
+
+- Often there is no value that is right when nobody says one. Then leave it out, `context currency: string`, and Mosaic reports every place where nothing provides it. For the whole app, one line in the `app` is enough: `provide currency = "EUR"`. A test gives it with `render Price(amount: 3) with { currency: "EUR" }`.
+- `provide` is for the components inside. The component that writes it still reads the value from around itself, also between the braces, and Mosaic warns there.
 
 ---
 

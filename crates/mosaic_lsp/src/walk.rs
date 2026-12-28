@@ -374,7 +374,7 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
         ItemKind::Context(context) => {
             v(Node::Ident(&context.name));
             v(Node::Type(&context.ty));
-            v(Node::Expr(&context.default));
+            context.default.iter().for_each(|e| v(Node::Expr(e)));
         }
         ItemKind::Service(Service {
             name,

@@ -758,6 +758,7 @@ pub fn sample() -> Sample {
         own_answer: None,
         site: None,
         provides: vec![],
+        contexts: vec![],
         on_stop: None,
         is_command: false,
         span: s,

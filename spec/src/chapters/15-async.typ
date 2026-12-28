@@ -466,7 +466,7 @@ Functions of a service run in its instance. A call of an async one that nobody a
 Which implementation a name stands for depends on where the instance is. #term("scope")[*Scopes*] form a chain. Each has one level with entries for services and contexts, and the scope around it. There are these levels, from the outside in:
 
 + the default implementations of all services;
-+ what `app` provides, or in a test what `render … with { … }` lists;
++ what `app` provides, services and contexts, or in a test what `render … with { … }` lists;
 + one level for each `provide` that the place is in.
 
 The scope of an instance is that of the place where it is shown. So a component can provide a service for the children it is given.

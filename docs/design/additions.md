@@ -17,7 +17,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | built, but for one proposal | 1 | small |
 | [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | not built | 2 | large |
 | [10](#10-storage-keeps-values) | `storage` keeps values, not only text | not built | 2 | small |
-| [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | partly: only `service.missing` is there | 2 | medium |
+| [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | built, but for the tools that show one component by itself | 2 | medium |
 | [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | not built | 3 | large |
 | [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | partly: typing into `TimeField` is missing | 3 | small |
 | [14](#14-is-anybody-looking-and-keys-that-are-let-go) | `window.visible`, `window.active`, `on key_up` | built | 3 | medium |
@@ -366,7 +366,9 @@ service todos {
 
 ## 11 Contexts without a default
 
-*Missing:* everything but `service.missing`, which names the call and the service.
+*Missing:* `mosaic docs` doesn't say what an exported component needs, and `mosaic render`, `explore` and previews take no sample value: there the program stops with "nothing provides the context `today`".
+
+*Built in another way:* `context.missing` stands where `service.missing` does, at the `app` or at the `render`, with the place of `consume` next to it, and not at the last call on the way. Functions that return `View` need no rule of their own: the search follows what is in states and lists to where it is shown. A package without an `app` gets no error, without an exception. The `app` can't provide the `locale`, because the fonts and the direction of the window follow it. In tests its values don't count.
 
 **What for.** `context today: Date = Date(1970, 1, 1)` shows a wrong date where nobody provides one. For services there is `service.missing` in the specification, which isn't built.
 

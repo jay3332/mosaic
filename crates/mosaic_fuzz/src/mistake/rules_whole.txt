@@ -232,6 +232,10 @@ app Alpha { title = "Alpha"‹¦; title = "Bravo"›; window Main() { "alpha" } 
 === app.duplicate
 app Alpha { window Main() { "alpha" } }
 ‹¦app Bravo { window Main() { "bravo" } }›
+=== context.missing
+context alpha: int
+component Bravo { consume alpha; "$alpha" }
+app «Alpha» { ‹provide alpha = 1; ¦›window Main() { Bravo() } }
 === app.provide
 struct Bravo { a: int }
 service alpha { func up() -> int }

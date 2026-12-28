@@ -297,15 +297,18 @@ component Marks {
 
 == Contexts <components-contexts>
 
-A #term[context] is a value that a view gives to everything inside it. `context name: T = e` declares it in a module, with the value it has where nothing gives another one. `e` is a constant expression (#sec("expressions-constants")).
+A #term[context] is a value that a view gives to everything inside it. `context name: T = e` declares it in a module, with the value it has where nothing gives another one. `e` is a constant expression (#sec("expressions-constants")). `context name: T` declares a #term[required context]: it has no value of its own, so something has to provide it wherever it is used.
 
 - `provide name = e { … }` is a statement among views. It gives the context a value for the views in its block, at any depth.
+- `provide name = e` in the `app` gives it a value for the whole program. `e` is a constant expression. The code of `on stop` and default implementations of services have this value too. The `locale` of the library can't be provided there, because the window follows it.
+- `with { name: e }` gives it one in a test (#sec("tests-render")). What the `app` provides doesn't count in tests.
 - `consume name` is a member of a component. It makes the name a cell that can be read like a property.
 
 #algorithm("Look up a context", takes: [a context and an instance], gives: [its value])[
   + Start at the place where the instance is shown, and go outward through everything it is inside.
   + At the first `provide` for this context, the value is what its expression gives now.
-  + If there is none, the value is that of the declaration.
+  + If there is none, the value is the one from the `app`, or in a test the one after `with`.
+  + If there is none either, the value is that of the declaration. A required context has none, and the program stops with a message that names it.
 ]
 
 Going outward follows the places where things are shown, not where they are written. So a component can provide a context for its children, although its owner wrote them.
@@ -315,6 +318,10 @@ When the provided value changes, every instance that reads the context follows, 
 
 #error-rule("context.not_consumed")[A context or a service is used in a component without `consume`, or in a function without `needs`.]
 #error-rule("context.type")[The value of a `provide` doesn't fit the type of the context.]
+#error-rule("context.missing")[A place where a required context is used can be reached from the app or a `render` of a test, and nothing on the way provides it. Or the code of a test or of `on stop` uses it by itself, and `with` or the `app` gives it no value.]
+#error-rule("provide.outer", severity: "warning")[In the block of `provide name = …`, the component that writes the block uses `name` itself, in a value, a handler or a lambda. It has the value from around it.]
+
+`context.missing` is decided from the text, in the same way as #code-ref("service.missing"). For an exported component of a library, the contexts it needs are part of its interface instead.
 
 #example[`Badge` shows "small". `Outer` itself still sees "normal".
 ```mosaic
@@ -330,7 +337,7 @@ component Outer {
   provide density = "small" {
     Column {
       Badge()
-      Text(density)
+      Text(density)    // warning provide.outer
     }
   }
 }

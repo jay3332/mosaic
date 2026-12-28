@@ -39,12 +39,12 @@ Settings have the form `name = e`, with a constant expression:
   [`run`], [a function], [windows], [The program is this function, for the command line: see #sec("apps-run")],
 )
 
-`provide s = e` gives the whole app an implementation of the service `s` (#sec("async-provide")).
+`provide s = e` gives the whole app an implementation of the service `s` (#sec("async-provide")), or a value for the context `s` (#sec("components-contexts")).
 `on stop(p) { … }` runs when the program has stopped (#sec("execution-last-moment")).
 
 #error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have. A value of another type is a `type.mismatch`.]
 #error-rule("app.duplicate")[The package that is built has more than one `app`. Those of dependencies don't count.]
-#error-rule("app.provide")[`provide` in an `app` names something that isn't a service, or a service that was given before.]
+#error-rule("app.provide")[`provide` in an `app` names something that is neither a service nor a context, or something that was given before, or the `locale`.]
 
 *Without an `app`,* the program consists of one component $C$, with the defaults of all settings, and one window that shows `C()`:
 

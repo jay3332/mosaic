@@ -1,4 +1,4 @@
-//! Which services views and implementations need, and whether they get them.
+//! Which services and contexts views and implementations need, and whether they get them.
 
 mod needs;
 #[cfg(test)]
@@ -9,11 +9,18 @@ pub(crate) use needs::Needs;
 use std::collections::VecDeque;
 
 use mosaic_base::{Diagnostic, Span, Symbol};
-use mosaic_ir::{CellId, CompId, Expr, FuncId, ServiceId};
+use mosaic_ir::{CellId, CompId, ContextId, Expr, FuncId, ServiceId};
 
 use crate::checker::Checker;
 use crate::decl::Needed;
 use crate::hash::{Map, Set};
+
+/// What has to be provided: a service, or a context without a value of its own.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub(crate) enum Need {
+    Service(ServiceId),
+    Context(ContextId),
+}
 
 /// A component that the app or a `render` shows, or an implementation that is made for them. What it shows and makes itself
 /// comes with it.
@@ -21,16 +28,16 @@ pub(crate) struct Start {
     pub comp: CompId,
     /// The values that a `render` gives its properties, and the function that they are in.
     pub props: Option<(FuncId, Vec<(CellId, Expr)>)>,
-    /// The services that the app or the test provides.
-    pub provided: Vec<ServiceId>,
-    /// The one of them that this implements, if nothing else provides it. Its own code doesn't get it.
+    /// What the app or the test provides.
+    pub provided: Vec<Need>,
+    /// The service among them that this implements, if nothing else provides it. Its own code doesn't get it.
     pub own: Option<ServiceId>,
 }
 
-/// A service that nothing provides, and the component that uses it.
+/// Something that nothing provides, and the component that uses it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Missing {
-    pub service: ServiceId,
+    pub what: Need,
     pub user: CompId,
 }
 
@@ -40,8 +47,8 @@ pub(crate) struct Level {
     pub span: Span,
     /// The implementations. `None` is one that was made before.
     pub entries: Vec<(ServiceId, Option<CompId>)>,
-    /// The services that are provided around it.
-    pub around: Vec<ServiceId>,
+    /// What is provided around it.
+    pub around: Vec<Need>,
 }
 
 /// An implementation: one of a level, or the default one.
@@ -181,7 +188,7 @@ impl Checker<'_> {
                     is_default: false,
                 });
             }
-            if level.around.contains(&service) {
+            if level.around.contains(&Need::Service(service)) {
                 return None;
             }
         }

@@ -395,7 +395,7 @@ service Other for store { property first: string = "a" }
 component Page {
   consume size
   Column {
-    provide size = size + 1 { "$size" }
+    provide size = size + 1 { "a" }
     provide label = "x" { provide label = none { "y" } }
     provide size = "x" { "z" }
     provide store = Other(first: "b") { "z" }

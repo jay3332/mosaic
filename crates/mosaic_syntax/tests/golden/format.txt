@@ -884,6 +884,7 @@ app Notes { id="com.example.notes"
   provide net = Http()
 }
 context user:User?=none
+context today:Date
 service Player for media.audio { state playing=false; func play() needs{net} { playing=true }  mount { a() } }
 ---
 app Notes {
@@ -896,6 +897,7 @@ app Notes {
   provide net = Http()
 }
 context user: User? = none
+context today: Date
 service Player for media.audio {
   state playing = false
   func play() needs { net } { playing = true }

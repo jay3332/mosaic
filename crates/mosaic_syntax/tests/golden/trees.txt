@@ -735,6 +735,7 @@ import json
 
 === contexts and services
 context locale: string = "en"
+context today: Date
 service cart {
   state items: List<Product> = []
   computed total = items.count
@@ -746,6 +747,7 @@ export service a { }
 ---
 (module
   (context locale string "en")
+  (context today Date)
   (service
     cart
     (state items (: (<> List Product)) (list []))

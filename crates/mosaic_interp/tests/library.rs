@@ -1366,6 +1366,11 @@ fn contexts_of_function_values() {
 }
 
 #[test]
+fn contexts_without_a_value() {
+    check("options.mos", include_str!("library/options.mos"), "");
+}
+
+#[test]
 fn members_for_bits() {
     check_functions(
         "bit_members.mos",

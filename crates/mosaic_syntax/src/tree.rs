@@ -194,7 +194,7 @@ impl From<&Item> for Tree {
             ItemKind::Context(c) => Tree::new("context")
                 .with(&c.name)
                 .with(&c.ty)
-                .with(&c.default),
+                .all(&c.default),
             ItemKind::Service(s) => s.into(),
             ItemKind::Layout(p) => primitive("layout", p),
             ItemKind::Draw(p) => primitive("draw", p),

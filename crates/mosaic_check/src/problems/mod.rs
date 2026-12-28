@@ -15,6 +15,7 @@ mod keys;
 mod lines;
 mod overflow;
 mod pictures;
+mod provide;
 mod rings;
 mod silent;
 mod targets;
@@ -109,6 +110,7 @@ impl Checker<'_> {
             if !is_library(of.span) {
                 let program = &self.program;
                 found.extend(headings::jumps(program, &with_headings, &is_library, comp));
+                found.append(&mut provide::outer_uses(program, comp));
             }
         }
         let is_asked = |comp: CompId| {
