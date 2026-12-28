@@ -216,6 +216,28 @@ component Note {
 }
 
 #[test]
+fn another_number_of_a_case_breaks_what_was_saved() {
+    let main = "\
+export enum Kind: uint8 { case hello = 1, case bye = 2 }
+export func same(kind: Kind) -> Kind = kind
+";
+    let changes = |from: &str, to: &str| {
+        let diff = after(main, from, to);
+        let changes = thing(&diff, "Kind").changes.iter();
+        let text = |text: &Option<String>| text.clone().unwrap_or_default();
+        changes
+            .map(|change| (text(&change.from), text(&change.to), change.breaks))
+            .collect::<Vec<_>>()
+    };
+    let one = |from: &str, to: &str| vec![(from.to_owned(), to.to_owned(), true)];
+    assert_eq!(changes("bye = 2", "bye = 3"), one("bye = 2", "bye = 3"));
+    assert_eq!(
+        changes("bye = 2 }", "bye = 2, case data = 3 }"),
+        one("", "data = 3")
+    );
+}
+
+#[test]
 fn where_something_is_seen() {
     let main = "\
 component Bar {

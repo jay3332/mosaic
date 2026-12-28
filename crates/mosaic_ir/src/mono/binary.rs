@@ -109,8 +109,8 @@ impl Mono<'_> {
         let old = &self.old.funcs[declared];
         let (old_ret, count) = (old.ret, old.params);
         let mut locals = old.locals.clone();
-        locals.raw.truncate(count);
-        for local in &mut locals {
+        locals.raw.truncate(count as usize);
+        for local in &mut locals.raw {
             local.ty = self.ty(local.ty, &args, at);
             local.span = at;
         }

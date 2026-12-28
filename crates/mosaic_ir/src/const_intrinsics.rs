@@ -25,8 +25,8 @@ pub use moment::{
     date_iso, instant_iso, parse_date, parse_day, parse_instant, parse_time, time_iso,
 };
 pub use number::{
-    ceil, dimension_to_string, fixed, float_to_string, float32_to_string, floor, int_from_float,
-    int64_from_float, parse_float, parse_int, parse_whole, round, truncate,
+    ceil, dimension_to_string, fixed, float_bits, float_to_string, float32_bits, float32_to_string,
+    floor, int_from_float, int64_from_float, parse_float, parse_int, parse_whole, round, truncate,
 };
 pub use text::{
     count, index_of, is_letter, is_space, join, lower, replace, slice, split, trim, upper,
