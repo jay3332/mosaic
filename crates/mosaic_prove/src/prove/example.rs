@@ -317,12 +317,24 @@ impl<'p> Prover<'p> {
         widths.retain(|id| shown.contains(&id.0) && !id.0.is_empty());
         widths.sort();
         widths.truncate(MOST_LEFT_OUT);
-        widths.retain(|id| {
+        // A run of a large page takes a while, and most of its strings don't matter. So whole groups are left out first.
+        let mut decisive = Vec::new();
+        let mut groups = vec![&widths[..]];
+        while let Some(group) = groups.pop() {
             let mut other = replay.example.clone();
-            other.widths.insert(id.clone(), Default::default());
-            self.fails(comp, givens, statement, other).is_err()
-        });
-        widths
+            let none = group.iter().map(|id| (id.clone(), Default::default()));
+            other.widths.extend(none);
+            if group.is_empty() || self.fails(comp, givens, statement, other).is_ok() {
+                continue;
+            }
+            if let [id] = group {
+                decisive.push(id.clone());
+                continue;
+            }
+            let (first, second) = group.split_at(group.len() / 2);
+            groups.extend([second, first]);
+        }
+        decisive
     }
 
     /// The inputs that are as small as possible, but with which the statement would hold if they weren't: an empty string, `false`, a list
