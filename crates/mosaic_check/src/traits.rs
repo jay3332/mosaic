@@ -123,7 +123,7 @@ impl Checker<'_> {
         })
     }
 
-    fn mentions_self(&self, ty: TyId) -> bool {
+    pub(crate) fn mentions_self(&self, ty: TyId) -> bool {
         let ty = self.kind(ty);
         let mut found = *ty == Ty::SelfTy;
         crate::checker::each_part(ty, &mut |part| found |= self.mentions_self(part));
