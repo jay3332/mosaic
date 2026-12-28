@@ -201,7 +201,7 @@ component PushPanel {
   computed address = "${config.settings.base_url}/api/push/${monitor.push_token}?status=up&msg=OK&ping="
 
   Panel {
-    Heading(texts.push_url, level: 3)
+    Heading(texts.push_url, level: 2, font: font.subheading)
     Row(gap: space.sm) {
       Code("curl '$address'", fill: true, min_width: 0px)
       IconButton(

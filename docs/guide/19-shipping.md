@@ -98,6 +98,17 @@ Programs are fast without much thought, because only what depends on a change is
 3. Is something calculated in the middle of a view? Make a `computed` of it, so it is only done again when what it reads has changed.
 4. Is it really a calculation over many numbers, such as a filter for pictures? That is what a `kernel` is for: a simple formula, and a fast version that is checked against it. See [section 15 of the language](../design/language.md#15-kernels).
 
+## Ask for a standard
+
+`mosaic check` warns about much that keeps people out: texts that are hard to read, a control that is too small, something that can only be dragged. If a contract or a law asks for WCAG, the standard for this, say so in `mosaic.toml`:
+
+```toml
+[standards]
+wcag = "2.2 AA"
+```
+
+Then these warnings are errors, and nobody ships with one by accident. `mosaic explain access.contrast` names the criterion that a message belongs to, and who can decide it. No tool can decide all of them: whether a text says what a picture shows, a person has to judge.
+
 ## Before you give it away
 
 - `mosaic check`, `mosaic test` and `mosaic prove`.

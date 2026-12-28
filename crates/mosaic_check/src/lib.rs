@@ -63,6 +63,7 @@ mod services;
 mod shaders;
 mod signatures;
 mod signs;
+mod standards;
 pub mod suggest;
 mod syms;
 mod templates;

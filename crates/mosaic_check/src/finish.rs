@@ -277,6 +277,8 @@ impl<'a> Checker<'a> {
             self.diagnostics.extend(parsed.diagnostics.iter().cloned());
         }
         self.allow_warnings();
+        // What is allowed with a reason isn't raised to an error.
+        self.raise_for_standards();
         self.diagnostics
             .sort_by_key(|d| (d.span.file, d.span.start, d.span.end, d.code));
         self.diagnostics

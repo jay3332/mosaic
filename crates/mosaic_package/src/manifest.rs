@@ -39,6 +39,8 @@ pub struct Manifest {
     pub assets: Vec<AssetFolder>,
     /// `[publish]`: what people read about the program before they have it.
     pub publish: Publish,
+    /// `[standards]`: what the program is to meet.
+    pub standards: Standards,
 }
 
 /// A folder outside of the package that `asset` and the functions beside it find under a name.
@@ -95,6 +97,45 @@ pub struct Publish {
     pub category: Option<String>,
     /// Each of [`PERMISSIONS`] that it asks people for, with the reason that they read.
     pub permissions: Vec<(String, String)>,
+}
+
+/// The standards that a program is to meet. It asks for each by itself.
+///
+/// ```toml
+/// [standards]
+/// wcag = "2.2 AA"
+/// lighthouse = 95
+/// ```
+///
+/// Only those of the package that is built count.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Standards {
+    /// `wcag`: the rules for the web that everybody can use, which hold for programs that aren't pages too.
+    pub wcag: Option<Wcag>,
+    /// `lighthouse`: what each page reaches at least in each category of Lighthouse, from 1 to 100.
+    pub lighthouse: Option<u8>,
+}
+
+/// A version of WCAG with its levels A and AA.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wcag {
+    /// `2.1 AA`, which some contracts and laws still name.
+    V21,
+    /// `2.2 AA`
+    V22,
+}
+
+impl Wcag {
+    /// All of them, the newest first.
+    pub const ALL: [Self; 2] = [Self::V22, Self::V21];
+
+    /// How `mosaic.toml` names it: `2.2 AA`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::V21 => "2.1 AA",
+            Self::V22 => "2.2 AA",
+        }
+    }
 }
 
 /// A size as `mosaic build` writes it, in bytes: `812 B`, `12.5 kB`, `4kB`, `3 MB`, and `0`. 1 kB is 1000 bytes.
@@ -278,6 +319,7 @@ impl Reader<'_> {
             links: Vec::new(),
             assets: Vec::new(),
             publish: Publish::default(),
+            standards: Standards::default(),
         };
         let (mut name, mut version) = (false, false);
         for entry in &table.entries {
@@ -334,6 +376,11 @@ impl Reader<'_> {
                         manifest.publish = self.publish(table);
                     }
                 }
+                "standards" => {
+                    if let Some(table) = self.table(value, "`[standards]`") {
+                        manifest.standards = self.standards(table);
+                    }
+                }
                 // Everything stands in a table, as in the files of other languages.
                 "package" | "project" if value.as_table().is_some() => {
                     (name, version) = (true, true);
@@ -360,6 +407,7 @@ impl Reader<'_> {
                         "link",
                         "assets",
                         "publish",
+                        "standards",
                     ],
                 ),
             }
@@ -798,6 +846,44 @@ impl Reader<'_> {
             return None;
         }
         Some(text.to_owned())
+    }
+
+    fn standards(&mut self, table: &Table) -> Standards {
+        let mut standards = Standards::default();
+        for entry in &table.entries {
+            match &*entry.key {
+                "wcag" => standards.wcag = self.wcag(&entry.value),
+                "lighthouse" => standards.lighthouse = self.points(&entry.value),
+                _ => self.unknown(entry, &["wcag", "lighthouse"]),
+            }
+        }
+        standards
+    }
+
+    fn wcag(&mut self, value: &Value) -> Option<Wcag> {
+        // Nobody means another version than the newest who doesn't say so.
+        let is_old = value.as_str().is_some_and(|text| text.contains("2.1"));
+        let better = if is_old { Wcag::V21 } else { Wcag::V22 };
+        let names = Wcag::ALL.map(Wcag::name);
+        let name = self.one_of_or(value, &names, Some(better.name()))?;
+        Wcag::ALL.into_iter().find(|one| one.name() == name)
+    }
+
+    /// What Lighthouse gives at most is 100.
+    fn points(&mut self, value: &Value) -> Option<u8> {
+        let points = match &value.kind {
+            toml::Kind::Int(points) => u8::try_from(*points).ok(),
+            _ => None,
+        };
+        let points = points.filter(|points| (1..=100).contains(points));
+        if points.is_none() {
+            let found = &self.text[value.span.start as usize..value.span.end as usize];
+            let message =
+                format!("this should be a whole number from 1 to 100, but it is `{found}`");
+            self.errors
+                .push(Diagnostic::error(CODE, value.span, message));
+        }
+        points
     }
 
     fn renderer(&mut self, value: &Value) -> Option<String> {

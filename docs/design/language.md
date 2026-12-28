@@ -334,6 +334,8 @@ All paths that begin with `guide/` lead into this folder then, for all five func
 
 `[publish]` holds what packages for systems and stores say about a program, each only needed by what shows it: `publisher`, `maintainer = "Ada Example <ada@example.com>"` (without it there is no `.deb`), `summary`, `description`, `website`, `copyright` and `category`. `[publish.permissions]` has a sentence for each permission that people are asked for, such as `camera = "To scan the codes of parcels."`. The title, icon and identifier are in `app`, and languages follow from the translations.
 
+`[standards]` says what the program is to meet. With `wcag = "2.2 AA"` or `"2.1 AA"`, each `access.…` warning is an error, also in the packages that the program uses. `lighthouse = 95` is a whole number from 1 to 100, and nothing measures it before `mosaic audit` is there. Only the package that is built decides. [standards.md](standards.md) has the rest.
+
 ```toml
 name = "mail"
 version = "1.2.0"

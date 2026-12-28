@@ -73,7 +73,8 @@ component TaskCard {
 
 - Buttons say what happens: "Delete note", not "OK". Labels are nouns. Errors say what to do.
 - `live: .polite` on a text that changes makes assistive technology read it.
-- `Heading(level: …)` in order: one 1 per page, then 2.
+- `Heading(level: …)` in order: one 1 per page, then 2, and no level left out. If it should look smaller, set its `font`.
+- `[standards]` with `wcag = "2.2 AA"` in `mosaic.toml` makes every `access.…` warning an error. `mosaic explain <code>` names the criterion.
 
 ## Gestures of your own
 

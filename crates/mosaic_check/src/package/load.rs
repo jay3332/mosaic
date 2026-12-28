@@ -286,6 +286,9 @@ impl Loading {
                 self.out.project.add_package(name, shown)
             };
             let project = &mut self.out.project;
+            if at == 0 {
+                project.set_standards(package.manifest.standards);
+            }
             project.set_version(id, &package.manifest.version.to_string());
             project.set_place(id, &package.folder, self.here.show_folder(&package.folder));
             self.out.packages.push(LoadedPackage {

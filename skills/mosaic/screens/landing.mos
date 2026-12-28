@@ -65,7 +65,7 @@ component Today {
   state done: Set<int> = [0]
   Card(shadow: shadow.lg) {
     Row {
-      Heading("Today in the garden", level: 3, fill: true)
+      Heading("Today in the garden", level: 2, font: font.subheading, fill: true)
       Badge("${3 - done.count} left")
     }
     Column(gap: space.md) {
