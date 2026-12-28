@@ -1488,10 +1488,19 @@ component A { Column { Panel(actions: {Edit();Delete()}, {"a"})
 ---
 component A {
   Column {
-    Panel(actions: { Edit(); Delete() }, { "a" })
+    Panel(
+      actions: {
+        Edit()
+        Delete()
+      },
+      { "a" },
+    )
     Panel(
       title: "a long title for this panel",
-      actions: { Button("One long label"); Button("Another long label") },
+      actions: {
+        Button("One long label")
+        Button("Another long label")
+      },
     ) { "c" }
   }
 }

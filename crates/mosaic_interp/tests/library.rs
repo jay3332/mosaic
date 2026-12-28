@@ -1688,6 +1688,20 @@ fn shown(project: &Project, language: &str) -> String {
     session.tree()
 }
 
+/// A preview opens a component that nothing calls, so there is no `Text` around one that is a part of a text.
+#[test]
+fn a_part_of_a_text_alone_in_a_window() {
+    let source = r#"
+component Term {
+  property word: string = "word"
+  Span(underline: true) { "a "; word }
+}
+export component App { if 1 < 2 { Term() } }
+"#;
+    let tree = session(source, 200.0, 40.0).tree();
+    assert!(tree.contains("Text \"a word\" 0,0"), "{tree}");
+}
+
 /// Nothing in this program names the router, which the window has that it doesn't write.
 #[test]
 fn an_app_with_routes_and_no_window() {

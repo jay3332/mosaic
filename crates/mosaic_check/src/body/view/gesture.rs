@@ -9,7 +9,7 @@ use super::super::infer::Given;
 use super::args::{Use, is_given};
 use super::handler::Handling;
 use crate::checker::Checker;
-use crate::comps::{EventSig, ViewSig, ViewTarget};
+use crate::comps::{EventSig, ViewSig};
 use crate::decl::{Def, OtherId};
 use crate::text::{list_of_names, similar};
 use crate::types::Wanted;

@@ -366,7 +366,7 @@ impl<'a> Checker<'a> {
                 None if self.has_canvas(passed.func) => diagnostic = diagnostic.note(WHY_PURE),
                 None => {
                     let mut asked = self.asked.iter();
-                    let note = match asked.find(|asked| asked.span == passed.whole) {
+                    let note = match asked.find(|asked| is_same_start(asked.span, passed.whole)) {
                         Some(asked) => for_a_property(asked),
                         None => {
                             "only the types `(…) -> void` and `async (…) -> T` allow effects".into()
@@ -833,6 +833,11 @@ pub(crate) fn does_what(kind: EffectKind) -> Cow<'static, str> {
         EffectKind::Refused => "waits where nothing can wait",
     };
     words.into()
+}
+
+/// Whether two places begin at the same letter. That of a lambda with a block has only what stands before it.
+fn is_same_start(a: Span, b: Span) -> bool {
+    a.file == b.file && a.start == b.start
 }
 
 /// Why the value of a property has no effects, and where they belong.
