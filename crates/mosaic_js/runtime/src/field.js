@@ -20,7 +20,8 @@ export const syncField = el => {
   }
 };
 /** `inputmode` and `autocomplete` for each kind of `input`, in the order of the std's `InputKind`. */
-export const INPUT_KINDS = ['', 'email,email', 'url,url', 'tel,tel', 'numeric', 'decimal', 'search', ',current-password', ',new-password', 'numeric,one-time-code', ',name'];
+export const INPUT_KINDS = ['', 'email,email', 'url,url', 'tel,tel', 'numeric', 'decimal', 'search', ',current-password', ',new-password', 'numeric,one-time-code', ',name',
+  ',username', ',given-name', ',family-name', ',organization', ',address-line1', ',address-level2', ',address-level1', ',postal-code', ',country-name', ',cc-name', 'numeric,cc-number', 'numeric,cc-exp', 'numeric,cc-csc'];
 /** Sets the kind of a field, where it isn't always the same. */
 export const setInputKind = (el, kind) => {
   const [mode, fill = ''] = INPUT_KINDS[kind].split(',');

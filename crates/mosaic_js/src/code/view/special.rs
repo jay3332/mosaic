@@ -18,7 +18,7 @@ use crate::js::{self, Name, Stmt, Var};
 use crate::runtime::Part as Of;
 
 /// `inputmode` and `autocomplete` of the cases of `InputKind`.
-pub(crate) const INPUT_KINDS: [(&str, &str); 11] = [
+pub(crate) const INPUT_KINDS: [(&str, &str); 24] = [
     ("", ""),
     ("email", "email"),
     ("url", "url"),
@@ -30,6 +30,19 @@ pub(crate) const INPUT_KINDS: [(&str, &str); 11] = [
     ("", "new-password"),
     ("numeric", "one-time-code"),
     ("", "name"),
+    ("", "username"),
+    ("", "given-name"),
+    ("", "family-name"),
+    ("", "organization"),
+    ("", "address-line1"),
+    ("", "address-level2"),
+    ("", "address-level1"),
+    ("", "postal-code"),
+    ("", "country-name"),
+    ("", "cc-name"),
+    ("numeric", "cc-number"),
+    ("numeric", "cc-exp"),
+    ("numeric", "cc-csc"),
 ];
 
 /// An owner, and the bits that say that the theme is another one there.

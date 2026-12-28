@@ -220,9 +220,19 @@ fn content_type(field: &TextInput) -> (u32, u32) {
         Purpose::Phone => (0, 4),
         Purpose::Url => (0, 5),
         Purpose::Email => (0, 6),
-        Purpose::Name => (COMPLETION, 7),
+        Purpose::Name | Purpose::GivenName | Purpose::FamilyName | Purpose::CardName => {
+            (COMPLETION, 7)
+        }
+        Purpose::Organization
+        | Purpose::Street
+        | Purpose::City
+        | Purpose::Region
+        | Purpose::Country => (COMPLETION, 0),
+        Purpose::Username | Purpose::PostalCode => (0, 0),
+        Purpose::CardExpiry => (SENSITIVE, 0),
         Purpose::Password => (HIDDEN | SENSITIVE, 8),
-        Purpose::OneTimeCode => (SENSITIVE, 9),
+        Purpose::OneTimeCode | Purpose::CardCode => (SENSITIVE, 9),
+        Purpose::CardNumber => (SENSITIVE, 2),
     };
     (hint | if field.multiline { MULTILINE } else { 0 }, purpose)
 }
