@@ -16,7 +16,7 @@ pub use fragment::imports_for;
 
 /// What every file knows without an import. A name joins only if the language itself knows it, if nearly every program needs it, if it is a
 /// view without a look, or if such a view can't be used without writing it. When in doubt, it is imported.
-pub const PRELUDE: [&str; 58] = [
+pub const PRELUDE: [&str; 59] = [
     // Types of the language.
     "bool",
     "char",
@@ -47,6 +47,7 @@ pub const PRELUDE: [&str; 58] = [
     "Set",
     // What a component shows.
     "View",
+    "TextPart",
     // Traits that are needed in bounds, or that operators stand for.
     "Equatable",
     "Hashable",

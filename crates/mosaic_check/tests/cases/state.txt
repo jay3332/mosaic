@@ -307,7 +307,7 @@ component Lister { property run: () -> void; property name: (int) -> string; Tex
 >>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
 >> effect.hidden 7:41 `x => "${next()}"`: this lambda has effects, and the type that is expected here is for functions without
 >>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
->>   note: it calls `next`, which changes a state
+>>   note: it calls `next`, which changes `n`
 
 ## loading
 enum Problem { case bad }

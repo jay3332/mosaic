@@ -677,7 +677,8 @@ impl Preview {
         }
         let code = self.session.runtime().wake_at();
         let code = code.filter(|_| self.session.stopped().is_none());
-        let midnight = self.clocks.map(|clocks| clocks.midnight);
+        let clocks = self.clocks.filter(|_| self.session.runtime().uses_clocks());
+        let midnight = clocks.map(|clocks| clocks.midnight);
         let next = [self.view().next, code, midnight]
             .into_iter()
             .flatten()

@@ -15,7 +15,7 @@ use mosaic_interp::{Code, Runtime};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{FuncBody, FuncId, Program, TokenId, TyId};
+use mosaic_ir::{FuncBody, FuncId, Program, ServiceId, TokenId, TyId};
 use mosaic_js::Options;
 use mosaic_js::code::{Facts, Gen};
 use mosaic_js::js::tree::Expr as E;
@@ -47,7 +47,7 @@ fn functions_of_tests(source: &str) -> String {
         } else if let Some(what) = line.trim_start().strip_prefix("expect ") {
             let mut what = what.to_owned();
             let goes_on = |line: &&str| {
-                ["&&", "||"]
+                ["&&", "||", "== ", "!= "]
                     .iter()
                     .any(|op| line.trim_start().starts_with(op))
             };
@@ -89,7 +89,7 @@ fn is_about_all_cases(call: &str) -> bool {
     call.starts_with("other_cases(") || call.starts_with("Reader.this(")
 }
 
-/// The functions that ask for something of a theme or for the size of a text, themselves or through others. Those belong to views, and
+/// The functions that ask for something of a theme, a service or the size of a text, themselves or through others. Those belong to views, and
 /// need a page: `runtime/tests/ruler.page.js` compares sizes with texts.
 fn of_views(program: &Program) -> BitSet {
     #[derive(Default)]
@@ -102,6 +102,9 @@ fn of_views(program: &Program) -> BitSet {
             self.funcs.push(*id);
         }
         fn token_id(&mut self, _: &TokenId) {
+            self.needs_page = true;
+        }
+        fn service_id(&mut self, _: &ServiceId) {
             self.needs_page = true;
         }
     }
@@ -176,8 +179,11 @@ fn compare(name: &str, original: &Program, known: &HashMap<(String, u32), usize>
                 .take(f.params as usize)
                 .map(|l| l.ty)
                 .collect();
-            // Those that aren't pure belong to services.
+            // Those that aren't pure belong to services, and these ask what time it is, and in which place.
             let is_there = match &f.body {
+                _ if f.name.as_str() == "day_after" || f.name.as_str().starts_with("zone_") => {
+                    false
+                }
                 FuncBody::Expr(_) | FuncBody::Kernel(_) => true,
                 // A page finds a file at another address than a program on a device, on purpose.
                 FuncBody::Intrinsic(name) if name.as_str() == "asset_address" => false,

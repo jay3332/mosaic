@@ -1,0 +1,113 @@
+// Right programs in which something would like to change a cell while the views are updated: it runs after they are finished, so what a
+// condition says holds for all of its block.
+
+type Small = int where self < 10
+
+component Few {
+  property left: Small
+  Text("few $left")
+}
+
+component Leaves {
+  property act: () -> void
+  mount { defer act() }
+  Text("leaves")
+}
+
+component Loads {
+  event started()
+  async computed size = load()
+  Text("loads")
+  async func load() -> int {
+    started()
+    return 1
+  }
+}
+
+// A view that disappears beside one that needs the condition.
+component Beside {
+  state left = 5
+  state is_open = true
+  Column {
+    if left < 10 {
+      if is_open {
+        Text("open", on disappear { left = 100 })
+      }
+      Few(left: left)
+    }
+    Button(
+      on click {
+        is_open = false
+        left = 6
+      },
+    ) { "Close" }
+    Text("left $left")
+  }
+}
+
+// One that disappears in favor of it.
+component Instead {
+  state left = 5
+  state is_open = true
+  Column {
+    if left < 10 {
+      if is_open {
+        Text("open", on disappear { left = 100 })
+      } else {
+        Few(left: left)
+      }
+    }
+    Button(on click { is_open = false }) { "Close" }
+    Text("left $left")
+  }
+}
+
+// The `defer` of a component that goes.
+component Deferred {
+  state left = 5
+  state is_open = true
+  Column {
+    if left < 10 {
+      if is_open {
+        Leaves(act: () => { left = 100 })
+      }
+      Few(left: left)
+    }
+    Button(
+      on click {
+        is_open = false
+        left = 6
+      },
+    ) { "Close" }
+    Text("left $left")
+  }
+}
+
+// The first load of a component that is made.
+component Loaded {
+  state left = 5
+  Column {
+    if left < 10 {
+      Loads(on started { left = 100 })
+      Few(left: left)
+    }
+    Text("left $left")
+  }
+}
+
+test "what a view does when it goes waits for the others" {
+  let beside = render Beside()
+  beside.find(.button, "Close").click()
+  expect beside.text == "Close\nleft 100"
+  let instead = render Instead()
+  instead.find(.button, "Close").click()
+  expect instead.text == "Close\nleft 100"
+  let deferred = render Deferred()
+  deferred.find(.button, "Close").click()
+  expect deferred.text == "Close\nleft 100"
+}
+
+test "a first load waits for the others" {
+  let loaded = render Loaded()
+  expect loaded.text == "left 100"
+}

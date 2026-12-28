@@ -1,6 +1,5 @@
 //! Gestures: the handlers of their phases, and `use` among the arguments of a view.
 
-use mosaic_abi::NodeKind;
 use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::{CompId, CompUse, FuncId, TyId};
 use mosaic_syntax::ast::{self, ArgKind, Ident};
@@ -52,7 +51,7 @@ impl<'a> Body<'_, 'a> {
             {
                 continue;
             }
-            if call.sig.target == ViewTarget::Node(NodeKind::Span) {
+            if self.c.shows_span(&call.sig) {
                 self.report(
                     Diagnostic::error(
                         "text.children",

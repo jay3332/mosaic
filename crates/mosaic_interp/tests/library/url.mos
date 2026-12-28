@@ -47,7 +47,9 @@ test "one form for equal addresses" {
     ("https://ada.dev/a//b/", "https://ada.dev/a//b/"),
     ("https://ada.dev./", "https://ada.dev./"),
   ]
-  for (from, to) in pairs { expect clean(from) == to }
+  for (from, to) in pairs {
+    expect clean(from) == to
+  }
 }
 
 test "dots in paths" {
@@ -62,7 +64,9 @@ test "dots in paths" {
     ("/a/...", "/a/..."),
     ("/a/..b", "/a/..b"),
   ]
-  for (from, to) in pairs { expect Url.parse("https://ada.dev$from")?.path == to }
+  for (from, to) in pairs {
+    expect Url.parse("https://ada.dev$from")?.path == to
+  }
 }
 
 test "signs and letters from everywhere" {
@@ -92,7 +96,9 @@ test "hosts" {
     ("a_b.dev", "a_b.dev"),
     ("a-.dev", "a-.dev"),
   ]
-  for (from, to) in pairs { expect Url.parse("http://$from:81/a")?.host == to }
+  for (from, to) in pairs {
+    expect Url.parse("http://$from:81/a")?.host == to
+  }
   expect clean("http://[::1]:80/") == "http://[::1]/"
 }
 
@@ -164,7 +170,9 @@ test "addresses of other kinds" {
     ("file://localhost/home", "file:///home"),
     ("file://server/home", "file://server/home"),
   ]
-  for (from, to) in pairs { expect clean(from) == to }
+  for (from, to) in pairs {
+    expect clean(from) == to
+  }
 }
 
 test "an address with other parts" {
@@ -214,7 +222,9 @@ test "pieces of an address" {
   expect url.decode("a+b") == "a+b"
   expect url.decode("%c3%9F") == "ß"
   expect url.decode("") == ""
-  for wrong in ["%", "a%2", "%zz", "%C3", "%FF", "%+1", "% 1"] { expect url.decode(wrong) == none }
+  for wrong in ["%", "a%2", "%zz", "%C3", "%FF", "%+1", "% 1"] {
+    expect url.decode(wrong) == none
+  }
   for text in ["", "a b", "100%", "ä/ö?ü#", "\0\n\u{7f}", "日本 🌱"] {
     expect url.decode(url.encode(text)) == text
   }
@@ -241,7 +251,9 @@ test "where a link leads" {
     ("g?y/./x", "http://a/b/c/g?y/./x"),
     ("mailto:ada@ada.dev", "mailto:ada@ada.dev"),
   ]
-  for (link, whole) in links { expect url.join("http://a/b/c/d;p?q", link) == whole }
+  for (link, whole) in links {
+    expect url.join("http://a/b/c/d;p?q", link) == whole
+  }
   expect url.join("/guide/state", "effects#wait") == "/guide/effects#wait"
   expect url.join("/guide/state/", "effects") == "/guide/state/effects"
   expect url.join("/guide/state", "../crème brûlée") == "/cr%C3%A8me%20br%C3%BBl%C3%A9e"

@@ -472,6 +472,7 @@ impl<'a> Body<'_, 'a> {
         self.c.passed.push(Passed {
             func,
             span,
+            whole: span,
             directly_to,
         });
     }

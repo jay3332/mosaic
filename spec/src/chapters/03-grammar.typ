@@ -589,7 +589,8 @@ At the start of a statement, `expect(a)` is an #nt("Expect") too, with or withou
 
 ```grammar
 Args        = "(" (Arg ("," Arg)* ","?)? ")"
-Arg         = (name ":")? (Bind | Raw | Lent) | name ":" Expr | Handler | Use | ArgWhen | Expr
+Arg         = (name ":")? (Bind | Raw | Lent | Block) | name ":" Expr | Handler | Use | ArgWhen
+            | Expr
 Bind        = "bind" <value-follows> Postfix
 Raw         = "raw" <value-follows> !(string | string-start) Expr
 Lent        = "&" &word Expr
@@ -603,6 +604,7 @@ ArgWhen     = "when" <value-follows> <head> Expr StyleBlock
 ```
 
 A name before `:` is always the label of an argument, also `on`, `use` and `when`.
+A #nt("Block") as an argument is a view block (#sec("components-properties")).
 The condition after a handler's `if` is written as after any `if` (#sec("input-keys")). As in the guard of an arm, `=>` never makes a lambda of what is before it.
 A #nt("Handler") that is only a name, as in `DayCell(day: day, on open)`, passes the event on (#sec("components-events")).
 `raw` directly before a string is a #nt("RawText"), also in an argument: in `title: raw "Mosaic " + version` it belongs to the string alone. Before anything else, it belongs to the whole argument.

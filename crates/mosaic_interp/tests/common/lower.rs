@@ -71,6 +71,8 @@ pub struct Lower {
     pub contexts: HashMap<Symbol, ContextId>,
     /// Defaults of the fields of structs.
     pub defaults: HashMap<(Symbol, usize), ast::Expr>,
+    /// Constants in the braces of structs.
+    pub consts: HashMap<(Symbol, Symbol), ast::Expr>,
     /// Functions of the library for values of a type.
     pub built_ins: HashMap<(Symbol, Symbol), BuiltIn>,
     /// Functions of the library, and types made on demand, by a name of their own.
@@ -95,6 +97,7 @@ pub fn lower(source: &str) -> Program {
         services: HashMap::new(),
         contexts: HashMap::new(),
         defaults: HashMap::new(),
+        consts: HashMap::new(),
         built_ins: HashMap::new(),
         made: HashMap::new(),
     };
@@ -284,7 +287,15 @@ impl Lower {
         }
         for item in &module.items {
             match &item.kind {
-                ItemKind::Struct(s) => self.fields(s),
+                ItemKind::Struct(s) => {
+                    self.fields(s);
+                    for member in &s.members {
+                        if let ast::TypeMember::Const { decl: c, .. } = member {
+                            let name = (s.name.name, c.name.name);
+                            self.consts.insert(name, c.value.clone());
+                        }
+                    }
+                }
                 ItemKind::Enum(e) => self.cases(e),
                 ItemKind::Context(c) => {
                     let ty = self.ty(&c.ty);
@@ -786,7 +797,17 @@ impl Lower {
 
     /// A handler. Its parameters are those of the event of the component, or what the runtime tells about a built-in event.
     pub fn handler(&mut self, around: &Env, handler: &ast::Handler, of: Option<CompId>) -> Handler {
-        let name = handler.event.name;
+        self.handler_of(around, handler, of, handler.event.name)
+    }
+
+    /// The same for an event with another name.
+    pub fn handler_of(
+        &mut self,
+        around: &Env,
+        handler: &ast::Handler,
+        of: Option<CompId>,
+        name: Symbol,
+    ) -> Handler {
         let own = of.and_then(|comp| {
             self.b.program.comps[comp]
                 .events

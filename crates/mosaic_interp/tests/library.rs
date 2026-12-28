@@ -1546,6 +1546,25 @@ fn the_date_of_today() {
 }
 
 #[test]
+fn components_in_a_text() {
+    check("text_parts.mos", include_str!("library/text_parts.mos"), "");
+}
+
+#[test]
+fn braces_as_arguments() {
+    check("braces.mos", include_str!("library/braces.mos"), "");
+}
+
+#[test]
+fn lambdas_that_take_a_tuple_apart() {
+    check(
+        "taken_apart.mos",
+        include_str!("library/taken_apart.mos"),
+        "",
+    );
+}
+
+#[test]
 fn events_that_are_passed_on() {
     check("passed_on.mos", include_str!("library/passed_on.mos"), "");
 }
@@ -1557,7 +1576,10 @@ fn keys_that_are_let_go() {
 
 #[test]
 fn values_in_storage() {
-    check("keeping.mos", include_str!("library/keeping.mos"), "");
+    // It says why it can't use something.
+    let said =
+        "error: what `storage` has under \"todos\" doesn't fit at `0.name`: there is no \"name\"";
+    check("keeping.mos", include_str!("library/keeping.mos"), said);
 }
 
 #[test]
@@ -1664,6 +1686,20 @@ fn shown(project: &Project, language: &str) -> String {
     let session = session.expect("an app that starts");
     assert_eq!(session.stopped().map(ToString::to_string), None);
     session.tree()
+}
+
+/// A preview opens a component that nothing calls, so there is no `Text` around one that is a part of a text.
+#[test]
+fn a_part_of_a_text_alone_in_a_window() {
+    let source = r#"
+component Term {
+  property word: string = "word"
+  Span(underline: true) { "a "; word }
+}
+export component App { if 1 < 2 { Term() } }
+"#;
+    let tree = session(source, 200.0, 40.0).tree();
+    assert!(tree.contains("Text \"a word\" 0,0"), "{tree}");
 }
 
 /// Nothing in this program names the router, which the window has that it doesn't write.

@@ -761,6 +761,8 @@ export default grammar({
     arguments: $ => seq('(', commaSep($._argument), ')'),
     _argument: $ => choice(
       $.expression,
+      // Views, for what takes a `View`.
+      $.block,
       $.named_argument,
       $.bind_expression,
       $.lent_expression,
@@ -772,7 +774,7 @@ export default grammar({
       // Fields of foreign structs are named like this, too.
       field('name', choice($._name, $.type_identifier)),
       ':',
-      field('value', choice($.expression, $.bind_expression, $.lent_expression)),
+      field('value', choice($.expression, $.block, $.bind_expression, $.lent_expression)),
     ),
     bind_expression: $ => seq('bind', field('target', $.expression)),
     lent_expression: $ => seq('&', field('target', $.expression)),
@@ -787,7 +789,7 @@ export default grammar({
       // `on open` alone passes the event on. Behind a condition something has to stand: the comma behind it could end the argument.
       optional(seq(optional(seq('if', $._conditions)), $._arrow_body)),
     )),
-    handler_parameters: $ => seq('(', commaSep(choice($._lower_name, $.wildcard)), ')'),
+    handler_parameters: $ => seq('(', commaSep(seq(choice($._lower_name, $.wildcard), optional($._type_annotation))), ')'),
 
     /** `=> statement`, `=> { … }` or `{ … }` */
     _arrow_body: $ => choice(

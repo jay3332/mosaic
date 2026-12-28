@@ -129,6 +129,7 @@ impl Assigned {
             | ExprKind::Implied(_)
             // What a lambda or view does happens later, and to copies.
             | ExprKind::Lambda(_)
+            | ExprKind::Views(_)
             | ExprKind::Render(_)
             | ExprKind::Error => {}
             ExprKind::Str(parts) => {

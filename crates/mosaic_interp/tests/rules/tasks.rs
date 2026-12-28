@@ -285,6 +285,7 @@ test "chains" {
 /* log
 after -1
 fetch 1
+second: nothing
 next
 0 nothing
 after 100

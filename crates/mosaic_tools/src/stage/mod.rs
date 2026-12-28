@@ -598,7 +598,7 @@ impl Stage {
         }
     }
 
-    /// Values that were made up because nobody gave them: properties by name.
+    /// Values that were made up because nobody gave them: properties by name, and contexts that something reads.
     pub fn samples(&mut self) -> Vec<(String, Data)> {
         let program = self.play.program.clone();
         let path = self.play.setup.component.as_deref();
@@ -613,8 +613,13 @@ impl Stage {
         let cells = props.map(|prop| &comp.cells[prop.cell]);
         let given = &self.play.around.props;
         let open = cells.filter(|cell| !given.iter().any(|(name, _)| cell.name == name.as_str()));
-        let open: Vec<_> = open.map(|cell| (cell.name.to_string(), cell.ty)).collect();
+        let mut open: Vec<_> = open.map(|cell| (cell.name.to_string(), cell.ty)).collect();
         let runtime = self.session.runtime();
+        for (id, context) in program.contexts.iter_enumerated() {
+            if context.is_required() && runtime.is_context_read(id) {
+                open.push((context.name.to_string(), context.ty));
+            }
+        }
         let sampled = open.into_iter().filter_map(|(name, ty)| {
             let value = sample(runtime, ty, &name)?;
             Some((name, value))

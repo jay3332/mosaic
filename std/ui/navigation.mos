@@ -311,6 +311,13 @@ layout TextAfter(gap: px) {
 ///
 /// A vertical `Scroll` in which `Router()` is written is one by itself, unless it has a `position` or `stick_to_end`. So this is only for a
 /// component that gets the page as its `children`. There is one page, so there is one of these in a program.
+///
+/// ```mosaic
+/// Column(height: 100%) {
+///   Bar { Heading("Garden") }
+///   PageScroll(fill: true, role: .main) { Router() }
+/// }
+/// ```
 export component PageScroll {
   /// The page, usually `Router()`.
   property children: View

@@ -4,6 +4,8 @@
 //! there, the calls are followed, and what [`Checker::effects`] finds is held against what the program promises. The rules
 //! are in *Purity and needs* in chapter 6 of the specification.
 
+use std::borrow::Cow;
+
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{FuncBody, FuncId, TokenId, TypeTable};
@@ -84,8 +86,21 @@ pub(crate) struct Passed {
     /// The function or lambda.
     pub func: FuncId,
     pub span: Span,
+    /// The whole value, of which `span` can be the beginning.
+    pub whole: Span,
     /// For a lambda that is an argument of a call which can only use it while it runs: the function that is called.
     pub directly_to: Option<FuncId>,
+}
+
+/// The value of a property that is a function without effects: the component asks it for something.
+pub(crate) struct Asked {
+    /// The value.
+    pub span: Span,
+    pub name: Symbol,
+    /// The name of the component.
+    pub of: Symbol,
+    /// The names of its events.
+    pub events: Vec<Symbol>,
 }
 
 /// What a function does, with everything that it calls.
@@ -218,8 +233,12 @@ impl<'a> Checker<'a> {
         };
         let needs = info.needs.is_some();
         match info.owner {
+            // A default that does nothing is what one writes first for sounds, so it says nothing about the others.
             Owner::Service(_) => Does {
-                effects: !has_code && self.may_do_more(id) && !self.is_platform(id),
+                effects: match has_code {
+                    true => needs || self.program.funcs[id].ret == TypeTable::VOID,
+                    false => self.may_do_more(id) && !self.is_platform(id),
+                },
                 prints: false,
                 reads: true,
             },
@@ -346,8 +365,14 @@ impl<'a> Checker<'a> {
                 }
                 None if self.has_canvas(passed.func) => diagnostic = diagnostic.note(WHY_PURE),
                 None => {
-                    diagnostic = diagnostic
-                        .note("only the types `(…) -> void` and `async (…) -> T` allow effects");
+                    let mut asked = self.asked.iter();
+                    let note = match asked.find(|asked| asked.span == passed.whole) {
+                        Some(asked) => for_a_property(asked),
+                        None => {
+                            "only the types `(…) -> void` and `async (…) -> T` allow effects".into()
+                        }
+                    };
+                    diagnostic = diagnostic.note(note);
                 }
             }
             if let Some(why) = self.why(passed.func, does) {
@@ -450,7 +475,7 @@ impl<'a> Checker<'a> {
                     at = next;
                 }
                 other => {
-                    out.push_str(does_what(other));
+                    out.push_str(&does_what(other));
                     return Some(out);
                 }
             }
@@ -792,10 +817,10 @@ impl<'a> Checker<'a> {
 }
 
 /// What a certain effect does, after `this` or a name.
-pub(crate) fn does_what(kind: EffectKind) -> &'static str {
-    match kind {
-        EffectKind::Write(_) => "changes a state",
-        EffectKind::Emit(_) => "sends an event",
+pub(crate) fn does_what(kind: EffectKind) -> Cow<'static, str> {
+    let words = match kind {
+        EffectKind::Write(name) => return format!("changes `{name}`").into(),
+        EffectKind::Emit(name) => return format!("sends the event `{name}`").into(),
         EffectKind::Claim => "claims a press",
         EffectKind::Action => "calls a function value that can have effects",
         EffectKind::Wait => "waits",
@@ -806,5 +831,22 @@ pub(crate) fn does_what(kind: EffectKind) -> &'static str {
         EffectKind::Call(_) | EffectKind::Closure(_) => "calls a function",
         EffectKind::Local => "changes a variable",
         EffectKind::Refused => "waits where nothing can wait",
-    }
+    };
+    words.into()
+}
+
+/// Why the value of a property has no effects, and where they belong.
+fn for_a_property(asked: &Asked) -> String {
+    let Asked {
+        name, of, events, ..
+    } = asked;
+    let names: Vec<String> = events.iter().map(|event| format!("`on {event}`")).collect();
+    let place = match names.as_slice() {
+        [] => format!("an event, and `{of}` has none"),
+        [one] => format!("its event: {one}"),
+        many => format!("one of its events: {}", many.join(", ")),
+    };
+    format!(
+        "`{of}` asks `{name}` whenever it needs the answer, so nobody could tell how often this happens; what is done belongs into {place}"
+    )
 }

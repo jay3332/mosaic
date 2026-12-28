@@ -303,6 +303,36 @@ export component Row1 {
 ";
 
 #[test]
+fn a_context_that_nothing_provides_is_made_up() {
+    let small = workspace(&[(
+        "main.mos",
+        "\
+context owner: string
+context limit: int
+context usual: string = \"usual\"
+export component Show {
+  consume owner, usual
+  Text(\"$owner, $usual\")
+}
+export component Around {
+  provide owner = \"Kim\" { Show() }
+}
+",
+    )]);
+    let mut stage = open_one(&small, "Show", &[]);
+    assert!(stage.stop().is_none(), "{:?}", stage.stop());
+    let made_up = stage.notes().made_up;
+    // `limit` isn't read, and `usual` has a value of its own.
+    assert_eq!(made_up.len(), 1, "{made_up:?}");
+    assert_eq!(made_up[0].0, "owner");
+    let shown = words(&mut stage);
+    assert!(shown.contains(", usual"), "{shown}");
+    let mut around = open_one(&small, "Around", &[]);
+    assert!(around.notes().made_up.is_empty());
+    assert!(words(&mut around).contains("Kim, usual"));
+}
+
+#[test]
 fn what_nobody_gives_is_made_up() {
     let small = workspace(&[("main.mos", PEOPLE)]);
     let mut stage = open_one(&small, "Row1", &[("props", "{\"note\": \"hi\"}")]);

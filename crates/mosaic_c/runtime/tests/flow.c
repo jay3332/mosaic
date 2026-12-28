@@ -292,6 +292,7 @@ static uint32_t compare(const char *const *names, uint32_t n, const char *last) 
     }
     bool ended = !(mos_wake_at() < 1e300);
     mos_frame_remove(&app->frame, false);
+    mos_end_removed();
     CHECK(strcmp(logged, wanted) == 0, "after %d timers\n%s\nand should be\n%s", timers, logged, wanted);
     see(logged, length);
     mos_end();
