@@ -15,6 +15,8 @@ Written, not compiled yet:
 - The evaluator is written from chapter 6 and not from the checker. Reading it that way already showed that the chapter named a stop that doesn't exist.
 - Two features, `parts` and `lent`, for `--only` and `--without`.
 
+- `gh workflow run tool.yml --ref <branch> -f random=true` builds `mosaic-fuzz` too, so that a machine that can't compile it can still run it.
+
 A seed gives another program than before.
 
 ## How it was tested

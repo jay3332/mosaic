@@ -130,6 +130,9 @@ fn features_appear_often() {
         ".map(",
         " in ",
         "<<",
+        "mutating ",
+        "(&",
+        "[0..",
     ];
     const INTERFACE: &[&str] = &[
         "property ",
