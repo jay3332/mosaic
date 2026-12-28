@@ -621,7 +621,11 @@ export const afterKey = (el, named, text, { $shift: shift, $alt: alt }, command)
 export const tab = back => {
   const front = frontLayers(), list = stopsIn(front[0] ? front : [hands._view._el]).filter(isShown), i = list.indexOf(document.activeElement);
   const next = i < 0 ? nextFromPlace(list) : i + 1;
-  list.at((next - (back ? i < 0 ? 1 : 2 : 0)) % list.length)?.focus();
+  const el = list.at((next - (back ? i < 0 ? 1 : 2 : 0)) % list.length), places = [];
+  for (let n = el; n; n = n.parentElement) places.push([n, n.scrollLeft, n.scrollTop]);
+  el?.focus();
+  // The browser has scrolled to it, and tells that only with the next frame.
+  places.forEach(([n, x, y]) => { if (n.scrollLeft !== x || n.scrollTop !== y) n.dispatchEvent(new Event('scroll')) });
 };
 /** Nothing has the focus, and Tab goes on from an element, or from where it was if it is gone by then. Browsers do this by themselves, but not for a test. */
 export const tabGoesOnAt = el => {

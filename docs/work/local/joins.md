@@ -43,4 +43,4 @@ None.
 
 ## For others
 
-`presses.mos` runs in the interpreter and in C. Pages still differ in five things, so it isn't in the tests of `mosaic_js`: each press begins with `down`; a drag that disables its own view is cancelled; nobody can use what is behind an inert dialog; a gesture moves the focus in the component that attaches it; a link that gets the focus is scrolled into sight.
+`presses.mos` runs in the interpreter and in C. Pages differed in five things; [web-presses](web-presses.md) corrects them.

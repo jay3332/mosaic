@@ -206,6 +206,10 @@ impl<'p> Gen<'p> {
     /// What the page listens to.
     pub(in crate::code) fn listeners(&mut self) -> Vec<Stmt> {
         self.hear_links();
+        let views = &self.views;
+        if views.listeners.contains(&Listener::Pointer) && (views.has_disabled || views.has_inert) {
+            self.uses(Of::LOST);
+        }
         let mut out = Vec::new();
         let found: Vec<Listener> = self.views.listeners.iter().copied().collect();
         for listener in &found {

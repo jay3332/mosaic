@@ -533,8 +533,8 @@ impl<'p> Gen<'p> {
                 let mut owner = self.owner();
                 let comp = self.body.cells.comp().map(|id| &self.program.comps[id]);
                 if comp.is_some_and(|comp| matches!(comp.kind, CompKind::Gesture { .. })) {
-                    // It looks in the component that attaches the gesture.
-                    owner = owner.member("_up");
+                    // It looks in the component that attaches the gesture. What is around the instance can be a block.
+                    owner = owner.member("_for");
                 }
                 self.call("focusTo", vec![owner, next()], at)
             }

@@ -188,6 +188,7 @@ impl<'p> Gen<'p> {
             };
             let is_never = matches!(found, Found::Constant(js::Expr::Bool(false)));
             self.views.has_disabled |= prop == P::Disabled && !is_never;
+            self.views.has_inert |= prop == P::Inert && !is_never;
             match found {
                 Found::Constant(value) => {
                     let Some(text) = self.constant_attribute(prop, &value, is_bool, element.tag)

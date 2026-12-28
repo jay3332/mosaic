@@ -8,8 +8,8 @@ use mosaic_base::{BitSet, Idx};
 use mosaic_ir::style::Constant;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind, Func, FuncBody,
-    FuncId, HandlerEvent, Pattern, PatternVar, Program, ThemeId, Ty,
+    CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Const, Expr, ExprKind, Func,
+    FuncBody, FuncId, HandlerEvent, Pattern, PatternVar, Program, ThemeId, Ty,
 };
 
 use super::super::calls::{Calls, cells_of, cells_of_expr, does_something};
@@ -34,7 +34,7 @@ pub(in crate::code) struct Facts {
     pub asks_focus: AsksFocus,
 }
 
-/// Which components use `focus.to`.
+/// Which components use `focus.to`, themselves or by a gesture that they attach.
 #[derive(Default)]
 pub(in crate::code) struct AsksFocus {
     by: HashSet<CompId>,
@@ -44,7 +44,8 @@ pub(in crate::code) struct AsksFocus {
 
 impl AsksFocus {
     fn of(program: &Program) -> Self {
-        struct Look<'p>(&'p Program, bool);
+        /// What was found: whether it uses it, and the gestures.
+        struct Look<'p>(&'p Program, bool, Vec<CompId>);
         impl Look<'_> {
             fn called(&mut self, id: FuncId) {
                 if let FuncBody::Intrinsic(name) = &self.0.funcs[id].body {
@@ -55,6 +56,12 @@ impl AsksFocus {
         impl Visitor for Look<'_> {
             fn func_id(&mut self, id: &FuncId, _: Option<&Vec<mosaic_ir::TyId>>) {
                 self.called(*id);
+            }
+            fn comp_use(&mut self, usage: &CompUse) {
+                if matches!(self.0.comps[usage.comp].kind, CompKind::Gesture { .. }) {
+                    self.2.push(usage.comp);
+                }
+                walk::walk_comp_use(self, usage);
             }
             fn expr(&mut self, e: &Expr) {
                 if let ExprKind::CallService(service, method, ..) = &e.kind {
@@ -71,19 +78,31 @@ impl AsksFocus {
             }
         }
         let mut out = Self::default();
+        let mut attached = Vec::new();
         for (id, comp) in program.comps.iter_enumerated() {
-            let mut look = Look(program, false);
+            let mut look = Look(program, false, Vec::new());
             look.component(comp);
+            attached.extend(look.2.iter().map(|gesture| (Some(id), *gesture)));
             if look.1 {
                 out.by.insert(id);
             }
         }
         for func in program.funcs.iter() {
-            let mut look = Look(program, false);
+            let mut look = Look(program, false, Vec::new());
             look.func(func);
+            let owner = func.owner.map(|(comp, _)| comp);
+            attached.extend(look.2.iter().map(|gesture| (owner, *gesture)));
             if look.1 {
                 match func.owner {
                     Some((comp, _)) => drop(out.by.insert(comp)),
+                    None => out.anywhere = true,
+                }
+            }
+        }
+        for (comp, gesture) in attached {
+            if out.by.contains(&gesture) {
+                match comp {
+                    Some(comp) => drop(out.by.insert(comp)),
                     None => out.anywhere = true,
                 }
             }

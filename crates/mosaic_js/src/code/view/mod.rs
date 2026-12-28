@@ -66,6 +66,8 @@ pub(super) struct Views<'p> {
     sets_links: bool,
     /// Something is disabled, or can be.
     has_disabled: bool,
+    /// Something can become `inert`.
+    has_inert: bool,
     /// Themes that code uses as values.
     themes: HashMap<u32, Var>,
     /// Views for calls in functions, by the address of the call.
