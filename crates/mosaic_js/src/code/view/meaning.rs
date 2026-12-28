@@ -496,6 +496,7 @@ impl<'p> Gen<'p> {
         if let Some(found) = self.found(style, layer, PropId::FocusGroup) {
             self.uses(runtime::Part::GROUP);
             self.hears(super::events::Listener::Key);
+            self.hears(super::events::Listener::Groups);
             let n = js::Expr::from(host.outer.var(&mut self.script.vars));
             let (stmts, value, bits) = found.parts();
             // The cases of `Axis` are what the runtime counts with, and `none` is no group.

@@ -616,6 +616,13 @@ impl VisitorMut for Body<'_> {
                 if let ExprKind::Concat(_) = &e.kind {
                     self.text(e);
                 }
+                // What surely stops has no items that could be asked about.
+                if let ExprKind::Quantifier(q) = &mut e.kind
+                    && q.domain.ty == TypeTable::NEVER
+                {
+                    *e = take(&mut q.domain);
+                    return;
+                }
                 if !self.fold(e) {
                     self.operator(e);
                     if has_only_operands(e) {

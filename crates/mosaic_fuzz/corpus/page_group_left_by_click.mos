@@ -1,0 +1,24 @@
+// A page forgot which item of a focus group had the focus last when a click took it away.
+
+component App {
+  Column {
+    Column(focus_group: .both) {
+      Button(on focus => print("a focus"), on click {}) { "a" }
+      Button(on focus => print("b focus"), on click {}) { "b" }
+    }
+    Button(on focus => print("c focus"), on click {}) { "c" }
+  }
+}
+test "script" {
+  let view = render App()
+  view.find(.button, "a").click()
+  view.press(.left)
+  view.find(.button, "c").click()
+  view.press(.tab)
+}
+
+// prints "a focus"
+// prints "b focus"
+// prints "c focus"
+// prints "b focus"
+// ends
