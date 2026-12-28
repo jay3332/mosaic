@@ -121,6 +121,7 @@ func describe(step: Step, track: Track) -> string = match step {
 - An enum without values in its cases has a list of them, `Weekday.cases`, and `day.name`.
 - For numbers of a file or protocol: `enum Kind: uint8 { case hello = 1, case bye = 2 }`. Then `kind.number` is a `uint8`, and `Kind.from(7)` a `Kind?`. Every case has a number, or none has.
 - `extend Track { func shout() -> string = title.upper() }` adds to any type. `extend Track: Comparable { func compare(other: Track) -> Order = id.compare(other.id) }` implements a trait.
+- `key.hash()` is an `int` for every value that can be the key of a map, the same on every target, for tables of your own: `struct Table<K: Hashable> { … }`. No type can define it for others.
 - `private` keeps a field or function to its file. A struct with a private field that has no default needs a `static func new(…)`.
 - `const func` asks for calls with constant arguments to be computed while the program is checked, so that a mistake such as `Regex.of("a(b")` is found there and the work is done once.
 - `type Percent = int where self >= 0 && self <= 100` is checked when compiling. `Percent.from(x)` gives `Percent?`.

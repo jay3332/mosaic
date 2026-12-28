@@ -668,7 +668,7 @@ These types have the trait without an `extend`:
   columns: (auto, 1fr, 1.3fr),
   table.header[Trait][Gives][Types],
   [`Equatable`], [`==` and `!=`], [all except functions, `View` and handles; `image` has it too. Types with parts have it if all parts do],
-  [`Hashable`], [use as a key], [the same types],
+  [`Hashable`], [use as a key, and `hash()`], [the same types],
   [`Codable`], [`json.encode` and `json.decode`], [`bool`, numbers, dimensions, `char`, `string`, `Color`; optionals, tuples, lists, sets, structs and enums with such parts; maps with such values whose keys are strings, integers, or enums without payloads],
   [`Comparable`], [`<` and `compare`], [numbers, dimensions, `char`, `string`, `bool`; tuples whose parts have it],
   [`Describable`], [use in an interpolation], [numbers, dimensions, `char`, `string`, `bool`],
@@ -680,6 +680,16 @@ For the types in the table, `compare` agrees with `<` of #sec("expressions-opera
 A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A map whose keys have the type of a type parameter isn't `Codable`, whatever bounds the parameter has, because it can stand for a type that isn't among the keys above. A refinement type has every trait of its base, and may have its own `Describable`.
 
 `extend T: Comparable` should describe a total order that agrees with `==`. Nothing checks this. `sorted_with` and the others give the result that their source defines, whatever `compare` does.
+
+*Numbers for keys.* `x.hash()` gives an `int` for a value of every type that is `Hashable`. Values that are the same key have the same number. All implementations give the same one. In what follows, numbers are taken modulo $2^32$ and the result as an `int` with these bits, `^` is the exclusive or of the bits, $m(x)$ is the last step of MurmurHash3 with 32 bits, and $j(a, b)$ is $a$ with its bits rotated left by 5, `^` $b$, times 2654435761:
+- an integer with at most 32 bits: $m$ of the value; one with 64 bits: $j(m(l), m(h))$ for its low half $l$ and its high half $h$; `bool`: as 1 or 0; `char`: as its number;
+- `float` and `float32`: 0 for 0 and -0, otherwise that of the integer that `to_bits()` gives; a dimension: that of the `float` that `x / u` gives, where $u$ is `1px`, `1fr`, `1deg`, `1ms`, `100%` or `1kb`;
+- `string`: $m$ of the FNV-1a number with 32 bits of its bytes in UTF-8;
+- `Color`: $j(j(r, g), j(b, a))$ of its channels;
+- an optional: 1 for `none`, otherwise $j(2, h)$ with the number $h$ of the value in it;
+- a list, a tuple and a struct: $n$, the number of items, parts or fields, and then for each in order $a := j(a, h)$ with its number $h$; an enum: the same, beginning with the position of its case, from 0;
+- a set: $j(n, s)$ with the number of items $n$ and the sum $s$ of their numbers; a map: the same with $j(k, v)$ for each entry;
+- a refinement type: as its base; an `Image`: 0.
 
 *Bytes.* The trait `Binary` of `std.binary` holds for what takes the same number of bytes for every value, and `encode(v, order: o)` gives these bytes:
 - an integer: as many as its type has bits, divided by 8, in two's complement; `float` and `float32`: the bits that `to_bits()` gives. With the order `.little` the lowest byte comes first, with `.big` the highest;
