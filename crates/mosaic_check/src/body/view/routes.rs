@@ -315,7 +315,7 @@ impl<'a> Body<'_, 'a> {
     fn report_kind(&mut self, ty: TyId, span: Span) {
         let shown = self.show(ty);
         let message = format!(
-            "a route shows a view, or is a file with a text or `Bytes`. This is a `{shown}`"
+            "a route shows a view, or is a file with a text or `Bytes`, and this is of the type `{shown}`"
         );
         let diagnostic = Diagnostic::error("route.kind", span, message);
         let has_json = matches!(

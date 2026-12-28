@@ -74,7 +74,7 @@ app Greeter {
     error(
         "app.setting",
         "The app has no such setting, or it takes another value",
-        "The settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`. Each is given once, with a constant value.",
+        "The settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`. Each is given once, with a constant value.",
         r#"
 component Hello { Text("Hello") }
 
@@ -315,6 +315,47 @@ component Foot {
 "##,
     ),
     error(
+        "site.address",
+        "This is no address of a site",
+        "`site` says where the app is on the web: `https://`, the name of the host, and perhaps a folder. A `?` or `#` doesn't belong there, because the addresses of the pages come after it.",
+        r#"
+component Page { property name: string; Text(name) }
+
+app Notes {
+  site = "ana.example"
+  route "/" => Page(name: "a")
+}
+"#,
+        r#"
+component Page { property name: string; Text(name) }
+
+app Notes {
+  site = "https://ana.example"
+  route "/" => Page(name: "a")
+}
+"#,
+    ),
+    error(
+        "site.missing",
+        "Nobody has said where the site is",
+        "`url.full(\"/menu\")` puts the address of the site before `/menu`. The `app` says it with `site = \"https://…\"`.",
+        r#"
+component Page { Text(url.full("/menu")) }
+
+app Notes {
+  route "/" => Page()
+}
+"#,
+        r#"
+component Page { Text(url.full("/menu")) }
+
+app Notes {
+  site = "https://ana.example"
+  route "/" => Page()
+}
+"#,
+    ),
+    error(
         "shortcut.text",
         "This is no text of a shortcut",
         "A `Shortcut` has one small letter, digit or sign, and says everything else beside it: `shift: true`, `alt: true`. Without that it is Command and the letter on Apple's systems, and Control and the letter elsewhere. `Shortcut.types(\"n\")` is a letter alone, and `Shortcut.key(.f5)` a key that has a name.",
@@ -326,6 +367,117 @@ component Bar {
         r#"
 component Bar {
   Keys(shortcut: Shortcut("z", shift: true))
+}
+"#,
+    ),
+    error(
+        "route.address",
+        "This can't be an address",
+        "An address begins with `/`, has something between any two `/`, and doesn't end with one. A `?` begins a query and a `#` the name of a part of the page, so neither can be in it. `url.slug(\"What now?\")` makes `what-now`, which can.",
+        r#"
+component Page { property name: string; Text(name) }
+
+app Notes {
+  for name in ["what now?"] { route "/$name" => Page(name: name) }
+}
+"#,
+        r#"
+component Page { property name: string; Text(name) }
+
+app Notes {
+  for name in ["what now?"] { route "/${url.slug(name)}" => Page(name: name) }
+}
+"#,
+    ),
+    error(
+        "route.circle",
+        "These routes lead to each other",
+        "Each `Redirect` leads on to another one, so nobody ever sees a page. One of them has to lead to a page.",
+        r#"
+app Notes {
+  route "/a" => Redirect(to: "/b")
+  route "/b" => Redirect(to: "/a")
+}
+"#,
+        r#"
+component Page { property name: string; Text(name) }
+
+app Notes {
+  route "/a" => Redirect(to: "/b")
+  route "/b" => Page(name: "b")
+}
+"#,
+    ),
+    error(
+        "route.constant",
+        "The pages must be known while the program is built",
+        "A `for` around routes makes a page for each item, and all of them are known when the program is built. So the list is a constant, or comes from a file: `asset.value<List<Post>>(\"posts.json\")`. For what only the running program knows, a route has a name: `route \"/notes/:id\" => Note(id: route.id)`.",
+        r#"
+func names() -> List<string> {
+  print("names")
+  return ["a"]
+}
+component Page { property name: string; Text(name) }
+
+app Notes {
+  for name in names() { route "/$name" => Page(name: name) }
+}
+"#,
+        r#"
+const names = ["a"]
+component Page { property name: string; Text(name) }
+
+app Notes {
+  for name in names { route "/$name" => Page(name: name) }
+}
+"#,
+    ),
+    error(
+        "route.duplicate",
+        "Two pages have one address",
+        "Two items of a `for` give the same address, or one that another route has. Only one of them could be shown. Addresses that differ only in upper and lower case are one file on many systems, and a file can't be a folder with others in it.",
+        r#"
+component Page { property name: string; Text(name) }
+
+app Notes {
+  for name in ["a", "b", "a"] { route "/$name" => Page(name: name) }
+}
+"#,
+        r#"
+component Page { property name: string; Text(name) }
+
+app Notes {
+  for name in ["a", "b", "c"] { route "/$name" => Page(name: name) }
+}
+"#,
+    ),
+    error(
+        "route.file_name",
+        "A file has no names in its address",
+        "A route that gives a text or `Bytes` is a file, which is written when the program is built. So its address is known then. For several files, put the route into a `for`.",
+        r#"
+app Notes {
+  route "/:name" => "Hello"
+}
+"#,
+        r#"
+app Notes {
+  for name in ["ana", "bo"] { route "/$name.txt" => "Hello $name" }
+}
+"#,
+    ),
+    error(
+        "route.kind",
+        "A route can't give this",
+        "A route shows a view, as in `route \"/\" => Home()`, or it is a file with a text or `Bytes`. `json.encode(value)` makes a text of nearly everything.",
+        r#"
+app Notes {
+  route "/numbers.json" => [1, 2]
+}
+"#,
+        r#"
+app Notes {
+  route "/numbers.json" => json.encode([1, 2])
 }
 "#,
     ),

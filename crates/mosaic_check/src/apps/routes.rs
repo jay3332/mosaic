@@ -2,14 +2,16 @@
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::opt::evaluate::{Evaluator, Outcome};
-use mosaic_ir::{Code, Const, Expr, ExprKind, GlobalId, OwnFile, Program, Route};
+use mosaic_ir::{
+    BlockId, Code, CompId, Const, Expr, ExprKind, GlobalId, OwnFile, Program, Route, View,
+};
 use mosaic_syntax::ast::{self, StrPart};
 
 use super::constants::{Constant, Goal};
 use crate::body::{Found, Shows};
 use crate::checker::Checker;
 use crate::decl::ModuleId;
-use crate::hash::Map;
+use crate::hash::{Map, Set};
 
 /// A part of a pattern, between two `/`.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -294,8 +296,93 @@ impl<'a> Checker<'a> {
             }
             all.push(self.places(route, &items));
         }
+        self.stopping_files(&found);
         self.same_addresses(&found, &all);
+        self.circles_of_redirects(&found, &all);
         self.put_places(&found, all);
+    }
+
+    /// Reports files whose content can't be computed. One that needs much work is no mistake: the build takes its time for it.
+    fn stopping_files(&mut self, found: &[Found<'a>]) {
+        let contents = found.iter().filter_map(|route| match route.shows {
+            Shows::File(content) => Some((content, route.span)),
+            _ => None,
+        });
+        let contents: Vec<(GlobalId, Span)> = contents.collect();
+        if contents.is_empty() {
+            return;
+        }
+        let mut evaluator = self.evaluator();
+        let outcomes = evaluator.globals(contents.iter().map(|(id, _)| *id));
+        drop(evaluator);
+        self.close_files();
+        for (content, address) in contents {
+            let outcome = outcomes.iter().find(|(id, _)| *id == content);
+            if let Some((_, Outcome::Stops(places, why))) = outcome {
+                let what = format!("the file {}", self.text(address));
+                let span = self.program.globals[content].span;
+                self.report(self.cannot_compute(&what, span, places, why));
+            }
+        }
+    }
+
+    /// Reports places that lead to each other without an end, as far as they are written out.
+    fn circles_of_redirects(&mut self, found: &[Found<'a>], all: &[Vec<Place>]) {
+        let mut leads: Map<String, (String, Span)> = Map::default();
+        for (route, places) in found.iter().zip(all) {
+            if let (Shows::View(comp, None), [place]) = (route.shows, &places[..])
+                && let Some(to) = self.redirect(comp)
+            {
+                leads.entry(place.shown.clone()).or_insert((to, route.span));
+            }
+        }
+        let mut told: Set<String> = Set::default();
+        for places in all {
+            let [start] = &places[..] else {
+                continue;
+            };
+            let mut way = vec![start.shown.clone()];
+            let mut span = None;
+            while let Some((to, at)) = leads.get(way.last().expect("it has a start")) {
+                span = span.or(Some(*at));
+                if way.contains(to) {
+                    break;
+                }
+                way.push(to.clone());
+            }
+            let last = way.last().and_then(|last| leads.get(last));
+            // Only from a place in the circle, and once for all of it.
+            let is_circle = last.is_some_and(|(to, _)| *to == start.shown);
+            let (true, Some(span)) = (is_circle, span) else {
+                continue;
+            };
+            if told.contains(&start.shown) {
+                continue;
+            }
+            told.extend(way.iter().cloned());
+            let steps = way.iter().zip(way.iter().cycle().skip(1));
+            let steps: Vec<String> = steps
+                .map(|(from, to)| format!("`{from}` leads to `{to}`"))
+                .collect();
+            let message = format!("nobody gets anywhere from here: {}", steps.join(", and "));
+            self.report(Diagnostic::error("route.circle", span, message));
+        }
+    }
+
+    /// Where a route leads that shows only a `Redirect` with a place that is written out.
+    fn redirect(&self, comp: CompId) -> Option<String> {
+        let [View::Comp(shown)] = &self.program.comps[comp].blocks[BlockId(0)].views[..] else {
+            return None;
+        };
+        let of = &self.program.comps[shown.comp];
+        if of.name != "Redirect" || !self.modules[self.comps[shown.comp].module].is_std {
+            return None;
+        }
+        let (_, to) = shown.props.first()?;
+        match &to.expr.kind {
+            ExprKind::Const(Const::Str(to)) => Some(to.to_string()),
+            _ => None,
+        }
     }
 
     /// The addresses of a route. What is wrong with one is reported once.

@@ -66,7 +66,7 @@ export const setLink = (n, href) => isInternal(href) ? n.setAttribute('href', si
 export const insideOf = link => {
   const href = link.getAttribute('href');
   const place = isInternal(href) && href.slice(site._path.length);
-  if (place && site._files.includes(decodeURI(place).replace(/[?#].*/s, ''))) return;   //?FILES
+  if (place && site._files.includes(place.replace(/[?#].*/s, ''))) return;   //?FILES
   if (place) return place;
 };
 /**
