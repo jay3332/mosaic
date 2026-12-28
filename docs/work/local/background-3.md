@@ -11,7 +11,7 @@ Programs with `in_background` can be built for the web and natively. Works run i
 - **Native:** `src/background.rs` makes each work a call of an async function with a function value before anything else sees the program, so little else had to change. `work.h` and `work.c` run it. `func.once` gives back `work` and `Known` gives `none`: right, but a value that is needed twice is computed twice.
 - **Tests with `TestClock(work: …)`** go by that clock on both targets. `MOS_INTERFACE` has to go up, see *For others*.
 - **`mosaic_fuzz`** no longer leaves works out where `js` or `c` is asked for.
-- `blocks_of_a_file` and the new `test_blocks_of_a_file` take a folder too.
+- The new `test_blocks_of_a_file_in_node` takes a folder too.
 
 Four mistakes from before are corrected:
 
