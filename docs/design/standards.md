@@ -1,6 +1,6 @@
 # Standards that can be asked for: WCAG 2.2 AA, search and answer engines, Lighthouse
 
-**A direction of December 2026. Nothing is built** of the command and the setting below; what works today is in section 1. Jay asked that a program can meet these standards fully if somebody wants it to.
+**A direction of December 2026.** Steps 1 and 2 of [section 6](#6-steps) are built, and what works today is in section 1. The command `mosaic audit` isn't there yet, so nothing measures `lighthouse`. Jay asked that a program can meet these standards fully if somebody wants it to.
 
 - [In short](#in-short)
 - [1 Where Mosaic stands](#1-where-mosaic-stands)
@@ -48,7 +48,7 @@ axe-core 4.14, with all its rules for A and AA, finds nothing wrong in the first
 | No description of the page: `page(…)` isn't built | All | SEO |
 | A page without an icon makes the browser ask for `/favicon.ico`, which isn't there | All | Best practices |
 
-**What `mosaic check` finds today:** controls, pictures and lists to choose from without a name, controls that are called something else than what is written on them, what can only be dragged, targets below 24 px, controls inside of pictures, a focus that nobody sees, text without contrast, and children that stick out between 320 and 7680 px. `mosaic tree` says the rest of what it knows about what is on the screen, also with text at 200%, less motion, or for fingers.
+**What `mosaic check` finds today:** controls, pictures and lists to choose from without a name, controls that are called something else than what is written on them, what can only be dragged, targets below 24 px, controls inside of pictures, a focus that nobody sees, text without contrast, headings that leave out a level, and children that stick out between 320 and 7680 px. `mosaic tree` says the rest of what it knows about what is on the screen, also with text at 200%, less motion, or for fingers.
 
 ## 2 Asking for it
 
@@ -112,7 +112,7 @@ The numbers above are good because little is sent. To keep them, for large pages
 | | What | Size | Proof |
 | --- | --- | --- | --- |
 | 1 | The ten findings of section 1. They are mistakes, not features, and can go with the [repairs](../work/next.md) | small, `RowList` medium | axe finds nothing in any example, and this runs in CI |
-| 2 | The 55 criteria as data, the four new messages, `[standards]` | medium | A program with one mistake for each criterion that the compiler decides |
+| 2 | The 55 criteria as data, the four new messages, `[standards]`. Built: the criteria are in [`wcag.rs`](../../crates/mosaic_check/src/codes/wcag.rs), and `mosaic explain` names them | medium | A program with one mistake for each criterion that the compiler decides |
 | 3 | `site`, `page(…)`, the sitemap and structured data, as in websites.md | large | SEO 100 for every example, and Google's test for structured data |
 | 4 | `mosaic audit` with its report | medium | The report for `mail`, checked by somebody who does this for a living |
 | 5 | Pictures in several sizes, letters of fonts | medium | A page with 30 photos: 95 or more on a phone |

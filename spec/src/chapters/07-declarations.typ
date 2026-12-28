@@ -20,6 +20,7 @@ Each file whose name ends like this is a module (#sec("lexical")). A package tha
   [`language`], [`"en"`], [the language that the texts of the package are written in (#sec("declarations-languages"))],
   [`dependencies.x`], [], [a package that imports find under the name `x` (#sec("declarations-dependencies"))],
   [`link.x`], [], [where the native library `x` is found (#sec("interop-extern"))],
+  [`standards.wcag`], [], [the version of WCAG that the program is to meet, `"2.2 AA"` or `"2.1 AA"`. In the package that is built, it makes each warning whose code begins with `access.` an error, also in the packages that it uses],
 )
 
 An implementation can have more keys, and must reject the ones that it doesn't know.

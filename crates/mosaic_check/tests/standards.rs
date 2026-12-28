@@ -29,7 +29,7 @@ component Notes {
     for note in notes key note { Text(note) }
   }
   func add() { notes.push("Note ${notes.count + 1}") }
-  func undo() { if !notes.is_empty { notes.remove_at(notes.count - 1) } }
+  func undo() { if !notes.is_empty { let _ = notes.pop() } }
 }
 
 app Example {
