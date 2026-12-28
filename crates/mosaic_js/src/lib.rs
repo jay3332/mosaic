@@ -11,6 +11,7 @@ mod output;
 pub mod runtime;
 mod small;
 
+pub use code::externs::class_of;
 pub use code::needs::Need;
 pub use explain::{Share, explain};
 pub use output::{Entry, Fidelity, File, Options, Output, asset_address, generate};

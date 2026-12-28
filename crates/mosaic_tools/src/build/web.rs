@@ -12,6 +12,7 @@ use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_js::Entry;
 
 use super::folder::Folder;
+use super::imports::Imports;
 use super::script::{About, Most, TooLarge, compressed};
 use super::{Content, NoPage, Options, fonts, level, parts};
 use crate::answer::Failure;
@@ -89,7 +90,8 @@ pub fn page(
             OptOptions::release(optimize)
         }
     };
-    let program = opt(program, &how);
+    let mut program = opt(program, &how);
+    let imports = Imports::of(&mut program, workspace);
     let wanted = mosaic_js::Options {
         optimize,
         maps: options.develop,
@@ -119,14 +121,8 @@ pub fn page(
             return Ok(Err(found.collect::<Vec<_>>().into()));
         }
     };
-    let is_address = |name: &str| {
-        ["https://", "http://", "/"]
-            .iter()
-            .any(|begin| name.starts_with(begin))
-    };
-    let names = output.packages.iter().map(|name| name.as_str());
-    let names: Vec<&str> = names.filter(|name| !is_address(name)).collect();
-    let shipped = mosaic_bind::ship_js(&names, &workspace.package().folder).map_err(failure)?;
+    let left = output.packages.iter().map(|name| name.as_str());
+    let (shipped, paths) = imports.ship(left).map_err(failure)?;
     let mut files = Vec::new();
     for file in &output.files {
         if file.path.ends_with(".map") {
@@ -134,12 +130,12 @@ pub fn page(
             files.push((file.path.clone(), map.into_bytes()));
             continue;
         }
-        if names.is_empty() || !file.path.ends_with(".js") {
+        if paths.is_empty() || !file.path.ends_with(".js") {
             files.push((file.path.clone(), file.text.clone().into_bytes()));
             continue;
         }
         let text = mosaic_bind::with_addresses(&file.text, |name| {
-            let to = shipped.entries.get(name)?;
+            let to = paths.get(name)?;
             Some(mosaic_bind::address(&file.path, to))
         });
         files.push((file.path.clone(), text.into_bytes()));

@@ -53,6 +53,19 @@ fn a_header_of_the_package() {
     assert_eq!(folder.read("src/tiny.mos"), "// mine\n");
 }
 
+/// The name in the declarations is relative to their module, as `mosaic build` looks for it.
+#[test]
+fn a_script_of_the_package() {
+    let folder = Folder::package("app Small {\n  Text(\"{twice(2)}\")\n}\n");
+    folder.write("ui/twice.js", "export const twice = n => n * 2;\n");
+    let types = "export declare function twice(n: number): number;\n";
+    folder.write("ui/twice.d.ts", types);
+    let words = ["bind", "./ui/twice.js", "--out", "src/twice.mos"];
+    folder.run(&words).ended(0);
+    let text = folder.read("src/twice.mos");
+    assert!(text.contains("extern js \"./../ui/twice.js\""), "{text}");
+}
+
 #[test]
 fn declarations_for_other_programs() {
     let Some(folder) = folder() else { return };

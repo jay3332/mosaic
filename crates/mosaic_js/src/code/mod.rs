@@ -10,7 +10,7 @@ mod calls;
 mod constants;
 mod equal;
 mod expr;
-mod externs;
+pub(crate) mod externs;
 pub(crate) mod given;
 mod intrinsics;
 mod json;

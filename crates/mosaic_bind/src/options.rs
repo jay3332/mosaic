@@ -143,6 +143,8 @@ pub struct JsOptions {
     pub wanted: Wanted,
     /// The folder of the project. The package is looked for in its `node_modules`, and in those of the folders above it.
     pub project: PathBuf,
+    /// What the declarations call the library, if not by its name: a file of the project is relative to the module that has them.
+    pub called: Option<String>,
 }
 
 #[cfg(test)]

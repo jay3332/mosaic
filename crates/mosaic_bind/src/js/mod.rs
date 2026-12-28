@@ -21,7 +21,7 @@ mod world;
 use std::thread;
 
 pub(crate) use held::unsure;
-pub use ship::{Shipped, address, ship_js, with_addresses};
+pub use ship::{Import, Owner, Shipped, address, ship_js, with_addresses};
 
 use crate::model::Library;
 use crate::options::JsOptions;
@@ -60,7 +60,7 @@ fn read(name: &str, options: &JsOptions) -> Result<(Library, Vec<Problem>), Prob
             .hint(format!("Its declarations are in `{path}`.")));
     }
     let about = decide::About {
-        name,
+        name: options.called.as_deref().unwrap_or(name),
         version: package.version.as_deref().map(package::major),
         description: package.description,
         code: package.code.iter().filter_map(code::Code::new).collect(),

@@ -457,6 +457,11 @@ impl Workspace {
             .is_some_and(|around| around.id == package.id)
     }
 
+    /// The package that a file belongs to. The standard library isn't among them.
+    pub fn package_of(&self, file: FileId) -> Option<&LoadedPackage> {
+        self.package_around(self.place(file)?)
+    }
+
     /// The package that a place is in. One can lie inside of the folder of another.
     fn package_around(&self, place: &Path) -> Option<&LoadedPackage> {
         let packages = self.loaded.packages.iter();

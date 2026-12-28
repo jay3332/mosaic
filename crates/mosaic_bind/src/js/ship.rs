@@ -58,29 +58,52 @@ const NODE: &[&str] = &[
     "zlib",
 ];
 
+/// Something that a module of a program imports.
+#[derive(Clone, Copy, Debug)]
+pub struct Import<'i> {
+    /// `marked`, `chart.js/auto`, or `./slider.js` for a file, relative to the module.
+    pub name: &'i str,
+    /// The folder of the module.
+    pub folder: &'i Path,
+    /// The package that the module is in.
+    pub owner: Owner<'i>,
+}
+
+/// A package of Mosaic. No file outside of its folder is taken along for it, except for packages from npm.
+#[derive(Clone, Copy, Debug)]
+pub struct Owner<'o> {
+    /// Its name.
+    pub name: &'o str,
+    /// Its version, or an empty text.
+    pub version: &'o str,
+    /// The folder with its `mosaic.toml`.
+    pub folder: &'o Path,
+}
+
 /// The files that scripts need.
 #[derive(Clone, Debug, Default)]
 pub struct Shipped {
     /// Paths with `/`, and what is in the files.
     pub files: Vec<(String, Vec<u8>)>,
-    /// Each name that was asked for, with the path of its file.
-    pub entries: HashMap<String, String>,
+    /// The path of the file for each import, in the same order.
+    pub entries: Vec<String>,
     /// The packages that came along, with their versions.
     pub packages: Vec<(String, String)>,
     /// What may not work, one sentence each.
     pub notes: Vec<String>,
 }
 
-/// Finds everything that a page needs for these names: `marked`, `chart.js/auto`, and `./slider.js` for a file of the project. Packages get
-/// a folder in `packages`, and files of the project are in `scripts`.
+/// Finds everything that a page needs for these imports. Files of the project are in `scripts`, and packages get a folder in `packages`,
+/// those of Mosaic and those from npm.
 ///
 /// # Errors
 /// When something isn't there, or isn't made for browsers.
-pub fn ship_js(names: &[&str], project: &Path) -> Result<Shipped, Problem> {
+pub fn ship_js(imports: &[Import<'_>], project: &Path) -> Result<Shipped, Problem> {
     let missing = || Problem::new(format!("`{}` isn't there", project.display()));
     let root = fs::canonicalize(project).map_err(|_| missing())?;
     let mut ship = Ship {
         finder: Finder::default(),
+        owners: HashMap::new(),
         folders: HashMap::from([(root.clone(), "scripts".to_owned())]),
         taken: HashSet::new(),
         paths: HashMap::new(),
@@ -92,10 +115,10 @@ pub fn ship_js(names: &[&str], project: &Path) -> Result<Shipped, Problem> {
         path: root.join("page.js"),
         root,
     };
-    for name in names {
-        let place = ship.resolve(&page, name)?;
+    for import in imports {
+        let place = ship.first(import, &page)?;
         let path = ship.path(place);
-        ship.out.entries.insert((*name).to_owned(), path);
+        ship.out.entries.push(path);
     }
     while let Some((place, path)) = ship.waiting.pop() {
         if ship.out.files.len() >= MOST {
@@ -136,6 +159,8 @@ fn with_texts(text: &str, new: impl Iterator<Item = (Range<usize>, String)>) -> 
 
 struct Ship {
     finder: Finder,
+    /// The packages of Mosaic that have asked for something, with their names and versions.
+    owners: HashMap<PathBuf, (String, String)>,
     /// The folder in the result for each package.
     folders: HashMap<PathBuf, String>,
     taken: HashSet<String>,
@@ -148,6 +173,52 @@ struct Ship {
 }
 
 impl Ship {
+    /// What a module of the program imports. `page` is in the folder of the project.
+    fn first(&mut self, import: &Import<'_>, page: &Place) -> Result<Place, Problem> {
+        let Import {
+            name,
+            folder,
+            owner,
+        } = import;
+        let real = |path: &Path| fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+        let module = Place {
+            path: real(folder).join("module.js"),
+            root: real(owner.folder),
+        };
+        let about = (owner.name.to_owned(), owner.version.to_owned());
+        self.owners.insert(module.root.clone(), about);
+        let found = self.resolve(&module, name);
+        if !name.starts_with('.') {
+            // Whoever uses a package has installed what it needs.
+            return found.or_else(|_| self.resolve(page, name));
+        }
+        found.map_err(|problem| {
+            let problem = problem.hint(format!(
+                "It is looked for beside the module that names it, in `{}`.",
+                folder.display()
+            ));
+            let at_top = Place {
+                path: module.root.join("module.js"),
+                root: module.root.clone(),
+            };
+            let below = module.path.parent().unwrap_or(&module.root);
+            match below.strip_prefix(&module.root) {
+                Ok(below) if self.finder.code_of(&at_top, name).is_some() => {
+                    let up = "../".repeat(below.iter().count());
+                    let rest = name.trim_start_matches("./");
+                    problem.hint(format!("There is one further up: `./{up}{rest}`."))
+                }
+                _ => problem,
+            }
+        })
+    }
+
+    /// The name and the version of the package in a folder.
+    fn about(&self, root: &Path) -> (String, String) {
+        let own = self.owners.get(root).cloned();
+        own.unwrap_or_else(|| self.finder.about(root))
+    }
+
     fn resolve(&self, from: &Place, name: &str) -> Result<Place, Problem> {
         let bare = name.strip_prefix("node:").unwrap_or(name);
         let found = self.finder.code_of(from, name);
@@ -192,7 +263,7 @@ impl Ship {
         if let Some(folder) = self.folders.get(root) {
             return folder.clone();
         }
-        let (name, version) = self.finder.about(root);
+        let (name, version) = self.about(root);
         // Two versions of a package can be there.
         let mut folder = format!("packages/{name}");
         let mut number = 1;
@@ -229,8 +300,8 @@ impl Ship {
         folders.sort_by_key(|(_, folder)| *folder);
         let mut out = String::from("What others have written, and is a part of this page.\n");
         for (root, folder) in &folders {
-            let (name, version) = self.finder.about(root);
-            _ = writeln!(out, "\n{name} {version}");
+            let (name, version) = self.about(root);
+            _ = writeln!(out, "\n{}", format!("{name} {version}").trim_end());
             let own = |path: &&str| {
                 path.strip_prefix(&***folder)
                     .is_some_and(|rest| rest.starts_with('/'))
@@ -361,7 +432,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::{env, fs, process};
 
-    use super::{Shipped, address, ship_js};
+    use super::{Import, Owner, Problem, Shipped, address};
 
     struct Project(PathBuf);
 
@@ -376,8 +447,29 @@ mod tests {
             Self(folder)
         }
 
+        /// What a module needs that is in the folder of the project.
+        fn ship(&self, names: &[&str]) -> Result<Shipped, Problem> {
+            let imports: Vec<_> = names.iter().map(|name| self.import(name, "", "")).collect();
+            super::ship_js(&imports, &self.0)
+        }
+
+        /// An import of a module in a folder. `owner` is the folder of its package, and the name of it.
+        fn import<'i>(&self, name: &'i str, folder: &str, owner: &'i str) -> Import<'i> {
+            let place =
+                |below: &str| -> &'static Path { Box::leak(self.0.join(below).into_boxed_path()) };
+            Import {
+                name,
+                folder: place(folder),
+                owner: Owner {
+                    name: owner,
+                    version: "1.0.0",
+                    folder: place(owner),
+                },
+            }
+        }
+
         fn wrong(&self, name: &str) -> String {
-            ship_js(&[name], &self.0).expect_err(name).to_string()
+            self.ship(&[name]).expect_err(name).to_string()
         }
     }
 
@@ -441,9 +533,8 @@ mod tests {
                 ("node_modules/two/index.js", "export const y = 3"),
             ],
         );
-        let shipped = ship_js(&["./a.js", "one"], &project.0).expect("all is there");
-        assert_eq!(shipped.entries["./a.js"], "scripts/a.js");
-        assert_eq!(shipped.entries["one"], "packages/one/page.js");
+        let shipped = project.ship(&["./a.js", "one"]).expect("all is there");
+        assert_eq!(shipped.entries, ["scripts/a.js", "packages/one/page.js"]);
         let right = "import x from \"./lib/b.js\"; import { y } from \"../packages/one/page.js\"; export { x, y }; // from 'one'";
         assert_eq!(text(&shipped, "scripts/a.js"), right);
         let right = "import \"./own.js\"; export { y } from \"../@s/two/i.mjs\"; import('three'); import('https://a.b/c.js')";
@@ -476,6 +567,69 @@ mod tests {
             "{:?}",
             shipped.notes
         );
+    }
+
+    #[test]
+    fn scripts_of_other_packages() {
+        let project = Project::new(
+            "owners",
+            &[
+                ("src/map.js", "export default 'app'"),
+                ("kit/src/views/map.js", "import '../shared'; import 'one'"),
+                ("kit/src/shared.js", ""),
+                ("kit/top.js", ""),
+                ("kit/LICENSE", "MIT"),
+                ("outside.js", ""),
+                (
+                    "node_modules/one/package.json",
+                    r#"{"name":"one","version":"1.2.0","module":"m.js"}"#,
+                ),
+                ("node_modules/one/m.js", ""),
+                (
+                    "node_modules/kit/package.json",
+                    r#"{"name":"kit","version":"3.0.0","module":"m.js"}"#,
+                ),
+                ("node_modules/kit/m.js", ""),
+            ],
+        );
+        let of_kit = |name| project.import(name, "kit/src/views", "kit");
+        // The same name twice, and a package from npm that is called like one of Mosaic.
+        let imports = [
+            project.import("./map.js", "src", ""),
+            of_kit("./map.js"),
+            of_kit("./../../top.js"),
+            of_kit("one"),
+            project.import("kit", "src", ""),
+        ];
+        let shipped = super::ship_js(&imports, &project.0).expect("all is there");
+        let right = [
+            "scripts/src/map.js",
+            "packages/kit/src/views/map.js",
+            "packages/kit/top.js",
+            "packages/one/m.js",
+            "packages/kit-2/m.js",
+        ];
+        assert_eq!(shipped.entries, right);
+        let map = text(&shipped, "packages/kit/src/views/map.js");
+        assert_eq!(map, "import \"../shared.js\"; import \"../../../one/m.js\"");
+        assert_eq!(text(&shipped, "packages/kit/LICENSE"), "MIT");
+        let list = text(&shipped, "packages/licenses.txt");
+        assert!(
+            list.contains("\nkit 1.0.0\n  License: packages/kit/LICENSE\n"),
+            "{list}"
+        );
+
+        let wrong = |name| {
+            super::ship_js(&[of_kit(name)], &project.0)
+                .expect_err(name)
+                .to_string()
+        };
+        let said = wrong("./top.js");
+        assert!(said.contains("beside the module"), "{said}");
+        assert!(said.contains("further up: `./../../top.js`"), "{said}");
+        // Not the file of the project, and nothing outside of the package.
+        assert!(!wrong("./outside.js").contains("further up"));
+        assert!(wrong("./../../../outside.js").contains("isn't there"));
     }
 
     #[test]
@@ -519,7 +673,7 @@ mod tests {
         assert!(project.wrong("out").contains("`out` isn't there"));
         assert!(project.wrong("./../x.js").contains("isn't there"));
         assert!(project.wrong("@a/b/c").contains("npm install @a/b`"));
-        assert!(ship_js(&[], Path::new("/nowhere at all")).is_err());
+        assert!(super::ship_js(&[], Path::new("/nowhere at all")).is_err());
     }
 
     #[test]

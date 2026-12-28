@@ -46,6 +46,7 @@ pub fn bind(words: impl IntoIterator<Item = String>) -> Result<Declared, Failure
     }
     let library = args.library.clone();
     find_header(&mut args);
+    find_script(&mut args);
     let bound = args.bind().map_err(failure)?;
     if let Some(place) = &args.output {
         write(place, &bound.text)?;
@@ -74,6 +75,19 @@ fn find_header(args: &mut Args) {
         args.library = format!("./{path}");
         args.c.folder = folder.to_owned();
     }
+}
+
+/// A script is found in the project, and is written relative to the module too: `./slider.js`.
+fn find_script(args: &mut Args) {
+    if args.library.ends_with(".h") || !args.library.starts_with("./") {
+        return;
+    }
+    let script = absolute(args.js.project.join(&args.library));
+    let (Ok(script), Some(Ok(output))) = (script, args.output.as_deref().map(absolute)) else {
+        return;
+    };
+    let path = output.parent().and_then(|folder| relative(&script, folder));
+    args.js.called = path.map(|path| format!("./{path}"));
 }
 
 /// The way from a folder to a file, with `/` on every system. `None` if they have nothing in common, as two drives.

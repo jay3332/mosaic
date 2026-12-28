@@ -57,14 +57,17 @@ fn takes_files_along() {
         ("mosaic.toml", MANIFEST),
         ("src/main.mos", main),
         ("a b.svg", picture),
-        ("ui/twice.js", "export const twice = text => text + text;\n"),
+        (
+            "src/ui/twice.js",
+            "export const twice = text => text + text;\n",
+        ),
     ]);
     let ran = folder.run(&["build", "-t", "web"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
     assert_eq!(folder.read("dist/web/assets/a b.svg"), picture);
     assert!(
         folder
-            .read("dist/web/scripts/ui/twice.js")
+            .read("dist/web/scripts/src/ui/twice.js")
             .contains("export const twice")
     );
 }
@@ -437,6 +440,54 @@ fn takes_packages_along() {
     let first = folder.read("dist/web/packages/twice/twice.js");
     assert_eq!(first, "export { twice } from \"./more.js\";\n");
     assert_eq!(folder.read("dist/web/packages/twice/LICENSE"), "MIT");
+}
+
+/// A package brings its own scripts, even if one of the program has the same name.
+#[test]
+fn takes_scripts_of_packages_along() {
+    let main = "import kit.day.{Day, loud}\napp Small {\n  window Main { Hello() }\n}\nextern js \"./say.js\" {\n  pure func say(text: string) -> string\n}\n\
+                component Hello {\n  state n = \"a\"\n  Column {\n    Button(on click => n = say(loud(n))) { n }\n    Day()\n  }\n}\n";
+    let day = "extern js \"./say.js\" {\n  pure func say(text: string) -> string\n}\nexport func loud(text: string) -> string = say(text)\n\
+               export platform Day {\n  impl web \"./day.js\"\n}\n";
+    let manifest = format!("{MANIFEST}\n[dependencies]\nkit = {{ path = \"kit\" }}\n");
+    let folder = Folder::new(&[
+        ("mosaic.toml", &manifest),
+        ("src/main.mos", main),
+        ("src/say.js", "export const say = text => text + '.';\n"),
+        ("kit/mosaic.toml", "name = \"kit\"\nversion = \"0.3.0\"\n"),
+        ("kit/src/day.mos", day),
+        ("kit/src/say.js", "export const say = text => text + '!';\n"),
+        (
+            "kit/src/day.js",
+            "import './field';\nexport default class {}\n",
+        ),
+        ("kit/src/field.js", ""),
+        ("kit/LICENSE", "MIT"),
+    ]);
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let script = folder.read("dist/web/app.js");
+    for address in [
+        "\"./scripts/src/say.js\"",
+        "\"./packages/kit/src/say.js\"",
+        "\"./packages/kit/src/day.js\"",
+    ] {
+        assert!(script.contains(address), "no {address} in {script}");
+    }
+    let read = |path: &str| folder.read(&format!("dist/web/{path}"));
+    assert!(read("scripts/src/say.js").contains("'.'"));
+    assert!(read("packages/kit/src/say.js").contains("'!'"));
+    assert!(read("packages/kit/src/day.js").starts_with("import \"./field.js\";"));
+    assert!(read("packages/licenses.txt").contains("kit 0.3.0"));
+
+    // Files are beside the module, and not at the top of the package.
+    folder.write(
+        "src/main.mos",
+        &main.replace("./say.js", "./kit/src/say.js"),
+    );
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_ne!(ran.code, Some(0), "{}", ran.out);
+    assert!(ran.err.contains("`./../kit/src/say.js`"), "{}", ran.err);
 }
 
 const LIBRARY: &str = "\
