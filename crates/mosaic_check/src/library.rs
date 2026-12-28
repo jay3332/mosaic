@@ -2,7 +2,7 @@
 
 /// The modules that need it, and the names that they have in an import. The names in most of them are too common to be known
 /// everywhere, such as `parse`, and nobody wants to be offered every icon twice.
-const IMPORTED: [(&str, &str); 10] = [
+const IMPORTED: [(&str, &str); 11] = [
     ("code", "ui.code"),
     ("markdown", MARKDOWN),
     ("std.binary", "core.binary"),

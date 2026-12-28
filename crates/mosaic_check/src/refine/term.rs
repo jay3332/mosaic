@@ -274,7 +274,7 @@ pub struct Terms {
     pub(super) masks: Vec<u64>,
     pub(super) names: Vec<NameInfo>,
     pub(super) refinements: Vec<RefinementInfo>,
-    states: Option<Term>,
+    pub(super) states: Option<Term>,
     results: HashSet<Term>,
     facts: u32,
 }

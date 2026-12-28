@@ -72,7 +72,7 @@ impl Body<'_, '_> {
     }
 
     /// Before the parts of an expression.
-    pub(super) fn parts(&self) -> Parts {
+    pub(super) fn parts_begin(&self) -> Parts {
         Parts {
             start: self.flow.fork(),
             done: Vec::new(),
@@ -82,7 +82,7 @@ impl Body<'_, '_> {
     }
 
     /// Checks the part that stands at `at`, with what is known when it runs.
-    pub(super) fn part(
+    pub(super) fn ordered(
         &mut self,
         parts: &mut Parts,
         at: Span,
