@@ -594,6 +594,13 @@ impl Gen {
             .ok()
     }
 
+    /// Whether an expression needs no names and stops the program, which the checker says already.
+    pub(crate) fn always_stops(&self, e: &Expr) -> bool {
+        crate::walk::is_alone(e)
+            && !super::items::expr_uses_services(&self.p, e)
+            && self.constant_value(e).is_none()
+    }
+
     fn is_fitting(&self, def: usize, value: &Expr) -> bool {
         self.constant_value(value)
             .is_some_and(|v| crate::eval::Eval::new(&self.p, 1000).fits(def, &v))

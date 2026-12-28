@@ -199,7 +199,8 @@ impl Gen {
         if has.parts && self.chance(7) {
             let on = self.alone_of(ty, d);
             let (range, _) = self.part_range();
-            return Some(Expr::new(Kind::Index(boxed(on), boxed(range)), ty.clone()));
+            let part = Expr::new(Kind::Index(boxed(on), boxed(range)), ty.clone());
+            return (!self.always_stops(&part)).then_some(part);
         }
         if self.chance(35) {
             let made = match &**item {
