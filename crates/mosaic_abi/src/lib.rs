@@ -6,8 +6,10 @@
 #![forbid(unsafe_code)]
 
 mod address;
+mod day;
 
 pub use address::Address;
+pub use day::Day;
 
 /// Declares a C-like enum with names, lookup by name, and lookup by number.
 macro_rules! named_enum {

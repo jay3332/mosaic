@@ -89,7 +89,7 @@ component ResultCard {
       shadow: shadow.sm,
       cursor: .pointer,
       on hover(inside) => over = inside,
-      on click => click(),
+      on click,
     ) {
       Picture(
         scene_of(destination.name, tags: destination.tags),

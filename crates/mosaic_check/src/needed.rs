@@ -233,7 +233,7 @@ fn code_of(item: &Item, out: &mut Vec<Span>) {
             out.extend(of.funcs.iter().map(|f| f.span));
         }
         ItemKind::Theme(of) => theme(&of.entries, out),
-        ItemKind::Context(of) => out.push(of.default.span),
+        ItemKind::Context(of) => out.extend(of.default.iter().map(|e| e.span)),
         ItemKind::Alias(_)
         | ItemKind::IntrinsicType(..)
         | ItemKind::Template(_)

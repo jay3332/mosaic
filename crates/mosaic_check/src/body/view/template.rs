@@ -93,6 +93,7 @@ impl<'a> Checker<'a> {
             },
             own: Vec::new(),
             universal: Vec::new(),
+            guarded: Vec::new(),
             handlers: Vec::new(),
             templates: Vec::new(),
             rules: Vec::new(),

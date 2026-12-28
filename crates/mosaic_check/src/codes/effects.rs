@@ -67,6 +67,24 @@ async func pause() needs { clock } {
 "#,
     ),
     warning(
+        "clock.old_date",
+        "This is the date of when the program began",
+        "The first value of a `state` is worked out once. Who leaves the program open sees the date of yesterday after midnight. `clock.today` is the date of now: whatever reads it is worked out again when a new day begins, and when the person comes to another time zone.",
+        r#"
+component Header {
+  consume clock
+  state today: Date = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))
+  Text(today.text(.long))
+}
+"#,
+        r#"
+component Header {
+  consume clock
+  Text(clock.today.text(.long))
+}
+"#,
+    ),
+    warning(
         "async.old_value",
         "What changes meanwhile is lost",
         "`total += await …` reads `total`, then waits, and then writes what was read plus the result. Whatever has changed `total` in the meantime is overwritten: a press of a button, or the same code that was started twice. Wait on a line of its own, and read the state after that.",

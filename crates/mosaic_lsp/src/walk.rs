@@ -246,6 +246,9 @@ pub fn parts<'a>(node: Node<'a>, v: Visitor<'_, 'a>) {
         Node::Handler(handler) => {
             v(Node::Ident(&handler.event));
             idents(&handler.params, v);
+            if let Some(guard) = &handler.guard {
+                condition(&guard.cond, v);
+            }
             v(Node::Block(&handler.body));
         }
         Node::Style(style) => match &style.kind {
@@ -374,7 +377,7 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
         ItemKind::Context(context) => {
             v(Node::Ident(&context.name));
             v(Node::Type(&context.ty));
-            v(Node::Expr(&context.default));
+            context.default.iter().for_each(|e| v(Node::Expr(e)));
         }
         ItemKind::Service(Service {
             name,

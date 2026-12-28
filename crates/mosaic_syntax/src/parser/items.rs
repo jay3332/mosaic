@@ -673,23 +673,22 @@ impl Parser<'_> {
         }
     }
 
-    /// `context c: T = e`
+    /// `context c: T = e` or `context c: T`
     fn context(&mut self) -> Context {
         self.bump();
         let name = self.name("`context`", Case::Snake, "context");
-        let binding = self.binding(name, "`context`");
-        let ty = binding.ty.unwrap_or_else(|| {
-            self.untyped("a context", name, Some(&binding.value));
+        let ty = self.type_note();
+        let has_value = matches!(self.tok.kind, T::Eq | T::FatArrow | T::LBrace);
+        let default = (has_value || name.name.is_empty())
+            .then(|| self.initial(name, None, "`context`").value);
+        let ty = ty.unwrap_or_else(|| {
+            self.untyped("a context", name, default.as_ref());
             crate::ast::Type {
                 span: name.span.at_end(),
                 kind: crate::ast::TypeKind::Error,
             }
         });
-        Context {
-            name,
-            ty,
-            default: binding.value,
-        }
+        Context { name, ty, default }
     }
 
     /// `test "name" with { … } { … }`

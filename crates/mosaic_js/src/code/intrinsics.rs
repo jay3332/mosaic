@@ -350,7 +350,7 @@ impl<'p> Gen<'p> {
                 let (text, names) = (next(), next());
                 self.decode(text, ret, Some(names), at)
             }
-            "clock.now" => {
+            "clock.now" | "zone_now" => {
                 let now = self.call("turnTime", Vec::new(), at);
                 self.struct_of(ret, vec![now])
             }
@@ -371,7 +371,7 @@ impl<'p> Gen<'p> {
             }
             // Those of `TestClock` and `TestRandom`, whose first property says where they begin.
             "testrandom.float" | "testclock.now" | "testclock.sleep" | "testclock.frame"
-            | "testclock.advance" | "testclock.skip" => {
+            | "testclock.pass" | "testclock.leap" => {
                 let of = self.owner();
                 let start = self.cells().read(CellId(0));
                 if name == "testrandom.float" {
@@ -391,7 +391,7 @@ impl<'p> Gen<'p> {
                         args.push(next());
                         let function = match name {
                             "testclock.sleep" => "testSleep",
-                            "testclock.skip" => "skip",
+                            "testclock.leap" => "skip",
                             _ => "advance",
                         };
                         self.call(function, args, at)

@@ -48,7 +48,7 @@ export component TextPage {
   property text: string
   event close()
 
-  Page(title: "Value", on close => close()) { Text(text, selectable: true, pad_x: space.edge) }
+  Page(title: "Value", on close) { Text(text, selectable: true, pad_x: space.edge) }
 }
 
 export component HelpPage {
@@ -57,7 +57,7 @@ export component HelpPage {
   /// Keys and texts are side by side if there is enough room.
   computed is_wide = self.width >= 560px
 
-  Page(title: "Help", on close => close()) {
+  Page(title: "Help", on close) {
     Column(pad: cell_height, gap: cell_height * 2, max_width: 800px) {
       for section in help {
         Column(gap: cell_height) {

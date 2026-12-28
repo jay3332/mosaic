@@ -158,9 +158,7 @@ app Small {
   provide unknown = 3
   window Main { Home() }
 }
->> app.provide 6:11 `depth`: `depth` is a context, and an app provides services
->>   note: the value of a context is given where views are: `provide depth = … { … }` in the window
->> app.provide 7:11 `Home`: `Home` is a component, and an app provides services
+>> app.provide 7:11 `Home`: `Home` is a component, and an app provides services and contexts
 >> service.not_a_service 8:19 `3`: `provide store = …` takes an implementation of the service
 >>   note: `service Name for store { … }` declares one, and `Name()` makes it
 >> app.provide 9:11 `store`: `store` is there twice
@@ -1181,3 +1179,101 @@ app Restaurant {
 ## a program with one route decides itself what is there
 component Home { Link("Menu", href: "/menu") }
 app Restaurant { route "/*rest" => Home() }
+
+## contexts without a value
+context today: int
+context chosen: string
+export context apart: string
+component Day { consume today; Text("day $today") }
+component Option { consume chosen; Text(chosen) }
+component Options { property children: View; provide chosen = "a" { Column { children } } }
+component Good { Column { provide today = 1 { Day() }; Options { Option() } } }
+component Bad { Column { Good(); if 1 < 2 { Day() }; Option() } }
+component Nobody { consume apart; Text(apart) }
+app Small { window Main { Bad() } }
+test "days" {
+  let _ = render Good()
+  let _ = render Day() with { today: 3 }
+  let _ = render Day()
+}
+test "for all" with { today: 3 } { let _ = render Day() }
+>> context.missing 10:5 `Small`: `Day` needs the context `today`, and nothing provides it
+>>   4:25 `today`: it is needed here
+>>   note: provide it around the views that need it, `provide today = … { … }`, or in the app for all of them, `provide today = …`
+>> context.missing 10:5 `Small`: `Option` needs the context `chosen`, and nothing provides it
+>>   5:28 `chosen`: it is needed here
+>>   note: `Options` provides it for what is inside: put `Option` into it
+>> context.missing 14:11 `render Day()`: `Day` needs the context `today`, and nothing provides it
+>>   4:25 `today`: it is needed here
+>>   note: give it one: `with { today: … }`
+
+## contexts from the app
+context today: int
+context size: int = 1
+component Day { consume today, size; Text("day $today $size") }
+app Small {
+  provide today = 3
+  provide size = "x"
+  provide today = 4
+  provide locale = Locale.of("de")
+  window Main { Day() }
+}
+>> context.type 6:18 `"x"`: the context `size` is an `int`, and this is a `string`
+>> app.provide 7:11 `today`: `today` is there twice
+>>   5:11 `today`: the first one is here
+>> app.provide 8:11 `locale`: the app has the `locale` that fits the person best
+>>   note: a part of a window can have another one: `provide locale = … { … }` around its views
+
+## what a default service, the last moment and a test need
+context today: int
+context factor: int
+context early: int
+func doubled(n: int) -> int needs { factor } = n * factor
+service log_of { consume factor, today; func add() { print("${today * factor}") } }
+component Day { consume today, log_of; Button(on click => log_of.add()) { "day $today" } }
+app Small {
+  provide today = 3
+  window Main { Day() }
+  on stop(problem) { print("${problem.message} $today $early") }
+}
+test "in its own code" with { today: 2 } {
+  expect doubled(today) == 4
+  expect doubled(3) == 6
+}
+>> context.missing 7:5 `Small`: `log_of` needs the context `factor`, and nothing provides it
+>>   5:26 `factor`: it is needed here
+>>   note: provide it in the app: `provide factor = …`
+>> context.missing 10:56 `early`: this needs the context `early`, and nothing provides it
+>>   note: provide it in the app: `provide early = …`
+>> context.missing 13:10 `doubled(today)`: this needs the context `factor`, and nothing provides it
+>>   note: give it one: `with { factor: … }`
+
+## what a component provides isn't for its own code
+context level: int = 0
+service store { state name = ""; func save() }
+service Memory for store { func save() { name = "x" } }
+component Level { consume level; Text("$level") }
+component Save { consume store; Button("save", on click => store.save()) }
+component Page {
+  consume level, store
+  func own() { store.save(); print("$level") }
+  Column {
+    provide level = level + 1 {
+      Level()
+      Text("${level * 2}")
+      Row { Button("a", on click { print("$level") }) }
+    }
+    provide store = Memory() {
+      Save()
+      Button("b", on click => store.save())
+    }
+    provide level = 3 { Level(); Button("c", on click => own()) }
+    Text("$level ${store.name}")
+  }
+}
+>> warning provide.outer 12:15 `level`: `level` here isn't the one that this block provides
+>>   note: a component doesn't see what it provides itself, only the components inside do
+>>   note: put what is inside into a component of its own, which consumes it
+>> warning provide.outer 17:31 `store.save()`: `store` here isn't the one that this block provides
+>>   note: a component doesn't see what it provides itself, only the components inside do
+>>   note: put what is inside into a component of its own, which consumes it

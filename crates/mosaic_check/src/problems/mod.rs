@@ -7,6 +7,7 @@
 mod around;
 mod called;
 mod contrast;
+mod date;
 mod dragging;
 mod focus;
 mod headings;
@@ -14,6 +15,7 @@ mod keys;
 mod lines;
 mod overflow;
 mod pictures;
+mod provide;
 mod rings;
 mod silent;
 mod targets;
@@ -108,6 +110,7 @@ impl Checker<'_> {
             if !is_library(of.span) {
                 let program = &self.program;
                 found.extend(headings::jumps(program, &with_headings, &is_library, comp));
+                found.append(&mut provide::outer_uses(program, comp));
             }
         }
         let is_asked = |comp: CompId| {
@@ -115,6 +118,11 @@ impl Checker<'_> {
         };
         let is_made = |comp: CompId| self.comps[comp].made_for.is_some();
         found.append(&mut focus::lost(&self.program, &is_asked, &is_made));
+        found.append(&mut date::old_dates(
+            &self.program,
+            &is_library,
+            &self.project.sources,
+        ));
         found.append(&mut overflow::lists_without_scroll(
             &self.program,
             &is_library,

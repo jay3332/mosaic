@@ -102,7 +102,7 @@ void mos_test_hold(mos_test_view view, uint32_t key, bool shift, bool control, b
 void mos_test_release(mos_test_view view, uint32_t key, mos_at at);
 void mos_test_hide(mos_test_view view, mos_at at);
 void mos_test_show(mos_test_view view, mos_at at);
-void mos_test_shortcut(mos_test_view view, mos_str text, mos_at at);
+void mos_test_shortcut(mos_test_view view, mos_str text, bool shift, mos_at at);
 void mos_test_type(mos_test_view view, mos_str text, mos_at at);
 void mos_test_settle(mos_test_view view, mos_at at);
 void mos_test_resize(mos_test_view view, double width, double height, mos_at at);

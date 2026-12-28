@@ -798,12 +798,37 @@ func g<S: Source>(s: S) -> int where S.Item == int { 1 }
 func h<A: Source, B>(a: A, b: B) where A.Item: Hashable + Codable, B: Keyed<int>, B.Key = A.Item { }
 func i<S: A + B>(s: S) where S.Item: Hashable { }
 ---
+1:24 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+    fix (Certain): move it
+2:32 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+    fix (Certain): move it
+3:34 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+    fix (Certain): move it
+4:24 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+---
+func f<S: Source<Item: Hashable>>(s: S) -> int { 1 }
+func g<S: Source<Item = int>>(s: S) -> int { 1 }
+func h<A: Source<Item: Hashable + Codable>, B: Keyed<int, Key = A.Item>>(a: A, b: B) { }
+func i<S: A + B>(s: S) where S.Item: Hashable { }
+4:24 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
 
 === types behind `::`
 func f<T: Source>(a: T) -> T::Item? { none }
 func g<T: Source>(a: List<T::Item::Key>) { }
 extend int: Source { func next() -> Self::Item { 1 } }
 ---
+1:29 error syntax.type at `::`: a type that belongs to another one stands behind a `.`
+    fix (Certain): write `.`
+2:28 error syntax.type at `::`: a type that belongs to another one stands behind a `.`
+    fix (Certain): write `.`
+2:34 error syntax.type at `::`: a type that belongs to another one stands behind a `.`
+    fix (Certain): write `.`
+3:41 error syntax.type at `::`: a type that belongs to another one stands behind a `.`
+    fix (Certain): write `.`
+---
+func f<T: Source>(a: T) -> T.Item? { none }
+func g<T: Source>(a: List<T.Item.Key>) { }
+extend int: Source { func next() -> Self.Item { 1 } }
 
 === bounds after `where`
 func f<T>(a: T) where T: Show { }
@@ -1331,19 +1356,22 @@ struct A { a: int /* old */ | null }
 === quotes that aren't those of a string
 func f<'a, T>(x: &'a T) { let y = “say "hi" to $x”; let z = “b” }
 ---
-1:8 error syntax.quotes at `'a, T>(x: &'`: strings are written with `"`; `'a'` is a single character
-    fix (Likely): use double quotes
-1:8 error syntax.expected at `'a, T>(x: &'`: expected a type parameter, but found `'a, T>(x: &'`
+1:8 error syntax.unexpected at `'a, `: there are no lifetimes
+    note: a value is there for as long as something uses it, and what is lent ends with the call
+    fix (Certain): remove `'a,`
+1:18 error syntax.reference at `&`: there are no references or pointers
+    note: Every value is passed by value; copies are cheap.
+    fix (Certain): remove it
+1:19 error syntax.unexpected at `'a `: there are no lifetimes
+    note: a value is there for as long as something uses it, and what is lent ends with the call
+    fix (Certain): remove `'a`
 1:35 error syntax.quotes at `“say "hi" to $x”`: strings are written with straight quotes
     fix (Likely): use `"`
 1:61 error syntax.quotes at `“b”`: strings are written with straight quotes
     fix (Certain): use `"`
 ---
-func f<'a, T>(x: &'a T) { let y = “say "hi" to $x”; let z = "b" }
-1:8 error syntax.quotes at `'a, T>(x: &'`: strings are written with `"`; `'a'` is a single character
-    fix (Likely): use double quotes
-1:8 error syntax.expected at `'a, T>(x: &'`: expected a type parameter, but found `'a, T>(x: &'`
-1:35 error syntax.quotes at `“say "hi" to $x”`: strings are written with straight quotes
+func f<T>(x: T) { let y = “say "hi" to $x”; let z = "b" }
+1:27 error syntax.quotes at `“say "hi" to $x”`: strings are written with straight quotes
     fix (Likely): use `"`
 
 === words before a call that aren't the type of a function

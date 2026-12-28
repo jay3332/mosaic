@@ -5,18 +5,31 @@
 func line(color: Color) -> LineCap = Stroke(width: 2px, color: color).cap
 // file: keys.mos
 export struct Stroke { key: string }
+>> name.unknown 1:28 `LineCap`: there is no type `LineCap` here
+>>   note: the module `std.drawing` exports it
+>>   fix (certain): import it from `std.drawing`: 1:1 `` -> `import std.drawing.{LineCap}\n\n`
+>> name.unknown 1:38 `Stroke`: there is no name `Stroke` here
+>>   note: the module `std.drawing` exports it
+>>   fix (certain): import it from `std.drawing`: 1:1 `` -> `import std.drawing.{Stroke}\n\n`
 
 ## a stroke of the package beside one of the library
 // file: main.mos
 func undo() -> string = Stroke(key: "z").key
 // file: keys.mos
 export struct Stroke { key: string }
+>> name.unknown 1:25 `Stroke`: there is no name `Stroke` here
+>>   note: the module `keys` exports it
+>>   fix (certain): import it from `keys`: 1:1 `` -> `import keys.{Stroke}\n\n`
 
 ## both fit
 // file: main.mos
 func named(stroke: Stroke) -> bool = true
 // file: keys.mos
 export struct Stroke { key: string }
+>> name.unknown 1:20 `Stroke`: there is no type `Stroke` here
+>>   note: the module `keys` of this package exports it, and so does `std.drawing`
+>>   fix (likely): import it from `keys`: 1:1 `` -> `import keys.{Stroke}\n\n`
+>>   fix (likely): import it from `std.drawing`: 1:1 `` -> `import std.drawing.{Stroke}\n\n`
 
 ## a field on a form beside one of a game
 // file: main.mos
@@ -26,32 +39,51 @@ component Name {
 }
 // file: board.mos
 export struct Field { row: int, column: int }
+>> name.unknown 3:3 `Field`: there is no name `Field` here
+>>   note: the module `std.ui` exports it
+>>   fix (certain): import it from `std.ui`: 1:1 `` -> `import std.ui.{Field}\n\n`
 
 ## a type and not a component
 // file: main.mos
 func first(fields: List<Field>) -> int = fields[0].row
 // file: board.mos
 export struct Field { row: int, column: int }
+>> name.unknown 1:25 `Field`: there is no type `Field` here
+>>   note: the module `board` exports it
+>>   fix (certain): import it from `board`: 1:1 `` -> `import board.{Field}\n\n`
 
 ## a component beside an enum
 // file: main.mos
 component Undo { Button("Undo", on click => {}) }
-func is_left(button: PointerButton) -> bool = button is primary
+func is_left(button: PointerButton) -> bool = button is .primary
 // file: mouse.mos
-export enum Button { left, right }
+export enum Button { case left, case right }
+>> name.unknown 1:18 `Button`: there is no name `Button` here
+>>   note: the module `std.ui` exports it
+>>   fix (certain): import it from `std.ui`: 1:1 `` -> `import std.ui.{Button}\n\n`
+>> name.unknown 2:22 `PointerButton`: there is no type `PointerButton` here
+>>   note: the module `std.input` exports it
+>>   fix (certain): import it from `std.input`: 1:1 `` -> `import std.input.{PointerButton}\n\n`
 
 ## nothing that fits
 // file: main.mos
 func left() -> Color = Stroke(size: 2px)
 // file: keys.mos
 export struct Stroke { key: string }
+>> name.unknown 1:24 `Stroke`: there is no name `Stroke` here
+>>   note: the modules `keys` and `std.drawing` export something with this name
 
 ## in front of a dot
 // file: main.mos
 func ways() -> bool = Method.get == .get
+>> name.unknown 1:23 `Method`: there is no name `Method` here
+>>   note: the module `std.http` exports it
+>>   fix (certain): import it from `std.http`: 1:1 `` -> `import std.http.{Method}\n\n`
 
 ## a template of the library
 component Remove { Box(use Primary) { Text("Remove") } }
+>> template.unknown 1:28 `Primary`: there is no template `Primary` for `Box`
+>>   note: `Primary` is a template for `Button` and `MenuButton`, and this is a `Box`
 
 ## a template that comes with its component
 import std.ui.{Button}
@@ -59,13 +91,14 @@ import std.ui.{Button}
 component Remove { Button("Remove", use Primary, on click => {}) }
 
 ## behind words
+import std.test.{TestClock}
+
 component Page {
-  consume http
-  Text("Hello")
+  consume storage
+  Text("Hello", on click => storage.set("last", "Hello"))
 }
 component Shown {
-  provide http = http
-  Text("Hello")
+  Column { provide clock = TestClock() { Page() } }
 }
 
 ## an own name wins
@@ -74,6 +107,9 @@ component Page { Text("${Button(row: 2).row}") }
 
 ## a token of the library
 component Page { Text("Hello", pad: space.lg) }
+>> token.unknown 1:43 `lg`: there is no token `space.lg` here
+>>   note: it is a token of `Base`, and the module `std.ui` exports it
+>>   fix (certain): import `Base` from `std.ui`: 1:1 `` -> `import std.ui.{Base}\n\n`
 
 ## a token of the library known through an import
 import std.ui.{Button}
@@ -89,11 +125,15 @@ component Page { Column(pad: space.lg) { Text("Hello") } }
 import std.ui.{Base}
 
 component Page { Text("Hello") }
+>> warning import.unused 1:16 `Base`: nothing in this module uses `Base`
+>>   fix (certain): remove the import: 1:1 `import std.ui.{Base}…` -> ``
 
 ## the button goes and its tokens stay
 import std.ui.{Button}
 
 component Page { Column(pad: space.lg) { Text("Hello") } }
+>> warning import.unused 1:16 `Button`: `Button` isn't used, but tokens of `std.ui` are
+>>   fix (certain): import `Base`, the theme with these tokens: 1:16 `Button` -> `Base`
 
 ## a bare theme
 theme Ink {
@@ -108,12 +148,19 @@ component Page { Text("Hello", background: color.marked, color: color.text) }
 
 ## a bare theme gives an accent
 theme Ink { color { accent = #a00000 } }
+>> token.unknown 1:21 `accent`: `Plain` has no token `color.accent`
+>>   note: it is one of `Base`; with its type, as in `accent: … = …`, it would be one of your own
+>>   fix (certain): write `theme Ink: Base`: 1:1 `` -> `import std.ui.{Base}\n\n`, 1:10 `` -> `: Base`
 
 ## a bare theme turns the hue
 theme Ink { look { hue = 140.0 } }
+>> token.unknown 1:20 `hue`: `look.hue` is a token of `Base`, and `Ink` doesn't extend it
+>>   fix (certain): write `theme Ink: Base`: 1:1 `` -> `import std.ui.{Base}\n\n`, 1:10 `` -> `: Base`
 
 ## a bare theme mixes
 theme Ink { color { marked: Color = soft(20.0) } }
+>> name.unknown 1:37 `soft`: `soft` is a function of the theme `Base`, and `Ink` doesn't extend it
+>>   fix (certain): write `theme Ink: Base`: 1:1 `` -> `import std.ui.{Base}\n\n`, 1:10 `` -> `: Base`
 
 ## a theme with the design
 import std.ui.{Base}
@@ -124,6 +171,9 @@ component Page { Text("Hello", pad: space.lg) }
 
 ## a theme by its name
 component Page { Column(theme: BaseDark) { Text("Hello") } }
+>> name.unknown 1:32 `BaseDark`: there is no name `BaseDark` here
+>>   note: the module `std.ui` exports it
+>>   fix (certain): import it from `std.ui`: 1:1 `` -> `import std.ui.{BaseDark}\n\n`
 
 ## an app with a theme of the library
 component Page { Text("Hello") }
@@ -131,9 +181,14 @@ app Pages {
   theme = TerminalTheme
   window Main(title: "Page") { Page() }
 }
+>> name.unknown 3:11 `TerminalTheme`: there is no theme `TerminalTheme` here
+>>   note: the module `std.ui` exports it
+>>   fix (certain): import it from `std.ui`: 1:1 `` -> `import std.ui.{TerminalTheme}\n\n`
 
 ## something similar that needs an import
 component Page { Buton("Hello", on click => {}) }
+>> name.unknown 1:18 `Buton`: there is no name `Buton` here
+>>   fix (likely): use `Button`: 1:18 `Buton` -> `Button`, 1:1 `` -> `import std.ui.{Button}\n\n`
 
 ## what everybody knows
 component Page {
@@ -164,3 +219,9 @@ func written(all: List<int>) -> string = json.encode(all)
 func read(text: string) -> int = json.first_number(text)
 // file: files/json.mos
 export func first_number(text: string) -> int = text.count
+>> name.unknown 1:42 `json`: there is no name `json` here
+>>   note: `std.json` is a module, which can be imported
+>>   fix (certain): import `std.json`: 1:1 `` -> `import std.json\n\n`
+>> name.unknown read.mos:1:34 `json`: there is no name `json` here
+>>   note: `files.json` is a module, which can be imported
+>>   fix (certain): import `files.json`: read.mos:1:1 `` -> `import files.json\n\n`

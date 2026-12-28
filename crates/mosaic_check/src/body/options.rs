@@ -9,11 +9,16 @@ use super::Body;
 use crate::checker::Checker;
 
 impl Checker<'_> {
-    /// `cli.parse`: a function beside the service, because functions of services have no type parameters.
+    /// `cli.parse`, `storage.save` and `storage.load`: functions beside the service, because functions of services have no type parameters.
     pub(super) fn beside_service(&self, service: ServiceId, name: Symbol) -> Option<FuncId> {
-        let func = self.lang.cli_parse?;
-        let is_there = Some(self.services[service].place.module) == self.lang.cli;
-        (is_there && name == "parse").then_some(func)
+        let module = self.services[service].place.module;
+        let of = self.program.services[service].name;
+        match (of.as_str(), name.as_str()) {
+            ("cli", "parse") if Some(module) == self.lang.cli => self.lang.cli_parse,
+            ("storage", "save") if self.modules[module].is_std => self.lang.storage_save,
+            ("storage", "load") if self.modules[module].is_std => self.lang.storage_load,
+            _ => None,
+        }
     }
 
     /// Notes the comments and defaults of all types, once.
