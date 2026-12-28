@@ -1,6 +1,6 @@
 # Numbers below 2^-126 on graphics cards
-Status: working
-Updated: 2026-12-28 07:50 UTC
+Status: ready
+Updated: 2026-12-28 08:05 UTC
 Paths: crates/mosaic_compute, crates/mosaic_shader, crates/mosaic_spirv
 
 From `local/green`, by the eighth machine. Join `green` first.
@@ -12,7 +12,7 @@ From `local/green`, by the eighth machine. Join `green` first.
 
 ## How it was tested
 
-`hlsl` of `mosaic_compute`: with Mesa 26.2.4 all 7 tests pass.
+All tests of `mosaic_shader`, `mosaic_spirv` and `mosaic_compute` (with `vulkan`), and clippy. `hlsl` of `mosaic_compute`: with Mesa 26.2.4 all 7 tests pass.
 
 **On an NVIDIA card (driver 580.159.04) 3 of the 7 fail: `edges_do_the_same`, `functions_do_the_same_as_in_the_interpreter` and `kernels_do_the_same`.** 13 functions differ:
 

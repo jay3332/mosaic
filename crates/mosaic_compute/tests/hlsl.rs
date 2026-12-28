@@ -40,12 +40,15 @@ const FOR_VULKAN: [&str; 8] = [
     "0",
 ];
 
+/// Whether a driver keeps the smallest numbers, and the text of a shader.
+type Asked = (bool, String);
+
 /// The compiler, and a folder for what it reads and writes, which goes away with this.
 struct Compiler {
     name: OsString,
     folder: PathBuf,
     /// What it has made of each text, also with [`KEEP_THE_SMALLEST`] for Vulkan.
-    made: RefCell<HashMap<(bool, String), Rc<[u32]>>>,
+    made: RefCell<HashMap<Asked, Rc<[u32]>>>,
 }
 
 impl Compiler {
