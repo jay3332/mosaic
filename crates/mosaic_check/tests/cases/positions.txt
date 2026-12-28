@@ -221,5 +221,5 @@ func c() -> List<int> {
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 >> type.operator 19:3 `xs[0..<2] += [1]`: `+` doesn't work on a `List<int>`
 >>   note: a part of a list keeps its count; `insert_all` and `append` add items to the list
->> export.private_member 20:6 `part`: `part` of `List<int>` is private, so only the module `core.collections` knows it
+>> export.private_member 20:6 `part`: `part` of `List<int>` is private, so only the standard library knows it
 >>   collections.mos `part`: declared here

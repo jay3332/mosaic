@@ -677,6 +677,28 @@ fn regex() {
     check_functions("regex.mos", include_str!("library/regex.mos"), "");
 }
 
+/// What a pattern is prepared for is private in the library, so this test is in a copy of its module.
+#[test]
+fn plain_patterns() {
+    let source = format!(
+        "{}\n{PLAIN_PATTERNS}",
+        include_str!("../../../std/core/regex.mos")
+    );
+    check("regex.mos", &source, "");
+}
+
+const PLAIN_PATTERNS: &str = r#"
+test "which patterns are plain text" {
+  let plain = (pattern: string) => Regex.parse(pattern).value?.plan.plain?.text
+  expect plain("a b\\.") == "a b." && plain("é") == "é"
+  expect plain("(?i)A1ks") == "a1ks" && plain("(?i)é") == none && plain("a(?i)b") == none
+  expect plain("[aA]") == "a" && plain("[ab]") == none && plain("[a-b]") == none && plain("(?i)[a-b]") == none
+  expect plain("") == none && plain("a*") == none && plain("(a)") == none && plain("^a") == none
+  expect "abcdefghijklmnopqrstuvwxyz".chars().all(c => plain("(?i)$c") == "$c")
+  expect plain("a".repeated(100)) != none && plain("a".repeated(101)) == none
+}
+"#;
+
 const JSON: &str = r#"{"name":"a \"b\"\n","shapes":["dot",{"circle":{"radius":1.5}},{"pair":{"0":2,"1":"é"}}],"tags":{"x":1},"size":2}
 shapes.0.circle.radius: expected a number but found a text"#;
 

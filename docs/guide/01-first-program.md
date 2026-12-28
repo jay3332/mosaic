@@ -55,9 +55,7 @@ A lonely text in a corner looks lost. Put it into a `Box` that fills the window 
 import std.ui.{Heading}
 
 export component App {
-  Box(width: .fill, height: .fill, align: .center) {
-    Heading("Hello, world", level: 1, color: color.accent)
-  }
+  Box(width: .fill, height: .fill, align: .center) { Heading("Hello, world", level: 1, color: color.accent) }
 }
 ```
 

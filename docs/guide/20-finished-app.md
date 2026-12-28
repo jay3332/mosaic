@@ -125,7 +125,7 @@ component NewBook {
 
   Dialog(
     title: "New book",
-    on close => close(),
+    on close,
     actions: Button(use Primary, disabled: !is_ready, on click => save()) { "Add" },
   ) {
     Column(gap: space.md) {
