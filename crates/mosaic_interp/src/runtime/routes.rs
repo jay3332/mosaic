@@ -199,5 +199,9 @@ mod tests {
         );
         assert_eq!(found("/*rest", "/").as_deref(), Some("rest="));
         assert_eq!(found("/%zz", "/%zz").as_deref(), Some(""));
+        // Values that a `for` has put in: their signs mean nothing.
+        assert_eq!(found("/%3Aa", "/:a").as_deref(), Some(""));
+        assert_eq!(found("/%3Aa", "/b"), None);
+        assert_eq!(found("/100%25/%2A", "/100%25/*").as_deref(), Some(""));
     }
 }

@@ -12,6 +12,8 @@ test('router patterns', () => {
   same([at('/', '/'), at('/', '/a'), at('/notes', '/notes/'), at('/notes', '/notes?x=1#y'), at('/notes', '/notesx')], [[], null, [], [], null]);
   same([at('/notes/:id', '/notes/a%20b'), at('/notes/:id', '/notes/'), at('/a.b/:x/c/:y', '/a.b/1/c/2?q'), at('/a.b', '/axb'), at('/:x', '/%zz')], [['a b'], null, ['1', '2'], null, null]);
   same([m.route(['/a', '/:x'], '/b'), m.route([], '/') ?? null], [[1, ['b']], null]);
+  same([m.route(['/', ['/a/:x', '/b/:x'], '/:y/:x'], '/b/c'), m.route([['/a'], '/b'], '/b'), m.route([[]], '/') ?? null], [[1, ['c', 1]], [1, []], null]);
+  same([at('/%3Aa', '/:a'), at('/%3Aa', '/b'), at('/100%25/%2A', '/100%25/*')], [[], null, []]);
   same([at('/über/uns', '/%C3%BCber/uns'), at('/A', '/a'), at('/a', '/a/b'), at('/a/:x', '/a')], [[], null, null, null]);
   same([at('/*rest', '/'), at('/*rest', '/a/b%2Fc?q'), at('/f/:id/*rest', '/f/1/a/b/'), at('/f/*rest', '/f'), at('/f/*rest', '/g/a'), at('/f/:id/*rest', '/f')], [[''], ['a/b/c'], ['1', 'a/b'], [''], null, null]);
 });
