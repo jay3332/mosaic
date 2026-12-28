@@ -127,6 +127,8 @@ pub struct Missing {
 pub struct Gen<'p> {
     program: &'p Program,
     facts: &'p Facts<'p>,
+    /// What the call changes whose arguments are being written.
+    in_call: Option<mosaic_ir::uses::Changes>,
     /// What was asked for.
     pub options: &'p Options,
     /// The sources of the program, for places that are shown to people.
@@ -306,6 +308,7 @@ impl<'p> Gen<'p> {
         Self {
             program,
             facts,
+            in_call: None,
             options,
             sources: None,
             types: Types::of(program),
