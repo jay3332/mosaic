@@ -57,7 +57,8 @@ const CLIPBOARD: f64 = 3000.0;
 pub fn run(options: Options, mut app: impl App) -> io::Result<()> {
     now();
     let capabilities = Capabilities::guess(sys::var);
-    let Some(capabilities) = capabilities.filter(|_| Terminal::is_there()) else {
+    let is_there = Terminal::is_there(!options.full_screen);
+    let Some(capabilities) = capabilities.filter(|_| is_there) else {
         return print(&options, &mut app);
     };
     restore_after_panics();

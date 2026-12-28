@@ -99,7 +99,7 @@ pub(crate) fn warn(code: &str, message: &str) {
 
 /// The same, but only on the main thread. A program in a terminal has it for itself: the line is there when it ends.
 pub(crate) fn warn_here(code: &str, message: &str) {
-    if crate::front::is_terminal() {
+    if crate::front::has_cells() {
         crate::front::print(&format!("{code}: {message}"));
     } else {
         warn(code, message);

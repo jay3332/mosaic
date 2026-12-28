@@ -121,11 +121,7 @@ impl<'a> Checker<'a> {
             self.passed.retain(|passed| passed.span != value.span);
         }
         let name = if is_async { "Program" } else { "PlainProgram" };
-        let runner = {
-            let mut comps = self.comps.iter_enumerated();
-            let found = comps.find(|(_, c)| c.name == name && Some(c.module) == self.lang.cli);
-            found.map(|(id, _)| id)?
-        };
+        let runner = self.of_cli(name)?;
         self.uses_comp(runner);
         // `run` is its only property.
         let props = self.program.comps[runner].props.iter();
@@ -143,6 +139,13 @@ impl<'a> Checker<'a> {
         };
         self.program.comps[comp].blocks[BlockId(0)].views = vec![View::Comp(Box::new(usage))];
         Some(comp)
+    }
+
+    /// A component of the library's module for the command line.
+    pub fn of_cli(&self, name: &str) -> Option<CompId> {
+        let mut comps = self.comps.iter_enumerated();
+        let found = comps.find(|(_, c)| c.name == name && Some(c.module) == self.lang.cli);
+        found.map(|(id, _)| id)
     }
 
     /// The function that an expression names: `main`, or `tool.main`.

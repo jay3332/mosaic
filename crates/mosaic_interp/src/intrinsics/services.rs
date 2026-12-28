@@ -34,9 +34,14 @@ pub(super) const TABLE: &Table = &[
             Ok(Value::list(all.map(Value::Str).collect()))
         }),
     ),
+    ("cli.leave", act!(|cx, _a| cx.platform().leave_prompt())),
     (
         "cli.put",
         act!(|cx, a| cx.platform().write(a[0].as_str(), a[1].as_bool())),
+    ),
+    (
+        "cli.screen",
+        Later(|_, _| wait(Request::ShowAtPrompt, agreed)),
     ),
     (
         "clipboard.read_text",

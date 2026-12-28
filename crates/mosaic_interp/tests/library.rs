@@ -1663,6 +1663,11 @@ fn rest() {
 }
 
 #[test]
+fn views_below_the_prompt() {
+    check("ask.mos", include_str!("library/ask.mos"), "");
+}
+
+#[test]
 fn simd() {
     check("simd.mos", include_str!("library/simd.mos"), "");
 }

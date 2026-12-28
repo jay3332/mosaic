@@ -1,0 +1,88 @@
+//! `cli.show`: views below the prompt of a program for the command line.
+
+import std.cli.{CliView, TestCli, cli}
+
+app Main {
+  run = main
+}
+
+component Picker {
+  property names: List<string>
+  event choose(name: string)
+  state chosen: string? = none
+  Column(focus_group: .vertical) {
+    if let chosen = chosen {
+      Text("You have chosen $chosen.")
+    } else {
+      for name in names key name {
+        Button(
+          name,
+          on click {
+            chosen = name
+            choose(name)
+          },
+        )
+      }
+    }
+  }
+}
+
+struct Order {
+  name: string
+  count: int
+}
+
+component Counter {
+  event done(order: Order)
+  state count = 0
+  Row {
+    Button("One more", on click { count += 1 })
+    Button("Order $count", on click => done(Order("tea", count)))
+  }
+}
+
+async func pick(names: List<string>) -> string? needs { cli } =
+  await cli.show<string>(answer => Picker(names, on choose(name) => answer(name)))
+
+async func main(args: List<string>) -> int needs { cli } {
+  let name = await pick(args) else {
+    cli.complain("Nothing was chosen.")
+    return 1
+  }
+  let order = await cli.show<Order>(answer => Counter(on done(order) => answer(order))) else { return 2 }
+  cli.print("$name wants ${order.count} ${order.name}")
+  return 0
+}
+
+test "it asks, one after the other" with { cli: TestCli(at_terminal: true) } {
+  let view = render CliView()
+  let code = spawn main(["Ada", "Bob"])
+  expect view.text == "Ada\nBob"
+  view.find(.button, "Bob").click()
+  expect view.text == "One more Order 0"
+  view.find(.button, "One more").click()
+  view.find(.button, "One more").click()
+  view.find(.button, "Order 2").click()
+  expect view.text == ""
+  expect await code == 0
+  expect cli.written == "Bob wants 2 tea\n"
+}
+
+test "the first control has the focus" with { cli: TestCli(at_terminal: true) } {
+  let view = render CliView()
+  let name = spawn pick(["Ada", "Bob"])
+  view.press(.down)
+  view.press(.enter)
+  expect await name == "Bob"
+}
+
+test "Escape gives nothing" with { cli: TestCli(at_terminal: true) } {
+  let view = render CliView()
+  let code = spawn main(["Ada", "Bob"])
+  view.press(.escape)
+  expect await code == 1
+  expect cli.complaints == "Nothing was chosen.\n"
+  expect view.text == ""
+}
+
+test "where nobody can be asked" with { cli: TestCli() } { expect await main(["Ada", "Bob"]) == 1 }

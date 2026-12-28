@@ -3,6 +3,7 @@
 #![cfg(unix)]
 #![allow(dead_code)]
 
+mod asking;
 #[path = "../program/common.rs"]
 mod common;
 #[path = "../../../mosaic_tui/tests/terminal/emulator.rs"]

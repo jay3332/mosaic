@@ -66,7 +66,8 @@ pub struct Options {
     /// The title of the window that the terminal is in. It gets its own back at the end.
     pub title: String,
     /// Take the whole terminal, as an editor does. Otherwise the program gets as many lines as it needs below the
-    /// prompt, and they stay there when it ends: for questions in scripts. The mouse stays the terminal's own then.
+    /// prompt, and they stay there when it ends: for questions in scripts. The mouse stays the terminal's own then. If the output isn't a
+    /// terminal, they are where the complaints go.
     pub full_screen: bool,
     /// The least number of columns and rows that the program can be used with. In a smaller terminal, a message asks for
     /// more room.

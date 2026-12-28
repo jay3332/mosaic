@@ -220,7 +220,12 @@ fn make_window(
 }
 
 /// Closes a window while others stay open, which is a turn.
-#[cfg(any(feature = "desktop", feature = "test", feature = "embed"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "test",
+    feature = "embed",
+    all(feature = "command-line", feature = "terminal")
+))]
 pub(crate) fn close(window: usize) {
     let frame = with(|rt| std::mem::replace(&mut rt.windows[window].frame, std::ptr::null_mut()));
     if !frame.is_null() {
