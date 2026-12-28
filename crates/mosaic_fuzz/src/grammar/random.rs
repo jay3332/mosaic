@@ -369,7 +369,7 @@ fn damage(text: &str, way: Damage, rng: &mut Rng) -> String {
     let mut out = text.to_string();
     let other = |rng: &mut Rng| match rng.below(6) {
         0 => rng.pick(&HARD).to_string(),
-        1 => rng.pick(&SYMBOLS[..40]).to_string(),
+        1 => rng.pick(&SYMBOLS[..SYMBOLS.len() - 2]).to_string(),
         2 => rng.pick(&LOWER).to_string(),
         3 => rng.pick(&NUMBERS).to_string(),
         4 => rng.pick(&UPPER).to_string(),
