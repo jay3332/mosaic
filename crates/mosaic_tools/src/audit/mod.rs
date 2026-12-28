@@ -21,7 +21,7 @@ use mosaic_check::codes::wcag::{By, CRITERIA, Criterion, criteria};
 use mosaic_package::Wcag;
 use mosaic_syntax::lexer::lex;
 
-use crate::answer::{Answer, Exit, Failure};
+use crate::answer::{Answer, Exit};
 use crate::report::{View, count};
 use crate::stage::Refusal;
 use crate::style::{Style, printable};
