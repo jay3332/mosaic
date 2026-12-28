@@ -356,7 +356,12 @@ fn each_part_has_its_own_motion() {
     let none = || make(ExprKind::None, TypeTable::VOID);
     let view = |animate: Expr| {
         let base = vec![(PropId::Animate, value(&animate))];
-        let rules = Vec::new();
+        // Only what changes is moved.
+        let hovered = vec![
+            (PropId::Background, StyleValue::Token(TokenId(2))),
+            (PropId::Opacity, value(&float(0.5))),
+        ];
+        let rules = vec![when(Cond::Interaction(Interaction::Hovered), hovered)];
         (NodeKind::Column, Style { base, rules })
     };
     let views = [
@@ -386,14 +391,14 @@ fn each_part_has_its_own_motion() {
     let sheet = sheet(&program, Options::default(), &views);
     let text = own(&sheet);
     for wanted in [
-        "transition:.12s linear,background .06s linear,",
-        "transition:0s,",
+        "background .06s linear",
+        "opacity .12s linear",
+        "background 0s",
         "opacity .06s linear",
-        "{transition:.12s linear}",
+        "transition:.12s linear;transition-property:",
     ] {
         assert!(text.contains(wanted), "{wanted} isn't in {text}");
     }
-    assert!(!text.contains("opacity .12s"), "{text}");
     let Some(Played::Script { text, .. }) = &sheet.views.raw[0].animate else {
         panic!("the runtime moves its place")
     };

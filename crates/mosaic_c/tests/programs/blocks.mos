@@ -257,7 +257,7 @@ context dark: bool = false
 /// Shows what is around it.
 component Shows {
   consume clock
-  consume size
+  consume size, dark
   state line = "nothing yet"
   state at: float = clock.now().ms
   computed mode: string = if dark { "dark" } else { "light" }
