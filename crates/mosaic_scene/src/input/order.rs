@@ -2,9 +2,26 @@
 
 use mosaic_abi::{Interaction, NodeKind};
 
+use mosaic_layout::Rect;
+
+use crate::geometry::When;
 use crate::node::Flags;
 use crate::sort::sort_by;
 use crate::{NamedKey, NodeId, Scene};
+
+/// Whether two stretches have at least half of the shorter one in common.
+fn overlap((a, a_length): (f32, f32), (b, b_length): (f32, f32)) -> bool {
+    let common = (a + a_length).min(b + b_length) - a.max(b);
+    common * 2.0 >= a_length.min(b_length)
+}
+
+fn same_line(a: &Rect, b: &Rect) -> bool {
+    overlap((a.y, a.height), (b.y, b.height))
+}
+
+fn same_column(a: &Rect, b: &Rect) -> bool {
+    overlap((a.x, a.width), (b.x, b.width))
+}
 
 /// A view that Tab or an arrow key can go to.
 #[derive(Clone, Copy, Debug)]
@@ -280,6 +297,13 @@ impl Scene {
         if count == 0 {
             return false;
         }
+        if kind == 2
+            && !ends
+            && let Some(to) = self.next_by_place(&items, focused, named)
+        {
+            self.focus_by_key(to);
+            return true;
+        }
         let at = items.iter().position(|stop| stop.ix == focused);
         let to = match (at, forward) {
             (Some(at), true) if !ends => (at + 1) % count,
@@ -289,6 +313,42 @@ impl Scene {
         };
         self.focus_by_key(items[to].ix);
         true
+    }
+
+    /// What an arrow key leads to in a group with rows and columns, by where the items are in the window. Nothing if none is there: then
+    /// their order counts. The runtime of pages has the same rule in `focus.js`.
+    fn next_by_place(&self, items: &[Stop], from: u32, named: NamedKey) -> Option<u32> {
+        let place = |ix| self.geometry().window_rect(ix, When::Now);
+        let from = place(from);
+        let all: Vec<(u32, Rect)> = items.iter().map(|stop| (stop.ix, place(stop.ix))).collect();
+        let back = matches!(named, NamedKey::Up | NamedKey::Left);
+        let is_ahead = |by: f32| if back { by < 0.0 } else { by > 0.0 };
+        let beside = |r: &Rect| (r.x + r.width / 2.0) - (from.x + from.width / 2.0);
+        let aside = |r: &Rect| beside(r).abs().round() as i64;
+        if matches!(named, NamedKey::Left | NamedKey::Right) {
+            let line = all.iter().filter(|(_, r)| same_line(r, &from));
+            let ahead = line.filter(|(_, r)| is_ahead(beside(r)));
+            return ahead.min_by_key(|(_, r)| aside(r)).map(|one| one.0);
+        }
+        // How far down a line is, or how far up.
+        let far = |r: &Rect| (if back { -(r.y + r.height) } else { r.y }).round() as i64;
+        let below = |r: &Rect| (r.y + r.height / 2.0) - (from.y + from.height / 2.0);
+        let others = all.iter().filter(|(_, r)| !same_line(r, &from));
+        let others: Vec<&(u32, Rect)> = others.collect();
+        let mut ahead = others.clone();
+        ahead.retain(|(_, r)| is_ahead(below(r)));
+        if ahead.is_empty() {
+            // After the last line comes the first.
+            ahead = others;
+        }
+        let column = ahead.iter().filter(|(_, r)| same_column(r, &from));
+        if let Some(next) = column.min_by_key(|(_, r)| (far(r), aside(r))) {
+            return Some(next.0);
+        }
+        // The next line is shorter.
+        let nearest = ahead.iter().min_by_key(|(_, r)| (far(r), aside(r)))?.1;
+        let line = ahead.iter().filter(|(_, r)| same_line(r, &nearest));
+        line.min_by_key(|(_, r)| aside(r)).map(|one| one.0)
     }
 
     fn focus_by_key(&mut self, ix: u32) {

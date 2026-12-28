@@ -16,6 +16,8 @@ Paths: crates/mosaic_scene/src/input, crates/mosaic_rt/src/{runtime.rs,services}
 - `focus.back()` (43): to what had the focus last outside of the component that calls, also if that goes away in this turn. The scene and the runtime of pages remember the last 32 views.
 - After `focus.to`, native programs and the interpreter showed the ring also when a pointer was used last. Now it is as the specification says.
 
+- Arrow keys in a grid (L 32): in a `focus_group: .both`, each arrow goes where it points, by the boxes of the items. Right at the end of a line goes on in the order, and Down after the last line begins again in the first one.
+
 Still to do: `blur` of a field that is removed with the focus while the component with the handler stays (169).
 
 ## How it was tested

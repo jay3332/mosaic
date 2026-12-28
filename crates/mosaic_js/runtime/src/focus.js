@@ -202,6 +202,20 @@ export const defaultKey = e => {
 // Focus groups: `_group` is 0 for up and down, 1 for left and right, 2 for all four.
 export const groupOf = el => nearest(outOf(el), n => n._group !== undefined);
 export const itemsOf = group => focusables([...group.children]).filter(el => (el._tab ??= el.tabIndex) >= 0 && groupOf(el) === group && el.checkVisibility({ visibilityProperty: true }));
+const overlap = (a, b, c, d) => (Math.min(b, d) - Math.max(a, c)) * 2 >= Math.min(b - a, d - c);
+const sameLine = (a, b) => overlap(a.top, a.bottom, b.top, b.bottom);
+/** What an arrow leads to in a group for all four, by where the items are: `next_by_place` in the scene. */
+const nextByPlace = (items, el, key) => {
+  const placeOf = el => el.getBoundingClientRect(), from = placeOf(el), sign = key % 2 ? -1 : 1, places = new Map(items.map(el => [el, placeOf(el)]));
+  const beside = r => (r.left + r.right - from.left - from.right) * sign, aside = r => Math.round(Math.abs(beside(r)) / 2);
+  const far = r => Math.round(sign < 0 ? -r.bottom : r.top), where = (list, test) => list.filter(el => test(places.get(el)));
+  const first = (list, a, b = a) => [...list].sort((x, y) => a(places.get(x)) - a(places.get(y)) || b(places.get(x)) - b(places.get(y)))[0];
+  if (key > 8) return first(where(items, r => sameLine(r, from) && beside(r) > 0), aside);
+  const others = where(items, r => !sameLine(r, from)), ahead = where(others, r => (r.top + r.bottom - from.top - from.bottom) * sign > 0);
+  const list = ahead.length ? ahead : others, near = first(list, far, aside);
+  return first(where(list, r => overlap(r.left, r.right, from.left, from.right)), far, aside)
+    ?? first(where(list, r => sameLine(r, places.get(near))), aside);
+};
 export const moveInGroup = (el, key) => {
   const group = groupOf(el), axis = group?._group;
   // 7 and 8 are up and down, 9 and 10 left and right, 11 and 12 the first and the last. In a field the last four move the caret.
@@ -209,7 +223,7 @@ export const moveInGroup = (el, key) => {
     || (key < 9 ? axis === 1 : key < 11 && !axis || el.localName === 'input' && el.type !== 'checkbox' && el.type !== 'radio')) return false;
   const items = itemsOf(group), to = key > 10 ? 11 - key : items.indexOf(el) + (key % 2 ^ (key > 8 && isMirrored(group)) ? -1 : 1);
   if (!items.length) return false;
-  giveFocus(items.at(to % items.length));
+  giveFocus(axis === 2 && key < 11 && nextByPlace(items, el, key) || items.at(to % items.length));
   return true;
 };
 /** The one that Tab goes to, in a list, and then all of the group: the one that has the focus, is chosen, had it, or is the first. */

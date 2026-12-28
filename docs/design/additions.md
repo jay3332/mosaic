@@ -984,7 +984,7 @@ Ten more screens and all pictures of the site, painted with the new library ([`l
 | Limits in percent (L 30) | `min_width`, `max_width`, `min_height` and `max_height` take what `width` and `height` take: `max_width: 50%` | It was refused for no reason |
 | `max_lines: 0` (L 29) | Means "as many as needed", also with `overflow: .ellipsis` | It says so |
 | Where a layer stands (L 30) | `Layer(gap: -8px)` lays it 8px over its view, in all runtimes. The `gap` of what lays out children can't be negative | The web did it, the scene took it as 0 |
-| Arrow keys in a grid (L 32) | `focus_group: .both` goes to what is next in the direction of the arrow, by where things are on the screen, and not by their order | A calendar, a plan of seats, a grid of tiles |
+| Arrow keys in a grid (L 32) | `focus_group: .both` goes to what is next in the direction of the arrow, by where things are on the screen, and not by their order. Built | A calendar, a plan of seats, a grid of tiles |
 | Who has the last word about the focus (L 54) | A layer that closes gives the focus back, unless the program has moved it since the layer began to close: then `focus.to` counts | It worked only from a `watch` |
 | `href: "#part"` (L 45) | Goes to the view with `id: "part"` in the same page and scrolls to it, as on the web. `scroll.to("part")` does it from code (L 41). A name that no view has is an error where the checker sees all of them, as for routes | Lists of contents are in every long page |
 

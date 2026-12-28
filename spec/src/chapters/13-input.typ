@@ -310,7 +310,12 @@ The item that Tab goes to is the first of these that exists:
 
 A group that gets the focus from code, as below, or a view with a group in it whose first view with a possible focus is an item, gives it to the same one. If an item has it already, it stays there.
 
-Inside, the items are in the order of the tree, whatever their `tab_index`. Down goes to the next one in a `.vertical` group, Right in a `.horizontal` one, and both do in a `.both` one. Up and Left go to the previous one. After the last item comes the first. Home and End go to the first and the last.
+Inside, the items are in the order of the tree, whatever their `tab_index`. Down goes to the next one in a `.vertical` group, and Right in a `.horizontal` one. Up and Left go to the previous one. After the last item comes the first. Home and End go to the first and the last.
+
+In a `.both` group, the arrows go where they point, by the boxes of the items in the window. Two items are in the same line if their boxes share at least half of the lower one's height, and in the same column if they share at least half of the narrower one's width.
+- Left and Right go to the nearest item on that side in the same line. If there is none, they go to the previous and the next one in the order, or the other way round where one writes from right to left.
+- Down and Up go to the nearest item in the same column that is in a line below or above. If the lines there have none in this column, it is the item of the nearest line whose middle is nearest to the side. After the last line comes the first. If all items are in one line, they go to the next and the previous one in the order.
+
 If the focused item is a `TextInput`, only Up and Down do this, and only if it has a single line.
 
 *Moving it from code.* `focus.to("id")` acts when the views have been updated at the end of the turn. It looks for the first view in the order of the tree that has this `id` and belongs to the component that calls, or that attaches the gesture that does: the views that it makes itself, in its layers too, and the root views of the components that it uses, as in `SearchField(id: "search")`, but nothing else inside of those. If there is none, it looks in the same way in the component whose code uses this one, then in the one around that, and so on. If the view that it finds can't have the focus, the first view in it that can is taken. If there is none, nothing happens.

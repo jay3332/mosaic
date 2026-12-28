@@ -172,6 +172,74 @@ fn focus_groups_are_one_stop() {
     assert_eq!(tabs(&mut stage, 3, false), "gbd");
 }
 
+/// Down and Up go through the lines, and Left and Right through a line and then on in the order.
+#[test]
+fn arrows_go_where_they_point() {
+    let line = |count: usize| row().with((0..count).map(|_| stop()));
+    // c d e
+    // g h i
+    // k l
+    let mut stage = Stage::new(group(2).with([line(3), line(3), line(2)]));
+    let first = stage.node("c");
+    stage.scene.focus(Some(first), false);
+    for (key, to) in [
+        (NamedKey::Down, "g"),
+        (NamedKey::Down, "k"),
+        (NamedKey::Down, "c"),
+        (NamedKey::Up, "k"),
+        (NamedKey::Right, "l"),
+        (NamedKey::Up, "h"),
+        (NamedKey::Right, "i"),
+        // The last line is shorter.
+        (NamedKey::Down, "l"),
+        (NamedKey::Right, "c"),
+        (NamedKey::Right, "d"),
+        (NamedKey::Right, "e"),
+        (NamedKey::Right, "g"),
+        (NamedKey::Left, "e"),
+        (NamedKey::End, "l"),
+        (NamedKey::Home, "c"),
+    ] {
+        stage.key(key);
+        assert_eq!(stage.focused(), to, "{key:?}");
+    }
+    stage.scene.set_rtl(true);
+    stage.check();
+    for (key, to) in [
+        (NamedKey::Left, "d"),
+        (NamedKey::Down, "h"),
+        (NamedKey::Right, "g"),
+        (NamedKey::Right, "e"),
+    ] {
+        stage.key(key);
+        assert_eq!(stage.focused(), to, "{key:?} from right to left");
+    }
+}
+
+/// A tile over two lines is beside both of them.
+#[test]
+fn arrows_around_a_tall_tile() {
+    let tall = || block(20.0, 40.0, RED).p(PropId::Focusable, yes());
+    // b | d
+    // b | e
+    let mut stage = Stage::new(
+        row()
+            .p(PropId::FocusGroup, Value::Enum(2))
+            .with([tall(), column().with([stop(), stop()])]),
+    );
+    let first = stage.node("e");
+    stage.scene.focus(Some(first), false);
+    for (key, to) in [
+        (NamedKey::Left, "b"),
+        (NamedKey::Right, "d"),
+        (NamedKey::Down, "e"),
+        (NamedKey::Down, "d"),
+    ] {
+        stage.key(key);
+        assert_eq!(stage.focused(), to, "{key:?}");
+    }
+}
+
 #[test]
 fn a_chosen_item_is_the_stop_of_its_group() {
     let chosen = |slot: PropId| stop().slot(slot, 0);
