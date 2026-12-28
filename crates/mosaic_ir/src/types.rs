@@ -361,6 +361,9 @@ pub struct Opaque {
     pub foreign: Option<String>,
     /// Frees a value that is no longer used.
     pub close: Option<FuncId>,
+    /// Makes a call that has it, or one that needs it, end soon. It is called from another thread while that call runs, when nobody waits for it
+    /// any more, and never by the program itself.
+    pub cancel: Option<FuncId>,
 }
 
 /// A trait declaration.

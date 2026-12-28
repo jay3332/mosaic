@@ -355,15 +355,18 @@ pub(crate) fn start(
 /// The program doesn't wait any more.
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_op_dropped(op: *mut Op) {
-    with(|rt| {
-        if let Some(ticket) = rt.ops.tickets.remove(&op) {
-            rt.ops.waiting.remove(&ticket);
-            rt.ops.frames.retain(|wait| wait.ticket != ticket);
-            if let Some(dropped) = rt.ops.costly.remove(&ticket) {
-                dropped.0.store(true, Ordering::Relaxed);
-            }
+    let ticket = with(|rt| {
+        let ticket = rt.ops.tickets.remove(&op)?;
+        rt.ops.waiting.remove(&ticket);
+        rt.ops.frames.retain(|wait| wait.ticket != ticket);
+        if let Some(dropped) = rt.ops.costly.remove(&ticket) {
+            dropped.0.store(true, Ordering::Relaxed);
         }
+        Some(ticket)
     });
+    if let Some(ticket) = ticket {
+        crate::foreign::cancel(ticket);
+    }
 }
 
 fn file_error(problem: &FileProblem) -> FileError {

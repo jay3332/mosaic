@@ -364,6 +364,9 @@ pub struct ExternFunc {
     /// What is known about memory that C gives: for the result, if there is one, and then for each `out` parameter. Empty when nothing is
     /// known about any of them.
     pub memory: Vec<Memory>,
+    /// For each foreign argument, whether C goes on using its memory, or the function, after the call: until all handles are closed that the call
+    /// gives, or if it never gives any, the first one that it gets. Empty when nothing is kept.
+    pub keeps: Vec<bool>,
     /// Whether it reads a constant of the library, which is there without a call. It has no parameters then. Where a library takes an
     /// expression, `foreign` is one that gives a function, as for others.
     pub is_const: bool,

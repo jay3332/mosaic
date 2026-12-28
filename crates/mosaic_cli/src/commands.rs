@@ -3,6 +3,7 @@
 
 mod about;
 mod agents;
+mod audit;
 mod bind;
 mod build;
 mod check;
@@ -290,6 +291,29 @@ pub const COMMANDS: &[Command] = &[
         }],
         example: "mosaic prove examples/invite_row.mos",
         run: prove::prove,
+    },
+    Command {
+        name: "audit",
+        about: "Says for each criterion of WCAG what is wrong, what holds and what a person has to look at",
+        details: "The compiler decides some criteria. Others are tried in the running program: as it starts and at the end of each test, \
+                  wide and narrow, light and dark, with large text and with the Tab key. For the rest it asks. In a package it writes \
+                  `audit.md`, where people answer the questions, and `audit.json` for programs. An answer counts until what it is about \
+                  changes. `[standards]` in `mosaic.toml` says which version of WCAG is meant, or it is 2.2 AA.",
+        arguments: &[Argument {
+            name: "path",
+            about: "A package or a file. Without it, the package around the current folder",
+            value: Value::Path,
+            needed: false,
+            many: false,
+        }],
+        options: &[Opt {
+            name: "complete",
+            letter: None,
+            about: "Ends with 1 while questions are open, for a check before a release",
+            value: None,
+        }],
+        example: "mosaic audit examples/mail",
+        run: audit::audit,
     },
     Command {
         name: "states",

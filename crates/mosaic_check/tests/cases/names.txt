@@ -907,3 +907,9 @@ component App {
 >> name.not_a_value 12:10 `space`: `space` is a group of tokens here, not the function with this name
 >>   4:13 `space`: the function needs another name
 >>   theme.mos `space`: the group is declared here
+
+## what other languages call the functions of a module
+import std.paths
+func f(path: string) -> string = paths.basename(path)
+>> import.unknown_item 2:40 `basename`: the module `std.paths` has no item `basename`
+>>   fix (likely): use `name`: 2:40 `basename` -> `name`

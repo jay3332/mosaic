@@ -89,6 +89,7 @@ impl Parser<'_> {
             || matches!(self.tok.kind, T::Semi | T::Eof | T::RBrace)
             || self.starts_item()
             || self.at_func()
+            || self.at(T::AtSign) && self.is_annotation()
         {
             return;
         }
@@ -123,7 +124,9 @@ impl Parser<'_> {
             | T::Trait
             | T::Extend => true,
             T::Async => next.kind == T::Func,
-            T::Test | T::Kernel => name_follows || (next.kind == T::Str && !next.newline_before),
+            T::Test | T::Kernel | T::Extern => {
+                name_follows || (next.kind == T::Str && !next.newline_before)
+            }
             T::Component
             | T::Template
             | T::Theme
@@ -133,7 +136,6 @@ impl Parser<'_> {
             | T::Draw
             | T::Gesture
             | T::Platform
-            | T::Extern
             | T::Explore
             | T::App
             | T::Type => name_follows,
@@ -300,7 +302,9 @@ impl Parser<'_> {
             T::Draw if declares || exported => ItemKind::Draw(self.primitive("draw")),
             T::Gesture if declares || exported => ItemKind::Gesture(self.gesture()),
             T::Platform if declares || exported => ItemKind::Platform(self.platform()),
-            T::Extern if declares || exported => ItemKind::Extern(self.external()),
+            T::Extern if declares || exported || same_line && self.nth(1) == T::Str => {
+                ItemKind::Extern(self.external())
+            }
             T::Kernel if declares || exported => ItemKind::Kernel(self.kernel()),
             T::Test
                 if declares

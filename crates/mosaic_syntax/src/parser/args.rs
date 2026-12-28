@@ -271,6 +271,10 @@ impl Parser<'_> {
     #[cold]
     fn sigil_arg(&mut self, open: usize) -> Option<Arg> {
         let start = self.tok.span.start;
+        if self.at(T::AtSign) && self.is_annotation() {
+            self.misplaced_annotation();
+            return self.arg(open);
+        }
         if self.at(T::Dollar) {
             let mode = self.arg_mode();
             let value = self.expr();

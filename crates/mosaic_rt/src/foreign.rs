@@ -15,6 +15,7 @@ pub struct Work {
     done: unsafe extern "C" fn(*mut Work, *mut Op),
     lines: *const u64,
     line_count: u32,
+    cancel: Option<unsafe extern "C" fn(*mut Work)>,
 }
 
 /// The block of a call, which the program gave away until it has arrived again.
@@ -29,6 +30,10 @@ struct Call {
     lines: Vec<u64>,
     block: Block,
     ticket: Ticket,
+    /// Whether the function runs, or has run.
+    has_begun: bool,
+    /// It was cancelled before that, so it never begins.
+    is_over: bool,
 }
 
 struct Calls {
@@ -37,7 +42,7 @@ struct Calls {
     lines: BTreeMap<u64, VecDeque<u64>>,
     /// Those that can't run yet, in the same order.
     waiting: Vec<Call>,
-    /// Those that run, or are about to.
+    /// Those that run, or are about to, or have run and are in their lines still.
     running: BTreeMap<u64, Call>,
 }
 
@@ -100,13 +105,23 @@ fn begin(call: Call) {
 
 /// Runs a call, and then begins with those that waited for it.
 fn run(number: u64) {
-    let Some(call) = calls().running.remove(&number) else {
+    let mut all = calls();
+    let Some(call) = all.running.get_mut(&number) else {
         return;
     };
-    let Block(work) = call.block;
-    // SAFETY: the program gave this block, and nothing else uses it until it arrives.
-    unsafe { ((*work).run)(work) };
-    let ready = calls().end(&call);
+    call.has_begun = true;
+    let (Block(work), is_over) = (call.block, call.is_over);
+    drop(all);
+    if !is_over {
+        // SAFETY: the program gave this block, and nothing else changes it until it arrives.
+        unsafe { ((*work).run)(work) };
+    }
+    let mut all = calls();
+    let Some(call) = all.running.remove(&number) else {
+        return;
+    };
+    let ready = all.end(&call);
+    drop(all);
     ENDED.notify_all();
     arrive(Arrival::Called(call.ticket, call.block));
     ready.into_iter().for_each(begin);
@@ -138,6 +153,8 @@ pub unsafe extern "C" fn mos_work_start(op: *mut Op, work: *mut Work) {
         lines,
         block: Block(work),
         ticket,
+        has_begun: false,
+        is_over: false,
     };
     for line in &call.lines {
         calls.lines.entry(*line).or_default().push_back(call.number);
@@ -147,6 +164,30 @@ pub unsafe extern "C" fn mos_work_start(op: *mut Op, work: *mut Work) {
         begin(call);
     } else {
         calls.waiting.push(call);
+    }
+}
+
+/// Nobody waits for a call any more. If the program knows how to end it, it does so now, and one that hasn't begun never will. The lock is
+/// held all the time, so the call doesn't arrive meanwhile, and the handles are still open.
+pub(crate) fn cancel(ticket: Ticket) {
+    let mut all = calls();
+    let Calls {
+        waiting, running, ..
+    } = &mut *all;
+    let mut known = waiting.iter_mut().chain(running.values_mut());
+    let Some(call) = known.find(|call| call.ticket == ticket) else {
+        return;
+    };
+    let Block(work) = call.block;
+    // SAFETY: the block belongs to the call until it arrives, and nobody changes this field after its start.
+    let Some(cancel) = (unsafe { (*work).cancel }) else {
+        return;
+    };
+    if call.has_begun {
+        // SAFETY: the program gave this function for a call that runs on another thread.
+        unsafe { cancel(work) };
+    } else {
+        call.is_over = true;
     }
 }
 

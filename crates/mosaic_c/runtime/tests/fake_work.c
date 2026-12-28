@@ -90,7 +90,14 @@ static bool drop_work(const mos_op *op) {
   bool found = false;
   lock_works();
   for (fake_work *w = works; w; w = w->next)
-    if (w->op == op) w->op = NULL, found = true;
+    if (w->op == op) {
+      w->op = NULL, found = true;
+      if (!w->work->cancel) continue;
+      if (w->state == RUNNING) w->work->cancel(w->work);
+      if (w->state == WAITING) w->state = RAN, w->ended = ++works_ended; // it never begins
+    }
+  run_works();
+  tell_works();
   unlock_works();
   return found;
 }

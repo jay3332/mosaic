@@ -10,6 +10,7 @@ use crate::decl::{
     TypeParams,
 };
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
+use crate::suggest::{Use, foreign};
 use crate::syms::sym;
 use crate::text::{count_of, similar};
 
@@ -586,7 +587,14 @@ impl<'a> Checker<'a> {
                 .map(|(n, _)| n.as_str())
                 .collect();
             names.sort_unstable();
-            if let Some(better) = similar(name.name.as_str(), names) {
+            // `paths.basename(p)` is `paths.name(p)`.
+            let elsewhere = foreign(name.name.as_str(), Use::Value).and_then(|found| {
+                let (_, write) = found.write.split_once('.').unwrap_or(("", found.write));
+                let called = write.split('(').next()?;
+                names.iter().copied().find(|name| *name == called)
+            });
+            let better = similar(name.name.as_str(), names.iter().copied()).or(elsewhere);
+            if let Some(better) = better {
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
                     format!("use `{better}`"),

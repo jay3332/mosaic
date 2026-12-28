@@ -87,7 +87,7 @@ fn in_bash() {
     );
     assert_eq!(
         completed("mosaic new x --template ''", 4).unwrap(),
-        "app|site|terminal|library|"
+        "app|phone|dashboard|site|terminal|library|"
     );
     assert_eq!(
         completed("mosaic check src/", 2)

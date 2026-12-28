@@ -436,7 +436,13 @@ static mos_task *store_take(mos_foreign s, mos_at at) {
 
 Calls with the same handle run one after the other. A function that isn't async, and the end of a handle, wait for them in `mos_foreign_get`. A text that a library gives is copied on its thread, because the library may change it as soon as something else runs. When nobody waits any more, `done` closes the handles that came and checks nothing. In JavaScript the function starts at once in `mos_js_start`, and the engine calls `done` when the promise has a value.
 
+If a handle of the call, or one above it, has a function for `cancel:` (`mos_foreign_with`), the call knows it from `mos_foreign_lend` on. `mos_op_dropped` calls it on the thread of the program while `run` goes on, under the lock that also ends calls. If `run` hasn't begun, it never does: `done` finds the block as it was at the start, so what the function gives has to be zero there.
+
+**What C keeps.** `mos_foreign_hold_str`, `_list` and `_callback` make a handle one more owner of a value. It lets go after it was closed.
+
 **Function values** go to Rust and JavaScript as a `mos_callback *`. The library can keep it, call it on every thread with packed arguments, and must end it. During the call that it was given to and on the thread of the program, it runs at once. Otherwise `mos_work_post` brings the arguments to the program, and it runs in a turn of its own; then it can't give a result, and the program stops with `extern.callback` if it should. `T_called` takes the arguments out of their bytes, checks them, and calls the function.
+
+C gets a function that is made in the file for its library, which has the parameters that the header wants, and a number as the `void *`: `mos_callback_for_c` and `mos_callback_number`. That function lists its arguments as `mos_from_c` and calls `mos_callback_from_c`. During the call, and on the thread of the program, the function value runs at once. Otherwise the arguments are packed, and it runs in a turn of its own. The number of one that is gone is found nowhere: then nothing happens if C has kept it, and otherwise the program stops. `mos_callback_over` ends the call. If other threads have called something meanwhile, it waits for their news first.
 
 ## 16. Tests and libraries
 

@@ -126,11 +126,11 @@ impl Parser<'_> {
             if self.at(T::AtSign)
                 && matches!(diagnostic.code, "syntax.expected" | "syntax.unexpected")
             {
-                diagnostic = Diagnostic::error(
-                    "syntax.character",
-                    self.tok.span,
-                    "`@` has no meaning in Mosaic",
-                );
+                let (code, message) = match self.is_annotation() {
+                    true => ("syntax.attribute", super::annotation::PLACE),
+                    false => ("syntax.character", "`@` has no meaning in Mosaic"),
+                };
+                diagnostic = Diagnostic::error(code, self.tok.span, message);
             }
             self.report(diagnostic);
         }

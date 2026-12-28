@@ -106,7 +106,10 @@ impl<'a> Walker<'a> {
                 self.any();
                 while !matches!(self.next(), T::RParen | T::Eof) {
                     match (self.next(), self.nth(1)) {
-                        (T::Comma, T::RParen) => self.skip(T::Comma),
+                        (T::Comma, T::RParen) => {
+                            self.settle_inside();
+                            self.skip(T::Comma);
+                        }
                         (T::Comma, _) => {
                             self.any();
                             self.space();
@@ -416,16 +419,21 @@ impl<'a> Walker<'a> {
 
     fn extern_part(&mut self, item: &'a ExternItem) {
         match item {
-            ExternItem::Type { foreign, close, .. } => {
+            ExternItem::Type {
+                foreign,
+                close,
+                cancel,
+                ..
+            } => {
                 self.tok(T::Type);
                 self.space();
                 self.any();
                 if foreign.is_some() {
                     self.foreign_name();
                 }
-                if close.is_some() {
+                for _ in close.iter().chain(cancel) {
                     self.space();
-                    self.tok(T::Close);
+                    self.any();
                     self.tok(T::Colon);
                     self.space();
                     self.any();

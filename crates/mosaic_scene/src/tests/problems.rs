@@ -294,6 +294,23 @@ fn a_ring_inside_is_not_cut() {
     expect("ring inside", &mut world, &[]);
 }
 
+/// The program puts the focus on a list after turning a page, so that Tab goes on from there.
+#[test]
+fn a_place_to_go_on_from_needs_no_ring() {
+    let list = |step: i32| {
+        let list = column().wide().pad(24.0).with([text("Harbor")]);
+        list.role(Role::List)
+            .p(PropId::Label, string("Places"))
+            .p(PropId::Focusable, Value::Bool(true))
+            .p(PropId::TabIndex, Value::I32(step))
+            .p(PropId::FocusRing, Value::Color(0))
+    };
+    let mut world = shown(&list(-1), 300.0, 200.0, 1.0);
+    expect("only the program goes there", &mut world, &[]);
+    let mut world = shown(&list(0), 300.0, 200.0, 1.0);
+    expect("Tab goes there", &mut world, &[(Kind::FocusRing, "Places")]);
+}
+
 /// Rows in a card reach to its edges on purpose, and one that is only moved doesn't.
 #[test]
 fn a_layout_may_reach_out_on_both_sides() {

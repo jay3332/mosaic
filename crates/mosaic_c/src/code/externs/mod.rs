@@ -1,11 +1,12 @@
 //! Functions of libraries in other languages. See chapter 18 of the specification.
 //!
 //! [`c`] calls C as C does. [`packed`] is for Rust and JavaScript, which get their arguments in a block of bytes; what Rust does with it is made
-//! by [`rust`]. [`later`] is for async functions of all three, and [`callback`] for function
-//! values that a library can call.
+//! by [`rust`]. [`later`] is for async functions of all three, [`callback`] for function
+//! values that a library can call, and [`called`] for what C needs for that.
 
 pub(crate) mod c;
 mod callback;
+pub(crate) mod called;
 mod later;
 mod packed;
 mod rust;

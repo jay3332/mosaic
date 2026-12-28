@@ -91,6 +91,21 @@ impl Terms {
             .any(|part| matches!(self.node(*part), Node::Name(name) if wanted(*name)))
     }
 
+    /// Whether a term is about one of these variables, or about a state if `states`. What is derived from states counts for each of them.
+    pub fn is_about(&self, term: Term, variables: &[Term], states: bool) -> bool {
+        let names: Vec<u32> = variables.iter().filter_map(|v| self.variable(*v)).collect();
+        let mut of_states = names.iter().map(|name| self.stability(*name));
+        let states_change = states || of_states.any(|of| of == Stability::State);
+        self.mentions(term, |name| {
+            names.contains(&name)
+                || match self.stability(name) {
+                    Stability::State => states,
+                    Stability::Derived => states_change,
+                    Stability::Fixed | Stability::Variable => false,
+                }
+        })
+    }
+
     /// The operands of a term.
     pub(super) fn operands(&self, term: Term) -> &[Term] {
         operands(self.node(term))

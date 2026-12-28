@@ -109,11 +109,21 @@ impl<'a> Validator<'a> {
         }
         self.place = "opaque types".into();
         for (id, o) in program.opaques.iter_enumerated() {
-            if let Some(close) = o.close {
-                let params = param_types(&program.funcs[close], 0);
+            for (func, what) in [(o.close, "closed"), (o.cancel, "cancelled")] {
+                let Some(func) = func else { continue };
+                let params = param_types(&program.funcs[func], 0);
                 let fits = matches!(params[..], [p] if *program.types.get(p) == Ty::Opaque(id));
                 self.ensure(fits, || {
-                    format!("`{}` is closed by something that doesn't take it", o.name)
+                    format!("`{}` is {what} by something that doesn't take it", o.name)
+                });
+            }
+            if let Some(cancel) = o.cancel {
+                let f = &program.funcs[cancel];
+                let fits = f.ret == TypeTable::VOID
+                    && !f.is_async
+                    && matches!(f.body, FuncBody::Extern(..));
+                self.ensure(fits, || {
+                    format!("`{}` is cancelled by a function that gives something, waits or isn't foreign", o.name)
                 });
             }
         }
@@ -389,6 +399,12 @@ impl<'a> Validator<'a> {
         self.ensure(!linked.is_const || is_plain, || {
             "reads a constant, so it has no parameters".into()
         });
+        let is_out = |at: usize| linked.outs.get(at).copied().unwrap_or(false);
+        let outs = linked.outs.iter().filter(|out| **out).count();
+        let all = self.program.funcs[id].params as usize + outs;
+        let mut keeps = linked.keeps.iter().enumerate();
+        let fits = keeps.all(|(at, keep)| !keep || at < all && !is_out(at));
+        self.ensure(fits, || "keeps something that isn't an argument".into());
     }
 
     fn linked_kernel(&mut self, id: FuncId, kernel: KernelId) {

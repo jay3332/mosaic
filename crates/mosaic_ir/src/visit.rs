@@ -629,6 +629,7 @@ macro_rules! visitor {
                 }
                 for o in &$($m)? p.opaques.raw {
                     if let Some(close) = &$($m)? o.close { v.func_id(close, None) }
+                    if let Some(cancel) = &$($m)? o.cancel { v.func_id(cancel, None) }
                 }
                 for t in &$($m)? p.traits.raw {
                     walk_generics(v, &$($m)? t.generics);

@@ -476,3 +476,17 @@ func a(x: Date, y: Date) -> Date = x + (x - y)
 func b(x: Date, y: Days) -> Date = y + x
 >> type.operator 8:36 `y + x`: `+` doesn't work between a `Days` and a `Date`
 >>   note: `Date` has `a + Days` and `a - Date`
+
+## names on both sides of an operator
+struct Money { cents: int
+  func +(b: Money) -> Money = Money(cents: cents + b.cents)
+  const one: Money = Money(cents: 1)
+}
+const two: Money = .one + .one
+const right: Money = Money.one + .one
+const zero: int = .zero + .zero
+component App { Text("${two.cents} ${right.cents} $zero") }
+>> type.unknown 5:21 `one`: nothing here says which type `.one` belongs to
+>>   note: beside an operator, a name takes the type of the other side: write the type in front of one of them
+>> type.unknown 5:28 `one`: nothing here says which type `.one` belongs to
+>>   note: beside an operator, a name takes the type of the other side: write the type in front of one of them

@@ -235,8 +235,13 @@ impl Reach<'_, '_> {
             FuncBody::Extern(of, _) => {
                 let gives_functions = (f.locals.iter())
                     .any(|local| matches!(program.types.get(local.ty), Ty::Func { .. }));
+                // What C keeps for a handle belongs to the program, too, and a function that it kept is called by others.
+                let keeps = (program.externs.iter())
+                    .flat_map(|of| &of.funcs)
+                    .any(|func| func.keeps.contains(&true));
                 self.calls = true;
-                self.is_free &= program.externs[*of].lang.as_str() == "c" && !gives_functions;
+                self.is_free &=
+                    program.externs[*of].lang.as_str() == "c" && !gives_functions && !keeps;
             }
             FuncBody::None => self.is_free = false,
         }

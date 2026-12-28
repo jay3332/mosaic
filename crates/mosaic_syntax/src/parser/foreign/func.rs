@@ -358,21 +358,8 @@ impl Parser<'_> {
         self.report(diagnostic);
     }
 
-    /// `self`, `mut x`, `_ x` and the like at the start of a parameter. True when nothing of it remains.
-    pub(in super::super) fn odd_param_start(&mut self) -> bool {
-        let receiver = {
-            let skip = usize::from(self.at(T::Amp));
-            let skip =
-                skip + usize::from(self.nth(skip) == T::Ident && self.nth_word(skip) == "mut");
-            (self.nth(skip) == T::SelfWord
-                || (self.nth(skip) == T::Ident && self.nth_word(skip) == "this"))
-                .then_some(skip)
-                .filter(|_| self.nth(skip + 1) != T::Colon)
-        };
-        if let Some(skip) = receiver {
-            self.receiver_param(skip);
-            return true;
-        }
+    /// `mut x`, `_ x` and the like at the start of a parameter.
+    pub(in super::super) fn odd_param_start(&mut self) {
         while (matches!(self.tok.kind, T::Var | T::Let | T::Const | T::Underscore)
             || self.word_in(&["mut", "val", "final"]))
             && self.nth(1).is_name()
@@ -383,7 +370,23 @@ impl Parser<'_> {
                 .then_some("A parameter keeps its value; copy it with `var` to change the copy.");
             self.drop_word("syntax.parameter", message, note);
         }
-        false
+    }
+
+    /// `self`, `&mut self` or `mutating self` as a parameter. True when it was consumed.
+    pub(in super::super) fn receiver(&mut self) -> bool {
+        let changes = self.at(T::Mutating) || self.word_in(&["inout", "ref"]);
+        let skip = usize::from(changes);
+        let is_reference = self.nth(skip) == T::Amp;
+        let skip = skip + usize::from(is_reference);
+        let is_mut = self.nth(skip) == T::Ident && self.nth_word(skip) == "mut";
+        let skip = skip + usize::from(is_mut);
+        let is_receiver = self.nth(skip) == T::SelfWord
+            || self.nth(skip) == T::Ident && self.nth_word(skip) == "this";
+        if !is_receiver || self.nth(skip + 1) == T::Colon {
+            return false;
+        }
+        self.receiver_param(skip, changes || is_reference && is_mut);
+        true
     }
 
     /// `inout x: T` and `ref x: T`, at the word.
@@ -428,9 +431,8 @@ impl Parser<'_> {
     }
 
     #[cold]
-    fn receiver_param(&mut self, skip: usize) {
+    fn receiver_param(&mut self, skip: usize, changes: bool) {
         let start = self.tok.span;
-        let changes = skip == 2;
         let before = self.tokens[..self.pos].iter().rev();
         let func = before
             .take_while(|t| t.kind.is_word() || t.kind == T::LParen)
@@ -560,6 +562,7 @@ impl Parser<'_> {
             .then(|| self.beside(|p| p.expr_after("`=`")));
         Param {
             is_out,
+            is_kept: false,
             is_mutating: false,
             name,
             ty: Some(ty),

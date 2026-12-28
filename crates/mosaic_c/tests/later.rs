@@ -326,12 +326,14 @@ fn functions_in_c_run_on_other_threads() {
         name: "Store".into(),
         foreign: Some("Store *".into()),
         close: None,
+        cancel: None,
     });
     let store = l.b.ty(Ty::Opaque(opaque));
     let below = l.b.program.opaques.push(Opaque {
         name: "Cursor".into(),
         foreign: Some("Cursor *".into()),
         close: None,
+        cancel: None,
     });
     let cursor = l.b.ty(Ty::Opaque(below));
     let maybe = l.b.optional(store);
@@ -578,6 +580,7 @@ fn counters(
         name: "Counter".into(),
         foreign: Some("Counter".into()),
         close: None,
+        cancel: None,
     });
     let handle = l.b.ty(Ty::Opaque(opaque));
     let result =
@@ -800,7 +803,7 @@ static void has_value(mos_work *own, mos_op *op) {
 }
 void mos_js_start(const mos_js_function *f, const uint8_t *args, size_t count, mos_op *op, mos_work *work, mos_answer *answer) {
   promise *p = malloc(sizeof *p);
-  *p = (promise){{nothing, has_value, NULL, 0}, work};
+  *p = (promise){{nothing, has_value, NULL, 0, NULL}, work};
   mos_js_call(f, args, count, answer);
   mos_work_start(op, &p->own);
 }

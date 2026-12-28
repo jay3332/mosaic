@@ -1,7 +1,7 @@
 //! What is said about an operator between types that it doesn't work on.
 
 use mosaic_base::{Diagnostic, FixStatus, Span};
-use mosaic_ir::{Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
+use mosaic_ir::{Conversion, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::Body;
@@ -252,6 +252,12 @@ impl<'a> Body<'_, 'a> {
             return diagnostic
                 .label(side.span, "this can be `none`")
                 .note("`??` gives another value in that case, and `if let` tests it");
+        }
+        if let ExprKind::Convert(Conversion::Refine, of) = &left.kind
+            && self.list_item(x).is_some()
+        {
+            // `push` and `append` are refused for it.
+            return diagnostic.note(self.how_to_change(of.ty));
         }
         if self.is_growing(left)
             && let Some(fix) = self.start_as(left, y)
