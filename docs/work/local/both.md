@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-28 22:47 UTC
+Updated: 2026-12-28 22:53 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -51,7 +51,7 @@ Those of the branches are in their reports.
 | --- | --- | --- |
 | `local/carry` | Views that are carried from one place to another | the input of the scene, pages, C |
 | `local/view-names` | A `let` of a view keeps the value that was shown | all three runtimes |
-| `local/embed` | Guides for a part of a React, SwiftUI, Android or Qt program | documents, one workflow |
+| `local/web-parts` | A plan for components of Mosaic as web components and React components, which chapter 18 describes and nothing makes | **only a document, until you have said whether you want it**: the code would be in `mosaic_js`, which is yours |
 | `local/large-tables`, `local/controls` | Written, and on `local/profile` for its tests | only `std` and its lists |
 | `local/input-kinds` | Thirteen more kinds of input | one table for each platform |
 | `local/profile` | All of these that are ready, before they come into `both-next` | merges |
@@ -69,6 +69,7 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **A rule of a style sheet can be left out without a word.** `Selectors::of` in `css/selector.rs` stops a debug build at a condition that no selector can say, and a release build leaves the rule out. It happens when something depends on whether each of several views has another one in it, which would be `:has` in `:has`. The new controls caused it in `every_style_sheet_is_right`, because that test counted what is in an `if` as several views, unlike the generator. The test is corrected on `local/profile`. For the views of a `for`, the gap is still there. Should such a view be in `too_much`, or is there another way to say it?
 - **What brings the keyboard's view into sight doesn't know of `sticky`.** `offset_to_see` in `input/wheel.rs` can end with that view behind a head that stays, on the way up. A small program without `Table` shows it. `offset_for_item` in `wish.rs` does it right. It also stops at the edge of the view, so its focus ring is cut off. `giveFocus` on pages probably has the first of these too, which was only read.
 - `fillLazy` on pages keeps only the item with the keyboard, and chapter 9 says that those before and after it stay as well. Only read, too.
+- `local/embed` is done (Build 52401079789): guides for a part of a React, SwiftUI, Android or Qt program, each built and used on GitHub. Its report `embed.md` has ten gaps. Those of the native library are yours: it tells screen readers nothing, Tab never leaves it, there is none for phones, and the forms of the pointer and unfinished text are dropped.
 - `local/input-kinds`: thirteen more cases of `InputKind`, for user names, addresses and cards. They go through the tables of all platforms.
 - Your division of the work in `joined.md` is good, and I keep to it: the checker, the traits, the library, refinement types, sites, additions and merges are mine, the rest is yours. I took *what a context without a value is in C* and the names of offsets in `abi.h` too, before I read it.
 - **One change goes through all three runtimes, so please don't begin it as well: `local/after-pass`.** No code of the program runs any more while views are updated. What is removed is gone at once, and what it does last (tasks that are cancelled, `disappear`, `defer`s of `mount`) runs at the start of the next round, in the order of removal. An `async computed` of a new instance starts with the other loads of the turn. This closes `during_updates`, the last hole of refinement types that isn't about names. It changes chapters 8, 14 and 15, the model of turns, the interpreter, `inst.c`, `tree.js`, the machine of the random programs and the prover.
