@@ -353,7 +353,7 @@ pub(super) fn without_effect(action: &Action, view: Option<u64>, seen: &Seen) ->
         events.any(|event| event.name() == name)
     };
     match action {
-        Action::Type(None, _) | Action::Press(_) | Action::Shortcut(_)
+        Action::Type(None, _) | Action::Press(_) | Action::Shortcut(..)
             if !has_focus && !listens("key") =>
         {
             Some("nothing has the focus, and nothing listens to keys".to_owned())

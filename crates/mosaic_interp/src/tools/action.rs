@@ -26,8 +26,8 @@ pub enum Action {
     Type(Option<Target>, String),
     /// `press enter`, `press shift+tab`
     Press(Keys),
-    /// `shortcut "s"`: the key together with the one for shortcuts.
-    Shortcut(String),
+    /// `shortcut "s"`: the key together with the one for shortcuts, and with Shift in `shortcut "shift+z"`.
+    Shortcut(String, bool),
     /// `drag <view> 100,0`
     Drag(Target, Point),
     /// `scroll <view> 300` or `scroll <view> 0,300`: how far the content goes on, down or to the right.
@@ -105,6 +105,14 @@ const KEYS: [(&str, NamedKey); 28] = {
 };
 
 impl Action {
+    /// The one for `z` or `shift+z`.
+    pub(super) fn shortcut(key: &str) -> Self {
+        match key.strip_prefix("shift+") {
+            Some(key) if !key.is_empty() => Self::Shortcut(key.to_owned(), true),
+            _ => Self::Shortcut(key.to_owned(), false),
+        }
+    }
+
     /// The words that actions begin with.
     pub const VERBS: [&str; 13] = [
         "click",
@@ -173,8 +181,8 @@ impl Action {
                 _ => return Err(needs("a key, like `press enter` or `press shift+tab`")),
             },
             "shortcut" => match rest {
-                [Word::Plain(key) | Word::Quoted(key)] => Self::Shortcut(key.clone()),
-                _ => return Err(needs("a key, like `shortcut s`")),
+                [Word::Plain(key) | Word::Quoted(key)] => Self::shortcut(key),
+                _ => return Err(needs("a key, like `shortcut s` or `shortcut shift+z`")),
             },
             "drag" | "scroll" => {
                 let example = format!("a view and how far: `{verb} \"Volume\" 100,0`");
@@ -260,7 +268,7 @@ impl Action {
                 };
                 Hands::new(session).press(keys.named, text, keys.modifiers)
             }
-            Self::Shortcut(key) => Hands::new(session).shortcut(key),
+            Self::Shortcut(key, shift) => Hands::new(session).shortcut(key, *shift),
             Self::Drag(target, by) => {
                 let node = find(session, target)?;
                 Hands::new(session).drag(node, *by, 0.0)
@@ -321,7 +329,8 @@ impl fmt::Display for Action {
             Self::Type(None, text) => write!(f, "type {}", quoted(text)),
             Self::Type(Some(target), text) => write!(f, "type {target} {}", quoted(text)),
             Self::Press(keys) => write!(f, "press {keys}"),
-            Self::Shortcut(key) => write!(f, "shortcut {}", quoted(key)),
+            Self::Shortcut(key, true) => write!(f, "shortcut {}", quoted(&format!("shift+{key}"))),
+            Self::Shortcut(key, false) => write!(f, "shortcut {}", quoted(key)),
             Self::Drag(target, by) => write!(f, "drag {target} {},{}", by.x, by.y),
             Self::Scroll(target, by) => write!(f, "scroll {target} {},{}", by.x, by.y),
             Self::Wait(ms) if *ms >= 1000.0 && ms % 1000.0 == 0.0 => {
@@ -709,7 +718,9 @@ mod tests {
             r##"click #save; double_click "Ana \"A\" de; Vries"; hover button; focus button "x" 2"##,
         );
         same(r#"drag slider "Volume" 100,-2.5; scroll list 0,300; resize 390x844"#);
-        same(r#"press shift+tab; press control+page_up; press a; press +; shortcut "s""#);
+        same(
+            r#"press shift+tab; press control+page_up; press a; press +; shortcut "s"; shortcut "shift+z""#,
+        );
         same(r#"set items [{"name":"a; b","n":[1,2]},3]; set title "x y"; set on true"#);
     }
 
