@@ -1,11 +1,12 @@
 //! Places: the way down to a part of a variable.
 
-use mosaic_ir::{Expr, Place, PlaceRoot, PlaceStep, Ty, TyId};
+use mosaic_ir::{Expr, Place, PlaceRoot, PlaceStep, TyId};
 
 use super::Fun;
 use super::args::Want;
 use super::opened::Spot;
 use super::value::{Fx, Own, Stops, Val, bit, member};
+use crate::types::layout::Repr;
 use crate::types::owners::{address, pointee};
 
 /// A place whose indexes and keys were evaluated.
@@ -70,15 +71,39 @@ impl<'p> Fun<'_, 'p> {
                 }
             });
         }
+        let ty = self.end_ty(place);
         (
             Target {
                 root: place.root,
                 steps,
-                ty: place.ty,
+                ty,
                 fx,
             },
             rest,
         )
+    }
+
+    /// The type of what is in a place: a list that lies in a struct has one of its own.
+    pub(crate) fn end_ty(&mut self, place: &Place) -> TyId {
+        let is_list = matches!(self.cx.layouts.get(place.ty).repr, Repr::List(_));
+        if !is_list || place.path.is_empty() {
+            return place.ty;
+        }
+        let mut ty = match place.root {
+            PlaceRoot::Local(id) => self.locals[id].ty,
+            PlaceRoot::Cell(_) => self.root(place.root).1,
+        };
+        for step in &place.path {
+            ty = match step {
+                PlaceStep::Field(field) => self.field_ty(ty, *field),
+                PlaceStep::Index(_) | PlaceStep::Key(_) => self.item_ty(ty),
+            };
+        }
+        if self.cx.layouts.is_held(ty) {
+            ty
+        } else {
+            place.ty
+        }
     }
 
     /// Where the way starts, its type, and what reading it does.
@@ -131,12 +156,23 @@ impl<'p> Fun<'_, 'p> {
 
     /// The type of a part.
     pub(crate) fn part_ty(&self, ty: TyId, step: &Step) -> TyId {
-        match (self.cx.program.types.get(self.cx.layouts.base(ty)), step) {
-            (Ty::Struct(id, _), Step::Field(i)) => {
-                self.cx.program.structs[*id].fields[*i as usize].ty
-            }
-            (Ty::Tuple(parts), Step::Field(i)) => parts[*i as usize],
-            (Ty::List(of) | Ty::Map(_, of), _) => *of,
+        match step {
+            Step::Field(field) => self.field_ty(ty, *field),
+            Step::Index(..) | Step::Key(..) => self.item_ty(ty),
+        }
+    }
+
+    fn field_ty(&self, ty: TyId, field: u32) -> TyId {
+        match &self.cx.layouts.get(ty).repr {
+            Repr::Struct(id) => self.cx.layouts.field_ty(*id, field),
+            Repr::Tuple(parts) => parts[field as usize],
+            _ => ty,
+        }
+    }
+
+    fn item_ty(&self, ty: TyId) -> TyId {
+        match self.cx.layouts.get(ty).repr {
+            Repr::List(of) | Repr::Map(_, of) | Repr::Fixed { item: of, .. } => of,
             _ => ty,
         }
     }
@@ -156,6 +192,12 @@ impl<'p> Fun<'_, 'p> {
                     fx = fx.and(item_fx);
                 }
                 Step::Field(i) => place = member(&place, &self.member_name(ty, *i)),
+                Step::Index(index, e) if self.cx.layouts.is_held(ty) => {
+                    let at = (!self.cx.proofs.is_index_safe(e)).then(|| self.cx.at(e.span));
+                    let (item, item_fx) = self.held_item(ty, &place, &index.text, at);
+                    place = item;
+                    fx = fx.and(item_fx);
+                }
                 Step::Index(index, e) => {
                     let name = self.cx.ty(&mut self.needs, ty).to_owned();
                     let is_safe = self.cx.proofs.is_index_safe(e);

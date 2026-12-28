@@ -1,10 +1,10 @@
 //! Calls of functions.
 
-use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, TyId};
+use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, PlaceStep, TyId};
 
 use super::Fun;
 use super::args::Want;
-use super::place::Step;
+use super::place::{Step, Target};
 use super::value::{Fx, Own, Val};
 use crate::analysis::target;
 use crate::context::Param;
@@ -200,9 +200,13 @@ impl<'p> Fun<'_, 'p> {
             .zip(params)
             .map(|(a, p)| (a, want(*p)))
             .collect();
-        let (to, vals) = self.target(place, &wants);
+        let (mut to, vals) = self.target(place, &wants);
         if self.is_dead {
             return Val::constant("0", Own::Plain);
+        }
+        if self.cx.layouts.is_held(to.ty) {
+            // The way to it is gone twice.
+            self.settle_steps(&mut to, place);
         }
         let fx = self.fx_of(callee);
         let root = Self::root_fx(place.root);
@@ -218,6 +222,7 @@ impl<'p> Fun<'_, 'p> {
             ready.push(self.before_way(val, arg.ty, &to, way));
         }
         let is_cell = matches!(place.root, PlaceRoot::Cell(_));
+        let held = self.cx.layouts.is_held(to.ty).then_some(to.ty);
         let (texts, args_fx) = self.arguments(params, ready, args, Fx::NONE);
         let mut all = Vec::new();
         if self.cx.has_instance(callee) {
@@ -227,18 +232,21 @@ impl<'p> Fun<'_, 'p> {
         self.need(Item::Func(callee));
         let name = self.cx.funcs[callee].clone();
         let whole_fx = to.fx.and(args_fx).and(way).and(fx).and(root);
-        if is_cell && (fx.changes || fx.sees) {
-            // What it calls can see the cell, which has its old value until the function returns.
+        if held.is_some() || is_cell && (fx.changes || fx.sees) {
+            // What it calls can see the cell, which has its old value until the function returns. A list that lies in a struct is a list of
+            // its own for the function.
             let ty = place.ty;
+            let is_counted = self.cx.layouts.get(ty).counted;
             let val = Val::place(
                 at.clone(),
-                if self.cx.layouts.get(ty).counted {
+                if held.is_none() && is_counted {
                     Own::Lent
                 } else {
                     Own::Plain
                 },
                 way,
             );
+            let val = held.map_or_else(|| val.clone(), |held| self.listed(&val, held));
             let own = self.hold(val, ty, false);
             all.push(address(&own.text));
             all.extend(texts);
@@ -249,6 +257,7 @@ impl<'p> Fun<'_, 'p> {
                 self.spill(result, e.ty)
             };
             let own = self.owned(own, ty);
+            let own = held.map_or_else(|| own.clone(), |held| self.taken(&own, held));
             self.write(&to, own);
             return result;
         }
@@ -265,6 +274,18 @@ impl<'p> Fun<'_, 'p> {
         };
         self.changed(place.root, &to);
         result
+    }
+
+    /// Writes indexes and keys that do something into variables.
+    fn settle_steps(&mut self, to: &mut Target<'p>, place: &'p Place) {
+        for (step, from) in to.steps.iter_mut().zip(&place.path) {
+            if let Step::Index(val, _) | Step::Key(val, _) = step
+                && let PlaceStep::Index(e) | PlaceStep::Key(e) = from
+                && val.fx.is_active()
+            {
+                *val = self.spill(val.clone(), e.ty);
+            }
+        }
     }
 
     /// `f(a)` where `f` is a value.
@@ -316,13 +337,7 @@ impl<'p> Fun<'_, 'p> {
     }
 
     /// Makes sure that a value is evaluated before the way down to a place, which C could do first.
-    pub(crate) fn before_way(
-        &mut self,
-        val: Val,
-        ty: TyId,
-        to: &super::place::Target<'p>,
-        way: Fx,
-    ) -> Val {
+    pub(crate) fn before_way(&mut self, val: Val, ty: TyId, to: &Target<'p>, way: Fx) -> Val {
         let has_index = to.steps.iter().any(|s| !matches!(s, Step::Field(_)));
         let reads_root = Self::root_fx(to.root).moves(val.fx);
         let is_there = val.is_place && matches!(self.cx.layouts.get(ty).repr, Repr::Unit);

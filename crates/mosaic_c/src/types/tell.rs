@@ -19,7 +19,7 @@ impl Cx<'_> {
     /// Adds the text of what is in `place` to the string `to`.
     pub(crate) fn tell_place(&self, needs: &mut Needs, ty: TyId, place: &str) -> String {
         let ty = self.layouts.base(ty);
-        if let Ty::Dim(dim) = self.program.types.get(ty) {
+        if let Ty::Dim(dim) = self.program.types.get(self.layouts.listed(ty)) {
             let number = match dim {
                 Dim::Px => 0,
                 Dim::Fr => 1,

@@ -10,10 +10,11 @@
 //! list. For a `let`, [`Fun::lends`] says when.
 
 use mosaic_base::Idx;
-use mosaic_ir::{Expr, ExprKind, FuncBody, LocalId, Program, intrinsics};
+use mosaic_ir::{Expr, ExprKind, FuncBody, LocalId, Program, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
+use super::held::plain;
 use super::opened::{Opened, Spot};
 use super::place::part_of_list;
 use super::value::{Fx, Own, Val, bit, prec};
@@ -32,7 +33,7 @@ pub(super) fn looked_at(program: &Program, e: &Expr) -> Option<LocalId> {
     let ExprKind::Call(func, _, args) = &e.kind else {
         return None;
     };
-    let ExprKind::Local(id) = args.first()?.kind else {
+    let ExprKind::Local(id) = plain(args.first()?).kind else {
         return None;
     };
     let FuncBody::Intrinsic(name) = &program.funcs[*func].body else {
@@ -67,13 +68,16 @@ impl<'p> Fun<'_, 'p> {
 
     /// Evaluates what [`Self::cut`] gives.
     pub(super) fn cut_values(&mut self, cut: &[&'p Expr]) -> Vec<Val> {
-        let wants: Vec<_> = cut.iter().map(|e| (*e, Want::Lent)).collect();
+        let mut wants: Vec<_> = cut.iter().map(|e| (*e, Want::Lent)).collect();
+        if let Some(ty) = self.held_flat(cut[0]) {
+            wants[0].1 = Want::Held(ty);
+        }
         self.operands(&wants)
     }
 
     /// A local that is a lent part.
     pub(super) fn lent_part(&self, e: &Expr) -> Option<Part> {
-        let ExprKind::Local(id) = e.kind else {
+        let ExprKind::Local(id) = plain(e).kind else {
             return None;
         };
         let (first, count) = self.opened_part(&Spot::from(id))?;
@@ -122,8 +126,47 @@ impl<'p> Fun<'_, 'p> {
         }
     }
 
+    /// Writes `let id = s.m`, where the list lies in `s` and only the items of `id` are looked at. When the struct can change, this is a copy.
+    fn lend_held(&mut self, id: LocalId, e: &'p Expr, ty: TyId) -> bool {
+        let flow = &self.flow;
+        if self.task.is_some()
+            || self.has_defer
+            || flow.is_changed(id)
+            || flow.reads(id) != flow.looks(id)
+        {
+            return false;
+        }
+        let Some((item, _)) = self.held_items(ty) else {
+            return false;
+        };
+        let stays = Spot::of(e).is_some() && self.lends(id, e);
+        let val = self.held_place(e);
+        if self.is_dead {
+            return true;
+        }
+        let name = self.local_name(id);
+        let part = if stays {
+            self.held_part(val, ty, false)
+        } else {
+            let c_type = self.cx.ty(&mut self.needs, ty).to_owned();
+            self.stmt(&format!("const {c_type} {name} = {}", val.text), val.fx);
+            self.declared += 1;
+            self.held_part(Val::place(name.clone(), Own::Plain, Fx::NONE), ty, false)
+        };
+        let at = self.names.unique(format!("{name}_at"));
+        let item = self.cx.ty(&mut self.needs, item).to_owned();
+        self.line(&format!("const {item} *{at} = {};", part.first));
+        self.declared += 1;
+        self.opened
+            .push(Opened::part(Spot::from(id), at, part.count));
+        true
+    }
+
     /// Writes `let id = xs.slice(…)` as a lent part, if it can be one.
     pub(super) fn lend(&mut self, id: LocalId, e: &'p Expr) -> bool {
+        if let Some(ty) = self.held_flat(e) {
+            return self.lend_held(id, e, ty);
+        }
         let Some(args) = self.cut(e).filter(|cut| self.lends(id, cut[0])) else {
             return false;
         };
@@ -158,18 +201,27 @@ impl<'p> Fun<'_, 'p> {
         let mut vals = vals.into_iter();
         let from = vals.next().expect("the list");
         let ends: Vec<Val> = vals.collect();
-        let from = match from.own {
-            // It is in a variable of its own already.
-            Own::Slot(_) => from,
-            _ => self.source(from, list.ty, keeps, false),
+        let held = self
+            .held_flat(list)
+            .map(|ty| self.held_part(from.clone(), ty, keeps));
+        let (from, first, whole) = match held {
+            Some(part) => (part.from, part.first, part.count),
+            None => {
+                let from = match from.own {
+                    // It is in a variable of its own already.
+                    Own::Slot(_) => from,
+                    _ => self.source(from, list.ty, keeps, false),
+                };
+                let text = from.at(prec::ONE);
+                let count = part_of_list(&text, "head.count");
+                (from, part_of_list(&text, "at"), count)
+            }
         };
-        let text = from.at(prec::ONE);
         let mut cut = String::new();
         for (i, pair) in ends.chunks(2).enumerate() {
             let (start, end) = (&pair[0].text, &pair[1].text);
             cut = if i == 0 {
-                let count = part_of_list(&text, "head.count");
-                format!("mos_cut_of({count}, {start}, {end})")
+                format!("mos_cut_of({whole}, {start}, {end})")
             } else {
                 format!("mos_cut_in({cut}, {start}, {end})")
             };
@@ -177,7 +229,7 @@ impl<'p> Fun<'_, 'p> {
         self.stmt(&format!("mos_cut {name} = {cut}"), fx);
         self.declared += 1;
         Part {
-            first: format!("{} + {name}.from", part_of_list(&text, "at")),
+            first: format!("{first} + {name}.from"),
             count: format!("{name}.count"),
             from,
         }
@@ -194,9 +246,16 @@ impl<'p> Fun<'_, 'p> {
             let text = format!("{function}_at({}, {})", part.first, part.count);
             return Some(self.called(text, e.ty, part.from.fx));
         }
+        if let Some(ty) = self.held_flat(&args[0]) {
+            let val = self.held_place(&args[0]);
+            let part = self.held_part(val, ty, false);
+            let text = format!("{function}_at({}, {})", part.first, part.count);
+            return Some(self.called(text, e.ty, part.from.fx));
+        }
         let cut = self.cut(&args[0])?;
+        let is_held = self.held_flat(cut[0]).is_some();
         let vals = self.cut_values(&cut);
-        if cut.len() > 3 && !self.is_dead {
+        if (cut.len() > 3 || is_held) && !self.is_dead {
             let name = self.temp().0;
             let part = self.make_part(vals, cut[0], false, &name);
             let text = format!("{function}_at({}, {})", part.first, part.count);
