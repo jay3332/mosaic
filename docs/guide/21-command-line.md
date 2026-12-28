@@ -56,7 +56,7 @@ async func main(args: List<string>) -> int needs { cli, files } {
   }
   let names = match await files.list(options.folder) {
     case ok(names) => names
-    case error(problem) => {
+    case error(problem) {
       cli.complain("${options.folder}: ${problem.message}")
       return 1
     }
