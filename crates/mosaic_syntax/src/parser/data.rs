@@ -6,7 +6,8 @@ use super::Parser;
 use super::func::{Hiding, Modifiers};
 use super::naming::Case;
 use crate::ast::{
-    Case as EnumCase, CasePart, Enum, Extend, Field, Ident, Struct, Trait, TypeMember,
+    Case as EnumCase, CasePart, Enum, Extend, Field, Ident, Struct, Trait, TraitConst, TraitMember,
+    TraitType, TypeMember,
 };
 use crate::token::TokenKind as T;
 
@@ -57,7 +58,7 @@ impl Parser<'_> {
                 p.drop_field_word();
                 fields.extend(p.field(docs, is_private));
                 p.field_end();
-            } else if let Some(member) = p.type_member(docs, hiding) {
+            } else if let Some(member) = p.type_member(docs, hiding, false) {
                 members.push(member);
             } else if p.at_constructor(name) {
                 p.constructor(name, fields.first());
@@ -155,6 +156,7 @@ impl Parser<'_> {
         &mut self,
         docs: Option<String>,
         hiding: Hiding,
+        has_trait: bool,
     ) -> Option<TypeMember> {
         let modifiers = self.modifiers(Modifiers {
             hiding,
@@ -162,11 +164,19 @@ impl Parser<'_> {
         });
         let is_private = modifiers.hiding == Hiding::Private;
         if self.at(T::Ident) {
+            self.foreign_type_word();
             self.foreign_func_word();
         }
         if modifiers.is_static && matches!(self.tok.kind, T::Let | T::Var) && self.nth(1).is_word()
         {
             self.read_as_const();
+        }
+        let gives = self.at(T::Type) && self.same_line_name(1);
+        if gives && (has_trait || self.nth(2) == T::Eq) {
+            if modifiers.start.is_some() {
+                self.odd_modifiers(false);
+            }
+            return Some(self.given_type(docs, has_trait));
         }
         match self.tok.kind {
             T::Func => {
@@ -289,7 +299,7 @@ impl Parser<'_> {
                 p.private_case();
                 return;
             }
-            if let Some(member) = p.type_member(docs.clone(), hiding) {
+            if let Some(member) = p.type_member(docs.clone(), hiding, false) {
                 members.push(member);
             } else if p.tok.kind.is_name() && p.ends_case_name() {
                 p.missing_case_word(open, "each case of an enum starts with `case`");
@@ -365,10 +375,10 @@ impl Parser<'_> {
     pub(super) fn trait_item(&mut self) -> Trait {
         self.bump();
         let name = self.type_name("`trait`", "trait");
-        let generics = self.generics();
-        self.conformance(name);
-        let mut funcs = Vec::new();
-        self.type_members("`func` or `}`", |p, _| {
+        let generics = self.generics_of_trait();
+        let above = self.traits_above();
+        let mut members = Vec::new();
+        self.type_members("`type`, `const`, `func` or `}`", |p, _| {
             let docs = p.docs();
             let hiding = p.member_words(Hiding::Impossible);
             let modifiers = p.modifiers(Modifiers {
@@ -376,22 +386,127 @@ impl Parser<'_> {
                 ..Modifiers::default()
             });
             if p.at(T::Ident) {
+                p.foreign_type_word();
                 p.foreign_func_word();
             }
-            if p.at(T::Func) {
-                funcs.push(p.func(docs, modifiers));
-            } else if modifiers.start.is_some() {
-                p.expected("`func`");
-                p.skip_line();
-            } else if p.tok.kind.is_name() {
-                p.trait_member(&mut funcs, docs);
+            if modifiers.is_static && matches!(p.tok.kind, T::Let | T::Var) && p.nth(1).is_word() {
+                p.read_as(T::Const);
+            }
+            let is_value = p.at(T::Const) || p.at(T::Type) && p.same_line_name(1);
+            if is_value && modifiers.start.is_some() {
+                p.odd_modifiers(false);
+            }
+            match p.tok.kind {
+                T::Func => members.push(TraitMember::Func(p.func(docs, modifiers))),
+                T::Const => members.push(TraitMember::Const(p.trait_const(docs))),
+                T::Type if is_value => members.push(TraitMember::Type(p.trait_type(docs))),
+                _ if modifiers.start.is_some() => {
+                    p.expected("`func`");
+                    p.skip_line();
+                }
+                kind if kind.is_name() => p.trait_member(&mut members, docs),
+                _ => {}
             }
         });
         Trait {
             name,
             generics,
-            funcs,
+            above,
+            members,
         }
+    }
+
+    /// `: Named + Counted` behind the name of a trait.
+    fn traits_above(&mut self) -> Vec<crate::ast::Type> {
+        let mut above = Vec::new();
+        if !self.same_line() {
+            return above;
+        }
+        if self.word_in(&["extends", "implements"]) {
+            self.bounds_word();
+        }
+        if self.eat(T::Colon) {
+            above.push(self.ty_after("`:`"));
+            while self.eat(T::Plus)
+                || self.at(T::Amp) && self.and_between_bounds()
+                || self.at(T::Comma) && self.and_between_bounds()
+            {
+                above.push(self.ty_next("`+`"));
+            }
+        }
+        above
+    }
+
+    /// `type Item: Hashable`
+    fn trait_type(&mut self, docs: Option<String>) -> TraitType {
+        self.bump();
+        let name = self.type_name("`type`", "type");
+        self.no_type_params("a type of a trait");
+        let bounds = if self.same_line() && self.eat(T::Colon) {
+            self.bounds()
+        } else {
+            Vec::new()
+        };
+        let default = (self.same_line() && self.eat(T::Eq)).then(|| self.ty_next("`=`"));
+        TraitType {
+            docs,
+            name,
+            bounds,
+            default,
+        }
+    }
+
+    /// `const limit: int = 1000`, whose value can be missing.
+    fn trait_const(&mut self, docs: Option<String>) -> TraitConst {
+        self.bump();
+        let name = self.name("`const`", Case::Snake, "constant");
+        let ty = self.type_note();
+        if self.at(T::LBrace) && self.same_line() {
+            self.accessors();
+        }
+        let value = (self.eat(T::Eq) || self.at(T::FatArrow) && self.arrow_for_equals("`const`"))
+            .then(|| self.beside(|p| p.expr_after("`=`")));
+        let ty = ty.unwrap_or_else(|| {
+            self.untyped("a constant of a trait", name, value.as_ref());
+            crate::ast::Type {
+                span: name.span.at_end(),
+                kind: crate::ast::TypeKind::Error,
+            }
+        });
+        TraitConst {
+            docs,
+            name,
+            ty,
+            value,
+        }
+    }
+
+    /// `type Item = string`, in an `extend` with a trait.
+    fn given_type(&mut self, docs: Option<String>, has_trait: bool) -> TypeMember {
+        let start = self.tok.span;
+        self.bump();
+        let name = self.type_name("`type`", "type");
+        self.no_type_params("a type of a trait");
+        let ty = if self.expect(T::Eq) {
+            self.ty_next("`=`")
+        } else {
+            crate::ast::Type {
+                span: name.span.at_end(),
+                kind: crate::ast::TypeKind::Error,
+            }
+        };
+        if !has_trait {
+            let span = start.to(ty.span);
+            self.report(
+                Diagnostic::error(
+                    "syntax.misplaced",
+                    span,
+                    "a type of a trait stands in the `extend` with the trait",
+                )
+                .note("Another name for a type stands outside of the braces."),
+            );
+        }
+        TypeMember::Type { docs, name, ty }
     }
 
     /// `extend<T> S: Trait { … }`
@@ -410,14 +525,15 @@ impl Parser<'_> {
         implements: Option<crate::ast::Type>,
     ) -> Extend {
         let mut members = Vec::new();
-        let hiding = match implements {
-            Some(_) => Hiding::Impossible,
-            None => Hiding::Open,
+        let has_trait = implements.is_some();
+        let hiding = match has_trait {
+            true => Hiding::Impossible,
+            false => Hiding::Open,
         };
         self.type_members("`func`, `const`, `computed` or `}`", |p, _| {
             let docs = p.docs();
             let hiding = p.member_words(hiding);
-            members.extend(p.type_member(docs, hiding));
+            members.extend(p.type_member(docs, hiding, has_trait));
         });
         Extend {
             generics,

@@ -15,6 +15,18 @@ pub(crate) enum Want {
     Own,
     /// Gives it to a function, or takes its address in another way.
     Pass,
+    /// Puts a list into a field in which it lies, or looks at one there. This is the type of the field.
+    Held(TyId),
+}
+
+impl Want {
+    /// The type of the value that is there then.
+    pub fn ty(self, e: &Expr) -> TyId {
+        match self {
+            Self::Held(ty) => ty,
+            _ => e.ty,
+        }
+    }
 }
 
 impl<'p> Fun<'_, 'p> {
@@ -22,6 +34,9 @@ impl<'p> Fun<'_, 'p> {
     pub(crate) fn wanted(&mut self, e: &'p Expr, want: Want) -> Val {
         if want != Want::Own && matches!(e.kind, ExprKind::Closure(..)) {
             self.on_stack = Some(e);
+        }
+        if let Want::Held(ty) = want {
+            return self.held_value(e, ty);
         }
         let val = self.expr(e);
         self.want(val, e.ty, want)
@@ -33,6 +48,8 @@ impl<'p> Fun<'_, 'p> {
             Want::Own => self.owned(val, ty),
             Want::Pass if self.cx.layouts.get(ty).by_pointer() => self.placed(val, ty),
             Want::Pass => self.lent(val, ty),
+            // Nothing in it is counted.
+            Want::Held(_) => val,
         }
     }
 
@@ -63,7 +80,7 @@ impl<'p> Fun<'_, 'p> {
                 let waits = self.flow.awaits(e);
                 for (val, (before, want)) in vals.iter_mut().zip(parts) {
                     if !self.is_ready(val, before, waits) {
-                        *val = self.keep_ready(val.clone(), before.ty, *want, waits);
+                        *val = self.keep_ready(val.clone(), want.ty(before), *want, waits);
                     }
                 }
             }
@@ -71,7 +88,8 @@ impl<'p> Fun<'_, 'p> {
             for (val_before, (before, want)) in vals.iter_mut().zip(parts).take(i) {
                 if val_before.fx.conflicts(aside.fx) || val_before.fx.conflicts(val.fx) {
                     let moved = aside.fx.and(val.fx).moves(val_before.fx);
-                    *val_before = self.write_first(val_before.clone(), before.ty, *want, moved);
+                    *val_before =
+                        self.write_first(val_before.clone(), want.ty(before), *want, moved);
                 }
             }
             self.put(&aside);

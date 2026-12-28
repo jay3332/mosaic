@@ -206,9 +206,12 @@ impl<'a> Body<'_, 'a> {
         let known = callee.known.iter().flatten().count();
         let is_inferred = known < sig.generics.len() && self.c.has_params(sig.ret);
         // The effects of lambdas belong to the call, which comes after all arguments.
-        for (param, span) in found.lambdas {
-            if let Some(func) = closure_in(&values[param]) {
-                self.lambda_runs(func, callee.direct, found.ret, span, given.name);
+        if !found.lambdas.is_empty() {
+            let left = self.left_after(callee, &type_args, &found.types, found.ret);
+            for (param, span) in found.lambdas {
+                if let Some(func) = closure_in(&values[param]) {
+                    self.lambda_runs(func, callee.direct, &left, span, given.name);
+                }
             }
         }
         Called {
@@ -406,17 +409,38 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Says who is responsible for the effects of a lambda that is an argument for a parameter without effects.
+    /// The types of what is left after a call and could hold a lambda that it got: the result, and the places that the function changes.
+    fn left_after(
+        &mut self,
+        callee: &Callee,
+        type_args: &[TyId],
+        types: &[TyId],
+        ret: TyId,
+    ) -> Vec<TyId> {
+        let mut left = vec![ret];
+        if let Direct::To(func) = callee.direct
+            && self.c.program.funcs[func].inout_self
+            && let Some(this) = callee.sig.this
+        {
+            left.push(self.c.subst(this, type_args, callee.this));
+        }
+        let params = callee.sig.params.iter().zip(types);
+        left.extend(params.filter(|(p, _)| p.is_mutating).map(|(_, ty)| *ty));
+        left
+    }
+
+    /// Says who is responsible for the effects of a lambda that is an argument for a parameter without effects. `left` are the types of
+    /// what is there after the call.
     pub(super) fn lambda_runs(
         &mut self,
         func: FuncId,
         direct: Direct,
-        ret: TyId,
+        left: &[TyId],
         span: Span,
         call: Span,
     ) {
-        // It can't outlive the call if nothing in the result could hold it.
-        let ends = !self.c.holds_function(ret);
+        // It can't outlive the call if nothing there could hold it.
+        let ends = !left.iter().any(|ty| self.c.holds_function(*ty));
         let directly_to = match direct {
             Direct::To(to) if ends => Some(to),
             Direct::Pure if ends => {

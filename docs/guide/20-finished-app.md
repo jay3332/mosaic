@@ -22,8 +22,7 @@ export struct Book {
 }
 
 /// How far a book is read.
-export func progress(book: Book) -> Ratio =
-  if book.pages == 0 { 0% } else { 1x * (float(book.page) / float(book.pages)) }
+export func progress(book: Book) -> Ratio = Ratio.of(book.page, book.pages)
 
 /// Whether nothing is left to read.
 export func is_finished(book: Book) -> bool = book.page >= book.pages

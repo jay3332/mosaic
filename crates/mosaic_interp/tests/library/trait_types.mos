@@ -1,0 +1,194 @@
+//! Types that belong to a trait.
+
+/// Something that gives one item after the other.
+trait Source {
+  type Item
+  /// The next one, or `none` at the end.
+  mutating func next() -> Item?
+}
+
+struct Words { text: string }
+extend Words: Source {
+  type Item = string
+  mutating func next() -> Item? {
+    let words = text.split(" ").filter(w => w != "")
+    let first = words.first else { return none }
+    text = words.drop(1).join(" ")
+    return first
+  }
+}
+
+struct Countdown { from: int }
+extend Countdown: Source {
+  type Item = int
+  mutating func next() -> int? {
+    if from == 0 { return none }
+    from -= 1
+    return from + 1
+  }
+}
+
+/// Two at a time, until one of them ends.
+struct Pairs<A: Source, B: Source> { a: A; b: B }
+extend<A: Source, B: Source> Pairs<A, B>: Source {
+  type Item = (A.Item, B.Item)
+  mutating func next() -> Item? {
+    let x = a.next() else { return none }
+    let y = b.next() else { return none }
+    return (x, y)
+  }
+}
+
+func collect<S: Source>(from: S) -> List<S.Item> {
+  var source = from
+  var out: List<S.Item> = []
+  while let item = source.next() { out.push(item) }
+  return out
+}
+
+func total<S: Source<Item = int>>(from: S) -> int = collect(from).sum()
+func shown<S: Source<Item: Describable>>(from: S) -> string = collect(from).map(x => "$x").join(", ")
+func same<A: Source<Item: Hashable>, B: Source<Item = A.Item>>(a: A, b: B) -> bool = collect(a) == collect(b)
+func first_word() -> Words.Item = "one"
+
+/// It keeps what it was asked for.
+struct Cache<S: Source> { source: S; seen: List<S.Item> = [] }
+extend<S: Source> Cache<S> {
+  mutating func step() -> S.Item? {
+    let next = source.next() else { return none }
+    seen.push(next)
+    return next
+  }
+}
+
+trait Keyed {
+  type Key: Hashable
+  func key() -> Key
+}
+struct User { name: string; age: int }
+struct Day { number: int }
+extend User: Keyed { type Key = string; func key() -> Key = name }
+extend Day: Keyed { type Key = int; func key() -> int = number }
+
+func by_key<T: Keyed>(items: List<T>) -> Map<T.Key, T> {
+  var found: Map<T.Key, T> = [:]
+  for item in items { found[item.key()] = item }
+  return found
+}
+
+struct Users { left: List<User> }
+extend Users: Source {
+  type Item = User
+  mutating func next() -> User? {
+    let first = left.first else { return none }
+    left = left.drop(1)
+    return first
+  }
+}
+
+func keys<S: Source<Item: Keyed>>(from: S) -> List<S.Item.Key> = collect(from).map(x => x.key())
+
+trait Level {
+  const start: Self
+  func harder() -> Self
+}
+extend int: Level { const start = 1; func harder() -> int = self * 2 }
+
+trait Game {
+  type Setting: Level
+  const title: string
+  static func play(setting: Setting) -> string
+  static func demo() -> string = Self.play(Setting.start)
+}
+struct Snake { }
+extend Snake: Game {
+  type Setting = int
+  const title = "Snake"
+  static func play(setting: int) -> string = "speed $setting"
+}
+
+func hardest<G: Game>() -> string = "${G.title}: ${G.play(G.Setting.start.harder())}"
+
+/// A sign that gives another type.
+trait Scale<By> {
+  type Output
+  func *(by: By) -> Output
+}
+struct Meters { value: float }
+struct Area { value: float }
+extend Meters: Scale<Meters> { type Output = Area; func *(by: Meters) -> Area = Area(value * by.value) }
+func squared<T: Scale<T>>(x: T) -> T.Output = x * x
+
+test "functions give the type that belongs to a type" {
+  expect collect(Words("a b c")) == ["a", "b", "c"]
+  expect collect(Countdown(3)) == [3, 2, 1]
+  expect first_word() == "one"
+}
+
+test "types of types with type parameters" {
+  expect collect(Pairs(Words("a b c"), Countdown(2))) == [("a", 2), ("b", 1)]
+  expect collect(Pairs(Pairs(Countdown(2), Words("x y")), Countdown(9))) == [((2, "x"), 9), ((1, "y"), 8)]
+}
+
+test "bounds say what the type is or has" {
+  expect total(Countdown(4)) == 10
+  expect shown(Countdown(2)) == "2, 1"
+  expect shown(Words("a b")) == "a, b"
+  expect same(Words("a b"), Words(" a  b "))
+  expect !same(Countdown(2), Countdown(3))
+}
+
+test "a struct has a field of the type" {
+  var cache = Cache(Words("a b"))
+  let one = cache.step()
+  let two = cache.step()
+  let three = cache.step()
+  expect one == "a"
+  expect two == "b"
+  expect three == none
+  expect cache.seen == ["a", "b"]
+}
+
+test "a type of a type" {
+  let users = [User("Ana", 30), User("Ben", 40)]
+  expect by_key(users)["Ben"]?.age == 40
+  expect by_key([Day(3), Day(4)]).count == 2
+  expect keys(Users(users)) == ["Ana", "Ben"]
+}
+
+test "constants and static functions of the type" {
+  expect hardest<Snake>() == "Snake: speed 2"
+  expect Snake.demo() == "speed 1"
+}
+
+test "a sign gives another type" {
+  expect squared(Meters(3.0)).value == 9.0
+}
+
+trait Parted<By = Self> {
+  type Output = Self
+  func /(by: By) -> Output
+}
+extend float: Parted { }
+extend Duration: Parted<float> { }
+extend Duration: Parted { type Output = float }
+func halved<T: Parted<float>>(x: T) -> T.Output = x / 2.0
+func parts<T: Parted>(x: T, of: T) -> T.Output = x / of
+
+test "what a trait says itself" {
+  expect halved(3s) == 1.5s
+  expect halved(1.5) == 0.75
+  expect parts(3s, of: 2s) == 1.5
+  expect parts(3.0, of: 2.0) == 1.5
+}
+
+func given<T>(x: T) -> T = x
+
+test "a type of a trait stands between the arguments for types" {
+  let pairs = given<List<Pairs<Words, Countdown>.Item>>([("a", 2)])
+  expect pairs == [("a", 2)]
+  expect given<Pairs<Words, Countdown>.Item>(("b", 1)).0 == "b"
+  // Two comparisons, as before.
+  let (a, b) = (1, 2)
+  expect (a < b, b > a) == (true, true)
+}

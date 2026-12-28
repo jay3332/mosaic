@@ -3,7 +3,7 @@
 use super::walk::Walker;
 use crate::ast::{
     Alias, App, AppRoute, Case, Const, Enum, Explore, Extend, Extern, ExternItem, Func, Item,
-    ItemKind, Kernel, Struct, Template, Theme, ThemeEntry, Trait, TypeMember,
+    ItemKind, Kernel, Struct, Template, Theme, ThemeEntry, Trait, TraitMember, TypeMember,
 };
 use crate::token::TokenKind as T;
 
@@ -217,6 +217,15 @@ impl<'a> Walker<'a> {
                 }
             }
             TypeMember::Func(func) => self.func(func),
+            TypeMember::Type { ty, .. } => {
+                self.tok(T::Type);
+                self.space();
+                self.any();
+                self.space();
+                self.tok(T::Eq);
+                self.space();
+                self.ty(ty);
+            }
         }
     }
 
@@ -310,12 +319,40 @@ impl<'a> Walker<'a> {
         self.space();
         self.any();
         self.generics(&item.generics);
+        self.bounds(&item.above);
         self.body(|w| {
-            for func in &item.funcs {
+            for member in &item.members {
                 w.part();
-                w.func(func);
+                w.trait_member(member);
             }
         });
+    }
+
+    fn trait_member(&mut self, member: &'a TraitMember) {
+        match member {
+            TraitMember::Type(of) => {
+                self.tok(T::Type);
+                self.space();
+                self.any();
+                self.bounds(&of.bounds);
+                if let Some(ty) = &of.default {
+                    self.space();
+                    self.tok(T::Eq);
+                    self.space();
+                    self.ty(ty);
+                }
+            }
+            TraitMember::Const(of) => {
+                self.tok(T::Const);
+                self.space();
+                self.any();
+                self.type_note(Some(&of.ty));
+                if let Some(value) = &of.value {
+                    self.equals(value);
+                }
+            }
+            TraitMember::Func(func) => self.func(func),
+        }
     }
 
     fn extend(&mut self, item: &'a Extend) {

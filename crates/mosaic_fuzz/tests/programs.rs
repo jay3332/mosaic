@@ -1,6 +1,6 @@
 //! What this crate promises about the programs that it writes, without any other part of Mosaic.
 
-use mosaic_fuzz::ast::{Expr, Kind, Stmt, Type};
+use mosaic_fuzz::ast::{Expr, Func, Kind, Known, Mode, Owner, Stmt, Type};
 use mosaic_fuzz::change::WAYS;
 use mosaic_fuzz::command::{be_quiet, on_large_stack};
 use mosaic_fuzz::machine::End;
@@ -96,6 +96,7 @@ fn features_appear_often() {
         "struct ",
         "enum ",
         "extend ",
+        "extend<",
         "type ",
         "trait ",
         "<T",
@@ -249,6 +250,47 @@ fn settings_are_kept() {
                 .sum::<usize>()
         };
         assert!(length(small) * 3 < length(large));
+    });
+}
+
+/// Everything that a trait can have is there often, and the code for all types with a trait finds values of its types.
+#[test]
+fn traits_have_all_that_they_can_have() {
+    on_large_stack(|| {
+        let mut set = Settings {
+            allowed: Features::none(),
+            mixing: 100,
+            stops: 0,
+            ..Settings::default()
+        };
+        assert!(set.allowed.set("members", true));
+        let (mut found, mut fine) = ([0; 9], 0);
+        for seed in 0..200 {
+            let case = pure(seed, set);
+            let p = &case.program;
+            let is_const = |f: &&Func| f.mode == Mode::Const;
+            let mut asks = (p.asks.iter().flat_map(|(_, asks)| asks)).flat_map(|ask| &ask.types);
+            let there = [
+                p.traits.iter().any(|t| t.types.len() > 1),
+                p.traits
+                    .iter()
+                    .any(|t| t.types.iter().any(|(_, asks)| !asks.is_empty())),
+                p.traits.iter().any(|t| !t.defaults.is_empty()),
+                p.traits.iter().any(|t| !t.above.is_empty()),
+                p.impls.iter().any(|i| !i.params.is_empty()),
+                p.funcs.iter().filter(is_const).any(|f| f.body.is_none()),
+                (p.funcs.iter().filter(is_const))
+                    .any(|f| matches!(f.owner, Owner::Trait(_)) && f.body.is_some()),
+                asks.any(|(_, known)| matches!(known, Known::Is(_))),
+                case.source().contains("Self."),
+            ];
+            for (there, found) in there.iter().zip(&mut found) {
+                *found += usize::from(*there);
+            }
+            fine += usize::from(matches!(case.expected, Some((_, End::Fine))));
+        }
+        assert!(found.iter().all(|n| *n >= 20), "{found:?}");
+        assert!(fine >= 190, "only {fine} of 200");
     });
 }
 

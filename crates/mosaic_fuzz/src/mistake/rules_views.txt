@@ -62,6 +62,11 @@ Button("alpha", on click => {}‹¦, on click => {}›)
 === event.parameters
 component Alpha { event pick(n: int); Button("alpha", on click => pick(1)) }
 component Bravo { Alpha(on pick‹(n)¦(n, m)› => {}) }
+=== event.parameters
+component Alpha { event pick(n: int); Button("alpha", on click => pick(1)) }
+component Bravo { event pick(‹n: int¦n: int, m: int›); Alpha(on «pick») }
+=== event.forward
+component Alpha { ‹event click(); ¦›Button("alpha", on «click») }
 === bind.property
 component Alpha { property a: int; ‹event change(a: int); ¦›Button("$a", on click => ‹change(a + 1)¦{}›) }
 component Bravo { state n = 0; «Alpha(a: bind n)» }
@@ -121,6 +126,8 @@ Column { ‹"${[1].count}"¦[1].count› }
 === view.key
 component Alpha { state n = 0; Button("$n", on click => { n += 1 }) }
 component Bravo { Column { «for a in [1, 2]‹ key a¦› { Alpha(label: "$a") }» } }
+=== component.root
+component Alpha { property a: int; ‹Column { key a { "alpha" } }¦«key a { "alpha" }»› }
 === token.unknown view
 Row(gap: space.‹md¦huge›) { "alpha" }
 === token.no_theme

@@ -465,13 +465,16 @@ impl<'a> Walker<'a> {
         }
     }
 
-    /// `on click(x) => save()` or `on click { … }`
+    /// `on click(x) => save()`, `on click { … }` or `on click`
     pub fn handler(&mut self, handler: &'a Handler) -> Option<Hug> {
         self.tok(T::On);
         self.space();
         self.any();
         if self.next() == T::LParen {
             self.list(T::LParen, T::RParen, &handler.params, |w, _| w.any());
+        }
+        if handler.passed_on {
+            return None;
         }
         self.arrow_or_block(&handler.body, handler.arrow)
     }

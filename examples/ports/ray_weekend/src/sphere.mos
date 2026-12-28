@@ -17,12 +17,12 @@ export struct Sphere {
 
   func bounding_box() -> Aabb {
     let corner = Vec3(radius, radius, radius)
-    return Aabb(center.minus(corner), center.plus(corner))
+    return Aabb(center - corner, center + corner)
   }
 
   /// The `t` of the first hit in `within`.
   func root(ray: Ray, within: Interval) -> float? {
-    let oc = center.minus(ray.origin)
+    let oc = center - ray.origin
     let a = ray.direction.length_squared
     let h = ray.direction.dot(oc)
     let c = oc.length_squared - radius * radius
@@ -38,12 +38,12 @@ export struct Sphere {
   /// What there is to know about the hit at `t`.
   func record(ray: Ray, t: float) -> HitRecord {
     let p = ray.at(t)
-    let outward_normal = p.minus(center).divided(by: radius)
+    let outward_normal = (p - center) / radius
     let front_face = ray.direction.dot(outward_normal) < 0.0
     return HitRecord(
       t: t,
       p: p,
-      normal: if front_face { outward_normal } else { outward_normal.negated },
+      normal: if front_face { outward_normal } else { -outward_normal },
       front_face: front_face,
       material: material,
     )
@@ -98,7 +98,7 @@ test "a sphere is missed beside it, behind the ray and outside of the interval" 
   let ball = Sphere(Point3(0.0, 0.0, -3.0), 1.0, red)
   let forward = Vec3(0.0, 0.0, -1.0)
   expect ball.hit(Ray(Point3(1.01, 0.0, 0.0), forward), ahead) == none
-  expect ball.hit(Ray(Vec3.zero, forward.negated), ahead) == none
+  expect ball.hit(Ray(Vec3.zero, -forward), ahead) == none
   // It goes in at 2 and out at 4. An end doesn't count.
   expect ball.root(Ray(Vec3.zero, forward), Interval(0.0, 2.0)) == none
   expect ball.root(Ray(Vec3.zero, forward), Interval(2.0, 4.0)) == none

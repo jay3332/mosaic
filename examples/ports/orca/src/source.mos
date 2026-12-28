@@ -14,13 +14,13 @@ export func file_name(now: Instant, offset: Duration) -> string {
   let day = date.day_number - Date(date.year, 1, 1).day_number
   // One or two days are left at the end of a year.
   let month = if day >= 364 { '+' } else { char.from_code('A'.code + day / 14) ?? '+' }
-  let part = now.since(date.start(offset)) / 1h / 24.0
+  let part = (now - date.start(offset)) / 1h / 24.0
   let time = (part * 1000000.0).floor().padded(6)
   return "orca-${(date.year % 100).padded(2)}$month${(day % 14 + 1).padded(2)}-$time.orca"
 }
 
 test "the name of a new file" {
-  let name = (date: Date, time: Duration) => file_name(date.start().plus(time), offset: 0s)
+  let name = (date: Date, time: Duration) => file_name(date.start() + time, offset: 0s)
   expect name(Date(2026, 1, 1), 12h) == "orca-26A01-500000.orca"
   expect name(Date(2026, 1, 15), 0s) == "orca-26B01-000000.orca"
   expect name(Date(2026, 12, 30), 6h) == "orca-26Z14-250000.orca"

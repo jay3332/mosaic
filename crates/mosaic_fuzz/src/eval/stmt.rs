@@ -231,8 +231,8 @@ impl Eval<'_> {
                 let whole = self.root(f, on.root)?;
                 let before = read(&whole, &steps)?;
                 self.read_lent(f, &lent, &mut args)?;
-                let (result, after) =
-                    self.call_and_places(f, *func, Vec::new(), args, Some(before))?;
+                let (func, types) = self.chosen(*func, &self.ty(f, &on.ty), Some(&before));
+                let (result, after) = self.call_and_places(f, func, types, args, Some(before))?;
                 let whole = self.root(f, on.root)?;
                 self.set_root(
                     f,

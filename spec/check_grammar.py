@@ -812,6 +812,11 @@ WRONG = [
     (None, "test \"a\"\n  with { b: C() } { }"),
     (None, "service A { event b() }"),
     (None, "component A { B(on click: c()) }"),
+    (None, "component A { B(on click(c)) }"),
+    (None, "component A { event b() -> bool }"),
+    (None, "gesture A { when b { on click } }"),
+    (None, "component A { key a }"),
+    (None, "component A { B() key a }"),
     (None, "component A { B(on click = c()) }"),
     (None, "component A { B(c: ) }"),
     (None, "component A { B(,) }"),
@@ -851,6 +856,8 @@ WRONG = [
 
 # Right programs that are easy to get wrong.
 RIGHT = [
+    "component A { B(on click); C(a: 1, on click, on change,); D(on click => b(), on c) }",
+    "component A { key a.b { B() } key (a, b) { B() } B() key 1 { } key .c { } if key { \"x\" }; key.d(); key(1); key = 2 }",
     "struct A { func +(b: A) -> A = b func -() -> A = self; func |(b: A) -> A = b func /(b: A) -> A = b }",
     "trait A { static const func *(b: Self) -> Self func ! () -> Self }",
     "const a = - 5 % 3 + b%c",

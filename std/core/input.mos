@@ -184,6 +184,9 @@ export struct Key {
   /// as Shift is for `>` on many keyboards.
   func shortcut(text: string) -> bool =
     command && (base == text && !modifiers.alt || self.text == text && self.text != base)
+  /// True when this character is typed: `k.types("n")`, but not Command+N, Control+N or Meta+N. Alt may be held, because some keyboards need it
+  /// for signs such as `@`.
+  func types(text: string) -> bool = self.text == text && !command && !modifiers.control && !modifiers.meta
 }
 
 /// Where a `Scroll` is.

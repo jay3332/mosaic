@@ -567,6 +567,22 @@ component Save {
 "#,
     ),
     error(
+        "event.forward",
+        "There is no event to pass this one on to",
+        "`on save` alone calls the event `save` of the component where it is written. Without such an event, say what happens: `on save => …`. A handler for `key` always needs that, because it answers whether the key is used.",
+        r#"
+component Editor {
+  Button(on click) { "Save" }
+}
+"#,
+        r#"
+component Editor {
+  event click()
+  Button(on click) { "Save" }
+}
+"#,
+    ),
+    error(
         "event.parameters",
         "The handler takes more than the event brings",
         "A handler can leave out parameters, but not have more than the event.",
@@ -639,6 +655,29 @@ component Save {
 component Save {
   event save()
   Button(on click => save()) { "Save" }
+}
+"#,
+    ),
+    warning(
+        "focus.no_view",
+        "Nothing here has this `id`",
+        "`focus.to` looks among the views that the component writes itself, and at the outermost views of the components that it uses. An `id` inside of another component belongs to that one. If there is none, nothing gets the focus. Nothing is said about a component with an `id` that is computed, or whose own `id` can come from outside.",
+        r#"
+component Search {
+  consume focus
+  Column {
+    Box(id: "query", focusable: true) { "Search" }
+    Button(on click => focus.to("qeury")) { "Look for something" }
+  }
+}
+"#,
+        r#"
+component Search {
+  consume focus
+  Column {
+    Box(id: "query", focusable: true) { "Search" }
+    Button(on click => focus.to("query")) { "Look for something" }
+  }
 }
 "#,
     ),

@@ -16,7 +16,7 @@ export const reach: Interval = Interval(0.5, 40.0)
 
 export extend Camera {
   /// From what it looks at.
-  computed distance: float = lookfrom.minus(lookat).length
+  computed distance: float = (lookfrom - lookat).length
 
   /// Stands where `first` does. Its size and its bounces are about the picture, and stay.
   func back_to(first: Camera) -> Camera = first.with(image_width: image_width, max_depth: max_depth)
@@ -26,38 +26,38 @@ export extend Camera {
   /// It stays between the height of what it looks at and nearly right above that. So it never gets below the ground, and `vup` is never the
   /// direction in which it looks, for then there would be no left and right.
   func turned(across: deg, up: deg) -> Camera {
-    let from = lookfrom.minus(lookat)
+    let from = lookfrom - lookat
     let flat = from.x.hypot(from.z)
     let side = from.x.atan2(from.z) + across
     let height = (from.y.atan2(flat) + up).clamp(0deg, 85deg)
     let direction = Vec3(height.cos() * side.sin(), height.sin(), height.cos() * side.cos())
-    return self.with(lookfrom: lookat.plus(direction.scaled(distance)))
+    return self.with(lookfrom: lookat + distance * direction)
   }
 
   /// Goes to a distance that is `ratio` times as large. What is sharp stays so.
   func nearer(ratio: float) -> Camera {
-    let from = lookfrom.minus(lookat)
+    let from = lookfrom - lookat
     let real = reach.clamp(distance * ratio) / distance
-    return self.with(lookfrom: lookat.plus(from.scaled(real)), focus_dist: sharpness.clamp(focus_dist * real))
+    return self.with(lookfrom: lookat + real * from, focus_dist: sharpness.clamp(focus_dist * real))
   }
 
   /// Goes sideways and up without turning, by parts of what one sees from top to bottom. What it looks at stays above the ground.
   func moved(right: float, up: float) -> Camera {
-    let w = lookfrom.minus(lookat).unit
+    let w = (lookfrom - lookat).unit
     let u = vup.cross(w).unit
     let seen = 2.0 * (vfov / 2).tan() * distance
-    let by = u.scaled(right * seen).plus(w.cross(u).scaled(up * seen))
-    let to = lookat.plus(by)
+    let by = right * seen * u + up * seen * w.cross(u)
+    let to = lookat + by
     let goal = Point3(to.x, max(to.y, 0.0), to.z)
-    return self.with(lookat: goal, lookfrom: lookfrom.plus(goal.minus(lookat)))
+    return self.with(lookat: goal, lookfrom: lookfrom + (goal - lookat))
   }
 
   /// Makes sharp what is seen at a place in the picture, from 0 to 1 across and down. Nothing changes where there is only sky.
   func focused<W: Hittable>(x: float, y: float, world: W) -> Camera {
     let seen = viewport()
     let (i, j) = (x * float(image_width) - 0.5, y * float(image_height) - 0.5)
-    let place = seen.pixel00_loc.plus(seen.pixel_delta_u.scaled(i)).plus(seen.pixel_delta_v.scaled(j))
-    let ray = Ray(lookfrom, place.minus(lookfrom))
+    let place = seen.pixel00_loc + i * seen.pixel_delta_u + j * seen.pixel_delta_v
+    let ray = Ray(lookfrom, place - lookfrom)
     // What is sharp now is hit at 1.
     let rec = world.hit(ray, Interval(0.001, float.infinity)) else { return self }
     return self.with(focus_dist: sharpness.clamp(focus_dist * rec.t))
@@ -67,7 +67,7 @@ export extend Camera {
 /// Ten steps in front of the middle, and at its height.
 const front: Camera = Camera(lookfrom: Point3(0.0, 0.0, 10.0), lookat: Vec3.zero, vfov: 90deg)
 
-func is_near(a: Vec3, b: Vec3) -> bool = a.minus(b).length < 1e-9
+func is_near(a: Vec3, b: Vec3) -> bool = (a - b).length < 1e-9
 
 test "turning goes around what the camera looks at" {
   expect is_near(front.turned(90deg, 0deg).lookfrom, Point3(10.0, 0.0, 0.0))

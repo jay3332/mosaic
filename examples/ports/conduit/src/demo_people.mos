@@ -39,7 +39,7 @@ export func demo_people() -> List<Person> = [
 ]
 
 /// `days` before now.
-export func ago(now: Instant, days: float) -> Instant = now.plus(-24h * days)
+export func ago(now: Instant, days: float) -> Instant = now - 24h * days
 
 export func demo_remarks(now: Instant) -> List<Remark> = [
   Remark(

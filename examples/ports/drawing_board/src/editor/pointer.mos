@@ -55,7 +55,7 @@ export extend Editor {
           return
         }
         grab.has_moved = true
-        camera = camera.scrolled(by: touch.place.minus(grab.last))
+        camera = camera.scrolled(by: touch.place - grab.last)
         grab.last = touch.place
       }
       case pressing => pull_selection(touch)

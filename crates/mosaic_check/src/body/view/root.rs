@@ -219,13 +219,15 @@ impl<'a> Body<'_, 'a> {
         match &stmt.kind {
             StmtKind::Expr(e) => self.count_expr(e),
             StmtKind::Provide { body, .. } => self.count_block(body),
-            StmtKind::For { .. } => {
+            StmtKind::For { iter, key, .. } => {
                 let word = Span::new(stmt.span.file, stmt.span.start, stmt.span.start + 3);
-                let diagnostic = Diagnostic::error(
-                    "component.root",
-                    word,
-                    "a loop can show many views or none, and a component has one root view",
-                );
+                let is_key = key.as_ref().is_some_and(|key| ast::is_key_view(iter, key));
+                let message = if is_key {
+                    "`key` makes other views when its value changes, and the root view of a component stays"
+                } else {
+                    "a loop can show many views or none, and a component has one root view"
+                };
+                let diagnostic = Diagnostic::error("component.root", word, message);
                 let diagnostic = self.in_column(diagnostic, stmt.span, "Column");
                 self.report(diagnostic);
                 false

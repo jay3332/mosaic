@@ -522,7 +522,11 @@ impl<'a> Body<'_, 'a> {
                 let info = &self.c.funcs[func];
                 let (def, sig) = (info.def, info.sig.clone());
                 let ty = sig.map(|sig| self.c.subst(sig.ret, &args, Some(on)));
-                (ChoiceKind::Func, ty, def)
+                let kind = match self.c.is_const_of_trait(func) {
+                    true => ChoiceKind::Const,
+                    false => ChoiceKind::Func,
+                };
+                (kind, ty, def)
             }
             Candidate::With(_, on) => (ChoiceKind::Func, Some(on), None),
             Candidate::CaseName(..) => (ChoiceKind::Computed, Some(TypeTable::STR), None),

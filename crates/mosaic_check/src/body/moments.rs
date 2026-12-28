@@ -48,7 +48,7 @@ impl Body<'_, '_> {
         Err(Box::new((left, right)))
     }
 
-    fn is_moment(&self, ty: TyId) -> bool {
+    pub(super) fn is_moment(&self, ty: TyId) -> bool {
         let instant = self.c.lang.structs.get(&Symbol::new("Instant"));
         instant.is_some_and(|id| matches!(self.c.kind(ty), Ty::Struct(of, _) if of == id))
     }

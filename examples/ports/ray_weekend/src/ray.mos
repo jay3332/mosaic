@@ -7,7 +7,7 @@ export struct Ray {
   origin: Point3
   direction: Vec3
 
-  func at(t: float) -> Point3 = origin.plus(direction.scaled(t))
+  func at(t: float) -> Point3 = origin + t * direction
 }
 
 test "at goes along the direction, also back" {

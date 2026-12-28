@@ -448,6 +448,9 @@ impl Parser<'_> {
                     self.event_without_parens(name);
                     Vec::new()
                 };
+                if self.at(T::Arrow) && self.same_line() && self.prev.kind == T::RParen {
+                    self.event_result();
+                }
                 let kind = MemberKind::Event {
                     name,
                     optional,
@@ -901,6 +904,21 @@ impl Parser<'_> {
                 format!("an event has parentheses: `event {}()`", name.name),
             )
             .fix(FixStatus::Certain, "add `()`", at, "()"),
+        );
+    }
+
+    /// `event step(k: Key) -> bool`, at `->`
+    #[cold]
+    fn event_result(&mut self) {
+        let (before, start) = (self.prev.span.end, self.tok.span.start);
+        self.bump();
+        self.ty_after("`->`");
+        let span = self.span_from(start);
+        let edit = self.edit(before, span.end, "");
+        self.report(
+            Diagnostic::error("syntax.event_result", span, "an event has no result")
+                .note("it says that something happened, and maybe nobody listens; the owner answers with what it gives as a property")
+                .fix_edits(FixStatus::Likely, "leave out the result", vec![edit]),
         );
     }
 

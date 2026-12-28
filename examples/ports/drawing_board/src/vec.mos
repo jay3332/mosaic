@@ -10,10 +10,12 @@ export struct Vec {
   /// How far it is from the origin.
   computed length: float = (x * x + y * y).sqrt()
 
-  func plus(other: Vec) -> Vec = Vec(x + other.x, y + other.y)
-  func minus(other: Vec) -> Vec = Vec(x - other.x, y - other.y)
-  func times(by: float) -> Vec = Vec(x * by, y * by)
-  func distance(other: Vec) -> float = minus(other).length
+  func +(other: Vec) -> Vec = Vec(x + other.x, y + other.y)
+  func -(other: Vec) -> Vec = Vec(x - other.x, y - other.y)
+  func -() -> Vec = Vec(-x, -y)
+  func *(by: float) -> Vec = Vec(x * by, y * by)
+  func /(by: float) -> Vec = self * (1.0 / by)
+  func distance(other: Vec) -> float = (self - other).length
   func distance_squared(other: Vec) -> float = (x - other.x) * (x - other.x) + (y - other.y) * (y - other.y)
   func dot(other: Vec) -> float = x * other.x + y * other.y
   func cross(other: Vec) -> float = x * other.y - y * other.x
@@ -46,21 +48,21 @@ export struct Segment {
 
   /// How far a place is from it.
   func distance(place: Vec) -> float {
-    let way = to.minus(from)
+    let way = to - from
     let squared = way.dot(way)
     if squared == 0.0 { return place.distance(from) }
-    let t = (place.minus(from).dot(way) / squared).clamp(0.0, 1.0)
-    return place.distance(from.plus(way.times(t)))
+    let t = ((place - from).dot(way) / squared).clamp(0.0, 1.0)
+    return place.distance(from + t * way)
   }
 
   /// Where another one crosses it.
   func crossing(other: Segment) -> Vec? {
-    let (a, b) = (to.minus(from), other.to.minus(other.from))
+    let (a, b) = (to - from, other.to - other.from)
     let across = a.cross(b)
     if across == 0.0 { return none }
-    let start = other.from.minus(from)
+    let start = other.from - from
     let (t, u) = (start.cross(b) / across, start.cross(a) / across)
-    return if t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0 { from.plus(a.times(t)) } else { none }
+    return if t >= 0.0 && t <= 1.0 && u >= 0.0 && u <= 1.0 { from + t * a } else { none }
   }
 
   /// How far another one is from it, where they are closest.

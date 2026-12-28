@@ -1,16 +1,14 @@
 //! The page to choose a game from. Every picture is painted by the game itself.
 
 import frame.midend.{Midend}
-import frame.puzzle.{Params, Puzzle}
+import frame.puzzle.{Puzzle}
 import frame.saving.{SaveError, game_from}
 import icons.{net_icon, pattern_icon, tents_icon, untangle_icon}
-import net.net.{Net, NetHand}
-import net.params.{NetParams}
-import pattern.pattern.{Pattern, PatternHand, PatternParams}
+import net.net.{Net}
+import pattern.pattern.{Pattern}
 import table.{game_key}
-import tents.params.{TentsParams}
-import tents.tents.{Tents, TentsHand}
-import untangle.untangle.{Untangle, UntangleHand, UntangleParams}
+import tents.tents.{Tents}
+import untangle.untangle.{Untangle}
 
 export component Shelf {
   Scroll(width: .fill, height: .fill) {
@@ -24,16 +22,16 @@ export component Shelf {
         )
       }
       Grid(columns: if self.width >= 800px { 4 } else { 2 }, gap: space.lg, width: .fill) {
-        GameCard<NetParams, Net, NetHand>(text: net_icon)
-        GameCard<PatternParams, Pattern, PatternHand>(text: pattern_icon)
-        GameCard<TentsParams, Tents, TentsHand>(text: tents_icon)
-        GameCard<UntangleParams, Untangle, UntangleHand>(text: untangle_icon)
+        GameCard<Net>(text: net_icon)
+        GameCard<Pattern>(text: pattern_icon)
+        GameCard<Tents>(text: tents_icon)
+        GameCard<Untangle>(text: untangle_icon)
       }
     }
   }
 }
 
-component GameCard<P: Params, S: Puzzle<P, U>, U> {
+component GameCard<S: Puzzle> {
   /// A saved game for the picture, until the player has one.
   property text: string
   consume router
@@ -47,7 +45,7 @@ component GameCard<P: Params, S: Puzzle<P, U>, U> {
     height: .fill,
   ) {
     Column(gap: space.md, width: .fill) {
-      Small<P, S, U>(text: last ?? text)
+      Small<S>(text: last ?? text)
       Column(gap: space.xs) {
         Text(about.name, font: font.heading)
         Text(about.short, color: color.text_muted)
@@ -57,10 +55,10 @@ component GameCard<P: Params, S: Puzzle<P, U>, U> {
 }
 
 /// A saved game as a small picture.
-export component Small<P: Params, S: Puzzle<P, U>, U> {
+export component Small<S: Puzzle> {
   property text: string
 
-  let opened: Result<Midend<P, S, U>, SaveError> = game_from(text)
+  let opened: Result<Midend<S>, SaveError> = game_from(text)
   if let .ok(game) = opened {
     let (across, down) = game.position.extent()
     Box(width: .fill, aspect: across / down) { game.position.picture(game.scene) }

@@ -83,7 +83,7 @@ component PageSlider {
   property page: int
   property pages: int
   event page_change(page: int)
-  computed part = 1x * (float(page) / float(pages))
+  computed part = Ratio.of(page, pages)
 
   func go(to: int) { page_change(to.clamp(1, pages)) }
 
@@ -201,7 +201,7 @@ export component App {
 
 ![Three titles below each other, the first one on a blue ground, and a small gray line about keys](book-keys.png)
 
-- A handler around a field gets a letter before it is typed. If it answers `true` to `k.text == "b"`, nobody can write a "b" in that field. Use a `k.shortcut(…)` there.
+- `k.types("b")` asks for a letter alone, without Command or Control. A handler around a field gets a letter before it is typed. If it answers `true` to `k.types("b")`, nobody can write a "b" in that field. Use a `k.shortcut(…)` there.
 - A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there.
 - `focus_group: .vertical` on a container makes a list one stop for Tab, and the arrow keys go through what is inside. Menus and tabs of the library do that.
 - `focus.to("name")` moves the focus to the view with `id: "name"`: to the first field with a mistake, or to what comes after such a button. `focus` is a service: write `consume focus` in the component, as in [the next chapter](10-shared-state.md).

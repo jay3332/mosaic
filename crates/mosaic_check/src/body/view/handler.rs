@@ -68,6 +68,10 @@ impl<'a> Body<'_, 'a> {
                     b.store(bound, types[0], &mut stmts);
                 }
                 match ast {
+                    Some(ast) if ast.passed_on => {
+                        let code = b.pass_on(event, types, is_key, ast);
+                        b.sequence(stmts, Some(code), span)
+                    }
                     Some(ast) => b.handler_code(ast, is_key, gives, waits.returns, stmts),
                     None => b.sequence(stmts, None, span),
                 }

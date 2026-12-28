@@ -1,0 +1,73 @@
+//! Constants that belong to a trait.
+
+trait Shape {
+  /// How many sides it has.
+  const sides: int
+  const name: string = "shape"
+  const corners: int = Self.sides
+  func area() -> float
+  func about() -> string = "${Self.name} with ${Self.sides} sides"
+}
+
+struct Square { side: float }
+struct Circle { radius: float }
+
+extend Square: Shape {
+  const sides = 4
+  const name = "square"
+  func area() -> float = side * side
+}
+
+extend Circle: Shape {
+  const sides: int = 0
+  const corners: int = Self.sides + 1
+  func area() -> float = 3.0 * radius * radius
+}
+
+func corners<T: Shape>(of: List<T>) -> int = of.count * T.corners
+const func half<T: Shape>() -> int = T.sides / 2
+
+const both = Square.sides + Circle.corners
+const halves = half<Square>()
+
+trait Zero {
+  const nothing: Self
+  func more(other: Self) -> Self
+}
+extend int: Zero {
+  const nothing = 0
+  func more(other: int) -> int = self + other
+}
+extend string: Zero {
+  const nothing = ""
+  func more(other: string) -> string = self + other
+}
+extend<A: Zero> List<A>: Zero {
+  const nothing: List<A> = [A.nothing]
+  func more(other: List<A>) -> List<A> = concat(other)
+}
+
+func all<T: Zero>(of: List<T>) -> T = of.fold(T.nothing, (sum, x) => sum.more(x))
+
+test "a type gives the constants of its trait" {
+  expect Square.sides == 4
+  expect Circle.name == "shape"
+  expect Square.corners == 4
+  expect Circle.corners == 1
+  expect both == 5
+}
+
+test "a function with a type parameter reads them" {
+  expect corners([Square(2.0), Square(1.0)]) == 8
+  expect corners([Circle(1.0)]) == 1
+  expect Square(3.0).about() == "square with 4 sides"
+  expect Circle(1.0).about() == "shape with 0 sides"
+  expect halves == 2
+}
+
+test "a constant of the type itself" {
+  expect all([1, 2, 3]) == 6
+  expect all(["a", "b"]) == "ab"
+  expect all([[1], [2]]) == [0, 1, 2]
+  expect all<int>([]) == 0
+}

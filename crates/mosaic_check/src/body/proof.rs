@@ -3,7 +3,7 @@
 //! [`Flow`] holds the facts of the path that is being checked, and [`Reader`] says what they are about: it turns lowered
 //! expressions into terms of [`crate::refine`]. Nothing of this runs in projects without refinement types.
 
-use mosaic_base::{Diagnostic, Span};
+use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{
     CellId, CellKind, Const, Conversion, Expr, ExprKind, Iter, LocalId, Pattern, PatternVar, Place,
     PlaceRoot, PlaceStep, RefinedId, StmtKind, Ty, TyId, TypeTable, UnaryOp,
@@ -18,7 +18,7 @@ use crate::comps::Change;
 use crate::consts::PendingProof;
 use crate::hash::Map;
 use crate::refine::{
-    Compare, Facts, Kind, Misfit, Number, Range, Stability, Term, Terms, Verdict, fits,
+    Compare, Facts, Kind, Misfit, Number, Part, Range, Stability, Term, Terms, Verdict, fits,
 };
 
 /// The facts at the place that is being checked.
@@ -62,9 +62,9 @@ impl Flow {
         self.cells.get(&cell).copied()
     }
 
-    /// Ends the facts about a variable.
-    pub fn forget(&mut self, terms: &Terms, variable: Term) {
-        self.facts.forget(terms, variable);
+    /// Ends the facts about a part of a variable.
+    pub fn forget(&mut self, terms: &Terms, part: &Part) {
+        self.facts.forget(terms, part);
     }
 
     /// Goes on after branches that started with `before`. Only those whose end is reached are given.
@@ -136,13 +136,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Gives a cell of the component a name in the facts.
-    pub(super) fn track_cell(
-        &mut self,
-        cell: CellId,
-        name: mosaic_base::Symbol,
-        ty: TyId,
-        change: Change,
-    ) {
+    pub(super) fn track_cell(&mut self, cell: CellId, name: Symbol, ty: TyId, change: Change) {
         if !self.flow.on || self.flow.cells.contains_key(&cell) {
             return;
         }
@@ -339,42 +333,20 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let value = value.map(|v| self.value_term(v));
-        let mut reader = self.reader();
+        let reader = self.reader();
         let root = match place.root {
             PlaceRoot::Local(local) => reader.locals.get(&local).copied(),
             PlaceRoot::Cell(cell) => reader.cells.get(&cell).copied(),
         };
-        let Some(root) = root else {
-            return;
-        };
-        // Only paths of fields have a type that is known here; an item is found by its position.
-        let mut target = root;
-        let mut is_exact = true;
-        for step in &place.path {
-            match step {
-                PlaceStep::Field(i) => {
-                    target = reader.c.terms.unknown(
-                        format!(".{i}").as_str(),
-                        &[target],
-                        Kind::Other,
-                        None,
-                    );
-                    is_exact = false;
-                }
-                PlaceStep::Index(at) | PlaceStep::Key(at) => {
-                    let at = reader.term(at);
-                    target = reader
-                        .c
-                        .terms
-                        .unknown("[]", &[target, at], Kind::Other, None);
-                    is_exact = false;
+        match (root, value) {
+            (Some(root), Some(value)) if place.path.is_empty() => {
+                self.flow.facts.set(&mut self.c.terms, root, value);
+            }
+            _ => {
+                if let Some(part) = self.part_at(place) {
+                    self.flow.facts.forget(&self.c.terms, &part);
                 }
             }
-        }
-        let terms = &mut self.c.terms;
-        match value {
-            Some(value) if is_exact => self.flow.facts.set(terms, target, value),
-            _ => self.flow.facts.forget(terms, root),
         }
     }
 
@@ -437,29 +409,40 @@ impl<'a> Body<'_, 'a> {
         if !self.flow.on {
             return;
         }
-        let mut others = false;
-        for name in &assigned.names {
-            let found = self.names.iter().rev().find(|(n, _)| n == name);
-            match found {
-                Some((_, LocalName::Var(var))) => {
-                    if let Some(term) = self.flow.vars.get(var) {
-                        self.flow.facts.forget(&self.c.terms, *term);
-                    }
+        let mut others = assigned.is_self;
+        if assigned.is_self {
+            self.forget_named(self.self_var, &[]);
+        }
+        for (name, fields) in &assigned.places {
+            let found = name.and_then(|name| self.names.iter().rev().find(|(n, _)| *n == name));
+            match (name, found) {
+                (_, Some((_, LocalName::Var(var)))) => self.forget_named(Some(*var), fields),
+                (_, Some(_)) => {}
+                (None, None) => {
+                    others = true;
+                    self.forget_named(self.self_var, fields);
                 }
-                Some(_) => {}
-                None => others = true,
+                // A field of `self`, or a state.
+                (Some(name), None) => {
+                    others = true;
+                    let fields: Vec<Symbol> = [*name].into_iter().chain(fields.clone()).collect();
+                    self.forget_named(self.self_var, &fields);
+                }
             }
         }
-        if others || assigned.is_self {
-            if let Some(term) = self.self_var.and_then(|v| self.flow.vars.get(&v)) {
-                self.flow.facts.forget(&self.c.terms, *term);
-            }
-            if self.inside.is_some() {
-                self.flow.facts.effect(&self.c.terms);
-            }
-        }
-        if self.inside.is_some() && (assigned.waits || self.calls_may_change(assigned)) {
+        if self.inside.is_some() && (others || assigned.waits || self.calls_may_change(assigned)) {
             self.flow.facts.effect(&self.c.terms);
+        }
+    }
+
+    /// Ends the facts about a field of a variable, as the text of the program names it.
+    fn forget_named(&mut self, var: Option<VarId>, fields: &[Symbol]) {
+        let Some((var, term)) = var.and_then(|var| Some((var, *self.flow.vars.get(&var)?))) else {
+            return;
+        };
+        let ty = self.vars[var].ty;
+        if let Some(part) = self.part_named(term, ty, fields) {
+            self.flow.facts.forget(&self.c.terms, &part);
         }
     }
 

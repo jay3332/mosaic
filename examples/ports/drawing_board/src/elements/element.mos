@@ -236,7 +236,7 @@ export struct Element {
   /// left and top to 1 at the right and bottom.
   func sized(width: float, height: float, keeps: Vec) -> Element {
     let still = Vec(x + self.width * keeps.x, y + self.height * keeps.y).turned(box.center, angle)
-    let center = Vec((0.5 - keeps.x) * width, (0.5 - keeps.y) * height).turned(.zero, angle).plus(still)
+    let center = Vec((0.5 - keeps.x) * width, (0.5 - keeps.y) * height).turned(.zero, angle) + still
     return self.with(x: center.x - width / 2.0, y: center.y - height / 2.0, width: width, height: height)
   }
 
@@ -262,7 +262,7 @@ export func is_transparent(color: string) -> bool {
 /// The points so that the first is the origin, and how far that moved them.
 export func normalized(points: List<Vec>) -> (List<Vec>, Vec) {
   let first = points.first ?? .zero
-  return (if first == .zero { points } else { points.map(p => p.minus(first)) }, first)
+  return (if first == .zero { points } else { points.map(p => p - first) }, first)
 }
 
 /// The size of a box around some points.
@@ -280,7 +280,7 @@ export func rescaled(points: List<Vec>, width: float, height: float, keeps_corne
   // Lines of two points are never moved, so that the first point stays the origin.
   if !keeps_corner || points.count == 2 { return scaled }
   let now = Bounds.around(scaled)
-  return scaled.map(p => p.plus(Vec(old.left - now.left, old.top - now.top)))
+  return scaled.map(p => p + Vec(old.left - now.left, old.top - now.top))
 }
 
 test "a diamond has whole corners" {

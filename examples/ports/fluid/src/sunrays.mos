@@ -47,15 +47,15 @@ func blurred(field: Field<float>) -> Field<float> {
 }
 
 test "without smoke, the light is the same everywhere" {
-  let rays = sunrays(Raster(8, 8).filled(.zero()), Settings(sunrays_resolution: 8), 1.0)
+  let rays = sunrays(Raster(8, 8).filled(.zero), Settings(sunrays_resolution: 8), 1.0)
   // 0.7 times one at the point itself, and 1 + 0.95 + 0.95² and so on for the 16 steps.
   for ray in rays.cells { expect (ray - 8.5382264).abs() < 0.0000002 }
-  let weak = sunrays(Raster(8, 8).filled(.zero()), Settings(sunrays_resolution: 8, sunrays_weight: 0.5), 1.0)
+  let weak = sunrays(Raster(8, 8).filled(.zero), Settings(sunrays_resolution: 8, sunrays_weight: 0.5), 1.0)
   expect (weak.cells[0] - (0.7 + 7.8382264 / 2.0)).abs() < 0.0000002
 }
 
 test "smoke throws a shadow away from the middle" {
-  let smoke = Raster(32, 32).from((x, _) => if x > 0.65 && x < 0.75 { Light(1.0, 1.0, 1.0) } else { .zero() })
+  let smoke = Raster(32, 32).from((x, _) => if x > 0.65 && x < 0.75 { Light(1.0, 1.0, 1.0) } else { .zero })
   let rays = sunrays(smoke, Settings(sunrays_resolution: 32), 1.0)
   let row = rays.cells.slice(16 * 32, 17 * 32)
   // In front of the smoke, inside of it, behind it, and on the other side.

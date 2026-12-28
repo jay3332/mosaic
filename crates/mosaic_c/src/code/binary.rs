@@ -143,6 +143,14 @@ impl<'p> Fun<'_, 'p> {
         {
             return val;
         }
+        if matches!(op, BinaryOp::Eq | BinaryOp::Ne)
+            && let Some(ty) = self.held(a).or_else(|| self.held(b))
+            && self.fits(a, ty)
+            && self.fits(b, ty)
+        {
+            let vals = self.operands(&[(a, Want::Held(ty)), (b, Want::Held(ty))]);
+            return self.equal(op, &vals[0], &vals[1], ty);
+        }
         let vals = self.operands(&[(a, Want::Lent), (b, Want::Lent)]);
         self.operate(op, &vals[0], a.ty, &vals[1], b, whole)
     }

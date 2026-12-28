@@ -94,7 +94,7 @@ export struct Sketcher {
     let bow_x = miss(largest_miss * (to.y - from.y) / 200.0, gain)
     let bow_y = miss(largest_miss * (from.x - to.x) / 200.0, gain)
     let start = if hand.keeps_corners { from } else { near(from, by, gain) }
-    let way = to.minus(from)
+    let way = to - from
     let one = Vec(bow_x + from.x + way.x * bend_at, bow_y + from.y + way.y * bend_at)
     let two = Vec(bow_x + from.x + 2.0 * way.x * bend_at, bow_y + from.y + 2.0 * way.y * bend_at)
     let out = near(one, by, gain)

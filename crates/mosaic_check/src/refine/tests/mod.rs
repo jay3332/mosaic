@@ -321,7 +321,18 @@ fn paths_are_places() {
     at.assume(speed, Compare::Eq, 1);
     at.facts.set(&mut at.terms, volume, seven);
     assert!(at.follows(volume, Compare::Eq, 7));
-    // Everything about the variable has ended.
+    // Another field keeps its value.
+    assert!(at.follows(speed, Compare::Eq, 1));
+    // But nothing is known about a value that was made of both.
+    let sum = at.terms.unknown("sum", &[player], INT, None);
+    at.assume(sum, Compare::Eq, 8);
+    at.facts.set(&mut at.terms, volume, seven);
+    assert!(!at.follows(sum, Compare::Eq, 8));
+    // player = other changes all fields.
+    let other = at
+        .terms
+        .declare("other", Kind::Other, Stability::Fixed, None);
+    at.facts.set(&mut at.terms, player, other);
     assert!(!at.follows(speed, Compare::Eq, 1));
     // let i = 2; rows[i] = 7 is about rows[2] too.
     let rows = at

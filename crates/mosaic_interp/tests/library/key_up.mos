@@ -129,3 +129,13 @@ test "the outermost view gets keys without a focus, and the key is as it was" {
   view.type("x")
   expect view.by_id("log").text == "[ ][s]"
 }
+
+test "a letter is typed without the shortcut key" {
+  let n = Key(named: .character, text: "n", base: "n")
+  expect n.types("n") && !n.types("N") && !n.types("")
+  expect Key(named: .character, text: "N", base: "n", modifiers: Modifiers(shift: true)).types("N")
+  expect Key(named: .character, text: "@", base: "q", modifiers: Modifiers(alt: true)).types("@")
+  expect !n.with(command: true).types("n")
+  expect !n.with(modifiers: Modifiers(control: true)).types("n")
+  expect !n.with(modifiers: Modifiers(meta: true)).types("n")
+}

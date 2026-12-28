@@ -204,7 +204,7 @@ component Page {
 >>   fix (likely): use `name` to tell the items apart: 19:22 `` -> ` key name`
 >> view.key 22:22 `b`: a `Bad` can't tell items apart, because its values can't be compared
 >> view.key 23:5 `for b in bad`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
->>   note: write `key` and something that is different for each item
+>>   note: give `Bad` an `id` that stays the same when the rest changes, and write `key b.id`
 >> warning name.unused 23:9 `b`: nothing uses the name `b`
 >>   fix (certain): use `_` where a value isn't needed: 23:9 `b` -> `_`
 >> view.key 24:5 `for (i, item) in items.enumerated()`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
@@ -832,3 +832,76 @@ component Page {
 >>   fix (likely): use `item` to tell the items apart: 9:22 `` -> ` key item`
 >> view.key 10:5 `for item in items`: this shows `D`, which holds `C`, and so on to `Counter`, which has the state `n`, and nothing says which item it belongs to
 >>   fix (likely): use `item` to tell the items apart: 10:22 `` -> ` key item`
+
+## views with a key of their own
+component Counter { state n = 0; Button("$n", on click => n += 1) }
+component Page {
+  property id: int
+  property act: () -> void
+  Column {
+    key id { Counter(); "a" }
+    key (id, "b") { Counter() }
+    key idd { "a" }
+    key act { "a" }
+  }
+}
+component Rooted {
+  property id: int
+  key id { Counter() }
+}
+func show(id: int) {
+  key id { print("a") }
+}
+>> name.unknown 8:9 `idd`: there is no name `idd` here
+>>   fix (likely): use `id`: 8:9 `idd` -> `id`
+>> view.key 9:9 `act`: a `() -> void` can't tell items apart, because its values can't be compared
+>> component.root 14:3 `key`: `key` makes other views when its value changes, and the root view of a component stays
+>>   fix (likely): put it all into a `Column`: 14:3 `key id { Counter() }` -> `Column {\n    key id { Counter() }\n  }`
+>> statement.key 17:7 `id`: `key` makes views anew when its value changes, and there are none here
+
+## what tells items apart
+component Memory { state n = 0; Text("$n", on click => n += 1) }
+enum Kind { case first, case second }
+struct Song { id: int, title: string }
+struct Entry { song: Song, count: int }
+struct Pair { one: Song, other: Song }
+struct Step { title: string }
+component Page {
+  property entries: List<Entry>
+  property pairs: List<Pair>
+  property steps: List<Step>
+  property parts: List<(int, Song)>
+  property kinds: List<Kind>
+  property days: List<Date>
+  property shares: List<float>
+  Column {
+    for x in entries { Memory() }
+    for (i, x) in entries.enumerated() { Memory(); "$i" }
+    for x in pairs { Memory() }
+    for x in steps { Memory() }
+    for x in parts { Memory() }
+    for x in kinds { Memory() }
+    for x in days { Memory() }
+    for x in shares { Memory(); "$x" }
+  }
+}
+>> view.key 16:5 `for x in entries`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x.song.id` to tell the items apart: 16:21 `` -> ` key x.song.id`
+>> view.key 17:5 `for (i, x) in entries.enumerated()`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x.song.id` to tell the items apart: 17:39 `` -> ` key x.song.id`
+>> view.key 18:5 `for x in pairs`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   note: give `Pair` an `id` that stays the same when the rest changes, and write `key x.id`
+>> warning name.unused 18:9 `x`: nothing uses the name `x`
+>>   fix (certain): use `_` where a value isn't needed: 18:9 `x` -> `_`
+>> view.key 19:5 `for x in steps`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   note: give `Step` an `id` that stays the same when the rest changes, and write `key x.id`
+>> warning name.unused 19:9 `x`: nothing uses the name `x`
+>>   fix (certain): use `_` where a value isn't needed: 19:9 `x` -> `_`
+>> view.key 20:5 `for x in parts`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x.1.id` to tell the items apart: 20:19 `` -> ` key x.1.id`
+>> view.key 21:5 `for x in kinds`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 21:19 `` -> ` key x`
+>> view.key 22:5 `for x in days`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   fix (likely): use `x` to tell the items apart: 22:18 `` -> ` key x`
+>> view.key 23:5 `for x in shares`: this shows `Memory`, which has the state `n`, and nothing says which item it belongs to
+>>   note: write `key` and something that is different for each item

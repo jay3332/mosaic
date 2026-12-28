@@ -221,7 +221,7 @@ func double(n: int?) -> int {
     error(
         "statement.key",
         "Only views have keys",
-        "`key` tells views of a list apart when the list changes. In a function, a `for` just runs its block for each item.",
+        "`key` tells views of a list apart when the list changes. In a function, a `for` just runs its block for each item, and there is nothing that `key e { … }` could make anew.",
         r#"
 func sum(numbers: List<int>) -> int {
   var total = 0

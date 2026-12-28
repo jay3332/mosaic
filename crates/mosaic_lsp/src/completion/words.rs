@@ -277,6 +277,11 @@ const VIEWS: &[Word] = &[
         "provide $0 {\n}",
         "Another value of a context for everything inside",
     ),
+    word(
+        "key",
+        "key $0 {\n}",
+        "Views that are made anew when a value changes",
+    ),
 ];
 
 /// Settings of an app, with their type.

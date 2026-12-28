@@ -33,6 +33,7 @@ impl<'a> Checker<'a> {
             module: scope.module,
             names: names.clone(),
             this: scope.this,
+            of: scope.of,
         };
         self.bounds(&ast.generics, &mut generics, &scope);
 

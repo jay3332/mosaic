@@ -28,7 +28,7 @@ export service speech {
     let start = clock.now()
     var text = ""
     for word in lorem_ipsum.split(" ") {
-      if let limit = fail_after, clock.now().since(start) >= limit { return .error(.failed) }
+      if let limit = fail_after, clock.now() - start >= limit { return .error(.failed) }
       await clock.sleep(50ms * word.count + 1ms * random.int(0, 200))
       text += "$word "
       heard(text)

@@ -7,7 +7,7 @@ how the views of one moment are matched with those of the moment before, which v
 
 == View blocks <views-blocks>
 
-A #term[view block] is the body of a component, the braces after a call of a component, each block of an `if`, `match`, `for` or `provide` in another view block, and the body of a function or lambda whose result is a `View`.
+A #term[view block] is the body of a component, the braces after a call of a component, each block of an `if`, `match`, `for`, `key` or `provide` in another view block, and the body of a function or lambda whose result is a `View`.
 It isn't run like the body of a function. It describes a list of views, in the order in which they are written.
 
 #table(
@@ -18,6 +18,7 @@ It isn't run like the body of a function. It describes a list of views, in the o
   [`let p = e`], [Nothing. The names can be used in the statements after it],
   [`if`, `if let`, `match`], [The views of the branch that is chosen, or nothing without one],
   [`for p in e key k { … }`], [The views of the block for each item, one after the other],
+  [`key e { … }`], [The views of the block, which are other ones as soon as $e$ changes: `for _ in [e] key e { … }`],
   [`provide c = e { … }`], [The views of the block, which see the value (#sec("components-contexts"))],
 )
 
@@ -95,6 +96,26 @@ Nothing else counts. Two calls at different places in the program never give the
 )
 
 *Keys.* The expression after `key` is evaluated for each item, with the names that the `for` binds. Its type must be `Equatable`. Keys are compared with `==`, among the items of the same `for`.
+
+A single view that shows another thing would keep its state, too: the draft for one room would stand in the next one. `key e { … }` begins anew. It means exactly `for _ in [e] key e { … }`, so the same rules hold for $e$, and `exit` and `enter` run when it changes. As a `for`, it can't be the root view of a component.
+
+#example[Whoever goes to another room finds an empty draft there.
+```mosaic
+struct Room { id: int, name: string }
+
+component Draft {
+  property to: string
+  state text = ""
+  TextField(label: to, value: bind text)
+}
+
+component Chat {
+  property room: Room
+  Column {
+    key room.id { Draft(to: room.name) }
+  }
+}
+```]
 
 Without `key`, a `for` is an error if its block can hold something that would then belong to the wrong item, and what it goes through isn't a range of integers or the `indices` of a list, whose numbers are the positions. A block can hold something if one of these is in it, also inside the components that it uses:
 

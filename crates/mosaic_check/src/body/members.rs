@@ -539,6 +539,7 @@ impl<'a> Body<'_, 'a> {
             self.c
                 .unknown_member(value.ty, name, true, object.span, needs_value, &self.env);
             self.with_other_words(object.span, value.ty, name);
+            self.unfound = Some((object, value.ty, name));
             return Target::Error;
         }
         self.candidates(value, Object::Written(object), found, name)
@@ -982,6 +983,22 @@ impl<'a> Body<'_, 'a> {
                 let func = self.c.program.traits[of].methods[method as usize];
                 if let Some(def) = self.c.funcs[func].def {
                     self.c.index.refer(span, def);
+                }
+                if self.c.is_const_of_trait(func) {
+                    let ret = self.c.sig(func).ret;
+                    let ty = self.c.subst(ret, &args, Some(on));
+                    self.effect(EffectKind::Call(func), span);
+                    // Whether it needs itself depends on the type, see `circles_in_traits`.
+                    self.c.uses(Mention::Func(func));
+                    let read = ExprKind::CallTrait {
+                        of,
+                        args,
+                        method,
+                        self_ty: on,
+                        type_args: Vec::new(),
+                        values: Vec::new(),
+                    };
+                    return Target::Value(Expr::new(read, ty, span));
                 }
                 Target::Trait {
                     of,

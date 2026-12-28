@@ -8,7 +8,7 @@ import icons.{untangle_icon}
 import untangle.graph.{Edge, Place, tangle}
 import untangle.untangle.{Untangle, UntangleHand, UntangleParams}
 
-type Game = Midend<UntangleParams, Untangle, UntangleHand>
+type Game = Midend<Untangle>
 
 func game(points: int, seed: string) -> Game {
   let params = UntangleParams(points: points)

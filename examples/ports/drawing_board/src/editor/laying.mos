@@ -67,7 +67,7 @@ export extend Editor {
     let origin = line.base.on_board(element, before)
     let goal =
       if touch.held.shift { locked(origin, near(place, touch.held)) } else { near(place, touch.held) }
-    let local = goal.minus(element.at)
+    let local = goal - element.at
     var base = line.base
     base.put(element.with(points: known.concat([local])))
     let snaps = snaps_to_middles && !touch.held.shift && !has_grid

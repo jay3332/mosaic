@@ -211,7 +211,7 @@ extend Time: Describable {
 export func ago(moment: Instant, now: Instant, offset: Duration = 0s, length: TextLength = .long) -> string {
   let (day, today) = (Date.at(moment, offset), Date.at(now, offset))
   return ago_text(
-    moment.since(now) / 1s,
+    (moment - now) / 1s,
     day.year,
     day.month,
     day.day,
