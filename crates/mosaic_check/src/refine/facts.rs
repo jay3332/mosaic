@@ -80,6 +80,14 @@ impl Facts {
         }
     }
 
+    /// Two names stand for the same value, and what is known about each of them stays.
+    pub fn same(&mut self, terms: &mut Terms, place: Term, value: Term) {
+        let known = Known::Same(place, value);
+        if !self.list.iter().any(|fact| fact.known == known) {
+            self.add(terms, known);
+        }
+    }
+
     /// A part of a variable got a value that nothing is known about, or may get one in the body of a loop that starts here.
     pub fn forget(&mut self, terms: &Terms, part: &Part) {
         let part = std::slice::from_ref(part);

@@ -166,11 +166,25 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Views see a variable of the code around them as this cell.
+    /// Views see a variable of the code around them as this cell. It gets another value when that code runs again, as a property does. So what
+    /// an `if` between the views says about it can end, but what the code around has shown is true of every value.
     pub(super) fn track_shown(&mut self, var: VarId, cell: CellId) {
-        if let Some(term) = self.flow.vars.get(&var) {
-            self.flow.cells.insert(cell, *term);
-        }
+        let Some(around) = self.flow.vars.get(&var).copied() else {
+            return;
+        };
+        let shown = match self.flow.cells.get(&cell) {
+            Some(shown) => *shown,
+            None => {
+                let (name, ty) = (self.vars[var].name, self.vars[var].ty);
+                let kind = self.c.kind_of(ty);
+                let refinement = self.c.refinement_of(ty);
+                let given = Stability::Given;
+                let shown = self.c.terms.declare(name, kind, given, refinement);
+                self.flow.cells.insert(cell, shown);
+                shown
+            }
+        };
+        self.flow.facts.same(&mut self.c.terms, shown, around);
     }
 
     /// What a value stands for in facts, for as long as its locals are there.

@@ -7,7 +7,7 @@ use mosaic_base::{SourceMap, Span};
 use mosaic_interp::tools::Turn;
 
 use crate::stage::{
-    self, Changes, Notes, Refusal, Stage, Steps, Subject, Surroundings, Tree, ViewChange,
+    self, Changes, Notes, Play, Refusal, Stage, Steps, Subject, Surroundings, Tree, ViewChange,
 };
 use crate::workspace::Workspace;
 
@@ -78,8 +78,9 @@ impl Updates {
         around: &Surroundings,
         steps: &Steps,
     ) -> Result<Self, Refusal> {
-        let mut stage = Stage::open(workspace, subject, around)?;
-        stage.session().trace();
+        let mut play = Play::new(workspace, subject, around)?;
+        play.traces = true;
+        let mut stage = Stage::of(play)?;
         stage.session().take_turns();
         let mut all = Vec::new();
         for told in &steps.all {

@@ -251,6 +251,10 @@ impl Runtime {
             return;
         };
         let notes = recorder.notes.take();
+        if !notes.removed.is_empty() {
+            let slots = recorder.slots.get_mut();
+            slots.retain(|(window, node, ..), _| self.view_of(*window, *node).is_some());
+        }
         let mut changes: Vec<(Rc<Scope>, u16, Vec<Writer>)> = Vec::new();
         for (scope, index, writer) in written {
             let known = changes

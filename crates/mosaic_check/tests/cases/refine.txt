@@ -1145,7 +1145,7 @@ component App {
   Text("$page")
 }
 >> refine.unproved 10:34 `m["b"] ?? 0`: nothing here shows that this is a `Small`, which is only for `self < 10`
->>   note: for example, it is 10 when `m[`b`]` is 10
+>>   note: for example, it is 10 when `m["b"]` is 10
 >>   note: an `if` with the condition shows it, and `Small.from(m["b"] ?? 0)` gives a `Small?`, which is `none` for other values
 >> refine.unproved 15:45 `xs`: this is never a `Smalls`, which is only for `forall x in self { x < 10 }`
 >>   note: an `if` with the condition shows it, and `Smalls.from(xs)` gives a `Smalls?`, which is `none` for other values
@@ -1273,3 +1273,137 @@ component App {
 >> refine.unproved 43:17 `left`: nothing here shows that this is a `Small`, which is only for `self < 10`
 >>   note: for example, 10 doesn't fit
 >>   note: an `if` with the condition shows it, and `Small.from(left)` gives a `Small?`, which is `none` for other values
+
+## a function that is handed on reads states
+type Small = int where self < 10
+func need(it: Small) -> int = it
+func apply(get: () -> int) -> int = get()
+struct Holder { get: () -> int }
+extend Holder { func read() -> int = get() }
+trait Reads { func reads() -> int }
+extend Holder: Reads { func reads() -> int = get() }
+func via<T: Reads>(it: T) -> int = it.reads()
+component App {
+  state left = 5
+  func by_call() -> int {
+    let get = () => left
+    if apply(get) >= 10 { return 1 }
+    let same = need(apply(get))
+    left = 100
+    return same + need(apply(get))
+  }
+  func by_method() -> int {
+    let h = Holder(get: () => left)
+    if h.read() >= 10 { return 1 }
+    let same = need(h.read())
+    left = 100
+    return same + need(h.read())
+  }
+  func by_trait() -> int {
+    let h = Holder(get: () => left)
+    if h.reads() >= 10 { return 1 }
+    left = 100
+    return need(h.reads())
+  }
+  func by_generic() -> int {
+    let h = Holder(get: () => left)
+    if via(h) >= 10 { return 1 }
+    left = 100
+    return need(via(h))
+  }
+  func without(xs: List<int>) -> int {
+    if xs.count >= 10 { return 1 }
+    left = 100
+    return need(xs.count)
+  }
+  Button("$left", on click => print("${by_call() + by_method() + by_trait() + by_generic() + without([1])}"))
+}
+
+## a function with needs under another name
+type Pos = int where self >= 1
+func need(it: Pos) -> int = it
+service store {
+  state left = 5
+  func take() { left = 0 }
+}
+func zap() needs { store } { store.take() }
+component App {
+  consume store
+  state label = 5
+  func go() { let act = zap; act() }
+  func looks() -> int = label
+  func a() -> int {
+    if store.left < 1 { return 1 }
+    go()
+    return need(store.left)
+  }
+  func b() -> int {
+    if store.left < 1 { return 1 }
+    let _ = looks()
+    return need(store.left)
+  }
+  Button("$label", on click => print("${a() + b()}"))
+}
+
+## functions of another language may call what they are given, and give something else each time
+type Pos = int where self >= 1
+func need(it: Pos) -> int = it
+extern js "./files.js" {
+  func ask() -> int
+  func now(act: () -> void)
+  func told(n: int) -> int
+}
+component App {
+  property given: () -> void = () => {}
+  state left = 5
+  func set() { left = 0 }
+  func pick() -> int = ask()
+  func deep() -> int = pick() + 1
+  func by_value() -> int {
+    if left < 1 { return 1 }
+    let act = () => { left = 0 }
+    now(act)
+    return need(left)
+  }
+  func by_name() -> int {
+    if left < 1 { return 1 }
+    now(set)
+    return need(left)
+  }
+  func by_property() -> int {
+    if left < 1 { return 1 }
+    now(given)
+    return need(left)
+  }
+  func with_a_number() -> int {
+    if left < 1 { return 1 }
+    let _ = told(3)
+    return need(left)
+  }
+  func twice() -> int { if pick() >= 1 { return need(pick()) }; return 1 }
+  func deeper() -> int { if deep() >= 1 { return need(deep()) }; return 1 }
+  Button("$left", on click => print("${by_value() + by_name() + by_property() + with_a_number() + twice() + deeper()}"))
+}
+
+## what views see of the code around them can get another value
+type Pos = int where self >= 1
+func need(it: Pos) -> int = it
+func width(n: Pos) -> px = 1px * (10 / n)
+func waits(n: int, sure: Pos, tell: (int) -> void) -> View needs { clock } = Column {
+  if n >= 1 {
+    Button("now", on click => tell(need(n)))
+    Button("later", on click { await clock.sleep(1s); tell(need(n)) })
+    Button("sure", on click { await clock.sleep(1s); tell(need(sure)) })
+  }
+}
+func leaves(n: int) -> View = Column {
+  if n >= 1 { Box(exit: Transition(offset_x: width(n))) { Text("shown ${need(n)}") } }
+}
+component App {
+  consume clock
+  state left = 5
+  Column {
+    waits(left, sure: 1, tell: n => { left = n })
+    leaves(left)
+  }
+}

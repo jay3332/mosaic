@@ -744,6 +744,7 @@ fn start(play: &Play) -> Result<Session, Failure> {
     let options = Options {
         step_limit: Some(STEPS),
         counts,
+        traces: play.traces,
         stack_limit: STACK_LIMIT,
         fonts: OwnFonts::among(&play.places).with(usual.fonts.clone()),
         ..usual

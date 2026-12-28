@@ -114,6 +114,13 @@ impl Reader<'_, '_> {
         term
     }
 
+    /// Whether a function may be in one of these values.
+    fn may_hold_function(&self, values: &[Expr]) -> bool {
+        values
+            .iter()
+            .any(|value| self.c.may_hold_function(value.ty))
+    }
+
     fn all(&mut self, exprs: &[Expr]) -> Vec<Term> {
         exprs.iter().map(|e| self.term(e)).collect()
     }
@@ -137,7 +144,12 @@ impl Reader<'_, '_> {
                 let float = terms.float(*f);
                 terms.convert(float, kind)
             }
-            Const::Str(text) => terms.unknown(format!("{text:?}").as_str(), &[], Kind::Other, None),
+            Const::Str(text) => terms.unknown(
+                format!("{:?}", text.as_str()).as_str(),
+                &[],
+                Kind::Other,
+                None,
+            ),
             Const::Color(c) => terms.unknown(format!("#{c:08x}").as_str(), &[], Kind::Other, None),
             Const::Void => terms.unknown("()", &[], Kind::Other, None),
             Const::Bytes(_) => terms.fresh(Kind::Other, None),
@@ -271,9 +283,10 @@ impl Reader<'_, '_> {
                 if self.c.call_changes(*func) || self.c.asks_foreign(*func) {
                     return self.fresh(ty);
                 }
+                // It reads states without naming them, if it is one of a component or is given a function that does, as `() => left`.
+                let reads = self.c.may_change_state(*func) || self.may_hold_function(args);
                 let mut args = self.all(args);
-                if self.c.may_change_state(*func) {
-                    // It reads states of its component without naming them.
+                if reads {
                     args.push(self.c.terms.states());
                 }
                 self.call(*func, type_args, &args, ty)
@@ -290,7 +303,11 @@ impl Reader<'_, '_> {
                 if self.c.may_change_state(func) {
                     return self.fresh(ty);
                 }
-                let values = self.all(values);
+                let reads = self.may_hold_function(values);
+                let mut values = self.all(values);
+                if reads {
+                    values.push(self.c.terms.states());
+                }
                 let shown = format!("{}.{}", self.c.show(*self_ty), self.c.func_name(func));
                 let name = named(shown, (func, args, self_ty, type_args));
                 self.result(&name, &values, ty)

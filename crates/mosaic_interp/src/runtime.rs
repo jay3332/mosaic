@@ -247,6 +247,8 @@ pub struct Options {
     pub step_limit: Option<u64>,
     /// Counts the steps, for [`Runtime::take_spent`]. The function says which places are in the program and not in the library.
     pub counts: Option<IsOwn>,
+    /// Notes every turn from the start, as after [`Runtime::trace`]. Only so is it known of the first change of each view whether it is one.
+    pub traces: bool,
     /// Another thread can set this to stop the program.
     pub cancel: Arc<AtomicBool>,
     /// How many calls may be active at the same time.
@@ -278,6 +280,7 @@ impl Default for Options {
             fonts: Rc::new(FontDb::bundled),
             step_limit: None,
             counts: None,
+            traces: false,
             cancel: Arc::default(),
             most_calls: 10_000,
             stack_limit: 1 << 20,
@@ -455,6 +458,9 @@ impl Runtime {
             program,
         };
         runtime.nowhere.rtl = runtime.is_right_to_left(look);
+        if options.traces {
+            runtime.trace();
+        }
         runtime
     }
 
