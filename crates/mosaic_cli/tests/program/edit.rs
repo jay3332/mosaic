@@ -10,7 +10,15 @@ use crate::common::{Folder, MANIFEST};
 #[test]
 fn new_packages_have_no_problems() {
     let folder = Folder::new(&[]);
-    for template in ["app", "phone", "dashboard", "site", "terminal", "library"] {
+    for template in [
+        "app",
+        "bare",
+        "phone",
+        "dashboard",
+        "site",
+        "terminal",
+        "library",
+    ] {
         let name = format!("my {template}");
         let text = folder.run(&["new", &name, "--template", template]).ended(0);
         assert!(text.contains(&format!("cd \"{name}\"")), "{text}");

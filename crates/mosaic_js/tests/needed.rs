@@ -152,7 +152,8 @@ import std.ui.{Button}
 #[test]
 fn themes_that_nobody_names_do_not_count() {
     let compile = |settings: &str, more: &str| {
-        let own = "theme Low: Base { control { height = 28px } }\nimport std.ui.{Base, TerminalTheme}\n";
+        let own =
+            "theme Low: Base { control { height = 28px } }\nimport std.ui.{Base, TerminalTheme}\n";
         let app = format!("app Test {{\n  {settings}\n  window Main {{ Main() }}\n}}\n");
         compile(&(app + own + &COUNTER.replace("MORE", more))).0
     };

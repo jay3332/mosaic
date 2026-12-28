@@ -563,6 +563,16 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
     }
 }
 
+/// The types of `std.drawing` that a word writes.
+pub fn types_of(word: &Word) -> &'static [&'static str] {
+    match word.text {
+        "func arrange" => &["Children", "Limits", "Size"],
+        "func paint" => &["Canvas", "Size"],
+        "func pixel" => &["Point", "Size"],
+        _ => &[],
+    }
+}
+
 /// The values of a type that are words: whether this is one of them.
 pub fn is_value_of(word: &Word, ty: &str) -> bool {
     match word.text {

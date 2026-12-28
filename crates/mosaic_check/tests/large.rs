@@ -130,9 +130,7 @@ fn themes() {
         format!("theme F{i}: Base {{ look {{ hue = {i}.0 }} }}\n")
     });
     let uses = many(300, |i| format!("  Box(theme: F{i}) {{ \"a\" }}\n"));
-    let text = format!(
-        "{themes}component Page {{ Column {{\n{uses}}} }}\nimport std.ui.{{Base}}"
-    );
+    let text = format!("{themes}component Page {{ Column {{\n{uses}}} }}\nimport std.ui.{{Base}}");
     soon("many themes", &text);
 }
 
@@ -167,8 +165,9 @@ fn apps_and_tests() {
             "test \"t{i}\" {{ let v = render P(); v.find(.button).click(); expect v.text == \"add {i}\" }}\n"
         )
     });
-    let text =
-        format!("component P {{ state n = 0; Button(\"add $n\", on click => n += 1) }}\n{tests}import std.ui.{{Button}}");
+    let text = format!(
+        "component P {{ state n = 0; Button(\"add $n\", on click => n += 1) }}\n{tests}import std.ui.{{Button}}"
+    );
     soon("many tests", &text);
 }
 

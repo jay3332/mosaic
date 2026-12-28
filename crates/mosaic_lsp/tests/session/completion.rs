@@ -291,7 +291,10 @@ fn words_come_where_they_fit() {
         // Values that are words.
         ("component A { state is_open = f‸ }", "false"),
         ("component A { Column(fill: t‸) { } }", "true"),
-        ("component A { Button(busy: ‸) { \"a\" } }\nimport std.ui.{Button}", "true"),
+        (
+            "component A { Button(busy: ‸) { \"a\" } }\nimport std.ui.{Button}",
+            "true",
+        ),
     ]);
     let mut editor = Editor::new();
     let list = editor.complete("func f(items: List<string>) = items.‸");
@@ -332,12 +335,27 @@ fn views_know_their_arguments() {
         ("component A { But‸ }", "Button"),
         ("component A { Row { Te‸ } }", "Text"),
         ("component A { Row(ga‸) { } }", "gap"),
-        ("component A { Row(gap: ‸) { } }\nimport std.ui.{Base}", "space.xxs"),
-        ("component A { Row(gap: ‸, pad: space.lg) { } }\nimport std.ui.{Base}", "space.lg"),
-        ("component A { Row(gap: s‸) { } }\nimport std.ui.{Base}", "space.xs"),
+        (
+            "component A { Row(gap: ‸) { } }\nimport std.ui.{Base}",
+            "space.xxs",
+        ),
+        (
+            "component A { Row(gap: ‸, pad: space.lg) { } }\nimport std.ui.{Base}",
+            "space.lg",
+        ),
+        (
+            "component A { Row(gap: s‸) { } }\nimport std.ui.{Base}",
+            "space.xs",
+        ),
         ("component A { Row(align: .‸) { } }", "start"),
-        ("component A { Button(on ‸) { \"a\" } }\nimport std.ui.{Button}", "click"),
-        ("component A { Button(on cl‸) { \"a\" } }\nimport std.ui.{Button}", "click"),
+        (
+            "component A { Button(on ‸) { \"a\" } }\nimport std.ui.{Button}",
+            "click",
+        ),
+        (
+            "component A { Button(on cl‸) { \"a\" } }\nimport std.ui.{Button}",
+            "click",
+        ),
         (
             "import garden.{Plant, PlantCard}\ncomponent A { PlantCard(‸) }",
             "plant",
@@ -528,7 +546,8 @@ fn imports_know_modules_and_names() {
 #[test]
 fn colors_have_squares() {
     let mut editor = Editor::new();
-    let list = editor.complete("component A { Box(background: color.acc‸) { } }\nimport std.ui.{Base}");
+    let list =
+        editor.complete("component A { Box(background: color.acc‸) { } }\nimport std.ui.{Base}");
     assert_eq!(list.first(), "accent");
     let accent = list.item("accent");
     assert_eq!(accent.get("kind").and_then(Json::as_i64), Some(16));
@@ -944,9 +963,15 @@ fn a_trigger_asks_only_where_little_fits() {
         "anything fits here: {:?}",
         list.labels()
     );
-    let list = editor.complete_after("component A { Row(gap: ‸) { } }\nimport std.ui.{Base}", Some(" "));
+    let list = editor.complete_after(
+        "component A { Row(gap: ‸) { } }\nimport std.ui.{Base}",
+        Some(" "),
+    );
     assert_eq!(list.first(), "space.xxs");
-    let list = editor.complete_after("component A { Button(on ‸) { \"a\" } }\nimport std.ui.{Button}", Some(" "));
+    let list = editor.complete_after(
+        "component A { Button(on ‸) { \"a\" } }\nimport std.ui.{Button}",
+        Some(" "),
+    );
     assert_eq!(list.first(), "click");
     let list = editor.complete_after("func f(name: string) {}\nfunc g() { f(‸) }", Some("("));
     assert!(list.has("name"));

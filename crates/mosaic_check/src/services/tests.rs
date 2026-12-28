@@ -119,13 +119,7 @@ fn providing_helps_inside() {
 #[test]
 fn slots_see_what_is_provided_around_them() {
     assert!(missing("component Page { Safe { Save() } }", &[]).is_empty());
-    assert!(
-        missing(
-            "component Page { Safe { Card { Save() } } }",
-            &[]
-        )
-        .is_empty()
-    );
+    assert!(missing("component Page { Safe { Card { Save() } } }", &[]).is_empty());
     // One of the two slots isn't in the `provide`.
     assert_eq!(
         missing("component Page { Half(more: Save()) { \"a\" } }", &[]),
@@ -222,20 +216,8 @@ fn what_is_taken_over_from_the_library_stays_its_own() {
 #[test]
 fn contexts_without_a_value_are_followed_like_services() {
     let needs = ["day in Today"];
-    assert_eq!(
-        missing(
-            "component Page { Card { Today() } }",
-            &[]
-        ),
-        needs
-    );
-    assert!(
-        missing(
-            "component Page { Week { Card { Today() } } }",
-            &[]
-        )
-        .is_empty()
-    );
+    assert_eq!(missing("component Page { Card { Today() } }", &[]), needs);
+    assert!(missing("component Page { Week { Card { Today() } } }", &[]).is_empty());
     assert!(missing("component Page { Today() }", &["day"]).is_empty());
     assert_eq!(
         missing("component Page { Column { Week { \"a\" }; Today() } }", &[]),

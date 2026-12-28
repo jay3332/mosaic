@@ -341,15 +341,16 @@ func fine(h: Hidden) -> int = h.x
 >>   fix (likely): export `Hidden` too: 1:1 `` -> `export `
 
 ## importing json
-import json
+import std.json
 func f(n: int) -> string = json.encode(n)
 
 ## importing url
-import url
+import std.url
 func f(text: string) -> string = url.encode(text)
 
 ## url without import
 func f(text: string) -> string? = url.decode(url.encode(text))
+import std.url
 
 ## a value with the name of a module of the library
 func f(url: string) -> string = url.upper()
@@ -364,9 +365,10 @@ func i(text: string) -> string = text.encode()
 
 ## json without import
 func f(n: int) -> string = json.encode(n)
+import std.json
 
 ## importing code, whose name is also that of a group of tokens
-import code
+import std.code
 func f(text: string) -> int = code.parts(text, "sh").count
 func g() -> Color = code.word
 component A { Text("${code.parts("ls", "sh").count}", color: code.word) }
@@ -390,14 +392,14 @@ func read(text: string) -> int = parse(text).count
 
 ## a module with the name of one of the library
 // file: markdown.mos
-import markdown.{Markdown}
+import std.markdown.{Markdown}
 export component Note { Markdown("*Rice*") }
 // file: main.mos
 import markdown.{Note}
 component Page { Note() }
 
 ## importing items of code
-import code.{CodePart, parts}
+import std.code.{CodePart, parts}
 func f(text: string) -> List<CodePart> = parts(text, "sh")
 
 ## types used as values
@@ -429,6 +431,7 @@ component Card {
   }
 }
 func f() -> string { println(a); return title }
+import std.ui.{Base}
 >> name.unknown 2:11 `title`: there is no service or context `title` here
 >> name.unknown 5:5 `VStack`: there is no name `VStack` here
 >>   fix (certain): use `Column`: 5:5 `VStack` -> `Column`
@@ -488,6 +491,7 @@ struct S { x: int
 template Small for Button { set size = 1px }
 func a() -> int = Small
 func b() { var _ = Small() }
+import std.ui.{Button}
 >> name.not_a_value 2:19 `Small`: `Small` is a template, not a value
 >>   note: `use Small(…)` in the arguments of a view gives it this look
 >> name.not_a_value 3:20 `Small`: `Small` is a template, not a value
@@ -515,6 +519,7 @@ layout Rows() { func arrange(children: Children, limits: Limits) -> Size { retur
 draw Dot() { func paint(canvas: Canvas, size: Size) { } }
 func a() -> View = Rows
 func b() -> View = Dot
+import std.drawing.{Canvas, Children, Limits, Size}
 >> name.not_a_value 3:20 `Rows`: `Rows` is a layout, not a value
 >>   fix (likely): make one: 3:24 `` -> `()`
 >> name.not_a_value 4:20 `Dot`: `Dot` is a drawing, not a value
@@ -540,6 +545,7 @@ func a(is_dark: bool) -> Theme = Dark
 func b() -> int = Dark
 func c() -> string = "$Dark"
 func d() { var _ = Dark() }
+import std.style.{Theme}
 >> type.mismatch 3:19 `Dark`: this is a `Theme`, and an `int` is expected
 >> type.not_describable 4:24 `Dark`: a `Theme` has no text
 >> call.not_callable 5:20 `Dark`: `Dark` is a `Theme`, not a function
@@ -612,18 +618,18 @@ struct Layout {
 >>   fix (likely): call `self.float`: 3:31 `` -> `self.`
 
 ## every icon in one list
-import std.icons.all.{icons}
+import std.icons.{icons}
 component Picker {
   state wanted = ""
   Column { for icon in icons.filter(it => it.name.contains(wanted)).take(50) { Icon(icon, label: icon.name) } }
 }
 
 ## the module with every icon under its own name
-import std.icons.all
-const count = all.icons.count
+import std.icons
+const count = icons.icons.count
 
 ## what else is imported from the standard library
-import std.icons.all.{icon}
+import std.icons.{icon}
 import std.icons.lucide
 import std.core.asset.{text}
 import std.ui.buttons.{Button}
@@ -655,7 +661,7 @@ func seal<T: Hashed>(text: string, value: T) -> string = "${value.hash()} ${sha2
 
 ## a module of the program with the name `std`
 // file: main.mos
-import std.icons.all.{icons}
+import std.icons.{icons}
 import std.other
 const count = icons + other.more
 // file: std/icons/all.mos
@@ -720,46 +726,6 @@ func main() { print("a") }
 >>   1:8 `Pair`: the first one is here
 >> syntax.reserved 11:1 `intrinsic`: an `intrinsic` type is part of the compiler, so only the standard library has them
 >>   note: `struct`, `enum` and `type` declare types
-
-## every icon in one list
-import std.icons.all.{icons}
-component Picker {
-  state wanted = ""
-  Column { for icon in icons.filter(it => it.name.contains(wanted)).take(50) { Icon(icon, label: icon.name) } }
-}
-
-## the module with every icon under its own name
-import std.icons.all
-const count = all.icons.count
-
-## what else is imported from the standard library
-import std.icons.all.{icon}
-import std.icons.lucide
-import std.core.asset.{text}
-import std.ui.buttons.{Button}
-import std
-const count = icons.count
->> import.unknown_item 1:23 `icon`: the module `std.icons.all` has no item `icon`
->>   fix (likely): import `icons`: 1:23 `icon` -> `icons`
->> import.unknown_module 2:8 `std.icons.lucide`: there is no module `std.icons.lucide`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
->> import.unknown_module 3:8 `std.core.asset`: there is no module `std.core.asset`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
->> import.unknown_module 4:8 `std.ui.buttons`: there is no module `std.ui.buttons`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
->> import.unknown_module 5:8 `std`: there is no module `std`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
->> name.unknown 6:15 `icons`: there is no name `icons` here
-
-## a module of the program with the name `std`
-// file: main.mos
-import std.icons.all.{icons}
-import std.other
-const count = icons + other.more
-// file: std/icons/all.mos
-export const icons = 3
-// file: std/other.mos
-export const more = 4
 
 ## intrinsic is for the standard library
 intrinsic type Handle
@@ -903,6 +869,7 @@ component App {
     Text("$shadow ${shadow}")
   }
 }
+import std.ui.{Base}
 >> name.not_a_value 9:10 `look`: `look` is a group of tokens here, not the function with this name
 >>   1:6 `look`: the function needs another name
 >>   theme.mos `look`: the group is declared here

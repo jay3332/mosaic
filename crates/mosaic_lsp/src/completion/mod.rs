@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Span, Symbol, obj};
-use mosaic_check::{DefinitionId, Here, Origin, Project};
+use mosaic_check::{DefinitionId, Here, Origin, Project, add_import};
 use mosaic_syntax::ast::{ArgKind, ItemKind};
 use mosaic_syntax::token::TokenKind;
 
@@ -332,6 +332,16 @@ impl List<'_> {
             let mut entry = Entry::new(word.text, Kind::Keyword, rank);
             entry.insert = word.insert.to_owned();
             entry.detail = word.about.to_owned();
+            let document = self.question.parsed();
+            let lacking = words::types_of(word).iter().copied();
+            let lacking =
+                lacking.filter(|name| !imports::has_imported(document, Symbol::new(name)));
+            let lacking = lacking.collect::<Vec<_>>().join(", ");
+            if !lacking.is_empty() {
+                let (text, file) = (self.question.text(), self.question.file());
+                let edit = add_import(text, document, file, "std.drawing", &lacking);
+                entry.import = Some((edit.span, edit.text, "std.drawing".to_owned()));
+            }
             self.entries.push(entry);
         }
     }

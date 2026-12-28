@@ -1,7 +1,6 @@
 //! A component for others. Whatever has `export` can be used in other packages.
 
 import money.{Money}
-import std.ui.{Base}
 
 /// What something costs, and what it cost before.
 ///
@@ -13,11 +12,9 @@ export component PriceTag {
   /// Shown with a line through it. Leave it out when nothing was reduced.
   property before: Money? = none
 
-  Row(gap: space.sm, align: .baseline) {
-    Text(price.text, font: font.title.numeric)
-    if let old = before {
-      Text(old.text, color: color.text_muted, strikethrough: true)
-    }
+  Row(gap: 8px, align: .baseline) {
+    Text(price.text, font: font.body.numeric)
+    if let old = before { Text(old.text, opacity: 60%, strikethrough: true) }
   }
 }
 
