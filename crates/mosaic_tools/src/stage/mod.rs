@@ -81,6 +81,8 @@ mod tests;
 mod tree;
 mod trying;
 
+use std::rc::Rc;
+
 use mosaic_base::Span;
 use mosaic_interp::data::Data;
 use mosaic_interp::tools::{Action, IsOwn, Restored, Session, sample};
