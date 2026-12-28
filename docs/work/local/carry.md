@@ -1,7 +1,7 @@
 # Carrying views
 
 Status: working
-Updated: 2026-12-28 21:45 UTC
+Updated: 2026-12-28 23:50 UTC
 Paths: `docs/design/additions.md` (section 12), `std/core/{views,collections,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_abi`, `crates/mosaic_syntax`, `crates/mosaic_check`, `crates/mosaic_ir/src/carry.rs`, `crates/mosaic_scene/src/input/carry.rs`, `crates/mosaic_interp/src/runtime/carry.rs`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_js`, `crates/mosaic_fuzz`, and the specification
 
 The work has four steps. The first two are built: the checker, the scene and the interpreter are complete. JavaScript, C and the terminal come next.
@@ -56,9 +56,11 @@ The work has four steps. The first two are built: the checker, the scene and the
 - The third (Try 52367895794, the same crates): `mosaic_interp` is right as a whole, with all of its library. `mosaic_scene` had 598 right tests and 2 failures. A press of a second finger moved the focus, which ended carrying; and the picture in the old place was missing in parts of the window if it lay beside its container, because nothing counted how far it reaches. Both are corrected. What failed in `mosaic_check` came from both-next and is corrected there.
 - The fourth (Try 52374063267: `mosaic_scene`, `mosaic_check`, `mosaic_ir`, `mosaic_rt`, `mosaic_tui`): the last three are right. `mosaic_scene` had 606 right tests and 1 failure: when something had arrived in its place, nobody looked whether the pointer was on it. That is corrected. The failure in `mosaic_check` is about names of anchors; both-next has the repair.
 - The fifth (Try 52383615551: `mosaic_scene`, `mosaic_js` in the browser, `mosaic_c`, `mosaic_fuzz`, `mosaic_ir`, `mosaic_rt`, `mosaic_tui`): all right but `mosaic_fuzz`. So `click(at:)`, `context_menu` and `press_text` do the same in all three. Random programs still used `List.move`, and mistakes about carrying had a second one in their text; both are corrected. One of them has shown a gap in the checker: a target whose items were a `Box("text")` wasn't told that it has no places. `random_programs_have_no_wrong_value` has 2 findings about refinement types, which carrying has nothing to do with.
+- The sixth (Try 52394358764: `mosaic_fuzz`, `mosaic_check`, `mosaic_scene`, `mosaic_prove`, `mosaic_tools`) had two failures: what can't be carried was also said to have no target, and `Grip` had no example in `mosaic docs`. Both are corrected.
+- The seventh (Try 52402737386: `mosaic_check`, `mosaic_fuzz`, `mosaic_tools`, `mosaic_js`, `mosaic_c`, `mosaic_rt`, `mosaic_interp`, `mosaic_scene`) passed as a whole, with the format and Clippy. It ran with `UPDATE=1`, and one text came out differently: a note in `refine.txt` writes ``m[`b`()]`` for `m["b"]`. That comes from both-next.
 - `spec/check_grammar.py` finds no problems.
 
-To run: `mosaic_fuzz` and `mosaic_check` again, `mosaic_prove`, `mosaic_tools`, and Clippy for `mosaic_js` and `mosaic_c`.
+To run: nothing for steps 1 and 2. `mosaic_ir` got one small function after its last run, `mosaic_prove` and `mosaic_tui` only what came from both-next.
 
 ## Questions
 
