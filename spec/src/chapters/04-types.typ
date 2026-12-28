@@ -533,7 +533,7 @@ A case with a payload is used like a function, one without like a constant: `Ste
 If no case of an enum has a payload, the enum also has `E.cases`, the `List<E>` of its cases in the order of their declarations, and each value has `name`, the name of its case as a `string`.
 Such an enum can't have a case or another member with the name `cases`.
 
-*Numbers.* Cases without a payload can have whole numbers: #box[`enum Message: uint8 { case hello = 1, case bye = 2 }`]. The type behind the name of the enum is that of the numbers, and without it they are of the type `int`. Such an enum has two members more:
+*Numbers.* Cases without a payload can have whole numbers: #box[`enum Message: uint8 { case hello = 1, case bye = 2 }`]. The type behind the name of the enum is that of the numbers, and without it they are of the type `int`. It is an integer type, a name for one, or a refinement type of one, which all numbers must fit. Such an enum has two members more:
 
 - `m.number` is the number of the case.
 - `E.from(n)` takes an `int64`, and gives the case with this number as an `E?`, or `none` if there is none.
