@@ -406,3 +406,17 @@ func d<L: Lines + Words>(x: L) -> L.Item = x.next()
 >>   note: a type parameter of its own says which one is meant: `<K, T: Stored<Item = K> + …>`
 >> trait.unclear_type 8:37 `Item`: `L` has two types with the name `Item`
 >>   note: a type parameter of its own says which one is meant: `<K, T: Stored<Item = K> + …>`
+
+## literals with a type of their own for the type of another argument
+trait Kept { type Item }
+struct Letters { n: int }
+extend Letters: Kept { type Item = Set<char> }
+extend bool: Kept { type Item = float32 }
+struct Shelf<T: Kept> { of: T, all: List<T.Item> }
+func count<T: Kept>(all: List<T.Item>, of: T) -> int = all.count
+const a = count([['a'], [], ['b', 'c']], Letters(1))
+const b = Shelf(Letters(1), [['a'], ['b']]).with(all: [['c'], []])
+const c = Shelf(all: [0.5, 1], of: true)
+const names = ["a"]
+const d = count(names, Letters(1))
+const e = count(all: [['a']], of: false)
