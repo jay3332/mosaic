@@ -1013,6 +1013,49 @@ fn names_of(project: &Project, path: &str) -> Vec<String> {
 }
 
 #[test]
+fn a_component_says_what_it_needs_around_it() {
+    let folder = TestFolder::package(
+        "\
+context chosen: string
+context usual: int = 1
+service store { func save(text: string) }
+
+export component Option {
+  consume chosen, usual
+  Text(\"$chosen $usual\")
+}
+
+export component Group {
+  property children: View
+  provide chosen = \"a\" { children }
+}
+
+export component Pair {
+  consume store
+  Option()
+  Button(\"Save\", on click => store.save(\"a\"))
+}
+
+export component Done {
+  Group { Option() }
+}
+",
+    );
+    let workspace = Workspace::open(folder.path()).unwrap();
+    let library = Library::of(&workspace);
+    let needs = |name: &str| {
+        let page = text(&library, name);
+        let line = page.lines().find(|line| line.starts_with("needs "));
+        line.unwrap_or_default().to_owned()
+    };
+    let end = ", which something around it has to provide";
+    assert_eq!(needs("Option"), format!("needs chosen{end}"));
+    assert_eq!(needs("Pair"), format!("needs store and chosen{end}"));
+    assert_eq!(needs("Group"), "");
+    assert_eq!(needs("Done"), "");
+}
+
+#[test]
 fn examples_of_a_package_are_from_it() {
     let folder = TestFolder::package(
         "/// One of 52.

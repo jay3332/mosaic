@@ -9,7 +9,7 @@ pub(crate) use needs::Needs;
 use std::collections::VecDeque;
 
 use mosaic_base::{Diagnostic, Span, Symbol};
-use mosaic_ir::{CellId, CompId, ContextId, Expr, FuncId, ServiceId};
+use mosaic_ir::{CellId, CompId, ContextId, Expr, FuncId, Program, ServiceId};
 
 use crate::checker::Checker;
 use crate::decl::Needed;
@@ -57,6 +57,36 @@ struct Node {
     service: ServiceId,
     by: CompId,
     is_default: bool,
+}
+
+/// The names of the contexts and services that something around a component has to provide, wherever it is shown. The program is one without
+/// errors.
+///
+/// ```
+/// let text = "context day: int\ncomponent Today { consume day; Text(\"$day\") }\nexport component Page { Today() }\n";
+/// let project = mosaic_check::Project::single("page.mos", text);
+/// let program = mosaic_check::check(&project).program;
+/// let mut comps = program.comps.iter_enumerated();
+/// // The library has a `Page` too.
+/// let (page, _) = comps.find(|(_, comp)| comp.name == "Page" && !project.is_std(comp.span.file)).unwrap();
+/// assert_eq!(mosaic_check::needed_around(&program, page), ["day"]);
+/// ```
+pub fn needed_around(program: &Program, comp: CompId) -> Vec<Symbol> {
+    let contexts = program.contexts.iter_enumerated();
+    let required = contexts.filter(|(_, context)| context.is_required());
+    let required = required.map(|(id, _)| id).collect();
+    let start = Start {
+        comp,
+        props: None,
+        provided: Vec::new(),
+        own: None,
+    };
+    let missing = Needs::new(program, required).missing(&start);
+    let names = missing.iter().map(|missing| match missing.what {
+        Need::Service(id) => program.services[id].name,
+        Need::Context(id) => program.contexts[id].name,
+    });
+    names.collect()
 }
 
 impl Checker<'_> {

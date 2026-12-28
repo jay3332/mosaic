@@ -244,6 +244,23 @@ impl Runtime {
         Ok(cell)
     }
 
+    /// The value of a context wherever nothing provides it, for a component that is shown by itself.
+    pub(crate) fn give_context(&mut self, context: ContextId, value: Value) {
+        let cell = Rc::new(ContextCell {
+            value: value.into(),
+            ..ContextCell::default()
+        });
+        let (_, defaults) = self.root.defaults();
+        defaults.borrow_mut().push(Entry::Context(context, cell));
+    }
+
+    /// Whether something reads the value that a context has where nothing provides it.
+    pub fn is_context_read(&self, context: ContextId) -> bool {
+        let (_, defaults) = self.root.defaults();
+        let cell = context_in(&defaults.borrow(), context);
+        cell.is_some_and(|cell| !cell.users.living().is_empty())
+    }
+
     /// Gives a context another value, for everything that reads it.
     pub(super) fn set_context(&mut self, context: ContextId, cell: &ContextCell, value: Value) {
         let is_opaque = self.facts.opaque[self.program.contexts[context].ty];

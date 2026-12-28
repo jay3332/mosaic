@@ -447,7 +447,7 @@ func title(track: Track?) -> string = track?.title ?? "Nothing playing"
     error(
         "type.parameters",
         "The lambda has another number of parameters",
-        "What a lambda is given to decides how many values it gets. Use `_` for one that isn't needed.",
+        "What a lambda is given to decides how many values it gets. Use `_` for one that isn't needed. Only a tuple can be taken by one parameter or by one for each of its parts.",
         r#"
 func sum(numbers: List<int>) -> int = numbers.fold(0, n => n)
 "#,
