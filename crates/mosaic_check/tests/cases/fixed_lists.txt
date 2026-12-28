@@ -62,3 +62,42 @@ func c() {
   var xs: Rising = [1, 2, 3]
   xs[0] = 5
 }
+
+## the count of a filled list
+type Size = int where self >= 0
+func a(n: int) -> Size = List.filled(n, "").count
+
+## a list of one length that needs itself
+struct Node { v: int; kids: Node[2] }
+struct Leaf { v: int; kids: Leaf[0] }
+struct Tree { v: int; kids: Tree[2]? }
+>> type.infinite 1:8 `Node`: every `Node` would contain another one, through `Node[2]`
+>>   1:29 `Node[2]`: this part
+>>   note: an optional or a list can be empty, which ends it
+>>   fix (likely): make this part optional: 1:36 `` -> `?`
+
+## the name of lists in lists
+func a(xs: int[2][3]) -> int = xs
+func b(xs: (() -> int)[2][3]) -> int = xs
+func c(xs: int[3]?[2]) -> int = xs
+func d(xs: int[2][3]) -> int = xs[2][0]
+>> type.mismatch 1:32 `xs`: this is an `int[2][3]`, and an `int` is expected
+>> type.mismatch 2:40 `xs`: this is a `(() -> int)[2][3]`, and an `int` is expected
+>> type.mismatch 3:33 `xs`: this is an `int[3]?[2]`, and an `int` is expected
+>> list.outside 4:35 `2`: an `int[2][3]` has no item 2
+>>   note: its items are 0 to 1
+>>   fix (likely): take the last one, 1: 4:35 `2` -> `1`
+
+## how to show the number of items
+func a(xs: List<int>) -> int[2] = xs
+func b(xs: List<int>) -> int[2] = xs.take(2)
+func c(xs: List<int>) -> int[2] = if xs.count == 2 { xs } else { [0, 0] }
+func d(xs: List<int>) -> int[2] {
+  let list = xs.take(2)
+  if list.count == 2 { return list }
+  return [0, 0]
+}
+>> refine.unproved 1:35 `xs`: nothing here shows that this is an `int[2]`, which is only for `self.count == 2`
+>>   note: an `if` with the condition shows it: `if xs.count == 2 { … }`
+>> refine.unproved 2:35 `xs.take(2)`: nothing here shows that this is an `int[2]`, which is only for `self.count == 2`
+>>   note: an `if` with the condition shows it: `let list = xs.take(2)`, and then `if list.count == 2 { … }`
