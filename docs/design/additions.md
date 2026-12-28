@@ -698,7 +698,7 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 - **Operators for places and colors in numbers** (110): `Point` has `+`, `-` and a sign, and `*` and `/` with a `float`. The same for the new types `float2`, `float3` and `float4`, which also multiply with each other part by part, and have `dot`, `length`, `normalized` and `mix`. Shaders need them. One's own types declare theirs: `func +(other: Money) -> Money`.
 - **`atan2`, `atan`, `asin` and `acos` give a `deg`** (120), as `sin`, `cos` and `tan` take one. `x.radians()` is there for those who want the number, and `deg.radians(x)` makes an angle out of one.
 - **Painting and arranging are pure** (86), except for the canvas and for `place`. A function with a parameter `Canvas` may paint on it without `needs`, and can be called only by those who have one.
-- **Type parameters that follow** (75): if a type has only one implementation of a trait, its arguments are known from it. No types inside of traits.
+- **Type parameters that follow** (75): if a type has only one implementation of a trait, its arguments are known from it. Decided anew since: traits have [types and constants of their own](traits.md).
 
 **The library**, each with a test:
 
