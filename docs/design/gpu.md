@@ -150,7 +150,7 @@ A program does the same as in the interpreter: that goes before everything else.
 ### Kernels
 
 **Which ones.** A kernel gets to a card if it says `impl gpu` and a work uses it: `await in_background(() => …)`. In a turn, `over` runs on the processor and gives its list at once. So a program shows what is in it, and where `impl gpu` can't work, the checker says why.
-Results with whole numbers, `bool`, `Color` and enums without parts are the same bits on every card. With `float32` or `float`, a kernel needs `verify … within n`, because most cards round in another way. The parser knows neither `impl gpu` without a body nor `within` yet (step 3).
+Results with whole numbers, `bool`, `Color` and enums without parts are the same bits on every card. With `float32` or `float`, a kernel needs `verify … within n`, because most cards round in another way. Many also take numbers below 2^-126 for 0, and `within` allows that. The parser knows neither `impl gpu` without a body nor `within` yet (step 3).
 
 **A work with kernels becomes an async function.** Both generators can write those, with `await` in loops, branches and arguments. A pass at the end of `mosaic_ir`, `works`, makes one of each work that gets to an `over` by plain calls. All others stay what `in_background` makes of them.
 

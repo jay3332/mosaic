@@ -144,6 +144,8 @@ pub struct Module {
     /// second one writes something to a buffer if it isn't: `fn mo_zero() -> u32 { return uniforms.zero; }` and
     /// `fn mo_keep() { if (uniforms.zero != 0u) { results[0] = 0u; } }`. Whole numbers among the arguments have to be as they were read from a
     /// buffer, or the number of the item, and not something that the shader adds constants to.
+    ///
+    /// GLSL for pictures may call `mo_zero()` too, for Vulkan. It is the constant 0 there if nothing in front of the text defines it.
     pub text: String,
     /// The functions that were asked for, in that order.
     pub functions: Vec<Function>,
@@ -325,7 +327,9 @@ fn translate_for(
         lower.has_buffers = has_buffers;
         // `mosaic_c` makes C of the text for a pixel, and C doesn't have what these helpers use.
         lower.has_own = language == Language::Cuda && sight.is_none();
-        lower.hides_factors = language.can_mix_up();
+        // GLSL for pictures becomes SPIR-V, too.
+        lower.hides_factors =
+            language.can_mix_up() || language == Language::Glsl && sight.is_some();
         lower.counts = counts;
         let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
         (lower, functions)

@@ -740,6 +740,31 @@ export func rounds_of_calls(a: uint8, b: uint8) -> (int, int) {
   for i in 0..<rest(a, b, t.rounds) { t.rounds += 1 }
   return (t.rounds, t.sum)
 }
+// Loops that are counted, a copy of a list that changes, a product of sums, a short branch and a loop to the last bits of a number.
+export func rounds_with_everything(a: uint8, b: uint8) -> (int, int) {
+  var rounds = 0
+  var xs = [int(a), 2, 5, int(b)]
+  for i in 0..<rows(a) {
+    rounds += 1
+    let old = xs
+    for j in 0..<200 {
+      rounds += 1
+      let x = old[j & 3] + 8
+      var (sum, next) = (xs[i & 3], x)
+      if j & 1 == 1 {
+        sum = (sum + (x.wrapping_mul(x) & 1023)) & 65535
+        next = sum + 5
+      }
+      xs[(i + j) & 3] = sum ^ next
+    }
+    for j in 0..<(i & 3) {
+      rounds += 1
+      xs[j] = xs[j] ^ rounds
+    }
+  }
+  for i in 0..<rest(a, b, rounds) { rounds += 1 }
+  return (rounds, xs[0] ^ xs[1] * 3 ^ xs[2] * 5 ^ xs[3] * 7)
+}
 
 // Lists that change while a copy of them is read
 
