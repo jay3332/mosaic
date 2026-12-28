@@ -328,7 +328,8 @@ impl App for Terminal {
                 self.joins.set(cx.capabilities().joins);
                 shown.fonts_changed();
             }
-            Notice::Suspended | Notice::Resumed => {}
+            Notice::Suspended => _ = shown.input(Input::WindowShown(false), now),
+            Notice::Resumed => _ = shown.input(Input::WindowShown(true), now),
         }
         cx.request_frame();
         self.after(cx);

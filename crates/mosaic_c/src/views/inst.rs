@@ -270,8 +270,17 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 if reads_theme {
                     map[THEME] = theme;
                 }
+                // A service asks whether these are so for any window.
+                let is_everywhere = plan.comp.implements.is_some()
+                    && (plan.cells.iter())
+                        .any(|of| matches!(of.how, How::Around("visible" | "active", _)));
+                let start = if is_everywhere {
+                    "mos_around_everywhere()"
+                } else {
+                    "mos_around_of(up, pos)"
+                };
                 (
-                    "mos_around_of(up, pos)".to_owned(),
+                    start.to_owned(),
                     format!("self->{field}->source"),
                     map,
                 )

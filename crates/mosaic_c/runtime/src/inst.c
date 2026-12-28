@@ -479,6 +479,9 @@ static uint32_t window_order;
 static window *opening;
 static const mos_kind empty_window = {.name = "nothing", .size = sizeof(mos_frame)};
 static mos_around nowhere = {.owners = MOS_STATIC, .theme = MOS_NO_THEME, .now.storage_problem = MOS_NO_CASE}; // for services that are there without a window
+// For services that ask for facts of all windows. While none is open, they stay as they were.
+#define EVERYWHERE {.visible = true, .active = true, .storage_problem = MOS_NO_CASE}
+static mos_around everywhere = {.owners = MOS_STATIC, .theme = MOS_NO_THEME, .now = EVERYWHERE};
 
 static const mos_frame *main_of(const mos_frame *f) {
   while (f && f->up) f = f->up;
@@ -537,6 +540,7 @@ mos_around *mos_around_of(mos_frame *up, uint32_t pos) {
   mos_keep(a);
   return a;
 }
+mos_around *mos_around_everywhere(void) { return &everywhere; } // never counted
 const mos_around *mos_around_at(const mos_frame *f) {
   const void *own = f ? mos_provided(f->up, f->pos, (uint32_t)MOS_AROUND_ID) : NULL;
   return own ? own : around_of(f);
@@ -563,9 +567,20 @@ static void around_changed(mos_around *a, mos_surroundings new) {
   if (old.can_hover != new.can_hover) cells |= 1 << MOS_AROUND_CAN_HOVER;
   if (old.fonts != new.fonts) cells |= 1 << MOS_AROUND_FONTS;
   if (old.storage_problem != new.storage_problem) cells |= 1 << MOS_AROUND_STORAGE_PROBLEM;
+  if (old.visible != new.visible) cells |= 1 << MOS_AROUND_VISIBLE;
+  if (old.active != new.active) cells |= 1 << MOS_AROUND_ACTIVE;
   mos_source_stale(&a->source, cells);
   mos_source_changed(&a->source, cells);
   for (mos_around *inner = a->first; inner; inner = inner->next) around_changed(inner, new);
+}
+
+// After something around a window has changed, or a window has come or gone.
+static void look_everywhere(void) {
+  const window *first = opening ? opening : windows;
+  if (!first) return;
+  mos_surroundings now = first->around->now;
+  for (const window *w = windows; w; w = w->next) now.visible = now.visible || w->around->now.visible, now.active = now.active || w->around->now.active;
+  around_changed(&everywhere, now);
 }
 
 void mos_around_enter(mos_around **at, mos_frame *up, uint32_t pos, uint32_t theme) {
@@ -586,7 +601,9 @@ static window *begin_window(const mos_surroundings *around) {
   window *w = mos_alloc(sizeof *w);
   *w = (window){NULL, mos_alloc(sizeof(mos_around)), NULL, NULL, windows};
   *w->around = (mos_around){.owners = 1, .now = *around, .theme = MOS_NO_THEME};
-  return opening = w;
+  opening = w;
+  look_everywhere();
+  return w;
 }
 static mos_frame *end_window(window *w, mos_frame *main) {
   w->main = main;
@@ -608,7 +625,7 @@ mos_frame *mos_window_show(mos_view view, mos_node root, const mos_surroundings 
   return end_window(w, main ? main : mos_frame_new(&empty_window, 0, NULL, 0, root));
 }
 
-void mos_surroundings_set(mos_frame *main, const mos_surroundings *around) { around_changed(around_of(main), *around); }
+void mos_surroundings_set(mos_frame *main, const mos_surroundings *around) { around_changed(around_of(main), *around), look_everywhere(); }
 
 void mos_window_closed(mos_frame *main) {
   window **at = &windows;
@@ -616,6 +633,7 @@ void mos_window_closed(mos_frame *main) {
   window *w = *at;
   mos_frame_remove(main, true);
   *at = w->next;
+  look_everywhere();
   mos_str_drop_some(w->title);
   mos_around_drop(w->around);
   mos_free(w, sizeof *w);
@@ -646,6 +664,7 @@ void mos_end(void) {
   mos_circles_free(true);
   mos_foreign_end();
   mos_turn = 1, window_order = 0;
+  everywhere.now = (mos_surroundings)EVERYWHERE;
 }
 
 // View values ---------------------------------------------------------------------------------------------------------

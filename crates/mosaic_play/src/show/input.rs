@@ -132,6 +132,7 @@ pub(super) fn read(event: &Json, start: f64) -> Result<Vec<Input>> {
         }
         "paste" => Input::Paste(Str::new(word("text")?)),
         "focus" => Input::WindowFocus(flag("has")?),
+        "shown" => Input::WindowShown(flag("is")?),
         "resize" => Input::Resize {
             size: Size::new(number("width")? as f32, number("height")? as f32),
             scale: maybe("scale")?.unwrap_or(1.0) as f32,

@@ -11,7 +11,7 @@ import { count, graphemes } from './text.js';
 import { canScroll, isDisabled, isLink, isMirrored, nearest, isApple } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
 import { frontLayers, placeLayers, placing } from './layer.js';
-import { surroundings } from './env.js';
+import { lookOver, setSight, sight, surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
 import { checkSizes, observed, scrollFor } from './scroll.js';
 import { titleIn } from './service.js';
@@ -174,12 +174,15 @@ export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
   if (!hands._view) prepareTest();
   untilIdle();
   const up = child(o), usual = inside._moves,
-    view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height], _moves: false, _up: up, _make: undefined };
+    view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height], _moves: false, _up: up, _make: undefined, _sight: { _subs: undefined, _visible: true, _active: true } };
+  up._scope = { __proto__: up._scope, _sight: view._sight };
+  sight._all.push(view._sight);
   view._el.className = 'C';
   view._el._shows = view;
   document.body.append(view._el);
   bringUp(view);
   turn(() => {
+    lookOver();
     view._make = prepare(up, view._events);
     view._moves = inside._moves;
     view._el.toggleAttribute('data-still', !view._moves);
@@ -223,7 +226,11 @@ export const restart = (view, names) => {
     });
   }
   events.length = 0;
-  turn(fillWindow, view);
+  turn(() => {
+    setSight(view._sight, true, true);
+    lookOver();
+    fillWindow(view);
+  });
   rest();
 };
 /** Several can be rendered, each in a window of its own, of which the page shows one. The others keep their size and what moves in them: `display:none` would end that. */
@@ -691,4 +698,20 @@ export const resizeTo = (view, width, height) => {
   setSize(...view._size = [width, height]);
   dispatchEvent(new Event('resize'));
   rest();
+};
+export const hideWindow = view => {
+  using(view);
+  turn(seeWindow, view, false);
+  // The keys that are held are let go.
+  dispatchEvent(new Event('blur'));
+  rest();
+};
+export const showWindow = view => {
+  using(view);
+  turn(seeWindow, view, true);
+  rest();
+};
+export const seeWindow = ({ _sight: own }, isShown) => {
+  setSight(own, isShown, isShown);
+  lookOver();
 };

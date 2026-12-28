@@ -111,6 +111,9 @@ An app without a `window` has one with `Router()` as its content.
 - On `macos`, `windows` and `linux`, all windows are opened when the program starts, in order. This is the first turn. On the other targets there is only the first window. It has the size that the device or browser gives it, and the sizes above have no effect.
 - The content of a window lies beside what the system covers: a clock, a camera, rounded corners, a keyboard on the screen. The background of the window goes to its edges.
 - Each window has its own scene, focus, size, `dark` and `direction`. `window.width` and so on are those of the window in which the instance is. Services are common to all.
+- `window.visible` is `false` while the window is minimized, or is in a tab or a program in the background. A window behind another one is visible. `window.active` is `true` if the window is visible and has the keyboard, so at most one window of a program is active. In a service, each of them is `true` if it is for any window; while no window is open, they stay as they were.
+- Both are `true` when a window opens in front. They change in a turn of the window. If the window loses the keyboard with that, keys are let go (#sec("input-keys")) after this turn. Where the system stops programs in the background, as on phones, it does so after the turn in which `window.visible` becomes `false`: what a `watch` gives to `storage` there is kept.
+- In a terminal both are `true`, except while the terminal reports that it doesn't have the keyboard, or the program is suspended.
 - Closing a window removes its content (#sec("execution-life")). When the last one is closed, or the first one, the program ends.
 
 == Targets <apps-targets>
@@ -175,7 +178,7 @@ A page contains the first screen as HTML, so that it can be seen before the scri
 + *Input before that.* What was typed into a text field, chosen or scrolled is kept: after the first turn, it is given to the program as `change` and `scroll`. Links work as links. Other input is lost.
 
 #algorithm("Make the HTML", takes: [a program and a place], gives: [elements])[
-  + Make the root instance as in the first turn, in the interpreter, with the cells of the window, `dark`, `reduced_motion`, `can_hover`, the sizes from `Font.measure` (#sec("text-measure")), which are those of the visitor's fonts, and the results of all services _unknown_. `system.platform()` is `"web"`.
+  + Make the root instance as in the first turn, in the interpreter, with the cells of the window, `dark`, `reduced_motion`, `can_hover`, the sizes from `Font.measure` (#sec("text-measure")), which are those of the visitor's fonts, and the results of all services _unknown_. `system.platform()` is `"web"`, and `window.visible` and `window.active` are `true`.
   + No `mount`, `watch` or handler runs. `async computed` values are `loading`, and nothing is called for them.
   + If a block, or a `state` that a block shows, needs an unknown value, leave out this block.
   + Write the rest as HTML, with the styles that it needs.

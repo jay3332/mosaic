@@ -217,7 +217,7 @@ Each is written down with examples and reasons, and the compiler doesn't do it t
 | `Scroll(position: …)`, and `on change` in place of `on scroll` | [additions 9](../design/additions.md#9-scrolling-to-a-place) |
 | `storage` with values, contexts without a default | [additions 10 and 11](../design/additions.md#10-storage-keeps-values) |
 | `carry`, `carried`, `targeted`, `grip` | [additions 12](../design/additions.md#12-carrying-views) |
-| `window.visible`, sound and video | [additions 14 to 16](../design/additions.md#14-is-anybody-looking-and-keys-that-are-let-go) |
+| Sound and video | [additions 15 and 16](../design/additions.md#15-sound) |
 | Themes that lie on each other, `when` in a theme, a token for a part | [themes](../design/themes.md) |
 | `loop`, `stagger`, a motion for each part, shared views | [motion](../design/motion.md) |
 | `for post in posts { route … }`, `site`, `feed` | [web sites](../design/websites.md) |

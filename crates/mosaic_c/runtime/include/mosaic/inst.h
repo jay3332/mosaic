@@ -344,6 +344,8 @@ typedef struct mos_around {
 // What a frame that is made at `pos` of `up` has around it, owned. It keeps the last values when the window is closed.
 // A frame that has a view with a theme gives them for MOS_AROUND_ID in `provided`.
 mos_around *mos_around_of(mos_frame *up, uint32_t pos);
+// For a service that asks whether a window is visible or active: there both are so if they are for any window. The other facts are those of one of them.
+mos_around *mos_around_everywhere(void);
 // The same for an instance, only to look at it now. Null gives what is around code that has no window.
 const mos_around *mos_around_at(const mos_frame *f);
 enum { MOS_AROUND_ID = -1 };
@@ -363,7 +365,7 @@ MOS_INLINE void mos_around_leave(mos_around **a, mos_link *link) {
 }
 enum {
   MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME, MOS_AROUND_CAN_HOVER,
-  MOS_AROUND_FONTS, MOS_AROUND_STORAGE_PROBLEM
+  MOS_AROUND_FONTS, MOS_AROUND_STORAGE_PROBLEM, MOS_AROUND_VISIBLE, MOS_AROUND_ACTIVE
 };
 
 #endif

@@ -43,6 +43,20 @@ export extend<E> TestView<E> {
   intrinsic func settle()
   /// Changes the size of the screen.
   intrinsic func resize(width: px, height: px)
+  /// Hides the window, as when a person minimizes it or goes to another program: `window.visible` and `window.active` become false. Keys that are
+  /// held are let go. Until `show`, everything else can be done and seen as before.
+  ///
+  /// ```mosaic
+  /// test "it pauses" {
+  ///   let view = render Game()
+  ///   view.hide()
+  ///   view.show()
+  ///   expect view.text == "paused"
+  /// }
+  /// ```
+  intrinsic func hide()
+  /// Shows the window again after `hide`, with the keyboard.
+  intrinsic func show()
   /// Closes the program and opens it again, to see what it remembers. All of its states begin anew, and so does `events`. What is in `storage`
   /// and `files` is still there. The services that `with` gives and the clock go on, all others begin anew too. Something that was found
   /// before has to be found again.

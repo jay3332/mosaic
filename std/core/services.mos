@@ -358,6 +358,10 @@ export service router {
 }
 
 /// The app's window.
+///
+/// Its size is known without the service: `window.width` and `window.height`. So is whether somebody looks at it. `window.visible` is false
+/// while it is minimized, or in a tab or a program in the background, and true behind another window. `window.active` is true while it also has
+/// the keyboard. Services know these two as well: there they are true if they are for any window.
 export service window {
   /// Closes the window. A browser may ignore it for a page that the person has opened.
   intrinsic func close()

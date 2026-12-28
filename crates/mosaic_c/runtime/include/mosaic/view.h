@@ -56,7 +56,8 @@ bool mosaic_scroll(mosaic_view *view, float x, float y, float right, float down,
 // stand before it, as in "control+shift+z". It goes down and up. A key that nothing used doesn't type its character: that is what mosaic_type is for.
 bool mosaic_key(mosaic_view *view, const char *key);
 bool mosaic_type(mosaic_view *view, const char *text);
-void mosaic_focus(mosaic_view *view, bool has_focus); // the window around it has got or lost the focus
+void mosaic_focus(mosaic_view *view, bool has_focus); // the window around it has got or lost the focus: `window.active`
+void mosaic_visible(mosaic_view *view, bool is_visible); // it can be seen again, or not, as in a window that is minimized: `window.visible`. Both are true at first
 
 // Lays out and paints, and says whether the picture is another one than before.
 bool mosaic_frame(mosaic_view *view);

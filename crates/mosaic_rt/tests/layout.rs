@@ -367,7 +367,11 @@ fn structs_are_the_same_in_c() {
         reduced_motion,
         right_to_left,
         theme,
-        can_hover
+        can_hover,
+        fonts,
+        storage_problem,
+        visible,
+        active
     );
     numbers(out);
 

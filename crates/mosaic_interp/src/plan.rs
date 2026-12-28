@@ -607,6 +607,8 @@ impl Plans {
 pub(crate) enum Environment {
     Width,
     Height,
+    Visible,
+    Active,
     Dark,
     ReducedMotion,
     CanHover,
@@ -621,6 +623,8 @@ impl Environment {
         Some(match name.as_str() {
             "window.width" => Self::Width,
             "window.height" => Self::Height,
+            "window.visible" => Self::Visible,
+            "window.active" => Self::Active,
             "dark" => Self::Dark,
             "reduced_motion" => Self::ReducedMotion,
             "can_hover" => Self::CanHover,

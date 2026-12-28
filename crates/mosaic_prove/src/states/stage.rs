@@ -54,6 +54,9 @@ pub(super) struct Given {
     pub reduced_motion: bool,
     pub can_hover: bool,
     pub rtl: bool,
+    /// Whether the window can be seen, and whether it has the keyboard.
+    pub visible: bool,
+    pub active: bool,
 }
 
 /// A step as it is planned.
@@ -357,6 +360,11 @@ struct Run<'a> {
 
 impl<'a> Run<'a> {
     fn new(stage: &'a Stage, given: &Given) -> Result<Self, Failed> {
+        if !given.visible || !given.active {
+            return Err(Failed::Untried(
+                "it needs a window that nobody looks at".to_owned(),
+            ));
+        }
         let program = &*stage.program;
         let mut world = World::default();
         for (context, value) in &given.contexts {

@@ -20,7 +20,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | designed, not built | 2 | medium |
 | [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | designed, not built | 3 | large |
 | [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | designed, not built | 3 | small |
-| [14](#14-is-anybody-looking-and-keys-that-are-let-go) | `window.visible`, `window.active`, `on key_up` | partly built: `on key_up` with `hold` and `release` | 3 | medium |
+| [14](#14-is-anybody-looking-and-keys-that-are-let-go) | `window.visible`, `window.active`, `on key_up` | built | 3 | medium |
 | [15](#15-sound) | `asset` for sounds, `sounds`, `player`, `PlayerBar` | designed, not built | 4 | large |
 | [16](#16-later-steps) | Second halves: several things, folders; sound on native systems, video, microphone | designed in outline | 5 | large |
 | [17](#17-what-five-translated-programs-asked-for) | Rules about services, layers, clipped views and shortcuts; small additions; five things to design | decided, not built | 1 | medium |
@@ -516,7 +516,7 @@ TimeField(label: "Begins", value: bind start, step: 15min)
 
 ## 14 Is anybody looking, and keys that are let go
 
-`on key_up`, `key_up.unused`, `view.hold` and `view.release` are built. `window.visible`, `window.active`, `view.hide` and `view.show` aren't.
+Built. What was decided on the way is in [the report](../work/local/key-up.md).
 
 **What for.** Marking a message as read when it was seen, pausing a game, hiding a bank balance. A game that moves while a key is held.
 
