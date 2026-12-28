@@ -18,7 +18,7 @@ A *part* here is one instance of an exported component inside of a page that som
 
 ## In short
 
-- **Everything is a custom element with an open shadow root.** The React component is a file of about 40 lines around it, with types. Vue, Svelte and plain HTML use the element itself.
+- **Everything is a custom element with an open shadow root.** The React component is a file of about 30 lines around it, with types. Vue, Svelte and plain HTML use the element itself.
 - **The parts of one bundle are one program**, as the specification says: one runtime, one order of turns, one set of services. Each instance has a root of its own, with its own listeners.
 - **The generator hardly changes.** It makes components from outside for tests already (`props_outside`), and checks and copies foreign values already (`externs.rs`). What is new is an `Entry`, one module of the runtime, and other selectors for the page itself in the style sheet.
 - **Normal pages stay the same byte for byte.** What a part needs is in lines of the runtime that end in `//?GUEST`, and in a list of words that the linker replaces only for parts.
@@ -207,7 +207,7 @@ Measured with `mosaic build` of today for small programs, the script and the pag
 | The button and `Review` | 12.0 kB | 5.4 kB | 8.3 kB | 2.1 kB |
 | All three | 31.6 kB | 13.1 kB | 13.5 kB | 3.5 kB |
 
-- **What a part adds**: the class for the elements, checks, and listeners for each root. A draft of 65 lines, written for this document and never run, adds 1.3 kB packed to `Review`. With steps 2 to 4, I expect about 2 kB. `react.js` is about 0.5 kB, and one line more for each component.
+- **What a part adds**: the class for the elements, checks, and listeners for each root. A draft of 56 long lines, written for this document and never run, adds 1.3 kB packed to `Review`. With steps 2 to 4, I expect about 2 kB. `react.js` is about 0.5 kB, and one line more for each component.
 - **So** `Review` alone is about 8 kB packed with its styles, and a bundle of all three about 18 kB. For comparison, Vue names [about 16 kB](https://vuejs.org/guide/extras/web-components.html) for its runtime alone.
 - **Several exports in one bundle** share the runtime: the three programs are 17.6 kB apart and 13.1 kB together. A bundle has every component in it, because `index.js` defines all. Whoever wants less exports less.
 - **Two bundles** are two programs, each with its runtime. They share nothing, so versions can't get in each other's way. A layer of one doesn't know those of the other: whichever opened last is in front, and a click in one counts as outside of the other.
