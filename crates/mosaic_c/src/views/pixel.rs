@@ -23,7 +23,7 @@ const NATIVE: &[(&str, &str)] = &[
     ("__float_as_uint", "mos_f32_bits"),
     ("__fsqrt_rn", "sqrtf"),
     ("__mulhi", "mos_mul_high"),
-    ("__uint_as_float", "mos_f32_from_bits"),
+    ("__uint_as_float", "mos_f32_of_bits"),
     ("fmaf", "mos_fmaf"),
 ];
 

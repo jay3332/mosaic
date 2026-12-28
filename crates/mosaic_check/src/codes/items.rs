@@ -22,7 +22,9 @@ struct Track { id: uint32; title: string }
 
 func save(track: Track) -> Bytes {
   let title = track.title.to_bytes()
-  return encode(Head(track.id, length: uint16.clamped(title.count)), order: .little) + title
+  var out = encode(Head(track.id, length: uint16.from(title.count) ?? 0), order: .little)
+  out.append(title)
+  return out
 }
 "#,
     ),
@@ -33,12 +35,12 @@ func save(track: Track) -> Bytes {
         r#"
 enum Message: uint8 { case hello = 1, case bye, case data = 5 }
 
-func read(byte: uint8) -> Message? = Message.from(byte)
+const first: Message = .hello
 "#,
         r#"
 enum Message: uint8 { case hello = 1, case bye = 2, case data = 5 }
 
-func read(byte: uint8) -> Message? = Message.from(byte)
+const first: Message = .hello
 "#,
     ),
     error(
