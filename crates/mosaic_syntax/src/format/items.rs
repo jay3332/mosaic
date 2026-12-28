@@ -106,7 +106,10 @@ impl<'a> Walker<'a> {
                 self.any();
                 while !matches!(self.next(), T::RParen | T::Eof) {
                     match (self.next(), self.nth(1)) {
-                        (T::Comma, T::RParen) => self.skip(T::Comma),
+                        (T::Comma, T::RParen) => {
+                            self.settle_inside();
+                            self.skip(T::Comma);
+                        }
                         (T::Comma, _) => {
                             self.any();
                             self.space();

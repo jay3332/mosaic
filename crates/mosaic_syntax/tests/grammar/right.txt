@@ -383,3 +383,6 @@ struct A { func +(b: A) -> A = b func -() -> A = self; func *(b: A) -> A = b
   func |(b: A) -> A = b func ^(b: A) -> A = b func !() -> A = self }
 ---
 trait A { static const func +(b: Self) -> Self func - () -> Self }
+---
+struct A { x: int } @allow(name.unused, "b") struct B { x: int }
+@allow(name.unused, "c") const c = 1 @allow(name.unused, "d") @allow(name.case, "d") const d = 2
