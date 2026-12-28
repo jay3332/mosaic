@@ -55,7 +55,8 @@ impl Scene {
     /// Whether nothing can be seen of a view in the window as of the last frame, because it is outside, or because others lie in
     /// front of it. It is looked for at 25 points, so a small rest at an edge doesn't count.
     pub fn is_covered(&self, view: NodeId) -> bool {
-        let (Some(ix), Some((corner, size))) = (self.there(view), self.rect(view)) else {
+        let (Some(ix), Some((corner, size))) = (self.there(view), self.rect_of_letters(view))
+        else {
             return true;
         };
         let is_in = |at: Option<u32>| at.is_some_and(|at| self.around(at).any(|one| one == ix));

@@ -6,7 +6,7 @@ use mosaic_scene::{Modifiers, NamedKey, NodeId, ProblemKind};
 
 use super::{Finding, is_allowed};
 use crate::answer::Failure;
-use crate::stage::{Extent, Refusal, Stage, Subject, Surroundings, components, test_names};
+use crate::stage::{Extent, Play, Refusal, Stage, Subject, Surroundings, components, test_names};
 use crate::workspace::Workspace;
 use mosaic_check::codes::wcag::CRITERIA;
 
@@ -90,8 +90,18 @@ pub(super) fn run(workspace: &Workspace) -> Result<Ran, Refusal> {
     let mut ran = Ran::default();
     for subject in subjects(workspace)? {
         let mut was_seen = false;
+        let mut play: Option<Play> = None;
         for around in all_around() {
-            let mut stage = match Stage::open(workspace, &subject, &around.surroundings) {
+            // What is around it doesn't change the program, so it is only made once.
+            let next = match &play {
+                Some(play) => play.with(workspace, &around.surroundings),
+                None => Play::new(workspace, &subject, &around.surroundings),
+            };
+            let stage = next.and_then(|next| {
+                play = Some(next.clone());
+                Ok(Stage::of(next)?)
+            });
+            let mut stage = match stage {
                 Ok(stage) => stage,
                 // A test without a window has nothing to look at.
                 Err(Refusal::Failure(_)) => break,
