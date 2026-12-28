@@ -143,18 +143,26 @@ impl Scene {
 
     /// Adds the old place of a view that is carried, if a picture of it is there. What changes in the view changes there too.
     fn add_picture(&mut self, window: IRect) {
+        let area = self.area_of_picture(window);
+        // It may stand out of what has moved with it.
+        let before = crate::input::picture_covers(self, area);
+        self.damage.add(before);
+        self.damage.add(area);
+    }
+
+    fn area_of_picture(&self, window: IRect) -> IRect {
         let Some(ix) = crate::input::pictured(self) else {
-            return;
+            return IRect::EMPTY;
         };
         let geometry = Geometry {
             still: ix,
             ..self.geometry()
         };
-        if let Some(found) = geometry.locate(ix, When::Now, window) {
+        let found = geometry.locate(ix, When::Now, window);
+        found.map_or(IRect::EMPTY, |found| {
             let area = grown(found.edges, self.nodes[ix].over, self.window.scale);
-            let area = found.in_window(area);
-            self.damage.add(area);
-        }
+            found.in_window(area)
+        })
     }
 
     /// Whether what a node covers matters.

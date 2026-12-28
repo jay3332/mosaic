@@ -34,6 +34,8 @@ pub(super) struct Carrying {
     now: Option<Box<Carry>>,
     /// When something was last moved because the pointer is at its edge.
     edge: Option<f64>,
+    /// What the picture in the old place covered when it was last painted.
+    picture: IRect,
 }
 
 struct Wanted {
@@ -1141,6 +1143,11 @@ pub(crate) fn pictured(scene: &Scene) -> Option<u32> {
     let carry = scene.input.carrying.now.as_ref()?;
     let is_there = carry.home == Home::Picture && carry.phase != Phase::Fading;
     lifted(scene).filter(|_| is_there)
+}
+
+/// Notes what that picture covers now, and gives what it covered before.
+pub(crate) fn picture_covers(scene: &mut Scene, area: IRect) -> IRect {
+    std::mem::replace(&mut scene.input.carrying.picture, area)
 }
 
 /// The child that its container is laid out without.

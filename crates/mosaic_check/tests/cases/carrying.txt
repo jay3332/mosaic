@@ -57,6 +57,10 @@ component Board {
 >> drop.type 11:23 `List<Task>`: only one thing is carried at a time, never a list of them
 >>   fix (likely): take one `Task`: 11:23 `List<Task>` -> `Task`
 >> event.parameters 12:40 `before`: what comes from another program goes to the whole view, not to a place between its items
+>> warning name.unused 13:20 `task`: nothing uses the parameter `task`
+>>   fix (certain): use `_` where a value isn't needed: 13:20 `task` -> `_`
+>> warning name.unused 13:32 `before`: nothing uses the parameter `before`
+>>   fix (certain): use `_` where a value isn't needed: 13:32 `before` -> `_`
 >> drop.place 13:40 `Task`: behind the last item there is no item, so this can be `none`
 >>   fix (certain): add `?`: 13:44 `` -> `?`
 >> event.parameters 16:44 `more`: `drop` only brings what was carried and the item behind its new place
@@ -80,10 +84,10 @@ component Board {
     for task in tasks key task.id { Row(carry: task) { task.title } }
   }
 }
->> event.guard 9:43 `before == none`: the condition can't ask about `before`
+>> event.guard 9:40 `if before == none`: the condition can't ask about `before`
 >>   note: the place is only looked for once something takes it
 >>   note: ask in the handler, which can do nothing then
->> event.guard 10:39 `items.count > 1`: the condition can't ask about `items`
+>> event.guard 10:36 `if items.count > 1`: the condition can't ask about `items`
 >>   note: other programs only say what they bring when it is let go
 >>   note: ask in the handler, which can do nothing then
 >> event.duplicate 12:8 `drop`: each `Task` goes to the `drop` before this one
@@ -108,11 +112,13 @@ component Steps {
 }
 >> carry.type 8:24 `Step`: a `Step` can't be carried, because nobody could tell two of them apart
 >>   note: it holds a `() -> void`: carry something without it, such as its `id`
->> carry.type 11:18 `step`: a `Step` can't be carried, because nobody could tell two of them apart
+>> carry.type 10:18 `step`: a `Step` can't be carried, because nobody could tell two of them apart
 >>   note: it holds a `() -> void`: carry something without it, such as its `id`
 >> carry.drag 11:32 `drag`: `carry` and `on drag` stand on one view, and both want the same movement
 >>   11:18 `step.name`: it carries this
 >>   note: put one of them on a view inside of it, which wins where it is
+>> type.mismatch 11:49 `d.offset.x`: this is a `px`, and a `string` is expected
+>>   fix (certain): put it into a text: 11:49 `d.offset.x` -> `"${d.offset.x}"`
 
 ## places that a drop has
 struct Task {
@@ -136,34 +142,34 @@ component Board {
   state tasks = [Task(1, "Write")]
   state other = [Task(2, "Send")]
   Column {
-    Rows(tasks: tasks, on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) task => Row(carry: task) { Handle(); task.title }
+    Rows(tasks: tasks, row: task => Row(carry: task) { Handle(); task.title }, on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id))
     Column(on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) {
       for task in tasks key task.id { task.title }
     }
-    Column(on drop(task: Task, before: Task?) => print("two")) {
+    Column(on drop(_: Task, _: Task?) => print("two")) {
       for task in tasks key task.id { Row(carry: task) { task.title } }
       for task in other key task.id { Row(carry: task) { task.title } }
     }
-    Column(on drop(task: Task, before: Task?) => print("several")) {
+    Column(on drop(_: Task, _: Task?) => print("several")) {
       for task in tasks key task.id {
         Row(carry: task) { task.title }
         Text("below")
       }
     }
-    Box(on drop(task: Task, before: Task?) => print("box")) {
+    Box(on drop(_: Task, _: Task?) => print("box")) {
       for task in tasks key task.id { Row(carry: task) { task.title } }
     }
   }
 }
 >> drop.items 23:12 `on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)`: there are no places here: no `for` in this view carries a `Task`
 >>   note: write `carry: …` on the view of each item, or leave out the second parameter to take it as a whole
->> drop.items 26:12 `on drop(task: Task, before: Task?) => print("two")`: two lists of `Task` are in this view, and only one can have the places
+>> drop.items 26:12 `on drop(_: Task, _: Task?) => print("two")`: two lists of `Task` are in this view, and only one can have the places
 >>   27:7 `for task in tasks key task.id { Row(carry: task) { task.title } }`: this is one of them
 >>   28:7 `for task in other key task.id { Row(carry: task) { task.title } }`: this is another one
 >>   note: write `on drop` on the view around each of them
->> drop.items 30:12 `on drop(task: Task, before: Task?) => print("several")`: the places are between views, and this `for` makes several for an item
+>> drop.items 30:12 `on drop(_: Task, _: Task?) => print("several")`: the places are between views, and this `for` makes several for an item
 >>   31:7 `for task in tasks key task.id {…`: put them into a `Column` or `Row`
->> drop.items 36:9 `on drop(task: Task, before: Task?) => print("box")`: the items stand in a `Box`, which has no places between them
+>> drop.items 36:9 `on drop(_: Task, _: Task?) => print("box")`: the items stand in a `Box`, which has no places between them
 >>   37:7 `for task in tasks key task.id { Row(carry: task) { task.title } }`: put them into a `Column`, `Row`, `Flow` or `Grid`
 
 ## grips without a view that is carried
@@ -218,6 +224,8 @@ component Board {
 >>   note: carry the thing itself, or give its `id` a type of its own
 >> warning drop.nothing 14:9 `on drop(number: int) => print(number)`: nothing in the program carries an `int`
 >>   note: views carry `Task` and `string`
+>> type.mismatch 14:39 `number`: this is an `int`, and a `string` is expected
+>>   fix (certain): put it into a text: 14:39 `number` -> `"$number"`
 
 ## an item that ends up in two lists
 struct Task {

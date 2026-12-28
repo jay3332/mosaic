@@ -45,8 +45,8 @@ use crate::{
 
 pub(crate) use bars::{Bars, bars_in_cells, over_scroll, paint_over, update_bars};
 pub(crate) use carry::{
-    changed_lists, goes_by_keys, is_being_dropped, land, lifted, out_of_layout, pictured,
-    places_moved, room_in, styles_without,
+    changed_lists, goes_by_keys, is_being_dropped, land, lifted, out_of_layout, picture_covers,
+    pictured, places_moved, room_in, styles_without,
 };
 pub(crate) use hint::layer_is_open;
 pub(crate) use wheel::least_move;
