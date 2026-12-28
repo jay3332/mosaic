@@ -157,4 +157,3 @@ test "an outdated run can fail" {
   clock.advance(40ms)
   expect view.text.contains("failed: 3 is odd, last 1")
 }
-
