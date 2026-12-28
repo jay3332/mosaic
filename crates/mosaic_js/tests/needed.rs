@@ -88,6 +88,7 @@ component Settings {
   state on = false
   RowGroup { Switch(label: "Agree", value: bind on) }
 }
+import std.ui.{RowGroup, Switch}
 "#;
     let behind = r#"
 export component App {
@@ -99,6 +100,7 @@ export component App {
     }
   }
 }
+import std.ui.{RowGroup, Switch}
 "#;
     for source in [routes, behind] {
         assert!(has(&compile(source).0, "ListRow"), "{source}");
@@ -125,6 +127,7 @@ export component App {
     Button(on click => count += 1) { "$count" }
   }
 }
+import std.ui.{Button}
 "#,
     );
     assert!(program.contexts.iter().all(|c| c.name != "dense"));
@@ -141,13 +144,14 @@ component Main {
     MORE
   }
 }
+import std.ui.{Button}
 "#;
 
 /// A `Button` compares its height with other sizes. In a terminal it has another one than in a window.
 #[test]
 fn themes_that_nobody_names_do_not_count() {
     let compile = |settings: &str, more: &str| {
-        let own = "theme Low { control { height = 28px } }\n";
+        let own = "theme Low: Base { control { height = 28px } }\nimport std.ui.{Base}\n";
         let app = format!("app Test {{\n  {settings}\n  window Main {{ Main() }}\n}}\n");
         compile(&(app + own + &COUNTER.replace("MORE", more))).0
     };
@@ -205,6 +209,8 @@ export component App {
     Button(on click => { on = !on; ink = ink.darker(0.1) }) { "${looks.count}" }
   }
 }
+import std.style.{Paint, gradient}
+import std.ui.{Button}
 "#;
         compile(&source.replace("BACKGROUND", background)).1
     };

@@ -550,9 +550,9 @@ mod tests {
     fn colors_are_those_of_the_checker() {
         for theme in [
             "",
-            "theme T: Base { look { dark = true, vividness = 0.1 } }",
-            "theme T: Base { color { accent = #0a5f7a } }",
-            "theme T: Base { look { dark = true } color { accent = #8a8a8a } }",
+            "theme T: Base { look { dark = true, vividness = 0.1 } }\nimport std.ui.{Base}",
+            "theme T: Base { color { accent = #0a5f7a } }\nimport std.ui.{Base}",
+            "theme T: Base { look { dark = true } color { accent = #8a8a8a } }\nimport std.ui.{Base}",
         ] {
             let name = if theme.is_empty() { "Base" } else { "T" };
             let project = Project::single("a.mos", format!("{theme}\napp A {{ theme = {name} }}"));
@@ -584,9 +584,9 @@ mod tests {
     #[test]
     fn themes_extend_each_other() {
         let text = "theme Night: Red { look { dark = true } color { other: Color = shade() } }\n\
-                    theme Red { look { hue = 25.0 } color { danger = rgb(1, 2, 3).faded(50%), own: Color = #abc } func shade() -> Color = grey(3) }\n\
+                    theme Red: Base { look { hue = 25.0 } color { danger = rgb(1, 2, 3).faded(50%), own: Color = #abc } func shade() -> Color = grey(3) }\n\
                     func grey(part: int) -> Color = rgb(part, part, part)\n\
-                    app A { theme = Night }";
+                    app A { theme = Night }\nimport std.style.{rgb}\nimport std.ui.{Base}";
         let project = Project::single("a.mos", text);
         let look = Look::of(&project);
         let of = |name: &str| {

@@ -24,6 +24,7 @@ component Broken {
   property count: int = 0
   Text(\"${10 / count}\")
 }
+import std.ui.{Button}
 ";
 
 fn shots(what: &str, given: &[(&str, &str)]) -> Shots {

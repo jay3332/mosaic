@@ -7,7 +7,7 @@ use mosaic_base::json::Json;
 
 use crate::common::{Folder, MANIFEST, Ran};
 
-const APP: &str = "app Small {\n  targets { web, terminal }\n  window Main { Hello() }\n}\ncomponent Hello {\n  state n = 0\n  Column {\n    \"Hello\"\n    Button(on click => n += 1) { \"More\" }\n    \"$n\"\n  }\n}\n";
+const APP: &str = "app Small {\n  targets { web, terminal }\n  window Main { Hello() }\n}\ncomponent Hello {\n  state n = 0\n  Column {\n    \"Hello\"\n    Button(on click => n += 1) { \"More\" }\n    \"$n\"\n  }\n}\nimport std.ui.{Button}\n";
 
 #[test]
 fn makes_a_page() {
@@ -78,7 +78,7 @@ fn writes_a_feed() {
     let folder = Folder::package(
         "import std.feed\n\nconst teas = [feed.Entry(title: \"Mint & lemon\", address: \"/mint\", day: Date(2026, 12, 24))]\n\n\
          component Page { \"Tea\" }\n\napp Teas {\n  site = \"https://tea.example/\"\n  route \"/\" => Page()\n  route \"/mint\" => Page()\n  \
-         route \"/feed.xml\" => feed.write(title: \"Teas\", entries: teas)\n}\n",
+         route \"/feed.xml\" => feed.write(title: \"Teas\", entries: teas)\n}\nimport std.time.{Date}\n",
     );
     let ran = folder.run(&["build", "-t", "web"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
@@ -95,10 +95,10 @@ fn writes_a_feed() {
 /// The texts of a folder are ready in the program, with the addresses that their pictures have in the browser.
 #[test]
 fn takes_folders_of_texts_along() {
-    let main = "import markdown\nimport markdown.{Markdown}\nstruct Post { day: Date?; picture: image? }\nconst posts = markdown.files<Post>(\"posts\", at: name => \"/$name\")\n\
+    let main = "import std.markdown\nimport std.markdown.{Markdown}\nstruct Post { day: Date?; picture: image? }\nconst posts = markdown.files<Post>(\"posts\", at: name => \"/$name\")\n\
                 app Small {\n  route \"/\" => First()\n  route \"/:name\" => PostPage(name: route.name)\n  window Main { Router() }\n}\n\
                 component First {\n  Column { for post in posts key post.name { Link(post.title, href: post.address) } }\n}\n\
-                component PostPage {\n  property name: string\n  Column { for post in posts key post.name { if post.name == name { Markdown(post.text) } } }\n}\n";
+                component PostPage {\n  property name: string\n  Column { for post in posts key post.name { if post.name == name { Markdown(post.text) } } }\n}\nimport std.time.{Date}\nimport std.ui.{Link}\n";
     let picture = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>";
     let folder = Folder::new(&[
         ("mosaic.toml", MANIFEST),
@@ -124,7 +124,7 @@ fn makes_no_page_with_a_broken_link() {
     let main = "component Home { Column { for name in [\"rice\", \"soup\"] { Link(name, href: \"/menu/$name\") } } }\n\
                 component Dish { property name: string; Text(name) }\n\
                 app Small {\n  site = \"https://ana.example/kitchen\"\n  route \"/\" => Home()\n  \
-                for name in [\"rice\"] { route \"/menu/$name\" => Dish(name: name) }\n}\n";
+                for name in [\"rice\"] { route \"/menu/$name\" => Dish(name: name) }\n}\nimport std.ui.{Link}\n";
     let folder = Folder::package(main);
     let ran = folder.run(&["build", "-t", "web"]);
     assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
@@ -400,8 +400,8 @@ fn says_what_takes_the_space_in_a_page() {
 
 #[test]
 fn builds_no_page_with_a_larger_script() {
-    let still = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  Link(\"a\", href: \"https://ada.dev\")\n}\n";
-    let live = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  state count = 0\n  Button(\"{count}\", on click => count += 1)\n}\n";
+    let still = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  Link(\"a\", href: \"https://ada.dev\")\n}\nimport std.ui.{Link}\n";
+    let live = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  state count = 0\n  Button(\"{count}\", on click => count += 1)\n}\nimport std.ui.{Button}\n";
     let folder = Folder::package(still);
     let build = |more: &[&str]| folder.run(&[&["build", "-t", "web"], more].concat());
     let ran = build(&["--max-script", "0", "--explain-size"]);
@@ -461,7 +461,7 @@ fn builds_no_page_with_a_larger_script() {
 
 #[test]
 fn says_who_asks_for_the_runtime() {
-    let main = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  state count = 0\n  Button(\"{count}\", on click => count += 1)\n}\n";
+    let main = "app Small {\n  window Main { Hello() }\n}\ncomponent Hello {\n  state count = 0\n  Button(\"{count}\", on click => count += 1)\n}\nimport std.ui.{Button}\n";
     let folder = Folder::package(main);
     let ran = folder.run(&["build", "-t", "web", "--explain-size"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
@@ -501,7 +501,7 @@ fn says_who_asks_for_the_runtime() {
 #[test]
 fn takes_packages_along() {
     let main = "app Small {\n  window Main { Hello() }\n}\nextern js \"twice\" version \"1\" {\n  pure func twice(text: string) -> string\n}\n\
-                component Hello {\n  state n = \"a\"\n  Button(on click => n = twice(n)) { n }\n}\n";
+                component Hello {\n  state n = \"a\"\n  Button(on click => n = twice(n)) { n }\n}\nimport std.ui.{Button}\n";
     let folder = Folder::new(&[
         ("mosaic.toml", MANIFEST),
         ("src/main.mos", main),
@@ -533,7 +533,7 @@ fn takes_packages_along() {
 #[test]
 fn takes_scripts_of_packages_along() {
     let main = "import kit.day.{Day, loud}\napp Small {\n  window Main { Hello() }\n}\nextern js \"./say.js\" {\n  pure func say(text: string) -> string\n}\n\
-                component Hello {\n  state n = \"a\"\n  Column {\n    Button(on click => n = say(loud(n))) { n }\n    Day()\n  }\n}\n";
+                component Hello {\n  state n = \"a\"\n  Column {\n    Button(on click => n = say(loud(n))) { n }\n    Day()\n  }\n}\nimport std.ui.{Button}\n";
     let day = "extern js \"./say.js\" {\n  pure func say(text: string) -> string\n}\nexport func loud(text: string) -> string = say(text)\n\
                export platform Day {\n  impl web \"./day.js\"\n}\n";
     let manifest = format!("{MANIFEST}\n[dependencies]\nkit = {{ path = \"kit\" }}\n");
@@ -583,6 +583,7 @@ export component Counter {
 }
 
 export func twice(n: int) -> int = n * 2
+import std.ui.{Button}
 ";
 
 /// Counts by pressing the button with a key, as another toolkit would do it.

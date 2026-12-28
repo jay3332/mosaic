@@ -329,7 +329,7 @@ fn compiling() {
 #[cfg(feature = "web")]
 fn names_of_fields_are_short() {
     let mut play = Play::new();
-    let text = "component Item {\n  property open: bool\n  computed icon: IconData = if open { .check } else { .search }\n  Row {\n    Icon(icon)\n    Text(\"a\")\n  }\n}\n\nexport component Main {\n  state items = [1, 2]\n  Column {\n    for item in items key item {\n      Item(open: item > 1, enter: .slide_up)\n    }\n    Button(icon: .plus, on click => items.push(3)) { \"b\" }\n  }\n}\n";
+    let text = "component Item {\n  property open: bool\n  computed icon: IconData = if open { .check } else { .search }\n  Row {\n    Icon(icon)\n    Text(\"a\")\n  }\n}\n\nexport component Main {\n  state items = [1, 2]\n  Column {\n    for item in items key item {\n      Item(open: item > 1, enter: .slide_up)\n    }\n    Button(icon: .plus, on click => items.push(3)) { \"b\" }\n  }\n}\nimport std.style.{IconData}\nimport std.ui.{Button}\n";
     let answer = about(&mut play, "compile", &[("main.mos", text)], Json::Null);
     assert!(is_ok(&answer), "{answer}");
     let js = string(&answer, "js");

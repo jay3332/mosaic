@@ -80,6 +80,7 @@ component Either {
     assert self.children[0].children[0].left == self.left  // proved
   }
 }
+import std.test.{fits}
 "#;
 
 #[test]

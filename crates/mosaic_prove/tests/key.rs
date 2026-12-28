@@ -32,6 +32,8 @@ component Badge {
 component Unrelated {
   Box(width: 1px)
 }
+import std.test.{fits}
+import std.ui.{Base}
 "#;
 
 fn key(source: &str) -> Key {

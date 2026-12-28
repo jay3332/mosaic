@@ -19,6 +19,7 @@ component Broken {
   property count: int = 0
   Text(\"${10 / count}\")
 }
+import std.ui.{Button}
 ";
 
 /// The words of a tree without places and sizes, which depend on fonts.

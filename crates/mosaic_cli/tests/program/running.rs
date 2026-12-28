@@ -30,6 +30,7 @@ component Cards {
     })
   }
 }
+import std.ui.{Button, TextField}
 ";
 
 /// The program with other words, in a folder where only this test looks.

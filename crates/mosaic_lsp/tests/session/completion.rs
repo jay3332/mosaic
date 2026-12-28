@@ -32,6 +32,7 @@ export component PlantCard {
 export template Hushed for Button { set radius = 2px }
 
 export const greenest = #00ff00
+import std.ui.{Button}
 "#;
 
 /// An editor with one document whose text is replaced all the time.
@@ -602,7 +603,7 @@ fn apps_and_explorations_have_their_own_names() {
         ),
         ("component B { }\napp A { route \"/\" => ‸ }", "B"),
         (
-            "theme Night { color { accent = .black } }\napp A { theme = ‸ }",
+            "theme Night: Base { color { accent = .black } }\napp A { theme = ‸ }\nimport std.ui.{Base}",
             "Night",
         ),
         ("app A { optimize = ‸ }", ".balanced"),

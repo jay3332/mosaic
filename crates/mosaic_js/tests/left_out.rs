@@ -225,6 +225,7 @@ component Sized {
     Tile()
   }
 }
+import std.style.{linear}
 ";
 
 #[test]
@@ -383,7 +384,7 @@ const STILL: &[(&str, bool, &str)] = &[
     (
         "a link",
         false,
-        "component Main { Link(\"a\", href: \"https://ada.dev\") }",
+        "component Main { Link(\"a\", href: \"https://ada.dev\") }\nimport std.ui.{Link}",
     ),
     (
         "a link that leads nowhere",
@@ -393,13 +394,14 @@ const STILL: &[(&str, bool, &str)] = &[
     (
         "a link whose clicks are heard",
         true,
-        "component Main { Link(\"a\", href: \"https://ada.dev\", on click => print(\"a\")) }",
+        "component Main { Link(\"a\", href: \"https://ada.dev\", on click => print(\"a\")) }\nimport std.ui.{Link}",
     ),
     (
         "links of a component that nobody listens to",
         false,
         "component Main { Column {\n More(\"ada\")\n More(\"bob\")\n } }
-component More { property name: string\n event click?()\n Link(name, href: \"https://$name.dev\", on click => click()) }",
+component More { property name: string\n event click?()\n Link(name, href: \"https://$name.dev\", on click => click()) }
+import std.ui.{Link}",
     ),
     // Keys scroll it before anything in it was pressed, which browsers do for whole pages only.
     (
@@ -414,7 +416,8 @@ component More { property name: string\n event click?()\n Link(name, href: \"htt
   Button(href: \"https://ada.dev\") { \"a\" }
   CardButton(href: \"https://ada.dev/more\") { Text(\"b\") }
   for name in [\"ada\", \"bob\"] { Link(name, href: \"https://$name.dev\") }
-} }",
+} }
+import std.ui.{Button, CardButton, Link}",
     ),
     (
         "one that leads nowhere among them",
@@ -422,20 +425,23 @@ component More { property name: string\n event click?()\n Link(name, href: \"htt
         "component Main { Column {
   CardButton(href: \"#there\") { Text(\"b\") }
   for name in [\"ada\", \"bob\"] { Link(name, href: \"https://$name.dev\") }
-} }",
+} }
+import std.ui.{CardButton, Link}",
     ),
     (
         "one of them in something that is clicked",
         true,
         "component Main { state n = 0
   Column(role: .button, label: \"a\", on click => n += 1) { Link(\"$n\", href: \"https://ada.dev\") }
-}",
+}
+import std.ui.{Link}",
     ),
     (
         "one of them is heard",
         true,
         "component Main { Column {\n More(\"ada\")\n More(\"bob\", on click => print(\"b\"))\n } }
-component More { property name: string\n event click?()\n Link(name, href: \"https://$name.dev\", on click => click()) }",
+component More { property name: string\n event click?()\n Link(name, href: \"https://$name.dev\", on click => click()) }
+import std.ui.{Link}",
     ),
     (
         "an address that the program computes",
@@ -443,7 +449,8 @@ component More { property name: string\n event click?()\n Link(name, href: \"htt
         "component Main {
   let names = [\"ada\", \"bob\"]
   Column { for name in names { Link(name, href: \"https://$name.dev\") } }
-}",
+}
+import std.ui.{Link}",
     ),
     (
         "a link that is disabled",
@@ -453,7 +460,7 @@ component More { property name: string\n event click?()\n Link(name, href: \"htt
     (
         "a link with a control in it",
         true,
-        "component Main { Row(role: .link, href: \"https://ada.dev\", focusable: true) { Link(\"b\", href: \"https://bob.dev\") } }",
+        "component Main { Row(role: .link, href: \"https://ada.dev\", focusable: true) { Link(\"b\", href: \"https://bob.dev\") } }\nimport std.ui.{Link}",
     ),
     (
         "a click",
@@ -498,7 +505,7 @@ const SITES: &[(&str, bool, &str, &str)] = &[
     (
         "a place that comes slowly",
         true,
-        "component Slow { Text(\"a\", enter: Transition(opacity: 0%), animate: linear(200ms)) }",
+        "component Slow { Text(\"a\", enter: Transition(opacity: 0%), animate: linear(200ms)) }\nimport std.style.{linear}",
         "route \"/x\" => Slow()",
     ),
     (

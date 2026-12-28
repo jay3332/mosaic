@@ -892,7 +892,7 @@ mod tests {
 
     #[test]
     fn finds_the_way_to_a_name() {
-        let text = "component A {\n  Row { Button(on click => { save(x + it) }) }\n}";
+        let text = "component A {\n  Row { Button(on click => { save(x + it) }) }\n}\nimport std.ui.{Button}";
         let parsed = parse(FileId(0), text);
         let at = text.find("it)").unwrap() as u32;
         let path = path_to(&parsed.module, Span::new(FileId(0), at, at + 2)).unwrap();

@@ -49,6 +49,7 @@ c is 5
 c is 0
 more than 0: false
 */
+import std.ui.{Button}
 "#,
     );
 }
@@ -96,6 +97,8 @@ run 7
 done 7
 end 7
 */
+import std.test.{TestClock}
+import std.ui.{Button}
 "#,
     );
 }
@@ -169,6 +172,8 @@ kept 2
 kept 1
 close
 */
+import std.test.{TestClock}
+import std.ui.{Button}
 "#,
     );
 }
@@ -211,6 +216,7 @@ close
 first false
 second false
 */
+import std.ui.{Button}
 "#,
     );
 }
@@ -267,6 +273,7 @@ after 15
 ten
 other 15
 */
+import std.ui.{Button}
 "#,
     );
 }
@@ -330,6 +337,7 @@ b1 comes
 a1 goes
 b1 goes
 */
+import std.ui.{Button}
 "#,
     );
 }
@@ -401,6 +409,7 @@ n 2 own 0
 gone 0
 gone 1
 */
+import std.ui.{Button}
 "#,
     );
 }
@@ -527,6 +536,7 @@ false
 other numbers
 false
 */
+import std.ui.{Button}
 "#,
     );
 }

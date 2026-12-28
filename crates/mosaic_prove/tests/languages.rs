@@ -114,7 +114,8 @@ fn the_own_language_can_be_the_long_one() {
 fn forms_of_words_and_dates_have_their_widths() {
     let files = beside(
         "files(3)",
-        r#"func files(n: int) -> Words = "$n files""#,
+        r#"func files(n: int) -> Words = "$n files"
+import std.locale.{Words}"#,
         "",
     );
     let german = r#""$n files" = { 1 = "Eine Dateienbestandteilliste", other = "$n Dateien" }"#;
@@ -158,7 +159,8 @@ component All {
     given self.width >= 400px
     assert forall t in self.texts { t.inside(self) }
   }
-}"#;
+}
+import std.locale.{Locale}"#;
     let source = beside(r#""Discard""#, around, "");
     let (short, long) = (r#""Discard" = "Weg""#, r#""Discard" = "Irrevocablement""#);
     // `All` never shows French, but `Actions` can be anywhere.
@@ -186,6 +188,7 @@ component Actions {
     assert forall t in self.texts { t.inside(self) }
   }
 }
+import std.ui.{Button}
 "#;
     let german = r#"
 "Discard" = "Weg"
@@ -290,6 +293,7 @@ component Page {
 }
 
 app Orders { title = raw "Orders"; window Main { Page([Order(1, raw "Shoes", 2)]) } }
+import std.ui.{Button, EmptyState, Heading, TextField}
 "#;
     let word = |tag: &str, text: &str| format!("{}{}", text.split(' ').next().unwrap(), tag);
     for count in [0, 1, 2, 5, 10, 30] {

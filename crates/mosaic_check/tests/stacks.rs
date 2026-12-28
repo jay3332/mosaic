@@ -55,7 +55,7 @@ const THEMES: &str = "theme Night: Base { look { dark = true } }\n\
     component A { Text(\"a\") }\n\
     component B { Text(\"b\") }\n\
     component C { Text(\"c\") }\n\
-    component D { Text(\"d\") }\n";
+    component D { Text(\"d\") }\nimport std.ui.{Base}\n";
 
 #[track_caller]
 fn assert_around(source: &str, expected: &str) {
@@ -91,7 +91,7 @@ fn none_leaves_what_is_around() {
              Button(on click => small = true) { \"Small\" }\n  \
            }\n\
          }\n\
-         component Rest { D() }",
+         component Rest { D() }\nimport std.ui.{Button}",
         "\
 A: Night, Small
 B: Small, Round
@@ -119,7 +119,7 @@ fn names_are_followed_and_everything_else_can_be_any_theme() {
              Column(theme: theme, on click => theme = Small) { C() }\n    \
              Column(theme: [Night, Small][0]) { D() }\n  \
            }\n\
-         }",
+         }\nimport std.style.{Theme}",
         "\
 A: Small
 B: Small, Round
@@ -207,7 +207,7 @@ fn windows() {
     let page = "component Page { Text(\"a\") }\n";
     let none = ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"];
     assert_eq!(names(page), none);
-    let app = "theme Sea: Base { look { hue = 220.0 } }\napp Main { theme = Sea; window Main { Page() } }\n";
+    let app = "theme Sea: Base { look { hue = 220.0 } }\napp Main { theme = Sea; window Main { Page() } }\nimport std.ui.{Base, Page}\n";
     let [light, dark, ..] = names(&format!("{page}{app}"));
     assert_eq!([light, dark], ["Sea", "SeaDark"]);
 }

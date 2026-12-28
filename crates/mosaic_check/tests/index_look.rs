@@ -7,7 +7,7 @@ use mosaic_check::DefinitionKind as K;
 
 const MAIN: &str = r#"
 /// The colors of the sea.
-export theme Sea {
+export theme Sea: Base {
   look { hue = 220.0 }
   /// Water.
   wave {
@@ -33,6 +33,7 @@ app Main {
   theme = Sea
   window Main { Page() }
 }
+import std.ui.{Base}
 "#;
 
 fn asked() -> Asked {

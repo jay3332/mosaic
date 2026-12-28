@@ -275,6 +275,7 @@ component Wrong {
   computed all = 10 / (list.count - 1)
   Text(\"$all\")
 }
+import std.ui.{Button}
 ",
     )]);
     let mut wrong = open_one(&small, "Wrong", &[("props", "{\"list\": [1]}")]);
@@ -340,6 +341,7 @@ service Fine for http {
   async func send(request: Request) -> Result<Response, HttpError> =
     .ok(Response(status: 200, headers: [:], body: \"[]\"))
 }
+import std.http.{HttpError, Request, Response}
 ";
 
 #[test]
@@ -411,6 +413,7 @@ component Around {
     on click => {},
   )
 }
+import std.ui.{Button}
 ";
     let small = workspace(&[("main.mos", source)]);
     for what in ["main.mos", "Shown"] {
@@ -658,7 +661,7 @@ fn a_thousand_values_that_need_each_other() {
 /// The optimizer works out what is made of tokens before anybody asks for larger text.
 #[test]
 fn what_is_made_of_sizes_grows_with_the_text() {
-    let source = "component A { Text(\"${control.height} ${control.height + 1px}\") }\n";
+    let source = "component A { Text(\"${control.height} ${control.height + 1px}\") }\nimport std.ui.{Base}\n";
     let small = workspace(&[("main.mos", source)]);
     let mut large = open_one(&small, "A", &[("text-scale", "2")]);
     assert!(

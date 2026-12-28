@@ -229,7 +229,8 @@ fn mistakes_in_the_manifest_are_shown_there() {
 
 #[test]
 fn mistakes_in_translations_are_shown_there() {
-    let program = "export func hello(name: string) -> Words = \"Hello $name\"";
+    let program =
+        "export func hello(name: string) -> Words = \"Hello $name\"\nimport std.locale.{Words}";
     let folder = Folder::package(&[("main.mos", program)]);
     let german = folder.uri("languages/de.toml");
     folder.write("languages/de.toml", "\"Hello $name\" = \"Hallo $nmae\"\n");
@@ -362,7 +363,7 @@ fn mistakes_in_files_with_data() {
 /// The same for the head of a text, and for a text that is new in its folder.
 #[test]
 fn mistakes_in_texts() {
-    let code = "import markdown\nexport struct Post { order: int }\nexport const posts = markdown.files<Post>(\"posts\")\n";
+    let code = "import std.markdown\nexport struct Post { order: int }\nexport const posts = markdown.files<Post>(\"posts\")\n";
     let folder = Folder::package(&[("main.mos", code)]);
     folder.write("posts/a.md", "---\norder: first\n---\n");
     let mut client = Client::new(&[&folder]);

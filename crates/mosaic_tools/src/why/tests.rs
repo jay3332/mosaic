@@ -44,6 +44,7 @@ component App {
     Button(\"More\", id: \"more\", on click => count += 1)
   }
 }
+import std.ui.{Base, Button}
 ";
 
 fn cards() -> Workspace {

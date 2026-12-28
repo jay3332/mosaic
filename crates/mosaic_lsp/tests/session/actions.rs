@@ -191,7 +191,7 @@ fn several_views_get_a_container() {
 
 #[test]
 fn views_get_containers_and_lose_them() {
-    let start = "component A {\n  Page {\n    Column(gap: space.md) {\n      Text(\"\"\"\n        one\n        \"\"\")\n      Text(\"two\")\n    }\n  }\n}\n";
+    let start = "component A {\n  Page {\n    Column(gap: space.md) {\n      Text(\"\"\"\n        one\n        \"\"\")\n      Text(\"two\")\n    }\n  }\n}\nimport std.ui.{Page}\n";
     let mut session = Session::new(start);
     let found = actions(&mut session, "Col‸umn", Some("refactor"));
     let of = |title: &str| {

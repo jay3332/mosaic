@@ -19,6 +19,7 @@ export component Rows {
     InviteRow(name: \"Ben\")
   }
 }
+import std.ui.{Button}
 ";
 
 const TESTS: &str = "\

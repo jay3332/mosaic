@@ -53,7 +53,8 @@ fn many(count: usize, each: impl Fn(usize) -> String) -> String {
 
 #[test]
 fn templates() {
-    let mut chain = "template T0 for Box { set pad = space.sm }\n".to_string();
+    let mut chain =
+        "template T0 for Box { set pad = space.sm }\nimport std.ui.{Base}\n".to_string();
     for i in 1..1000 {
         let _ = writeln!(
             chain,
@@ -66,7 +67,8 @@ fn templates() {
     soon("a chain of templates", &chain);
 
     // Written out, this would be 2²⁹ rules.
-    let mut twice = "template T0 for Box { set pad = space.sm }\n".to_string();
+    let mut twice =
+        "template T0 for Box { set pad = space.sm }\nimport std.ui.{Base}\n".to_string();
     for i in 1..30 {
         let before = i - 1;
         let _ = writeln!(
@@ -236,7 +238,8 @@ fn views_that_are_shown_twice() {
 service Kept for store { func save() { } }
 component Save { consume store; Button(\"Save\", on click => store.save()) }
 component Both { property a: View; property b: View = a; Column { a; b } }
-app Main { provide store = Kept(); window Main { Page() } }";
+app Main { provide store = Kept(); window Main { Page() } }
+import std.ui.{Button, Page}";
     // Each of these shows Save 2⁴⁰ times.
     let nested = format!("{}Save(){}", "Both(a: ".repeat(40), ")".repeat(40));
     let nested = format!("{start}\ncomponent Page {{ {nested} }}");

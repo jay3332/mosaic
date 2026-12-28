@@ -19,6 +19,7 @@ component App {
     Button(\"Clear\", on click => names = [])
   }
 }
+import std.ui.{Button}
 ";
 
 /// The lines of an answer without its last one, which says where it was seen.

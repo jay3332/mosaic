@@ -38,6 +38,7 @@ component Loader {
     Button(on click => page = if page < 3 { page + 1 } else { 1 }) { "Next" }
   }
 }
+import std.ui.{Button}
 "#;
 
 /// Something that a mount does for a while.
@@ -57,6 +58,7 @@ component Countdown {
     Button(on click => is_paused = !is_paused) { if is_paused { "Go on" } else { "Pause" } }
   }
 }
+import std.ui.{Button}
 "#;
 
 /// A watch whose task is cancelled when it starts again.
@@ -103,6 +105,7 @@ component Settings {
     }
   }
 }
+import std.ui.{Button}
 "#;
 
 /// Tasks that are waited for together.
@@ -128,6 +131,7 @@ component Both {
     Button(on click => sum = none) { "Clear" }
   }
 }
+import std.ui.{Button}
 "#;
 
 /// Two answers that are waited for together.
@@ -149,6 +153,7 @@ component Pair {
     Button(on click => id = 3 - id) { "Other" }
   }
 }
+import std.ui.{Button}
 "#;
 
 /// Text that is typed, and answers that depend on it.
@@ -176,6 +181,7 @@ component Form {
   }
   spec { given least in 0..100 }
 }
+import std.ui.{Button}
 "#;
 
 /// Items that come and go.
@@ -193,6 +199,7 @@ component Options {
     if let item = chosen { Text("$item") }
   }
 }
+import std.ui.{Button}
 "#;
 
 /// Events of the pointer and the keyboard.
@@ -231,6 +238,7 @@ component Parent {
     if changes > 1 { "Often" }
   }
 }
+import std.ui.{Button}
 "#;
 
 /// Watches that start each other, and functions that are started and not waited for.
@@ -249,6 +257,7 @@ component Chain {
     Text("$b")
   }
 }
+import std.ui.{Button}
 "#;
 
 /// Something that a service gives at once, and a mount that uses it.
@@ -265,4 +274,5 @@ component Early {
     if is_ready { Button(on click => flip()) { if theme is dark { "Light" } else { "Dark" } } }
   }
 }
+import std.ui.{Button}
 "#;

@@ -12,7 +12,7 @@ use mosaic_check::package::Loader;
 
 /// Each line with a mistake ends with the number of the criterion and the code.
 const NOTES: &str = r##"
-theme Faint {
+theme Faint: Base {
   color { line_strong = #e0e0e0 } // 1.4.11 theme.contrast
 }
 
@@ -35,6 +35,7 @@ component Notes {
 app Example {
   window Main() { Notes() }
 }
+import std.ui.{Base, Button}
 "##;
 
 const MANIFEST: &str = r#"name = "notes"

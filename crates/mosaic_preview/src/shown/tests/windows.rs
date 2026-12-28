@@ -198,6 +198,7 @@ component Named {
   page(title: name)
   Box(width: 1px, height: 1px)
 }
+import std.ui.{Button, TextField}
 ";
 
 #[test]

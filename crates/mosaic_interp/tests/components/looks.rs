@@ -179,6 +179,7 @@ component App {
     Button(on click => night = !night) { "Switch" }
   }
 }
+import std.ui.{Base, Button}
 "#;
     Page::each(source, true, |page| {
         let colors = |page: &mut Page| {
@@ -269,6 +270,7 @@ component App {
     Heading(words, id: "head", font: font.body, overflow: .ellipsis, max_lines: lines)
   }
 }
+import std.ui.{Button, Heading}
 "#;
     Page::each(source, true, |page| {
         let line = page.size("one").1;
@@ -301,6 +303,7 @@ component App {
     Text(words, id: "template", use Short, use Most(most))
   }
 }
+import std.ui.{Button}
 "#;
     Page::each(source, true, |page| {
         let line = page.size("argument").1;
@@ -326,6 +329,7 @@ component App {
     Column(focus_ring: #ff0000) { Link("red", href: "/", id: "red") }
   }
 }
+import std.ui.{Link}
 "#;
     Page::each(source, true, |page| {
         assert_eq!(page.prop("list", PropId::FocusRing), Value::Color(0));
@@ -401,6 +405,8 @@ component App {
     }
   }
 }
+import std.style.{curve}
+import std.ui.{Button}
 "#;
     const RED: [u8; 3] = [255, 0, 0];
     for (button, inside, outside) in [("Archive", 330, 70), ("Delete", 70, 330)] {
@@ -437,6 +443,8 @@ component App {
     Button(on click => close()) { "Close" }
   }
 }
+import std.style.{curve}
+import std.ui.{Button}
 "#;
     const RED: [u8; 3] = [255, 0, 0];
     Page::each(source, false, |page| {

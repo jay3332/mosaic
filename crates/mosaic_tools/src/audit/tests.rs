@@ -19,6 +19,7 @@ test \"one more\" {
   shop.find(.button, \"Add\").click()
   expect shop.by_id(\"count\").text == \"1\"
 }
+import std.ui.{Button, Heading}
 ";
 
 fn open(main: &str) -> Workspace {
@@ -125,6 +126,7 @@ export component App {
     Button(\"More\", href: \"https://ana.example/more\")
   }
 }
+import std.ui.{Button, Link}
 ";
     let workspace = open(links);
     let audit = audit(&workspace, "", false).unwrap();

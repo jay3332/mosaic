@@ -13,6 +13,7 @@ export component Counter {
     Button(on click { count += 1; print("now $count") }) { "More" }
   }
 }
+import std.ui.{Button}
 "#;
 
 fn ask(play: &mut Play, request: &str) -> Json {
@@ -152,7 +153,7 @@ fn a_program_is_light_or_dark() {
 #[test]
 fn a_program_that_stops_says_where() {
     let mut play = Play::new();
-    let text = "component A {\n  state n = 0\n  Button(on click { n = 1 / n }) { \"Go\" }\n}\n";
+    let text = "component A {\n  state n = 0\n  Button(on click { n = 1 / n }) { \"Go\" }\n}\nimport std.ui.{Button}\n";
     show(&mut play, text, "");
     frame(&mut play, 0);
     press(&mut play, 20, 15, 10);
@@ -321,7 +322,7 @@ const PACKAGES: &str = r#", "packages": [
 #[test]
 fn only_files_that_changed() {
     let mut play = Play::new();
-    let main = "import widgets.badge.{Label}\nimport prices.{price}\nexport component Main {\n  state n = 0\n  Column {\n    Label(\"$price\")\n    Button(on click { n += 1; print(\"$n of $price\") }) { \"More\" }\n    Image(asset(\"logo.png\"), label: \"Logo\")\n  }\n}\n";
+    let main = "import widgets.badge.{Label}\nimport prices.{price}\nexport component Main {\n  state n = 0\n  Column {\n    Label(\"$price\")\n    Button(on click { n += 1; print(\"$n of $price\") }) { \"More\" }\n    Image(asset(\"logo.png\"), label: \"Logo\")\n  }\n}\nimport std.ui.{Button}\n";
     let prices = ("prices.mos", "export const price = 5\n");
     let badge = (
         "widgets:/badge.mos",
@@ -376,7 +377,7 @@ fn only_files_that_changed() {
 const CARD: &str = r##"
 /// How it feels.
 export enum Mood { case calm, case loud }
-theme Sea { color { accent = #0a5f7a } }
+theme Sea: Base { color { accent = #0a5f7a } }
 theme Wood { color { accent = #7a5f0a } }
 export component Card {
   property title: string
@@ -390,6 +391,7 @@ export component Card {
     for i in 0..<count { Box(width: 10px, height: 100px) }
   }
 }
+import std.ui.{Base}
 "##;
 
 /// The first pixel of the box in the theme's color.
@@ -576,7 +578,7 @@ fn errors_elsewhere_do_not_matter() {
 #[test]
 fn where_a_view_is_in_the_source() {
     let mut play = Play::new();
-    let text = "export component A {\n  Column {\n    Box(width: 50px, height: 50px)\n    Button(on click { print(\"go\") }) { \"Go\" }\n  }\n}\n";
+    let text = "export component A {\n  Column {\n    Box(width: 50px, height: 50px)\n    Button(on click { print(\"go\") }) { \"Go\" }\n  }\n}\nimport std.ui.{Button}\n";
     let shown = stage(&mut play, &[("a.mos", text)], "");
     assert!(is_ok(&shown), "{shown}");
     frame(&mut play, 0);

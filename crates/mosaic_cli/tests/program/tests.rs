@@ -18,6 +18,7 @@ test \"adds one\" {
   view.find(.button, \"More\").click()
   expect view.has(.text, \"Count: 1\")
 }
+import std.ui.{Button}
 ";
 
 const WRONG: &str = "

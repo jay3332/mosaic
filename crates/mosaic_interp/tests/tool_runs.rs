@@ -61,6 +61,7 @@ test "looks the same" {
   let view = render Counter() at (60px, 60px)
   expect view.matches_picture("counter")
 }
+import std.ui.{Button}
 "#;
 
 fn run(source: &str, options: &TestOptions) -> Report {
@@ -185,6 +186,7 @@ component App {
     }
   }
 }
+import std.ui.{Button}
 "#;
 
 fn explored(source: &str, limits: &Limits) -> Explored {
@@ -258,6 +260,7 @@ component App {
     if is_late { Text("late") }
   }
 }
+import std.ui.{Button}
 "#,
         &Limits {
             problems: false,
@@ -416,6 +419,7 @@ test "fails when it goes" {
   view.find(.button, "More").click()
 }
 test "shows nothing" { expect 1 == 1 }
+import std.ui.{Button}
 "#;
 
 /// What a test has on the screen stays there for whoever looks at it, and it passes or fails as it does with [`run_tests`].

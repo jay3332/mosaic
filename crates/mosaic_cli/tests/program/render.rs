@@ -18,6 +18,7 @@ component Broken {
   property count: int = 0
   Text(\"${10 / count}\")
 }
+import std.ui.{Button}
 ";
 
 /// The width and height that a PNG file says it has.

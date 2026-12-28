@@ -53,9 +53,10 @@ mod tests {
     use crate::target::Target;
 
     const APP: &str = "app Small {\n  window Main { App() }\n}\n";
-    const GLOW: &str = "draw Glow {\n  func pixel(at: Point, size: Size) -> Color = #ff0000\n}\n";
+    const GLOW: &str = "draw Glow {\n  func pixel(at: Point, size: Size) -> Color = #ff0000\n}\nimport std.drawing.{Point, Size}\n";
 
-    const GLASS: &str = "template Glass for Button {\n  set backdrop_blur = 8px\n}\n";
+    const GLASS: &str =
+        "template Glass for Button {\n  set backdrop_blur = 8px\n}\nimport std.ui.{Button}\n";
 
     /// The reason of a program with this in its window, and the text that it points to.
     fn of(content: &str, more: &str, options: &Options) -> Option<(Card, String)> {

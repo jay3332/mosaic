@@ -57,6 +57,7 @@ by
 40 4
 41 5
 */
+import std.ui.{Button}
 "#,
     );
 }
@@ -153,6 +154,7 @@ y: named gone 5
 y ends at 5
 plain gone 6
 */
+import std.ui.{Button}
 "#,
     );
 }
@@ -237,6 +239,8 @@ data is loading, last 50
 end 5
 data is 55
 */
+import std.test.{TestClock}
+import std.ui.{Button}
 "#,
     );
 }
@@ -299,6 +303,8 @@ second: <200>
 next
 200 <200>
 */
+import std.test.{TestClock}
+import std.ui.{Button}
 "#,
     );
 }
@@ -375,6 +381,8 @@ toggle
 undo
 3 6
 */
+import std.test.{TestClock}
+import std.ui.{Button}
 "#,
     );
 }
@@ -434,6 +442,8 @@ save 1 ends
 saved 2
 save 2 ends
 */
+import std.test.{TestClock}
+import std.ui.{Button}
 "#,
     );
 }
@@ -484,6 +494,7 @@ evaluated: big true
 --
 copy 3
 */
+import std.ui.{Button}
 "#,
     );
 }

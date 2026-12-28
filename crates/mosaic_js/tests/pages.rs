@@ -79,7 +79,8 @@ component Main {
     Button(href: \"https://ada.dev/more\") { \"More\" }
     Button(on click => n += 1) { \"Less\" }
   }
-}",
+}
+import std.ui.{Button}",
     );
     let links = tags(&html, "a");
     let leads = |to: &str| links.iter().find(|tag| tag.contains(to));
@@ -133,7 +134,8 @@ component Main { Column {
   Part(title: \"Two again\")
   Part(title: \"Five\", level: 5)
   Text(\"Six\", level: 6)
-} }",
+} }
+import std.ui.{Heading}",
     );
     assert_eq!(
         outline(&html),
@@ -152,7 +154,8 @@ fn a_level_that_changes_is_an_attribute() {
     Heading(\"One\", level: deep)
     Box(role: .button, on click => deep += 1) { \"deeper\" }
   }
-}",
+}
+import std.ui.{Heading}",
     );
     assert!(outline(&html).is_empty(), "{html}");
     assert!(html.contains("role=heading"), "{html}");
@@ -169,17 +172,17 @@ const MAIN: &[(&str, usize, &str)] = &[
     (
         "a view of the library around it",
         1,
-        "component Main { Scroll { Page(title: \"inside\") { Text(\"a\") } } }",
+        "component Main { Scroll { Page(title: \"inside\") { Text(\"a\") } } }\nimport std.ui.{Page}",
     ),
     (
         "a component of the library itself",
         1,
-        "component Main { Page(title: \"inside\") { Page(title: \"b\") { Text(\"c\") } } }",
+        "component Main { Page(title: \"inside\") { Page(title: \"b\") { Text(\"c\") } } }\nimport std.ui.{Page}",
     ),
     (
         "beside a bar",
         1,
-        "component Main { Column {\n Bar(title: \"outside\") {}\n Scroll { Text(\"inside\") }\n } }",
+        "component Main { Column {\n Bar(title: \"outside\") {}\n Scroll { Text(\"inside\") }\n } }\nimport std.ui.{Bar}",
     ),
     (
         "between two bars",
@@ -188,7 +191,8 @@ const MAIN: &[(&str, usize, &str)] = &[
   Bar(title: \"outside\") {}
   Scroll { Text(\"inside\") }
   Bar(title: \"outside\", edge: .bottom) {}
-} }",
+} }
+import std.ui.{Bar}",
     ),
     (
         "beside a bar and something in front of the page",
@@ -199,13 +203,14 @@ const MAIN: &[(&str, usize, &str)] = &[
     Scroll { Text(\"inside\", role: .button, on click => open = true) }
     if open { Dialog(title: \"b\", on close => open = false) { Text(\"c\") } }
   }
-}",
+}
+import std.ui.{Bar, Dialog}",
     ),
     // Which of the two it is, only the program knows.
     (
         "two things beside a bar",
         0,
-        "component Main { Column {\n Bar(title: \"a\") {}\n Text(\"b\")\n Scroll { Text(\"c\") }\n } }",
+        "component Main { Column {\n Bar(title: \"a\") {}\n Text(\"b\")\n Scroll { Text(\"c\") }\n } }\nimport std.ui.{Bar}",
     ),
     (
         "the program says it",
@@ -493,7 +498,8 @@ app Restaurant {
   route \"/\" => Home()
   route \"/rice\" => Home()
   route \"/old\" => Redirect(to: \"/rice\")
-}",
+}
+import std.ui.{Link, Redirect}",
     );
     assert_eq!(output.text("app.js"), None, "{:?}", output.needs);
 }
@@ -506,7 +512,8 @@ fn a_redirect_is_no_reason_for_a_script() {
 app Restaurant {
   route \"/\" => Home()
   route \"/old\" => Redirect(to: \"/\")
-}",
+}
+import std.ui.{Redirect}",
     );
     let needs: Vec<&str> = output.needs.iter().map(|need| &*need.what).collect();
     assert!(!needs.is_empty());

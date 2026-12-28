@@ -26,6 +26,7 @@ app Places {
   title = "Places"
   window Main(width: 400px, height: 600px) { Main() }
 }
+import std.ui.{Button}
 "#;
 
 /// Nothing in it asks for the router: only links and routes use it.
@@ -75,6 +76,7 @@ app Site {
   route "/about" => About()
   route "/about/team" => Team()
 }
+import std.ui.{Button, Link}
 "#;
 
 /// Makes the page of an app, and gives the folder in which it is.

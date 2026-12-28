@@ -182,7 +182,7 @@ fn computed_paths() {
 #[test]
 fn a_constant_without_a_limit() {
     const WHOLE: &str = include_str!("../../../docs/design/additions.md");
-    let source = "import markdown
+    let source = "import std.markdown
 const name = \"large\"
 const blocks = markdown.parse(asset.text(\"$name.md\"))
 func test_0() {
@@ -523,6 +523,8 @@ export component App {
     Image(image.pixels(colors.slice(1), width: 2), label: .decorative, size: 20px)
   }
 }
+import std.binary.{Bytes}
+import std.drawing.{Canvas, Rect, Size}
 ",
         80.0,
         20.0,
@@ -565,6 +567,8 @@ export component App {
   computed colors: Bytes = [255, 0, 0, 255, 0, 0, 255, 255, 0, 255, 0, 255, 255, 255, 255, 255]
   Tiles(sheet: image.pixels(colors, width: 2), places: [0, 1, 2, 3], width: 80px, height: 20px)
 }
+import std.binary.{Bytes}
+import std.drawing.{Canvas, Rect, Size, Sprite}
 ",
         80.0,
         20.0,
@@ -623,6 +627,8 @@ export component App {
     Button(on click => n += 1) { "Next" }
   }
 }
+import std.binary.{Bytes}
+import std.ui.{Button}
 "#,
         100.0,
         100.0,
@@ -710,7 +716,7 @@ fn pages() {
 /// `markdown.files` reads only the parts of a text that can have a link or a picture. The whole text at once has to give the same.
 #[test]
 fn parts_of_texts() {
-    let source = "import markdown\n\
+    let source = "import std.markdown\n\
         struct Head { order: int = 0 }\n\
         const files = markdown.files<Head>(\"all\", at: name => \"/$name\")\n\
         const texts = asset.names(\"all\").filter(name => name.ends_with(\".md\")).map(name => asset.text(\"all/$name\"))\n\
@@ -962,6 +968,7 @@ func count_to(most: int) -> int {
   for i in 1..most { sum += i % 7 }
   return sum
 }
+import std.threads.{in_background}
 "#;
     let program = compile(&Project::single("app.mos", source), &MonoOptions::app());
     let platform = Box::new(Memory::default());
@@ -1000,6 +1007,8 @@ test "it stops" {
   let view = render Page()
   view.find(.button, "start").click()
 }
+import std.threads.{in_background}
+import std.ui.{Button}
 "#;
     let options = MonoOptions {
         tests: true,
@@ -1195,6 +1204,7 @@ export component App {
     Text("${notes.all}, $kept, ${notes.is_safe}, $changes")
   }
 }
+import std.ui.{Button}
 "#,
         400.0,
         100.0,
@@ -1233,6 +1243,7 @@ export component App {
     Text(kinds.map(kind => kind.name).join(" "))
   }
 }
+import std.input.{PointerKind}
 "#,
         400.0,
         100.0,
@@ -1258,6 +1269,7 @@ test "it" {
   view.find(.button).click()
   button.click()
 }
+import std.ui.{Button}
 "#;
     let trap = result_of_test(source).unwrap_err();
     assert_eq!(trap.code(), mosaic_interp::Code::TestGone, "{trap}");
@@ -1941,6 +1953,8 @@ export component App {
     }
   }
 }
+import std.drawing.{Canvas, Point, Size}
+import std.ui.{Base}
 "##,
         1120.0,
         120.0,
@@ -1983,6 +1997,7 @@ export func numbers(text: string) -> List<float>? {
   }
   return out
 }
+import std.drawing.{Path}
 ";
     let project = Project::single("paths.mos", source);
     let options = MonoOptions {
@@ -2111,6 +2126,8 @@ export component App {
     Icon(IconData("ad", path: shape), size: 120px)
   }
 }
+import std.drawing.{Canvas, Path, Size, Stroke}
+import std.style.{IconData}
 "##,
         240.0,
         120.0,
@@ -2160,6 +2177,7 @@ app Notes {
     storage.set("after", "never")
   }
 }
+import std.ui.{Button}
 "#;
 
 #[test]

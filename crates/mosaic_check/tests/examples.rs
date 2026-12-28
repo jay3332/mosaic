@@ -82,6 +82,7 @@ component ErrorNote { property message: string; event retry(); Button(message, o
 service analytics { func log(event: string, about: string) { print(\"$event: $about\") } }
 struct Session { id: int; func close() needs { } { print(\"closed $id\") } }
 service audio { func open_session() -> Session = Session(1) }
+import std.ui.{Button}
 ",
     ),
     (
@@ -106,6 +107,8 @@ struct Product {
   price: int
   const sample = Product(\"Tea\", 3)
 }
+import std.http.{HttpError}
+import std.json.{JsonError}
 ",
     ),
     (
@@ -122,7 +125,8 @@ component SearchBox {
   TextField(label: \"Search\", value: bind query)
   watch query needs { clock } { await clock.sleep(300ms); search(query) }
 }
-component InviteRow { \"Ana\" }",
+component InviteRow { \"Ana\" }
+import std.ui.{TextField}",
     ),
     (
         "app Notes {",

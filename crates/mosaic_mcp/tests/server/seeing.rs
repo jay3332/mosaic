@@ -27,6 +27,7 @@ export component Cells {
     for i in 0..<900 { \"cell $i\" }
   }
 }
+import std.ui.{Button}
 ";
 
 const MAIN: &str = "\

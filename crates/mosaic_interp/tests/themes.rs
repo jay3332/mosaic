@@ -204,6 +204,7 @@ component App {
     }
   }
 }
+import std.ui.{BaseDark, Button}
 "#;
     let program = program(&Project::single("app.mos", SOURCE)).expect("there is an `App`");
     let seen = run(&program);
@@ -223,7 +224,7 @@ component App {
 #[test]
 fn without_an_app() {
     let source = "component App { Column { Row(theme: Base.dark) { Inner() }; Other() } }\n\
-                  component Inner { Text(\"a\") }\ncomponent Other { Text(\"b\") }";
+                  component Inner { Text(\"a\") }\ncomponent Other { Text(\"b\") }\nimport std.ui.{Base}";
     let program = program(&Project::single("app.mos", source)).expect("there is an `App`");
     let stacks = Stacks::of(&program);
     let shown = |is_dark| {

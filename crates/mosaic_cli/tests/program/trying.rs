@@ -35,6 +35,7 @@ component App {
     }
   }
 }
+import std.ui.{Button, Dialog}
 ";
 
 /// What an answer says after each action, without places, and without the heading and what follows the last action.

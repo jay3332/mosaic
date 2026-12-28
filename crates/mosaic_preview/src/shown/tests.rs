@@ -290,6 +290,7 @@ const LIST: &str = "export component App {
     }
   }
 }
+import std.ui.{Button}
 ";
 
 #[test]
@@ -336,6 +337,7 @@ export component App {
     }
   }
 }
+import std.ui.{Button}
 ";
 
 #[test]

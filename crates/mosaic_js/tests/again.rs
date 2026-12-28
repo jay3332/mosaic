@@ -74,6 +74,7 @@ component Main {
 }
 
 app One { window Main(title: "One", width: 400px, height: 400px) { Main() } }
+import std.ui.{Button}
 "##;
 
 /// What is changed in the version before, and what the page says then.

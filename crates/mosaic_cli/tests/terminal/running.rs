@@ -32,6 +32,7 @@ component App {
     }
   }
 }
+import std.ui.{Button, TextField}
 "#;
 
 fn small() -> (Folder, Play) {
@@ -95,6 +96,7 @@ component App {
     }
   }
 }
+import std.ui.{Base}
 "#,
     )]);
     let mut play = Play::new(&folder.path().join("cells.mos"), KINDS[0], SIZE);
@@ -157,6 +159,7 @@ component App {
     for name in asset.names(\"notes\") { Text(name) }
   }
 }
+import std.ui.{Button}
 ";
     let files = [
         ("notes.mos", program),
@@ -284,6 +287,7 @@ component App {
     Button(on click => clipboard.write_text("copied: $notes")) { "Copy" }
   }
 }
+import std.ui.{Button, TextField}
 "#;
     let folder = Folder::new(&[("keeps.mos", KEEPS)]);
     let program = folder.path().join("keeps.mos");

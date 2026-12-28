@@ -29,6 +29,7 @@ component Status {
     Text(if is_open { "Closed for guests" } else { "Come in" })
   }
 }
+import std.ui.{Heading}
 "#;
 
 const GERMAN: &str = r#""My garden" = "Mein Garten"

@@ -45,6 +45,7 @@ export component BookRow {
     assert forall t in self.texts { t.width >= t.natural_width || t.overflow is .ellipsis }
   }
 }
+import std.ui.{Button}
 ";
 
 #[test]

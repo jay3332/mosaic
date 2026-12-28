@@ -21,6 +21,7 @@ component Bed {
     for seed in seeds key seed.name { Text(seed.name) }
   }
 }
+import std.ui.{Base}
 "#;
 
 const SEEDS: &str = "/// 🌱\nexport struct Seed { name: string, days: int = 3 }\n\n/// Puts it into the ground.\nexport func sow(seed: Seed) -> List<Seed> = [seed]\n";

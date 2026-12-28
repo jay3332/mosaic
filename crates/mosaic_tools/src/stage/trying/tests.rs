@@ -150,6 +150,7 @@ component App {
     Button(\"More\", on click => router.push(\"/more\"))
   }
 }
+import std.ui.{Button}
 ";
     let tried = tried(text, "click \"More\"; back; back");
     let went = |at: usize| {
@@ -183,6 +184,7 @@ component App {
     Text(\"${10 / count}\")
   }
 }
+import std.ui.{Button}
 ";
     let tried = tried(text, "click \"Less\"; click \"Less\"");
     assert!(!tried.is_done());
@@ -194,7 +196,7 @@ component App {
 
 #[test]
 fn a_film() {
-    let text = "component App {\n  state on = false\n  Button(\"Go\", on click => on = !on)\n}\n";
+    let text = "component App {\n  state on = false\n  Button(\"Go\", on click => on = !on)\n}\nimport std.ui.{Button}\n";
     let mut attempt = Attempt::on(stage(text));
     let steps = Steps::read("click \"Go\"; click \"Go\"").unwrap();
     attempt.begin_film(&steps, None).unwrap();
@@ -240,6 +242,7 @@ component App {
     }
   }
 }
+import std.ui.{Button}
 ";
     let mut stage = stage(text);
     stage.begin_try();
@@ -280,6 +283,7 @@ app Two {
   window Main(width: 300px, height: 200px) { First() }
   window Sound(width: 300px, height: 100px) { Second() }
 }
+import std.ui.{Button, Switch}
 ";
     let steps = "click \"Add\"; click \"Loud\"; click \"Add\"; click \"Close\"; click \"Add\"";
     let tried = tried(text, steps);

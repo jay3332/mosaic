@@ -98,7 +98,7 @@ fn code_can_be_read_with_every_hue() {
 #[test]
 fn a_list_of_all_tokens() {
     let project = project(
-        "theme Sea {\n  \
+        "theme Sea: Base {\n  \
            look { hue = 220.0 }\n  \
            color { accent = #0a5f7a }\n  \
            wave { height: px = crest(4px), deep: Color = color.accent, far: Color = if look.dark { #ffffff } else { #000000 } }\n  \
@@ -112,7 +112,7 @@ fn a_list_of_all_tokens() {
          } }\n\
          theme Used: Sea { use Calm(50%) for Panel }\n\
          component Panel { Box() }\n\
-         app Main {\n  theme = Sea\n  window Main { Page() }\n}\n",
+         app Main {\n  theme = Sea\n  window Main { Page() }\n}\nimport std.ui.{Base}\n",
     );
     let checked = check_all(&project);
     assert!(checked.diagnostics.is_empty(), "{:?}", checked.diagnostics);
@@ -235,9 +235,9 @@ fn a_group_is_a_name_only_where_its_package_is_known() {
     let wave = "import charts.{Wave}\ntheme Site { size { title: px = 44px } }\n\
                 component App { Wave(size: size.title, tint: chart.line) }\n";
     project.add_file(main, "main.mos", wave);
-    let axis = "export theme Lines { chart { line: Color = color.accent } }\n\
+    let axis = "export theme Lines: Base { chart { line: Color = color.accent } }\n\
                 export component Wave {\n  property size: px\n  property tint: Color = chart.line\n  computed half = size / 2\n  \
-                Box(width: half, height: size, background: tint)\n}\n";
+                Box(width: half, height: size, background: tint)\n}\nimport std.ui.{Base}\n";
     project.add_file(charts, "charts.mos", axis);
     let found = check(&project).diagnostics;
     assert!(found.is_empty(), "{found:?}");
