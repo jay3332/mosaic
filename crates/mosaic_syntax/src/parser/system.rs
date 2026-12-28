@@ -2,15 +2,15 @@
 
 use std::collections::HashSet;
 
-use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_base::{Diagnostic, FixStatus, Symbol};
 
 use super::Parser;
 use super::expr::RANGE;
 use super::func::{Hiding, Modifiers};
 use super::naming::Case;
 use crate::ast::{
-    App, Explore, Expr, ExprKind, Extern, ExternItem, Func, FuncBody, Kernel, StrLit, StrPart,
-    Window,
+    App, Explore, Expr, ExprKind, Extern, ExternItem, Func, FuncBody, Ident, Kernel, StrLit,
+    StrPart, Window,
 };
 use crate::token::TokenKind as T;
 
@@ -20,6 +20,8 @@ impl Parser<'_> {
         self.bump();
         let lang = if self.tok.kind.is_name() && self.same_line() {
             self.ident()
+        } else if self.at(T::Str) && self.same_line() {
+            self.quoted_language()
         } else {
             self.expected("a language such as `c`, `rust` or `js` after `extern`");
             self.missing_ident()
@@ -67,6 +69,26 @@ impl Parser<'_> {
             options,
             items,
         }
+    }
+
+    /// `extern "C" { … }`, from Rust and C++, at the text.
+    #[cold]
+    fn quoted_language(&mut self) -> Ident {
+        let span = self.tok.span;
+        let name = self.word().trim_matches('"').to_lowercase();
+        let mut diagnostic = Diagnostic::error(
+            "syntax.extern",
+            span,
+            "the language stands without quotes, and the header or package in quotes behind it: `extern c \"lib.h\" { … }`",
+        );
+        if ["c", "js", "rust"].contains(&name.as_str()) {
+            let title = format!("write `{name}`");
+            diagnostic = diagnostic.fix(FixStatus::Certain, title, span, name.clone());
+        }
+        self.report(diagnostic);
+        self.bump();
+        let name = Symbol::new(&name);
+        Ident { name, span }
     }
 
     fn check_option(&mut self, value: &Expr) {

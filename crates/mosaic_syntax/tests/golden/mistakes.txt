@@ -2799,6 +2799,14 @@ func f() {
 2:3 error syntax.keyword at `class`: `class` is written `struct`
     fix (Certain): write `struct`
 
+=== extern with its language in quotes
+extern "C" "sqlite3.h" { func sqlite3_libversion() -> string }
+---
+1:8 error syntax.extern at `"C"`: the language stands without quotes, and the header or package in quotes behind it: `extern c "lib.h" { … }`
+    fix (Certain): write `c`
+---
+extern c "sqlite3.h" { func sqlite3_libversion() -> string }
+
 === extern body
 extern c "a.h" { func f() { g() } }
 ---
