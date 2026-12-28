@@ -571,7 +571,7 @@ component Panel {
       )
       Scroll(
         height: if is_tall { .fill } else { .auto },
-        on scroll(position) => offset = position.offset.y,
+        on change(position) => offset = position.offset.y,
         on resize(size) => room = size.height,
       ) {
         Column(

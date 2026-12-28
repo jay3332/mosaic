@@ -115,6 +115,8 @@ const LIBRARY: &[&str] = &[
     "Response",
     "Result",
     "Role",
+    "ScrollAlign",
+    "ScrollGoal",
     "ScrollPosition",
     "Self",
     "Set",

@@ -189,17 +189,64 @@ export struct Key {
   func types(text: string) -> bool = self.text == text && !command && !modifiers.control && !modifiers.meta
 }
 
-/// Where a `Scroll` is.
-export struct ScrollPosition {
-  /// How far it is scrolled: down in `y`, and sideways in `x`.
-  offset: Point
-  /// Size of the visible part.
-  viewport: Size
-  /// Size of everything inside.
-  content: Size
+/// What a [`ScrollPosition`] is about. (abi)
+export enum ScrollGoal {
+  /// Nothing: a `Scroll` has told where it is.
+  case nowhere
+  /// The start: the top, or the start side of one that goes sideways.
+  case start
+  /// The end.
+  case end
+  /// A distance from the start side and the top.
+  case at
+  /// A view inside.
+  case item
+}
 
-  /// True at the bottom, give or take 1px.
-  computed at_end: bool = offset.y + viewport.height >= content.height - 1px
+/// Where a view goes that a `Scroll` moves to. (abi)
+export enum ScrollAlign {
+  /// Moves as little as needed to show all of it, and not at all if it is in sight. Of what is too large, its start.
+  case nearest
+  /// To the start of the visible part, below what sticks there.
+  case start
+  /// To the middle of the visible part.
+  case center
+  /// To the end of the visible part.
+  case end
+}
+
+/// Where a `Scroll` is, or where a program wants it to be. The first is what `on change` brings. The second is made with `.start`, `.end`,
+/// `.at(y: 400px)` or `.item("part")`. A state can hold both: `Scroll(position: bind place)`.
+export struct ScrollPosition {
+  /// How far it is scrolled: down in `y`, and sideways from the start side in `x`.
+  offset: Point = .zero
+  /// Size of the visible part.
+  viewport: Size = .zero
+  /// Size of everything inside.
+  content: Size = .zero
+  /// What a program wants. `.nowhere` if a `Scroll` has told this.
+  goal: ScrollGoal = .nowhere
+  /// The `id` of the view that `.item` is about.
+  name: string = ""
+  /// Where that view goes.
+  align: ScrollAlign = .nearest
+
+  /// The start: the top, or the start side with `axis: .horizontal`.
+  const start: ScrollPosition = ScrollPosition(goal: .start)
+  /// The end, also if there is more later: until something is there that has to be scrolled, or somebody scrolls, it waits for that.
+  const end: ScrollPosition = ScrollPosition(goal: .end)
+  /// A distance from the start side and the top. If there isn't that much yet, it goes as far as it can, and on when more comes, until somebody
+  /// scrolls.
+  static const func at(x: px = 0px, y: px = 0px) -> ScrollPosition = ScrollPosition(offset: Point(x: x, y: y), goal: .at)
+  /// A view in the `Scroll` that has this `id`. If there is none yet, it waits for it, until somebody scrolls. An item that a `Column(lazy: true)`
+  /// hasn't made yet isn't there.
+  static const func item(name: string, align: ScrollAlign = .nearest) -> ScrollPosition =
+    ScrollPosition(goal: .item, name: name, align: align)
+
+  /// True at the top, give or take 1px, or on the way there.
+  computed at_start: bool = goal == .start || goal == .nowhere && offset.y <= 1px
+  /// True at the bottom, give or take 1px, or on the way there.
+  computed at_end: bool = goal == .end || goal == .nowhere && offset.y + viewport.height >= content.height - 1px
   /// 0% at the top, 100% at the bottom.
   computed progress: Ratio = 1x * (offset.y / max(content.height - viewport.height, 1px)).clamp(0.0, 1.0)
 }

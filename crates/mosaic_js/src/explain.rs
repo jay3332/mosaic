@@ -160,7 +160,13 @@ const USES: &[Use] = {
         },
         Use {
             name: "scrolling",
-            functions: &["onScroll", "stickToEnd", "onPressed", "onScrollKey"],
+            functions: &[
+                "onScroll",
+                "stickToEnd",
+                "placeScroll",
+                "onPressed",
+                "onScrollKey",
+            ],
             ..NO_USE
         },
         Use {

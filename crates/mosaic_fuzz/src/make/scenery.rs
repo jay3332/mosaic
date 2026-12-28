@@ -658,7 +658,7 @@ impl Gen {
         let end = self.chance(30);
         let items = vec![format!(
             "component {name} {{\n  state {count} = {}\n  Column {{\n    \
-             Scroll(id: \"{id}\", height: {}, stick_to_end: {end}, on scroll(p) => print(\"{id} ${{p.offset.y}} ${{p.at_end}}\")) {{\n      {sticky}\
+             Scroll(id: \"{id}\", height: {}, stick_to_end: {end}, on change(p) => print(\"{id} ${{p.offset.y}} ${{p.at_end}}\")) {{\n      {sticky}\
              Column(lazy: {lazy}) {{\n        for {item} in 0..<{count} key {item} {{ Box(id: \"{id}_${item}\", height: 40px) }}\n      }}\n    }}\n    \
              Button(on click => {count} {}) {{ \"{count}\" }}\n  }}\n}}",
             self.rng.below(200) + 5,

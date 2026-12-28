@@ -685,7 +685,16 @@ impl<'a> Body<'_, 'a> {
             call.sig.target,
             ViewTarget::Comp(_) | ViewTarget::Gesture(_)
         );
-        let scene = || EventId::from_name(of.sig.name.as_str()).map(HandlerEvent::Scene);
+        let scene = || {
+            // To the scene, `change` is something that a person can always do to a field, whatever else happens.
+            let is_scroll = call.sig.target == ViewTarget::Node(NodeKind::Scroll)
+                && matches!(event, EventOf::Own(_));
+            let id = match of.sig.name.as_str() {
+                "change" if is_scroll => EventId::Scroll,
+                name => EventId::from_name(name)?,
+            };
+            Some(HandlerEvent::Scene(id))
+        };
         let to = match event {
             EventOf::Own(i) if !matches!(call.sig.target, ViewTarget::Node(_)) => {
                 Some(HandlerEvent::Comp(i as u32))

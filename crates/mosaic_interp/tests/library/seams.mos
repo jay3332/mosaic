@@ -189,10 +189,10 @@ component Reading {
   state told: List<string> = []
   Column {
     Column(focusable: true, autofocus: true) {
-      Scroll(width: 200px, height: 100px, on scroll(p) => told.push("first ${p.offset.y / 1px}")) {
+      Scroll(width: 200px, height: 100px, on change(p) => told.push("first ${p.offset.y / 1px}")) {
         Box(width: 10px, height: 120px)
       }
-      Scroll(width: 200px, height: 100px, stick_to_end: true, on scroll(p) => told.push("last ${p.offset.y / 1px}")) {
+      Scroll(width: 200px, height: 100px, stick_to_end: true, on change(p) => told.push("last ${p.offset.y / 1px}")) {
         Box(width: 10px, height: 300px)
       }
     }

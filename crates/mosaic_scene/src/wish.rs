@@ -6,7 +6,7 @@
 use mosaic_abi::{Axis, PropId, ScrollAlign, ScrollGoal, Sticky};
 
 use crate::input::least_move;
-use crate::look::{case, yes};
+use crate::look::{case, finite, yes};
 use crate::node::Flags;
 use crate::sheet::Group;
 use crate::{Point, Scene, Str, Value, motion};
@@ -42,17 +42,13 @@ impl Scene {
             name: Str::default(),
             align: ScrollAlign::Nearest,
         };
-        let px = |value: &Value| match value {
-            Value::F32(v) if v.is_finite() => *v,
-            _ => 0.0,
-        };
         self.each_value(ix, Group::Content, |prop, value| match prop {
             PropId::StickToEnd => style.sticks = yes(value),
             PropId::ScrollGoal if *value != Value::Unset => {
                 goal = Some(case(value, ScrollGoal::from_u8, ScrollGoal::Nowhere));
             }
-            PropId::ScrollX => wish.to.x = px(value),
-            PropId::ScrollY => wish.to.y = px(value),
+            PropId::ScrollX => wish.to.x = finite(value),
+            PropId::ScrollY => wish.to.y = finite(value),
             PropId::ScrollName => {
                 if let Value::Str(name) = value {
                     wish.name = name.clone();

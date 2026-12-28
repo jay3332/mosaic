@@ -218,7 +218,10 @@ fn structs_are_the_same_in_c() {
         "mos_scroll_position",
         offset,
         viewport,
-        content
+        content,
+        goal,
+        name,
+        align
     );
     same!(
         out,

@@ -635,7 +635,7 @@ component A {
     Grid(columns: .fit(min: 200px)) { "a" }
     Grid(columns: [1fr, 200px, .hug]) { "a" }
     Flow(gap: space.xs) { "a" }
-    Scroll(axis: .both, stick_to_end: true, on scroll(p) => print("${p.offset.y}")) { "a" }
+    Scroll(axis: .both, stick_to_end: true, on change(p) => print("${p.offset.y}")) { "a" }
     TextInput(value: bind text, label: "a", multiline: true, on submit => text = "")
     Layer(anchor: .below, on dismiss => text = "") { "a" }
     Icon(.check, stroke_width: 2.0)

@@ -111,6 +111,7 @@ const NEEDS: &[(&str, Part)] = {
         ("mount", MOUNT),
         ("arranging", FIRST),
         ("eachLazy", FIRST),
+        ("placeScroll", AFTER),
         ("runAdopted", ADOPT),
         ("statesOf", STATE),
         ("readInt", LONG),
