@@ -598,7 +598,7 @@ component User { property id: string; Text(id) }
 
 ## links to other places
 component Page { Column { Link("a", url: "/x"); Link("a", destination: "/x"); Box(background: .red); Box(border: .blue); Box(background: color.accent / 50%); Box(background: color.accent * 0.5) } }
-import std.ui.{Base, Link}
+import std.ui.{Link}
 >> component.unknown_argument 1:37 `url`: `Link` has no property `url`
 >>   fix (certain): use `href`: 1:37 `url` -> `href`
 >> component.unknown_argument 1:59 `destination`: `Link` has no property `destination`
