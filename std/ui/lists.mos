@@ -851,7 +851,8 @@ export component SwipeRow {
   state offset = 0px
   state held = false
 
-  computed all = space.group * 2.0 * float(actions.count)
+  /// How wide the actions are together. A part of the row stays in sight on a narrow phone, because a press on it closes them.
+  computed all = min(space.group * 2.0 * float(actions.count), self.width * 0.75)
   /// So far, the last action is done.
   computed far = max(self.width * 0.6, all + space.group)
 
@@ -2323,6 +2324,32 @@ test "a row whose actions go away while they are shown comes back" {
   expect view.find(.text, "Invoice").shown.box.x < before
   view.find(.button, "Lock").click()
   expect view.find(.text, "Invoice").shown.box.x == before && !view.has(.button, "Close")
+}
+
+component ThreeActions {
+  state done = ""
+  Column(pad: space.lg) {
+    SwipeRow(
+      "Invoice",
+      actions: [
+        SwipeAction("Answer", icon: .reply, act: () => done = "answered"),
+        SwipeAction("Archive", icon: .archive, act: () => done = "archived"),
+        SwipeAction("Delete", icon: .trash, act: () => done = "deleted", danger: true),
+      ],
+    ) { ListRow("Invoice") }
+    Text(done)
+  }
+}
+
+test "three actions leave a part of the row on a narrow phone" {
+  let view = render ThreeActions() at (320px, 300px)
+  view.find(.text, "Invoice").drag(by: Point(-70px, 0px), over: 400ms)
+  expect view.has(.button, "Answer")
+  view.find(.button, "Close").click()
+  expect !view.has(.button, "Answer")
+  view.find(.text, "Invoice").drag(by: Point(-70px, 0px), over: 400ms)
+  view.find(.button, "Answer").click()
+  expect view.has(.text, "answered")
 }
 
 test "the menu of a row in a group has room for its ring" {
