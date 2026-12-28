@@ -650,6 +650,12 @@ fn shown_differently(
     assert_eq!(found.len(), wanted.len(), "{path}");
     let mut wrong = Vec::new();
     for (step, (found, wanted)) in found.iter().map(read).zip(wanted).enumerate() {
+        let mut found = found;
+        // Where a program doesn't say which part is the main one, its page does, for people who jump to it.
+        if !wanted.iter().any(|item| item.role == "main") {
+            let at = (found.iter()).position(|item| item.role == "main" && item.label.is_empty());
+            at.map(|at| found.remove(at));
+        }
         let mut pairs = found.iter().zip(&wanted);
         let at = pairs.position(|(found, wanted)| !found.is_same(wanted));
         if at.is_some() || found.len() != wanted.len() {

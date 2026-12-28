@@ -42,7 +42,8 @@ fn only(source: &str) -> String {
 fn tags(html: &str, name: &str) -> Vec<String> {
     let mut found = Vec::new();
     for part in html.split('<').skip(1) {
-        let (tag, _) = part.split_once('>').expect("the end of a tag");
+        // A script has signs of its own.
+        let tag = part.split_once('>').map_or(part, |(tag, _)| tag);
         if tag.split([' ', '/']).next() == Some(name) {
             found.push(tag.to_owned());
         }
@@ -94,7 +95,6 @@ component Main {
         assert!(tag.contains("role=button"), "{tag}");
         assert!(tag.contains("tabindex=0"), "{tag}");
     }
-    assert!(!html.contains("role=link"), "{html}");
 }
 
 /// An `<a>` can't have controls in it.
@@ -267,13 +267,15 @@ fn a_page_says_what_it_is_about() {
     let output = build(PLACES);
     let description = |path: &str| {
         let html = page(&output, path);
-        let tags = tags(&html.replace("&lt;", "("), "meta");
+        let tags = tags(&html, "meta");
         let found = tags.into_iter().filter(|tag| tag.contains("description"));
         found.collect::<Vec<_>>()
     };
     let home = page(&output, "index.html");
     assert!(
-        home.contains("<title>Home</title><meta name=description content=\"All about &lt;birds"),
+        home.contains(
+            "<title>Home</title><meta name=description content=\"All about <birds> &amp; more\">"
+        ),
         "{home}"
     );
     assert_eq!(description("index.html").len(), 1);

@@ -11,8 +11,8 @@ use mosaic_abi::{EventId, NodeKind, PropId, Role};
 use mosaic_base::{Idx, Span};
 use mosaic_ir::visit::{Visitor, each_expr, read};
 use mosaic_ir::{
-    Attr, BlockId, Code, CompId, CompKind, CompUse, Const, Expr, ExprKind, FuncBody, FuncId,
-    HandlerEvent, Node, Program, Ty, TyId, TypeTable, View,
+    Attr, BlockId, Code, CompId, CompUse, Const, Expr, ExprKind, FuncBody, FuncId, HandlerEvent,
+    Node, Program, Ty, TyId, TypeTable, View,
 };
 
 use super::view::plan::outermost;
@@ -67,6 +67,8 @@ struct Search<'p> {
     found: Vec<Place>,
     /// The components that were looked at.
     seen: HashSet<CompId>,
+    /// How many calls each component has.
+    calls: HashMap<CompId, usize>,
     /// How many of the calls of a component are in the found places or on the way to them.
     taken: HashMap<CompId, usize>,
 }
@@ -86,20 +88,21 @@ impl<'p> Search<'p> {
         if says.found {
             return Vec::new();
         }
+        let mut calls = Calls(HashMap::new());
+        read::walk_program(&mut calls, program);
         let mut out = Self {
             program,
+            calls: calls.0,
             found: Vec::new(),
             seen: HashSet::new(),
             taken: HashMap::new(),
         };
         out.inside(start);
         // A component that is shown elsewhere too would be the main part there as well.
-        let mut calls = Calls(HashMap::new());
-        read::walk_program(&mut calls, program);
         let count = |all: &HashMap<CompId, usize>, comp| all.get(&comp).copied().unwrap_or(0);
-        let taken = out.taken;
+        let (calls, taken) = (out.calls, out.taken);
         out.found
-            .retain(|place| count(&calls.0, place.comp) <= count(&taken, place.comp));
+            .retain(|place| count(&calls, place.comp) <= count(&taken, place.comp));
         out.found
     }
 
@@ -181,7 +184,11 @@ impl<'p> Search<'p> {
                 if self.is_router(usage.comp) {
                     let routes = self.program.app.iter().flat_map(|app| &app.routes);
                     routes.for_each(|(_, comp)| self.inside(*comp));
-                } else if is_whole && self.takes_role(usage, &mut Vec::new()) {
+                } else if is_whole
+                    && self.calls.get(&usage.comp).is_some_and(|count| *count > 1)
+                    && self.takes_role(usage, &mut Vec::new())
+                {
+                    // Its other calls are something else. One that has no others says it itself, so that this call stays as simple as it was.
                     self.found.push(Place { comp, block, path });
                 } else {
                     self.inside(usage.comp);

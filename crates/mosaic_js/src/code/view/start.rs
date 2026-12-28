@@ -4,7 +4,7 @@
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::locale::Directions;
 use mosaic_ir::visit::{Visitor, read as walk};
-use mosaic_ir::{CompId, Const, Expr, ExprKind, FuncBody, FuncId, PageFact, Program, TyId};
+use mosaic_ir::{CompId, Const, Expr, ExprKind, FuncBody, FuncId, PageFact, Program, TyId, View};
 use mosaic_locale::Locale;
 
 use super::events::Listener;
@@ -302,12 +302,35 @@ impl<'p> Gen<'p> {
     }
 }
 
-/// What a component says that its page is about, if that is always the same.
+/// What a component says that its page is about, or what it always shows does, if that never changes. The last one in the order of the tree counts.
 pub(crate) fn written_description(program: &Program, comp: CompId) -> Option<String> {
-    let mut page = program.comps[comp].page.iter();
-    let (_, said) = page.find(|(fact, _)| *fact == PageFact::Description)?;
-    let said = super::element::text(&said.expr)?;
-    (!said.is_empty()).then(|| said.to_owned())
+    let mut seen = Vec::new();
+    said_in(program, comp, &mut seen).filter(|said| !said.is_empty())
+}
+
+fn said_in(program: &Program, comp: CompId, seen: &mut Vec<CompId>) -> Option<String> {
+    if seen.contains(&comp) {
+        return None;
+    }
+    seen.push(comp);
+    let of = &program.comps[comp];
+    let inside = of.blocks.iter().next();
+    inside
+        .and_then(|block| said_by(program, &block.views, seen))
+        .or_else(|| {
+            let mut page = of.page.iter();
+            let (_, said) = page.find(|(fact, _)| *fact == PageFact::Description)?;
+            super::element::text(&said.expr).map(str::to_owned)
+        })
+}
+
+fn said_by(program: &Program, views: &[View], seen: &mut Vec<CompId>) -> Option<String> {
+    views.iter().rev().find_map(|view| match view {
+        View::Node(node) => said_by(program, &node.children, seen),
+        View::Comp(usage) => said_in(program, usage.comp, seen),
+        // It isn't known yet which of the others are shown.
+        _ => None,
+    })
 }
 
 /// Looks for what changes the style sheet of the whole program.

@@ -1,8 +1,8 @@
 //! Headings whose level is a property of their component.
 //!
 //! HTML has an element for each level, and an element can't become another one. `Heading(title, level: 3)` hands its level on to the view in it, so there is a
-//! copy of `Heading` for each level that a call writes down, and the same for components that hand theirs on to a `Heading`. A level that only the running
-//! program knows stays with the component as it is, whose element says it with `aria-level`.
+//! copy of `Heading` for each level that a call writes down or leaves to the default, and the same for components that hand theirs on to a `Heading`. A level
+//! that only the running program knows stays with the component as it is, whose element says it with `aria-level`.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -26,6 +26,7 @@ pub(crate) fn one_for_each_level(mut program: Cow<'_, Program>) -> Cow<'_, Progr
     loop {
         let levels = Levels::of(&program);
         let mut calls = Calls {
+            program: &program,
             levels: &levels,
             found: Vec::new(),
         };
@@ -41,7 +42,18 @@ pub(crate) fn one_for_each_level(mut program: Cow<'_, Program>) -> Cow<'_, Progr
             copies.entry(given).or_insert_with(|| copy(program, given));
         }
         // The copies have calls of their own, which may give a level now.
-        write::walk_program(&mut Redirect(&copies), program);
+        let defaults = levels
+            .iter()
+            .filter_map(|(comp, cell)| {
+                let level = default_level(&program.comps[*comp], *cell)?;
+                Some(((*comp, *cell), level))
+            })
+            .collect();
+        let mut redirect = Redirect {
+            copies: &copies,
+            defaults,
+        };
+        write::walk_program(&mut redirect, program);
     }
 }
 
@@ -119,33 +131,57 @@ fn level(value: &Expr) -> Option<i64> {
     integer(value).filter(|level| (1..=6).contains(level))
 }
 
+/// The level of a call that gives none.
+fn default_level(comp: &Component, cell: CellId) -> Option<i64> {
+    let prop = comp.props.iter().find(|prop| prop.cell == cell)?;
+    level(&prop.default.as_ref()?.expr)
+}
+
 struct Calls<'l> {
+    program: &'l Program,
     levels: &'l HashSet<(CompId, CellId)>,
     found: Vec<Given>,
 }
 
 impl Visitor for Calls<'_> {
     fn comp_use(&mut self, usage: &CompUse) {
-        for (cell, value) in &usage.props {
-            if self.levels.contains(&(usage.comp, *cell))
-                && let Some(level) = level(&value.expr)
-            {
-                self.found.push((usage.comp, *cell, level));
+        let comp = &self.program.comps[usage.comp];
+        for prop in &comp.props {
+            if !self.levels.contains(&(usage.comp, prop.cell)) {
+                continue;
             }
+            let given = usage.props.iter().find(|(cell, _)| *cell == prop.cell);
+            let level = match given {
+                Some((_, value)) => level(&value.expr),
+                None => default_level(comp, prop.cell),
+            };
+            self.found
+                .extend(level.map(|level| (usage.comp, prop.cell, level)));
         }
         read::walk_comp_use(self, usage);
     }
 }
 
-struct Redirect<'c>(&'c HashMap<Given, CompId>);
+struct Redirect<'c> {
+    copies: &'c HashMap<Given, CompId>,
+    defaults: HashMap<(CompId, CellId), i64>,
+}
 
 impl VisitorMut for Redirect<'_> {
     fn comp_use(&mut self, usage: &mut CompUse) {
-        let mut copies = usage.props.iter().filter_map(|(cell, value)| {
+        let given = usage.props.iter().find_map(|(cell, value)| {
             let given = (usage.comp, *cell, level(&value.expr)?);
-            self.0.get(&given)
+            self.copies.get(&given)
         });
-        if let Some(copy) = copies.next() {
+        let is_given = |cell: CellId| usage.props.iter().any(|(other, _)| *other == cell);
+        let left_out = || {
+            let mut defaults = self.defaults.iter();
+            defaults.find_map(|((comp, cell), level)| {
+                let is_it = *comp == usage.comp && !is_given(*cell);
+                is_it.then(|| self.copies.get(&(*comp, *cell, *level)))?
+            })
+        };
+        if let Some(copy) = given.or_else(left_out) {
             usage.comp = *copy;
         }
         write::walk_comp_use(self, usage);
