@@ -621,10 +621,26 @@ impl<'a> Body<'_, 'a> {
         };
         let mut diagnostic = Diagnostic::error("type.unknown_member", name.span, message)
             .note(self.how_to_read(ty, object));
-        if is_there {
+        // What it gives can be `none`, so it only fits where the code says what happens then.
+        if is_there && self.is_before_default(name.span) {
             diagnostic = self.with_value(diagnostic, ty, object);
         }
         self.report(diagnostic);
+    }
+
+    /// Whether `??` follows on a member, or on the call of it.
+    fn is_before_default(&self, member: Span) -> bool {
+        let text = &self.c.project.sources.file(member.file).text;
+        let mut rest = text[member.end as usize..].trim_start();
+        if rest.starts_with('(') {
+            let mut depth = 0;
+            let end = rest.find(|c| {
+                depth += i32::from(c == '(') - i32::from(c == ')');
+                depth == 0
+            });
+            rest = end.map_or("", |end| rest[end + 1..].trim_start());
+        }
+        rest.starts_with("??")
     }
 
     fn tuple_part(&mut self, value: Expr, name: Ident) -> Target<'a> {

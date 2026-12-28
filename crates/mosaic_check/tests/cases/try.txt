@@ -228,7 +228,6 @@ component App { Column { read(); "${numbers().first ?? 0}" } }
 >>   note: it has worked or failed: `match read() { case ok(value) => …, case error(e) => … }` handles both, and `read().value` is `none` if it has failed
 >> type.unknown_member 8:33 `body`: a `Result<Page, int>` has no `body`, only the `Page` in it has one
 >>   note: it has worked or failed: `match page() { case ok(value) => …, case error(e) => … }` handles both, and `page().value` is `none` if it has failed
->>   fix (likely): use the value, which is `none` after an error: 8:32 `` -> `.value?`
 >> type.mismatch 9:24 `read()`: this is a `Result<string, int>`, and a `string` is expected
 >>   note: it has worked or failed: `match read() { case ok(value) => …, case error(e) => … }` handles both, and `read().value` is `none` if it has failed
 >> type.mismatch 10:24 `page()`: this is a `Result<Page, int>`, and a `Page` is expected
@@ -259,3 +258,4 @@ component App { Column { read(); "${numbers().first ?? 0}" } }
 >>   note: it has worked or failed: `match read() { case ok(value) => …, case error(e) => … }` handles both, and `read().value` is `none` if it has failed
 >> type.unknown_member 23:47 `first`: a `Result<List<int>, int>` has no `first`, only the `List<int>` in it has one
 >>   note: it has worked or failed: `match numbers() { case ok(value) => …, case error(e) => … }` handles both, and `numbers().value` is `none` if it has failed
+>>   fix (likely): use the value, which is `none` after an error: 23:46 `` -> `.value?`

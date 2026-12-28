@@ -29,6 +29,20 @@ func f() -> List<int> {
   add(&xs.sorted(), 2)
   return xs
 }
+>> lend.missing 4:7 `xs`: `into` changes what it is given, so the call has to say `&`
+>>   1:19 `into`: declared here
+>>   fix (certain): write `&`: 4:7 `` -> `&`
+>> lend.missing 5:13 `xs`: `into` changes what it is given, so the call has to say `&`
+>>   1:19 `into`: declared here
+>>   fix (certain): write `&`: 5:13 `` -> `&`
+>> lend.needless 6:12 `&`: `x` only reads what it is given, so there is no `&`
+>>   1:36 `x`: declared here
+>>   fix (certain): remove `&`: 6:12 `&` -> ``
+>> lend.place 7:7 `[1]`: `into` changes a place of the caller, and this is a new value
+>>   1:19 `into`: declared here
+>>   note: put it into a `var` before the call, and write `&` in front of its name
+>> lend.place 8:8 `xs.sorted()`: `into` changes a place of the caller, and this is the result of a call
+>>   note: only a `var`, a `state` or a part of one can change
 
 ## places that can't change
 func add(mutating into: List<int>, x: int) { into.push(x) }
@@ -51,6 +65,23 @@ func f(given: List<int>, box: Box) -> int {
   return many.count
 }
 extend Box { func g() { add(&self.xs, 1) } }
+>> lend.place 7:8 `given`: `given` is a parameter, so it can't be lent for changing
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = given`
+>> lend.place 8:8 `kept`: `kept` is a `let`, so it can't be lent for changing
+>>   fix (certain): make `kept` a `var`: 6:3 `let` -> `var`
+>> lend.place 9:8 `box.xs`: `box` is a parameter, so it can't be lent for changing
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = box`
+>> type.mismatch 11:10 `map["a"]`: `x` must be an `int`, and this is an `int?`
+>>   2:21 `x`: declared here
+>> type.mismatch 13:10 `now.inner?.n`: `x` must be an `int`, and this is an `int?`
+>>   2:21 `x`: declared here
+>> lend.place 15:25 `xs`: `xs` is a copy of the item, so changing it would leave `many` as it is
+>>   note: go through the positions instead: `for i in 0..<many.count { many[i] }`
+>> lambda.captured 16:28 `many[0][0]`: a lambda has its own copy of `many`, so it can't change it
+>>   14:7 `many`: the variable is outside of the lambda
+>>   note: a `state` can be changed from a lambda, or the lambda can give back the new value
+>> lend.place 20:30 `self.xs`: this changes `self`, and only a `mutating func` can do that
+>>   fix (likely): make `g` mutating: 20:14 `` -> `mutating `
 
 ## two places that may be the same
 func both(mutating a: int, mutating b: int) { a += 1; b += 1 }
@@ -70,6 +101,21 @@ func f(i: int, j: int) -> int {
   two.mix(with: &two.x)
   return n
 }
+>> lend.twice 9:13 `n`: `n` is lent twice in one call
+>>   9:9 `n`: lent here too
+>>   note: change one after the other; two items change places with `xs.swap(i, j)`
+>> lend.twice 10:17 `xs[j]`: `xs[i]` and `xs[j]` may be the same place
+>>   10:9 `xs[i]`: lent here too
+>>   note: change one after the other; two items change places with `xs.swap(i, j)`
+>> lend.twice 13:22 `xs[2..<4]`: `xs[0..<2]` and `xs[2..<4]` may be the same place
+>>   13:10 `xs[0..<2]`: lent here too
+>>   note: change one after the other; two items change places with `xs.swap(i, j)`
+>> lend.twice 14:15 `xs[0..<1]`: `xs` and `xs[0..<1]` may be the same place
+>>   14:10 `xs`: lent here too
+>>   note: change one after the other; two items change places with `xs.swap(i, j)`
+>> lend.twice 15:18 `two.x`: `two` and `two.x` may be the same place
+>>   15:3 `two`: lent here too
+>>   note: change one after the other; two items change places with `xs.swap(i, j)`
 
 ## types fit exactly
 type Small = int where self < 10
@@ -88,6 +134,12 @@ func f() -> int {
   clear(&xs, with: 3)
   return small + name.count
 }
+>> type.mismatch 7:10 `small`: `x` must be an `int`, and this is a `Small`
+>>   2:21 `x`: declared here
+>> type.mismatch 9:11 `name`: `name` must be a `string?`, and this is a `string`
+>>   3:22 `name`: declared here
+>> type.mismatch 13:20 `"a"`: this is a `string`, and an `int` is expected
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 
 ## functions that can't lend
 async func load(mutating room: string) { room = "a" }
@@ -100,6 +152,30 @@ template Wide(mutating pad: px) for Box { set pad = pad }
 extern c "a.h" { func fill(mutating x: int) }
 func double(mutating x: int) { x *= 2 }
 func f(xs: List<int>) -> int { let g = double; return xs.map(double).count }
+>> lend.waits 1:17 `mutating`: `load` can wait, and nothing can be lent meanwhile
+>>   note: take it and give it back: `room = await load(room)`
+>> lend.parameter 2:27 `mutating`: a function of a trait can't change what it is given
+>>   note: only a function without `async` that is called by its name can have a `mutating` parameter
+>>   fix (likely): remove `mutating`: 2:27 `mutating ` -> ``
+>> trait.missing_function 3:27 `apply`: `x` can't be `mutating`: a function of a trait changes only what it is called on
+>>   2:21 `apply`: `Filter.apply` is declared here
+>> lend.parameter 4:27 `mutating`: a function of a service can't change what it is given
+>>   note: only a function without `async` that is called by its name can have a `mutating` parameter
+>>   fix (likely): remove `mutating`: 4:27 `mutating ` -> ``
+>> lend.parameter 5:16 `mutating`: a `const` function can't change what it is given
+>>   note: only a function without `async` that is called by its name can have a `mutating` parameter
+>>   fix (likely): remove `mutating`: 5:16 `mutating ` -> ``
+>> lend.parameter 6:30 `3`: a parameter that changes what the caller has needs an argument in each call, so it has no default value
+>> lend.parameter 7:15 `mutating`: a template can't change what it is given
+>>   note: only a function without `async` that is called by its name can have a `mutating` parameter
+>>   fix (likely): remove `mutating`: 7:15 `mutating ` -> ``
+>> lend.parameter 8:28 `mutating`: a function of a library can't change what it is given
+>>   note: only a function without `async` that is called by its name can have a `mutating` parameter
+>>   fix (likely): remove `mutating`: 8:28 `mutating ` -> ``
+>> lend.value 10:40 `double`: `double` changes a parameter, so it can only be called and not passed on
+>>   note: pass a function that takes the value and gives the new one
+>> lend.value 10:62 `double`: `double` changes a parameter, so it can only be called and not passed on
+>>   note: pass a function that takes the value and gives the new one
 
 ## states
 service Log { func add(line: string) needs { } }
@@ -116,6 +192,17 @@ component Counter {
     Text("$n", max_lines: &n)
   }
 }
+>> needs.missing 10:30 `loud`: `loud` needs `Log`, and this handler doesn't have it
+>>   fix (certain): let `Counter` use `Log`: 5:3 `` -> `consume Log\n  `
+>> lend.place 10:30 `loud(&n)`: `loud` has effects, so it could change `n` while it has it
+>>   note: lend a copy, and give the state its value afterwards: `var now = n`
+>> component.assign_property 11:39 `given`: `given` is a property, which only the parent changes
+>>   note: tell the parent with an event, such as `event change(given: int)`, or keep a value of your own in a `state`
+>> lend.place 11:54 `half`: `x` changes a place of the caller, and this is a computed value
+>>   note: only a `var`, a `state` or a part of one can change
+>> lend.needless 12:27 `&`: `&` lends a place to a function with a `mutating` parameter, and this isn't one
+>>   note: `bind` connects a property of a component to a state
+>>   fix (certain): remove `&`: 12:27 `&` -> ``
 
 ## words of other languages
 func a(inout x: int) { x += 1 }
@@ -127,6 +214,15 @@ func f() -> int {
   b(x: &n)
   return n
 }
+>> syntax.parameter 1:8 `inout`: a parameter that changes what the caller has is written `mutating x`
+>>   note: The call says it too: `sort(&names)`.
+>>   fix (certain): write `mutating`: 1:8 `inout` -> `mutating`
+>> syntax.parameter 2:8 `ref`: a parameter that changes what the caller has is written `mutating x`
+>>   note: The call says it too: `sort(&names)`.
+>>   fix (certain): write `mutating`: 2:8 `ref` -> `mutating`
+>> syntax.type 3:11 `inout`: a type has no `inout` in front of it
+>>   note: A parameter that changes what the caller has is written `mutating xs: List<int>`, and the call `f(&xs)`.
+>>   fix (likely): remove `inout`: 3:11 `inout ` -> ``
 
 ## a place behind a question mark
 struct Pile { n: int }
