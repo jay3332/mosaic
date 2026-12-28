@@ -328,6 +328,18 @@ app Blog {
   route "/*rest" => Page(post: posts[0])
 }
 
+## days and times in addresses
+component Home { "Home" }
+const days = [Date(2026, 11, 2), Date(2026, 12, 24)]
+const written = Date.parse("2026-03-31") ?? Date(1970, 1, 1)
+const seven = Time.parse("07:30") ?? Time(0)
+const moment = Instant.parse("2026-12-25T09:30:00Z") ?? Instant(0.0)
+app Diary {
+  for day in days { route "/${day.iso}" => Home() }
+  route "/${written.iso}/${seven.iso}" => Home()
+  route "/at/${moment.iso}" => Home()
+}
+
 ## routes that depend on the running program
 component Page { property name: string; Text(name) }
 func now() -> string { print("n"); return "a" }

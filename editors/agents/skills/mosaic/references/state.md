@@ -234,7 +234,7 @@ The list is a constant, or comes from `asset.value` or `markdown.files`. `if` ca
 
 A feed is a file too: `import std.feed`, then `route "/feed.xml" => feed.write(title: "Ana cooks", entries: posts.map(post => feed.Entry(title: post.title, address: "/${post.name}", day: post.day, summary: post.about)))`. It needs `site`. `feed.escape(text)` is for other files in XML.
 
-Opening hours: `facts.Hours(days: [.friday, .saturday], from: Time(18), to: Time(1))`, and `facts.is_open(hours, zone: "Europe/Vienna", at: now)`, with the time zone of the place.
+Opening hours: `facts.Hours(days: [.friday, .saturday], from: Time(18), to: Time(1))`, and `facts.is_open(hours, zone: "Europe/Vienna", at: now)`, with the time zone of the place. A view can't ask the clock: `state now: Instant? = none` and `mount { now = clock.now() }`.
 
 A build for the web writes `404.html` (the view of `/*rest`), and with `site` also `sitemap.xml` and `robots.txt`. A link such as `/abuot` or `/about#tem` that leads to no page, file or `id` is `link.broken`: a warning in `mosaic check`, an error of the build.
 
