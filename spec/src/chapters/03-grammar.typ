@@ -207,10 +207,11 @@ Payload     = (name ":")? Type Default?
 TypeMember  = Private? (Const | TypeComputed | Func)
 TypeComputed = "intrinsic" <same-line> "computed" <same-line> name TypeNote
             | "computed" <same-line> name TypeNote "=" Expr
-Trait       = "trait" <same-line> name Generics? (":" <joined> Type ("+" Type)*)? "{"
+Trait       = "trait" <same-line> name TraitGenerics? (":" <joined> Type ("+" Type)*)? "{"
                 (";" | Annotation* TraitMember)* "}"
 TraitMember = Func | "const" name TypeNote ("=" Expr)?
-            | "type" <same-line> name (":" <joined> Type ("+" Type)*)?
+            | "type" <same-line> name (":" <joined> Type ("+" Type)*)? ("=" Type)?
+TraitGenerics = <same-line> "<" Generic ("=" Type)? ("," Generic ("=" Type)?)* ">"
 Extend      = "extend" Generics? <same-line> Type (":" <joined> Type)? "{"
                 (";" | Annotation* (TypeMember | GivenType))* "}"
 GivenType   = "type" <same-line> name "=" Type

@@ -164,3 +164,23 @@ test "constants and static functions of the type" {
 test "a sign gives another type" {
   expect squared(Meters(3.0)).value == 9.0
 }
+
+trait Scaled<By = Self> {
+  type Output = Self
+  func scaled(by: By) -> Output
+}
+extend Duration: Scaled<float> { func scaled(by: float) -> Duration = self * by }
+extend float: Scaled { func scaled(by: float) -> float = self * by }
+extend int: Scaled {
+  type Output = float
+  func scaled(by: int) -> float = float(self * by) / 2.0
+}
+func doubled<T: Scaled<float>>(x: T) -> T.Output = x.scaled(2.0)
+func squared<T: Scaled>(x: T) -> T.Output = x.scaled(x)
+
+test "what a trait says itself" {
+  expect doubled(3s) == 6s
+  expect doubled(1.5) == 3.0
+  expect squared(1.5) == 2.25
+  expect squared(3) == 4.5
+}

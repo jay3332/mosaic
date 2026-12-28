@@ -372,7 +372,7 @@ impl Parser<'_> {
     pub(super) fn trait_item(&mut self) -> Trait {
         self.bump();
         let name = self.type_name("`trait`", "trait");
-        let generics = self.generics();
+        let generics = self.generics_of_trait();
         let above = self.traits_above();
         let mut members = Vec::new();
         self.type_members("`type`, `const`, `func` or `}`", |p, _| {
@@ -444,19 +444,7 @@ impl Parser<'_> {
         } else {
             Vec::new()
         };
-        let equals = self.tok.span;
         let default = (self.same_line() && self.eat(T::Eq)).then(|| self.ty_next("`=`"));
-        if let Some(default) = &default {
-            let span = equals.to(default.span);
-            self.report(
-                Diagnostic::error(
-                    "syntax.misplaced",
-                    span,
-                    format!("a trait can't say what `{}` is", name.name),
-                )
-                .note("each `extend` with the trait does; `type Item: Hashable` says which traits it must have"),
-            );
-        }
         TraitType {
             docs,
             name,

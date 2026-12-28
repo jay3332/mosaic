@@ -99,7 +99,7 @@ impl<'a> Checker<'a> {
         if let Some(first) = others.first() {
             let what = match first {
                 Candidate::Member { id, .. } => self.members[*id].kind.what(),
-                _ if self.is_const_of_trait(ty, name.name, env) => "a constant",
+                _ if self.has_const_of_trait(ty, name.name, env) => "a constant",
                 _ => "a function",
             };
             let of_type = values && !shown.contains(['<', '(', '?']);
@@ -323,7 +323,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether a trait of a type parameter has a constant with this name.
-    fn is_const_of_trait(&mut self, ty: TyId, name: Symbol, env: &Env) -> bool {
+    fn has_const_of_trait(&mut self, ty: TyId, name: Symbol, env: &Env) -> bool {
         let Ty::Param(i, _) = *self.kind(ty) else {
             return false;
         };

@@ -61,6 +61,7 @@ impl<'a> Checker<'a> {
                     ast::TraitMember::Type(of) => Some(ast::Generic {
                         name: of.name,
                         bounds: Vec::new(),
+                        default: None,
                     }),
                     _ => None,
                 }));

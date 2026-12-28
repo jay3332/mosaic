@@ -11,6 +11,7 @@ By the ninth machine: steps 1 to 6 of [traits.md](../../design/traits.md#10-orde
 - **`type Item` in a trait**, `type Item: Hashable`, `type Item = int` in an `extend`, `S.Item`, `Words.Item`, and `<S: Source<Item = int>>` or `<S: Source<Item: Hashable>>` in bounds. Inside, `S.Item` is a type parameter that nobody writes: `mono` fills it in, and the interpreter, C, JavaScript and shaders needed no change.
 - **`const sides: int` in a trait**, with or without a value, as `T.sides` and `Self.sides`.
 - **`trait Ranked: Named`**, apart from which each trait still gets an `extend` of its own.
+- **Defaults**: `type Output = Self` and `trait Scaled<By = Self>`, as decided after the design.
 - **Codes**: `trait.cycle`, `trait.unclear_type`, and the warning `trait.parameter` for a type parameter that follows from the type that has the trait. Forms of Rust and Swift are repaired: `associatedtype`, `typealias`, `Self::Item`, `<T as Source>::Item`, `where S.Item: Hashable`, `Item<'a>`, `static var sides: int { get }`, `Source<int>` for a named type.
 - **Examples**: the traits of `puzzles` say `type Params` and `type Hand`, so `Midend<P, S, U>` is `Midend<S>` in 18 files. `Summable` has `const zero`, and `T.zero()` became `T.zero`.
 - The editor offers the types behind `S.`. The specification, the skill, `language.md` and tree-sitter know all of it.

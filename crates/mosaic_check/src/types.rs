@@ -761,11 +761,13 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// `Comparable`, `Into<int>`: the trait with the type arguments that are written, without its types.
+    /// `Comparable`, `Into<int>`: the trait with the type arguments that are written, without its types. `this` is what has the trait,
+    /// for `By = Self`.
     pub fn trait_ref(
         &mut self,
         ty: &'a ast::Type,
         scope: &TypeScope,
+        this: Option<TyId>,
     ) -> Option<(TraitId, Vec<TyId>)> {
         let TypeKind::Named(path, args) = &ty.kind else {
             if !matches!(ty.kind, TypeKind::Error) {
@@ -798,8 +800,13 @@ impl<'a> Checker<'a> {
         let is_type =
             |ty: &&ast::Type| !matches!(ty.kind, TypeKind::Given(..) | TypeKind::Asked(..));
         let args = args.iter().filter(is_type);
-        let args: Vec<TyId> = args.map(|a| self.written(a, scope)).collect();
+        let mut args: Vec<TyId> = args.map(|a| self.written(a, scope)).collect();
         let wanted = self.written_params(id);
+        while args.len() < wanted
+            && let Some(default) = self.default_param(id, args.len())
+        {
+            args.push(self.subst(default, &args, this));
+        }
         if wanted != args.len() {
             if !(wanted == 0 && self.names_its_type(id, ty)) {
                 self.wrong_args(ty.span, name, wanted, args.len());

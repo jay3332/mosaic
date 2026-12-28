@@ -184,6 +184,8 @@ pub struct Generic {
     pub name: Ident,
     /// `Comparable + Describable`
     pub bounds: Vec<Type>,
+    /// `Self` in `trait Multiply<By = Self>`. Only traits have it.
+    pub default: Option<Type>,
 }
 
 /// Whether a function of a type can have this sign as its name, as in `func +(other: Money) -> Money`.
