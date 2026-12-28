@@ -55,7 +55,7 @@ impl Scene {
             // Where keys have chosen a place, the pointer says nothing.
             Some(carry) if self.is_carrying() => {
                 let is_held = carry.chosen.is_none() && carry.ends.is_none();
-                Some(carry.pointer).filter(|_| is_held)
+                is_held.then_some(carry.pointer)
             }
             _ => self.input.hover.over,
         }?;
