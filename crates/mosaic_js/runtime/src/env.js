@@ -89,6 +89,36 @@ export const lookAround = () => {
   notify(around, changed);
   if (ownTheme._of) setContext(ownTheme, ownTheme._of[+around._dark]);   //?THEME
 };
+/**
+ * Whether somebody can see the window, and whether it has the keyboard: `window.visible`, bit 1, and `window.active`, bit 2. With several windows, as in tests, it is
+ * so for any of them, for services; `_all` has what each of them knows.
+ */
+export const sight = { _on: false, _subs: undefined, _visible: true, _active: true, _all: [] };
+/** What components of the window that `o` is in follow. */
+export const sightOf = o => o._scope._sight || lookOut();
+/** Gives `sight`, and starts to look after it. When a phone stops the page, the turn of `visibilitychange` ends before that. */
+export const lookOut = () => {
+  if (!sight._on) {
+    sight._on = true;
+    let hasKeys = document.hasFocus();
+    const look = () => setSight(sight, !document.hidden, hasKeys);
+    look();
+    document.addEventListener('visibilitychange', () => turn(look));
+    // First of all, so that views hear that keys are let go when this is known. On the way down there are also the events of elements.
+    ['focus', 'blur'].forEach(type => addEventListener(type, e => {
+      if (e.target === globalThis) hasKeys = type === 'focus', turn(look);
+    }, true));
+  }
+  return sight;
+};
+export const setSight = (of, isShown, hasKeys) => {
+  const isActive = isShown && hasKeys, changed = (of._visible !== isShown) + 2 * (of._active !== isActive);
+  of._visible = isShown;
+  of._active = isActive;
+  notify(of, changed);
+};
+/** In a test, after something about one of its windows has changed. */
+export const lookOver = () => setSight(sight, sight._all.some(one => one._visible), sight._all.some(one => one._active));
 export const isDark = () => document.documentElement.dataset.dark ? document.documentElement.dataset.dark === '1' : matchMedia('(prefers-color-scheme:dark)').matches;
 /** True or false for a dark or light theme, `undefined` for the choice of the device. */
 export const setDark = dark => {

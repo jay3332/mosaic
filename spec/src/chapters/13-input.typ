@@ -176,7 +176,7 @@ A key goes to the chain of the view that has the focus. If none has it, it goes 
 A key that a handler has used is _held_ by the view of this handler until it is let go. Then the view gets `key_up`, once, however often the key has repeated. Nobody else gets it: not the views around it, and no view for a key that nobody has used. The key counts as let go as soon as one of these happens:
 
 - it goes up,
-- the window loses the keyboard,
+- the window loses the keyboard, or isn't visible any more (#sec("apps-windows")),
 - after a turn, keys no longer go to the view: it isn't in the chain any more that a key would be offered to, or a view in this chain is `disabled` or `inert`.
 
 `k` is the key as it was when it went down, with the same `text`, `base` and modifiers, but `repeated` is `false`. So the test that found the key in `key` finds it in `key_up`. A view that is removed gets nothing. If the focus moves, `blur` and `focus` come first.

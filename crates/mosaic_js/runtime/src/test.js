@@ -2,6 +2,7 @@
 import { stop } from './stop.js';
 import { emptyInside, finish, idle, inside, standIn, untilIdle } from './outside.js';
 import { randomFrom } from './service.js';
+import { sight } from './env.js';
 import { focusing } from './focus.js';
 import { resume, wait } from './task.js';
 import { child, kill, top, turn } from './tree.js';
@@ -13,6 +14,8 @@ import { child, kill, top, turn } from './tree.js';
  */
 export const runTest = async (test, given) => {
   emptyInside();
+  // Only the test says what there is to see, and not the browser.
+  Object.assign(sight, { _on: true, _visible: true, _active: true, _all: [] });
   const scope = top._scope;                                                  //?SCOPE
   given?.(top);                                                              //?SCOPE
   const o = child(top), steps = test(o);

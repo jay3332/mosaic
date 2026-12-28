@@ -1371,6 +1371,7 @@ func f() {
   a.b ^= 2
   a <<= 3
   a >>= 4
+}
 
 === rules without a sign between them, and a question mark in the second
 template A for Box {

@@ -576,6 +576,7 @@ These services are part of every target. Their functions without a body are call
 )
 
 The size of the window, `dark`, `reduced_motion`, `can_hover` and `direction` are cells, which all code of a component, template, layout, drawing or gesture may read without `consume`. A function gets them as arguments.
+So are `window.visible` and `window.active` (#sec("apps-windows")). Services may read these two as well.
 
 == Addresses <async-addresses>
 

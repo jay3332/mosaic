@@ -99,6 +99,8 @@ fn every_code_is_explained_once() {
     let mut needed: BTreeSet<&str> = rules.keys().chain(&made).map(|code| &**code).collect();
     needed.extend(mosaic_syntax::codes::CODES.iter().map(|(code, _)| *code));
     needed.extend(mosaic_locale::files::CODES);
+    // The checker finds some stops before the program runs, and those are explained as such.
+    needed.retain(|code| !stops().any(|stop| stop.code == *code));
     let mut seen = BTreeSet::new();
     for entry in all() {
         assert!(seen.insert(entry.code), "{} is there twice", entry.code);
@@ -112,8 +114,6 @@ fn every_code_is_explained_once() {
         }
         assert_eq!(explain(entry.code), Some(entry));
     }
-    // What stops a program can also be found before it runs. One explanation is enough for both.
-    needed.retain(|code| seen.contains(code) || !stops().any(|entry| entry.code == *code));
     let missing: Vec<_> = needed.difference(&seen).collect();
     let unknown: Vec<_> = seen.difference(&needed).collect();
     assert!(

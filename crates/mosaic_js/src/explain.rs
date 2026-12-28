@@ -208,7 +208,7 @@ const USES: &[Use] = {
         Use {
             name: "code that waits",
             word: "`async`",
-            parts: &[TASKS, UNTIL, ASYNC, PARK, LATE],
+            parts: &[TASKS, UNTIL, ASYNC, PARK],
             functions: &["load", "startLoads", "reload", "sleep"],
             modules: &["task", "work"],
         },
@@ -421,7 +421,7 @@ mod tests {
         let without: Vec<Part> = (Part::ALL.iter().copied())
             .filter(|part| belongings.of(part.name()).is_none())
             .collect();
-        // Others ask for them, components for `ORDER`, and an `async computed` for `LATE`.
+        // Others ask for them, components for `ORDER`, and works in the background and an `async computed` for `LATE`.
         assert_eq!(without, [SETTLE, LOOP, ORDER, AFTER, STAGE, SHOW, LATE]);
         for (module, _) in MODULES {
             let uses = USES.iter().filter(|of| of.modules.contains(module)).count();

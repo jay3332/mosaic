@@ -21,6 +21,11 @@ use crate::suggest::TIME;
 use crate::syms::sym;
 use crate::text::{is_inside, similar};
 
+/// A fact that there is of all windows together, too: whether it is so for any of them. Services know that.
+fn of_every_window(fact: &str) -> bool {
+    matches!(fact, "window.visible" | "window.active")
+}
+
 /// What can stand before the parentheses of a call, or be used without them.
 #[derive(Debug)]
 pub(super) enum Target<'a> {
@@ -142,14 +147,9 @@ impl<'a> Body<'_, 'a> {
         if let Some(value) = self.found_in_chain(e) {
             return self.value_member(value, object, name);
         }
-        if self.is_window_size(object, name) {
+        if let Some(fact) = self.window_fact(object, name) {
             let whole = object.span.to(name.span);
-            let fact = if name.name == "width" {
-                "window.width"
-            } else {
-                "window.height"
-            };
-            if self.has_facts() {
+            if self.has_facts() || of_every_window(fact) && self.is_in_service() {
                 return Target::Value(self.fact(fact, whole));
             }
             self.fact_elsewhere(whole);
@@ -180,11 +180,16 @@ impl<'a> Body<'_, 'a> {
                 let fact = match name.name.as_str() {
                     "width" => "window.width",
                     "height" => "window.height",
+                    "visible" => "window.visible",
+                    "active" => "window.active",
                     _ => {
                         self.report(Diagnostic::error(
                             "type.unknown_member",
                             name.span,
-                            format!("`window` has `width` and `height`, and no `{}`", name.name),
+                            format!(
+                                "`window` has `width`, `height`, `visible` and `active`, and no `{}`",
+                                name.name
+                            ),
                         ));
                         return Target::Error;
                     }
@@ -436,14 +441,19 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// `window.width` and `window.height`, where `window` has no other meaning than the service.
-    fn is_window_size(&mut self, object: &ast::Expr, name: Ident) -> bool {
+    /// `window.width`, `window.height`, `window.visible` and `window.active`, where `window` has no other meaning than the service.
+    fn window_fact(&mut self, object: &ast::Expr, name: Ident) -> Option<&'static str> {
         let ast::ExprKind::Name(window) = object.kind else {
-            return false;
+            return None;
         };
-        window == "window"
-            && matches!(name.name.as_str(), "width" | "height")
-            && self.stands_for_service(window)
+        let fact = match name.name.as_str() {
+            "width" => "window.width",
+            "height" => "window.height",
+            "visible" => "window.visible",
+            "active" => "window.active",
+            _ => return None,
+        };
+        (window == "window" && self.stands_for_service(window)).then_some(fact)
     }
 
     /// Reports a fact that only what is shown knows.
@@ -453,7 +463,11 @@ impl<'a> Body<'_, 'a> {
             Diagnostic::error(
                 "name.unknown",
                 span,
-                format!("`{text}` is only known in components"),
+                if of_every_window(text) {
+                    format!("`{text}` is only known in components and services")
+                } else {
+                    format!("`{text}` is only known in components")
+                },
             )
             .note(if self.is_constant && text == "dark" {
                 "constants are evaluated while compiling; an `app` has a `theme`, and a `dark_theme` for a system that is dark"
@@ -617,10 +631,26 @@ impl<'a> Body<'_, 'a> {
         };
         let mut diagnostic = Diagnostic::error("type.unknown_member", name.span, message)
             .note(self.how_to_read(ty, object));
-        if is_there {
+        // What it gives can be `none`, so it only fits where the code says what happens then.
+        if is_there && self.is_before_default(name.span) {
             diagnostic = self.with_value(diagnostic, ty, object);
         }
         self.report(diagnostic);
+    }
+
+    /// Whether `??` follows on a member, or on the call of it.
+    fn is_before_default(&self, member: Span) -> bool {
+        let text = &self.c.project.sources.file(member.file).text;
+        let mut rest = text[member.end as usize..].trim_start();
+        if rest.starts_with('(') {
+            let mut depth = 0;
+            let end = rest.find(|c| {
+                depth += i32::from(c == '(') - i32::from(c == ')');
+                depth == 0
+            });
+            rest = end.map_or("", |end| rest[end + 1..].trim_start());
+        }
+        rest.starts_with("??")
     }
 
     fn tuple_part(&mut self, value: Expr, name: Ident) -> Target<'a> {

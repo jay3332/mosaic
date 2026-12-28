@@ -154,6 +154,11 @@ impl Runtime {
         if let Input::Resize { size, .. } = &input {
             self.window_resized(window, *size);
         }
+        match input {
+            Input::WindowFocus(on) => self.window_focused(window, on),
+            Input::WindowShown(on) => self.window_shown(window, on),
+            _ => {}
+        }
         self.with_host(window, |scene, host| scene.input(input, host))
     }
 

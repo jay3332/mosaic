@@ -86,6 +86,7 @@ const NEEDS: &[(&str, Part)] = {
         ("provide", SCOPE),
         ("setContext", SCOPE),
         ("follow", SCOPE),
+        ("sightOf", SCOPE),
         ("service", SCOPE),
         ("serve", SCOPE),
         ("newHome", HOME),

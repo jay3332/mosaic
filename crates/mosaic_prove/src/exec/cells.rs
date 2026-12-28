@@ -105,6 +105,9 @@ impl Machine<'_> {
                 self.changing.push((home.clone(), id));
                 self.outside_value(&instance.name(cell.name.as_str()), cell.ty)
             }
+            CellKind::Environment(name) if self.program.comps[instance.comp].implements.is_some() => {
+                self.environment_of_service(*name, cell.ty)
+            }
             CellKind::Environment(name) => self.environment_cell(*name, cell.ty),
             CellKind::Service(service, index) => self.service_cell(*service, *index),
             CellKind::State(_) | CellKind::Async { .. } | CellKind::LastValue(_) => {
@@ -156,10 +159,27 @@ impl Machine<'_> {
             "window.width" => Value::Num(self.g.window.0.clone()),
             "window.height" => Value::Num(self.g.window.1.clone()),
             "dark" => Value::Bool(self.find_dark(ty)),
+            "window.active" => {
+                let visible = self.environment_cell(Symbol::new("window.visible"), ty);
+                let active = self.outside_value("window.active", ty);
+                Value::Bool(self.truth(&visible) & self.truth(&active))
+            }
             other => self.outside_value(other, ty),
         };
         self.environment.cells.insert(name, value.clone());
         value
+    }
+
+    /// The same for a service, for which a window is visible or active if any of them is.
+    fn environment_of_service(&mut self, name: Symbol, ty: TyId) -> Value {
+        let other = match name.as_str() {
+            "window.visible" => "window.visible of another window",
+            "window.active" => "window.active of another window",
+            _ => return self.environment_cell(name, ty),
+        };
+        let here = self.environment_cell(name, ty);
+        let other = self.environment_cell(Symbol::new(other), ty);
+        Value::Bool(self.truth(&here) | self.truth(&other))
     }
 
     /// Whether the window runs from right to left.

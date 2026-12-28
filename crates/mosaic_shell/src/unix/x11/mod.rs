@@ -431,6 +431,7 @@ fn state(w: &XWindow) -> WindowState {
         maximized: w.maximized,
         fullscreen: w.fullscreen,
         hidden: w.minimized,
+        covered: false,
     }
 }
 

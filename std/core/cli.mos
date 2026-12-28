@@ -51,11 +51,11 @@ export service cli {
   computed is_typed: bool = fact(.input_is_terminal)
 
   /// Writes a line to the output.
-  func print(text: string) { put("$text\n", false) }
+  func print(text: string) { put("$text\n", is_complaint: false) }
   /// Writes a text to the output, without a line break after it.
-  func write(text: string) { put(text, false) }
+  func write(text: string) { put(text, is_complaint: false) }
   /// Writes a line to where mistakes go, which is seen also when the output goes into a file or a pipe.
-  func complain(text: string) { put("$text\n", true) }
+  func complain(text: string) { put("$text\n", is_complaint: true) }
 
   /// The next line of the input, without its line break. `none` at the end.
   ///

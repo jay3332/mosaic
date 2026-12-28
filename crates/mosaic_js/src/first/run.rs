@@ -201,7 +201,8 @@ impl<'a> Browser<'a> {
             return Ok(value.clone());
         }
         let name = self.script.vars.name(var);
-        if name.as_str() == "lookAround" && self.runtime("lookAround") == Some(var) {
+        let is_known = matches!(name.as_str(), "lookAround" | "lookOut");
+        if is_known && self.runtime(name.as_str()) == Some(var) {
             return Ok(V::object(Kind::Global(name)));
         }
         let Some(value) = self.items.get(&var) else {

@@ -802,6 +802,8 @@ fn in_test(name: &str) -> Option<&'static str> {
         "testview.shortcut" => "pressShortcut",
         "testview.type" => "typeText",
         "testview.resize" => "resizeTo",
+        "testview.hide" => "hideWindow",
+        "testview.show" => "showWindow",
         "testview.spoken" => "spokenBy",
         "testview.title" => "titleBy",
         "testview.matches_picture" => "matchesPicture",

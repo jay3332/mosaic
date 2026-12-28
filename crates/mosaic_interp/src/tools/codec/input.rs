@@ -96,6 +96,7 @@ pub(super) fn input(input: &Input) -> Json {
         ]),
         Input::Select(from, to) => list(["select".into(), (*from).into(), (*to).into()]),
         Input::WindowFocus(has) => list(["window_focus".into(), (*has).into()]),
+        Input::WindowShown(is) => list(["window_shown".into(), (*is).into()]),
         Input::Resize {
             size,
             scale,
@@ -193,6 +194,7 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
         },
         ("select", [from, to]) => Input::Select(read_count(from)?, read_count(to)?),
         ("window_focus", [has]) => Input::WindowFocus(has.as_bool()?),
+        ("window_shown", [is]) => Input::WindowShown(is.as_bool()?),
         ("resize", [size, scale, insets]) => Input::Resize {
             size: read_size(size)?,
             scale: read_small(scale)?,

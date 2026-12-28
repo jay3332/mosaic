@@ -562,6 +562,9 @@ impl App for Program {
             }
             Event::Focus(on) => {
                 self.input(cx, window, place, Input::WindowFocus(on));
+                if on {
+                    turns::others_lose_keyboard(place);
+                }
             }
             Event::CloseRequested => {
                 self.close(cx, window);
@@ -625,7 +628,11 @@ impl App for Program {
                     self.input(cx, window, place, input);
                 }
             }
-            Event::Moved(_) | Event::State(_) | Event::Modifiers(_) => {}
+            Event::State(state) => {
+                let is_shown = !state.hidden || state.covered;
+                self.input(cx, window, place, Input::WindowShown(is_shown));
+            }
+            Event::Moved(_) | Event::Modifiers(_) => {}
         }
         self.after(cx);
     }
@@ -681,6 +688,12 @@ impl App for Program {
             return;
         }
         turns::pass_time(cx.now());
+        match notice {
+            // Before anything else, since the program may never go on after this.
+            Notice::Suspended => turns::all_shown(false),
+            Notice::Resumed => turns::all_shown(true),
+            _ => {}
+        }
         match notice {
             Notice::Appearance => turns::appearance(appearance_of(cx)),
             Notice::Clipboard(request, text) => self.answered(request, text, Vec::new()),
