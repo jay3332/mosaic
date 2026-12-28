@@ -20,6 +20,7 @@ export const parts = {
   WAYS: 'views with a `direction` of their own',
   DIRECTION: 'texts in several languages, one of which is written from right to left',
   TASKS: 'async functions (`start`), or ASYNC',
+  UNTIL: '`until` (`untilHolds`)',
   WATCH: '`watch`, or `followHistory`',
   ASYNC: '`async computed`',
   SETTLE: 'WATCH or ASYNC',

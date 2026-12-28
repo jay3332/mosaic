@@ -4,7 +4,8 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use mosaic_check::{Project, load};
-use mosaic_interp::tools::{TestOptions, run_tests};
+use mosaic_interp::Code;
+use mosaic_interp::tools::{Outcome, Report, TestOptions, run_tests};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 
@@ -196,4 +197,104 @@ test "keys without a focus" {
     let (count, wrong) = run("focus", &Project::single("focus.mos", text));
     assert!(wrong.is_empty(), "\n{wrong}");
     assert_eq!(count, 2);
+}
+
+const ITEMS: &str = r#"
+struct Snack { name: string, price: int }
+const prices: List<int> = [4, 7, -3, 0, -9]
+
+test "for all" { expect forall x in prices { x > 0 } }
+test "for all of some" { expect forall x in prices where x != -3 { x + 1 > 0 && x < 5 } }
+test "for pairs" { expect forall a, b in prices where a != b { a + b != 4 } }
+test "for all of a set" { let seen: Set<string> = ["a", "bc"]; expect forall x in seen { x.count == 1 } }
+test "for all in all" {
+  let rows = [[1, 2], [3, 40, 5]]
+  expect forall row in rows { forall x in row { x < 10 } }
+}
+test "for one" { expect exists x in prices { x == 5 } }
+test "for one of two" { expect exists x in prices.take(2) where x > 0 { x == 5 } }
+test "for one of none" { let none_there: List<int> = []; expect exists x in none_there { x == 5 } }
+test "all" {
+  let snacks = [Snack("Tea", 2), Snack("Cake", 5)]
+  expect snacks.all(snack => snack.price < 5)
+}
+test "all, with a function" { let is_small = (x: int) => x < 5; expect prices.all(is_small) }
+test "any" { expect prices.any(x => x == 5) }
+test "the second part" { expect prices.count == 5 && prices.any(x => x == 4) && prices.all(x => x > -9) }
+test "these are true" {
+  let none_there: List<int> = []
+  expect forall x in none_there { x > 5 }
+  expect none_there.all(x => x > 5) && !none_there.any(x => x > 5)
+  expect prices.all(x => x < 10) && prices.any(x => x == -9)
+  expect exists a, b in prices { a + b == 4 && a != b }
+}
+"#;
+
+/// Runs the tests of a file, which must have no mistakes.
+fn checked(source: &str) -> Report {
+    let project = Project::single("app.mos", source);
+    let checked = mosaic_check::check(&project);
+    let wrong = checked.diagnostics.iter().find(|d| d.is_error());
+    assert!(wrong.is_none(), "{wrong:?}");
+    let options = MonoOptions {
+        tests: true,
+        ..MonoOptions::app()
+    };
+    let program = mono_with(checked.program, &options).expect("a program that ends");
+    let options = TestOptions::default();
+    run_tests(&program, project.sources(), &options, &mut |_| {})
+}
+
+#[test]
+fn a_failure_names_the_items() {
+    let report = checked(ITEMS);
+    let one = |name: &str| {
+        let result = report.results.iter().find(|result| result.name == name);
+        match &result.unwrap_or_else(|| panic!("no {name}")).outcome {
+            Outcome::Failed(failure) => {
+                assert_eq!(failure.trap.code(), Code::TestExpect, "{:?}", failure.trap);
+                let items = failure.trap.items();
+                let items = items.unwrap_or_else(|| panic!("{name}: {:?}", failure.trap));
+                let sides = failure.trap.sides().map(|sides| sides.join(" and "));
+                (items.lines(str::to_owned).join("; "), sides)
+            }
+            Outcome::Passed => panic!("{name} passed"),
+        }
+    };
+    for (name, items, sides) in [
+        ("for all", "`x` is -3, at position 2", Some("-3 and 0")),
+        (
+            "for all of some",
+            "`x` is 7, at position 1",
+            Some("7 and 5"),
+        ),
+        (
+            "for pairs",
+            "`a` is 4, at position 0; `b` is 0, at position 3",
+            Some("4 and 4"),
+        ),
+        ("for all of a set", "`x` is \"bc\"", Some("2 and 1")),
+        (
+            "for all in all",
+            "`row` is [3, 40, 5], at position 1; `x` is 40, at position 1",
+            Some("40 and 10"),
+        ),
+        ("for one", "none of the 5 items fits: 4, 7, -3, …", None),
+        ("for one of two", "none of the 2 items fits: 4, 7", None),
+        ("for one of none", "there are no items", None),
+        ("all, with a function", "the item is 7, at position 1", None),
+        ("any", "none of the 5 items fits: 4, 7, -3, …", None),
+        ("the second part", "`x` is -9, at position 4", None),
+    ] {
+        let (seen, both) = one(name);
+        assert_eq!((seen.as_str(), both.as_deref()), (items, sides), "{name}");
+    }
+    let (snack, _) = one("all");
+    assert!(
+        snack.starts_with("`snack` is ")
+            && snack.contains("Cake")
+            && snack.ends_with("at position 1"),
+        "{snack}"
+    );
+    assert_eq!(report.failed(), 12, "{}", report.to_text());
 }

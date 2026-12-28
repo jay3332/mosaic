@@ -289,7 +289,8 @@ impl Lower {
                         name: c.name.name,
                         ty,
                         default,
-                        span: item.span,
+                        // Those of the library, such as `dark`, stand nowhere in the source, and a test declares them here.
+                        span: item.span.at_start(),
                     };
                     self.contexts
                         .insert(c.name.name, self.b.program.contexts.next_id());
