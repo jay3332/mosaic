@@ -863,6 +863,16 @@ impl<'a> Checker<'a> {
             this: Some(this),
             of: Some(of),
         };
+        let text = self.text(default.span);
+        let is_later = |name: &Symbol| name.as_str().trim_start_matches("Self.") == text;
+        if names.iter().skip(known).any(is_later) {
+            let message = format!("`{text}` stands behind this, so nothing is known about it here");
+            self.report(
+                Diagnostic::error("name.unknown", default.span, message)
+                    .note("what is there when nobody says it can only name what stands before it"),
+            );
+            return TypeTable::ERROR;
+        }
         let outer = std::mem::take(&mut self.obligations);
         let ty = self.written(default, &scope);
         self.obligations = outer;

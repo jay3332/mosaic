@@ -371,9 +371,16 @@ impl<'a> Body<'_, 'a> {
                 continue;
             };
             let count = diagnostic.fixes.len();
-            let wanted = match args.first() {
-                Some(arg) if *arg != ty => format!("{name}<{}>", self.show(*arg)),
-                _ => name.to_string(),
+            // Most code goes on with what comes out as with what went in.
+            let shown = self.show(ty);
+            let types = self.c.types_of_trait(of);
+            let output = types.first().map(|part| format!("{} = {shown}", part.path));
+            let given = args.first().filter(|arg| **arg != ty);
+            let given = given.map(|arg| self.show(*arg));
+            let parts: Vec<String> = given.into_iter().chain(output).collect();
+            let wanted = match parts.is_empty() {
+                true => name.to_string(),
+                false => format!("{name}<{}>", parts.join(", ")),
             };
             let mut diagnostic = self.c.with_bound(diagnostic, ty, &wanted, a.span);
             if let Some(fix) = diagnostic.fixes.get_mut(count) {
