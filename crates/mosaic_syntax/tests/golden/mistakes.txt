@@ -4317,3 +4317,57 @@ func f(x: int) -> int { var y = x; y >>>= 2; return y >> 1 }
     fix (Likely): write `>>=`
 ---
 func f(x: int) -> int { var y = x; y >>= 2; return y >> 1 }
+
+=== a comma in front of a line that begins with a dot
+func f() {
+  a(),
+  .b()
+  let c = 1,
+  .d()
+}
+---
+2:6 error syntax.separator at `,`: these are separated by `;` or line breaks, not by commas
+    fix (Certain): write `;`
+4:12 error syntax.separator at `,`: statements are separated by line breaks, not commas
+    fix (Certain): write `;`
+---
+func f() {
+  a();
+  .b()
+  let c = 1;
+  .d()
+}
+
+=== a comma in front of three slashes, which document nothing
+component A {
+  state a = 1, /// one
+  state b = 2
+}
+enum B {
+  , /// two
+  case a
+}
+---
+2:14 error syntax.separator at `,`: these are separated by `;` or line breaks, not by commas
+    fix (Certain): write `;`
+6:3 error syntax.separator at `,`: there is nothing in front of this comma
+    fix (Certain): write `;`
+---
+component A {
+  state a = 1; /// one
+  state b = 2
+}
+enum B {
+  ; /// two
+  case a
+}
+
+=== groups of tokens as in JavaScript
+theme T { color: { a = #ffffff, b = #000000 }, space ={ sm = 4px } }
+---
+1:16 error syntax.unexpected at `:`: nothing stands between the name of a group and its `{`, so `:` doesn't belong here
+    fix (Certain): remove it
+1:46 error syntax.separator at `,`: these are separated by `;` or line breaks, not by commas
+    fix (Certain): write `;`
+---
+theme T { color { a = #ffffff, b = #000000 }; space { sm = 4px } }
