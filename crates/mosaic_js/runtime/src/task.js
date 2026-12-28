@@ -188,7 +188,7 @@ export const fire = () => {
   }
 };
 /** Tasks that wait with `until`, those that have waited longest first, as `[task, holds]`. */
-const held = [];
+export const held = [];
 /** `until(holds)` of `std.tasks`, when it doesn't hold yet. */
 export function* untilHolds(holds) {
   yield t => {
