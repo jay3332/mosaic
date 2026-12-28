@@ -8,15 +8,34 @@ static void (*mos_foreign_wait)(uint64_t line);
 
 mos_foreign mos_foreign_new(void *handle, void (*close)(void *handle)) {
   mos_foreign f = (mos_foreign)mos_alloc(sizeof *f);
-  f->owners = 1;
-  f->line = 0;
-  f->handle = handle;
-  f->close = close;
-  f->newer = NULL;
-  f->older = mos_newest;
+  *f = (struct mos_foreign_data){.owners = 1, .handle = handle, .close = close, .older = mos_newest};
   if (mos_newest) mos_newest->newer = f;
   mos_newest = f;
   return f;
+}
+
+// Those at the top, which is the handle itself if there is nothing above it.
+static uint32_t mos_foreign_tops(mos_foreign *f, mos_foreign **tops) {
+  mos_foreign one = *f;
+  *tops = one->top_count ? one->above + one->above_count : f;
+  return one->top_count ? one->top_count : 1;
+}
+
+static uint32_t mos_foreign_add(mos_foreign *to, uint32_t count, mos_foreign f) {
+  for (uint32_t i = 0; i < count; i++) {
+    if (to[i] == f) return count;
+  }
+  to[count] = f;
+  return count + 1;
+}
+
+// Waits until no other thread has it, or another one with the same at the top.
+static void mos_foreign_alone(mos_foreign f) {
+  mos_foreign *tops;
+  uint32_t count = mos_foreign_tops(&f, &tops);
+  for (uint32_t i = 0; i < count; i++) {
+    if (tops[i]->line) mos_foreign_wait(tops[i]->line);
+  }
 }
 
 static void *mos_foreign_unlink(mos_foreign f) {
@@ -26,34 +45,85 @@ static void *mos_foreign_unlink(mos_foreign f) {
   if (f->newer) f->newer->older = f->older;
   else mos_newest = f->older;
   if (f->older) f->older->newer = f->newer;
+  for (uint32_t i = 0; i < f->above_count; i++) f->above[i]->below--;
   return handle;
 }
 
-void mos_foreign_free(mos_foreign f) {
-  void (*close)(void *) = f->close;
+static void mos_foreign_close(mos_foreign f) {
+  if (!f->handle) return;
+  mos_foreign_alone(f);
   void *handle = mos_foreign_unlink(f);
-  mos_free(f, sizeof *f);
-  if (handle && close) close(handle);
+  if (f->close) f->close(handle);
 }
+
+mos_foreign mos_foreign_from(void *handle, void (*close)(void *handle), const mos_foreign *given, uint32_t count) {
+  mos_foreign f = mos_foreign_new(handle, close);
+  uint32_t most = 0;
+  bool is_late = false;
+  for (uint32_t i = 0; i < count; i++) {
+    mos_foreign one = given[i], *tops;
+    if (one) most += 1 + mos_foreign_tops(&one, &tops);
+  }
+  if (!most) return f;
+  mos_foreign *above = (mos_foreign *)mos_alloc(most * sizeof *above), *top;
+  uint32_t above_count = 0, top_count = 0;
+  for (uint32_t i = 0; i < count; i++) {
+    if (given[i]) above_count = mos_foreign_add(above, above_count, given[i]);
+  }
+  top = above + above_count;
+  for (uint32_t i = 0; i < above_count; i++) {
+    mos_foreign *tops;
+    uint32_t more = mos_foreign_tops(&above[i], &tops);
+    for (uint32_t j = 0; j < more; j++) top_count = mos_foreign_add(top, top_count, tops[j]);
+    mos_keep(above[i]);
+    above[i]->below++;
+    is_late |= !above[i]->handle;
+  }
+  f->above = above;
+  f->above_room = most;
+  f->above_count = above_count;
+  f->top_count = top_count;
+  // It was made on another thread, and before it arrived, the program has closed what it needs.
+  if (is_late) mos_foreign_close(f);
+  return f;
+}
+
+static void mos_foreign_free_one(void *block, const void *how) {
+  mos_foreign f = (mos_foreign)block;
+  MOS_UNUSED(how);
+  mos_foreign_close(f);
+  for (uint32_t i = 0; i < f->above_count; i++) mos_foreign_drop(f->above[i]);
+  if (f->above) mos_free(f->above, f->above_room * sizeof *f->above);
+  mos_free(f, sizeof *f);
+}
+void mos_foreign_free(mos_foreign f) { mos_free_deep(f, NULL, mos_foreign_free_one); }
 
 void *mos_foreign_get(mos_foreign f, mos_at at) {
   if (MOS_UNLIKELY(!f->handle)) mos_stop_text("extern.closed", "a closed handle was given to a foreign function", at);
-  if (f->line) mos_foreign_wait(f->line);
+  if (mos_foreign_wait) mos_foreign_alone(f);
   return f->handle;
 }
 
 void *mos_foreign_take(mos_foreign f, mos_at at) {
   mos_foreign_get(f, at);
+  if (f->below) {
+    // Everything below is newer, and what is above comes before what is below.
+    for (mos_foreign one = f->newer; one; one = one->newer) {
+      for (uint32_t i = 0; i < one->above_count && !one->is_marked; i++) {
+        one->is_marked = one->above[i] == f || one->above[i]->is_marked;
+      }
+    }
+    for (mos_foreign one = mos_newest, older; one != f; one = older) {
+      older = one->older;
+      if (one->is_marked) mos_foreign_close(one);
+      one->is_marked = false;
+    }
+  }
   return mos_foreign_unlink(f);
 }
 
 void mos_foreign_end(void) {
-  while (mos_newest) {
-    mos_foreign f = mos_newest;
-    if (f->line) mos_foreign_wait(f->line);
-    void *handle = mos_foreign_unlink(f);
-    if (f->close) f->close(handle);
-  }
+  while (mos_newest) mos_foreign_close(mos_newest);
 }
 
 const char *mos_foreign_text(mos_str s, mos_at at) {
@@ -67,16 +137,68 @@ const char *mos_foreign_text(mos_str s, mos_at at) {
 
 bool mos_foreign_char(uint32_t c) { return c < 0xD800 || (c > 0xDFFF && c <= 0x10FFFF); }
 
-// Null when it isn't UTF-8.
+// How many bytes belong together here: those of a character, or the beginning of one that doesn't go on.
+static size_t mos_foreign_part(const uint8_t *at, size_t left, bool *is_whole) {
+  uint8_t first = at[0], low = 0x80, high = 0xBF;
+  size_t more = first < 0x80 ? 0 : first < 0xE0 ? 1 : first < 0xF0 ? 2 : 3;
+  *is_whole = false;
+  if ((first >= 0x80 && first < 0xC2) || first > 0xF4) return 1;
+  if (first == 0xE0) low = 0xA0;
+  if (first == 0xED) high = 0x9F;
+  if (first == 0xF0) low = 0x90;
+  if (first == 0xF4) high = 0x8F;
+  for (size_t i = 1; i <= more; i++) {
+    if (i >= left || at[i] < low || at[i] > high) return i;
+    low = 0x80;
+    high = 0xBF;
+  }
+  *is_whole = true;
+  return more + 1;
+}
+
+// Each part that isn't a character becomes U+FFFD, as in browsers. Writes nothing without `to`, and gives the number of bytes.
+static size_t mos_foreign_mend(const uint8_t *from, size_t bytes, uint8_t *to) {
+  static const uint8_t replacement[3] = {0xEF, 0xBF, 0xBD};
+  size_t count = 0;
+  for (size_t i = 0; i < bytes;) {
+    bool is_whole;
+    size_t part = mos_foreign_part(from + i, bytes - i, &is_whole), more = is_whole ? part : sizeof replacement;
+    if (to) memcpy(to + count, is_whole ? from + i : replacement, more);
+    count += more;
+    i += part;
+  }
+  return count;
+}
+
 static mos_str mos_foreign_utf8(const uint8_t *from, size_t bytes) {
   if (bytes > MOS_STR_MOST) mos_stop_memory();
   mos_bytes given = mos_bytes_new((uint32_t)bytes);
   if (bytes) memcpy(given->at, from, bytes), given->head.count = (uint32_t)bytes;
   mos_str s = mos_str_from_bytes(given);
   mos_bytes_drop(given);
+  if (MOS_LIKELY(s != NULL)) return s;
+  size_t count = mos_foreign_mend(from, bytes, NULL);
+  if (count > MOS_STR_MOST) mos_stop_memory();
+  given = mos_bytes_new((uint32_t)count);
+  mos_foreign_mend(from, bytes, given->at);
+  given->head.count = (uint32_t)count;
+  s = mos_str_from_bytes(given);
+  mos_bytes_drop(given);
   return s;
 }
 mos_str mos_foreign_string(const char *text) { return mos_foreign_utf8((const uint8_t *)text, strlen(text)); }
+mos_str mos_foreign_counted(const char *text, int64_t bytes) {
+  if ((uint64_t)bytes > MOS_STR_MOST) mos_stop_memory();
+  return mos_foreign_utf8((const uint8_t *)text, (size_t)bytes);
+}
+
+mos_list *mos_foreign_list(const void *items, int64_t count, uint32_t item_size) {
+  mos_list *xs = mos_list_new(count > UINT32_MAX ? UINT32_MAX : (uint32_t)count, item_size); // stops when it is too long
+  if (!count) return xs;
+  memcpy(xs + 1, items, (size_t)count * item_size);
+  xs->count = (uint32_t)count;
+  return xs;
+}
 
 bool mos_foreign_is_text(const char *text) { return text && mos_utf8_valid(text, strlen(text)); }
 
@@ -119,6 +241,7 @@ void mos_pack_bool(mos_pack *p, bool x) { MOS_PACK(p, x); }
 void mos_pack_handle(mos_pack *p, void *handle) { MOS_PACK(p, handle); }
 void mos_pack_foreign(mos_pack *p, mos_foreign f, mos_at at) {
   mos_pack_handle(p, p->call ? mos_foreign_lend(f, p->call, at) : mos_foreign_get(f, at));
+  if (p->above) MOS_PACK(p->above, f);
 }
 void mos_pack_str(mos_pack *p, mos_str s) {
   mos_pack_count(p, s->bytes);
@@ -141,19 +264,18 @@ bool mos_unpack_str(mos_unpack *u, mos_str *to) {
   if (!MOS_UNPACK(u, bytes) || bytes > (size_t)(u->end - u->at)) return false;
   *to = mos_foreign_utf8(u->at, bytes);
   u->at += bytes;
-  return *to != NULL;
+  return true;
 }
 bool mos_unpack_handle(mos_unpack *u, mos_foreign *to, void (*close)(void *handle)) {
   void *handle;
   if (!MOS_UNPACK(u, handle) || !handle) return false;
-  *to = mos_foreign_new(handle, close);
+  const mos_pack *above = u->above;
+  if (!above) *to = mos_foreign_new(handle, close);
+  else *to = mos_foreign_from(handle, close, (const mos_foreign *)(const void *)above->at, (uint32_t)(above->count / sizeof(mos_foreign)));
   return true;
 }
 
-mos_str mos_answer_message(const mos_answer *answer) {
-  mos_str message = mos_foreign_utf8(answer->at, answer->count);
-  return message ? message : mos_foreign_string("");
-}
+mos_str mos_answer_message(const mos_answer *answer) { return mos_foreign_utf8(answer->at, answer->count); }
 
 mos_unpack mos_answer_given(const mos_answer *answer, const char *function, const char *type, mos_at at) {
   if (answer->state == MOS_FAILED) mos_stop("extern.failed", (const char *)answer->at, answer->count, at);
@@ -165,7 +287,7 @@ mos_unpack mos_answer_given(const mos_answer *answer, const char *function, cons
     value[bytes] = 0;
     mos_stop_result(function, value, type, at);
   }
-  return (mos_unpack){answer->at, answer->at + answer->count};
+  return (mos_unpack){answer->at, answer->at + answer->count, NULL};
 }
 
 // Async functions -----------------------------------------------------------------------------------------------------
@@ -183,9 +305,13 @@ mos_foreign_call *mos_foreign_call_new(uint32_t size, void (*run)(mos_work *work
 void *mos_foreign_lend(mos_foreign f, mos_foreign_call *call, mos_at at) {
   static uint64_t last;
   if (MOS_UNLIKELY(!f->handle)) mos_stop_text("extern.closed", "a closed handle was given to a foreign function", at);
-  if (!f->line) f->line = ++last;
   mos_foreign_wait = mos_work_wait;
-  MOS_PACK(&call->lines, f->line);
+  mos_foreign *tops;
+  uint32_t count = mos_foreign_tops(&f, &tops);
+  for (uint32_t i = 0; i < count; i++) {
+    if (!tops[i]->line) tops[i]->line = ++last;
+    MOS_PACK(&call->lines, tops[i]->line);
+  }
   return f->handle;
 }
 
@@ -209,7 +335,15 @@ const char *mos_foreign_copy(const char *text) {
   if (!copy) abort(); // a program can only stop on its own thread
   return memcpy(copy, text, bytes);
 }
-void mos_foreign_uncopy(const char *copy) { free((void *)(uintptr_t)copy); }
+const void *mos_foreign_copy_counted(const void *items, int64_t count, uint32_t item_size) {
+  if (!items || count < 0) return NULL;
+  if ((uint64_t)count > (SIZE_MAX - 1) / item_size) abort();
+  size_t bytes = (size_t)count * item_size;
+  void *copy = malloc(bytes + 1); // never null, also for no items
+  if (!copy) abort();
+  return memcpy(copy, items, bytes);
+}
+void mos_foreign_uncopy(const void *copy) { free((void *)(uintptr_t)copy); }
 
 // Function values -----------------------------------------------------------------------------------------------------
 

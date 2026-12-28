@@ -41,12 +41,8 @@ impl Cx<'_> {
 
     /// The parameter of an argument, and the text of its value.
     fn given(&self, needs: &mut Needs, ty: TyId, name: &str) -> (String, String) {
-        let value = if self.layouts.get(ty).by_pointer() {
-            format!("(*{name})")
-        } else {
-            name.to_owned()
-        };
-        (format!("{}{name}", self.param_ty(needs, ty)), value)
+        let head = format!("{}{name}", self.param_ty(needs, ty));
+        (head, self.value_of(name, ty))
     }
 
     /// The type that a call gives, and the kind of its operation.
@@ -69,7 +65,9 @@ impl Cx<'_> {
     }
 
     /// For a function in C.
-    pub(super) fn define_c_later(&self, out: &mut Pieces, func: FuncId, foreign: &Foreign) {
+    pub(super) fn define_c_later(&self, out: &mut Pieces, func: FuncId, foreign: &mut Foreign) {
+        let above = self.above(foreign, func, |name, _| format!("c->{name}"));
+        let foreign = &*foreign;
         let f = &self.program.funcs[func];
         let name = &self.funcs[func];
         let mut needs = Needs::default();
@@ -82,6 +80,9 @@ impl Cx<'_> {
             if *is_out {
                 given.push((param, *ty, wire));
                 args.push(format!("&c->{param}"));
+                if foreign.count(param).is_some() {
+                    args.push(format!("&c->{param}_count"));
+                }
                 continue;
             }
             let (head, value) = self.given(&mut needs, *ty, param);
@@ -104,6 +105,9 @@ impl Cx<'_> {
             let is_struct = matches!(wire, Wire::Struct(_));
             args.push(format!("{}c->{param}_c", if is_struct { "&" } else { "" }));
         }
+        if foreign.count("given").is_some() {
+            args.push("&c->given_count".into());
+        }
         let mut call = String::new();
         let (mut before, mut taken, mut unwanted, mut texts) =
             (String::new(), String::new(), String::new(), String::new());
@@ -114,6 +118,10 @@ impl Cx<'_> {
                 _ = writeln!(kept.start, "  memset(&c->{place}, 0, sizeof c->{place});");
             }
             _ = writeln!(before, "  {wire_ty}{place} = c->{place};");
+            if foreign.count(place).is_some() {
+                _ = writeln!(kept.fields, "  int64_t {place}_count;");
+                _ = writeln!(before, "  int64_t {place}_count = c->{place}_count;");
+            }
             let part = if given.len() == 1 {
                 "result".to_owned()
             } else {
@@ -124,15 +132,32 @@ impl Cx<'_> {
             self.inside(wire, place, &mut inside);
             for (wire, place) in inside {
                 match wire {
-                    // The library can change a text as soon as another function of it runs.
-                    Wire::Text { .. } => {
-                        _ = writeln!(call, "  c->{place} = mos_foreign_copy(c->{place});");
+                    // The library can change its memory as soon as another function of it runs.
+                    Wire::Text { .. } | Wire::Copied { .. } => {
+                        let copy = match foreign.count(&place) {
+                            Some(_) => format!(
+                                "mos_foreign_copy_counted(c->{place}, c->{place}_count, sizeof *c->{place})"
+                            ),
+                            None => format!("mos_foreign_copy(c->{place})"),
+                        };
+                        if foreign.is_freed(&place) {
+                            _ = writeln!(call, "  const void *{place} = c->{place};");
+                        }
+                        _ = writeln!(call, "  c->{place} = {copy};");
                         _ = writeln!(texts, "  mos_foreign_uncopy({place});");
                     }
                     Wire::Handle { of, .. } => {
-                        if let Some((_, _, close)) = self.close_name(of) {
-                            _ = writeln!(unwanted, "    if ({place}) {close}({place});");
-                        }
+                        let Some((_, _, close)) = self.close_name(of) else {
+                            continue;
+                        };
+                        let close = match foreign.above {
+                            0 => format!("{close}({place})"),
+                            // Another call can have what it keeps open.
+                            count => format!(
+                                "mos_foreign_drop(mos_foreign_from({place}, {close}, mos_above, {count}))"
+                            ),
+                        };
+                        _ = writeln!(unwanted, "    if ({place}) {close};");
                     }
                     _ => {}
                 }
@@ -154,11 +179,13 @@ impl Cx<'_> {
             .result_name(f.ret)
             .map_or(String::new(), |name| format!("  {name} result;\n"));
         let finish = if result.is_empty() { "NULL" } else { "&result" };
+        call += &foreign.frees(str::to_owned);
+        // The arguments are there until then, because what the call gives can need the handles among them.
+        let end = format!("{texts}{}  mos_foreign_call_free(&c->call);\n", kept.end);
+        let indented: String = end.lines().map(|line| format!("  {line}\n")).collect();
         // Handles that nobody takes are closed, and nothing is checked.
-        let unwanted_texts = texts.replace("  mos_", "    mos_");
         let done = format!(
-            "{before}{}  mos_foreign_call_free(&c->call);\n  if (!op) {{\n{unwanted}{unwanted_texts}    return;\n  }}\n{result}{taken}{texts}  mos_finished(op, {finish});\n",
-            kept.end
+            "{before}{above}  if (!op) {{\n{unwanted}{indented}    return;\n  }}\n{result}{taken}{end}  mos_finished(op, {finish});\n"
         );
         let kind = self.operation(&mut needs, func);
         params.push("mos_at at".into());
@@ -219,11 +246,23 @@ impl Cx<'_> {
             }
         }
         params.push("mos_at at".into());
-        let taken = self.take_answer(&mut needs, func, true);
-        let finish = self.finish(&mut needs, f.ret);
-        let done = format!(
-            "  mos_answer answer = c->answer;\n  mos_pack_end(&c->args);\n{}  mos_foreign_call_free(&c->call);\n  if (!op && answer.state != MOS_GIVEN) {{\n    mos_answer_end(&answer);\n    return;\n  }}\n{taken}  mos_answer_end(&answer);\n{finish}",
+        let (mut above, mut above_start) = (None, "");
+        if self.keeps_others(func) {
+            above = Some("&c->above");
+            above_start = "  mos_pack_start(&c->above);\n  p->above = &c->above;\n";
+            kept.fields.push_str("  mos_pack above;\n");
+            kept.end.push_str("  mos_pack_end(&c->above);\n");
+        }
+        // The arguments are there until then, because what the call gives can need the handles among them.
+        let end = format!(
+            "  mos_answer_end(&answer);\n  mos_pack_end(&c->args);\n{}  mos_foreign_call_free(&c->call);\n",
             kept.end
+        );
+        let taken = self.take_answer(&mut needs, func, above, Some(&end));
+        let finish = self.finish(&mut needs, f.ret);
+        let unwanted: String = end.lines().map(|line| format!("  {line}\n")).collect();
+        let done = format!(
+            "  mos_answer answer = c->answer;\n  if (!op && answer.state != MOS_GIVEN) {{\n{unwanted}    return;\n  }}\n{taken}{end}{finish}"
         );
         let kind = self.operation(&mut needs, func);
         let (run, run_name, lend, start) = if is_rust {
@@ -252,7 +291,7 @@ impl Cx<'_> {
         ));
         self.push_run_and_done(out, name, &run, &done);
         out.push_function(&format!(
-            "static mos_task *{name}({}) {{\n  {name}_call *c = ({name}_call *)mos_foreign_call_new(sizeof *c, {run_name}, {name}_done, at);\n  c->answer = (mos_answer){{0}};\n  mos_pack *p = &c->args;\n  mos_pack_start(p);\n{lend}{pack}{}{start}}}\n",
+            "static mos_task *{name}({}) {{\n  {name}_call *c = ({name}_call *)mos_foreign_call_new(sizeof *c, {run_name}, {name}_done, at);\n  c->answer = (mos_answer){{0}};\n  mos_pack *p = &c->args;\n  mos_pack_start(p);\n{lend}{above_start}{pack}{}{start}}}\n",
             params.join(", "),
             kept.start
         ));

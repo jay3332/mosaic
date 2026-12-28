@@ -22,16 +22,19 @@ for (const i of (await import('./tests.mjs')).tests.keys()) {
 }
 ";
 
+/// The library is one for all of them, so `ok_closing` has what `bad_needed` closed before in front: `b1,a`.
 const WANTED: &str = r#"bad_call: extern.failed: the foreign function `fail` failed: no luck
 bad_change: int.overflow
 bad_closed: extern.closed
 bad_fraction: extern.result: the foreign function `echo` gave 1.5, which isn't a `int`
 bad_given: extern.failed: the foreign function `a function value` failed: twice
 bad_mode: extern.result
+bad_needed: extern.closed
 bad_percent: extern.result
 bad_range: extern.result
 ok_arguments: 1 2 3
 ok_asks: 20
+ok_closing: 4 b1,a,a2,a1,a b1 2
 ok_constants: 41 now 0
 ok_counter: 7
 ok_each: 11 12 13

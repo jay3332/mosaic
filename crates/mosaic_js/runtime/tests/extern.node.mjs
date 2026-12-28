@@ -41,12 +41,22 @@ test('functions of the program', () => {
   stopsWith(() => kept(2), 'extern.callback');
   x.foreign('f', 'void', lend => { kept = lend(n => { seen.push(n) }) }), kept(3), same(seen, [1, 3]);
   // A stop of the program goes through the foreign function, even if it catches it.
-  const stopping = lend => { try { lend(() => x.giveHandle({ _open: false }), true)() } catch { throw Error('something else') } };
+  const stopping = lend => { try { lend(() => x.giveHandle({}), true)() } catch { throw Error('something else') } };
   stopsWith(() => x.foreign('f', 'void', stopping, undefined, true), 'extern.closed');
 });
 test('handles', () => {
-  const log = [], handle = x.takeHandle({ name: 'db' }, v => log.push(v.name));
-  same(x.giveHandle(handle).name, 'db'), x.closed(handle), stopsWith(() => x.giveHandle(handle), 'extern.closed'), refuses(() => x.takeHandle(undefined));
+  const log = [], close = v => log.push(v), take = v => x.takeHandle(v, close), handle = take('db');
+  same(x.giveHandle(handle), 'db'), same(x.endHandle(handle), 'db'), refuses(() => take(undefined));
+  stopsWith(() => x.giveHandle(handle), 'extern.closed'), stopsWith(() => x.endHandle(handle), 'extern.closed'), same(log, []);
+  // What needs a handle is closed before it, the newest first, also through one that nobody closes.
+  const base = take('base'), other = take('other'), page = x.needing([base], v => x.takeHandle(v))('page');
+  const [one, two, three] = [[base], [other], [page, base, base]].map((given, i) => x.needing(given, take)(i + 1));
+  same(x.endHandle(one), 1), same(x.endHandle(base), 'base'), same(log, [3]);
+  for (const it of [page, three]) stopsWith(() => x.giveHandle(it), 'extern.closed');
+  same([x.giveHandle(two), x.giveHandle(other)], [2, 'other']);
+  // It came later than something that it needs was closed.
+  const late = x.needing([other, base], take)('late');
+  stopsWith(() => x.giveHandle(late), 'extern.closed'), same(log, [3, 'late']), same(x.endHandle(other), 'other'), same(log, [3, 'late', 2]);
 });
 test('async calls', async () => {
   same((await later(() => x.foreignLater('f', 'int', async () => 4, x.takeNumber)))[1], 4);

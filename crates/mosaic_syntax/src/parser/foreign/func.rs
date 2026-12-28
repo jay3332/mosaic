@@ -552,6 +552,7 @@ impl Parser<'_> {
             name,
             ty: Some(ty),
             default,
+            given: None,
         }
     }
 

@@ -168,10 +168,12 @@ fn no_compiler_warns() {
                 count += 1;
                 if !done.status.success() {
                     let text = String::from_utf8_lossy(&done.stderr).into_owned();
-                    let first: Vec<&str> = text
-                        .lines()
-                        .filter(|l| l.contains("error"))
-                        .take(5)
+                    // Each with the line that it is about.
+                    let lines: Vec<&str> = text.lines().collect();
+                    let first = (0..lines.len()).filter(|at| lines[*at].contains("error: "));
+                    let first: Vec<&str> = first
+                        .flat_map(|at| lines[at..].iter().take(2).copied())
+                        .take(10)
                         .collect();
                     wrong.push(format!(
                         "{compiler} {at}, {}: {} errors\n{}",

@@ -88,7 +88,7 @@ A foreign function is called like any other. Its arguments are evaluated from le
 - `pure` is a promise of the author: for identical arguments the results are identical, and nothing else can be observed. An implementation may call such a function again, or leave out a call. Proofs use nothing else about it.
 - `out x: T` is a parameter of the foreign function that points to a place for a `T`. In Mosaic it isn't a parameter but a part of the result: with a result type $R$ and `out` parameters of the types $T_1 … T_n$, the call has the type `(R, T1, …, Tn)`, without $R$ if this is `void`. A single part isn't a tuple. The place holds zeros before the call.
 
-#error-rule("extern.out")[`out` is used in a language other than `c`, or for a type that isn't a number, a dimension, `bool`, `char`, `Color`, a handle, an optional handle, or a struct of the block.]
+#error-rule("extern.out")[`out` is used in a language other than `c`, or for a type that isn't a number, a dimension, `bool`, `char`, `Color`, a handle, an optional handle, a struct of the block, or one that is copied (#sec("interop-memory")).]
 
 `const` declares a value of the library. It is read once, at its first use, and never changes for the program.
 
@@ -99,7 +99,7 @@ A function without `async` runs on the thread of the program, in the turn of the
 A function with `async` is an #t[operation] (#sec("async-await")). The turn goes on, and its result causes a later turn.
 
 - In `js`, `swift` and `kotlin`, the foreign function is itself `async`, gives a promise, or is `suspend`. It is started at once in the turn.
-- In `c`, `rust` and `wasm`, it is an ordinary function that runs on another thread, with copies of its arguments. Two calls that were given the same handle never run at the same time: the later one waits, also if it isn't `async`.
+- In `c`, `rust` and `wasm`, it is an ordinary function that runs on another thread, with copies of its arguments. Two calls that were given the same handle, or handles that need the same one, never run at the same time: the later one waits, also if it isn't `async`.
 - If the task that waits is cancelled, the foreign code isn't told. Its result is dropped, and handles in it are closed.
 
 A function can have parameters of function types, except in `c` and `wasm`. In `js`, such a parameter can also be optional. When the foreign code calls such a function value $f$:
@@ -139,7 +139,7 @@ In `js`, a function can also give a function, on its own, in `T?` or in `Result<
   [`void`], [`void`], [nothing; any result is ignored], [`()`],
 )
 
-- In C, `Bytes` and lists can only be arguments, because a result has one part.
+- In C, a result or an `out` value that is `Bytes` or a list needs a count, as #sec("interop-memory") says. `?` works for these too, and is null.
 - A dimension is the number that is stored for it: milliseconds for `Duration`, 0.5 for `50%`.
 - A refinement type crosses like its base.
 - Swift and Kotlin have the types of these languages that correspond to the ones of Rust. `wasm` has numbers, dimensions and `bool`, but no handles; its `string` and `Bytes` are an address and a count, in memory that is given by the exported function `alloc(count)` and freed by the foreign code.
@@ -147,15 +147,40 @@ In `js`, a function can also give a function, on its own, in `T?` or in `Result<
 - A function value is a parameter or a result, as #sec("interop-threads") says, and not a part of a list, a struct or another function type. A `Result` is only the result of a function.
 
 #error-rule("extern.type")[A signature, constant or field in an extern block, or a property or event of a platform view, has a type that can't cross the border to the other language, or a function that isn't `pure` gives one that would have to be. Functions in an extern block have no type parameters.]
-#error-rule("extern.mismatch")[The signature doesn't agree with the library. For `c`, the header is asked, with the C compiler of the target: the number of parameters is the same, each type is the one in the table or another name for the same type, and fields have the same names, types and order. `const` may differ. For `rust` and `swift`, the compiler of that language decides. For `js`, `kotlin` and `wasm`, the check may be left out.]
+#error-rule("extern.mismatch")[The signature doesn't agree with the library. For `c`, the header is asked, with the C compiler of the target: the number of parameters is the same, each type is the one in the table or another name for the same type, a number may also have another type of the same kind, size and sign, any pointer to characters does for a text, and fields have the same names, types and order. `const` may differ. For `rust` and `swift`, the compiler of that language decides. For `js`, `kotlin` and `wasm`, the check may be left out.]
 
 *Ownership.* No side ever changes a value of the other one, or keeps it after the call:
 
 - What Mosaic gives as an argument is lent for the length of the call. The foreign code must copy what it wants to keep. A JavaScript array or object is made for the call, so there it can be kept.
-- What the foreign code gives as a result is copied before the caller goes on. A `const char *` from C isn't freed. A function that expects its caller to free it must be declared with a handle, and a second function that reads the text.
+- What the foreign code gives as a result is copied before the caller goes on. Memory from C is only freed where `free:` says so.
 - Handles are the exception, and have their own section.
 
 #stop-rule("extern.argument")[A string with a character U+0000 is given to `c`, or a list has more items than the type of the count in the header can say.]
+
+=== Memory from C <interop-memory>
+
+A `string`, `Bytes` or a list of numbers that C gives, as its result or through an `out` parameter, is an address. What is there is copied right after the call. Behind the type stands what the address doesn't say (#nt("ExternGiven")):
+
+```mosaic
+extern c "pack.h" {
+  type Row = "row *"
+  func pack(data: Bytes, out size: int) -> Bytes count: size free: "pack_free"
+  func column_blob(row: Row, column: int) -> Bytes? count: column_bytes(row, column)
+  func column_bytes(row: Row, column: int) -> int
+  func check(path: string, out problem: string? free: "pack_free") -> int needs { files }
+}
+```
+
+- `count: e` is the number of items, or of bytes in a `string`. It is required for `Bytes` and lists. A `string` without it ends with a zero byte.
+- `free: "f"` names a function in C that takes the address and frees the memory. It is called once, after everything that the call gives has been copied, and not for null.
+
+$e$ is made of whole numbers, parameters and constants with an integer type, `out` values, `xs.count` for a list $"xs"$ among the parameters, `+`, `-`, `*`, `/`, parentheses, and calls of functions in the same block that aren't `async` and give one integer. Such a function gets parameters, constants and whole numbers.
+It is evaluated once, right after the call and on the same thread, before the memory is copied. For a type with `?`, it isn't evaluated if the address is null.
+
+If the count is negative or doesn't fit into 64 bits, or the address is null, the type has no `?` and the count isn't 0, the program stops with #code-ref("extern.result"). A wrong count that is too large can't be noticed.
+
+#error-rule("extern.count")[`Bytes` or a list from C has no `count:`. Or `count:` or `free:` stands behind another type or in another language, or the count isn't one of the expressions above.]
+#error-rule("extern.free")[What stands after `free:` isn't a name in C.]
 
 == Handles <interop-handles>
 
@@ -165,6 +190,9 @@ In `js`, a function can also give a function, on its own, in `T?` or in `Result<
 
 - When no variable, value or running call has a handle any more, the program calls this function once for it.
 - The program can also call it itself. From then on the handle is _closed_, and the function isn't called again.
+- A handle that a call gives _needs_ every handle that the call was given, also those inside of structs and lists, but not the one that the call closes. A statement of a database needs the database, for example.
+- As long as a handle is open, the program doesn't close what it needs. If the program closes that itself, all open handles that need it, directly or through others, are closed before it, the newest first.
+- If a handle comes from an `async` call and something that it needs was closed in the meantime, it is closed at once.
 - Two handles are never the same, also if the library gives the same pointer twice. So a library must not give a handle with `close:` twice, unless it counts them itself.
 - When the program ends, all open handles are closed, the newest first. After a stop none is.
 
@@ -186,7 +214,7 @@ What foreign code gives is checked before Mosaic code sees it: results, `out` pa
 
 - an integer is a number without a fraction in the range of its type; a JavaScript `-0` becomes `0`;
 - any `float` is accepted, also NaN;
-- a string is valid Unicode, from C with a zero at the end; for JavaScript, a surrogate on its own becomes U+FFFD, since such strings are common there;
+- a string from C ends before its first zero. Bytes in it that aren't UTF-8 become U+FFFD, one for each byte that can't begin a character, and one for the bytes that begin a character and don't end it. In a string from JavaScript, a surrogate on its own becomes U+FFFD;
 - `char` is one Unicode scalar value;
 - a handle isn't null, unless its type is optional;
 - a list, struct or tuple has the right length and the right names, and all of its parts are accepted; other fields of a JavaScript object are ignored;

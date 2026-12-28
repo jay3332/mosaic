@@ -89,7 +89,7 @@ impl Cx<'_> {
         };
         out.need_all(self, &needs);
         out.push_function(&format!(
-            "static void {name}_called(mos_callback *callback, const uint8_t *args, size_t count, mos_pack *result) {{\n  {name} fn = ({name})callback->fn;\n  mos_at at = callback->at;\n  mos_unpack all = {{args, args + count}}, *u = &all;\n  MOS_UNUSED(at), MOS_UNUSED(u);\n{takes}{body}{drops}}}\n"
+            "static void {name}_called(mos_callback *callback, const uint8_t *args, size_t count, mos_pack *result) {{\n  {name} fn = ({name})callback->fn;\n  mos_at at = callback->at;\n  mos_unpack all = {{args, args + count, NULL}}, *u = &all;\n  MOS_UNUSED(at), MOS_UNUSED(u);\n{takes}{body}{drops}}}\n"
         ));
     }
 }

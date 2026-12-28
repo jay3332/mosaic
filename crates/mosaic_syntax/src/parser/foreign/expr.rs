@@ -1398,6 +1398,7 @@ fn plain_param(name: Ident) -> Param {
         name,
         ty: None,
         default: None,
+        given: None,
     }
 }
 

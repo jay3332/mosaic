@@ -2,10 +2,12 @@
 //! foreign one, so that names of the header can't clash with names of the program. The program calls these through functions that check what
 //! comes back. See chapter 18 of the specification.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-use mosaic_ir::{ExternId, FuncBody, FuncId, LocalId, OpaqueId, StructId, Ty, TyId};
+use mosaic_ir::{
+    BinaryOp, Count, ExternId, FuncBody, FuncId, LocalId, Memory, OpaqueId, StructId, Ty, TyId,
+};
 
 use super::Library;
 use crate::code::quoted;
@@ -23,14 +25,20 @@ pub(crate) enum Wire {
     Text { optional: bool },
     /// A pointer to items of this type, and a count.
     Items(&'static str),
+    /// The same from C, with a count that is given beside it, or null when it is an optional.
+    Copied { item: &'static str, optional: bool },
     /// `void *`
     Handle { of: OpaqueId, optional: bool },
     /// A struct with the same fields.
     Struct(StructId),
 }
 
+/// The types in the header that an `out` parameter can have, when the function in it gives the type of what it points to.
+type OutTypes<'a> = &'a dyn Fn(&Wire, &dyn Fn(&Wire, bool) -> String) -> Vec<String>;
+
 /// One foreign function.
 pub(super) struct Foreign<'p> {
+    library: ExternId,
     func: FuncId,
     /// Its name in the library.
     name: &'p str,
@@ -42,9 +50,74 @@ pub(super) struct Foreign<'p> {
     pub params: Vec<(String, TyId, Wire, bool)>,
     /// The result without `out` parameters.
     pub ret: Option<(TyId, Wire)>,
+    /// What is known about the memory behind a value that C gives, by the name of its variable, which is `given` for the result.
+    memory: BTreeMap<String, Memory>,
+    /// How many handles the call gets that those which it gives keep open.
+    pub above: usize,
 }
 
 impl Foreign<'_> {
+    /// How many items are behind a value that C gives.
+    pub(super) fn count(&self, value: &str) -> Option<&Count> {
+        self.memory.get(value)?.count.as_ref()
+    }
+
+    /// Whether the library frees the memory behind a value that C gives.
+    pub(super) fn is_freed(&self, value: &str) -> bool {
+        let memory = self.memory.get(value);
+        memory.is_some_and(|memory| memory.free.is_some())
+    }
+
+    /// Statements that free the memory behind values that C gave, after they were copied.
+    pub(super) fn frees(&self, place: impl Fn(&str) -> String) -> String {
+        let mut out = String::new();
+        for (value, memory) in &self.memory {
+            if let Some(free) = &memory.free {
+                let place = place(value);
+                _ = writeln!(out, "  if ({place}) {}({place});", self.free_name(free));
+            }
+        }
+        out
+    }
+
+    /// The function that calls one of the library that frees memory.
+    fn free_name(&self, free: &str) -> String {
+        format!(
+            "mos_foreign{}_free_{}",
+            self.library.0,
+            crate::names::plain(free)
+        )
+    }
+
+    /// The names of the functions in C that free memory.
+    fn all_frees(&self) -> impl Iterator<Item = &str> {
+        self.memory
+            .values()
+            .filter_map(|memory| memory.free.as_deref())
+    }
+
+    /// Whether C gets a pointer to a number with 64 bits. Two types of C have as many, and pointers to them don't fit each other.
+    fn points_to_64_bits(&self) -> bool {
+        self.params.iter().any(|(_, _, wire, is_out)| match wire {
+            Wire::Plain(ty) => *is_out && other_64_bits(ty).is_some(),
+            Wire::Items(ty) | Wire::Copied { item: ty, .. } => other_64_bits(ty).is_some(),
+            _ => false,
+        })
+    }
+
+    /// Whether the call has the other type with 64 bits in it.
+    fn names_64_bits(&self) -> bool {
+        let gives = matches!(self.ret, Some((_, Wire::Copied { item, .. })) if other_64_bits(item).is_some());
+        gives || self.points_to_64_bits() || self.writes_addresses()
+    }
+
+    /// Whether C writes an address of memory to a place that it gets.
+    fn writes_addresses(&self) -> bool {
+        self.params.iter().any(|(_, _, wire, is_out)| {
+            *is_out && matches!(wire, Wire::Text { .. } | Wire::Copied { .. })
+        })
+    }
+
     /// How everything crosses that it takes and gives.
     fn wires(&self) -> impl Iterator<Item = &Wire> {
         self.params
@@ -101,6 +174,23 @@ impl<'p> Cx<'p> {
         })
     }
 
+    /// How something crosses that C gives. A list needs a count.
+    fn given_wire(&self, ty: TyId, memory: Option<&Memory>) -> Option<Wire> {
+        let base = self.layouts.base(ty);
+        let (list, optional) = match self.layouts.get(base).repr {
+            Repr::OptPointer(of) => (of, true),
+            _ => (base, false),
+        };
+        let Repr::List(of) = self.layouts.get(list).repr else {
+            return self.wire(ty);
+        };
+        memory?.count.as_ref()?;
+        match self.wire(of)? {
+            Wire::Plain(item) => Some(Wire::Copied { item, optional }),
+            _ => None,
+        }
+    }
+
     /// The signature of a function for C. `None` when it has a type that C can't get.
     pub(super) fn foreign(&self, library: ExternId, index: u32) -> Option<Foreign<'p>> {
         let program = self.program;
@@ -117,10 +207,15 @@ impl<'p> Cx<'p> {
         };
         let has_ret = parts.len() > outs;
         let ret = if has_ret {
-            Some((parts[0], self.wire(parts[0])?))
+            Some((parts[0], self.given_wire(parts[0], entry.memory.first())?))
         } else {
             None
         };
+        let mut memory = BTreeMap::new();
+        if has_ret && let Some(known) = entry.memory.first() {
+            memory.insert("given".to_owned(), known.clone());
+        }
+        let mut known = entry.memory.iter().skip(usize::from(has_ret));
         let mut given = (0..func.params).map(|p| &func.locals[LocalId(func.captures + p)]);
         let mut out_types = parts.iter().skip(usize::from(has_ret));
         let mut params = Vec::new();
@@ -132,24 +227,19 @@ impl<'p> Cx<'p> {
             } else {
                 given.next().map(|l| (l.name.as_str(), l.ty))?
             };
-            let wire = self.wire(ty)?;
-            if is_out && matches!(wire, Wire::Text { .. } | Wire::Items(_)) {
-                return None;
-            }
-            params.push((
-                format!(
-                    "{}_{p}",
-                    crate::names::plain(if name.is_empty() { "x" } else { name })
-                ),
-                ty,
-                wire,
-                is_out,
-            ));
-        }
-        if matches!(ret, Some((_, Wire::Items(_)))) {
-            return None;
+            let name = crate::names::plain(if name.is_empty() { "x" } else { name });
+            let name = format!("{name}_{p}");
+            let wire = if is_out {
+                let known = known.next();
+                memory.extend(known.map(|known| (name.clone(), known.clone())));
+                self.given_wire(ty, known)?
+            } else {
+                self.wire(ty)?
+            };
+            params.push((name, ty, wire, is_out));
         }
         Some(Foreign {
+            library,
             func: entry.func,
             name,
             is_const: entry.is_const,
@@ -160,6 +250,8 @@ impl<'p> Cx<'p> {
             ),
             params,
             ret,
+            memory,
+            above: 0,
         })
     }
 
@@ -175,7 +267,7 @@ impl<'p> Cx<'p> {
         match wire {
             Wire::Plain(ty) => format!("{ty} "),
             Wire::Text { .. } => "const char *".into(),
-            Wire::Items(ty) => format!("const {ty} *"),
+            Wire::Items(ty) | Wire::Copied { item: ty, .. } => format!("const {ty} *"),
             Wire::Handle { .. } => "void *".into(),
             Wire::Struct(id) => format!("{} ", self.wire_name(*id)),
         }
@@ -226,6 +318,12 @@ impl<'p> Cx<'p> {
             if matches!(wire, Wire::Items(_)) {
                 params.push(format!("uint32_t {name}_count"));
             }
+            if foreign.count(name).is_some() {
+                params.push(format!("int64_t *{name}_count"));
+            }
+        }
+        if foreign.count("given").is_some() {
+            params.push("int64_t *given_count".into());
         }
         let ret = match &foreign.ret {
             Some((_, wire @ Wire::Struct(_))) => {
@@ -272,7 +370,7 @@ impl<'p> Cx<'p> {
             Wire::Text { optional: true } => {
                 format!("{value} ? mos_foreign_text({value}, at) : NULL")
             }
-            Wire::Items(_) => format!("{value}->at"),
+            Wire::Items(_) | Wire::Copied { .. } => format!("{value}->at"),
             Wire::Handle {
                 optional: false, ..
             } => get(),
@@ -330,19 +428,39 @@ impl<'p> Cx<'p> {
                 }
                 _ = writeln!(out, "  {to} = {value};");
             }
+            Wire::Text { optional } | Wire::Copied { optional, .. }
+                if foreign.count(value).is_some() =>
+            {
+                let copy = match wire {
+                    Wire::Copied { .. } => format!(
+                        "({})mos_foreign_list({value}, {value}_count, sizeof *{value})",
+                        self.layouts.name(ty)
+                    ),
+                    _ => format!("mos_foreign_counted({value}, {value}_count)"),
+                };
+                _ = writeln!(out, "  if ({value}_count < 0) {}", stop("a negative count"));
+                if *optional {
+                    _ = writeln!(out, "  {to} = {value} ? {copy} : NULL;");
+                } else {
+                    // Nothing can be anywhere.
+                    _ = writeln!(
+                        out,
+                        "  if (!{value} && {value}_count) {}\n  {to} = {copy};",
+                        stop("null")
+                    );
+                }
+            }
             Wire::Text { optional } => {
                 if *optional {
                     _ = writeln!(
                         out,
-                        "  {to} = {value} ? mos_foreign_string({value}) : NULL;\n  if ({value} && !{to}) {}",
-                        stop("a text that isn't UTF-8")
+                        "  {to} = {value} ? mos_foreign_string({value}) : NULL;"
                     );
                 } else {
                     _ = writeln!(
                         out,
-                        "  if (!{value}) {}\n  {to} = mos_foreign_string({value});\n  if (!{to}) {}",
-                        stop("null"),
-                        stop("a text that isn't UTF-8")
+                        "  if (!{value}) {}\n  {to} = mos_foreign_string({value});",
+                        stop("null")
                     );
                 }
             }
@@ -350,17 +468,14 @@ impl<'p> Cx<'p> {
                 let close = self
                     .close_name(*of)
                     .map_or("NULL".to_owned(), |(_, _, name)| name);
+                let new = match foreign.above {
+                    0 => format!("mos_foreign_new({value}, {close})"),
+                    count => format!("mos_foreign_from({value}, {close}, mos_above, {count})"),
+                };
                 if *optional {
-                    _ = writeln!(
-                        out,
-                        "  {to} = {value} ? mos_foreign_new({value}, {close}) : NULL;"
-                    );
+                    _ = writeln!(out, "  {to} = {value} ? {new} : NULL;");
                 } else {
-                    _ = writeln!(
-                        out,
-                        "  if (!{value}) {}\n  {to} = mos_foreign_new({value}, {close});",
-                        stop("null")
-                    );
+                    _ = writeln!(out, "  if (!{value}) {}\n  {to} = {new};", stop("null"));
                 }
             }
             Wire::Struct(id) => {
@@ -372,7 +487,7 @@ impl<'p> Cx<'p> {
                     }
                 }
             }
-            Wire::Items(_) => {}
+            Wire::Items(_) | Wire::Copied { .. } => {}
         }
         if let Ty::Refined(id) = *self.program.types.get(ty) {
             let test = self.accepts(needs, id, to);
@@ -383,20 +498,20 @@ impl<'p> Cx<'p> {
 
     /// The function that the program calls: gives the arguments the form that C wants, and checks the result.
     pub(super) fn define_c(&self, out: &mut Pieces, func: FuncId, library: ExternId, index: u32) {
-        let Some(foreign) = self.foreign(library, index) else {
+        let Some(mut foreign) = self.foreign(library, index) else {
             return;
         };
         if self.program.funcs[func].is_async {
-            self.define_c_later(out, func, &foreign);
+            self.define_c_later(out, func, &mut foreign);
             return self.use_c(out, library, index, &foreign);
         }
+        let above = self.above(&mut foreign, func, |name, ty| self.value_of(name, ty));
         let f = &self.program.funcs[func];
         let mut needs = Needs::default();
         let ret = self.result_ty(&mut needs, f.ret);
         self.declare_c(out, &foreign);
         let mut params = Vec::new();
         let (mut body, mut args, mut after) = (String::new(), Vec::new(), String::new());
-        let is_close = |wire: &Wire| matches!(wire, Wire::Handle { of, optional: false } if self.program.opaques[*of].close == Some(func));
         let ret_name = self.layouts.name(f.ret).to_owned();
         let parts =
             foreign.params.iter().filter(|p| p.3).count() + usize::from(foreign.ret.is_some());
@@ -421,17 +536,17 @@ impl<'p> Cx<'p> {
                     }
                 );
                 args.push(format!("&{name}"));
+                if foreign.count(name).is_some() {
+                    _ = writeln!(body, "  int64_t {name}_count = 0;");
+                    args.push(format!("&{name}_count"));
+                }
                 after += &self.take_wire(&mut needs, &foreign, *ty, wire, name, &part(next));
                 next += 1;
                 continue;
             }
             params.push(format!("{}{name}", self.param_ty(&mut needs, *ty)));
-            let value = if self.layouts.get(*ty).by_pointer() {
-                format!("(*{name})")
-            } else {
-                name.clone()
-            };
-            if is_close(wire) {
+            let value = self.value_of(name, *ty);
+            if self.is_closed_by(func, wire) {
                 args.push(format!("mos_foreign_take({value}, at)"));
                 continue;
             }
@@ -456,6 +571,10 @@ impl<'p> Cx<'p> {
             }
         }
         params.push("mos_at at".into());
+        if foreign.count("given").is_some() {
+            _ = writeln!(body, "  int64_t given_count = 0;");
+            args.push("&given_count".into());
+        }
         let mut call = String::new();
         match &foreign.ret {
             Some((ty, wire @ Wire::Struct(_))) => {
@@ -483,8 +602,12 @@ impl<'p> Cx<'p> {
             self.funcs[func],
             params.join(", ")
         );
+        after += &foreign.frees(str::to_owned);
         if parts > 0 {
-            _ = write!(text, "  {ret_name} result;\n{after}  return result;\n");
+            _ = write!(
+                text,
+                "  {ret_name} result;\n{above}{after}  return result;\n"
+            );
         }
         text.push_str("}\n");
         out.need_all(self, &needs);
@@ -503,6 +626,12 @@ impl<'p> Cx<'p> {
                 && out.declare_foreign(&close)
             {
                 _ = writeln!(text, "void {close}(void *handle);");
+            }
+        }
+        for free in foreign.all_frees() {
+            let free = foreign.free_name(free);
+            if out.declare_foreign(&free) {
+                _ = writeln!(text, "void {free}(const void *memory);");
             }
         }
         out.push(&text);
@@ -531,7 +660,54 @@ impl<'p> Cx<'p> {
         inside.into_iter().filter_map(of).collect()
     }
 
-    /// The texts and handles in a value of a library, with their places.
+    /// Finds the handles that a call gets, if it gives one: that keeps them open. `place` tells where an argument is, and what comes back is
+    /// a statement that lists them as `mos_above`.
+    pub(super) fn above(
+        &self,
+        foreign: &mut Foreign,
+        func: FuncId,
+        place: impl Fn(&str, TyId) -> String,
+    ) -> String {
+        let is_handle = |(wire, _): &(Wire, String)| matches!(wire, Wire::Handle { .. });
+        let mut gives = Vec::new();
+        let mut given = Vec::new();
+        if let Some((_, wire)) = &foreign.ret {
+            self.inside(wire, "", &mut gives);
+        }
+        for (name, ty, wire, is_out) in &foreign.params {
+            if *is_out {
+                self.inside(wire, "", &mut gives);
+            } else if !self.is_closed_by(func, wire) {
+                self.inside(wire, &place(name, *ty), &mut given);
+            }
+        }
+        given.retain(is_handle);
+        if given.is_empty() || !gives.iter().any(is_handle) {
+            return String::new();
+        }
+        foreign.above = given.len();
+        let given: Vec<String> = given.into_iter().map(|(_, place)| place).collect();
+        format!(
+            "  const mos_foreign mos_above[] = {{{}}};\n",
+            given.join(", ")
+        )
+    }
+
+    /// The value of a parameter. Large ones come as a pointer.
+    pub(super) fn value_of(&self, name: &str, ty: TyId) -> String {
+        if self.layouts.get(ty).by_pointer() {
+            format!("(*{name})")
+        } else {
+            name.to_owned()
+        }
+    }
+
+    /// Whether a function is the one that closes the handles of a type.
+    fn is_closed_by(&self, func: FuncId, wire: &Wire) -> bool {
+        matches!(wire, Wire::Handle { of, optional: false } if self.program.opaques[*of].close == Some(func))
+    }
+
+    /// The memory and handles in a value of a library, with their places.
     pub(crate) fn inside(&self, wire: &Wire, place: &str, found: &mut Vec<(Wire, String)>) {
         match wire {
             Wire::Struct(id) => {
@@ -542,7 +718,9 @@ impl<'p> Cx<'p> {
                     }
                 }
             }
-            Wire::Text { .. } | Wire::Handle { .. } => found.push((wire.clone(), place.to_owned())),
+            Wire::Text { .. } | Wire::Copied { .. } | Wire::Handle { .. } => {
+                found.push((wire.clone(), place.to_owned()));
+            }
             Wire::Plain(_) | Wire::Items(_) => {}
         }
     }
@@ -553,7 +731,7 @@ impl<'p> Cx<'p> {
         let own = self.extern_file(id);
         let local = self.local_path(id);
         let mut text = format!(
-            "// Made by the Mosaic compiler: calls of the functions of {}.\n#include <stdbool.h>\n#include <stdint.h>\n#include <string.h>\n\n#include {}\n\n{WARNINGS}\n",
+            "// Made by the Mosaic compiler: calls of the functions of {}.\n#include <limits.h>\n#include <stdbool.h>\n#include <stdint.h>\n#include <string.h>\n\n#include {}\n\n{WARNINGS}\n",
             library.source,
             local
                 .as_ref()
@@ -567,13 +745,42 @@ impl<'p> Cx<'p> {
         for foreign in &all {
             self.wire_structs(&foreign.wires().collect::<Vec<_>>(), &mut done, &mut text);
         }
+        if all.iter().any(|foreign| foreign.names_64_bits()) {
+            _ = writeln!(text, "{OTHER_64_BITS}");
+        }
+        let counts = |foreign: &Foreign| {
+            let mut memory = foreign.memory.values();
+            memory.any(|memory| matches!(memory.count, Some(Count::Binary(..))))
+        };
+        if all.iter().any(counts) {
+            _ = writeln!(text, "{COUNTED}");
+        }
         for foreign in &all {
+            if foreign.points_to_64_bits() {
+                text.push_str(&self.which_64_bits(foreign));
+            }
+            if foreign.writes_addresses() {
+                text.push_str(&self.no_buffers(foreign));
+            }
             if let Some((_, line)) = self.line(self.program.funcs[foreign.func].span)
                 && let Some(path) = &own
             {
                 _ = writeln!(text, "#line {line} {}", quoted(path));
             }
             text.push_str(&self.link_text(foreign));
+        }
+        let mut freed = BTreeSet::new();
+        for foreign in &all {
+            for free in foreign
+                .all_frees()
+                .filter(|free| freed.insert((*free).to_owned()))
+            {
+                let name = foreign.free_name(free);
+                _ = writeln!(
+                    text,
+                    "void {name}(const void *memory);\nvoid {name}(const void *memory) {{ (void){free}((void *)(uintptr_t)memory); }}"
+                );
+            }
         }
         for (of, opaque) in self.program.opaques.iter_enumerated() {
             let Some((library, index, name)) = self.close_name(of) else {
@@ -604,15 +811,166 @@ impl<'p> Cx<'p> {
         )
     }
 
+    /// The type of a handle in C.
+    fn foreign_ty(&self, of: OpaqueId) -> String {
+        let foreign = self.program.opaques[of].foreign.clone();
+        foreign.unwrap_or_else(|| "void *".into())
+    }
+
+    /// The types that a function can have in the header when `out` gives those of an `out` parameter, of which any can be there.
+    fn types_in_header(&self, foreign: &Foreign, out: OutTypes<'_>) -> Vec<String> {
+        // A count has any type of at least 32 bits.
+        const COUNTS: [&str; 6] = [
+            "int",
+            "unsigned",
+            "long",
+            "unsigned long",
+            "long long",
+            "unsigned long long",
+        ];
+        let has_count = foreign.params.iter().any(|p| matches!(p.2, Wire::Items(_)));
+        let ty = |wire: &Wire, is_other: bool| match wire {
+            Wire::Plain(ty) => other_64_bits(ty).filter(|_| is_other).unwrap_or(*ty).into(),
+            Wire::Text { .. } => "const char *".into(),
+            Wire::Items(ty) | Wire::Copied { item: ty, .. } => {
+                format!("const {} *", other_64_bits(ty).unwrap_or(*ty))
+            }
+            Wire::Handle { of, .. } => self.foreign_ty(*of),
+            Wire::Struct(id) => self.program.structs[*id].name.as_str().to_owned(),
+        };
+        let mut fits: Vec<String> = Vec::new();
+        for count in &COUNTS[..if has_count { COUNTS.len() } else { 1 }] {
+            // Those that aren't behind a pointer may have either type.
+            for is_other in [true, false] {
+                let mut all = vec![Vec::new()];
+                for (_, _, wire, is_out) in &foreign.params {
+                    let mut next = match is_out {
+                        true => out(wire, &ty),
+                        false => vec![ty(wire, is_other)],
+                    };
+                    if matches!(wire, Wire::Items(_)) {
+                        next[0] = format!("{}, {count}", next[0]);
+                    }
+                    all = all
+                        .iter()
+                        .flat_map(|before: &Vec<String>| {
+                            next.iter()
+                                .map(|next| [&before[..], std::slice::from_ref(next)].concat())
+                        })
+                        .collect();
+                }
+                let ret = match &foreign.ret {
+                    None => vec!["void".to_owned()],
+                    Some((_, wire @ (Wire::Text { .. } | Wire::Copied { .. }))) => {
+                        behind(wire).to_vec()
+                    }
+                    Some((_, wire)) => vec![ty(wire, is_other)],
+                };
+                for (ret, params) in ret.iter().flat_map(|ret| all.iter().map(move |p| (ret, p))) {
+                    let fit = format!("{ret} (*)({})", params.join(", "));
+                    if !fits.contains(&fit) {
+                        fits.push(fit);
+                    }
+                }
+            }
+        }
+        fits
+    }
+
+    /// A macro that gives the first of two types if the header has the other type with 64 bits behind the pointers of a function, and else the
+    /// second one. C can't name the type of a parameter, but it can compare the type of the whole function with one that is written down. If
+    /// neither fits, the call is what doesn't compile.
+    fn which_64_bits(&self, foreign: &Foreign) -> String {
+        let fits = self.types_in_header(foreign, &|wire, ty| match wire {
+            Wire::Text { .. } | Wire::Copied { .. } => {
+                behind(wire).iter().map(|ty| format!("{ty}*")).collect()
+            }
+            _ => vec![format!("{} *", ty(wire, true))],
+        });
+        let (name, link) = (foreign.name, &foreign.link_name);
+        let fits: String = fits
+            .iter()
+            .map(|all| format!("  {all}: (other)0, \\\n"))
+            .collect();
+        format!(
+            "#if LONG_MAX > 0x7fffffff\n#define {link}_64(other, own) _Generic(&{name}, \\\n{fits}  default: (own)0)\n#else\n#define {link}_64(other, own) (own)0\n#endif\n"
+        )
+    }
+
+    /// Finds functions that fill memory of the caller, where the program expects an address of memory from them. The address of a pointer goes to
+    /// C as `void *`, because it can point to `char *` or `const char *`, so the compiler says nothing about it.
+    fn no_buffers(&self, foreign: &Foreign) -> String {
+        let wrong = self.types_in_header(foreign, &|wire, ty| match wire {
+            Wire::Text { .. } | Wire::Copied { .. } => {
+                let ty = |ty: &&String| !ty.starts_with("const");
+                behind(wire).iter().filter(ty).cloned().collect()
+            }
+            _ => vec![
+                format!("{} *", ty(wire, true)),
+                format!("{} *", ty(wire, false)),
+            ],
+        });
+        let wrong: String = wrong.iter().map(|all| format!("{all}: 0, ")).collect();
+        format!(
+            "_Static_assert(_Generic(&{0}, {wrong}default: 1), \"`{0}` fills memory that it gets, but `out` is for one that gives the address of its own\");\n",
+            foreign.name
+        )
+    }
+
+    /// A count as an expression of C, in the function that has called the foreign one.
+    fn count_text(&self, foreign: &Foreign, count: &Count) -> String {
+        match count {
+            Count::Binary(op, a, b) => {
+                let op = match op {
+                    BinaryOp::Add => '+',
+                    BinaryOp::Sub => '-',
+                    BinaryOp::Mul => '*',
+                    _ => '/',
+                };
+                let (a, b) = (self.count_text(foreign, a), self.count_text(foreign, b));
+                format!("mos_count('{op}', {a}, {b})")
+            }
+            Count::Call(name, args) => {
+                let args: Vec<_> = args
+                    .iter()
+                    .map(|arg| self.count_part(foreign, arg))
+                    .collect();
+                format!("(int64_t){name}({})", args.join(", "))
+            }
+            _ => format!("(int64_t){}", self.count_part(foreign, count)),
+        }
+    }
+
+    /// A part of a count, with the type that it has in C.
+    fn count_part(&self, foreign: &Foreign, count: &Count) -> String {
+        match count {
+            Count::Param(at) => {
+                let (name, _, wire, is_out) = &foreign.params[*at as usize];
+                match wire {
+                    _ if *is_out => format!("*{name}"),
+                    Wire::Handle { of, .. } => format!("({}){name}", self.foreign_ty(*of)),
+                    _ => name.clone(),
+                }
+            }
+            Count::Items(at) => format!("({}_count & 0x7fffffff)", foreign.params[*at as usize].0),
+            Count::Number(n) if i32::try_from(*n).is_ok() => n.to_string(),
+            Count::Number(n) => format!("INT64_C({n})"),
+            Count::Const(name) => name.clone(),
+            Count::Binary(..) | Count::Call(..) => self.count_text(foreign, count),
+        }
+    }
+
     /// The function that calls a foreign one with its own types.
     fn link_text(&self, foreign: &Foreign) -> String {
         let head = self.link_head(foreign);
         let mut text = format!("{head};\n{head} {{\n");
-        let foreign_ty = |of: OpaqueId| {
-            self.program.opaques[of]
-                .foreign
-                .clone()
-                .unwrap_or_else(|| "void *".into())
+        let foreign_ty = |of: OpaqueId| self.foreign_ty(of);
+        let own_64_bits = |own: &str| {
+            let other = other_64_bits(own)?;
+            Some(format!(
+                "__typeof__({}_64({other}, {own}))",
+                foreign.link_name
+            ))
         };
         let (mut args, mut after) = (Vec::new(), String::new());
         for (name, _, wire, is_out) in &foreign.params {
@@ -650,10 +1008,50 @@ impl<'p> Cx<'p> {
                         args.push(format!("{name}_c"));
                     }
                 }
-                // The mask says that it can't be negative, for counts with any type of at least 32 bits.
-                Wire::Items(_) => args.extend([name.clone(), format!("{name}_count & 0x7fffffff")]),
+                Wire::Plain(ty) if *is_out && other_64_bits(ty).is_some() => {
+                    let ty = own_64_bits(ty).unwrap_or_default();
+                    _ = writeln!(text, "  {ty} {name}_c = 0;");
+                    args.push(format!("&{name}_c"));
+                    _ = writeln!(after, "  *{name} = {name}_c;");
+                }
+                Wire::Text { .. } if *is_out => {
+                    _ = writeln!(text, "  char *{name}_c = 0;");
+                    args.push(format!("(void *)&{name}_c"));
+                    _ = writeln!(after, "  *{name} = {name}_c;");
+                }
+                Wire::Copied { item, .. } => {
+                    let item = own_64_bits(item).unwrap_or_else(|| (*item).to_owned());
+                    _ = writeln!(text, "  {item} *{name}_c = 0;");
+                    args.push(format!("(void *)&{name}_c"));
+                    _ = writeln!(after, "  *{name} = (const void *){name}_c;");
+                }
+                Wire::Items(ty) => {
+                    let items = own_64_bits(ty)
+                        .map_or_else(|| name.clone(), |ty| format!("(const {ty} *){name}"));
+                    // The mask says that it can't be negative, for counts with any type of at least 32 bits.
+                    args.extend([items, format!("{name}_count & 0x7fffffff")]);
+                }
                 _ => args.push(name.clone()),
             }
+        }
+        let wires = foreign.params.iter().map(|p| (p.0.as_str(), &p.2));
+        for (value, wire) in wires.chain(foreign.ret.iter().map(|ret| ("given", &ret.1))) {
+            let Some(count) = foreign.count(value) else {
+                continue;
+            };
+            let count = self.count_text(foreign, count);
+            let is_there = if value == "given" {
+                "given"
+            } else {
+                &format!("*{value}")
+            };
+            _ = match wire {
+                // What there is of nothing may be any number.
+                Wire::Text { optional: true } | Wire::Copied { optional: true, .. } => {
+                    writeln!(after, "  *{value}_count = {is_there} ? {count} : 0;")
+                }
+                _ => writeln!(after, "  *{value}_count = {count};"),
+            };
         }
         let call = match foreign.is_const {
             true => foreign.name.to_owned(),
@@ -680,6 +1078,15 @@ impl<'p> Cx<'p> {
                 );
             }
             Some((_, wire)) => {
+                let call = match wire {
+                    Wire::Copied { item, .. } if other_64_bits(item).is_some() => {
+                        let other = other_64_bits(item).unwrap_or_default();
+                        format!(
+                            "_Generic(({call}), {other} *: (const void *)({call}), const {other} *: (const void *)({call}), default: ({call}))"
+                        )
+                    }
+                    _ => call,
+                };
                 _ = writeln!(
                     text,
                     "  {}given = {call};\n{after}  return given;",
@@ -719,6 +1126,48 @@ impl<'p> Cx<'p> {
         }
     }
 }
+
+/// The name of the other type with 64 bits, for one that has as many.
+fn other_64_bits(ty: &str) -> Option<&'static str> {
+    match ty {
+        "int64_t" => Some("mos_other_int64"),
+        "uint64_t" => Some("mos_other_uint64"),
+        _ => None,
+    }
+}
+
+/// The types that memory from C can have in a header: a text or items, which can also be `void *`.
+fn behind(wire: &Wire) -> [String; 4] {
+    let (first, second) = match wire {
+        Wire::Copied { item, .. } => (other_64_bits(item).unwrap_or(*item), "void"),
+        _ => ("char", "unsigned char"),
+    };
+    [
+        format!("{first} *"),
+        format!("const {first} *"),
+        format!("{second} *"),
+        format!("const {second} *"),
+    ]
+}
+
+/// Works out counts. One that doesn't fit is the least number, and stays that, so whoever looks at it finds a negative count.
+const COUNTED: &str = "static inline int64_t mos_count(char op, int64_t a, int64_t b) {
+  int64_t all = 0;
+  if (a == INT64_MIN || b == INT64_MIN) return INT64_MIN;
+  if (op == '/') return b ? a / b : INT64_MIN;
+  bool is_wrong = op == '+' ? __builtin_add_overflow(a, b, &all) : op == '-' ? __builtin_sub_overflow(a, b, &all) : __builtin_mul_overflow(a, b, &all);
+  return is_wrong ? INT64_MIN : all;
+}";
+
+/// `int64_t` is `long` in some systems and `long long` in others. Here is the one that it isn't. Where `long` has 32 bits, there is only one,
+/// and nothing has the other.
+const OTHER_64_BITS: &str = "#if LONG_MAX > 0x7fffffff
+typedef __typeof__(_Generic((int64_t)0, long: 0LL, default: 0L)) mos_other_int64;
+typedef __typeof__(_Generic((uint64_t)0, unsigned long: 0ULL, default: 0UL)) mos_other_uint64;
+#else
+typedef struct { int64_t is_missing; } mos_other_int64;
+typedef struct { uint64_t is_missing; } mos_other_uint64;
+#endif";
 
 /// A signature that doesn't agree with the header is an error, except for `const`, and for `char` in the place of `uint8_t`.
 const WARNINGS: &str = "#if defined(__clang__)

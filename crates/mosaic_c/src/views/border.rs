@@ -406,7 +406,8 @@ extern \"C\" {{
                     fields.join(", ")
                 )
             }
-            Wire::Plain(_) | Wire::Handle { .. } => value.to_owned(),
+            // A count beside a list is only for results of foreign functions.
+            Wire::Plain(_) | Wire::Handle { .. } | Wire::Copied { .. } => value.to_owned(),
         }
     }
 
@@ -496,7 +497,7 @@ extern \"C\" {{
                     out.refined.push((Some(count), format!("!{test}")));
                 }
             }
-            Wire::Handle { .. } => {}
+            Wire::Handle { .. } | Wire::Copied { .. } => {}
         }
         if let Ty::Refined(id) = *cx.program.types.get(ty) {
             let test = cx.accepts(needs, id, to);

@@ -344,14 +344,20 @@ impl Cx<'_> {
         } else {
             format!("mos_js_call(&{name}, ")
         };
-        let taken = self.take_answer(&mut needs, func, false);
+        let (mut start, mut end) = ("", "");
+        let above = self.keeps_others(func).then_some("&above");
+        if above.is_some() {
+            start = "  mos_pack above;\n  mos_pack_start(&above);\n  p->above = &above;\n";
+            end = "  mos_pack_end(&above);\n";
+        }
+        let taken = self.take_answer(&mut needs, func, above, None);
         let ret_text = if self.result_name(f.ret).is_some() {
             "  return result;\n"
         } else {
             ""
         };
         let text = format!(
-            "static {ret}{}({}) {{\n  MOS_UNUSED(at);\n  mos_pack args, *p = &args;\n  mos_pack_start(p);\n{body}  mos_answer answer = {{0}};\n  {call}args.at, args.count, &answer);\n  mos_pack_end(p);\n{after}{taken}  mos_answer_end(&answer);\n{ret_text}}}\n",
+            "static {ret}{}({}) {{\n  MOS_UNUSED(at);\n  mos_pack args, *p = &args;\n  mos_pack_start(p);\n{start}{body}  mos_answer answer = {{0}};\n  {call}args.at, args.count, &answer);\n  mos_pack_end(p);\n{after}{taken}{end}  mos_answer_end(&answer);\n{ret_text}}}\n",
             self.funcs[func],
             params.join(", ")
         );
@@ -368,7 +374,15 @@ impl Cx<'_> {
 
     /// Statements that turn `answer` into `result`, or stop. With `is_later`, a value that is wrong stops only if somebody still waits for it:
     /// if `op` isn't null.
-    pub(super) fn take_answer(&self, needs: &mut Needs, func: FuncId, is_later: bool) -> String {
+    /// `above` is the pack with the handles that those in the result keep open. For an async function, `end` has the statements that end the
+    /// block of the call.
+    pub(super) fn take_answer(
+        &self,
+        needs: &mut Needs,
+        func: FuncId,
+        above: Option<&str>,
+        end: Option<&str>,
+    ) -> String {
         let f = &self.program.funcs[func];
         let of_result = self.of_result(f.ret);
         let given = of_result.unwrap_or(f.ret);
@@ -382,15 +396,15 @@ impl Cx<'_> {
             }
             let get = self.unpack_place(needs, given, place);
             let stop = format!("mos_stop_result({own_name}, \"a value\", {shown}, at);");
-            let otherwise = if is_later {
-                format!(
-                    "{{\n{indent}  if (op) {stop}\n{indent}  mos_answer_end(&answer);\n{indent}  return;\n{indent}}}"
-                )
-            } else {
-                stop
-            };
+            let otherwise = end.map_or(stop.clone(), |end| {
+                let end: String = end.lines().map(|l| format!("{indent}{l}\n")).collect();
+                format!("{{\n{indent}  if (op) {stop}\n{end}{indent}  return;\n{indent}}}")
+            });
+            let above = above.map_or(String::new(), |above| {
+                format!("{indent}given.above = {above};\n")
+            });
             format!(
-                "{indent}mos_unpack given = {answer}, *u = &given;\n{indent}if (!{get}) {otherwise}\n"
+                "{indent}mos_unpack given = {answer}, *u = &given;\n{above}{indent}if (!{get}) {otherwise}\n"
             )
         };
         let mut text = String::new();
@@ -418,6 +432,17 @@ impl Cx<'_> {
             text.push_str(&take(needs, "result", "  "));
         }
         text
+    }
+
+    /// Whether a call gives handles that keep others open, which it gets. The function that closes one doesn't count.
+    pub(super) fn keeps_others(&self, func: FuncId) -> bool {
+        let f = &self.program.funcs[func];
+        let gets = (0..f.params).any(|p| {
+            let of = self.handles(f.locals[LocalId(f.captures + p)].ty);
+            of.iter()
+                .any(|of| self.program.opaques[*of].close != Some(func))
+        });
+        gets && !self.handles(f.ret).is_empty()
     }
 
     pub(super) fn declare_once(&self, out: &mut Pieces, library: ExternId, func: FuncId) {
