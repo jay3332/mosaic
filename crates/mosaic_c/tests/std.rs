@@ -417,6 +417,7 @@ func sizes() -> List<TextSize> {
   return all
 }
 func height(count: int) -> px = Font(size: 16px, line: 16px).measure("a".repeated(count.clamp(0, 9)), width: 16px).height
+import std.style.{TextSize}
 "#;
     let mut project = Project::new();
     let app = project.add_package("app", "");
@@ -481,6 +482,7 @@ func changed() -> Bytes {
 func longer() -> Bytes = asset.bytes(\"files/every.dat\").concat(asset.bytes(\"files/few.dat\"))
 func word() -> string? = string.from_bytes(asset.bytes(\"texts/odd.txt\"))
 func line(at: int) -> string? = asset.text(\"long.txt\").lines().get(at)
+import std.binary.{Bytes}
 ";
     let mut project = Project::new();
     let app = project.add_package("app", "");

@@ -1328,7 +1328,7 @@ component A {
   }
 }
 import std.style.{Offset}
-import std.ui.{Base}
+import std.ui.{Button}
 
 ## what isn't a distance
 component A {

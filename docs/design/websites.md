@@ -624,6 +624,9 @@ Routes      = "for" Pattern "in" <head> Expr "{" (";" | Route | Routes)* "}"
 **A route that gives a text is a file.** `route "/llms.txt" => overview()` writes `llms.txt`. So does one that gives `Bytes`. That is the whole rule, and with it a program writes its feed, its search index, its pages for agents, and whatever its host asks for:
 
 ```mosaic
+import std.feed
+import std.json
+
 app Blog {
   route "/feed.xml" => feed.write(title: "Ana cooks", entries: posts.map(entry))
   route "/search.json" => json.encode(found)
