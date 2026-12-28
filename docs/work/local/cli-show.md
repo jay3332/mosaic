@@ -1,0 +1,25 @@
+# Views below the prompt: `cli.show`
+
+Status: working
+Updated: 2026-12-28 19:21 UTC
+Paths: std/core/cli.mos, crates/mosaic_preview/src/{line,prompt}.rs, crates/mosaic_rt/src/front/{line,prompt,terminal}.rs, crates/mosaic_tui, crates/mosaic_c/src/whole/library.rs, tools/libraries.py
+
+## Done
+
+- `await cli.show<T>(answer => View(…))` shows a view between two lines of a program for the command line, as `reach.md` section 2 describes. Specification, guide and `examples/command_line/pick.mos` (picks a line, as `fzf`) are there.
+- An app with `run` that uses it has a second window, `cli.Shown`. Tests render it.
+- Compiled programs that use it are linked with a library of their own, `libmosaic_rt_asks.a`. Others stay as small as they were.
+
+## How it was tested
+
+Nothing has compiled yet.
+
+## Questions
+
+- The type of the answer has to be `Codable`. Is that fine?
+- With the output in a pipe, the view is drawn where complaints go. What the program writes meanwhile comes after the view. Ctrl+C ends the program with 130.
+
+## For others
+
+- An installation needs `libmosaic_rt_asks.a`, which `tools/libraries.py` makes.
+- A program that reads its input from the terminal in another task while it shows something shares the keys with that task.
