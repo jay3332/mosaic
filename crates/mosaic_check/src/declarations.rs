@@ -593,10 +593,8 @@ impl<'a> Checker<'a> {
                 continue;
             }
             // The later one is reported, or the one that isn't in the type itself. A package can't know what those have that use it.
-            let is_below = {
-                let package = |on: &crate::decl::Extend| self.modules[on.module].package;
-                self.project.depends_on(package(on_a), package(on_b))
-            };
+            let package = |member: &Member| self.modules[self.extends[member.of].module].package;
+            let is_below = self.project.depends_on(package(&a), package(&b));
             let (first, second) = if own_b && !own_a || !own_a && is_below {
                 (b, a)
             } else {
