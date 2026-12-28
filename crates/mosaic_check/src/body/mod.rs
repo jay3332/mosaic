@@ -60,6 +60,7 @@ mod operands;
 mod ops;
 mod optional;
 mod options;
+mod order;
 mod other_words;
 mod own_size;
 mod parts;

@@ -37,7 +37,7 @@ use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
 
 use crate::{
     Code, CompId, Component, Const, Expr, ExprKind, Func, FuncBody, FuncId, Local, LocalId,
-    Optimize, Program, Stmt, StmtKind, effects, mono, text,
+    Optimize, Program, Stmt, StmtKind, TypeTable, View, effects, mono, text,
     visit::{VisitorMut, write},
 };
 use constants::Constants;
@@ -421,6 +421,19 @@ struct Codes<'a>(&'a Cx<'a>);
 impl VisitorMut for Codes<'_> {
     fn code(&mut self, code: &mut Code) {
         run_code(self.0, code);
+    }
+    fn view(&mut self, block: crate::BlockId, view: &mut View) {
+        let old = match view {
+            View::For { iter, .. } => Some(iter.clone()),
+            _ => None,
+        };
+        write::walk_view(self, block, view);
+        // What surely stops has no items, and so no type for them. It is found only in programs that have a mistake, so it stays as it was.
+        if let (View::For { iter, .. }, Some(old)) = (view, old)
+            && iter.expr.ty == TypeTable::NEVER
+        {
+            *iter = old;
+        }
     }
     fn spec(&mut self, _: &mut crate::Spec) {}
     fn component(&mut self, comp: &mut Component) {

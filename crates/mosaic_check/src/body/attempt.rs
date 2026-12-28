@@ -52,6 +52,7 @@ pub(super) struct Mark {
     unknown: Set<Symbol>,
     needs_wrong: bool,
     comps: usize,
+    proved: usize,
     /// In the component around the code: blocks, codes, loops and uses of its size.
     around: [usize; 4],
 }
@@ -166,6 +167,7 @@ impl<'a> Body<'_, 'a> {
         });
         Mark {
             comps: self.c.comps.len(),
+            proved: self.flow.proved.len(),
             around: around.unwrap_or_default(),
             found: self.c.before(),
             unknown: self.unknown.clone(),
@@ -194,6 +196,7 @@ impl<'a> Body<'_, 'a> {
             info.codes.clear();
             info.loops.clear();
         }
+        self.flow.proved.truncate(mark.proved);
         self.unknown = mark.unknown;
         self.needs_wrong = mark.needs_wrong;
         for func in closures {

@@ -478,9 +478,12 @@ impl<'a> Body<'_, 'a> {
                 (left, right)
             }
             (true, false) => {
-                let right = self.value(b, None);
+                let mut parts = self.parts();
+                let right = self.part(&mut parts, b.span, |s| s.value(b, None));
                 let ty = self.type_beside(op, right.ty, a.ast, true);
-                (left(self, ty), right)
+                let left = self.part(&mut parts, a.ast.span, |s| left(s, ty));
+                self.parts_end(&parts);
+                (left, right)
             }
             (false, true) => {
                 let left = left(self, None);
@@ -497,6 +500,7 @@ impl<'a> Body<'_, 'a> {
                     return (left, right);
                 }
                 if a.found.is_none() && is_float_literal(a.ast) {
+                    // The literal changes nothing, and nothing changes it.
                     let right = self.value(b, None);
                     let ty = self.fraction_beside(op, right.ty, true);
                     return (left(self, ty), right);

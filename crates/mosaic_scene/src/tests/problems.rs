@@ -637,7 +637,10 @@ fn touch_needs_more_space() {
         LIGHT.button("Fine for all").high(44.0),
     ]);
     expect("touch", &mut world, &[]);
-    let found = world.scene.problems(Checks { touch: true });
+    let found = world.scene.problems(Checks {
+        touch: true,
+        each: false,
+    });
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!((found[0].kind, found[0].needed), (Kind::Small, 44.0));
     assert_eq!(words(&world, found[0].node), "Fine for a mouse");

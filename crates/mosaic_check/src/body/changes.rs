@@ -11,6 +11,7 @@ use mosaic_syntax::ast;
 use super::Body;
 use super::assigned::Assigned;
 use crate::checker::Checker;
+use crate::decl::Owner;
 use crate::refine::Term;
 
 /// What an expression may change.
@@ -19,7 +20,7 @@ pub(super) struct Changes {
     locals: Vec<LocalId>,
     cells: Vec<CellId>,
     /// It calls or waits for something that may change every state.
-    states: bool,
+    pub states: bool,
 }
 
 impl Changes {
@@ -33,7 +34,7 @@ impl Changes {
         changes
     }
 
-    fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.locals.is_empty() && self.cells.is_empty() && !self.states
     }
 
@@ -71,6 +72,14 @@ impl Finder<'_, '_> {
         let calls = does.calls_value || !does.calls.is_empty();
         assigns || calls || does.waits || does.spawns || does.goes
     }
+
+    /// Whether states may change when somebody calls this function value.
+    fn may_change_when_called(&self, func: FuncId) -> bool {
+        match self.c.funcs[func].owner {
+            Owner::Component(_) | Owner::Service(_) => self.may_change(func),
+            _ => self.c.changes_states(func),
+        }
+    }
 }
 
 impl Visitor for Finder<'_, '_> {
@@ -94,8 +103,11 @@ impl Visitor for Finder<'_, '_> {
                 _ => false,
             },
             // It may be given to a function that calls it.
-            ExprKind::Closure(func, _) => self.c.changes_states(*func),
-            ExprKind::CallService(..) | ExprKind::Emit(..) | ExprKind::Await(_) => true,
+            ExprKind::Closure(func, _) => self.may_change_when_called(*func),
+            ExprKind::CallService(..)
+            | ExprKind::Emit(..)
+            | ExprKind::Await(_)
+            | ExprKind::Reload(_) => true,
             _ => false,
         };
         read::walk_expr(self, e);
@@ -210,7 +222,7 @@ impl Body<'_, '_> {
         term.is_some_and(|term| self.rests_on(term, changes))
     }
 
-    fn changed_terms(&self, changes: &Changes) -> Vec<Term> {
+    pub(super) fn changed_terms(&self, changes: &Changes) -> Vec<Term> {
         let terms = self.frames.last().map(|frame| &frame.terms);
         let locals = changes.locals.iter().filter_map(|l| terms?.get(l));
         let cells = changes.cells.iter().filter_map(|c| self.flow.cell(*c));

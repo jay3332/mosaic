@@ -47,6 +47,7 @@ impl<'a> Body<'_, 'a> {
             self.forget_assigned(&assigned);
         }
         let before = self.flow.fork();
+        let begin = self.begins();
         let block = body;
         let (condition, body, broke) = self.scoped(|b| {
             let condition = b.condition_list(condition, None);
@@ -56,6 +57,12 @@ impl<'a> Body<'_, 'a> {
             (condition, body, broke)
         });
         self.flow.back(before);
+        if self.flow.is_on() {
+            // The text of the body doesn't show all of it.
+            let mut changes = self.changes_of(&condition);
+            changes.add(self.changes_of(&body));
+            self.repeats(&begin, &changes);
+        }
         let is_endless = matches!(condition.kind, ExprKind::Const(Const::Bool(true))) && !broke;
         if is_endless {
             self.starts_without_end(span, block);
@@ -85,7 +92,7 @@ impl<'a> Body<'_, 'a> {
             self.forget_assigned(&assigned);
         }
         let before = self.flow.fork();
-        let (pattern, body) = self.scoped(|b| {
+        let (pattern, body, begin) = self.scoped(|b| {
             let lowered = b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern));
             b.must_always_match(pattern, &lowered, item, false);
             b.name_item(pattern, iter_ast);
@@ -110,12 +117,17 @@ impl<'a> Body<'_, 'a> {
                 // The ends were worked out once, so from the second round on, a variable in them may have another value.
                 b.forget_assigned(&assigned);
             }
+            let begin = b.begins();
             b.frame().loops.push(false);
             let body = b.steps(body);
             b.frame().loops.pop();
-            (lowered.ir, body)
+            (lowered.ir, body, begin)
         });
         self.flow.back(before);
+        if self.flow.is_on() {
+            let changes = self.changes_of(&body);
+            self.repeats(&begin, &changes);
+        }
         let Some(iter) = iter else {
             return;
         };

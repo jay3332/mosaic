@@ -230,10 +230,12 @@ void *mos_foreign_take(mos_foreign f, mos_at at) {
 
 // What C gives to a function stays its own: nobody closes it here. If the program has this handle already, it is the same one.
 static mos_foreign mos_foreign_lent(void *handle, void (*close)(void *handle)) {
-  for (mos_foreign f = mos_newest; f; f = f->older) {
-    if (f->handle == handle && f->close == close) return mos_foreign_keep(f);
-  }
-  return mos_foreign_new(handle, NULL);
+  lock_list();
+  mos_foreign f = mos_newest;
+  while (f && (f->handle != handle || f->close != close)) f = f->older;
+  if (f) mos_keep(f);
+  leave_list();
+  return f ? f : mos_foreign_new(handle, NULL);
 }
 
 void mos_foreign_end(void) {
