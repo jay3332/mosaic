@@ -69,7 +69,7 @@ impl Checker<'_> {
         };
         let def = self.funcs[func].def;
         let uses = self.index.references.iter().filter(|(span, to)| {
-            *to == def && self.project.files[FileIx(span.file.0)].package == root
+            Some(*to) == def && self.project.files[FileIx(span.file.0)].package == root
         });
         let first = uses
             .map(|(span, _)| *span)

@@ -348,7 +348,7 @@ impl<'a> Body<'_, 'a> {
         let vars = self.loop_vars();
         let items = match state.loops.is_empty() {
             true => None,
-            false => self.items_of(&vars, name.span, number, state),
+            false => self.values_of_loops(&vars, name.span, number, state),
         };
         let is_wrong = !state.loops.is_empty() && items.is_none();
         let comp = self.c.part_of_app(state.app, name, module, Sort::Made);
@@ -443,7 +443,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Makes the constant with what each page gets from the loops: the value of the only name, or a tuple.
-    fn items_of(
+    fn values_of_loops(
         &mut self,
         vars: &[VarId],
         span: Span,

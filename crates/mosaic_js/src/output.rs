@@ -324,8 +324,8 @@ fn with_screens(
     let mut places = vec!["/"];
     let fixed = fixed.into_iter().flat_map(|route| &route.places);
     places.extend(fixed.map(|place| &**place).filter(|place| *place != "/"));
-    let files = program.app.iter().flat_map(|app| &app.files);
-    let files: Vec<&str> = files
+    let own_files = program.app.iter().flat_map(|app| &app.files);
+    let own_files: Vec<&str> = own_files
         .flat_map(|file| &file.places)
         .map(|place| &**place)
         .collect();
@@ -345,7 +345,7 @@ fn with_screens(
     }
     let stills = screens.iter().flatten().flat_map(|screen| &screen.still);
     let mut lost: Vec<&String> = stills.flat_map(|still| &still.leads_to).collect();
-    lost.retain(|address| !has_page(address, home, &places) && !has_page(address, home, &files));
+    lost.retain(|address| !has_page(address, home, &places) && !has_page(address, home, &own_files));
     lost.sort_unstable();
     lost.dedup();
     let reasons = |is_site: bool| {
