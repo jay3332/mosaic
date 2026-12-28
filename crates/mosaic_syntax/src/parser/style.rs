@@ -249,8 +249,16 @@ impl Parser<'_> {
         }
         let next = self.nth_token(1);
         let same_line = !next.newline_before;
-        let is_token = self.tok.kind.is_word() && matches!(next.kind, T::Eq | T::Colon);
-        let is_group = self.tok.kind.is_name() && next.kind == T::LBrace;
+        // `color: { … }`, as in JavaScript
+        let is_object = outer
+            && same_line
+            && self.tok.kind.is_name()
+            && matches!(next.kind, T::Eq | T::Colon)
+            && self.nth(2) == T::LBrace
+            && !self.nth_token(2).newline_before;
+        let is_token =
+            self.tok.kind.is_word() && matches!(next.kind, T::Eq | T::Colon) && !is_object;
+        let is_group = self.tok.kind.is_name() && next.kind == T::LBrace || is_object;
         let is_use = self.at(T::Use) && same_line && next.kind.is_name();
         if modifiers.start.is_some() && (is_token || is_group || is_use) {
             self.odd_modifiers(false);
@@ -278,6 +286,9 @@ impl Parser<'_> {
             }
             let name = self.ident();
             self.declare(name, Case::Snake, "token group");
+            if is_object {
+                self.sign_of_group(open);
+            }
             if !same_line {
                 self.group_on_next_line();
             }
@@ -336,6 +347,27 @@ impl Parser<'_> {
             }));
             self.eat(T::Comma);
         }
+    }
+
+    /// `color: { … }`, at the sign.
+    #[cold]
+    fn sign_of_group(&mut self, open: usize) {
+        let sign = self.tok.span;
+        let glued = self.nth_token(1).span.start == sign.end;
+        let edit = self.edit(self.prev.span.end, sign.end, if glued { " " } else { "" });
+        self.grouped(
+            open,
+            Diagnostic::error(
+                "syntax.unexpected",
+                sign,
+                format!(
+                    "nothing stands between the name of a group and its `{{`, so {} doesn't belong here",
+                    self.found_text()
+                ),
+            )
+            .fix_edits(FixStatus::Certain, "remove it", vec![edit]),
+        );
+        self.bump();
     }
 
     /// `color` with its `{` on the next line.

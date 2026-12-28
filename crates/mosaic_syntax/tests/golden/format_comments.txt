@@ -629,3 +629,141 @@ component C {
     },
   )
 }
+
+=== three slashes behind a comma or a semicolon, which document nothing
+; /// start
+enum A {
+  case a
+  , /// one
+  case b // two
+  , /// three
+  case c // four
+  ; /// five
+  /// Six.
+  case d
+}
+enum B { ; /// one
+  case a }
+struct C {
+  a: int /* one
+    two */, /// three
+  b: int // four
+  ; /// five
+  func c() {} // six
+  ; /// seven
+  func d() {}
+} // eight
+; /// nine
+func f(
+  a: int // one
+  , /// two
+  b: int) {}
+---
+; /// start
+enum A {
+  case a /// one
+  case b // two
+  ; /// three
+  case c // four
+  ; /// five
+  /// Six.
+  case d
+}
+enum B { ; /// one
+  case a
+}
+struct C {
+  a: int /* one
+    two */ /// three
+  b: int // four
+  ; /// five
+  func c() {} // six
+  ; /// seven
+  func d() {}
+} // eight
+; /// nine
+func f(
+  a: int, // one
+  /// two
+  b: int,
+) {}
+
+=== a comment after another one at the start of a line
+/* one */ // two
+func f() {
+  /* three */ // four
+  g()
+  match a {
+    /* five
+     */ // six
+    case b => c
+  }
+}
+---
+/* one */ // two
+func f() {
+  /* three */ // four
+  g()
+  match a {
+    /* five
+     */ // six
+    case b => c
+  }
+}
+
+=== behind a type with parameters
+struct A { a: List<int> /* one */  b: Map<int, int> /* two */, c: int }
+---
+struct A { a: List<int> /* one */, b: Map<int, int> /* two */, c: int }
+
+=== between imports with semicolons
+import b; // one
+import c.{A}; /// two
+import a /* three */;
+// four
+import d; /* five */ func f() {}
+---
+import a /* three */
+import b // one
+import c.{A} /// two
+// four
+import d
+
+/* five */ func f() {}
+
+=== with a comma or semicolon on the next line, which is no empty line
+const a = [
+  1 // one
+  ,
+  2]
+enum A {
+  case a // two
+  ,
+  case b
+  ,
+
+  case c
+}
+func f() {
+  a() // three
+  ;
+  b()
+  ;
+  c()
+}
+---
+const a = [
+  1, // one
+  2,
+]
+enum A {
+  case a // two
+  case b
+
+  case c
+}
+func f() {
+  a() // three
+  b()
+  c()
+}
