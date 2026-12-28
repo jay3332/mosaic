@@ -281,6 +281,38 @@ theme Sun {
 }
 "#,
     ),
+    warning(
+        "theme.contrast_used",
+        "A component of the library is hard to read with this theme",
+        "A theme that doesn't extend `Base` gives only some colors, and components of the library take the others from `Base`. Together they can be hard to read. Give the color that the message names a value of your own, or let the theme extend `Base`, whose colors fit each other.",
+        r#"
+import std.ui.{EmptyState}
+
+theme Ink {
+  color {
+    surface = #b9c4d8
+    text = #101a30
+  }
+}
+
+app Notes {
+  theme = Ink
+  window Main(title: "Notes") { EmptyState("No notes yet") }
+}
+"#,
+        r#"
+import std.ui.{Base, EmptyState}
+
+theme Ink: Base {
+  look { hue = 225.0  tint = 2.0 }
+}
+
+app Notes {
+  theme = Ink
+  window Main(title: "Notes") { EmptyState("No notes yet") }
+}
+"#,
+    ),
     error(
         "theme.cycle",
         "The token needs its own value",

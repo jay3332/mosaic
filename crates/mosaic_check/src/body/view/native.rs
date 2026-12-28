@@ -26,7 +26,7 @@ impl Checker<'_> {
     }
 
     /// What something takes besides what it declares: for a gesture, that is nothing.
-    pub(super) fn every_of(&self, sig: &ViewSig) -> Arc<ViewSig> {
+    pub(crate) fn every_of(&self, sig: &ViewSig) -> Arc<ViewSig> {
         match sig.target {
             ViewTarget::Gesture(_) => nothing(),
             _ => self.every_view(),

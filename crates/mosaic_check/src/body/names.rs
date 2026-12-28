@@ -10,7 +10,7 @@ use super::{Body, LocalName, VarId};
 use crate::checker::{GlobalState, Mention};
 use crate::comps::Change;
 use crate::comps::{CodeRole, InstanceKind, InstanceName, Sort};
-use crate::decl::{Def, Entry, ModuleId, Needed, OtherId, TypeDef};
+use crate::decl::{Def, Entry, Inside, Needed, OtherId, TypeDef};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName};
 
@@ -39,7 +39,7 @@ enum Named {
 
 /// Something before a `.` that isn't a value.
 pub(super) enum Prefix {
-    Module(ModuleId),
+    Module(Inside),
     Type(TypeOrName),
     Service(ServiceId),
     /// A component, for its events.
@@ -202,7 +202,7 @@ impl<'a> Body<'_, 'a> {
         if name == crate::syms::sym().self_type {
             return self.scope.this.map(Named::Param);
         }
-        if crate::collect::is_reserved(name) {
+        if crate::collect::is_reserved(name, self.c.is_strict()) {
             return self.c.lookup(module, name).map(Named::Entry);
         }
         if let Some(theme) = self.theme {
@@ -262,12 +262,16 @@ impl<'a> Body<'_, 'a> {
                 return Some(Named::Window);
             }
         }
-        if let Some(entry) = own.or_else(|| self.c.prelude.get(&name).copied()) {
+        if let Some(entry) = own.or_else(|| self.c.known_in(module).get(&name).copied()) {
             return Some(Named::Entry(entry));
         }
         // Functions see the tokens of the place that calls them.
         if self.c.knows_group(module, name) {
             return Some(Named::Group(name));
+        }
+        // Tests and the app have nothing to say with that they need a service. Others hear that they have to.
+        if let Some(entry) = self.c.behind_words.get(&name).copied() {
+            return Some(Named::Entry(entry));
         }
         // Nobody sees the private names of another module, so they take nothing away from the ones here.
         let kept = self.instance_name(name).filter(|found| self.is_kept(found));
@@ -292,11 +296,8 @@ impl<'a> Body<'_, 'a> {
         match (self.find(first)?, name) {
             (Named::Entry(entry), None) => Some((entry.def, 0)),
             (Named::Entry(entry), Some(name)) => {
-                let Def::Module(module) = entry.def else {
-                    return None;
-                };
-                let entry = self.c.modules[module].names.get(&name)?;
-                entry.import.is_none().then_some((entry.def, 0))
+                let entry = self.c.item_in(entry.def.inside()?, name)?;
+                Some((entry.def, 0))
             }
             (Named::Instance(member), None) => {
                 let InstanceKind::Func(func) = member.kind else {
@@ -311,9 +312,9 @@ impl<'a> Body<'_, 'a> {
 
     /// Whether `group.name` is a token, also if a member of the component has the name of the group. A service has no tokens, so its own members are meant.
     pub(super) fn names_token(&mut self, group: Symbol, name: Symbol) -> bool {
-        let tokens = self.c.tokens.groups.get(&group);
-        tokens.is_some_and(|tokens| tokens.contains_key(&name))
-            && self.c.knows_group(self.env.module, group)
+        let module = self.env.module;
+        self.c.known_token(module, group, name).is_some()
+            && self.c.knows_group(module, group)
             && match self.find(group) {
                 Some(Named::Group(_)) => true,
                 Some(Named::Instance(_)) => self.has_facts(),
@@ -336,7 +337,7 @@ impl<'a> Body<'_, 'a> {
     /// What a name stands for that is called. `int(2.5)` stays a conversion after `let int = 1`, which is wrong by itself.
     /// A call of a service makes one, so it doesn't need a `consume`.
     pub(super) fn named_in_call(&mut self, name: Ident) -> Target<'a> {
-        if crate::collect::is_reserved(name.name)
+        if crate::collect::is_reserved(name.name, self.c.is_strict())
             && let Some(Named::Var(var)) = self.find(name.name)
             && !matches!(self.c.kind(self.vars[var].ty), Ty::Func { .. })
             && let Some(entry) = self.c.lookup(self.env.module, name.name)
@@ -355,7 +356,7 @@ impl<'a> Body<'_, 'a> {
         let ast::ExprKind::Name(symbol) = object.kind else {
             return None;
         };
-        if !crate::collect::is_reserved(symbol) {
+        if !crate::collect::is_reserved(symbol, self.c.is_strict()) {
             return None;
         }
         let Some(Named::Var(var)) = self.find(symbol) else {
@@ -512,8 +513,8 @@ impl<'a> Body<'_, 'a> {
         {
             self.hidden_by_group(group, hidden, span)
         } else {
-            let tokens = self.c.tokens.groups[&group].keys();
-            match tokens.map(|n| n.as_str()).min() {
+            let tokens = self.c.known_tokens(self.env.module, group);
+            match tokens.iter().map(|(name, _)| name.as_str()).min() {
                 Some(first) => diagnostic.note(format!("a token is written as `{group}.{first}`")),
                 None => diagnostic,
             }
@@ -555,15 +556,17 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// `color.accent`
-    pub(super) fn token(&mut self, group: Symbol, name: Ident) -> Target<'a> {
+    pub(super) fn token(&mut self, group: Ident, name: Ident) -> Target<'a> {
         if name.name == Symbol::EMPTY {
             return Target::Error;
         }
-        self.tokens_here(name.span, group);
-        let Some(id) = self.c.tokens.groups[&group].get(&name.name).copied() else {
-            self.c.unknown_token(group, name);
+        self.tokens_here(name.span, group.name);
+        let module = self.env.module;
+        let Some(id) = self.c.known_token(module, group.name, name.name) else {
+            self.c.unknown_token(module, group, name, self.theme);
             return Target::Error;
         };
+        self.c.uses_token(module, id);
         let def = self.c.tokens.infos[id].def;
         self.c.index.refer(name.span, def);
         if !self.has_theme(name.span) {
@@ -808,7 +811,7 @@ impl<'a> Body<'_, 'a> {
         };
         match self.find(*symbol)? {
             Named::Entry(Entry {
-                def: Def::Module(_) | Def::Other(_),
+                def: Def::Module(_) | Def::Public(_) | Def::Other(_),
                 ..
             }) => self.prefix(e),
             _ => None,
@@ -817,7 +820,8 @@ impl<'a> Body<'_, 'a> {
 
     fn entry_prefix(&mut self, entry: Entry, name: Ident, whole: Span) -> Option<Prefix> {
         let prefix = match entry.def {
-            Def::Module(module) => Prefix::Module(module),
+            Def::Module(id) => Prefix::Module(Inside::Module(id)),
+            Def::Public(id) => Prefix::Module(Inside::Public(id)),
             Def::Type(def) => Prefix::Type(self.type_named(def)),
             Def::Error => Prefix::Error,
             Def::Service(id) if self.test.is_some() => Prefix::Service(id),
@@ -839,7 +843,7 @@ impl<'a> Body<'_, 'a> {
                 Prefix::Error
             }
             Def::Func(func) if self.c.lang.asset == Some(func) => {
-                Prefix::Module(self.c.lang.asset_members?)
+                Prefix::Module(Inside::Module(self.c.lang.asset_members?))
             }
             // The name of a theme is a value.
             Def::Other(id) if self.c.themes.by_item.contains_key(&id) => return None,

@@ -20,8 +20,8 @@ pub(crate) fn used_icons(project: &Project) -> Vec<(FileId, Parsed)> {
     let text = |file| &*project.sources.file(file).text;
     let mut words: Set<&str> = OF_STD.iter().copied().collect();
     for file in project.files().filter(|file| !project.is_std(*file)) {
-        // The list of all icons names each of them.
-        if text(file).contains("std.icons.all") {
+        // The module with all icons names each of them.
+        if text(file).contains("std.icons") {
             return Vec::new();
         }
         let is_other = |c: char| !c.is_ascii_alphanumeric() && c != '_';

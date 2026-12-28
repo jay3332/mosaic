@@ -103,6 +103,8 @@ use mosaic_syntax::ast;
 pub(crate) use call::unit_word;
 pub(crate) use content::limited;
 pub(crate) use crosswise::Order;
+#[cfg(test)]
+pub(crate) use instance::FACTS;
 pub(crate) use meant::{COLORS, is_color_name};
 pub(crate) use proof::has_errors;
 pub(crate) use simple::{Default as DefaultValue, is_literal};
@@ -369,6 +371,8 @@ pub(crate) struct Body<'c, 'a> {
     needs_wrong: bool,
     /// Names that were reported as unknown in this code.
     unknown: Set<Symbol>,
+    /// What is called to show a view, which is a component if nothing has its name.
+    view_called: Option<Span>,
     /// The next expression can be a call that starts a task.
     task_ok: bool,
     /// Where an `await` or `spawn` starts that is a statement.
@@ -453,6 +457,7 @@ impl<'c, 'a> Body<'c, 'a> {
             theme: None,
             needs_wrong: false,
             unknown: Set::default(),
+            view_called: None,
             task_ok: false,
             statement: None,
             not_first: None,

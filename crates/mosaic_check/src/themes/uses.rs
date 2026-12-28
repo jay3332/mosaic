@@ -108,6 +108,7 @@ impl<'a> Checker<'a> {
             ast: None,
             module: info.module,
             theme,
+            declared_by: vec![theme],
             def,
             is_open: false,
         });

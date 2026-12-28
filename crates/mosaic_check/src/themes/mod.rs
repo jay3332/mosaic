@@ -1,6 +1,6 @@
 //! Themes: what each one says itself, what it takes from the one that it extends, and which of them the program uses.
 //!
-//! [`Checker::declare_tokens`] numbers all themes, `Base` first and each one after the theme that it extends, so that names
+//! [`Checker::declare_tokens`] numbers all themes, `Plain` first and each one after the theme that it extends, so that names
 //! of themes are values from then on. The rest happens in steps of their own:
 //!
 //! - `values`: the code of values and functions, and what every theme gives to every token in the end.
@@ -65,7 +65,7 @@ pub(crate) struct ThemeInfo<'a> {
     /// Its declaration. `None` for the dark or light form of another one.
     pub item: Option<OtherId>,
     pub module: ModuleId,
-    /// The theme that it extends. Only `Base` has none.
+    /// The theme that it extends. Only `Plain` has none.
     pub base: Option<ThemeId>,
     /// Its own values.
     pub tokens: Map<TokenId, &'a ast::ThemeToken>,
@@ -121,13 +121,10 @@ impl<'a> Checker<'a> {
         number
     }
 
-    /// The theme that a theme extends, with a report if its name is wrong. Then it extends `Base`.
+    /// The theme that a theme extends, with a report if its name is wrong. Then it extends the usual one.
     fn extended(&mut self, id: OtherId, theme: &'a ast::Theme) -> Option<ThemeId> {
-        let base = self.prelude.get(&Symbol::new("Base")).copied();
-        let base = base.and_then(|entry| match entry.def {
-            Def::Other(base) if base != id => self.themes.by_item.get(&base).copied(),
-            _ => None,
-        });
+        let number = |c: &Self, of: Option<OtherId>| c.themes.by_item.get(&of?).copied();
+        let base = number(self, self.usual_parent(id));
         let Some(path) = &theme.base else {
             return base;
         };
@@ -135,9 +132,14 @@ impl<'a> Checker<'a> {
         let (first, last) = (path.parts.first()?, path.parts.last()?);
         if path.parts.len() == 1 && self.lookup(module, first.name).is_none() {
             self.unknown_theme(*first, module);
-            return base;
+            // One of the library that isn't imported is known all the same.
+            return number(self, self.theme_base(id)).or(base);
         }
-        let Some(entry) = self.path_entry(path, module, Wanted::Value) else {
+        let wanted = match self.is_strict() {
+            true => Wanted::Theme,
+            false => Wanted::Value,
+        };
+        let Some(entry) = self.path_entry(path, module, wanted) else {
             return base;
         };
         let Def::Other(other) = entry.def else {
@@ -182,7 +184,7 @@ impl<'a> Checker<'a> {
                 _ => None,
             });
         let known = known.collect();
-        self.unknown_of(name, module, "theme", known);
+        self.unknown_of(name, module, Wanted::Theme, known);
     }
 
     fn not_a_theme(&mut self, def: Def, name: Ident) {
@@ -331,7 +333,7 @@ impl<'a> Checker<'a> {
 
     /// The type `Theme`.
     pub fn theme_ty(&mut self) -> Option<TyId> {
-        match self.prelude.get(&Symbol::new("Theme"))?.def {
+        match self.library_item("Theme")?.def {
             Def::Type(TypeDef::Opaque(decl)) => Some(self.opaque(decl, Vec::new())),
             _ => None,
         }

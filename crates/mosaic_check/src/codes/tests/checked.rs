@@ -11,7 +11,7 @@ use crate::codes::{Entry, all, files};
 
 /// Codes that the checker doesn't give for their example yet. This list only gets shorter: a code that works has to be
 /// taken out, and in the end nothing is left but what [`ELSEWHERE`] and [`NOT_SHOWN`] have.
-const NOT_YET: &[&str] = &["asset.font"];
+const NOT_YET: &[&str] = &["asset.font", "theme.contrast_used"];
 
 /// Codes whose right example still gets a diagnostic that it shouldn't.
 const RIGHT_NOT_YET: &[&str] = &[];

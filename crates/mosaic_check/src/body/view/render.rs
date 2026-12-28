@@ -191,6 +191,7 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic);
             return None;
         };
+        self.view_called = Some(call.callee.span);
         let (target, given) = self.call_head(call, inner.span, None);
         let id = match target {
             Target::Other(id) if self.c.others[id].is_view() => id,
@@ -438,7 +439,7 @@ impl<'a> Body<'_, 'a> {
 impl crate::checker::Checker<'_> {
     /// `TestView<E>`
     pub fn test_view(&mut self, events: TyId) -> Option<TyId> {
-        let entry = self.prelude.get(&Symbol::new("TestView"))?;
+        let entry = self.library_item("TestView")?;
         let Def::Type(TypeDef::Opaque(decl)) = entry.def else {
             return None;
         };

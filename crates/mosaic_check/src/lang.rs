@@ -84,7 +84,7 @@ pub(crate) struct Lang {
 impl Checker<'_> {
     /// Finds what the language itself refers to in the standard library.
     pub fn well_known(&mut self) {
-        let entries: Vec<(Symbol, Def)> = self.prelude.iter().map(|(n, e)| (*n, e.def)).collect();
+        let entries: Vec<(Symbol, Def)> = self.library.iter().map(|(n, e)| (*n, e.def)).collect();
         let lang = &mut self.lang;
         for (name, def) in entries {
             match def {

@@ -238,7 +238,7 @@ impl<'a> Checker<'a> {
             let views = views.filter(|o| o.module == module || self.modules[o.module].is_std);
             let names = views.map(|o| self.index.definitions[o.def].name.as_str());
             let names = names.collect();
-            self.unknown_of(*name, module, "component", names);
+            self.unknown_of(*name, module, Wanted::View, names);
             return None;
         }
         let entry = self.path_entry(path, module, Wanted::Value)?;
@@ -258,16 +258,24 @@ impl<'a> Checker<'a> {
         &mut self,
         name: Ident,
         module: ModuleId,
-        what: &str,
+        wanted: Wanted,
         known: Vec<&'static str>,
     ) {
         if name.name == Symbol::EMPTY {
             return;
         }
-        if self.is_elsewhere(name.name, module) {
-            self.unknown_name(name, module, Wanted::Value, &[]);
+        let kind = match self.is_strict() {
+            true => wanted,
+            false => Wanted::Value,
+        };
+        if self.is_elsewhere(name.name, module, kind) {
+            self.unknown_name(name, module, kind, &[]);
             return;
         }
+        let what = match wanted {
+            Wanted::View => "component",
+            _ => wanted.what(),
+        };
         let mut diagnostic = Diagnostic::error(
             "name.unknown",
             name.span,
@@ -383,7 +391,7 @@ impl<'a> Checker<'a> {
             format!("there is no template `{}` for `{of}`", name.name),
         );
         if all.is_nothing() {
-            diagnostic = match self.with_import_of_used(diagnostic, name.name, module) {
+            diagnostic = match self.with_import_of_used(diagnostic, name, module) {
                 Ok(done) => return self.report(done),
                 Err(diagnostic) => *diagnostic,
             };

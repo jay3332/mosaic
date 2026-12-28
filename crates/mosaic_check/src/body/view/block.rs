@@ -166,6 +166,7 @@ impl<'a> Body<'_, 'a> {
             }
             ast::ExprKind::Call(call) if is_path(&call.callee) => {
                 self.enter(Ret::Nothing, false);
+                self.view_called = Some(call.callee.span);
                 let (target, given) = self.apart(|b| b.call_head(call, e.span, None));
                 if let super::super::members::Target::Other(id) = target
                     && self.c.others[id].is_view()

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use mosaic_base::{FileId, Span, Symbol};
-use mosaic_check::Project;
+use mosaic_check::{Project, add_import};
 use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::{Ident, Item, ItemKind};
 use mosaic_tools::declarations::first_sentence;
@@ -17,7 +17,7 @@ pub fn paths(project: &Project, own: FileId, before: &[Symbol]) -> Vec<Entry> {
     // Whether a path is a module, or only a folder of some.
     let mut found: BTreeMap<String, (bool, Option<FileId>)> = BTreeMap::new();
     for file in project.files().filter(|file| *file != own) {
-        let Some(path) = project.import_path(file, own) else {
+        let Some(path) = project.path_from(file, own) else {
             continue;
         };
         let mut parts = path.split('.');
@@ -60,7 +60,7 @@ pub fn names(project: &Project, own: FileId, path: &[Symbol], at: Span) -> Vec<E
     let path = path.join(".");
     let mut files = project.files();
     let file = files.find(|file| {
-        *file != own && project.import_path(*file, own).as_deref() == Some(path.as_str())
+        *file != own && project.path_from(*file, own).as_deref() == Some(path.as_str())
     });
     let Some(file) = file else {
         return Vec::new();
@@ -173,7 +173,7 @@ pub fn elsewhere<'a>(
             if !fits || fuzzy::score(typed, name.name.as_str()).is_none() {
                 continue;
             }
-            let path = path.get_or_insert_with(|| project.import_path(file, own));
+            let path = path.get_or_insert_with(|| project.path_from(file, own));
             if let Some(path) = path {
                 found.push(Found {
                     name,
@@ -196,46 +196,7 @@ pub fn with_import(document: &Parsed, text: &str, found: &Found, file: FileId) -
         "" => head,
         docs => format!("{}\n\n{head}", first_sentence(docs)),
     });
-    let (at, text) = import(document, text, &found.path, found.name.name.as_str(), file);
-    entry.import = Some((at, text, found.path.clone()));
+    let edit = add_import(text, document, file, &found.path, found.name.name.as_str());
+    entry.import = Some((edit.span, edit.text, found.path.clone()));
     entry
-}
-
-/// The change of a document that imports a name.
-pub fn import(
-    document: &Parsed,
-    text: &str,
-    path: &str,
-    name: &str,
-    file: FileId,
-) -> (Span, String) {
-    let items = &document.module.items;
-    let mut last = None;
-    for item in items {
-        let ItemKind::Import(import) = &item.kind else {
-            continue;
-        };
-        last = Some(item);
-        let parts: Vec<&str> = import.path.iter().map(|part| part.name.as_str()).collect();
-        if parts.join(".") == path
-            && let Some(names) = &import.names
-            && let Some(end) = names.last()
-        {
-            let end = end.alias.unwrap_or(end.name).span;
-            return (end.at_end(), format!(", {name}"));
-        }
-    }
-    let line = format!("import {path}.{{{name}}}");
-    if let Some(last) = last {
-        return (last.span.at_end(), format!("\n{line}"));
-    }
-    // Below the description of the module.
-    let lines = text.split_inclusive('\n');
-    let docs = lines.take_while(|line| line.starts_with("//!"));
-    let docs: usize = docs.map(str::len).sum();
-    let at = Span::new(file, docs as u32, docs as u32);
-    match docs {
-        0 => (at, format!("{line}\n\n")),
-        _ => (at, format!("\n{line}\n")),
-    }
 }
