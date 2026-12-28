@@ -17,10 +17,13 @@
 | A setting that acts at once | `Switch` | A switch that needs "Save" |
 | One of 2 to 5 short choices | `Segments`, or `RadioGroup` when they need explaining: `row:` shows a view for each | `Select` |
 | One of up to about 15, one of many | `Select`, `Combobox`. In each row of a table `Select(use Quiet, use Small, hide_label: true, …)` | `Select` with 200 entries |
+| Several of many, or several that people type, such as labels and addresses | `ChipField(label, options: all, name: l => l.name, value: bind chosen)`. `make: text => …` takes new ones | A `Checkbox` for each of 50 |
 | One of many, always in sight, beside its details | `ListBox` | |
 | A date, a time of day | `DateField`, `Calendar`, `TimeField`, which also takes "930" or "9:30 pm" from the keyboard. `clear: () => due = none` lets people take it away, `allowed: d => …` leaves days out | Number fields |
+| From one day to another | `DateRangeField("Period", value: bind period)` with a `DateRange?`; `presets:` for "Last 7 days" | Two `DateField`s that can contradict each other |
 | An amount where the exact number doesn't matter | `Slider`, for an `int`, a `float`, a `px` or a `Duration` | |
 | Several actions behind one button | `MenuButton(icon: .ellipsis, label: "More", hide_label: true)` with `MenuItem`s; `shows:` for something else than the label | |
+| Actions for what is under the pointer | `on context_menu => open = true` and `if open { Menu(at_pointer: true, on close => open = false) { … } }`; `Submenu("Move to") { … }` in it. Offer the same in a `MenuButton` | |
 | Something needs an answer first | `Dialog` | |
 | A longer side task | `Sheet`, which comes from below on a phone, where a `Dialog` stays in the middle | A dialog that scrolls |
 | Details of something in the content: a thread, an invoice | `DetailLayout(title: …, open: …, details: …, on close => …) { … }` | A column on wide windows and a `Sheet` on narrow ones, by hand |

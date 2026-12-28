@@ -637,6 +637,285 @@ export component Combobox<T: Equatable> {
   }
 }
 
+/// What the list of a `ChipField` offers: something that is there, or what was typed.
+enum Offer<T> {
+  case found(option: T)
+  case made(text: string)
+}
+
+/// Several things in one field, such as labels, people or addresses. Each one is a chip, and what is typed after them finds the next one.
+///
+/// `ChipField("Labels", options: labels, name: l => l.name, value: bind chosen)` chooses among those that are there. With `make`, new ones can
+/// be typed: `ChipField("Labels", name: l => l, make: text => text, value: bind labels)`.
+export component ChipField<T: Equatable> {
+  /// What is chosen here, above the field.
+  property label: Words
+  /// What can be found and chosen. Those that are chosen already aren't offered again.
+  property options: List<T> = []
+  /// The words for one of them.
+  property name: (T) -> Words
+  /// The chosen ones, in the order of their chips.
+  property value: List<T>
+  /// Makes one out of what was typed, or `none` if that isn't one: `make: text => if text.contains("@") { text } else { none }`. Without it, only `options`
+  /// can be chosen. A comma ends one, so several can be pasted at once.
+  property make: ((string) -> T?)? = none
+  /// Shown while nothing is chosen.
+  property placeholder: Words = ""
+  /// A line of help below it.
+  property hint: Words = ""
+  /// What is wrong; empty when it is fine. It replaces the hint.
+  property error: Words = ""
+  /// Keeps the label for assistive technology only.
+  property hide_label: bool = false
+  /// Most options shown at once.
+  property limit: int = 50
+  /// One was added or taken away. `value: bind labels` stores them.
+  event change(value: List<T>)
+  consume focus
+  state typed = ""
+  state open = false
+  state at = 0
+  state scrolled = 0px
+  state list_height = 0px
+  state field_width = 0px
+  computed found: List<T> = if open {
+    search(options.filter(option => !value.contains(option)), typed, name).take(limit)
+  } else {
+    []
+  }
+  computed offers: List<Offer<T>> = found
+    .map(option => Offer.found(option))
+    .concat(if open && make != none && typed.trim() != "" && !is_known(typed) {
+      [Offer.made(typed.trim())]
+    } else {
+      []
+    })
+
+  func is_known(text: string) -> bool {
+    let words = text.trim().lower()
+    return options.concat(value).any(option => name(option).lower() == words)
+  }
+  /// The one that is meant by its whole name, or that `make` makes of it.
+  func meant(text: string) -> T? {
+    let words = text.trim().lower()
+    if words == "" { return none }
+    if let option = options.find(option => name(option).lower() == words) { return option }
+    let make = make else { return none }
+    return make(text.trim())
+  }
+  func add(option: T) {
+    typed = ""
+    at = 0
+    if !value.contains(option) { change(value.concat([option])) }
+  }
+  func take(offer: Offer<T>) {
+    match offer {
+      case .found(option) => add(option)
+      case .made(text) => if let option = meant(text) { add(option) }
+    }
+  }
+  func remove(index: int) {
+    change(value.enumerated().filter(entry => entry.0 != index).map(entry => entry.1))
+    // The next one takes its place, and after the last one there is the text.
+    if index < value.count - 1 { focus.to("chip $index") } else { focus.to("text") }
+  }
+  /// Takes everything that ends in a comma or a line, and leaves the rest.
+  func type_text(text: string) {
+    open = true
+    at = 0
+    let parts = text.replace("\n", ",").split(",")
+    if make == none || parts.count == 1 {
+      typed = text
+      return
+    }
+    var all = value
+    var rest: List<string> = []
+    for (i, part) in parts.enumerated() {
+      if i == parts.count - 1 {
+        rest.push(part.trim_start())
+      } else if let option = meant(part) {
+        if !all.contains(option) { all.push(option) }
+      } else if part.trim() != "" {
+        rest.push(part.trim())
+      }
+    }
+    typed = rest.join(", ")
+    if all != value { change(all) }
+  }
+
+  Field(
+    label: if hide_label { "" } else { label },
+    hint: hint,
+    error: error,
+    named: true,
+    on label_click => focus.to("text"),
+  ) {
+    Flow(
+      use Outline(wrong: error != ""),
+      role: .group,
+      label: label,
+      min_height: control.height,
+      pad_x: space.xs,
+      pad_y: space.xs,
+      gap: space.xs,
+      on resize(size) => field_width = size.width,
+      on pointer_down => focus.to("text"),
+      // What a chip doesn't take comes here, too.
+      on key(k) {
+        if k.is(.down) {
+          if open { at = min(at + 1, max(offers.count - 1, 0)) } else { open = true }
+        } else if k.is(.up) && open {
+          at = max(at - 1, 0)
+        } else if k.is(.enter) && typed.trim() != "" {
+          if let offer = offers.get(at) { take(offer) }
+        } else if k.is(.enter) && open && at > 0 {
+          if let offer = offers.get(at) { take(offer) }
+        } else if k.is(.escape) && open {
+          open = false
+        } else if k.is(.backspace) && typed == "" && !value.is_empty {
+          change(value.take(value.count - 1))
+        } else if k.leads_back(direction) && typed == "" && !value.is_empty {
+          focus.to("chip ${value.count - 1}")
+        } else {
+          return false
+        }
+        return true
+      },
+      on blur {
+        // Nobody has to press Enter after the last one.
+        if let option = meant(typed) { add(option) }
+        open = false
+      },
+    ) {
+      for (i, option) in value.enumerated() key i {
+        Chip(
+          id: "chip $i",
+          text: name(option),
+          on remove => remove(i),
+          on go(steps) {
+            let to = i + steps
+            if to >= value.count {
+              focus.to("text")
+            } else if to >= 0 {
+              focus.to("chip $to")
+            }
+          },
+        )
+      }
+      TextInput(
+        id: "text",
+        label: label,
+        hint: if error == "" { hint } else { error },
+        value: typed,
+        placeholder: if value.is_empty { placeholder } else { "" },
+        placeholder_color: color.text_muted,
+        color: color.text,
+        focus_ring: .clear,
+        fill: true,
+        min_width: 80px,
+        height: control.height - 2 * space.xs - 2px,
+        pad_x: space.xs,
+        expanded: open && !offers.is_empty,
+        on focus => open = true,
+        on change(text) => type_text(text),
+      )
+      if open && !offers.is_empty {
+        Layer(
+          anchor: .below,
+          gap: space.xs,
+          width: .hug,
+          pad_end: space.sm,
+          min_width: field_width + space.sm,
+          max_width: max(field_width, widest_list) + space.sm,
+          transform_origin: .top_start,
+          enter: Transition(opacity: 0%, scale: 0.97),
+          exit: .fade,
+          on dismiss => open = false,
+          // The field keeps the keyboard.
+          on pointer_down => focus.to("text"),
+        ) {
+          EntryPanel(on scroll(top) => scrolled = top) {
+            Column(
+              role: .list_box,
+              label: label,
+              focus_group: .vertical,
+              on resize(size) => list_height = size.height,
+            ) {
+              for (i, offer) in offers.enumerated() key i {
+                Row(
+                  use Entry(marked: i == at),
+                  role: .option,
+                  selected: i == at,
+                  tab_index: -1,
+                  // The list can't be scrolled from here, so the marked one stays at its edge.
+                  sticky: if i != at {
+                    .off
+                  } else if list_height * i / offers.count < scrolled {
+                    .top
+                  } else {
+                    .bottom
+                  },
+                  z: if i == at { 1 } else { 0 },
+                  on pointer_move => at = i,
+                  on click => take(offer),
+                ) {
+                  match offer {
+                    case .found(option) => EntryText(name(option), query: typed)
+                    case .made(text) => Text("Add “$text”", overflow: .ellipsis)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/// One of the things in a `ChipField`. It has the keyboard itself, and Backspace takes it away.
+component Chip {
+  property text: Words
+  event remove()
+  /// An arrow key leads to the one before or after it.
+  event go(steps: int)
+  Row(
+    role: .button,
+    label: "Remove $text",
+    focusable: true,
+    tab_index: -1,
+    height: control.height - 2 * space.xs - 2px,
+    max_width: 100%,
+    pad_start: space.sm,
+    pad_end: space.xs,
+    gap: space.xs,
+    radius: radius.sm,
+    background: color.surface_sunken,
+    color: color.text,
+    font: font.small,
+    cursor: .pointer,
+    animate: motion.quick,
+    when hovered { set background = color.surface_sunken.covered(color.hover) },
+    on pointer_down {},
+    on click => remove(),
+    on key(k) {
+      if k.is(.backspace) || k.is(.delete) {
+        remove()
+      } else if k.leads_back(direction) {
+        go(-1)
+      } else if k.leads_on(direction) {
+        go(1)
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    Text(text, overflow: .ellipsis)
+    Icon(.x, size: 14px, color: color.text_muted)
+  }
+}
+
 /// Every command of an app, found by typing. Show it with `if`, usually after `k.shortcut("k")`.
 export component CommandPalette {
   /// All that can be found.
@@ -855,4 +1134,75 @@ test "the arrow keys and Enter run a command" {
   view.press(.enter)
   expect ran.lines == ["save"]
   expect view.events == [.close]
+}
+
+struct LabelOf { name: string, id: int }
+const some_labels = [
+  LabelOf("Bug", 1),
+  LabelOf("Design", 2),
+  LabelOf("Documentation", 3),
+  LabelOf("Good first issue", 4),
+  LabelOf("Performance", 5),
+  LabelOf("Security", 6),
+]
+
+component Labelled {
+  state chosen: List<LabelOf> = [some_labels[0], some_labels[3]]
+  state people: List<string> = ["ada@example.com", "grace@example.com"]
+  Column(pad: space.xl, gap: space.lg, width: 360px) {
+    ChipField(
+      "Labels",
+      options: some_labels,
+      name: l => l.name,
+      value: bind chosen,
+      hint: "At most five are shown",
+    )
+    ChipField(
+      "People",
+      name: p => p,
+      make: text => if text.contains("@") { text } else { none },
+      value: bind people,
+      placeholder: "name@example.com",
+    )
+    Text("${chosen.map(l => l.name).join("+")}|${people.join("+")}")
+  }
+}
+
+test "options are found, and those that are chosen aren't offered" {
+  let view = render Labelled()
+  let field = view.find(.text_field, "Labels")
+  field.click()
+  expect view.find_all(.option).map(o => o.text) == ["Design", "Documentation", "Performance", "Security"]
+  field.type("sec")
+  expect view.find_all(.option).map(o => o.text) == ["Security"]
+  view.press(.enter)
+  expect view.has(.button, "Remove Security")
+  expect field.value == ""
+  view.press(.backspace)
+  view.press(.backspace)
+  expect !view.has(.button, "Remove Security") && !view.has(.button, "Remove Good first issue")
+  expect view.has(.button, "Remove Bug")
+}
+
+test "new ones are made, also several at once" {
+  let view = render Labelled()
+  let field = view.find(.text_field, "People")
+  field.click()
+  field.type("eve@example.com, nobody, bob@example.com,")
+  expect view.has(.button, "Remove eve@example.com") && view.has(.button, "Remove bob@example.com")
+  expect !view.has(.button, "Remove nobody")
+}
+
+test "chips are reached with arrow keys" {
+  let view = render Labelled()
+  view.find(.text_field, "Labels").click()
+  view.press(.left)
+  expect view.find(.button, "Remove Good first issue").focused
+  view.press(.left)
+  expect view.find(.button, "Remove Bug").focused
+  view.press(.delete)
+  expect !view.has(.button, "Remove Bug")
+  expect view.find(.button, "Remove Good first issue").focused
+  view.press(.delete)
+  expect view.find(.text_field, "Labels").focused
 }

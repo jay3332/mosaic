@@ -38,6 +38,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "Column",
         "vertical vstack stack flex div below lazyvstack lazycolumn listview listviewbuilder",
     ),
+    (
+        "ChipField",
+        "tags tag input token multiselect multiple select chips labels recipients",
+    ),
     ("Column.align", "alignitems crossaxisalignment alignment"),
     ("Column.gap", "margin sizedbox space spacing items"),
     (
@@ -58,6 +62,11 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Date.days_since", "difference between"),
     ("Date.text", "format"),
     ("DateField", "datepicker date picker input"),
+    ("DateRange", "period span days between"),
+    (
+        "DateRangeField",
+        "daterangepicker date range picker period from to calendar",
+    ),
     (
         "Dialog",
         "modal popup alert confirm confirmation prompt window overlay showdialog alertdialog",
