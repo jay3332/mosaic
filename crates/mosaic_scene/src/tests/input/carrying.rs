@@ -226,7 +226,7 @@ fn fingers_wait_or_use_a_grip() {
     assert_eq!(carried(&stage), "b");
     assert_eq!(stage.log(), [""; 0]);
     stage.finger(1, PointerAction::Up, 60.0, 30.0);
-    assert_eq!(stage.log(), ["b long_press"]);
+    assert_eq!(stage.log(), ["b long_press #1"]);
     rest(&mut stage);
     stage.finger(1, PointerAction::Down, 60.0, 30.0);
     stage.wait(600.0);

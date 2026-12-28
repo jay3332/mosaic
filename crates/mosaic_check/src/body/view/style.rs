@@ -465,7 +465,9 @@ impl<'a> Body<'_, 'a> {
     fn only_for_the_whole(&mut self, name: Ident) {
         if self.is_template() {
             let what = match name.name.as_str() {
-                "theme" => "a template can't set the theme, which decides what tokens and templates mean",
+                "theme" => {
+                    "a template can't set the theme, which decides what tokens and templates mean"
+                }
                 "carry" => "a template is about the look, and what a view carries is no part of it",
                 _ => "a template can't set the direction, which all code in the view reads",
             };

@@ -268,7 +268,7 @@ component Shelf {
   state note = Note(1, "Mail")
   Column {
     Box(carry: note) { "A note" }
-    Folder(name: "Old", on put(n) => note = n.with(folder: "Old"), on read(files) => print(files.count))
+    Folder(name: "Old", on put(n) => note = n.with(folder: "Old"), on read(files) => print("${files.count}"))
   }
 }
 ```]

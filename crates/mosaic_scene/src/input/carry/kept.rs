@@ -109,6 +109,7 @@ impl Scene {
         self.input.carrying.wanted = Some(Wanted {
             from,
             start,
+            pointer: None,
             is_kept: true,
             step,
         });

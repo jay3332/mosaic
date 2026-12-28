@@ -165,7 +165,9 @@ impl<'a> Body<'_, 'a> {
         // Those that the handler uses are the ones that it means.
         let body = ast.map_or("", |h| self.c.text(h.body.span));
         let names = written.iter().map(|param| param.name.name.as_str());
-        let mut kept: Vec<&str> = (names.clone()).filter(|name| has_word(body, name)).collect();
+        let mut kept: Vec<&str> = (names.clone())
+            .filter(|name| has_word(body, name))
+            .collect();
         if kept.len() <= types.len() {
             if kept.is_empty() {
                 kept = names.take(types.len()).collect();

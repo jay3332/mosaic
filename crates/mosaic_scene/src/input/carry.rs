@@ -40,6 +40,8 @@ struct Wanted {
     from: NodeId,
     /// Where the pointer went down. Nothing is for the middle of the view.
     start: Option<Point>,
+    /// Where the pointer has gone since then.
+    pointer: Option<Point>,
     /// No button is held.
     is_kept: bool,
     /// Where it goes at once.
@@ -228,6 +230,7 @@ impl Scene {
         self.input.carrying.wanted = Some(Wanted {
             from,
             start: Some(start),
+            pointer: None,
             is_kept: false,
             step: None,
         });
@@ -237,6 +240,9 @@ impl Scene {
         if let Some(carry) = &mut self.input.carrying.now {
             carry.pointer = position;
             carry.chosen = None;
+        }
+        if let Some(wanted) = &mut self.input.carrying.wanted {
+            wanted.pointer = Some(position);
         }
     }
 
@@ -340,7 +346,7 @@ impl Scene {
             home: Home::Picture,
             phase: Phase::OnTheWay,
             ends: None,
-            pointer: start,
+            pointer: wanted.pointer.unwrap_or(start),
             grab: Point::default(),
             is_kept: wanted.is_kept,
             chosen: None,

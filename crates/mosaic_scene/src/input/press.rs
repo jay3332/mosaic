@@ -620,7 +620,9 @@ impl Scene {
             }
             self.claim_press(at, claim);
             if let Some(ix) = carried {
+                let now = self.input.presses[at].now.position;
                 self.want_carry(self.nodes.id(ix), start);
+                self.carry_to(now);
             }
         }
         let rest = 1.0 - least / far;

@@ -287,7 +287,7 @@ component Board {
   state tasks = [Task(1, "Write"), Task(2, "Send")]
   Column(on drop(task: Task, before: Task?) => tasks.place(task, before: before, by: t => t.id)) {
     for task in tasks key task.id {
-      Row(carry: task, on drag(d) => print(d.offset.x)) { task.title }
+      Row(carry: task, on drag(d) => print("${d.offset.x}")) { task.title }
     }
   }
 }

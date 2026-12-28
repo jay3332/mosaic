@@ -4,7 +4,7 @@ Status: working
 Updated: 2026-12-28 17:50 UTC
 Paths: `docs/design/additions.md` (section 12), `std/core/{views,collections,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_abi`, `crates/mosaic_syntax`, `crates/mosaic_check`, `crates/mosaic_ir/src/carry.rs`, `crates/mosaic_scene/src/input/carry.rs`, `crates/mosaic_interp/src/runtime/carry.rs`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_js`, `crates/mosaic_fuzz`, and the specification
 
-The work has four steps. The first is built, compiled and tried with library programs. The second is written.
+The work has four steps. The first is built, compiled and tried with library programs. The second is built and compiled, and its Rust tests wait for a run.
 
 ## Done
 
@@ -18,6 +18,7 @@ The work has four steps. The first is built, compiled and tried with library pro
 - **The focus** of a view with `carry`, or of its grip.
 - **Scrolling at edges**, also for files. `carry/edges.rs`
 - **Lazy columns** as targets and as the place where something comes from.
+- **A lazy column stays where it is** when the program moves an item from one end to the other. Before, everything in between counted as replaced, and the scroll jumped to the first of them. Now it follows what most of the visible items did. This holds for every program, also without `carry`.
 - **What is said** on the way: `Scene::announced`, `AccessUpdate::said`, a live element for AccessKit, and `view.announced` in tests.
 - **`Grip`** in `std/ui/buttons.mos`.
 
@@ -49,10 +50,9 @@ The work has four steps. The first is built, compiled and tried with library pro
 ## How it was tested
 
 - Step 1 compiles (Tool 52348333168). With its command, all programs in `mosaic_interp/tests/library` pass that need no other module, `carrying.mos` with 8 tests among them. The Rust tests of the scene and the cases of the checker haven't run.
-- **Nothing of step 2 was compiled**, and its tests haven't run. `Grip` was tried as a component of a program, with the command of step 1.
+- Step 2 compiles (Tool 52352035299). With its command, all other library programs passed. Two tests of `carrying.mos` failed and showed three faults, which are corrected: `found.focus()` didn't know that a grip can have the focus, items of a lazy column were found by the key of another one, and a lazy column jumped when an item went far away.
+- The new tests of the scene (`tests/input/kept.rs`) haven't run.
 - `spec/check_grammar.py` accepts all 654 files and found no problems.
-- `List.place` passed a test as a function of a program, with a finished command.
-- The new library test `carrying.mos` can't be read by a finished command. A copy without the new words was checked, and only complained about what was taken out of it.
 
 To run: `mosaic_syntax`, `mosaic_check` (cases `carrying` and `events`: the order of the messages was written by hand, so look at them after `UPDATE=1`), `mosaic_ir`, `mosaic_scene`, `mosaic_interp` (library), `mosaic_js` (states in CSS, `event.page.js`), `mosaic_c` (`std`), `mosaic_rt`, `mosaic_fuzz`, `mosaic_tui`, the examples in the specification, and `mosaic fmt --check` on `std` and `carrying.mos`.
 
