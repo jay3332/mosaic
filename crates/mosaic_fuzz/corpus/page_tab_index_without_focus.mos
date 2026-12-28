@@ -1,0 +1,48 @@
+// In a page, a `tab_index` made a view a stop of Tab that can't have the focus.
+
+component App {
+  state on_ = false
+  state at = 1
+  Column {
+    Row(on focus => print("a focus"), tab_index: 1) { Checkbox("a", value: true, on change(_) => print("c")) }
+    Box(id: "b", height: 24px, focusable: true, on focus => print("b focus"), tab_index: 2)
+    Box(id: "c", height: 24px, focusable: on_, on focus => print("c focus"), tab_index: 1)
+    Box(id: "d", height: 24px, focusable: on_, on focus => print("d focus"), tab_index: at)
+    Button(on click { on_ = !on_; at = 3 }) { "turn" }
+  }
+}
+test "script" {
+  let view = render App()
+  for _ in 0..<4 { view.press(.tab); print("-") }
+  view.find(.button, "turn").click()
+  for _ in 0..<6 { view.press(.tab); print("-") }
+  view.find(.button, "turn").click()
+  for _ in 0..<4 { view.press(.tab); print("-") }
+}
+
+// prints "b focus"
+// prints "-"
+// prints "a focus"
+// prints "-"
+// prints "-"
+// prints "b focus"
+// prints "-"
+// prints "c focus"
+// prints "-"
+// prints "b focus"
+// prints "-"
+// prints "d focus"
+// prints "-"
+// prints "a focus"
+// prints "-"
+// prints "-"
+// prints "c focus"
+// prints "-"
+// prints "b focus"
+// prints "-"
+// prints "a focus"
+// prints "-"
+// prints "-"
+// prints "b focus"
+// prints "-"
+// ends
