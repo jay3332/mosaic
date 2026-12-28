@@ -397,6 +397,9 @@ impl<'a> Body<'_, 'a> {
                     .keys()
                     .filter(|name| own || self.c.private_of_service(id, **name).is_none());
                 let mut names: Vec<&str> = names.map(|n| n.as_str()).collect();
+                let beside = ["load", "parse", "save"];
+                let is_there = |name: &&str| self.c.beside_service(id, Symbol::new(name)).is_some();
+                names.extend(beside.into_iter().filter(is_there));
                 names.sort_unstable();
                 let service = self.c.program.services[id].name;
                 let mut diagnostic = Diagnostic::error(

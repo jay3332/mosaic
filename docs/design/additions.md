@@ -351,7 +351,7 @@ DOM: `scrollTop` and `scrollLeft` in the phase after layout. `overflow-anchor: n
 
 ## 10 Storage keeps values
 
-Built in the library, as `load` and `save`, so that nothing is renamed: `get` and `set` stay for texts. A service may have functions with type parameters, an implementation inherits them, and they call its own `get` and `set`. So a replacement in a test has only those, and no code of errors is needed.
+Built in the library, as `load` and `save`, so that nothing is renamed: `get` and `set` stay for texts. They are functions beside the service, as `cli.parse` is one, because a call of a service has no place for types in the IR. They use the `get` and `set` that are provided. So a replacement in a test has only those, `storage.load` can't be asked of a `TestStorage` itself, and no code of errors is needed.
 
 **What for.** All eight programs that keep something (six of the new ones and two examples) turn it into text by hand, in five different ways.
 
@@ -366,7 +366,7 @@ service todos {
 - `load<T: Codable>(key: string) -> T?` and `save<T: Codable>(key: string, value: T)` keep the value as JSON. `get(key) -> string?` and `set(key, text)` are for a text as it is. `remove(key)` stays.
 - `T` comes from the type that is expected. Without one it is `type.unknown`, with a declared type as the help.
 - A field with a default may be missing in the text, and fields that the struct doesn't have are ignored, as in `json`. So a new field in something that is kept needs a default.
-- *If the text doesn't fit*, `load` gives `none`, writes the text to `"$key.old"`, and prints a line that begins with `error: `, with the key and the place in the text, in release builds too. Otherwise the next `save` would write an empty list over what somebody has made.
+- *If the text doesn't fit*, `load` gives `none` and prints a line that begins with `error: `, with the key and the place in the text, in release builds too. The next `save` puts the old text under `"$key.old"` first, or it would write an empty list over what somebody has made. `load` can't do that itself, because the first value of a state must not change a state, and a `storage` of a test has its texts in one.
 - **Targets.** Nothing changes for them.
 - **Tests.** Each `render` begins with an empty storage. `with { storage: … }` gives another.
 

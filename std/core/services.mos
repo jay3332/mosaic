@@ -225,7 +225,12 @@ export enum StorageProblem {
   case refused
 }
 
-/// Small values kept between runs.
+/// Small values kept between runs. `storage.save("todos", todos)` keeps any plain value, and `storage.load("todos")` gives it back, or `none`:
+/// ```
+/// state todos: List<Todo> = storage.load("todos") ?? []
+/// watch todos { storage.save("todos", todos) }
+/// ```
+/// They write and read JSON with [set] and [get], which are for texts as they are.
 export service storage {
   /// Why the last change couldn't be kept, until one can be kept again. It follows a moment after `set` and `remove`, and a view can read it:
   /// ```
@@ -239,30 +244,6 @@ export service storage {
   intrinsic func set(key: string, value: string)
   /// Forgets what was kept under a key.
   intrinsic func remove(key: string)
-  /// Keeps a value under a key, as the text that `json.encode` makes of it.
-  func save<T: Codable>(key: string, value: T) { set(key, json.encode(value)) }
-  /// The value that [save] has kept under this key, or `none`.
-  ///
-  /// ```
-  /// state todos: List<Todo> = storage.load("todos") ?? []
-  /// watch todos { storage.save("todos", todos) }
-  /// ```
-  ///
-  /// The text can be one of an older version of the program. It is read as `json.decode` does: what has a default may be missing, and what the type
-  /// doesn't have is left out. If it doesn't fit, this gives `none`, says why in the log, and keeps the text under `"$key.old"`, because the next
-  /// `save` takes its place.
-  func load<T: Codable>(key: string) -> T? {
-    let text = get(key)?
-    match json.decode<T>(text) {
-      case ok(value) => return value
-      case error(problem) {
-        set("$key.old", text)
-        let place = if problem.path == "" { "" } else { " at `${problem.path}`" }
-        print("error: what `storage` has under \"$key\" doesn't fit$place: ${problem.message}. It is under \"$key.old\" now.")
-        return none
-      }
-    }
-  }
   /// Waits until somebody else has changed this value: another window or page of the app. What this one sets isn't a change, and nothing is lost
   /// that happens between two calls.
   ///
@@ -275,6 +256,36 @@ export service storage {
   /// }
   /// ```
   async intrinsic func changed(key: string)
+}
+
+/// `storage.save(key, value)` keeps a value under a key, as the text that `json.encode` makes of it. If something is there that isn't such a
+/// value, [load] can't have given it to the program, so it isn't lost: it is kept under `"$key.old"`.
+func save<T: Codable>(key: string, value: T) needs { storage } {
+  if let before = storage.get(key) {
+    if let .error(_) = json.decode<T>(before) { storage.set("$key.old", before) }
+  }
+  storage.set(key, json.encode(value))
+}
+
+/// `storage.load(key)` is the value that [save] has kept under this key, or `none`.
+///
+/// ```
+/// state todos: List<Todo> = storage.load("todos") ?? []
+/// watch todos { storage.save("todos", todos) }
+/// ```
+///
+/// The text can be one of an older version of the program. It is read as `json.decode` does: what has a default may be missing, and what the type
+/// doesn't have is left out. If it doesn't fit, this gives `none` and prints why.
+func load<T: Codable>(key: string) -> T? needs { storage } {
+  let text = storage.get(key)?
+  match json.decode<T>(text) {
+    case ok(value) => return value
+    case error(problem) {
+      let place = if problem.path == "" { "" } else { " at `${problem.path}`" }
+      print("error: what `storage` has under \"$key\" doesn't fit$place: ${problem.message}")
+      return none
+    }
+  }
 }
 
 /// A fact about the surroundings, as [fonts_now] is one.

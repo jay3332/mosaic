@@ -799,7 +799,7 @@ func typed_time(text: string) -> Time? {
   }
   let hour = int.parse(hours)?
   let minute = int.parse(minutes)?
-  if has_half && hour !in 1..12 || hour > 23 || minute > 59 { return none }
+  if has_half && !(hour in 1..12) || hour > 23 || minute > 59 { return none }
   return Time(if has_half { hour % 12 + if late { 12 } else { 0 } } else { hour }, minute)
 }
 
@@ -909,12 +909,32 @@ test "a time can be typed" {
   expect view.events.is_empty
   view.press(.enter)
   field.type("9:45 pm")
-  view.press(.tab)
+  view.press(.enter)
   field.type("soon")
   view.press(.enter)
   // The first one, the last one that is possible, and nothing.
   expect view.events == [.change(Time(10, 15)), .change(Time(18, 30))]
   expect view.has(.text_field, "From")
+}
+
+component FromAndTo {
+  state from: Time? = none
+  state to: Time? = none
+  Column {
+    TimeField(label: "From", value: bind from)
+    TimeField(label: "To", value: bind to, earliest: from)
+  }
+}
+
+test "a typed time counts when the field is left" {
+  let view = render FromAndTo()
+  view.find(.text_field, "From").type("9")
+  expect view.from == none
+  view.press(.tab)
+  expect view.from == Time(9) && view.find(.text_field, "To").focused
+  view.find(.text_field, "To").type("730")
+  view.press(.tab, shift: true)
+  expect view.to == Time(9)
 }
 
 test "Escape gives back the time from before, and Down opens the others" {

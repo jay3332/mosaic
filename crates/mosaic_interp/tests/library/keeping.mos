@@ -11,9 +11,11 @@ component Todos {
   watch items { storage.save("todos", items) }
   Column {
     for item in items key item.name { Text(item.name) }
-    Button(on click => items.append(Todo("Milk"))) { "Add" }
+    Button(on click => items.push(Todo("Milk"))) { "Add" }
   }
 }
+
+func kept(text: string?) -> List<Todo> = json.decode<List<Todo>>(text ?? "").or([])
 
 test "values are there again after a restart" {
   let view = render Todos()
@@ -30,7 +32,7 @@ test "an implementation needs only texts" {
   storage.set("todos", "[{\"name\": \"Tea\", \"color\": 3}]")
   let view = render Todos() with { storage }
   view.find(.button, "Add").click()
-  expect storage.load<List<Todo>>("todos") == [Todo("Tea"), Todo("Milk")]
+  expect kept(storage.get("todos")) == [Todo("Tea"), Todo("Milk")]
   expect !("todos.old" in storage.values)
 }
 
@@ -41,7 +43,7 @@ test "what doesn't fit is kept beside" {
   let view = render Todos() with { storage }
   expect !view.has(.text, "Tea")
   view.find(.button, "Add").click()
-  expect storage.load<List<Todo>>("todos") == [Todo("Milk")] && storage.get("todos.old") == before
+  expect kept(storage.get("todos")) == [Todo("Milk")] && storage.get("todos.old") == before
 }
 
 test "any plain value" {
