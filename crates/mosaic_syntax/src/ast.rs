@@ -239,6 +239,8 @@ pub enum FuncBody {
 pub struct Param {
     /// `out x: T`, in extern blocks.
     pub is_out: bool,
+    /// `mutating x: T`: the function changes what its caller has, who writes `&` in front of it.
+    pub is_mutating: bool,
     /// Its name.
     pub name: Ident,
     /// Its type; optional only in lambdas.
@@ -1204,7 +1206,7 @@ pub struct Arg {
 /// The kinds of [`Arg`].
 #[derive(Clone, Debug)]
 pub enum ArgKind {
-    /// `e`, `name: e`, `name: bind e`, `name: raw e`
+    /// `e`, `name: e`, `name: bind e`, `name: raw e`, `name: &e`
     Value {
         /// The label.
         name: Option<Ident>,
@@ -1230,6 +1232,8 @@ pub enum ArgMode {
     Bind,
     /// `raw`: a deliberate literal.
     Raw,
+    /// `&`: a place that the function changes.
+    Lent,
 }
 
 /// `x => e`

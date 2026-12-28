@@ -322,11 +322,15 @@ impl Parser<'_> {
         if is_out {
             self.bump();
         }
+        let is_mutating = self.param_changes();
         if self.odd_param_start() {
             return None;
         }
         if self.at_type_then_name() {
-            return Some(self.misordered_param(is_out));
+            return Some(Param {
+                is_mutating,
+                ..self.misordered_param(is_out)
+            });
         }
         let name = if self.tok.kind.is_name() {
             let name = self.ident();
@@ -339,7 +343,22 @@ impl Parser<'_> {
         } else {
             return None;
         };
-        Some(self.param_rest(is_out, name))
+        Some(Param {
+            is_mutating,
+            ..self.param_rest(is_out, name)
+        })
+    }
+
+    /// Consumes `mutating` in front of a parameter, or what other languages write for it.
+    pub(super) fn param_changes(&mut self) -> bool {
+        if !self.nth(1).is_name() {
+            return false;
+        }
+        if self.at(T::Mutating) {
+            self.bump();
+            return true;
+        }
+        self.word_in(&["inout", "ref"]) && self.inout_param()
     }
 
     /// What follows the name of a parameter or property.
@@ -366,6 +385,7 @@ impl Parser<'_> {
             .then(|| self.beside(|p| p.expr_after("`=`")));
         Param {
             is_out,
+            is_mutating: false,
             name,
             ty,
             default,

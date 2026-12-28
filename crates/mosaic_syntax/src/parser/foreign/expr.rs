@@ -1395,6 +1395,7 @@ impl Parser<'_> {
 fn plain_param(name: Ident) -> Param {
     Param {
         is_out: false,
+        is_mutating: false,
         name,
         ty: None,
         default: None,

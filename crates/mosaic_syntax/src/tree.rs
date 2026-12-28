@@ -282,11 +282,12 @@ impl From<&FuncBody> for Tree {
 
 impl From<&Param> for Tree {
     fn from(param: &Param) -> Self {
-        if param.ty.is_none() && param.default.is_none() && !param.is_out {
+        if param.ty.is_none() && param.default.is_none() && !param.is_out && !param.is_mutating {
             return (&param.name).into();
         }
         Tree::new("param")
             .flag(param.is_out, "out")
+            .flag(param.is_mutating, "mutating")
             .with(&param.name)
             .group(":", &param.ty)
             .group("given", &param.given)
@@ -901,6 +902,7 @@ impl From<&Arg> for Tree {
                     ArgMode::Plain => value.into(),
                     ArgMode::Bind => Tree::new("bind").with(value),
                     ArgMode::Raw => Tree::new("raw").with(value),
+                    ArgMode::Lent => Tree::new("&").with(value),
                 };
                 match name {
                     Some(name) => Tree::new(":").with(name).with(value),

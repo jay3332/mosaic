@@ -374,20 +374,31 @@ impl Parser<'_> {
             return true;
         }
         while (matches!(self.tok.kind, T::Var | T::Let | T::Const | T::Underscore)
-            || self.word_in(&["mut", "val", "inout", "ref", "final"]))
+            || self.word_in(&["mut", "val", "final"]))
             && self.nth(1).is_name()
         {
             let word = self.word();
             let message = format!("a parameter is written `name: T`, without `{word}`");
             let note = (word != "_")
                 .then_some("Parameters never change; copy one with `var` to change it.");
-            if matches!(word, "inout" | "ref") {
-                self.drop_meaning("syntax.parameter", message, note);
-            } else {
-                self.drop_word("syntax.parameter", message, note);
-            }
+            self.drop_word("syntax.parameter", message, note);
         }
         false
+    }
+
+    /// `inout x: T` and `ref x: T`, at the word.
+    #[cold]
+    pub(in super::super) fn inout_param(&mut self) -> bool {
+        let span = self.tok.span;
+        let name = self.slice(self.nth_token(1).span);
+        let message =
+            format!("a parameter that changes what the caller has is written `mutating {name}`");
+        let diagnostic = Diagnostic::error("syntax.parameter", span, message)
+            .note("The call says it too: `sort(&names)`.")
+            .fix(FixStatus::Certain, "write `mutating`", span, "mutating");
+        self.report(diagnostic);
+        self.bump();
+        true
     }
 
     pub(in super::super) fn at_three_dots(&self) -> bool {
@@ -549,6 +560,7 @@ impl Parser<'_> {
             .then(|| self.beside(|p| p.expr_after("`=`")));
         Param {
             is_out,
+            is_mutating: false,
             name,
             ty: Some(ty),
             default,

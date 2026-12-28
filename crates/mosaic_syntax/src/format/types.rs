@@ -237,6 +237,10 @@ impl<'a> Walker<'a> {
             self.tok(T::Out);
             self.space();
         }
+        if param.is_mutating {
+            self.tok(T::Mutating);
+            self.space();
+        }
         self.any();
         self.type_note(param.ty.as_ref());
         self.given(param.given.as_deref());

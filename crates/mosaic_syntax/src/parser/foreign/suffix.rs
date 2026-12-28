@@ -351,7 +351,7 @@ impl Parser<'_> {
             );
             if matches!(word, "inout" | "ref" | "mut") {
                 diagnostic = diagnostic.note(
-                    "A function gives back what it makes; it can't change the variables of its caller.",
+                    "A parameter that changes what the caller has is written `mutating xs: List<int>`, and the call `f(&xs)`.",
                 );
             }
             self.report(diagnostic.fix_edits(

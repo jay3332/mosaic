@@ -186,12 +186,20 @@ impl Parser<'_> {
         );
     }
 
-    /// Consumes `bind` or `raw` in front of a value. `raw` before a text belongs to the text, which can stand anywhere.
+    /// Consumes `bind`, `raw` or `&` in front of a value. `raw` before a text belongs to the text, which can stand anywhere.
     pub(super) fn arg_mode(&mut self) -> ArgMode {
         let mode = match self.tok.kind {
             T::Bind => ArgMode::Bind,
             T::Raw => ArgMode::Raw,
             T::Dollar if self.nth(1).is_name() => return self.dollar_binding(),
+            // `&mut x` is from Rust.
+            T::Amp if self.nth(1).is_name() || self.nth(1) == T::SelfWord => {
+                if self.nth(1) == T::Ident && self.nth_word(1) == "mut" {
+                    return ArgMode::Plain;
+                }
+                self.bump();
+                return ArgMode::Lent;
+            }
             _ => return ArgMode::Plain,
         };
         if !self.at_prefix() || self.at_raw_text() {

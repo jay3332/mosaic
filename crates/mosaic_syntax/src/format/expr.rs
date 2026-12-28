@@ -438,7 +438,9 @@ impl<'a> Walker<'a> {
                 }
                 if *mode != ArgMode::Plain {
                     self.any();
-                    self.space();
+                    if *mode != ArgMode::Lent {
+                        self.space();
+                    }
                 }
                 self.expr(value)
             }
