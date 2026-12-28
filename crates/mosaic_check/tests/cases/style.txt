@@ -669,7 +669,7 @@ component A {
 >> type.mismatch 4:28 `"all"`: this is a `string`, and a `ColumnSpan` is expected
 >>   fix (certain): use `.all`: 4:28 `"all"` -> `.all`
 >> type.unknown_implied 5:26 `all`: `int` has nothing named `.all`
->>   note: it has `.from`, `.from_float`, `.greatest`, `.least`, `.parse` and `.zero`
+>>   note: it has `.from`, `.from_bits`, `.from_float`, `.greatest`, `.least`, `.parse`, `.wrapping` and `.zero`
 >> call.arguments 6:31 `)`: `fit` also needs `min: px`
 >>   style.mos `min`: declared here
 >> type.unknown_implied 6:41 `fit`: `List<Extent>` has nothing named `.fit`

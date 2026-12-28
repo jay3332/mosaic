@@ -10,6 +10,16 @@ func d(x: bool, y: bool) -> bool {
   all &= x == y
   return all
 }
+>> type.operator 1:36 `x | y`: `|` doesn't work on a `bool`
+>>   fix (certain): write `||`: 1:36 `x | y` -> `x || y`
+>> type.operator 2:38 `x & y`: `&` doesn't work on a `bool`
+>>   fix (certain): write `&&`: 2:38 `x & y` -> `x && y`
+>> type.operator 3:50 `y ^ z`: `^` doesn't work on a `bool`
+>>   fix (certain): write `!=`: 3:50 `y ^ z` -> `(y != z)`
+>> type.operator 6:3 `all |= y`: `|` doesn't work on a `bool`
+>>   fix (likely): write `all = all || y`: 6:3 `all |= y` -> `all = all || y`
+>> type.operator 7:3 `all &= x == y`: `&` doesn't work on a `bool`
+>>   fix (likely): write `all = all && (x == y)`: 7:3 `all &= x == y` -> `all = all && (x == y)`
 
 ## only whole numbers have bits
 func a(x: float) -> float = x | 1.0
@@ -19,6 +29,10 @@ func c(x: List<int>) -> List<int> {
   all |= [2]
   return all
 }
+>> type.operator 1:29 `x | 1.0`: `|` doesn't work on a `float`
+>> type.operator 2:35 `x & y`: `&` doesn't work between an `int` and a `uint8`
+>>   fix (likely): make both an `int`: 2:39 `y` -> `int(y)`
+>> type.operator 5:3 `all |= [2]`: `|` doesn't work on a `List<int>`
 
 ## a change of something in a state
 component A {
