@@ -92,13 +92,15 @@ func keyed<T, K: Equatable>(x: T, key: (T) -> K?) -> bool = key(x) == none
 
 test "a lambda gives a value where one can be missing" {
   expect !keyed(3, key: x => x)
-  expect !keyed(3, key: x => {
+  let is_word = keyed(3, key: x => {
     if x > 1 { return "a" }
     return "b"
   })
-  expect keyed(3, key: x => {
+  expect !is_word
+  let is_small = keyed(3, key: x => {
     if x > 4 { return x }
     return none
   })
+  expect is_small
   expect [1, 2, 3].compact_map(x => x * 2) == [2, 4, 6]
 }
