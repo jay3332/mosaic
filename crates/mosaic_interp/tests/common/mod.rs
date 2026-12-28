@@ -31,7 +31,8 @@ service clock {
 service TestClock for clock {
   property at: Instant = Instant(0.0)
   property work: Duration = 0s
-  intrinsic func advance(time: Duration)
+  func advance(time: Duration) { pass(time) }
+  intrinsic func pass(time: Duration)
   intrinsic func now() -> Instant
   async intrinsic func sleep(time: Duration)
   async intrinsic func frame() -> Duration

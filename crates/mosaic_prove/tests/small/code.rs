@@ -322,10 +322,15 @@ impl Small {
             if let Some(cell) = self.cell(name, env) {
                 return Some(at(ExprKind::Cell(cell), self.cell_ty(comp, cell), span));
             }
-            if matches!(name.as_str(), "dark" | "reduced_motion" | "can_hover") {
+            let fact = match name.as_str() {
+                "dark" | "reduced_motion" | "can_hover" => Some(T::BOOL),
+                "direction" => self.types.get(&"TextDirection".into()).copied(),
+                _ => None,
+            };
+            if let Some(ty) = fact {
                 let kind = CellKind::Environment(name);
-                let cell = self.made_cell(comp, name.as_str(), T::BOOL, kind);
-                return Some(at(ExprKind::Cell(cell), T::BOOL, span));
+                let cell = self.made_cell(comp, name.as_str(), ty, kind);
+                return Some(at(ExprKind::Cell(cell), ty, span));
             }
         }
         let mut themes = self.b.program.themes.iter();
