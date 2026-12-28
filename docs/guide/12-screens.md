@@ -289,7 +289,7 @@ export component App {
 | Use | For |
 |---|---|
 | `Tooltip("…")` | The name of a button with only an icon. `IconButton` has one by itself |
-| `Menu`, `MenuButton` | A few things to do with something |
+| `Menu`, `MenuButton` | A few things to do with something. A `Submenu` in it holds more of them, and `Menu(at_pointer: true)` opens where the right button of the mouse was pressed |
 | `Popover` | A small form or an explanation |
 | `Sheet` | Details, or a longer task beside the page |
 | `Dialog` | A question that must be answered now |
