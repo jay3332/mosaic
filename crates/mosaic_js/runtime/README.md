@@ -38,7 +38,7 @@ Six modules have no section below, only comments: `again.js` hands the state of 
 
 *Statements.* Each `export` is one statement that needs only the names in it. Take those that generated code uses, and what they use in turn. All names are different, so everything goes into one scope. The order of the modules in `names.js` works.
 
-*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM`, `HOLD` and `LOST`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `GONE` from `LAYER`, `SHARED` and `STATE`; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`; `LINK` from `ROUTER` and `OPENS`.
+*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` and `ENDS` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM`, `HOLD` and `LOST`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `UNDO` from `LAYER`, `SHARED`, `STATE` and views of a platform; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`; `LINK` from `ROUTER` and `OPENS`.
 Any other line is always valid, whichever parts are left out.
 
 *Constants.* `ALL` is the sum of `VIEWS` (1), `WATCHES` (2, with `WATCH`) and `ASYNCS` (4, with `ASYNC`). Write in constants that are used once or are short.
@@ -106,7 +106,7 @@ const Stepper = (up, step, change) => {            // property step, event chang
 
 *Computed.* One that only views read is a variable that `_u` sets before its users, under the bits it depends on. One that is cheap is a function. Otherwise `const total = memo(o, bits, () => …)`, and `total()` gives the value. A computed that a computed reads adds its bits to the reader's.
 
-*Lifetime.* In this order in the constructor: cells and `follow`s, `load`s, `startLoads(o)`, `watchSize`, `mount`s, views, `watch`es.
+*Lifetime.* In this order in the constructor: cells and `follow`s, `load`s, `startLoads(o)`, which notes them for the next round, `watchSize`, `mount`s, views, `watch`es.
 
 ```js
 mount(o, () => …);                                 // `mount { … }` without `await` and `defer`
