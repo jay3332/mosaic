@@ -452,6 +452,7 @@ impl Parser<'_> {
             T::If => self.add_kind(|p| StmtKind::Expr(p.if_expr())),
             T::Match => self.add_kind(|p| StmtKind::Expr(p.match_expr())),
             T::For => self.add(Self::for_stmt),
+            T::Async if matches!(next, T::Let | T::Var) => self.add(Self::async_let),
             T::While => self.add_kind(|p| {
                 p.bump();
                 let cond = p.condition("`while`");
@@ -783,10 +784,16 @@ impl Parser<'_> {
     fn for_stmt(&mut self) -> Stmt {
         let start = self.tok.span.start;
         self.bump();
+        if self.at(T::Await) && self.nth(1) == T::LParen {
+            self.for_await();
+        }
         if self.at(T::LParen)
             && let Some(stmt) = self.paren_for(start)
         {
             return stmt;
+        }
+        if self.at(T::Await) {
+            self.for_await();
         }
         let first = self.tok.span.start;
         let mut pattern = if self.starts_pattern() {

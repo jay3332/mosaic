@@ -524,6 +524,20 @@ impl Parser<'_> {
     #[inline(never)]
     fn force_unwrap(&mut self) {
         let span = self.tok.span;
+        if self.nth(1) == T::LBrace && self.slice(self.prev.span) == "select" {
+            let whole = self.prev.span.to(span);
+            self.report(
+                Diagnostic::error(
+                    "syntax.keyword",
+                    whole,
+                    "`first` waits for the first of several works, and is a function",
+                )
+                .note("With `import std.tasks.{first}`: `await first(() => a(), () => b())` ends the other one. If they give different things, let them give the cases of an `enum`."),
+            );
+            self.bump();
+            self.skip_one();
+            return;
+        }
         let mut diagnostic = Diagnostic::error(
             "syntax.unwrap",
             span,
@@ -642,23 +656,26 @@ impl Parser<'_> {
             kind if kind.is_word() => ".",
             _ => return false,
         };
-        self.report(
-            Diagnostic::error(
-                "syntax.operator",
-                span,
-                "parts of a name are joined with `.`",
-            )
-            .fix(
-                FixStatus::Certain,
-                if better.is_empty() {
-                    "remove `::`"
-                } else {
-                    "write `.`"
-                },
-                span,
-                better,
-            ),
-        );
+        // `tokio::select! { … }` is reported as a whole.
+        if self.slice(self.nth_token(2).span) != "select" || self.nth(3) != T::Not {
+            self.report(
+                Diagnostic::error(
+                    "syntax.operator",
+                    span,
+                    "parts of a name are joined with `.`",
+                )
+                .fix(
+                    FixStatus::Certain,
+                    if better.is_empty() {
+                        "remove `::`"
+                    } else {
+                        "write `.`"
+                    },
+                    span,
+                    better,
+                ),
+            );
+        }
         self.bump();
         if better.is_empty() {
             self.bump();

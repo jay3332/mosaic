@@ -4246,3 +4246,23 @@ import a
 1:1 error annotation.place at `@allow(import.unused, "a")`: nothing can stand in front of an `import`
     note: `mosaic fmt` sorts the imports, and joins those of one module.
     fix (Likely): remove it
+
+=== async let
+async func f() { async let x = g(1), y = 2 }
+---
+
+=== async let with a value that is no call
+async func f() { async let x = await g(1) }
+---
+
+=== for await
+async func f() { for await x in xs { g(x) } }
+---
+
+=== for await with parentheses
+async func f() { for await (const x of xs) { g(x) } }
+---
+
+=== select in Rust
+async func f() { tokio::select! { x = g(1) => h(x), _ = g(2) => h(0) } }
+---

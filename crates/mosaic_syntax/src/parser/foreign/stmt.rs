@@ -32,6 +32,57 @@ const STATEMENTS: &[T] = &[
 ];
 
 impl Parser<'_> {
+    /// `async let x = f()`, from Swift.
+    #[cold]
+    pub(in super::super) fn async_let(&mut self) -> Stmt {
+        let (from, word) = (self.tok.span.start, self.tok.span);
+        let to = self.nth_token(1).span.start;
+        self.bump();
+        let mut stmt = self.let_stmt();
+        let StmtKind::Let { value, .. } = &mut stmt.kind else {
+            return stmt;
+        };
+        let mut edits = vec![self.edit(from, to, "")];
+        let is_started = matches!(value.kind, ExprKind::Spawn(_));
+        let status = if is_started || matches!(value.kind, ExprKind::Call(_)) {
+            FixStatus::Certain
+        } else {
+            FixStatus::Likely
+        };
+        if !is_started {
+            let (at, span) = (value.span.start, value.span);
+            edits.push(self.edit(at, at, "spawn "));
+            let call = std::mem::replace(value, self.missing_expr());
+            *value = Expr {
+                span,
+                kind: ExprKind::Spawn(Box::new(call)),
+            };
+        }
+        self.report(
+            Diagnostic::error(
+                "syntax.keyword",
+                word,
+                "a call that goes on beside this code is started with `spawn`",
+            )
+            .fix_edits(status, "write `spawn`", edits),
+        );
+        stmt
+    }
+
+    /// `for await x in xs`, at the `await`.
+    #[cold]
+    pub(in super::super) fn for_await(&mut self) {
+        self.report(
+            Diagnostic::error(
+                "syntax.keyword",
+                self.tok.span,
+                "`for` takes what is there already, and doesn't wait for the next",
+            )
+            .note("For one after the other as they come: `while let x = await next() { … }`."),
+        );
+        self.bump();
+    }
+
     /// At an identifier that starts a statement. `Some(false)` when it was reported and stands for nothing.
     pub(in super::super) fn foreign_stmt(&mut self) -> Option<bool> {
         let next = self.nth_token(1);
