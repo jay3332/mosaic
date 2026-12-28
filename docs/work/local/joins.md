@@ -1,7 +1,7 @@
 # Everything that waited to be joined
 
 Status: working
-Updated: 2026-12-28 09:03 UTC
+Updated: 2026-12-28 09:56 UTC
 Paths: wherever these branches changed something
 
 The table in [mac-stopped.md](mac-stopped.md), from the top. `local/joins` has all but the last, on top of `local/red`. `local/joins-syntax` has the last one too, and since 28 December 09:10 UTC all of `local/green`. It is the one to join, after `green`.
@@ -32,10 +32,15 @@ Try 52253511958 (`mosaic_c mosaic_js mosaic_check` and others) and 52257045721 (
 - An empty optional of a struct is written `{.has = false}`, because gcc wants more braces around `{0}` in a struct in a struct.
 - `computed_paths` stopped as too deep in the browser alone, at 7957 calls inside each other. Up to three such calls are left out of the comparison now.
 
+- A page computed the value of a rule once more, only to ask whether there is one, so what it prints came twice.
+- Tests that lower a program themselves had to say where a context is declared, or `dark` of the library was taken for one of the program.
+
+Two programs in `mosaic_fuzz/tests/facts/open.txt` that never ended are refused by the checker now, rightly, and are taken out.
+
 ## Questions
 
 None.
 
 ## For others
 
-None.
+`presses.mos` runs in the interpreter and in C. Pages still differ in five things, so it isn't in the tests of `mosaic_js`: each press begins with `down`; a drag that disables its own view is cancelled; nobody can use what is behind an inert dialog; a gesture moves the focus in the component that attaches it; a link that gets the focus is scrolled into sight.
