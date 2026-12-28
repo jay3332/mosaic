@@ -573,9 +573,22 @@ impl<'a> Printer<'a> {
                 put!(self, " title in {tag} = {title:?}");
             }
         }
-        for (pattern, comp) in &app.routes {
+        if let Some(site) = &app.site {
             self.line();
-            put!(self, "route {pattern:?} => {}", program.comps[*comp].path);
+            put!(self, "site = {site:?}");
+        }
+        for route in &app.routes {
+            self.line();
+            let comp = &program.comps[route.comp].path;
+            put!(self, "route {:?} => {comp}", route.pattern);
+            if route.places.iter().ne([&route.pattern]) {
+                put!(self, " at {:?}", route.places);
+            }
+        }
+        for file in &app.files {
+            self.line();
+            let content = program.globals[file.content].name;
+            put!(self, "file {content} at {:?}", file.places);
         }
         for (service, provided) in &app.provides {
             self.line();

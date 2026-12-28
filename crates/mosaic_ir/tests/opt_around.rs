@@ -226,8 +226,16 @@ fn app(main: CompId, routes: Vec<CompId>) -> App {
             titles: vec![],
         }],
         routes: (routes.into_iter().enumerate())
-            .map(|(i, comp)| (format!("/{i}"), comp))
+            .map(|(i, comp)| Route {
+                pattern: format!("/{i}"),
+                places: vec![format!("/{i}")],
+                comp,
+                is_many: false,
+                items: None,
+            })
             .collect(),
+        files: vec![],
+        site: None,
         provides: vec![],
         on_stop: None,
         span: Span::default(),

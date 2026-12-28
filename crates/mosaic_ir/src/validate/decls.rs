@@ -532,10 +532,18 @@ impl<'a> Validator<'a> {
                 "has an `on stop` that doesn't take one problem".into()
             });
         }
-        for (pattern, comp) in &app.routes {
-            self.is_view(*comp);
-            let decl = &program.comps[*comp];
-            for prop in &decl.props {
+        for route in &app.routes {
+            let pattern = &route.pattern;
+            self.is_view(route.comp);
+            let decl = &program.comps[route.comp];
+            let mut props = &decl.props[..];
+            if route.is_many {
+                let first = props.split_off_first().map(|prop| decl.cells[prop.cell].ty);
+                self.ensure(first == Some(TypeTable::INT), || {
+                    format!("route {pattern:?} has no property for the number of the item")
+                });
+            }
+            for prop in props {
                 let cell = &decl.cells[prop.cell];
                 let given = pattern
                     .split('/')

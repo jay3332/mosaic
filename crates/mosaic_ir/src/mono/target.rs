@@ -21,6 +21,10 @@ use crate::{
 pub(super) fn settle(program: &mut Program, target: Symbol, with_tests: bool) {
     if let Some(app) = &mut program.app {
         settle_themes(app, target);
+        if target != "web" {
+            // Elsewhere nobody asks for them from outside.
+            app.files.clear();
+        }
     }
     let Some((service, method)) = platform(program) else {
         return;

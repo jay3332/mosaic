@@ -512,13 +512,59 @@ pub struct App {
     pub optimize: Optimize,
     /// A component without required properties holding the whole interface, one per window. The first is the main one.
     pub windows: Vec<Window>,
-    /// Routes: pattern, and a component whose string properties are the pattern's parameters.
-    pub routes: Vec<(String, CompId)>,
+    /// Which component is shown at which places. The first one that fits counts.
+    pub routes: Vec<Route>,
+    /// What the program has at other places: texts and bytes. Only programs for the web have them here; elsewhere `http.get` asks a function.
+    pub files: Vec<OwnFile>,
+    /// Where it is on the web, as `https://example.com`, without a `/` at the end.
+    pub site: Option<String>,
     /// Service implementations for the whole app, as calls that make instances.
     pub provides: Vec<(ServiceId, Provided)>,
     /// `on stop(problem) { … }`: a function that gets a `Problem`, and runs once when the program has stopped.
     pub on_stop: Option<FuncId>,
     /// Where it is.
+    pub span: Span,
+}
+
+/// `route "/notes/:id" => Note(id: route.id)`, or one in a `for`, which is a place for each item.
+#[derive(Clone, Debug)]
+pub struct Route {
+    /// Its pattern as it is written, for messages.
+    pub pattern: String,
+    /// The patterns that places are held against: one, or in a `for` one for each item. A `%` in a fixed part begins a character in the
+    /// form that it has in addresses.
+    pub places: Vec<String>,
+    /// What is shown. Its string properties are the names in the pattern.
+    pub comp: CompId,
+    /// It is in a `for`, and the first property of the component is the number of the item.
+    pub is_many: bool,
+    /// In a `for`: the constant with everything that it goes through. It is only there until the program is made for a target.
+    pub items: Option<GlobalId>,
+}
+
+impl Route {
+    /// The names in the pattern, in order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        let parts = self.places.first().map_or("", |place| place).split('/');
+        parts.filter_map(|part| part.strip_prefix([':', '*']))
+    }
+
+    /// Whether every place with this pattern is one that the program knows.
+    pub fn is_fixed(&self) -> bool {
+        self.names().next().is_none()
+    }
+}
+
+/// `route "/feed.xml" => feed(posts)`: files with a text or bytes that the program has when it is built.
+#[derive(Clone, Debug)]
+pub struct OwnFile {
+    /// Their addresses: one, or in a `for` one for each item.
+    pub places: Vec<String>,
+    /// What is in it, or a list of that in a `for`.
+    pub content: GlobalId,
+    /// It is in a `for`.
+    pub is_list: bool,
+    /// Where its route is.
     pub span: Span,
 }
 

@@ -757,6 +757,8 @@ pub fn sample() -> Sample {
             args: vec![("title".into(), string("Demo"))],
         }],
         routes: vec![],
+        files: vec![],
+        site: None,
         provides: vec![],
         on_stop: None,
         span: s,
