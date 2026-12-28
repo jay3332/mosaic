@@ -331,6 +331,12 @@ contexts:
         - match: '(?<=\})|{{top}}'
           pop: true
         - include: type-parameters
+        - match: ':'
+          scope: punctuation.separator.type.mosaic
+          push:
+            - match: '(?=\{)|{{top}}'
+              pop: true
+            - include: types
         - match: '\{'
           scope: punctuation.section.block.begin.mosaic
           push:

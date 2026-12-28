@@ -414,6 +414,10 @@
     "named": true,
     "subtypes": [
       {
+        "type": "fixed_list_type",
+        "named": true
+      },
+      {
         "type": "function_type",
         "named": true
       },
@@ -682,6 +686,10 @@
         },
         {
           "type": "expression",
+          "named": true
+        },
+        {
+          "type": "lent_expression",
           "named": true
         },
         {
@@ -1879,6 +1887,16 @@
             "named": true
           }
         ]
+      },
+      "value": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "expression",
+            "named": true
+          }
+        ]
       }
     }
   },
@@ -1896,12 +1914,32 @@
           }
         ]
       },
+      "foreign": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
         "types": [
           {
             "type": "type_identifier",
+            "named": true
+          }
+        ]
+      },
+      "number_type": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
             "named": true
           }
         ]
@@ -2149,6 +2187,10 @@
           "named": true
         },
         {
+          "type": "enum_declaration",
+          "named": true
+        },
+        {
           "type": "extern_option",
           "named": true
         },
@@ -2254,6 +2296,32 @@
         ]
       },
       "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "fixed_list_type",
+    "named": true,
+    "fields": {
+      "count": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "integer",
+            "named": true
+          }
+        ]
+      },
+      "item": {
         "multiple": false,
         "required": true,
         "types": [
@@ -3269,6 +3337,22 @@
     }
   },
   {
+    "type": "lent_expression",
+    "named": true,
+    "fields": {
+      "target": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "let_condition",
     "named": true,
     "fields": {
@@ -3705,6 +3789,10 @@
           },
           {
             "type": "expression",
+            "named": true
+          },
+          {
+            "type": "lent_expression",
             "named": true
           }
         ]

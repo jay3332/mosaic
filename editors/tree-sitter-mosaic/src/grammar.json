@@ -878,8 +878,17 @@
           "type": "CHOICE",
           "members": [
             {
-              "type": "STRING",
-              "value": "out"
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "out"
+                },
+                {
+                  "type": "STRING",
+                  "value": "mutating"
+                }
+              ]
             },
             {
               "type": "BLANK"
@@ -1348,6 +1357,53 @@
           ]
         },
         {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "CHOICE",
+              "members": [
+                {
+                  "type": "SEQ",
+                  "members": [
+                    {
+                      "type": "STRING",
+                      "value": ":"
+                    },
+                    {
+                      "type": "FIELD",
+                      "name": "number_type",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "type"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "type": "SEQ",
+                  "members": [
+                    {
+                      "type": "STRING",
+                      "value": "="
+                    },
+                    {
+                      "type": "FIELD",
+                      "name": "foreign",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "string"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
           "type": "FIELD",
           "name": "body",
           "content": {
@@ -1453,6 +1509,18 @@
                 "type": "SYMBOL",
                 "name": "payload"
               }
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "_initializer"
             },
             {
               "type": "BLANK"
@@ -3562,6 +3630,10 @@
                       {
                         "type": "SYMBOL",
                         "name": "function_declaration"
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "enum_declaration"
                       }
                     ]
                   },
@@ -4381,6 +4453,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "fixed_list_type"
+        },
+        {
+          "type": "SYMBOL",
           "name": "tuple_type"
         },
         {
@@ -4560,6 +4636,42 @@
           {
             "type": "STRING",
             "value": "?"
+          }
+        ]
+      }
+    },
+    "fixed_list_type": {
+      "type": "PREC",
+      "value": 15,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "FIELD",
+            "name": "item",
+            "content": {
+              "type": "SYMBOL",
+              "name": "type"
+            }
+          },
+          {
+            "type": "IMMEDIATE_TOKEN",
+            "content": {
+              "type": "STRING",
+              "value": "["
+            }
+          },
+          {
+            "type": "FIELD",
+            "name": "count",
+            "content": {
+              "type": "SYMBOL",
+              "name": "integer"
+            }
+          },
+          {
+            "type": "STRING",
+            "value": "]"
           }
         ]
       }
@@ -5983,6 +6095,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "lent_expression"
+        },
+        {
+          "type": "SYMBOL",
           "name": "event_handler"
         },
         {
@@ -6037,6 +6153,10 @@
               {
                 "type": "SYMBOL",
                 "name": "bind_expression"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "lent_expression"
               }
             ]
           }
@@ -6049,6 +6169,23 @@
         {
           "type": "STRING",
           "value": "bind"
+        },
+        {
+          "type": "FIELD",
+          "name": "target",
+          "content": {
+            "type": "SYMBOL",
+            "name": "expression"
+          }
+        }
+      ]
+    },
+    "lent_expression": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "&"
         },
         {
           "type": "FIELD",

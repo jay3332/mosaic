@@ -721,6 +721,20 @@
               "include": "#type-parameters"
             },
             {
+              "begin": ":",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.separator.type.mosaic"
+                }
+              },
+              "end": "(?=\\{)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+#*\"|import[ \\t]+[\\p{L}_]))",
+              "patterns": [
+                {
+                  "include": "#types"
+                }
+              ]
+            },
+            {
               "begin": "\\{",
               "beginCaptures": {
                 "0": {

@@ -670,5 +670,5 @@ func add(mutating into: Bytes) { add(into: &all[0].x) }
               (member_expression
                 (index_expression
                   (identifier)
-                  (number))
+                  (integer))
                 (identifier)))))))))
