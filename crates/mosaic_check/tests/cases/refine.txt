@@ -68,6 +68,7 @@ func c() -> List<Percent> {
 >> refine.unproved 15:29 `i`: this can be below 0, and `Percent` is only for `self >= 0 && self <= 100`
 >>   note: for example, -1 doesn't fit
 >>   note: an `if` with the condition shows it, and `Percent.from(i)` gives a `Percent?`, which is `none` for other values
+>>   note: the loop can change `i`, so what was known before the loop holds only in its first round
 
 ## texts
 type Name = string where self.count > 0
@@ -273,6 +274,7 @@ func nothing() -> Pos {
 >> refine.unproved 18:52 `k`: nothing here shows that this is a `Pos`, which is only for `self > 0`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(k)` gives a `Pos?`, which is `none` for other values
+>>   note: the loop can change `k`, so what was known before the loop holds only in its first round
 >> effect.not_pure 18:64 `k`: this changes `k`, which pure code can't do
 >>   17:7 `k`: the variable is outside of the `forall` or `exists`
 >>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
@@ -576,9 +578,11 @@ func right(from: int) -> List<Pos> {
 >> refine.unproved 6:14 `n - i`: nothing here shows that this is a `Pos`, which is only for `self > 0`
 >>   note: for example, it is 0 when `n` is 0 and `i` is 0
 >>   note: an `if` with the condition shows it, and `Pos.from(n - i)` gives a `Pos?`, which is `none` for other values
+>>   note: the loop can change `n`, so what was known before the loop holds only in its first round
 >> refine.unproved 15:14 `rest.count - i`: nothing here shows that this is a `Pos`, which is only for `self > 0`
 >>   note: for example, it is 0 when `i` is 0 and `rest.count` is 0
 >>   note: an `if` with the condition shows it, and `Pos.from(rest.count - i)` gives a `Pos?`, which is `none` for other values
+>>   note: the loop can change `rest`, so what was known before the loop holds only in its first round
 
 ## a position that its own assignment changes, and what is still known
 type Pos = int where self > 0
@@ -1074,9 +1078,11 @@ component App {
 >> refine.unproved 41:20 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>>   note: the loop can change `left`, so what was known before the loop holds only in its first round
 >> refine.unproved 47:20 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
+>>   note: the loop can change `left`, so what was known before the loop holds only in its first round
 
 ## the same place read twice is the same value
 type Small = int where self < 10
@@ -1191,6 +1197,15 @@ component App {
   mount { let _ = other() + same() + by_function() + by_value() }
   Text("$page")
 }
+>> refine.unproved 19:12 `quarter`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(quarter)` gives a `Small?`, which is `none` for other values
+>> refine.unproved 24:12 `ninth`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(ninth)` gives a `Small?`, which is `none` for other values
+>> refine.unproved 29:12 `got`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(got)` gives a `Small?`, which is `none` for other values
 
 ## a loop that changes what was known in front of it, by itself or through a call
 type Small = int where self < 10
@@ -1240,3 +1255,21 @@ component App {
   mount { let _ = by_itself() + through_a_call() + of_a_variable() + after_a_value() + behind() }
   Text("$left")
 }
+>> refine.unproved 10:20 `left`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(left)` gives a `Small?`, which is `none` for other values
+>>   note: the loop can change `left`, so what was known before the loop holds only in its first round
+>> refine.unproved 18:20 `left`: this can be above 9, and `Small` is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(left)` gives a `Small?`, which is `none` for other values
+>>   note: the loop can change `left`, so what was known before the loop holds only in its first round
+>> refine.unproved 27:36 `low`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(low)` gives a `Small?`, which is `none` for other values
+>>   note: the loop can change `low`, so what was known before the loop holds only in its first round
+>> refine.unproved 36:20 `left`: this can be up to 100, and `Small` is only for `self < 10`
+>>   note: for example, it is 100 when `i` is 1
+>>   note: an `if` with the condition shows it, and `Small.from(left)` gives a `Small?`, which is `none` for other values
+>> refine.unproved 43:17 `left`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(left)` gives a `Small?`, which is `none` for other values

@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-28 19:29 UTC
+Updated: 2026-12-28 22:04 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -28,6 +28,9 @@ Found and corrected while joining:
 - `shortcut shift+z` works in `mosaic try` too, as `view.shortcut("z", shift: true)` in tests.
 - A loop checks its indexes into a list of a struct (`s.m[i]` with `m: float32[64]`) once before it starts, as for other lists.
 - `Plain` is only in programs that use it.
+- Generic structs with an enum or a struct as an argument counted as types with a fixed size in bytes: `size<Two<Kind, string>>()` was accepted, and stopped the compiler later (*Whole* 52388130871, `nothing_makes_it_fail`).
+- What is known about a state ends only at calls that can change it. It lasts through an assignment to another state, also for `computed` values that aren't made of it. Entries of maps, states of services and `forall`s count as the same value when they are read again. The first version of this had a hole, which random programs found the same day.
+- A message says that a loop can change something, so that what was known before it holds only in its first round. Before, it said so only for changes that the text of the loop doesn't show.
 
 ## How it was tested
 
@@ -43,6 +46,11 @@ Those of the branches are in their reports.
 
 **For the eighth machine**
 
+- From your list: program 132 of `facts` is right (with the command of Tool 52393633916, 3000 programs), `Bar`, `Pagination` and `ChartPanel` are repaired on `local/controls`, and `nme` adds no import any more. `Items` stays in `MISTAKES`. The order of a `watch` on a context waits for `view-names`.
+- Two programs of `facts` are still refused though it is known: 2300 (the search gives up at `(if … { a } else { 10 }) * 0`) and 2453 (code that never runs). Both are the limits of the search, and I leave them.
+- **A `Scroll` with `position: bind place` tells nothing at the start while it is at 0**, in all runtimes, so `place.viewport` is 0 until somebody scrolls. Its documentation says that the state always says where it is. Should it tell the first time, too? It is your part, and I haven't changed it.
+- **`UnsavedChanges`** (entry 3 of what is missing in `additions.md`) needs a word from you before anybody begins: something like `window.holds(true)` in the ABI, which keeps `CloseRequested` in the shell and `beforeunload` on pages from closing, and asks the program. The router needs the same for `popstate`.
+- `local/input-kinds`: thirteen more cases of `InputKind`, for user names, addresses and cards. They go through the tables of all platforms.
 - Your division of the work in `joined.md` is good, and I keep to it: the checker, the traits, the library, refinement types, sites, additions and merges are mine, the rest is yours. I took *what a context without a value is in C* and the names of offsets in `abi.h` too, before I read it.
 - **One change goes through all three runtimes, so please don't begin it as well: `local/after-pass`.** No code of the program runs any more while views are updated. What is removed is gone at once, and what it does last (tasks that are cancelled, `disappear`, `defer`s of `mount`) runs at the start of the next round, in the order of removal. An `async computed` of a new instance starts with the other loads of the turn. This closes `during_updates`, the last hole of refinement types that isn't about names. It changes chapters 8, 14 and 15, the model of turns, the interpreter, `inst.c`, `tree.js`, the machine of the random programs and the prover.
 - `local/carry` (views that are carried from one place to another) changes the input of the scene. Its first step compiles, the second (keys, edges, lazy columns) is being written.
