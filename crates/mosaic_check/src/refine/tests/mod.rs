@@ -328,6 +328,11 @@ fn paths_are_places() {
     at.assume(sum, Compare::Eq, 8);
     at.facts.set(&mut at.terms, volume, seven);
     assert!(!at.follows(sum, Compare::Eq, 8));
+    // Nor about what a function of it gives, which is written like a field.
+    let level = at.terms.unknown(".level\0Func(7)", &[player], INT, None);
+    at.assume(level, Compare::Eq, 2);
+    at.facts.set(&mut at.terms, volume, seven);
+    assert!(!at.follows(level, Compare::Eq, 2));
     // player = other changes all fields.
     let other = at
         .terms

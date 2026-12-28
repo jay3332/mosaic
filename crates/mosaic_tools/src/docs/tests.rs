@@ -1027,13 +1027,15 @@ export component Option {
 
 export component Group {
   property children: View
-  provide chosen = \"a\" { children }
+  provide chosen = \"a\" { Column { children } }
 }
 
 export component Pair {
   consume store
-  Option()
-  Button(\"Save\", on click => store.save(\"a\"))
+  Column {
+    Option()
+    Button(\"Save\", on click => store.save(\"a\"))
+  }
 }
 
 export component Done {
