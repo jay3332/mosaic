@@ -192,6 +192,10 @@ impl Cx {
         if let Formula::Const(holds) = goal {
             return *holds;
         }
+        // Nothing is asked about all facts any more, so whatever this would add to them is of no use.
+        if self.solver.facts().len() > MOST_FACTS {
+            return false;
+        }
         self.solver.prove_near(goal, QUICK).is_some()
     }
 

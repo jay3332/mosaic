@@ -82,6 +82,8 @@ pub struct Prover<'p> {
     worked_out: Rc<WorkedOut>,
     /// What an answer may take for granted.
     pub(crate) assumed: Assumed,
+    /// Whoever asks only wants to know whether something is proved, so no run to a later state is looked for in which it is wrong.
+    pub(crate) only_proofs: bool,
     /// The languages that answers are about, by their places in the program.
     languages: Range<usize>,
 }
@@ -214,6 +216,7 @@ impl<'p> Prover<'p> {
             names: Rc::new(Names::new(program)),
             worked_out: Rc::default(),
             assumed: Assumed::default(),
+            only_proofs: false,
             languages: all_languages(program),
         }
     }
@@ -226,6 +229,7 @@ impl<'p> Prover<'p> {
             names: self.names.clone(),
             worked_out: self.worked_out.clone(),
             assumed,
+            only_proofs: self.only_proofs,
             languages: self.languages.clone(),
         }
     }
@@ -375,7 +379,9 @@ impl<'p> Prover<'p> {
             }
             break;
         }
-        self.statement(comp, givens, statement).is_proved()
+        let mut prover = self.assuming(self.assumed);
+        prover.only_proofs = true;
+        prover.statement(comp, givens, statement).is_proved()
     }
 
     /// Makes a component with inputs that meet the conditions. `at_once` is how many items of a list can be talked about at the same time.

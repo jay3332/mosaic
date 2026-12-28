@@ -43,7 +43,8 @@ impl<'p> Prover<'p> {
             spots,
             shows,
         } = maybe;
-        if !spots.is_empty() {
+        // A run can show that something happens. Otherwise it only shows that the statement is wrong.
+        if !spots.is_empty() && (shows || !self.only_proofs) {
             let mut walk = Walk::new(explored, None);
             match walk.reach(&spots) {
                 Ok(_) if shows => {
@@ -141,6 +142,9 @@ impl<'p> Prover<'p> {
             if let Ok(stats) = proved {
                 return Some(Verdict::Proved(stats));
             }
+        }
+        if self.only_proofs {
+            return None;
         }
         let asked = explored.turns.case.ask(statement, &slack_to_refute());
         if asked.needs > 1 {
