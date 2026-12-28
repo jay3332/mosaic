@@ -1,7 +1,7 @@
 # Calls without a type by themselves
 
 Status: working
-Updated: 2026-12-28 12:02 UTC
+Updated: 2026-12-28 12:04 UTC
 Paths: crates/mosaic_check, crates/mosaic_interp, crates/mosaic_js, crates/mosaic_c, spec/src/chapters
 
 On top of `local/both`. Writing three games in Mosaic showed three gaps.
@@ -17,7 +17,7 @@ Written, not compiled yet:
 
 ## How it was tested
 
-Not yet. New cases in `generics.txt` and `calls.txt`, forms in `nesting.rs`, and `library/waiting.mos` for the interpreter, for JavaScript and for C, which takes the whole folder. What `expect` shows is in `blocks.rs` of the interpreter and in `programs/blocks.mos`, which C and JavaScript compare with it.
+Not yet. New cases in `generics.txt` and `calls.txt`, forms in `nesting.rs`, and `library/waiting.mos` for the interpreter, for JavaScript and for C, which takes the whole folder. What `expect` shows is in `blocks.rs` of the interpreter and in `programs/blocks.mos`, whose messages C compares with it, and `views.rs` asks JavaScript for the same.
 
 ## Questions
 
