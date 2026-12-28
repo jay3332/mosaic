@@ -1,7 +1,7 @@
 # Attacks on sites, refined types, sprites and the audit
 
 Status: written, not compiled
-Updated: 2026-12-28 15:18 UTC
+Updated: 2026-12-28 15:31 UTC
 Paths: `crates/mosaic_check/src/apps/routes.rs`, `crates/mosaic_check/src/body/address.rs`, `crates/mosaic_js/src/site`, `crates/mosaic_js/src/first/page.rs`, `crates/mosaic_js/runtime/src/canvas.js`, `crates/mosaic_scene/src/sprites.rs`, `crates/mosaic_tools/src/audit`, `crates/mosaic_tools/src/build/web.rs`, `crates/mosaic_tools/templates/site`
 
 Small programs against what is new, with the command built from `ed77b1a35`. Each fault below was seen there first, unless it says otherwise.
@@ -39,6 +39,7 @@ Nothing found: refined types in loops (40 small functions), lent arguments, fixe
 - The faults with the built command: `check`, `test`, `try`, `build --target web`, `audit`. The HTML was read, and nothing was opened in a browser.
 - For lists, slices, enums and bits, `mosaic tree` and the first page of the web build had the same text. The bits also agree with a separate calculation in Python.
 - The new site template was checked, tested and built with that command.
+- `spec/diagnostics.py` finds no severity that differs. `spec/check_grammar.py` accepts the site template, but for everything it takes longer than 60 seconds here, so that run is missing.
 - **None of the Rust here was compiled, and none of its tests has run.** `rustfmt` reads all of it. The expected lines of the new checker cases are written by hand. The change of `canvas.js` hasn't run either.
 
 ## Questions
