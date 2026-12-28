@@ -313,6 +313,7 @@ component Thread {
 - `align` is a `ScrollAlign` with the cases `.nearest`, `.start`, `.center` and `.end`, and so the message `scroll.align` isn't needed.
 - `.item` finds the `id` of a view, not a `key`, and nothing that a lazy column hasn't made: the scene doesn't know the keys, and a `Host` that is asked for them needs a part in the list code of C. Until then `.item` waits for such an item, and `.at` leads there if all rows have the same height.
 - A report that is given back leads to its `offset`. Without `names`, a text whose lines break elsewhere is a little off.
+- `.at` with a `name` is the distance until there is a view with this `id`. The [scroll of the page](websites.md#the-places-of-the-page) uses it for a new page whose address names a part.
 - A wish has come true when the scroll is there and nothing changes in this frame anymore, not when its item was seen. So a lazy column that learns how high its items are doesn't lose it.
 - `position.progress` is still that from the top to the bottom, also with `axis: .horizontal`.
 

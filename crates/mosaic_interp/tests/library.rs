@@ -1576,6 +1576,18 @@ fn where_scrolls_are() {
 }
 
 #[test]
+fn where_programs_want_scrolls_to_be() {
+    let source = include_str!("library/scroll_places.mos");
+    check("scroll_places.mos", source, "");
+}
+
+#[test]
+fn the_scroll_of_the_page() {
+    let source = include_str!("library/page_scroll.mos");
+    check("page_scroll.mos", source, "");
+}
+
+#[test]
 fn components_in_the_background() {
     check(
         "without_a_view.mos",

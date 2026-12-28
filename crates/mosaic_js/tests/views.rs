@@ -142,7 +142,11 @@ const TESTED: &[&str] = &[
     "crates/mosaic_c/tests/programs/blocks.mos",
 ];
 /// These ask where something is, which needs a browser.
-const PLACED: &[&str] = &["crates/mosaic_js/tests/programs/sizes.mos"];
+const PLACED: &[&str] = &[
+    "crates/mosaic_js/tests/programs/sizes.mos",
+    "crates/mosaic_interp/tests/library/scroll_places.mos",
+    "crates/mosaic_interp/tests/library/page_scroll.mos",
+];
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",
     "examples/kernels.mos",
