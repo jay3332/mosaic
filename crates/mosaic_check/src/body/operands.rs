@@ -62,6 +62,21 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic);
             return;
         }
+        if x == TypeTable::BOOL
+            && y == TypeTable::BOOL
+            && let Some(sign) = of_conditions(op)
+        {
+            let new = format!("{} {sign} {}", self.c.text(a.span), self.c.text(b.span));
+            // It binds less than what stood there.
+            let new = if self.stands_alone(span) {
+                new
+            } else {
+                format!("({new})")
+            };
+            let title = format!("write `{sign}`");
+            self.report(diagnostic.fix(FixStatus::Certain, title, span, new));
+            return;
+        }
         let (kx, ky) = (self.c.kind(x).clone(), self.c.kind(y).clone());
         let below_x = self.c.below_optionals(x);
         let below_y = self.c.below_optionals(y);
@@ -201,6 +216,19 @@ impl<'a> Body<'_, 'a> {
         self.report(diagnostic);
     }
 
+    /// Whether no operator stands beside an expression, so that one that binds less changes nothing around it.
+    fn stands_alone(&self, span: Span) -> bool {
+        let text = &self.c.project.sources.file(span.file).text;
+        let (before, after) = (&text[..span.start as usize], &text[span.end as usize..]);
+        let before = before.trim_end();
+        let is_begun = before.ends_with(['(', '[', '{', ',', ':'])
+            || before.ends_with(" =")
+            || before.ends_with("=>")
+            || before.ends_with(" return");
+        let after = after.trim_start_matches(' ');
+        is_begun && (after.is_empty() || after.starts_with([')', ']', '}', ',', ';', '\n']))
+    }
+
     /// The same for `a += b`, where `a` has to stay a place: only `b` or the whole line can be written in another way.
     fn wrong_change(
         &mut self,
@@ -231,6 +259,19 @@ impl<'a> Body<'_, 'a> {
         let value = self.c.text(b.span);
         // What finds the place would run twice.
         let twice = !place.contains('(');
+        if x == TypeTable::BOOL
+            && y == TypeTable::BOOL
+            && twice
+            && let Some(sign) = of_conditions(op)
+        {
+            let value = match b.kind {
+                ast::ExprKind::Binary(..) | ast::ExprKind::Is(..) => format!("({value})"),
+                _ => value.to_owned(),
+            };
+            let new = format!("{place} = {place} {sign} {value}");
+            let title = format!("write `{new}`");
+            return diagnostic.fix(FixStatus::Likely, title, span, new);
+        }
         match (self.c.kind(x).clone(), self.c.kind(y).clone()) {
             (Ty::Str, _) if op == Op::Add && !value.contains(['"', '\n']) => diagnostic.fix(
                 FixStatus::Likely,
@@ -354,5 +395,15 @@ impl<'a> Body<'_, 'a> {
         } else {
             format!("\"${{{value}}}{inner}\"")
         })
+    }
+}
+
+/// What `|`, `&` and `^` are called between conditions.
+fn of_conditions(op: Op) -> Option<&'static str> {
+    match op {
+        Op::BitOr => Some("||"),
+        Op::BitAnd => Some("&&"),
+        Op::BitXor => Some("!="),
+        _ => None,
     }
 }

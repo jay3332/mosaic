@@ -1,0 +1,32 @@
+Signs for bits.
+
+## conditions have signs of their own
+func a(x: bool, y: bool) -> bool = x | y
+func b(x: bool, y: bool) -> bool = !(x & y)
+func c(x: bool, y: bool, z: bool) -> bool = x == y ^ z
+func d(x: bool, y: bool) -> bool {
+  var all = x
+  all |= y
+  all &= x == y
+  return all
+}
+
+## only whole numbers have bits
+func a(x: float) -> float = x | 1.0
+func b(x: int, y: uint8) -> int = x & y
+func c(x: List<int>) -> List<int> {
+  var all = x
+  all |= [2]
+  return all
+}
+
+## a change of something in a state
+component A {
+  state flags = [1, 2]
+  state one: uint8 = 1
+  Button("More", on click => {
+    flags[1] |= 4
+    one <<= 1
+    one ^= 255
+  })
+}

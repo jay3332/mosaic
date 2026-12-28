@@ -102,6 +102,7 @@ type.operator: put the test into parentheses
 type.operator: start with `…`, which makes it a `…`
 type.operator: take the part with `…`
 type.operator: use `…`
+type.operator: write `…`
 type.parameters: add `…` for what isn't used
 type.parameters: take one tuple
 type.unknown_implied: use `…`
