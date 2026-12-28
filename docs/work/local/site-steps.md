@@ -11,7 +11,6 @@ Paths: `std/core/{feed,facts,url,services,input}.mos`, `std/ui/navigation.mos`, 
 - **`zone.unknown`**, a warning for a zone that nobody knows, with text, rule, case and mistake. `site.missing` counts for `feed.write` too.
 - **Days and times while building**: `Date.iso`, `Date.parse` and the same of `Time` and `Instant` are constant. Until `4d1e5b6e2` the build refused every feed, with `route.constant`.
 - Chapters 7 and 20 of the specification, chapter 12 of the guide, the skill, and [section 23 of the design](../../design/websites.md#23-what-is-built-and-what-is-different). Its table of steps says what is built. Step 4 was already there, in `std/core/services.mos`.
-
 - **`markdown.unknown`** and **`markdown.html`**, two warnings of the checker.
 - **`Scroll(position: …)`** of [additions 9](../../design/additions.md#9-scrolling-to-a-place), with `bind`, in the scene, the C header and the runtime for the web. A place that isn't there yet waits until the content is long enough or somebody scrolls. The event `scroll` of a `Scroll` is now `change`, which breaks programs that use it.
 
@@ -33,6 +32,7 @@ With the command of `4d1e5b6e2`, on Linux:
 With the command `both-12`, which has `Scroll(position: …)`:
 
 - `scroll_places.mos` passes (7 tests), and so do `scrolls.mos` (5), `seams.mos` (15), `presses.mos` (8) and `routes.mos` (7), in the interpreter.
+- The case "where a scroll is" agrees with its expected lines.
 - `page_scroll.mos` with a copy of the new code of the library: 5 of 9 pass. The other 4 need what that command doesn't have: a place with a name in the scene, links to `#part`, and `push` to the part that is shown.
 
 With the command of `0a89f8ffa`:
@@ -46,7 +46,7 @@ With the command of `0a89f8ffa`:
 Not tested:
 
 - `Scroll(position: …)` in a browser and in C.
-- Everything under "not compiled or run yet". The tests for both are `scroll_places.mos` and `page_scroll.mos` in `mosaic_interp/tests/library` (also in a browser, by `test_blocks` of `mosaic_js`), `tests::scrolling` of `mosaic_scene`, the cases "where a scroll is" and "links that lead nowhere", and `links_that_lead_nowhere_are_found`. The expected lines are written by hand.
+- Everything under "not compiled or run yet". The tests for both are `scroll_places.mos` and `page_scroll.mos` in `mosaic_interp/tests/library` (also in a browser, by `test_blocks` of `mosaic_js`), `tests::scrolling` of `mosaic_scene`, the case "links that lead nowhere", and `links_that_lead_nowhere_are_found`. The expected lines are written by hand.
 - The JavaScript for zones is in the built script, but was never run. The part for Windows was never compiled, and the C was not run.
 
 ## Questions
