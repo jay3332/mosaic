@@ -131,7 +131,11 @@ const char *mos_foreign_text(mos_str s, mos_at at) {
     mos_stop_text("extern.argument", "a text with the character U+0000 can't be given to C", at);
   }
   if (!s->bytes) return "";
+  #if defined(MOS_THREADS)
+  if (mos_owners(s) < MOS_MARKED) s->text[s->bytes] = 0; // marked ones have it, as literals do
+#else
   if (s->owners != MOS_STATIC) s->text[s->bytes] = 0; // literals have one
+#endif
   return s->text;
 }
 

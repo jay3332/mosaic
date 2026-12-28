@@ -1,9 +1,10 @@
 //! Functions of `std/core` that the core of the runtime has, or that are a few signs of C.
 
-use mosaic_ir::{Expr, ExprKind, Place, PlaceRoot, Ty, TyId, intrinsics};
+use mosaic_ir::{Expr, Place, PlaceRoot, Ty, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
+use super::opened::Spot;
 use super::place::part_of_list;
 use super::value::{Fx, Own, Stops, Val, in_macro, prec};
 use crate::items::{Item, MapPart};
@@ -125,6 +126,11 @@ impl<'p> Fun<'_, 'p> {
     pub(crate) fn intrinsic(&mut self, name: &str, args: &'p [Expr], e: &'p Expr) -> Val {
         let name = &*intrinsics::normalized(name);
         if let Some(function) = find(SAME, name) {
+            if matches!(name, "string.from_chars" | "string.from_bytes")
+                && let Some(val) = self.text_of_part(function, args, e)
+            {
+                return val;
+            }
             let vals = self.looked(args);
             return self.call_of(function, &vals, "", e.ty, Fx::NONE);
         }
@@ -161,6 +167,9 @@ impl<'p> Fun<'_, 'p> {
             "int64.to_float" => self.cast("double", &args[0]),
             "float.to_float32" => self.cast("float", &args[0]),
             "list.count" | "map.count" | "set.count" => {
+                if let Some(part) = self.lent_part(&args[0]) {
+                    return Val::new(format!("(int32_t){}", part.count), prec::UNARY, Fx::NONE);
+                }
                 let val = self.wanted(&args[0], Want::Lent);
                 let count = self.open_count(&args[0]).map_or_else(
                     || format!("{}->head.count", val.at(prec::ONE)),
@@ -273,6 +282,15 @@ impl<'p> Fun<'_, 'p> {
 
     /// `xs[i]`
     fn list_at(&mut self, args: &'p [Expr], e: &'p Expr) -> Val {
+        if let Some(part) = self.lent_part(&args[0])
+            && let Some(spot) = Spot::of(&args[0])
+        {
+            let index = self.wanted(&args[1], Want::Lent);
+            let at = (!self.cx.proofs.is_safe(e)).then(|| self.cx.at(e.span));
+            let (item, fx) = (self.open_item(&spot, &index.text, at, e))
+                .expect("a part knows its items and their number");
+            return Val::place(item, part.from.own, part.from.fx.and(index.fx).and(fx));
+        }
         let vals = self.looked(args);
         let [list, index] = vals.as_slice() else {
             return Val::constant("0", Own::Plain);
@@ -281,9 +299,13 @@ impl<'p> Fun<'_, 'p> {
         let fx = list.fx.and(index.fx);
         let name = self.cx.ty(&mut self.needs, args[0].ty).to_owned();
         let is_safe = self.cx.proofs.is_safe(e);
-        if let ExprKind::Local(id) = args[0].kind
-            && let Some((item, item_fx)) =
-                self.open_item(id, &index.text, (!is_safe).then(|| self.cx.at(e.span)))
+        if let Some(spot) = Spot::of(&args[0])
+            && let Some((item, item_fx)) = self.open_item(
+                &spot,
+                &index.text,
+                (!is_safe).then(|| self.cx.at(e.span)),
+                e,
+            )
         {
             return Val::place(item, own, fx.and(item_fx));
         }

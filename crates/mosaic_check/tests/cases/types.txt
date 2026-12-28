@@ -25,7 +25,7 @@ func a(n: int) -> int64 = n
 func b(n: int64) -> int = n
 >> type.mismatch 2:27 `n`: this is an `int64`, and an `int` is expected
 >>   note: `n.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
->>   fix (likely): use 0 for a number that doesn't fit: 2:27 `n` -> `n.to_int() ?? 0`
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 
 ## uint8 widens
 func a(n: uint8) -> int = n
@@ -38,13 +38,13 @@ func e(n: int8) -> int16 = n
 func a(n: uint32) -> int = n
 >> type.mismatch 1:28 `n`: this is a `uint32`, and an `int` is expected
 >>   note: `int64(n).to_int()` gives an `int?`, which is `none` for a number that doesn't fit
->>   fix (likely): use 0 for a number that doesn't fit: 1:28 `n` -> `int64(n).to_int() ?? 0`
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 
 ## int8 doesn't fit in uint8
 func a(n: int8) -> uint8 = n
 >> type.mismatch 1:28 `n`: this is an `int8`, and a `uint8` is expected
 >>   note: `uint8.from(n)` gives a `uint8?`, which is `none` for a number that doesn't fit
->>   fix (likely): use 0 for a number that doesn't fit: 1:28 `n` -> `uint8.from(n) ?? 0`
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 
 ## float32 to float
 func a(x: float32) -> float = x
@@ -170,10 +170,10 @@ func i(a: int, b: int, change: float32?) -> List<float32> = [a, a / b, change ??
 >>   fix (likely): round to the nearest whole number: 1:27 `int(x)` -> `x.round()`
 >> type.conversion 2:27 `int`: an `int64` can't always become an `int` without losing something
 >>   note: `n.to_int()` gives an `int?`, which is `none` for a number that doesn't fit
->>   fix (likely): use 0 where there is no such number: 2:27 `int(n)` -> `n.to_int() ?? 0`
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 >> type.conversion 3:27 `uint8`: an `int` can't always become a `uint8` without losing something
 >>   note: `uint8.from(n)` gives a `uint8?`, which is `none` for a number that doesn't fit
->>   fix (likely): use 0 where there is no such number: 3:27 `uint8(n)` -> `uint8.from(n) ?? 0`
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 >> type.conversion 4:29 `float`: an `int64` can't always become a `float` without losing something
 >>   fix (likely): take the nearest `float`: 4:29 `float(n)` -> `n.to_float()`
 >> type.conversion 5:37 `float32`: a `float` can't always become a `float32` without losing something
@@ -210,10 +210,10 @@ func a(s: string) -> int = int(s)
 func b(s: string) -> float = float(s)
 >> type.conversion 1:28 `int`: a text doesn't always hold an `int`
 >>   note: `int.parse(s)` gives an `int?`, which is `none` for other texts
->>   fix (likely): use 0 where there is no such number: 1:28 `int(s)` -> `int.parse(s) ?? 0`
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 >> type.conversion 2:30 `float`: a text doesn't always hold a `float`
 >>   note: `float.parse(s)` gives a `float?`, which is `none` for other texts
->>   fix (likely): use 0 where there is no such number: 2:30 `float(s)` -> `float.parse(s) ?? 0`
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
 
 ## optional
 func a(n: int) -> int? = n

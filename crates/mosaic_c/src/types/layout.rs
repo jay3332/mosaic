@@ -2,9 +2,10 @@
 
 use crate::maps::{HashMap, HashSet};
 
-use mosaic_base::{Idx, IndexVec};
+use mosaic_base::{Idx, IndexVec, SourceMap};
 use mosaic_ir::{
-    Case, Dim, EnumId, IntTy, LocalId, OpaqueId, Program, RefinedId, StructId, Ty, TyId, TypeTable,
+    Case, Dim, EnumId, IntTy, LocalId, OpaqueId, Program, RefinedId, Struct, StructId, Ty, TyId,
+    TypeTable,
 };
 
 use super::circles::circles;
@@ -151,6 +152,8 @@ pub struct Layouts {
     /// Names of enums, and of their cases as constants.
     enums: IndexVec<EnumId, (String, Vec<String>)>,
     members: IndexVec<StructId, Vec<String>>,
+    /// The order of the fields in memory.
+    orders: IndexVec<StructId, Vec<usize>>,
     /// Types that look the same as an earlier one in C, such as `Color?` and `char?`: the earlier one, and a name of their own.
     twins: HashMap<TyId, (TyId, String)>,
     /// Names for the functions of refinement types, which are the same types as what they refine.
@@ -159,7 +162,7 @@ pub struct Layouts {
 
 impl Layouts {
     /// Looks at every type of a program that went through [`mosaic_ir::mono`].
-    pub fn new(program: &Program, names: &mut Names) -> Self {
+    pub fn new(program: &Program, sources: &SourceMap, names: &mut Names) -> Self {
         let types = &program.types;
         let base: IndexVec<TyId, TyId> = types
             .iter()
@@ -172,6 +175,7 @@ impl Layouts {
             .collect();
         let mut maker = Maker {
             program,
+            sources,
             names,
             handles: handles(program),
             base: &base,
@@ -186,6 +190,7 @@ impl Layouts {
         let twins = maker.twins();
         let (recursive, circles) = (maker.groups(Parts::Values), maker.groups(Parts::All));
         let boxed = maker.boxed_parts();
+        let orders = program.structs.iter().map(|s| maker.order(s)).collect();
         let (mut of, mut boxes) = (maker.of, maker.boxes);
         boxes.sort();
         boxes.dedup();
@@ -243,6 +248,7 @@ impl Layouts {
             boxes: named,
             enums,
             members,
+            orders,
             twins,
             refined,
         }
@@ -309,10 +315,46 @@ impl Layouts {
     pub fn case_name(&self, of: EnumId, case: u32) -> &str {
         &self.enums[of].1[case as usize]
     }
+    /// The order of the fields of a struct in memory: see [`ordered`].
+    pub fn order(&self, of: StructId) -> &[usize] {
+        &self.orders[of]
+    }
     /// The name of a field.
     pub fn field_name(&self, of: StructId, field: u32) -> &str {
         &self.members[of][field as usize]
     }
+}
+
+/// The order in memory of fields with these sizes and alignments, and the end of the last one. It is the order of the declaration, so what is
+/// written side by side lies side by side. Only a field that fits into a gap before it is moved there: `{ bool, float, bool }` takes 16 bytes.
+pub fn ordered(fields: impl Iterator<Item = (u32, u32)>) -> (Vec<usize>, u32) {
+    let mut end = 0_u32;
+    let mut placed: Vec<(u32, usize)> = Vec::new();
+    // From here to there.
+    let mut gaps: Vec<(u32, u32)> = Vec::new();
+    for (i, (size, align)) in fields.enumerate() {
+        let align = align.max(1);
+        let fitting = gaps
+            .iter()
+            .position(|(from, to)| size > 0 && from.next_multiple_of(align) + size <= *to);
+        let at = if let Some(gap) = fitting {
+            let (from, to) = gaps.remove(gap);
+            let at = from.next_multiple_of(align);
+            let rest = [(from, at), (at + size, to)];
+            gaps.splice(gap..gap, rest.into_iter().filter(|(from, to)| from < to));
+            at
+        } else {
+            let at = end.next_multiple_of(align);
+            if end < at {
+                gaps.push((end, at));
+            }
+            end = at + size;
+            at
+        };
+        placed.push((at, i));
+    }
+    placed.sort_unstable();
+    (placed.into_iter().map(|(_, i)| i).collect(), end)
 }
 
 /// Names of parts, each different from the others.
@@ -402,6 +444,7 @@ fn handles(program: &Program) -> Vec<OpaqueId> {
 
 struct Maker<'a> {
     program: &'a Program,
+    sources: &'a SourceMap,
     names: &'a mut Names,
     /// Opaque types of foreign functions.
     handles: Vec<OpaqueId>,
@@ -579,12 +622,15 @@ impl Maker<'_> {
                 let name = self
                     .names
                     .unique(names::plain(self.program.structs[*of].name.as_str()));
-                let fields: Vec<TyId> = self.program.structs[*of]
-                    .fields
-                    .iter()
-                    .map(|f| f.ty)
-                    .collect();
-                let (size, align, counted) = self.fields(&fields);
+                let fields = &self.program.structs[*of].fields;
+                let fields: Vec<TyId> = fields.iter().map(|f| f.ty).collect();
+                let (declared, align, counted) = self.fields(&fields);
+                let size = if self.is_free(&self.program.structs[*of]) {
+                    let (_, end) = ordered(self.sizes(&fields).into_iter());
+                    end.max(1).next_multiple_of(align)
+                } else {
+                    declared
+                };
                 Layout {
                     name,
                     repr: Repr::Struct(*of),
@@ -814,6 +860,32 @@ impl Maker<'_> {
         (size.max(1).next_multiple_of(align), align, counted)
     }
 
+    /// The size and the alignment of each.
+    fn sizes(&mut self, parts: &[TyId]) -> Vec<(u32, u32)> {
+        let sizes = parts.iter().map(|part| {
+            let part = self.layout(*part);
+            (part.size, part.align)
+        });
+        sizes.collect()
+    }
+
+    /// Whether the compiler may order the fields of a struct. The runtime knows those of the library, such as `Pointer` and `Request`, by a
+    /// layout of its own.
+    fn is_free(&self, of: &Struct) -> bool {
+        let file = of.span.file;
+        !SourceMap::is_found(file)
+            && (file.0 as usize) < self.sources.iter().count()
+            && !self.sources.file(file).path.starts_with("std/")
+    }
+
+    fn order(&mut self, of: &Struct) -> Vec<usize> {
+        if !self.is_free(of) {
+            return (0..of.fields.len()).collect();
+        }
+        let fields: Vec<TyId> = of.fields.iter().map(|f| f.ty).collect();
+        ordered(self.sizes(&fields).into_iter()).0
+    }
+
     /// `Map_string_int`
     fn named(&mut self, what: &str, of: &[TyId]) -> String {
         let mut name = String::from(what);
@@ -902,5 +974,59 @@ pub fn lane_suffix(repr: &Repr) -> &'static str {
         Repr::Bool => "b8",
         Repr::Int(ty) => int_suffix(*ty),
         _ => "f32",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ordered;
+
+    #[test]
+    fn small_fields_go_into_gaps() {
+        let order = |fields: &[(u32, u32)]| ordered(fields.iter().copied());
+        // `{ bool, float, bool, float, bool }`
+        let mixed = [(1, 1), (8, 8), (1, 1), (8, 8), (1, 1)];
+        assert_eq!(order(&mixed), (vec![0, 2, 4, 1, 3], 24));
+        // Nothing moves without a gap, and a field that is too large stays too.
+        assert_eq!(order(&[(4, 4), (4, 4), (1, 1)]), (vec![0, 1, 2], 9));
+        assert_eq!(
+            order(&[(1, 1), (4, 4), (4, 4), (8, 8)]),
+            (vec![0, 1, 2, 3], 24)
+        );
+        // `{ uint8, float, int, uint16 }`: both sides of the `int` in the gap are filled.
+        assert_eq!(
+            order(&[(1, 1), (8, 8), (4, 4), (2, 2)]),
+            (vec![0, 3, 2, 1], 16)
+        );
+        assert_eq!(order(&[]), (vec![], 0));
+    }
+
+    #[test]
+    fn the_compiler_of_c_puts_them_there() {
+        // Any order that this gives has to be at least as small in C, which goes from field to field.
+        let mut seed = 7_u32;
+        for _ in 0..10_000 {
+            let mut next = |below: u32| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                (seed >> 16) % below
+            };
+            let fields: Vec<(u32, u32)> = (0..next(9))
+                .map(|_| {
+                    let align = 1 << next(4);
+                    (align * (1 + next(3)), align)
+                })
+                .collect();
+            let place = |order: &mut dyn Iterator<Item = usize>| {
+                order.fold(0_u32, |end, i| {
+                    end.next_multiple_of(fields[i].1) + fields[i].0
+                })
+            };
+            let (order, end) = ordered(fields.iter().copied());
+            assert!(place(&mut order.iter().copied()) <= end, "{fields:?}");
+            assert!(end <= place(&mut (0..fields.len())), "{fields:?}");
+            let mut all = order;
+            all.sort_unstable();
+            assert!(all.into_iter().eq(0..fields.len()));
+        }
     }
 }

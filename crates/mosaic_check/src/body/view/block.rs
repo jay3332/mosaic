@@ -661,7 +661,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Whether a value is `items.indices` of a list: each number is its own position, as in a range.
-    fn are_indices(&self, value: &Expr) -> bool {
+    pub(in crate::body) fn are_indices(&self, value: &Expr) -> bool {
         let ExprKind::Call(func, ..) = value.kind else {
             return false;
         };

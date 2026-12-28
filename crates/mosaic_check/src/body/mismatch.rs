@@ -8,13 +8,16 @@ use mosaic_syntax::ast::{self, NumberValue, Unit};
 use super::Body;
 use super::call::unit_word;
 use super::infer::Arg;
-use super::instance::Instead;
 use super::keys::FITS;
 use super::meant::WEIGHT;
 use crate::decl::{MemberKind, Sig};
 use crate::members::Candidate;
 use crate::suggest::font_weight;
 use crate::text::{char_as_text, has_word, in_text, is_inside};
+
+/// What to say when only the program can know what happens without a value. A fix that writes `?? 0` would hide the question.
+pub(super) const ASK_FIRST: &str =
+    "`if let n = …` or `let n = … else { … }` says what happens without one";
 
 /// The fix for a division that has lost its rest.
 const DIVIDE: &str = "divide with a fraction";
@@ -545,8 +548,7 @@ impl<'a> Body<'_, 'a> {
                         "`{new}` gives a `{name}?`, which is `none` for a number that doesn't fit"
                     ));
                         if target == to {
-                            let title = "use 0 for a number that doesn't fit".into();
-                            replace(diagnostic, FixStatus::Likely, title, format!("{new} ?? 0"))
+                            diagnostic.note(ASK_FIRST)
                         } else {
                             let title = "use `none` for a number that doesn't fit".into();
                             replace(diagnostic, FixStatus::Likely, title, new)
@@ -631,17 +633,9 @@ impl<'a> Body<'_, 'a> {
                 "a `draw` is a view and paints its own place; the first view in a `Box` is behind the others: `Box { Waves(); Text(title) }`",
             ),
             (Ty::Enum(..), _)
-                if let Some(loaded) = self.loaded_type(base)
-                    && self.loaded_type(target).is_none() =>
+                if self.loaded_type(base).is_some() && self.loaded_type(target).is_none() =>
             {
-                let diagnostic = diagnostic.note(self.how_to_read(base, span));
-                let fits = self.fits(loaded, to);
-                match self.loaded_or_empty(base, span).filter(|_| fits) {
-                    Some(Instead { title, new }) => {
-                        replace(diagnostic, FixStatus::Likely, title.into(), new)
-                    }
-                    None => diagnostic,
-                }
+                diagnostic.note(self.how_to_read(base, span))
             }
             (Ty::Str, Ty::Int(_) | Ty::Float) => {
                 let before = &self.c.project.sources.file(span.file).text[..span.start as usize];

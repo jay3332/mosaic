@@ -17,13 +17,19 @@ typedef struct {
 } block_head;
 #define MARK UINT64_C(0x6d6f736169632121)
 int64_t mos_blocks, mos_block_bytes, mos_blocks_made;
+#if defined(MOS_THREADS)
+#define COUNT(what, by) __atomic_fetch_add(&what, by, __ATOMIC_RELAXED)
+void mos_thread_ends(void) {}
+#else
+#define COUNT(what, by) (what += (by))
+#endif
 
 void *mos_alloc(size_t size) {
   if (size == 0) mos_stop_text("runtime.block", "a block without a size", 0); // some systems have no such thing
   block_head *b = malloc(sizeof *b + size);
   if (!b) mos_stop_memory();
   b->size = size, b->mark = MARK;
-  mos_blocks++, mos_blocks_made++, mos_block_bytes += (int64_t)size;
+  COUNT(mos_blocks, 1), COUNT(mos_blocks_made, 1), COUNT(mos_block_bytes, (int64_t)size);
   return b + 1;
 }
 void mos_free(void *block, size_t size) {
@@ -31,7 +37,7 @@ void mos_free(void *block, size_t size) {
   if (b->mark != MARK) mos_stop_text("runtime.block", "a block was freed twice, or never made", 0);
   if (b->size != size) mos_stop_text("runtime.block", "a block was freed with another size", 0);
   b->mark = 0;
-  mos_blocks--, mos_block_bytes -= (int64_t)size;
+  COUNT(mos_blocks, -1), COUNT(mos_block_bytes, -(int64_t)size);
   free(b);
 }
 void *mos_realloc(void *block, size_t old_size, size_t size) {
@@ -44,6 +50,9 @@ void *mos_realloc(void *block, size_t old_size, size_t size) {
 #elif !defined(MOS_PLAIN_MALLOC)
 #include "pools.h"
 #else
+#if defined(MOS_THREADS)
+void mos_thread_ends(void) {}
+#endif
 void *mos_alloc(size_t size) {
   void *block = malloc(size);
   if (MOS_UNLIKELY(!block)) mos_stop_memory();
@@ -65,9 +74,26 @@ void mos_free(void *block, size_t size) {
 
 static bool stopping;
 #if !defined(__wasm__)
-jmp_buf *mos_trying;
+MOS_PER_THREAD jmp_buf *mos_trying;
 #endif
-const char *mos_stack_end;
+MOS_PER_THREAD const char *mos_stack_end;
+void mos_stack_ends(const char *end) { mos_stack_end = end; }
+
+#if defined(MOS_THREADS)
+bool mos_left_marked(uint32_t *owners) {
+  if (mos_owners(owners) == MOS_STATIC) return false;
+#if defined(MOS_WRONG_COUNTS)
+  uint32_t n = mos_owners(owners);
+  __atomic_store_n(owners, n - 1, __ATOMIC_RELAXED);
+#else
+  uint32_t n = __atomic_fetch_sub(owners, 1, __ATOMIC_RELEASE);
+#endif
+  if (n != (MOS_MARKED | 1)) return false;
+  // What the others did with it is over before it is freed.
+  (void)__atomic_load_n(owners, __ATOMIC_ACQUIRE); // not a fence, which the thread sanitizer doesn't know
+  return true;
+}
+#endif
 
 void mos_start(const mos_app *app) {
   mos_program = app;
@@ -103,10 +129,11 @@ void mos_stop_range(double x, mos_at at) {
 void mos_stop_index(int32_t index, uint32_t count, mos_at at) {
   char text[80];
   char *p = text;
+  memcpy(p, "position ", 9), p += 9;
   p += mos_write_i64(p, index);
   memcpy(p, " is outside of a list with ", 27), p += 27;
   p += mos_write_u64(p, count);
-  memcpy(p, " items", 6), p += 6;
+  memcpy(p, " items", 6), p += count == 1 ? 5 : 6;
   mos_stop("list.index", text, (size_t)(p - text), at);
 }
 
@@ -128,8 +155,8 @@ typedef struct {
   const void *how;
   mos_freeing *free;
 } freeing;
-static freeing *waiting;
-static uint32_t waiting_count, waiting_room, depth;
+static MOS_PER_THREAD freeing *waiting;
+static MOS_PER_THREAD uint32_t waiting_count, waiting_room, depth;
 
 static MOS_COLD void free_later(freeing one) {
   if (waiting_count == waiting_room) {

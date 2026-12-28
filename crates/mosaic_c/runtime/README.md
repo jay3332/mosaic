@@ -64,6 +64,8 @@ MOS_TYPE(Todo)                       // Todo_type
 MOS_LIST(List_Todo, Todo, Todo_type) // List_Todo, a pointer
 ```
 
+**With `MOS_THREADS`** a block can be known to several threads. `mos_mark(block)`, before another thread gets it, sets the highest bit of its count. From then on everybody counts it with atomics, `mos_is_only` is false for good, and so every change copies. What a marked block reaches is marked or static. So code asks `mos_is_only(block)` and never `owners == 1`, and whoever gives up an owner has to be ready to be the last one. The last call of a thread is `mos_thread_ends()`.
+
 ## 3. Values
 
 | Mosaic | C |
@@ -136,6 +138,10 @@ mos_changed(&self->inst, APP_XS, …);
 A pointer into a block is only valid until the next thing that can change or drop the variable. `xs[i].text += "a"` is `mos_str_append(&List_Row_change(&xs, i, at)->text, s_a)`: with one owner nothing is copied.
 
 **In loops** that only change elements, take the pointer and the count out: `int32_t *items = List_int_own(&row); uint32_t count = row->head.count;` and `items[mos_index(j, count, at)]`. This is most of what separates tight loops from C (section 13), and compilers can't do it themselves, because a store through the pointer could change the header.
+
+**Where all positions are known before a counted loop**, one check stands before it, and the loop is there twice: `if (mos_span_within(…, count)) { … at[mos_sure_index(…)] … } else { … at[mos_index(…)] … }`. A `mos_span` is the smallest and the largest value that a number can have in the loop, worked out from the ends of the loops around it. The second loop stops where the program says it, with everything that it did before. Programs for development and with `--optimize size` have only the second one.
+
+**A part that is only read** is no list: `mos_cut row = mos_cut_of(cells->head.count, a, b);`, then `cells->at + row.from` and `row.count`, or `MOS_EACH_OF(double, x, cells->at + row.from, row.count)`. The list has to keep an owner and may not change meanwhile.
 
 ## 6. Maps and sets
 

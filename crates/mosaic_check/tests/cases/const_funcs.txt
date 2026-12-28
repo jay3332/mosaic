@@ -346,5 +346,4 @@ func g(n: int) -> string {
 >> refine.unproved 2:54 `1`: `1` isn't a `NumberBase`, which is only for `self >= 2 && self <= 36`
 >> refine.unproved 3:52 `base`: nothing here shows that this is a `NumberBase`, which is only for `self >= 2 && self <= 36`
 >>   note: for example, 37 doesn't fit
->>   note: `NumberBase.from(base)` gives a `NumberBase?`, which is `none` for other values; an `if` with the condition shows it too
->>   fix (likely): bring it into the range from 2 to 36: 3:52 `base` -> `clamp(base, 2, 36)`
+>>   note: an `if` with the condition shows it, and `NumberBase.from(base)` gives a `NumberBase?`, which is `none` for other values

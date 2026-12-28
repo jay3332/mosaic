@@ -29,7 +29,6 @@ func i(p: (int, int)) -> string = "${p}"
 >> type.not_describable 8:33 `c`: a `Color` has no text
 >> type.not_describable 9:35 `x`: a `string?` can be `none`, which has no text
 >>   note: `??` gives a value for that case: `${x ?? …}`
->>   fix (likely): use an empty text for `none`: 9:36 `` -> ` ?? ""`
 >> type.not_describable 10:40 `f`: a `(int) -> int` has no text
 >> type.not_describable 11:38 `p`: a `(int, int)` has no text
 
@@ -154,4 +153,3 @@ func shown(mood: Mood, name: string?) -> string = "$mood$name"
 >>   fix (likely): use the name of the case: 9:53 `mood` -> `{mood.name}`
 >> type.not_describable 9:58 `name`: a `string?` can be `none`, which has no text
 >>   note: `??` gives a value for that case: `${x ?? …}`
->>   fix (likely): use an empty text for `none`: 9:58 `name` -> `{name ?? ""}`

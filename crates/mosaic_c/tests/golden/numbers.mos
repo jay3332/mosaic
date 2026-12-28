@@ -20,3 +20,12 @@ func sieve(n: int) -> int {
   }
   return count
 }
+
+/// The accesses are checked once, before the loop.
+export func rows(cells: List<int>, width: int, height: int) -> int {
+  var sum = 0
+  for y in 0..<height {
+    for x in 0..<width { sum = sum.wrapping_add(cells[y * width + x]) }
+  }
+  return sum
+}

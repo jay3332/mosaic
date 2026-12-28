@@ -74,7 +74,7 @@ void mos_test_made(mos_test_service *service, mos_inst *made);
 // A service that a test makes: it is removed after all windows, and those that were made later before it.
 mos_inst *mos_test_own(mos_inst *service);
 // Keeps a service for an instance that uses it, and knows of both until the instance is removed.
-mos_frame *mos_test_keep(mos_inst *service, mos_inst *user);
+void *mos_test_keep(mos_inst *service, mos_inst *user);
 
 // The list of events that a window heard.
 const void *mos_test_events(mos_test_view view);

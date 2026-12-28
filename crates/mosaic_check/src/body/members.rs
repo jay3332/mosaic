@@ -11,7 +11,6 @@ use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
 
 use super::Body;
-use super::instance::Instead;
 use super::names::Prefix;
 use super::target::known_types;
 use crate::checker::{Mention, ServiceMember};
@@ -609,12 +608,7 @@ impl<'a> Body<'_, 'a> {
         let mut diagnostic = Diagnostic::error("type.unknown_member", name.span, message)
             .note(self.how_to_read(ty, object));
         if is_there {
-            diagnostic = match self.loaded_or_empty(ty, object) {
-                Some(Instead { title, new }) => {
-                    diagnostic.fix(FixStatus::Likely, title, object, format!("({new})"))
-                }
-                None => self.with_value(diagnostic, ty, object),
-            };
+            diagnostic = self.with_value(diagnostic, ty, object);
         }
         self.report(diagnostic);
     }

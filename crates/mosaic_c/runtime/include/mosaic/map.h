@@ -65,7 +65,7 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
     } \
   } \
   MOS_INLINE void Name##_own(Name *slot) { \
-    if (MOS_UNLIKELY((*slot)->head.owners != 1)) *slot = (Name)mos_map_own((mos_map *)*slot, 0, &Type); \
+    if (MOS_UNLIKELY(!mos_is_only(*slot))) *slot = (Name)mos_map_own((mos_map *)*slot, 0, &Type); \
   }
 
 // `Map<K, V>`. HASH takes a pointer to a key. KEEP and DROP take a pointer to a key or value; MOS_NOTHING does nothing.
@@ -101,7 +101,7 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
       Name##_own(slot); \
       return &(*slot)->at[i].value; \
     } \
-    if ((*slot)->head.owners != 1 || (*slot)->head.used == (*slot)->head.room) *slot = (Name)mos_map_own((mos_map *)*slot, 1, &Name##_type); \
+    if (!mos_is_only(*slot) || (*slot)->head.used == (*slot)->head.room) *slot = (Name)mos_map_own((mos_map *)*slot, 1, &Name##_type); \
     Name##_entry *e = (Name##_entry *)mos_map_append((mos_map *)*slot, hash, sizeof(Name##_entry)); \
     KEEP_K(&key); \
     e->hash = hash, e->key = key; \
@@ -158,7 +158,7 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
   MOS_LOCAL bool Name##_insert(Name *slot, K key) { \
     uint32_t hash = HASH(&key); \
     if (Name##_find(*slot, &key, hash) != UINT32_MAX) return false; \
-    if ((*slot)->head.owners != 1 || (*slot)->head.used == (*slot)->head.room) *slot = (Name)mos_map_own((mos_map *)*slot, 1, &Name##_type); \
+    if (!mos_is_only(*slot) || (*slot)->head.used == (*slot)->head.room) *slot = (Name)mos_map_own((mos_map *)*slot, 1, &Name##_type); \
     Name##_entry *e = (Name##_entry *)mos_map_append((mos_map *)*slot, hash, sizeof(Name##_entry)); \
     KEEP_K(&key); \
     e->hash = hash, e->key = key; \

@@ -20,13 +20,15 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parent
 RUNTIME = TESTS.parent
 ROOT = RUNTIME.parents[2]
-UNITS = ["numbers", "text", "json", "ownership", "keyed", "tasks", "views", "circles", "roots", "edges", "turns", "flow", "places"]
+UNITS = ["numbers", "text", "json", "ownership", "keyed", "tasks", "views", "circles", "roots", "edges", "turns", "flow", "places", "threads"]
 CASES = ["order", "stops"]  # one process for each case
 EXAMPLES = ["hello", "counter", "rows", "todo", "compute"]
 STRICT = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off"]
 CHECKED = ["-g", "-O1", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-DMOS_COUNT_BLOCKS"]
 # Wrong alignment and overflow end the program without a message, because the other targets have no library for one.
 TRAPS = ["-O1", "-static", "-fsanitize=undefined", "-fsanitize-undefined-trap-on-error", "-DMOS_COUNT_BLOCKS"]
+THREADS = ["-DMOS_THREADS", "-pthread"]
+RACES = ["-g", "-O1", "-fsanitize=thread", *THREADS]
 WASI = "wasm32-wasi"
 # Node 22.24 itself crashes now and then in the functions of `node:wasi` when they are called the fast way.
 WASM = ["node", "--no-turbo-fast-api-calls", str(TESTS / "wasm.mjs")]
@@ -58,6 +60,11 @@ def builds(scratch):
             yield Build(f"{cc} {level}", [cc], [level])
         yield Build(f"{cc} -O3 lto", [cc], ["-O3", "-flto"])
     yield Build("clang -O2 without builtins and pools", ["clang"], ["-O2", "-DMOS_NO_BUILTINS", "-DMOS_PLAIN_MALLOC"])
+    yield Build("clang -O2 threads", ["clang"], ["-O2", *THREADS])
+    yield Build("gcc -O2 threads", ["gcc"], ["-O2", *THREADS])
+    yield Build("clang -O1 checked threads", ["clang"], [*CHECKED, *THREADS], env=sanitizers)
+    yield Build("clang -O1 races", ["clang"], RACES)
+    yield Build("aarch64 threads", ["aarch64-linux-gnu-gcc"], ["-O2", "-static", *THREADS], ["qemu-aarch64"])
     yield Build("aarch64", ["aarch64-linux-gnu-gcc"], ["-O2", "-static"], ["qemu-aarch64"])
     yield Build("armv7", ["arm-linux-gnueabihf-gcc"], ["-O2", "-static"], ["qemu-arm"])
     yield Build("armv7 checked", ["arm-linux-gnueabihf-gcc"], [*TRAPS, "-mno-unaligned-access"], ["qemu-arm"])
@@ -145,6 +152,13 @@ def other_checks(scratch):
             done = subprocess.run([cc, "-std=c++17", "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-fsyntax-only", f"-I{RUNTIME}/include", str(header)], capture_output=True, text=True)
             if done.returncode:
                 yield f"mosaic.h as C++17 with {cc}", done.stderr[:3000]
+    if shutil.which("clang"):  # counting without atomics must be found, or the test of threads is worth nothing
+        build = Build("wrong counts", ["clang"], [*RACES, "-DMOS_WRONG_COUNTS"])
+        if not build.missing():
+            sources = [TESTS / "fake_scene.c", *sorted((RUNTIME / "src").glob("*.c"))]
+            exe = compile_one(build, TESTS / "threads.c", scratch / "wrong", sources)
+            if call([str(exe)], build)[0] == 0:
+                yield "tests/threads.c", "doesn't notice when the counts are wrong"
     if shutil.which("node") and shutil.which("clang"):
         build = Build("node", ["clang"], ["-O2"], env={"PRINT_NUMBERS": "1", "PRINT_JSON": "1"})
         sources = [TESTS / "fake_scene.c", *sorted((RUNTIME / "src").glob("*.c"))]

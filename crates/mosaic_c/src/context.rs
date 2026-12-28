@@ -286,7 +286,7 @@ impl<'p> Cx<'p> {
                 });
                 let mut names = Names::default();
                 options.reserved.iter().for_each(|name| names.reserve(name));
-                let layouts = Layouts::new(program, &mut names);
+                let layouts = Layouts::new(program, sources, &mut names);
                 let funcs = func_names(program, &mut names);
                 let globals = program
                     .globals

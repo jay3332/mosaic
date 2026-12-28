@@ -3,6 +3,7 @@
 use std::ffi::{c_char, c_void};
 use std::mem::offset_of;
 use std::ptr::NonNull;
+use std::sync::atomic::AtomicU32;
 
 use mosaic_scene::{Str, StrHeader, StrMemory};
 
@@ -40,7 +41,7 @@ unsafe extern "C" {
     pub(crate) fn mos_wake(now: f64);
     pub(crate) fn mos_end();
     pub(crate) static mut mos_turn: u32;
-    pub(crate) static mut mos_stack_end: *const c_char;
+    pub(crate) fn mos_stack_ends(end: *const c_char);
     fn mos_list_new(room: u32, item_size: u32) -> *mut List<u8>;
     fn mos_map_new(room: u32, of: *const Type) -> Dict;
     fn mos_map_append(map: Dict, hash: u32, entry_size: u32) -> *mut c_void;
@@ -217,6 +218,15 @@ pub(crate) unsafe fn is_static<T>(block: *const T) -> bool {
     unsafe { block.cast::<u32>().read() == STATIC }
 }
 
+/// Takes an owner of a block away. True if it was the last one, and the caller must free the block.
+///
+/// # Safety
+/// `block` points to a counted block, and the caller gives up an owner of it.
+pub(crate) unsafe fn left<T>(block: *mut T) -> bool {
+    // SAFETY: counted blocks start with the number of their owners, which all threads read and write as atomics.
+    mosaic_scene::left(unsafe { AtomicU32::from_ptr(block.cast()) })
+}
+
 /// Stand-ins for the unit tests of this crate, which have no program.
 #[cfg(test)]
 mod stand_ins {
@@ -278,7 +288,7 @@ mod stand_ins {
     #[unsafe(no_mangle)]
     static mut mos_turn: u32 = 1;
     #[unsafe(no_mangle)]
-    static mut mos_stack_end: *const c_char = std::ptr::null();
+    extern "C" fn mos_stack_ends(_: *const c_char) {}
 }
 
 #[cfg(test)]

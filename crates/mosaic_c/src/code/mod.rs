@@ -33,9 +33,11 @@ mod lanes;
 pub(crate) mod locale;
 mod looping;
 mod opened;
+mod parts;
 mod pattern;
 mod place;
 mod platform;
+mod sure;
 pub mod task;
 pub(crate) mod testing;
 mod text;
@@ -161,7 +163,7 @@ pub struct Fun<'c, 'p> {
     indent: usize,
     uses: &'c Uses<'c>,
     locals: &'p IndexVec<LocalId, Local>,
-    flow: Flow,
+    flow: Flow<'p>,
     /// The bits of all locals that change.
     changing: u64,
     ret: TyId,
@@ -189,6 +191,10 @@ pub struct Fun<'c, 'p> {
     borrowed: Vec<(String, Vec<Val>, Vec<TyId>)>,
     /// Lists that a loop around this opened.
     opened: Vec<opened::Opened>,
+    /// How many locals at the start are parameters or captured.
+    given: usize,
+    /// Operations whose checks may be done before the loop that is being written: see `sure.rs`.
+    sure: Option<std::collections::HashSet<*const Expr>>,
     has_defer: bool,
     /// Inside of a `defer`, where a `return` isn't allowed and the scopes around it are being ended.
     ending: bool,
@@ -203,7 +209,7 @@ impl<'c, 'p> Fun<'c, 'p> {
         body: &Expr,
         ret: TyId,
     ) -> Self {
-        let flow = Flow::of(body);
+        let flow = Flow::of(cx.program, body);
         let has_defer = flow.get(body) & flow::DEFERS != 0;
         Self {
             cx,
@@ -234,6 +240,8 @@ impl<'c, 'p> Fun<'c, 'p> {
             on_stack: None,
             borrowed: Vec::new(),
             opened: Vec::new(),
+            given: 0,
+            sure: None,
             has_defer,
             ending: false,
         }

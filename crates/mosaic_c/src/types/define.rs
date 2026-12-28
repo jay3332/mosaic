@@ -233,8 +233,9 @@ impl Cx<'_> {
         match &layout.repr {
             Repr::Struct(id) => {
                 _ = writeln!(out, "typedef struct {name} {{");
-                for (i, f) in self.program.structs[*id].fields.iter().enumerate() {
-                    field(out, f.ty, self.layouts.field_name(*id, i as u32));
+                let fields = &self.program.structs[*id].fields;
+                for &i in self.layouts.order(*id) {
+                    field(out, fields[i].ty, self.layouts.field_name(*id, i as u32));
                 }
                 if self.program.structs[*id].fields.is_empty() {
                     out.push_str("  uint8_t empty;\n");

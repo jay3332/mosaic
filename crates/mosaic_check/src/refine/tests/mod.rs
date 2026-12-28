@@ -79,13 +79,7 @@ fn bounds_come_from_the_path() {
     assert_eq!(misfit.allowed.unwrap().to_string(), "0 to 100");
     assert_eq!(misfit.value, Some(Number::Whole(101)));
     assert_eq!(misfit.example, []);
-    assert_eq!(
-        misfit.repairs,
-        [
-            Repair::Clamp(Number::Whole(0), Number::Whole(100)),
-            Repair::From
-        ]
-    );
+    assert!(misfit.can_fit);
 
     at.assume(n, Compare::Ge, 0);
     let misfit = at.fits(n, percent).unwrap_err();
@@ -134,11 +128,11 @@ fn what_can_never_fit() {
     let misfit = at.fits(n, percent).unwrap_err();
     assert_eq!(misfit.verdict, Verdict::Never);
     assert_eq!(misfit.known.unwrap().to_string(), "at least 101");
-    // A constant has no repairs.
+    // Nothing makes a constant fit.
     let constant = at.terms.int(120);
     let misfit = at.fits(constant, percent).unwrap_err();
     assert_eq!(misfit.known.unwrap().to_string(), "120");
-    assert_eq!(misfit.repairs, []);
+    assert!(!misfit.can_fit);
 }
 
 #[test]
@@ -217,17 +211,12 @@ fn floats_know_their_order_and_nan() {
     // clamp(NaN, 0, 1) is 1.
     let clamped = at.terms.clamp(x, zero, one);
     at.fits(clamped, unit).unwrap();
-    assert!(
-        misfit
-            .repairs
-            .contains(&Repair::Clamp(Number::Float(0.0), Number::Float(1.0)))
-    );
     // max(NaN, 0) is NaN, which isn't at least 0.
     let positive = at.between(Kind::Float, Some(0.0), None);
     let raised = at.terms.max(x, zero);
     let misfit = at.fits(raised, positive).unwrap_err();
     assert!(matches!(misfit.value, Some(Number::Float(value)) if value.is_nan()));
-    assert_eq!(at.fits(x, positive).unwrap_err().repairs, [Repair::From]);
+    assert!(at.fits(x, positive).unwrap_err().can_fit);
     // `!(x < 0)` is true for NaN, `x >= 0` isn't.
     let below = at.terms.compare(Compare::Lt, x, zero);
     let before = at.facts.clone();

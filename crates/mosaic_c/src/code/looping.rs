@@ -9,6 +9,7 @@ use mosaic_ir::{
 use super::args::Want;
 use super::branch::{Test, tests_of};
 use super::flow::AWAITS;
+use super::parts::Part;
 use super::value::{Fx, Own, Val, bit, in_macro};
 use super::{Dest, End, Fun, Key, Scope, Var};
 use crate::types::layout::{Repr, int_name};
@@ -100,6 +101,9 @@ impl<'p> Fun<'_, 'p> {
     fn let_(&mut self, id: LocalId, e: &'p Expr) {
         if self.flow.reads(id) == 0 && !self.flow.is_changed(id) {
             self.eval_to(e, &Dest::None);
+            return;
+        }
+        if self.lend(id, e) {
             return;
         }
         let ty = self.locals[id].ty;
@@ -216,7 +220,7 @@ impl<'p> Fun<'_, 'p> {
         if waits {
             self.waits += 1;
         }
-        let opened = self.open(&[cond, body], waits);
+        let opened = self.open(&[cond, body], waits, &[]);
         self.while_opened(cond, body, tests, is_plain, waits);
         self.close(opened);
         self.is_dead = endless;
@@ -336,59 +340,71 @@ impl<'p> Fun<'_, 'p> {
         if waits {
             self.learned.framed.extend([key, limit.1]);
         }
-        let opened = self.open(&[body], waits);
-        if exclusive || greatest < int.range().1 {
-            let (place, head) = self.declare(&name, key, c_type);
-            let (end, start) = self.limit(&limit, c_type, to, is_fixed);
-            self.set_loop_var(local, &place);
-            let aside = self.loop_body(waits, |_| {}, |f| f.eval_to(body, &Dest::None));
-            self.fx = self.fx.and(fx);
-            let less = if exclusive { "<" } else { "<=" };
-            self.braces_of_loop(
-                &format!(
-                    "for ({head}{place} = {}{start}; {place} {less} {end}; {place}++)",
-                    from.text
-                ),
-                &aside,
-            );
-        } else if int.bits() < 64 {
-            // The counter goes one beyond the greatest number.
-            let counter = self.temp();
-            if waits {
-                self.learned.framed.insert(counter.1);
-            }
-            let (count, head) = self.declare(&counter.0, counter.1, "int64_t");
-            let (end, start) = self.limit(&limit, "int64_t", to, is_fixed);
-            let (place, own_head) = self.declare(&name, key, c_type);
-            self.set_loop_var(local, &place);
-            let set = |f: &mut Self| {
-                if local.is_some() {
-                    f.declared += 1;
-                    f.line(&format!("{own_head}{place} = ({c_type}){count};"));
-                }
-            };
-            let aside = self.loop_body(waits, set, |f| f.eval_to(body, &Dest::None));
-            self.fx = self.fx.and(fx);
-            self.braces_of_loop(
-                &format!(
-                    "for ({head}{count} = {}{start}; {count} <= {end}; {count}++)",
-                    from.text
-                ),
-                &aside,
-            );
+        let plan = if waits {
+            None
         } else {
-            let goes_on = self.temp();
-            if waits {
-                self.learned.framed.insert(goes_on.1);
+            self.plan(local, [start, end], exclusive, body)
+        };
+        let wanted = plan.as_ref().map_or(Vec::new(), super::sure::Plan::lists);
+        let opened = self.open(&[body], waits, &wanted);
+        let write = |f: &mut Self| {
+            if exclusive || greatest < int.range().1 {
+                let (place, head) = f.declare(&name, key, c_type);
+                let (end, start) = f.limit(&limit, c_type, to, is_fixed);
+                f.set_loop_var(local, &place);
+                let aside = f.loop_body(waits, |_| {}, |f: &mut Self| f.eval_to(body, &Dest::None));
+                f.fx = f.fx.and(fx);
+                let less = if exclusive { "<" } else { "<=" };
+                f.braces_of_loop(
+                    &format!(
+                        "for ({head}{place} = {}{start}; {place} {less} {end}; {place}++)",
+                        from.text
+                    ),
+                    &aside,
+                );
+            } else if int.bits() < 64 {
+                // The counter goes one beyond the greatest number.
+                let counter = f.temp();
+                if waits {
+                    f.learned.framed.insert(counter.1);
+                }
+                let (count, head) = f.declare(&counter.0, counter.1, "int64_t");
+                let (end, start) = f.limit(&limit, "int64_t", to, is_fixed);
+                let (place, own_head) = f.declare(&name, key, c_type);
+                f.set_loop_var(local, &place);
+                let set = |f: &mut Self| {
+                    if local.is_some() {
+                        f.declared += 1;
+                        f.line(&format!("{own_head}{place} = ({c_type}){count};"));
+                    }
+                };
+                let aside = f.loop_body(waits, set, |f: &mut Self| f.eval_to(body, &Dest::None));
+                f.fx = f.fx.and(fx);
+                f.braces_of_loop(
+                    &format!(
+                        "for ({head}{count} = {}{start}; {count} <= {end}; {count}++)",
+                        from.text
+                    ),
+                    &aside,
+                );
+            } else {
+                let goes_on = f.temp();
+                if waits {
+                    f.learned.framed.insert(goes_on.1);
+                }
+                let (place, head) = f.declare(&name, key, c_type);
+                let (end, start) = f.limit(&limit, c_type, to, is_fixed);
+                let (more, _) = f.declare(&goes_on.0, goes_on.1, "bool");
+                f.set_loop_var(local, &place);
+                f.stmt(&format!("{head}{place} = {}{start}", from.text), fx);
+                let aside = f.loop_body(waits, |_| {}, |f: &mut Self| f.eval_to(body, &Dest::None));
+                let head = if more.starts_with("f->") { "" } else { "bool " };
+                f.braces_of_loop(&format!("for ({head}{more} = {place} <= {end}; {more}; {more} = {place} < {end}, {place} += {more})"), &aside);
             }
-            let (place, head) = self.declare(&name, key, c_type);
-            let (end, start) = self.limit(&limit, c_type, to, is_fixed);
-            let (more, _) = self.declare(&goes_on.0, goes_on.1, "bool");
-            self.set_loop_var(local, &place);
-            self.stmt(&format!("{head}{place} = {}{start}", from.text), fx);
-            let aside = self.loop_body(waits, |_| {}, |f| f.eval_to(body, &Dest::None));
-            let head = if more.starts_with("f->") { "" } else { "bool " };
-            self.braces_of_loop(&format!("for ({head}{more} = {place} <= {end}; {more}; {more} = {place} < {end}, {place} += {more})"), &aside);
+        };
+        match plan {
+            Some(plan) => self.with_plan(plan, write),
+            None => write(self),
         }
         self.close(opened);
         self.leave();
@@ -435,20 +451,40 @@ impl<'p> Fun<'_, 'p> {
         };
         self.enter();
         let waits = self.flow.awaits(body);
-        let val = self.expr(of);
-        if self.is_dead {
-            self.leave();
-            return;
-        }
-        let keeps = waits || self.can_change(&val, of, body);
-        let source = self.source(val, of.ty, keeps, waits);
+        let known = self.lent_part(of);
+        let cut = if waits { None } else { self.cut(of) };
+        let mut part = None;
+        let source = if let Some(known) = known {
+            part.insert(known).from.clone()
+        } else {
+            let vals = match &cut {
+                Some(cut) => self.cut_values(cut),
+                None => vec![self.expr(of)],
+            };
+            if self.is_dead {
+                self.leave();
+                return;
+            }
+            let list = cut.as_ref().map_or(of, |cut| cut[0]);
+            let keeps = waits || self.can_change(&vals[0], list, body);
+            if cut.is_some() {
+                let name = self.temp().0;
+                let made = self.make_part(vals, list, keeps, &name);
+                part.insert(made).from.clone()
+            } else {
+                let val = vals.into_iter().next().expect("the list");
+                self.source(val, of.ty, keeps, waits)
+            }
+        };
         let layout = self.cx.layouts.get(of.ty);
-        let opened = self.open(&[body], waits);
+        let opened = self.open(&[body], waits, &[]);
         let (names, run) = (Names::Of(pattern), |f: &mut Self| {
             f.eval_to(body, &Dest::None)
         });
         match layout.repr {
-            Repr::List(item) => self.each_item(names, &source, item, run, waits),
+            Repr::List(item) => {
+                self.each_item(names, (&source, part.as_ref()), item, run, waits);
+            }
             Repr::Str => self.each_char(pattern, &source, run, waits),
             Repr::Set(item) => self.each_entry(names, &source, of, (item, None), run, waits),
             Repr::Map(key, value) => {
@@ -461,7 +497,7 @@ impl<'p> Fun<'_, 'p> {
     }
 
     /// What a loop goes through, as a place that stays as it is. `keeps`: something may change where it comes from.
-    fn source(&mut self, val: Val, ty: TyId, keeps: bool, waits: bool) -> Val {
+    pub(super) fn source(&mut self, val: Val, ty: TyId, keeps: bool, waits: bool) -> Val {
         match val.own {
             Own::Given | Own::Slot(_) => self.hold(val, ty, waits),
             Own::Lent if keeps => self.hold(val, ty, waits),
@@ -528,7 +564,9 @@ impl<'p> Fun<'_, 'p> {
             }
         };
         match self.cx.layouts.get(q.domain.ty).repr {
-            Repr::List(item) => self.each_item(Names::One(*name), source, item, run, false),
+            Repr::List(item) => {
+                self.each_item(Names::One(*name), (source, None), item, run, false);
+            }
             Repr::Set(item) => self.each_entry(
                 Names::One(*name),
                 source,
@@ -567,7 +605,7 @@ impl<'p> Fun<'_, 'p> {
     fn each_item(
         &mut self,
         names: Names<'p>,
-        source: &Val,
+        (source, part): (&Val, Option<&Part>),
         item: TyId,
         body: impl FnOnce(&mut Self),
         waits: bool,
@@ -628,10 +666,15 @@ impl<'p> Fun<'_, 'p> {
             body,
         );
         self.fx = self.fx.and(source.fx);
-        self.braces_of_loop(
-            &format!("MOS_EACH({c_type}, {name}, {})", in_macro(&source.text)),
-            &aside,
-        );
+        let head = match part {
+            Some(part) => format!(
+                "MOS_EACH_OF({c_type}, {name}, {}, {})",
+                in_macro(&part.first),
+                part.count
+            ),
+            None => format!("MOS_EACH({c_type}, {name}, {})", in_macro(&source.text)),
+        };
+        self.braces_of_loop(&head, &aside);
     }
 
     fn bind_names(&mut self, names: Names<'p>, val: Val, ty: TyId) {

@@ -739,10 +739,12 @@ impl<'a> Body<'_, 'a> {
             return (heads, all_right);
         }
         let coverage = self.c.coverage(ty, &arms);
-        // The first arm that a new name instead of a case may have made too wide.
+        // The first arm that a new name instead of a case or a constant may have made too wide.
         let too_wide = heads.iter().position(|head: &Head| {
             let mut names = head.branch.names.iter();
-            names.any(|(_, name)| matches!(name, LocalName::Var(var) if self.vars[*var].like_case))
+            names.any(
+                |(_, name)| matches!(name, LocalName::Var(var) if self.vars[*var].is_mistaken()),
+            )
         });
         for unreachable in &coverage.unreachable {
             let is_right = too_wide.is_none_or(|first| unreachable.arm <= first);

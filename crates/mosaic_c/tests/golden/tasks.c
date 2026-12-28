@@ -94,14 +94,7 @@ static MOS_LITERAL(s___86018332, 1, 1, "#");
 static MOS_LITERAL(s__opt_8601a52e, 1, 1, "?");
 
 static bool f_string_ends_with(mos_str self, mos_str part) {
-  bool t3 = mos_str_count(self) >= mos_str_count(part);
-  if (t3) {
-    mos_str t1 = mos_str_slice(self, mos_str_count(self) - mos_str_count(part), 2147483647);
-    bool t2 = mos_str_eq(t1, part);
-    mos_str_drop(t1);
-    t3 = t2;
-  }
-  return t3;
+  return mos_str_count(self) >= mos_str_count(part) && mos_str_part_is(self, mos_str_count(self) - mos_str_count(part), 2147483647, part);
 }
 
 static MOS_LITERAL(s___86017e19, 1, 1, "&");

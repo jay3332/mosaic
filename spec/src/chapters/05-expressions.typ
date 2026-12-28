@@ -692,6 +692,7 @@ A new name never stands for a case, a constant or a variable with this name. So 
 
 #error-rule("match.missing_dot")[A case stands without its dot outside of the case places, where nothing else can be meant: it has parts in parentheses, it stands inside of the pattern after `is`, or it is one of several alternatives with different words.]
 #error-rule("match.new_name", severity: "warning")[A pattern that needn't match every value binds a name, and the enum it is for has a case with this name. Patterns of `for`, and of `let` and `var` without `else`, always match, so nothing is said about them.]
+#error-rule("match.constant", severity: "warning")[A pattern that needn't match every value binds a name that nothing uses, and there is a constant with this name whose type is that of the value.]
 #error-rule("match.unknown_case")[A pattern names a case that the enum doesn't have. This includes a single word at the top of an arm for an enum, so that a misspelled case can't match everything. `_` matches the rest.]
 #error-rule("match.pattern_type")[A pattern can't match any value of the type: a literal of another type, a tuple with another number of parts, a case for something that isn't an enum, or a range of something without an order.]
 #error-rule("match.payload")[A case is given another number of patterns than it has parts. `case failed` without parentheses is right for any number.]

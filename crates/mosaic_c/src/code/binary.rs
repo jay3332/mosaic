@@ -138,8 +138,49 @@ impl<'p> Fun<'_, 'p> {
         {
             return val;
         }
+        if matches!(op, BinaryOp::Eq | BinaryOp::Ne)
+            && let Some(val) = self.compare_part(op, a, b)
+        {
+            return val;
+        }
         let vals = self.operands(&[(a, Want::Lent), (b, Want::Lent)]);
         self.operate(op, &vals[0], a.ty, &vals[1], b, whole)
+    }
+
+    /// `text.slice(start, end) == other` makes no text of the part.
+    fn compare_part(&mut self, op: BinaryOp, a: &'p Expr, b: &'p Expr) -> Option<Val> {
+        if self.cx.layouts.get(a.ty).repr != Repr::Str {
+            return None;
+        }
+        let part = |e: &'p Expr| match &e.kind {
+            ExprKind::Call(func, _, args) if self.cx.is_intrinsic(*func, "string.slice") => {
+                Some(args)
+            }
+            _ => None,
+        };
+        let (args, is_first) = match (part(a), part(b)) {
+            (Some(args), _) => (args, true),
+            (None, Some(args)) => (args, false),
+            (None, None) => return None,
+        };
+        // They are evaluated in the order of the program.
+        let mut wants: Vec<_> = args.iter().map(|e| (e, Want::Lent)).collect();
+        wants.insert(
+            if is_first { args.len() } else { 0 },
+            (if is_first { b } else { a }, Want::Lent),
+        );
+        let mut vals = self.operands(&wants);
+        if !is_first {
+            vals.rotate_left(1);
+        }
+        let texts: Vec<&str> = vals.iter().map(|val| val.text.as_str()).collect();
+        let text = format!("mos_str_part_is({})", texts.join(", "));
+        let fx = vals.iter().fold(Fx::NONE, |fx, val| fx.and(val.fx));
+        Some(if op == BinaryOp::Eq {
+            Val::one(text, fx)
+        } else {
+            Val::new(format!("!{text}"), prec::UNARY, fx)
+        })
     }
 
     /// `x == none` needs no value to compare with.
@@ -364,9 +405,10 @@ impl<'p> Fun<'_, 'p> {
                     BinaryOp::Shl => ("shl", fx.and(self.stop("int.shift", whole))),
                     _ => ("shr", fx.and(self.stop("int.shift", whole))),
                 };
+                let sure = if self.is_sure(whole) { "sure_" } else { "" };
                 Val::one(
                     format!(
-                        "mos_{function}_{}({}, {}, {})",
+                        "mos_{sure}{function}_{}({}, {}, {})",
                         int_suffix(ty),
                         a.text,
                         b.text,

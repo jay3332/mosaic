@@ -283,6 +283,9 @@ func alpha(a: Alpha?) -> int { if let «‹.b(.c)¦b(.c)›» = a { return 1 }; 
 === match.new_name warning
 enum Alpha { case a, case b }
 func alpha(a: Alpha?) -> int { if let «‹.a¦a›» = a { return 1 }; return 2 }
+=== match.constant warning
+const bravo: int = 1
+func alpha(a: int) -> int = match a { case 1 => 1, case «‹_¦bravo›» => 2 }
 === match.pattern_type
 func alpha(a: int) -> int = match a { case ‹1¦"1"› => 1, case _ => 2 }
 === match.pattern_type

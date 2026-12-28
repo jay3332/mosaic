@@ -29,12 +29,6 @@ pub(super) const FACTS: [&str; 4] = ["dark", "reduced_motion", "can_hover", "dir
 /// The fix for something that is loading, whose value is needed.
 const LAST: &str = "take what was loaded last, or `none`";
 
-/// What to write for something that may have no value.
-pub(super) struct Instead {
-    pub title: &'static str,
-    pub new: String,
-}
-
 /// What is known of a `Load`.
 struct Loaded {
     call: Expr,
@@ -432,23 +426,6 @@ impl<'a> Body<'_, 'a> {
             }
             _ => None,
         }
-    }
-
-    /// `names.value ?? []`: what is in it, or something empty as long as there is nothing. `ty` is the type of all of it.
-    pub(super) fn loaded_or_empty(&self, ty: TyId, span: Span) -> Option<Instead> {
-        let empty = match self.c.kind(self.c.underlying(self.loaded_type(ty)?)) {
-            Ty::List(_) | Ty::Set(_) => "[]",
-            Ty::Map(..) => "[:]",
-            Ty::Str => "\"\"",
-            _ => return None,
-        };
-        self.gives_value(ty, self.c.text(span)).then(|| Instead {
-            title: match self.is_load(ty) {
-                true => "use what is loaded, and something empty before that",
-                false => "use its value, and something empty if it has failed",
-            },
-            new: format!("{}.value ?? {empty}", self.as_object(span)),
-        })
     }
 
     /// `page.value?.body`, for a member that only what is loaded has.

@@ -89,7 +89,9 @@ impl<'a> Checker<'a> {
     pub fn func_named(&self, ty: TyId, name: &str) -> Option<FuncId> {
         let found = self.by_name.get(&(self.head(ty)?, Symbol::new(name)))?;
         found.iter().find_map(|m| match self.members[*m].kind {
-            MemberKind::Func(func) | MemberKind::Mutating(func) if self.is_std_func(func) => {
+            MemberKind::Func(func) | MemberKind::Mutating(func) | MemberKind::Computed(func)
+                if self.is_std_func(func) =>
+            {
                 Some(func)
             }
             _ => None,

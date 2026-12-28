@@ -26,6 +26,12 @@ mos_list *mos_list_repeat(const void *item, int32_t count, const mos_type *type)
 void *mos_list_open(mos_list **xs, int32_t index, const mos_type *type, mos_at at);          // makes a gap for one item
 void mos_list_close(mos_list *xs, uint32_t index, uint32_t item_size); // closes the gap of an item that was moved out
 
+// An index that all of a loop was checked for before it began: see `mos_span`.
+MOS_INLINE ptrdiff_t mos_sure_index(int32_t index, uint32_t count, mos_at at) {
+  (void)count, (void)at;
+  return index;
+}
+
 // An index that was checked: `xs->at[mos_index(i, xs->head.count, at)]`.
 MOS_INLINE uint32_t mos_index(int32_t index, uint32_t count, mos_at at) {
   if (MOS_UNLIKELY((uint32_t)index >= count)) mos_stop_index(index, count, at);
@@ -64,7 +70,7 @@ MOS_INLINE uint32_t mos_index(int32_t index, uint32_t count, mos_at at) {
   MOS_INLINE Name Name##_new(uint32_t room) { return (Name)mos_list_new(room, sizeof(T)); } \
   /* The items, after making the slot their only owner. */ \
   MOS_INLINE T *Name##_own(Name *slot) { \
-    if (MOS_UNLIKELY((*slot)->head.owners != 1)) *slot = (Name)mos_list_own((mos_list *)*slot, 0, &Type); \
+    if (MOS_UNLIKELY(!mos_is_only(*slot))) *slot = (Name)mos_list_own((mos_list *)*slot, 0, &Type); \
     return (*slot)->at; \
   } \
   /* The item at an index, to look at. */ \
@@ -79,7 +85,7 @@ MOS_INLINE uint32_t mos_index(int32_t index, uint32_t count, mos_at at) {
   } \
   MOS_INLINE void Name##_push(Name *slot, T given) { \
     Name xs = *slot; \
-    if (MOS_UNLIKELY(xs->head.owners != 1 || xs->head.count == xs->head.room)) *slot = xs = (Name)mos_list_own((mos_list *)xs, 1, &Type); \
+    if (MOS_UNLIKELY(!mos_is_only(xs) || xs->head.count == xs->head.room)) *slot = xs = (Name)mos_list_own((mos_list *)xs, 1, &Type); \
     xs->at[xs->head.count++] = given; \
   } \
   MOS_INLINE void Name##_insert(Name *slot, T given, int32_t index, mos_at at) { \
@@ -103,6 +109,26 @@ MOS_INLINE uint32_t mos_index(int32_t index, uint32_t count, mos_at at) {
 // `for x in xs`, borrowing: `MOS_EACH(Todo, t, xs) { … *t … }`. When the body can change where `xs` came from, keep `xs` first.
 #define MOS_EACH(T, item, xs) \
   for (const T *item = (xs)->at, *item##_end = item + (xs)->head.count; item < item##_end; item++)
+
+// A part of a list that is only read, so nothing is copied. As with `slice`, it is what is there. Whatever has the list keeps it meanwhile.
+typedef struct {
+  uint32_t from, count;
+} mos_cut;
+MOS_INLINE mos_cut mos_cut_of(uint32_t count, int32_t start, int32_t end) {
+  uint32_t from = start < 0 ? 0 : (uint32_t)start, to = end < 0 ? 0 : (uint32_t)end;
+  if (to > count) to = count;
+  if (from > to) from = to;
+  mos_cut part = {from, to - from};
+  return part;
+}
+// A part of a part.
+MOS_INLINE mos_cut mos_cut_in(mos_cut whole, int32_t start, int32_t end) {
+  mos_cut part = mos_cut_of(whole.count, start, end);
+  part.from += whole.from;
+  return part;
+}
+// `for x in xs.slice(…)`: `first` is the first item, and `count` how many there are.
+#define MOS_EACH_OF(T, item, first, count) for (const T *item = (first), *item##_end = item + (count); item < item##_end; item++)
 
 // `==`, with SAME(a, b) for two pointers to items, as Name_eq. When there is a `float` in the items it is MOS_LIST_EQ_FLOAT, because a list with NaN
 // isn't equal to itself. MOS_LIST_COMPARE is for other comparisons, such as Name_same for whether a cell changed.
