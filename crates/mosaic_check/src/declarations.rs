@@ -139,7 +139,15 @@ impl<'a> Checker<'a> {
                 TypeMember::Const { decl: c, .. } => c.name,
                 TypeMember::Computed { name, .. } => *name,
             };
-            let known = methods.iter().any(|m| self.sig(*m).name == name.name);
+            // `-a` and `a - b` are two functions.
+            let operands = match member {
+                TypeMember::Func(f) if is_sign(f.name.name.as_str()) => Some(f.params.len()),
+                _ => None,
+            };
+            let known = methods.iter().any(|m| {
+                let sig = self.sig(*m);
+                sig.name == name.name && operands.is_none_or(|count| count == sig.params.len())
+            });
             if !known || !matches!(member, TypeMember::Func(_)) {
                 let names = match methods.is_empty() {
                     true => "no functions".to_owned(),
