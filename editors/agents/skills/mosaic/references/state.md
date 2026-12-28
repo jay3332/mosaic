@@ -285,7 +285,7 @@ test "keeps the list after closing" {
 
 These are services too: `storage` keeps small values between runs, `files.choose(types: ["png"])` and `files.save_as(name, text.to_bytes())` open the system's dialogs, and there are `clipboard`, `notifications`, `share` and `random`.
 - `await clipboard.write_text(text)` and `await notifications.ask()` give a `bool`. Browsers allow both only right after a press, so nothing else may be awaited before them in the handler. Say "Copied" only after a `true`.
-- A new field in something that `storage.save` keeps needs a default. What doesn't fit any more is `none` for `load`, and stays as a text under `"key.old"`.
+- A new field in something that `storage.save` keeps needs a default. What doesn't fit any more is `none` for `load`, and the next `save` puts it under `"key.old"`.
 - `storage.problem` is `none`, `.full` or `.refused`. A program whose texts matter shows it: `if storage.problem != none { Text("Your changes can't be saved on this device.") }`.
 - `files.write(path, text, overwrite: false)` only makes a new file, and gives `.error(.already_exists)` otherwise.
 - `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count.

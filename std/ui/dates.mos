@@ -787,7 +787,10 @@ func typed_time(text: string) -> Time? {
   let late = letters is "p" | "pm" || letters == letters_in(Time(12).text())
   let early = letters is "a" | "am" || letters == letters_in(Time(0).text())
   let has_half = letters != "" && late != early
-  let parts = text.replace(".", with: ":").split(":").map(part => string.from_chars(part.chars().filter(c => c.is_digit())))
+  let parts = text
+    .replace(".", with: ":")
+    .split(":")
+    .map(part => string.from_chars(part.chars().filter(c => c.is_digit())))
   let digits = parts.first ?? ""
   // Without a sign between them, the last two of three or four are the minutes.
   let (hours, minutes) = if parts.count > 1 && parts[1] != "" {
@@ -800,7 +803,14 @@ func typed_time(text: string) -> Time? {
   let hour = int.parse(hours)?
   let minute = int.parse(minutes)?
   if has_half && !(hour in 1..12) || hour > 23 || minute > 59 { return none }
-  return Time(if has_half { hour % 12 + if late { 12 } else { 0 } } else { hour }, minute)
+  return Time(
+    if has_half {
+      hour % 12 + if late { 12 } else { 0 }
+    } else {
+      hour
+    },
+    minute,
+  )
 }
 
 func letters_in(text: string) -> string = string.from_chars(text.lower().chars().filter(c => c.is_letter()))
@@ -923,18 +933,19 @@ component FromAndTo {
   Column {
     TimeField(label: "From", value: bind from)
     TimeField(label: "To", value: bind to, earliest: from)
+    Text("${from?.hour ?? 0} to ${to?.hour ?? 0}")
   }
 }
 
 test "a typed time counts when the field is left" {
   let view = render FromAndTo()
   view.find(.text_field, "From").type("9")
-  expect view.from == none
+  expect view.text.contains("0 to 0")
   view.press(.tab)
-  expect view.from == Time(9) && view.find(.text_field, "To").focused
+  expect view.text.contains("9 to 0") && view.find(.text_field, "To").focused
   view.find(.text_field, "To").type("730")
-  view.press(.tab, shift: true)
-  expect view.to == Time(9)
+  view.press(.tab, modifiers: Modifiers(shift: true))
+  expect view.text.contains("9 to 9")
 }
 
 test "Escape gives back the time from before, and Down opens the others" {
@@ -961,9 +972,7 @@ test "what is meant by a time that somebody types" {
     (Time(0, 5).text(), Time(0, 5)),
   ]
   for (text, time) in cases { expect typed_time(text) == time }
-  for text in ["", "24", "9:60", "13 pm", "0 am", "nine", "99999", ":30"] {
-    expect typed_time(text) == none
-  }
+  for text in ["", "24", "9:60", "13 pm", "0 am", "nine", "99999", ":30"] { expect typed_time(text) == none }
 }
 
 test "minutes need an hour" {
