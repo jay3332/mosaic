@@ -1,7 +1,7 @@
 # The new controls, tried in three programs
 
 Status: ready
-Updated: 2026-12-28 22:42 UTC
+Updated: 2026-12-28 22:49 UTC
 Paths: std/ui/{pickers,dates,overlays,navigation,panes,lists}.mos
 
 A mail program, a travel planner and a page of settings were written with the controls of `local/controls`, only from the documentation. This branch begins at that one.
@@ -28,8 +28,8 @@ Each has a test in its file that fails without the repair, but for three things 
 ## Questions
 
 1. What is typed in a `ChipField` and is no chip stays there when somebody leaves it, and isn't in `value`. Next to chips it looks as if it counted. Should it go away, or be an error? It stays meanwhile.
-2. `ColorField` has no `clear`, as `DateField` and `DateRangeField` have: a color can't be taken away again. Should it?
-3. Down opens a `DateRangeField` and goes into it. In a `ColorField` it only opens, and Tab goes in. Should both do the same?
+2. `ColorField` had no `clear`, as the fields for dates have. It has one now.
+3. Down goes into an open `ColorField` now, to the chosen color, as in a `DateRangeField`.
 4. Any `Popover` stays open when Tab leads out of it, and may lie over what has the keyboard. The fields close theirs by themselves. Should `Popover` do it?
 5. Several `SwipeRow`s can be open at the same time. Should opening one close the others?
 

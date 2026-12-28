@@ -941,6 +941,8 @@ export component ColorField {
   property swatches: List<(Words, Color)> = []
   /// Only the `swatches` can be chosen.
   property only_swatches: bool = false
+  /// Takes the color away. With it, there is a button for that below the others: `clear: () => tint = none`.
+  property clear: (() -> void)? = none
   /// Shown while there is no value.
   property placeholder: Words = "Choose"
   /// A line of help below it.
@@ -953,6 +955,13 @@ export component ColorField {
   event change(value: Color)
   consume focus
   state open = false
+  /// It was opened with the arrow key, which goes on into what opens.
+  state goes_in = false
+  /// The button that gets the keyboard then.
+  computed start: string = run(() => {
+    if let chosen = swatches.find(it => it.1 == value) { return chosen.0 }
+    return swatches.first.map(it => it.0) ?? ""
+  })
   computed words: string = run(() => {
     let tint = value else { return "" }
     return swatches.find(it => it.1 == tint).map(it => it.0) ?? tint.hex()
@@ -977,9 +986,13 @@ export component ColorField {
       hint: if error == "" { hint } else { error },
       value_text: if value == none { "No color" } else { words },
       expanded: open,
-      on click => open = !open,
+      on click {
+        goes_in = false
+        open = !open
+      },
       on key(k) {
         if !k.is(.down) || open { return false }
+        goes_in = true
         open = true
         return true
       },
@@ -1002,7 +1015,8 @@ export component ColorField {
               focus_group: .horizontal,
               max_width: 264px,
               on key(k) {
-                if only_swatches && k.is(.tab) && !k.modifiers.shift { open = false }
+                let is_last = only_swatches && (clear == none || value == none)
+                if is_last && k.is(.tab) && !k.modifiers.shift { open = false }
                 return false
               },
             ) {
@@ -1011,6 +1025,7 @@ export component ColorField {
                   role: .radio,
                   label: name,
                   checked: value == tint,
+                  autofocus: goes_in && name == start,
                   size: max(control.small, 24px),
                   radius: radius.full,
                   align: .center,
@@ -1031,7 +1046,30 @@ export component ColorField {
             }
           }
           if !only_swatches {
-            ColorParts(value: value ?? #2563eb, on change, on leave => open = false)
+            ColorParts(
+              value: value ?? #2563eb,
+              takes_focus: goes_in && swatches.is_empty,
+              on change,
+              on leave {
+                if clear == none || value == none { open = false }
+              },
+            )
+          }
+          if let take_away = clear, value != none {
+            Divider()
+            Button(
+              use Quiet,
+              use Small,
+              align_self: .end,
+              on click {
+                take_away()
+                open = false
+              },
+              on key(k) {
+                if k.is(.tab) && !k.modifiers.shift { open = false }
+                return false
+              },
+            ) { "Clear" }
           }
         }
       }
@@ -1051,6 +1089,8 @@ const most_chroma = 0.3
 /// Hue, strength and lightness, each with a track of its own, and the code.
 component ColorParts {
   property value: Color
+  /// It appears because of a key, and its first track gets the keyboard.
+  property takes_focus: bool
   event change(value: Color)
   /// Tab goes on to what comes after the field.
   event leave()
@@ -1078,6 +1118,7 @@ component ColorParts {
       label: "Hue",
       value: hue,
       most: 360.0,
+      takes_focus: takes_focus,
       name: v => "${v.round()}°",
       stops: (0..12).map(i => oklch(0.7, 0.15, float(i) * 30.0)),
       on change(v) {
@@ -1132,6 +1173,7 @@ component ColorTrack {
   property most: float
   property name: (float) -> Words
   property stops: List<Color>
+  property takes_focus: bool = false
   event change(value: float)
   state held = false
   computed part = (value / most).clamp(0.0, 1.0)
@@ -1154,6 +1196,7 @@ component ColorTrack {
       value_max: most,
       value_text: name(value),
       focusable: true,
+      autofocus: takes_focus,
       height: control.track,
       cursor: .pointer,
       radius: radius.full,
@@ -1482,12 +1525,14 @@ test "new ones are made, also several at once" {
 component TwoColors {
   state tint: Color? = none
   property only_swatches: bool
+  property has_clear: bool = false
   Column(pad: space.lg, width: 360px) {
     ColorField(
       "Tint",
       value: bind tint,
       swatches: [("Red", #dc2626), ("Blue", #2563eb)],
       only_swatches: only_swatches,
+      clear: if has_clear { () => tint = none } else { none },
     )
     Button("Save", on click {})
   }
@@ -1589,4 +1634,34 @@ test "a gray keeps its hue" {
   view.press(.end)
   let tint = Color.parse(view.find(.text_field, "Code").value)
   expect tint.map(t => t.blue > t.red) == true
+}
+
+test "the arrow key goes into the colors, to the chosen one" {
+  let view = render TwoColors(only_swatches: true)
+  view.find(.button, "Tint").focus()
+  view.press(.down)
+  expect view.find(.radio, "Red").focused
+  view.find(.radio, "Blue").click()
+  view.find(.button, "Tint").focus()
+  view.press(.down)
+  expect view.find(.radio, "Blue").focused
+}
+
+test "a color is taken away again, and Tab reaches the button for it" {
+  for only_swatches in [true, false] {
+    let view = render TwoColors(only_swatches: only_swatches, has_clear: true)
+    view.find(.button, "Tint").click()
+    expect !view.has(.button, "Clear")
+    view.find(.radio, "Red").click()
+    if only_swatches { view.find(.button, "Tint").click() }
+    if only_swatches {
+      view.find(.radio, "Red").focus()
+    } else {
+      view.find(.text_field, "Code").focus()
+    }
+    view.press(.tab)
+    expect view.find(.button, "Clear").focused
+    view.find(.button, "Clear").click()
+    expect !view.has(.dialog) && view.text.contains("Choose")
+  }
 }
