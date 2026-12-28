@@ -715,3 +715,55 @@ func f() {
 struct A { a: List<int> /* one */  b: Map<int, int> /* two */, c: int }
 ---
 struct A { a: List<int> /* one */, b: Map<int, int> /* two */, c: int }
+
+=== between imports with semicolons
+import b; // one
+import c.{A}; /// two
+import a /* three */;
+// four
+import d; /* five */ func f() {}
+---
+import a /* three */
+import b // one
+import c.{A} /// two
+// four
+import d
+
+/* five */ func f() {}
+
+=== with a comma or semicolon on the next line, which is no empty line
+const a = [
+  1 // one
+  ,
+  2]
+enum A {
+  case a // two
+  ,
+  case b
+  ,
+
+  case c
+}
+func f() {
+  a() // three
+  ;
+  b()
+  ;
+  c()
+}
+---
+const a = [
+  1, // one
+  2,
+]
+enum A {
+  case a // two
+  case b
+
+  case c
+}
+func f() {
+  a() // three
+  b()
+  c()
+}

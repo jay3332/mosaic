@@ -115,11 +115,22 @@ impl<'a> Walker<'a> {
         if start >= end {
             return 0;
         }
-        self.src.as_bytes()[start as usize..end as usize]
-            .iter()
-            .filter(|b| **b == b'\n')
-            .take(2)
-            .count() as u8
+        let (mut breaks, mut most) = (0, 0);
+        for byte in &self.src.as_bytes()[start as usize..end as usize] {
+            match byte {
+                b'\n' => {
+                    breaks += 1;
+                    most = breaks.max(most);
+                    if most == 2 {
+                        break;
+                    }
+                }
+                // A line with nothing but a sign isn't empty.
+                b',' | b';' => breaks = 0,
+                _ => {}
+            }
+        }
+        most
     }
 
     /// True if there is a comment before the next token.

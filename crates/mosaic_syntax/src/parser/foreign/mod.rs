@@ -261,6 +261,14 @@ impl Parser<'_> {
         }
     }
 
+    /// True if a `;` has to stand for the `,` here, in front of `next`: a `.` in the next line would go on with this
+    /// statement, and `///` behind the comma would document what follows.
+    fn needs_sign(&self, next: Token) -> bool {
+        let rest = self.text[self.tok.span.end as usize..].trim_start_matches([' ', '\t']);
+        next.newline_before && next.kind == T::Dot
+            || next.kind != T::RBrace && rest.starts_with("///")
+    }
+
     /// `,` where only `;` or a line break separates things, or where there is nothing to separate. Repeated in one
     /// block, it is one mistake.
     #[cold]
@@ -273,9 +281,8 @@ impl Parser<'_> {
         } else {
             "these are separated by `;` or line breaks, not by commas"
         };
-        // Without a `;` a `.` in the next line would go on with this statement.
-        let ends_line = next.newline_before && next.kind != T::Dot;
-        let (title, text) = if is_first || ends_line || next.kind == T::RBrace {
+        let is_last = is_first || next.newline_before || next.kind == T::RBrace;
+        let (title, text) = if is_last && !self.needs_sign(next) {
             ("remove the commas", "")
         } else {
             ("write `;`", ";")

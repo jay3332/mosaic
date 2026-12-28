@@ -4224,14 +4224,44 @@ theme T { color { a = #ffffff, func b() -> Color = #000000 } }
 func f() {
   a(),
   .b()
+  let c = 1,
+  .d()
 }
 ---
 2:6 error syntax.separator at `,`: these are separated by `;` or line breaks, not by commas
+    fix (Certain): write `;`
+5:12 error syntax.separator at `,`: statements are separated by line breaks, not commas
     fix (Certain): write `;`
 ---
 func f() {
   a();
   .b()
+  let c = 1;
+  .d()
+}
+
+=== a comma in front of three slashes, which document nothing
+component A {
+  state a = 1, /// one
+  state b = 2
+}
+enum B {
+  , /// two
+  case a
+}
+---
+2:14 error syntax.separator at `,`: these are separated by `;` or line breaks, not by commas
+    fix (Certain): write `;`
+6:3 error syntax.separator at `,`: there is nothing in front of this comma
+    fix (Certain): write `;`
+---
+component A {
+  state a = 1; /// one
+  state b = 2
+}
+enum B {
+  ; /// two
+  case a
 }
 
 === groups of tokens as in JavaScript
