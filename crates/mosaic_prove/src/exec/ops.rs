@@ -556,6 +556,12 @@ impl Machine<'_> {
             self.g.cx.fact(self.g.cx.le(a, b).implies(!&more));
             self.g.cx.fact(self.g.cx.le(b, a).implies(!&less));
         }
+        // Most runs decide as if nothing was rounded. Without this, the smallest example is one that only the slack allows, and it fails.
+        let exactly = [
+            less.clone().iff(self.g.cx.lt(a, b)),
+            equal.clone().iff(self.g.cx.eq(a, b)),
+        ];
+        self.g.cx.usual.extend(exactly);
         let turned = (more, equal.clone());
         self.orders.insert((b.clone(), a.clone()), turned);
         let known = (less, equal);

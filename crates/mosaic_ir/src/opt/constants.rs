@@ -13,7 +13,7 @@ use super::value::{Value, from_expr, is_constant, size_of_text, to_expr};
 use super::{Budget, OptLevel, OptOptions};
 use crate::{
     Attr, Code, Component, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, GlobalId, Pattern,
-    Program, Spec, Token, TokenId, TyId, mono, print, stacks,
+    Program, Rule, Spec, Token, TokenId, TyId, guards, mono, print, stacks,
     visit::{Visitor, VisitorMut, read, write},
 };
 
@@ -491,6 +491,29 @@ impl InComponent<'_, '_, '_> {
         true
     }
 
+    /// Takes away what [`guards`] has put around the value of a rule, if the value turned out to be a constant or a token, which can't stop.
+    /// Otherwise a view would have to ask whether there is a value each time the condition changes.
+    fn unguard(&self, code: &mut Code, known: &Code) {
+        let ExprKind::If(cond, value, Some(none)) = &code.expr.kind else {
+            return;
+        };
+        let value = match &value.kind {
+            ExprKind::Some(value) => value,
+            _ => value,
+        };
+        let is_plain = matches!(value.kind, ExprKind::Token(_)) || is_constant(value);
+        let written = |code: &Code, e: &Expr| print::expr(self.program, None, &code.locals, e);
+        if is_plain
+            && matches!(none.kind, ExprKind::None)
+            && written(code, cond) == written(known, &known.expr)
+        {
+            *code = Code {
+                needs_size: code.needs_size,
+                ..Code::constant((**value).clone())
+            };
+        }
+    }
+
     /// Replaces an expression that only needs tokens by a token of its own.
     fn derive(&mut self, e: &mut Expr) -> bool {
         let mut needs = Needs::default();
@@ -545,6 +568,15 @@ impl VisitorMut for InComponent<'_, '_, '_> {
         let code = &mut attr.value;
         if !self.fold(code) && !self.derive(&mut code.expr) {
             Parts(self).expr(&mut code.expr);
+        }
+    }
+
+    fn rule(&mut self, rule: &mut Rule) {
+        write::walk_rule(self, rule);
+        if let Some(known) = guards::known(&rule.cond, true) {
+            for attr in &mut rule.attrs {
+                self.unguard(&mut attr.value, &known);
+            }
         }
     }
 

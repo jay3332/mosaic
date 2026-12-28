@@ -559,7 +559,9 @@ impl<'p> Gen<'p> {
             let want = if is_shared { Want::Keep } else { Want::Read };
             parts.push((arg, want));
         }
+        let outer = self.in_call.replace(around);
         let (mut steps, mut values) = self.path(place, &parts);
+        self.in_call = outer;
         self.settle_values(place.root, &mut steps, &mut values, &from, true);
         let is_root = steps.is_empty();
         let spot = self.follow(place.root, steps);

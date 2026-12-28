@@ -177,6 +177,7 @@ impl<'a> Checker<'a> {
     pub fn shaders(&mut self) {
         self.keep_no_layers();
         self.read_no_pictures();
+        self.change_no_refined();
         let mut shaders = self.with_pixel();
         // Looking at them takes a copy of the whole program. Those of the library are looked at where it is checked by itself.
         let project = self.project;
@@ -280,6 +281,21 @@ impl<'a> Checker<'a> {
                 problem = problem.label(read, "a picture is read here");
             }
             self.report(problem);
+        }
+    }
+
+    /// Checks that no function of a trait that changes `self` is called on a refined type that has the trait by its base: what it makes
+    /// may not fulfill the condition. Behind a type parameter that is only known when all type arguments are put in.
+    fn change_no_refined(&mut self) {
+        let funcs = &self.program.funcs;
+        let mut methods = self.program.traits.iter().flat_map(|of| &of.methods);
+        let is_std = |id: FuncId| self.project.is_std(funcs[id].span.file);
+        if !self.program.refined.is_empty()
+            && methods.any(|id| funcs[*id].inout_self && !is_std(*id))
+            && !self.diagnostics.iter().any(Diagnostic::is_error)
+            && let Err(problem) = self.specialized()
+        {
+            self.report(*problem);
         }
     }
 
