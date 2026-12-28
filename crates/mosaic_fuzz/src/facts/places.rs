@@ -14,6 +14,17 @@ pub(super) enum Base {
     Stock,
     /// A `List<Tab>`, by its count. A `Tab` has a function.
     Tabs,
+    /// A `string`, by its count.
+    Text,
+    Px,
+    /// A `Duration` in milliseconds.
+    Time,
+    /// A `float32`.
+    Thin,
+    /// A `uint8`.
+    Byte,
+    /// An `int64`.
+    Big,
 }
 
 impl Base {
@@ -26,12 +37,47 @@ impl Base {
             Self::List => "List",
             Self::Stock => "Stock",
             Self::Tabs => "Tabs",
+            Self::Text => "Text",
+            Self::Px => "Px",
+            Self::Time => "Time",
+            Self::Thin => "Thin",
+            Self::Byte => "Byte",
+            Self::Big => "Big",
         }
     }
 
     /// Whether a refinement type of it is about a count.
     pub fn is_counted(self) -> bool {
-        matches!(self, Self::List | Self::Tabs)
+        matches!(self, Self::List | Self::Tabs | Self::Text)
+    }
+
+    /// Whether a value can be none, so that the opposite of a condition says less.
+    pub fn can_be_none(self) -> bool {
+        matches!(self, Self::Float | Self::Px | Self::Time | Self::Thin)
+    }
+
+    /// A value made of an `int`, for all that a condition compares itself.
+    pub fn made_of(self, n: &str) -> String {
+        match self {
+            Self::Float => format!("real({n})"),
+            Self::Char => format!("letter({n})"),
+            Self::Px => format!("wide({n})"),
+            Self::Time => format!("long({n})"),
+            Self::Thin => format!("thin({n})"),
+            Self::Byte => format!("byte({n})"),
+            Self::Big => format!("big({n})"),
+            _ => n.to_string(),
+        }
+    }
+
+    /// A value that is none, for those that have one.
+    pub fn none(self) -> &'static str {
+        match self {
+            Self::Px => "1px * (real(0) / real(0))",
+            Self::Time => "1ms * (real(0) / real(0))",
+            Self::Thin => "thin(0) / thin(0)",
+            _ => "real(0) / real(0)",
+        }
     }
 
     /// Whether its numbers can stand in the pattern of a `match`.
@@ -39,10 +85,12 @@ impl Base {
         !self.is_counted() && self != Self::Stock
     }
 
-    /// A number as it is written. For a `float` they count halves, and for a `char` they are codes.
+    /// A number as it is written. For a `float` or `float32` they count halves, and for a `char` they are codes.
     pub fn literal(self, n: i64) -> String {
         match self {
-            Self::Float => format!("{:?}", n as f64 / 2.0),
+            Self::Float | Self::Thin => format!("{:?}", n as f64 / 2.0),
+            Self::Px => format!("{n}px"),
+            Self::Time => format!("{n}ms"),
             Self::Char => format!("{:?}", char::from_u32(n as u32).unwrap_or('?')),
             _ => n.to_string(),
         }
@@ -63,7 +111,7 @@ impl Refined {
     pub fn random(rng: &mut Rng, base: Base) -> Self {
         let code = |c| Some(i64::from(u32::from(c)));
         let (first, last) = match base {
-            Base::Int | Base::Stock => *rng.pick(&[
+            Base::Int | Base::Stock | Base::Px | Base::Big => *rng.pick(&[
                 (None, Some(9)),
                 (Some(0), Some(9)),
                 (Some(1), None),
@@ -72,7 +120,7 @@ impl Refined {
                 (Some(1), Some(1)),
                 (None, Some(-1)),
             ]),
-            Base::Float => *rng.pick(&[
+            Base::Float | Base::Thin => *rng.pick(&[
                 (Some(0), Some(2)),
                 (None, Some(9)),
                 (Some(0), None),
@@ -82,7 +130,15 @@ impl Refined {
                 *rng.pick(&[(code('a'), code('z')), (None, code('m')), (code('b'), None)])
             }
             Base::List => *rng.pick(&[(Some(1), None), (Some(1), Some(3)), (Some(2), None)]),
-            Base::Tabs => *rng.pick(&[(Some(1), None), (Some(1), Some(3)), (None, Some(3))]),
+            Base::Tabs | Base::Text => {
+                *rng.pick(&[(Some(1), None), (Some(1), Some(3)), (None, Some(3))])
+            }
+            Base::Time | Base::Byte => *rng.pick(&[
+                (None, Some(9)),
+                (Some(1), None),
+                (Some(1), Some(9)),
+                (Some(2), Some(5)),
+            ]),
         };
         Self {
             base,
@@ -101,13 +157,19 @@ impl Refined {
             Base::List => "List<int>",
             Base::Stock => "Stock",
             Base::Tabs => "List<Tab>",
+            Base::Text => "string",
+            Base::Px => "px",
+            Base::Time => "Duration",
+            Base::Thin => "float32",
+            Base::Byte => "uint8",
+            Base::Big => "int64",
         }
     }
 
     /// What the condition compares, for a value that is written like this.
     pub fn subject(self, value: &str) -> String {
         match self.base {
-            Base::List | Base::Tabs => format!("{value}.count"),
+            _ if self.base.is_counted() => format!("{value}.count"),
             Base::Stock => format!("{value}.left"),
             _ => value.to_string(),
         }
@@ -157,14 +219,15 @@ impl Refined {
         let away = match self.base {
             _ if rng.chance(40) => 1,
             Base::Char => rng.range(5, 20),
-            Base::List | Base::Tabs => rng.range(1, 6),
+            _ if self.base.is_counted() => rng.range(1, 6),
             _ => 90,
         };
-        match (self.first, self.last) {
+        let n = match (self.first, self.last) {
             (Some(first), Some(last)) if rng.chance(50) => (first - away).min(last - away),
             (_, Some(last)) => last + away,
             (first, None) => first.unwrap_or(0) - away,
-        }
+        };
+        if self.base == Base::Byte { n.max(0) } else { n }
     }
 
     /// A value of the base whose condition is about this number.
@@ -172,6 +235,7 @@ impl Refined {
         match self.base {
             Base::List => format!("[{}]", vec!["1"; n.max(0) as usize].join(", ")),
             Base::Tabs => format!("[{}]", vec!["tab(1)"; n.max(0) as usize].join(", ")),
+            Base::Text => format!("{:?}", "x".repeat(n.max(0) as usize)),
             Base::Stock => format!("Stock({n}, [1, {n}], 0.5, 'c', Inner({n}))"),
             _ => self.literal(n),
         }
@@ -206,6 +270,12 @@ pub(super) enum Kind {
     Safe,
     /// A list of structs with a function.
     Tabs,
+    Text,
+    Px,
+    Time,
+    Thin,
+    Byte,
+    Big,
 }
 
 impl Kind {
@@ -221,6 +291,12 @@ impl Kind {
             Self::Map => "map",
             Self::Safe => "safe",
             Self::Tabs => "tabs",
+            Self::Text => "s",
+            Self::Px => "w",
+            Self::Time => "t",
+            Self::Thin => "y",
+            Self::Byte => "u",
+            Self::Big => "g",
         }
     }
 
@@ -235,6 +311,12 @@ impl Kind {
             Self::Map => "Map<string, int>",
             Self::Safe => "Safe",
             Self::Tabs => "List<Tab>",
+            Self::Text => "string",
+            Self::Px => "px",
+            Self::Time => "Duration",
+            Self::Thin => "float32",
+            Self::Byte => "uint8",
+            Self::Big => "int64",
         }
     }
 
@@ -255,6 +337,12 @@ impl Kind {
                 "Safe(Digit.clamp({one}), [Share.clamp(real({two}))], [\"a\": Small.clamp(letter({one}))])"
             ),
             Self::Tabs => format!("tabs_of({one})"),
+            Self::Text => format!("word({one})"),
+            Self::Px => Base::Px.made_of(one),
+            Self::Time => Base::Time.made_of(one),
+            Self::Thin => Base::Thin.made_of(one),
+            Self::Byte => Base::Byte.made_of(one),
+            Self::Big => Base::Big.made_of(one),
         }
     }
 
@@ -279,6 +367,12 @@ impl Kind {
             Self::Map => &[("", Self::Map)],
             Self::Safe => &[("", Self::Safe)],
             Self::Tabs => &[("", Self::Tabs)],
+            Self::Text => &[("", Self::Text)],
+            Self::Px => &[("", Self::Px)],
+            Self::Time => &[("", Self::Time)],
+            Self::Thin => &[("", Self::Thin)],
+            Self::Byte => &[("", Self::Byte)],
+            Self::Big => &[("", Self::Big)],
         }
     }
 }
@@ -423,6 +517,13 @@ pub(super) fn read(rng: &mut Rng, vars: &[Var], var: usize) -> Place {
             7 => place("", Base::Stock),
             _ => own(format!(".rows[{name}.rows[0]]")),
         },
+        Kind::Px => place("", Base::Px),
+        Kind::Time => place("", Base::Time),
+        Kind::Thin => place("", Base::Thin),
+        Kind::Byte => place("", Base::Byte),
+        Kind::Big => place("", Base::Big),
+        Kind::Text if rng.chance(50) => count(".count"),
+        Kind::Text => place("", Base::Text),
         Kind::Tabs => match rng.weighted([4, 3, 3]) {
             0 => count(".count"),
             1 => place("", Base::Tabs),

@@ -59,7 +59,7 @@ impl Writer {
             self.here.route != Some(Route::Direct) && self.here.may_change != Some(None);
         let runs = u32::from(self.home == Home::State && is_foreseen);
         let blocks = u32::from(self.indent < self.top + 3);
-        let has_floats = self.types.iter().any(|ty| ty.base == Base::Float);
+        let has_floats = self.types.iter().any(|ty| ty.base.can_be_none());
         match self.rng.weighted([
             asks,
             guards * leaves,
@@ -211,7 +211,7 @@ impl Writer {
 
     /// Brings any value between the ends of a type.
     fn clamped(&mut self) {
-        let is_float = |ty: &usize| self.types[*ty].base == Base::Float;
+        let is_float = |ty: &usize| self.types[*ty].base.can_be_none();
         let floats: Vec<usize> = (0..self.types.len()).filter(is_float).collect();
         let ty = if floats.is_empty() || self.rng.chance(30) {
             self.rng.below(self.types.len())
@@ -219,18 +219,17 @@ impl Writer {
             *self.rng.pick(&floats)
         };
         let (name, refined) = (self.type_name(ty), self.types[ty]);
-        // Nothing divided by nothing is a float that isn't a number. Only an upper end brings it into the type.
-        let is_none = refined.base == Base::Float && self.rng.chance(50);
+        // Nothing divided by nothing is a float that isn't a number, and so is what is made of it. Only an upper end brings it into the type.
+        let is_none = refined.base.can_be_none() && self.rng.chance(50);
         let is_open = is_none && (refined.last.is_none() || refined.is_in_two);
         let value = match refined.base {
             Base::Int => self.int(1),
-            Base::Float if is_none => "real(0) / real(0)".to_string(),
-            Base::Float => format!("real({})", self.number()),
-            Base::Char => format!("letter({})", self.number()),
-            Base::List | Base::Stock | Base::Tabs => refined.certain(),
+            base if is_none => base.none().to_string(),
+            base if !base.is_matched() => refined.certain(),
+            base => base.made_of(&self.number()),
         };
         let text = match refined.base {
-            Base::List | Base::Stock | Base::Tabs => value,
+            base if !base.is_matched() => value,
             _ if refined.is_in_two => format!("{name}.clamp({name}Wide.clamp({value}))"),
             _ => format!("{name}.clamp({value})"),
         };

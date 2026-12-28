@@ -143,6 +143,21 @@ const SHARED: &[(&str, &str)] = &[
         "func tabs_of(n: int) -> List<Tab> = List.filled(max(n, 0), tab(1))\n",
     ),
     (
+        "word(",
+        "func word(n: int) -> string = \"x\".repeated(max(n, 0))\n",
+    ),
+    ("wide(", "func wide(n: int) -> px = 1px * n\n"),
+    ("long(", "func long(n: int) -> Duration = 1ms * n\n"),
+    (
+        "thin(",
+        "func thin(n: int) -> float32 = (float(n) * 0.5).to_float32()\n",
+    ),
+    (
+        "byte(",
+        "func byte(n: int) -> uint8 = uint8.from(n) ?? 200\n",
+    ),
+    ("big(", "func big(n: int) -> int64 = int64(n)\n"),
+    (
         "count_of(",
         "func count_of<T>(xs: List<T>) -> int = xs.count\n",
     ),
@@ -287,7 +302,10 @@ impl Writer {
         let count = self.rng.range(2, 4) as usize;
         let mut kinds: Vec<Kind> = Vec::new();
         for _ in 0..count {
-            let kind = match self.rng.weighted([5, 2, 1, 5, 4, 2, 1, 2, 2]) {
+            let kind = match self
+                .rng
+                .weighted([10, 4, 2, 10, 8, 4, 2, 4, 4, 3, 2, 2, 2, 2, 2])
+            {
                 0 => Kind::Int,
                 1 => Kind::Float,
                 2 => Kind::Char,
@@ -296,7 +314,13 @@ impl Writer {
                 5 => Kind::Tuple,
                 6 => Kind::Map,
                 7 => Kind::Safe,
-                _ => Kind::Tabs,
+                8 => Kind::Tabs,
+                9 => Kind::Text,
+                10 => Kind::Px,
+                11 => Kind::Time,
+                12 => Kind::Thin,
+                13 => Kind::Byte,
+                _ => Kind::Big,
             };
             kinds.push(kind);
         }
@@ -432,22 +456,24 @@ impl Writer {
         let params = if form == 6 { "_: int" } else { "" };
         if is_own && self.layout != Layout::Depot && form != 6 && self.rng.chance(25) {
             let size = self.fresh("size");
-            (self.members).push_str(&format!("  func {size}() -> {ty} = {}\n", place.text));
+            self.members
+                .push_str(&format!("  func {size}() -> {ty} = {}\n", place.text));
             self.readers.push((size.clone(), states));
             self.head(&format!("let {name} = {size}"));
         } else {
             self.head(&format!("let {name} = ({params}) => {}", place.text));
         }
         let word = place.base.word();
+        let small = word.to_lowercase();
         if form == 1 {
             self.declare_once(format!(
-                "func called{word}(get: () -> {ty}) -> {ty} = get()\n"
+                "func called_{small}(get: () -> {ty}) -> {ty} = get()\n"
             ));
         }
         let mut held = String::new();
         if matches!(form, 2..6) {
             self.declare_once(format!(
-                "struct Held{word} {{\n  get: () -> {ty}\n  func held() -> {ty} = get()\n}}\ntrait Gives{word} {{ func given() -> {ty} }}\nextend Held{word}: Gives{word} {{ func given() -> {ty} = get() }}\nfunc given{word}<G: Gives{word}>(it: G) -> {ty} = it.given()\n"
+                "struct Held{word} {{\n  get: () -> {ty}\n  func held() -> {ty} = get()\n}}\ntrait Gives{word} {{ func given() -> {ty} }}\nextend Held{word}: Gives{word} {{ func given() -> {ty} = get() }}\nfunc given_{small}<G: Gives{word}>(it: G) -> {ty} = it.given()\n"
             ));
             held = self.fresh("held");
             self.head(&format!("let {held} = Held{word}({name})"));
@@ -456,10 +482,10 @@ impl Writer {
         }
         let text = match form {
             0 => format!("{name}()"),
-            1 => format!("called{word}({name})"),
+            1 => format!("called_{small}({name})"),
             2 => format!("{held}.held()"),
             3 => format!("{held}.given()"),
-            4 => format!("given{word}({held})"),
+            4 => format!("given_{small}({held})"),
             5 => format!("{held}.get()"),
             _ => format!("[1].map({name})[0]"),
         };
@@ -686,14 +712,22 @@ impl Writer {
                 let items: Vec<String> = items.iter().map(i64::to_string).collect();
                 format!("[{}]", items.join(", "))
             }
-            Kind::Tabs => {
+            Kind::Px => of(rng, Base::Px, "50px"),
+            Kind::Time => of(rng, Base::Time, "50ms"),
+            Kind::Thin => of(rng, Base::Thin, "50.0"),
+            Kind::Byte => of(rng, Base::Byte, "200"),
+            Kind::Big => of(rng, Base::Big, "100"),
+            Kind::Tabs | Kind::Text => {
                 let n = if types.is_empty() || rng.chance(20) {
                     *rng.pick(&[0, 12])
                 } else {
                     rng.pick(&types).bad(rng).min(12)
                 };
                 Refined {
-                    base: Base::Tabs,
+                    base: match kind {
+                        Kind::Tabs => Base::Tabs,
+                        _ => Base::Text,
+                    },
                     first: None,
                     last: None,
                     is_in_two: false,
@@ -915,7 +949,7 @@ impl Writer {
     /// Two numbers for a run of the program, most of which fit the types.
     fn inputs(&mut self) -> (i64, i64) {
         let mut number = || {
-            let is_number = |ty: &&Refined| ty.base != Base::Char && !ty.base.is_counted();
+            let is_number = |ty: &&Refined| !matches!(ty.base, Base::Char | Base::List);
             let numbers = self.types.iter().filter(is_number);
             let numbers: Vec<Refined> = numbers.copied().collect();
             let rng = &mut self.rng;

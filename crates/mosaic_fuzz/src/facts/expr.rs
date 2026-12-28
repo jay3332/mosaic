@@ -392,17 +392,19 @@ impl Writer {
         let this = ty.subject(&self.foci[focus].place.text);
         let write = |n: Option<i64>| n.map(|n| ty.literal(n));
         // `!(x < 0.0)` is true for a number that is none.
-        let can_be_none = ty.base == Base::Float;
+        let can_be_none = ty.base.can_be_none();
+        // A number in front is a `float`, also beside a `float32`.
+        let is_thin = ty.base == Base::Thin;
         if self.rng.chance(8) {
             let n = ty.good(&mut self.rng);
             return (format!("{this} == {}", ty.literal(n)), false, false);
         }
         match (write(ty.first), write(ty.last)) {
             (Some(first), Some(last)) => match self.rng.below(5) {
-                0 => (format!("{this} in {first}..{last}"), false, false),
-                1 => (format!("{this} is {first}..{last}"), false, false),
+                0 if !is_thin => (format!("{this} in {first}..{last}"), false, false),
+                0 | 1 => (format!("{this} is {first}..{last}"), false, false),
                 2 if !can_be_none => (format!("{this} < {first} || {this} > {last}"), true, true),
-                3 => (
+                3 if !is_thin => (
                     format!("{first} <= {this} && {last} >= {this}"),
                     true,
                     false,
@@ -424,7 +426,7 @@ impl Writer {
                 };
                 match self.rng.below(4) {
                     0 if !can_be_none => (format!("{this} {against} {n}"), false, true),
-                    1 => (format!("{n} {turned} {this}"), false, false),
+                    1 if !is_thin => (format!("{n} {turned} {this}"), false, false),
                     _ => (format!("{this} {fits} {n}"), false, false),
                 }
             }
