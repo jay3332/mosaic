@@ -96,8 +96,11 @@ button:disabled { opacity: .5; box-shadow: none; cursor: not-allowed; }
 .bar-start { display: flex; align-items: center; gap: .25rem; min-width: 0; padding: 0 .75rem; }
 .bar-result { display: flex; align-self: stretch; min-width: 0; }
 .bar-end { display: flex; align-items: center; gap: .25rem; padding-right: .75rem; }
-h1 { display: flex; align-items: center; gap: .5rem; margin-right: .75rem; white-space: nowrap; }
-h1 img { width: 1.75rem; height: 1.75rem; }
+/* The logo leads to the site, which is one folder above. The room around it can be pressed too. */
+.home { flex: none; padding: .5rem; margin-left: -.5rem; border-radius: .5rem; }
+.home img { display: block; width: 1.75rem; height: 1.75rem; }
+@media (hover: hover) { .home:hover { background: var(--hover); } }
+h1 { margin-right: .75rem; white-space: nowrap; }
 .bar .quiet:not(.square) { padding: .25rem .75rem; }
 .name { min-width: 0; }
 .name span { overflow: hidden; text-overflow: ellipsis; }
@@ -352,7 +355,7 @@ progress::-moz-progress-bar { background: var(--accent); }
   .tabs { grid-area: 2 / 1 / auto / span 2; gap: .75rem; padding: 0 .75rem; }
   .bar-start { padding: 0 0 0 .75rem; }
   .bar-end { padding-right: .375rem; }
-  h1 { margin-right: .25rem; }
+  h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   main { grid-template-columns: minmax(0, 1fr); }
   .along, main:not([data-pane=program]) > .program, main[data-pane=program] > .result { display: none; }
   .programs .columns { grid-template-columns: minmax(0, 1fr); }

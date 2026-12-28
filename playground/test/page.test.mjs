@@ -948,6 +948,22 @@ test('with colors that the system forces', options, async () => {
   await page.done();
 });
 
+test('the logo leads to the site, and nothing that was written is lost', options, async () => {
+  for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 640 }]) {
+    const page = await visit({ viewport });
+    const logo = page.getByRole('link', { name: 'To the Mosaic site' });
+    assert.equal(await logo.getAttribute('href'), '../');
+    const { width, height } = await logo.boundingBox();
+    assert.ok(width >= 44 && height >= 44, `${width} x ${height}`);
+    assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Mosaic playground');
+    await paste(page, '// Still here');
+    await logo.click();
+    await page.waitForLoadState();
+    assert.match(await page.inputValue('#text'), /Still here/);
+    await page.done();
+  }
+});
+
 test('twice as large letters, and no movement', options, async () => {
   // The setting of the browser, which rules for the width follow too.
   const page = await visit({ reducedMotion: 'reduce', before: async (page, context) => (await context.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 26 } }) });
