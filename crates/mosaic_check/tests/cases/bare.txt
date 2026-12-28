@@ -96,3 +96,16 @@ theme Paper { look { hue = 70.0, tint = 4.0 } }
 component Page { Column { Text("Hi", theme: Orchard); Text("Hi", theme: Paper) } }
 >> token.unknown 4:22 `hue`: `look.hue` is a token of `Base`, and `Paper` doesn't extend it
 >>   fix (certain): write `theme Paper: Base`: 4:12 `` -> `: Base`
+
+## a theme that gives a token of the library
+import std.ui.{Base}
+
+theme Ink { color { accent = #a00000 } }
+
+component Page { Text("Hi", theme: Ink) }
+
+## an exploration of a token of the library
+import std.ui.{Base}
+
+component Page { Text("Hi") }
+explore Page { across theme.look.hue in [20.0, 140.0] }
