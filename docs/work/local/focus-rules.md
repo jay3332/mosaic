@@ -10,8 +10,11 @@ Paths: crates/mosaic_scene/src/input, crates/mosaic_rt/src/{runtime.rs,services}
 - `focusable: false` (L 8) on a control leaves it out for Tab and for the arrows of a `focus_group`, whatever its `tab_index`. A press and `focus.to` still reach it.
 - This branch has `local/service-generics` in it.
 
-Still to do: `blur` of what is around (76, 169), `focus.is_typing` (169), `focus.back()` (43).
+- `blur` of what is around (76): if the view with the focus goes away, the views around it get no `blur` before the focus goes somewhere else. `focused` holds for none of them meanwhile, as in browsers.
+- `focus.is_typing` (169): whether a `TextInput` has the focus, a value that views can read. The scene tells its host (`Host::typing_changed`), before `focus` and `blur`. With several windows it is about the one that has the keyboard.
+
+Still to do: `focus.back()` (43), and `blur` of a field that is removed with the focus while the component with the handler stays (169).
 
 ## How it was tested
 
-Nothing has run yet. `crates/mosaic_interp/tests/library/focus.mos` fails with the command from before, in both tests.
+Nothing has run yet. `crates/mosaic_interp/tests/library/focus.mos` fails with the command from before, in all tests.

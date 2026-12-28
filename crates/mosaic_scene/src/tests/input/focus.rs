@@ -283,7 +283,8 @@ fn removing_what_has_the_focus() {
     stage.remove("e");
     stage.check();
     assert_eq!(stage.focused(), "");
-    assert_eq!(stage.log(), ["a blur"]);
+    // The place is still in there.
+    assert!(stage.log().is_empty());
     assert_eq!(stage.those(Interaction::Focused), "");
     // Tab goes on from where it was, in both directions.
     assert_eq!(tabs(&mut stage, 1, false), "i");
@@ -310,6 +311,40 @@ fn disabling_what_has_the_focus() {
     assert_eq!(tabs(&mut stage, 1, false), "d");
     stage.set(node, 0, Value::Bool(false));
     assert_eq!(tabs(&mut stage, 1, true), "c");
+}
+
+/// If the view with the focus goes away, those around it hear of it when the focus goes somewhere else.
+#[test]
+fn removing_what_has_the_focus() {
+    let list = |inside: [Spec; 2]| hears(row().size(50.0, 20.0), &FOCUS).with(inside);
+    let inner = || hears(stop(), &FOCUS);
+    let lists = [list([inner(), inner()]), list([inner(), stop()])];
+    let mut stage = Stage::new(hears(column(), &FOCUS).with(lists));
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.log(), ["c focus", "b focus", "a focus"]);
+    stage.remove("c");
+    stage.check();
+    assert_eq!(stage.focused(), "");
+    assert!(stage.log().is_empty());
+    // Nothing had the focus, so this takes it from nobody.
+    stage.scene.focus(None, false);
+    stage.check();
+    assert!(stage.log().is_empty());
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.focused(), "d");
+    assert_eq!(stage.log(), ["d focus"]);
+    stage.remove("d");
+    stage.check();
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.focused(), "f");
+    assert_eq!(stage.log(), ["b blur", "f focus", "e focus"]);
+    let node = stage.node("f");
+    stage.scene.focus(None, false);
+    stage.check();
+    assert_eq!(stage.log(), ["f blur", "e blur", "a blur"]);
+    stage.scene.focus(Some(node), false);
+    stage.check();
+    assert_eq!(stage.log(), ["f focus", "e focus", "a focus"]);
 }
 
 /// A view that is moved in the tree keeps the focus. Only those hear of it that are around it no longer, or now.

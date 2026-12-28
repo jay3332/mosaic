@@ -387,7 +387,8 @@ fn structs_are_the_same_in_c() {
         fonts,
         storage_problem,
         visible,
-        active
+        active,
+        typing
     );
     numbers(out);
 

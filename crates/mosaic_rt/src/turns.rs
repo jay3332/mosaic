@@ -138,6 +138,7 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
             storage_problem: rt.storage_problem as u8,
             visible: true,
             active: true,
+            typing: false,
         }
     });
     make_window(scene, size, around, |root, around| {
@@ -164,6 +165,7 @@ pub(crate) fn open_unseen() {
             // As in the interpreter, where a program without a window doesn't wait for somebody to look.
             visible: true,
             active: true,
+            typing: false,
         }
     });
     // SAFETY: the program has this window, and nothing of it runs.
@@ -328,6 +330,18 @@ fn sight(window: usize, change: impl FnOnce(&mut Window)) {
         change(this);
         this.around.active = this.around.visible && this.has_keyboard;
         (this.is_open() && this.around != before).then_some((this.frame, this.around))
+    });
+    if let Some((frame, around)) = changed {
+        tell_around(frame, &around);
+    }
+}
+
+/// A field in a window has got the focus, or has lost it, which is a turn. The scene is lent to the program.
+pub(crate) fn typing(window: usize, is_typing: bool) {
+    let changed = with(|rt| {
+        let this = &mut rt.windows[window];
+        this.around.typing = is_typing;
+        this.is_open().then_some((this.frame, this.around))
     });
     if let Some((frame, around)) = changed {
         tell_around(frame, &around);

@@ -3,7 +3,7 @@ import { stop } from './stop.js';
 import { emptyInside, finish, idle, inside, standIn, untilIdle } from './outside.js';
 import { randomFrom } from './service.js';
 import { sight } from './env.js';
-import { focusing } from './focus.js';
+import { focusing, typed } from './focus.js';
 import { resume, wait } from './task.js';
 import { child, endRemoved, kill, now, top, turn } from './tree.js';
 
@@ -31,7 +31,8 @@ export const runTest = async (test, given) => {
   }
   // What the last lines of the test have changed is followed before everything goes, and no view hears of that.
   turn(idle);
-  focusing._nodes = [];
+  focusing._nodes = [], focusing._around = [];
+  typed._v = false;                                                          //?TYPING
   turn(kill, o);
   top._in.splice(top._in.indexOf(o), 1);
   // Its services end in one turn, the last first. The next test makes new ones.

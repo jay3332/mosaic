@@ -553,6 +553,7 @@ typedef struct mos_surroundings {
   uint8_t storage_problem; // why the last mos_storage_set or mos_storage_remove didn't work, as `StorageProblem?`: 0 no room, 1 not allowed, or MOS_NO_CASE
   bool visible; // the window isn't minimized, and in no tab or program in the background
   bool active; // and it has the keyboard
+  bool typing; // a field in it has the focus
 } mos_surroundings;
 
 void mos_start(const mos_app *app);                    // before anything else

@@ -82,3 +82,56 @@ test "controls that are no stops" {
   other.press(.right)
   expect other.find(.button, "Two").focused
 }
+
+component Game {
+  consume focus
+  state log = ""
+  state has_play = true
+  state has_field = true
+  Row {
+    Column(on focus => log += "in ", on blur => log += "out ") {
+      if has_play {
+        Button(
+          on click {
+            log += "play "
+            has_play = false
+          },
+        ) { "Play" }
+      }
+      Button(on click => log += "stop ") { "Stop" }
+      if has_field {
+        TextInput(label: "Name", value: "", on change(v) => log += "$v ", on submit => has_field = false)
+      }
+    }
+    Button(on click => log = "") { "Elsewhere" }
+    Text(if focus.is_typing { "typing" } else { "keys" })
+    Text("log: $log")
+  }
+}
+
+/// If the view with the focus goes away, those around it get no `blur` before the focus goes somewhere else.
+test "a view with the focus that goes away" {
+  let view = render Game()
+  view.find(.button, "Play").click()
+  expect view.has(.text, "log: in play ")
+  view.press(.tab)
+  expect view.find(.button, "Stop").focused
+  expect view.has(.text, "log: in play ")
+  view.find(.button, "Elsewhere").focus()
+  expect view.has(.text, "log: in play out ")
+}
+
+/// It is so while a field has the focus, and not any more when the field is gone.
+test "whether somebody types" {
+  let view = render Game()
+  expect view.has(.text, "keys")
+  let field = view.find(.text_field, "Name")
+  field.focus()
+  expect view.has(.text, "typing")
+  view.find(.button, "Stop").focus()
+  expect view.has(.text, "keys")
+  field.focus()
+  view.press(.enter)
+  expect !view.has(.text_field, "Name")
+  expect view.has(.text, "keys")
+}

@@ -1,15 +1,30 @@
 // The keyboard: which view has it, and what keys do that no handler used.
 import { now, top, turn } from './tree.js';
+import { setContext } from './env.js';
 import { chain, nearest, outOf, reached, tell, isHere, isLink, isApple, isDisabled, keyData, keyNumber, isMirrored, noteKey } from './event.js';
 import { frontLayer, dismissTop, isBehind, layerOf, placing, tabAround } from './layer.js';
 
-/** `_nodes`: the element that has the focus and those around it. `_asked`: what the program gave the focus to since a pointer went down, or `null` for nothing. */
-export const focusing = { _nodes: [], _asked: undefined };
-/** Sends `blur` to views that the focus has left, then `focus` to those that it has entered, from the inside out. */
-export const setFocused = target => {
-  const old = focusing._nodes, nodes = focusing._nodes = chain(target);
+/**
+ * `_nodes`: the element that has the focus and those around it. `_around`: those that were around one that has lost it because it went away. `_asked`: what the program gave the focus to since a pointer went down, or `null`
+ * for nothing.
+ */
+export const focusing = { _nodes: [], _around: [], _asked: undefined };
+/** The cell of `focus.is_typing`. */
+export const typed = { _v: false, _subs: undefined };
+export const typingHere = () => typed;
+/**
+ * Sends `blur` to views that the focus has left, then `focus` to those that it has entered, from the inside out. If it `isGone` with its view, the place stays,
+ * so what was around that hears nothing before the focus goes somewhere else.
+ */
+export const setFocused = (target, isGone) => {
+  const { _nodes: was, _around: around } = focusing;
+  if (!target && !was[0]) return;
+  const old = was[0] ? was : around, nodes = focusing._nodes = chain(target);
+  focusing._around = isGone ? was.slice(1) : [];
+  const types = !!target?.matches('input,textarea');                                                                  //?TYPING
+  if (types !== typed._v) turn(() => setContext(typed, types));                                                       //?TYPING
   heldKeys._waits = true;                                                                                             //?RELEASE
-  tell(old.filter(n => !nodes.includes(n)), n => n._blur);
+  tell(old.filter(n => !nodes.includes(n) && !focusing._around.includes(n)), n => n._blur);
   tell(nodes.filter(n => !old.includes(n)), n => n._focus);
   heldKeys._waits = false, checkKeys();                                                                               //?RELEASE
 };
@@ -21,14 +36,15 @@ export const onFocusIn = e => {
 /** When the window loses the keyboard, the view keeps it. */
 export const onFocusOut = e => {
   if (placing._moves) return;                                                                                       //?LAYER
-  if (!e.relatedTarget && document.activeElement !== e.target) setFocused();
+  // In a turn, it is because the view was removed.
+  if (!e.relatedTarget && document.activeElement !== e.target) setFocused(undefined, now._busy);
 };
 /** At the end of a turn: a view that is gone or disabled has no focus, though not every browser tells. */
 export const checkFocus = () => {
   const [el] = focusing._nodes;
   if (el && (!isHere(el) || isDisabled(el)
     || isBehind(el)                                                                                                 //?LAYER
-  )) el.blur(), setFocused();
+  )) setFocused(undefined, true), el.blur();
 };
 
 export const FOCUSABLE = 'button,input,textarea,a[href],[tabindex]';
@@ -76,6 +92,7 @@ export const focusOn = el => { now._focus = () => (giveFocus(el), true) };
 export const clearFocus = () => {
   now._focus = () => {
     focusing._asked = null;
+    setFocused();
     document.activeElement.blur();
     return true;
   };
