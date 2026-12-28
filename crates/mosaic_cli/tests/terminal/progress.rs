@@ -6,7 +6,7 @@ use super::common::{Folder, MOSAIC};
 use super::play::examples;
 use super::session::Session;
 
-/// Two tests, one of which computes for a second or more.
+/// Two tests, one of which computes for some seconds, so that also a fast machine shows it for a while.
 const SLOW: &str = "func fib(n: int) -> int {
   if n < 2 { return n }
   return fib(n - 1) + fib(n - 2)
@@ -17,7 +17,7 @@ test \"quick\" {
 }
 
 test \"slow\" {
-  expect fib(36) == 14930352
+  expect fib(39) == 63245986
 }
 ";
 
@@ -92,7 +92,9 @@ fn a_window_can_become_narrow() {
 
 #[test]
 fn nothing_moves_where_nobody_wants_it() {
-    let folder = Folder::new(&[("slow.mos", SLOW)]);
+    // It runs often here, and nobody has to look at it.
+    let shorter = SLOW.replace("fib(39) == 63245986", "fib(37) == 24157817");
+    let folder = Folder::new(&[("slow.mos", &shorter)]);
     let run = |words: &[&str], variables: &[(&str, &str)]| {
         let mut session = start(&folder, &[&["test", "slow.mos"], words].concat(), variables);
         assert!(session.end().success());

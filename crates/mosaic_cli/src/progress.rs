@@ -237,15 +237,10 @@ fn live(parts: &[Part], (columns, height): (usize, usize), style: Style) -> Vec<
             _ => start + "  ",
         };
         let details = style::cut(&row.details, left);
-        let line = match row.state {
-            State::Running => format!("{start}{bar}{details}"),
-            _ => style.dim(&format!("{start}{details}")),
-        };
         // Nobody sees spaces at the end, but they would be copied.
-        if style.color {
-            line
-        } else {
-            line.trim_end().to_owned()
+        match row.state {
+            State::Running => format!("{start}{bar}{details}").trim_end().to_owned(),
+            _ => style.dim(format!("{start}{details}").trim_end()),
         }
     });
     lines.collect()

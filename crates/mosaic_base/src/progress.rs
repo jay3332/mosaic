@@ -213,7 +213,6 @@ impl std::fmt::Debug for Progress {
 
 impl Progress {
     /// Nothing has begun.
-    #[expect(clippy::new_without_default, reason = "it asks the clock")]
     pub fn new() -> Arc<Self> {
         let all = OnePart {
             name: "",

@@ -268,3 +268,25 @@ fn lines_are_written_over_the_last_ones() {
     assert_eq!(screen(false).again(&wide, &[], 4), "\r\x1b[4A\x1b[J");
     assert_eq!(screen(true).again(&wide, &[], 4), "\r\x1b[2A\x1b[J");
 }
+
+/// What a panic says comes from another thread, and nothing may be written after it.
+#[test]
+fn nothing_comes_after_the_end() {
+    let screen = Arc::new(Screen {
+        style: PLAIN,
+        cuts: false,
+        drawn: Mutex::default(),
+    });
+    *lock(&SCREEN) = Some(screen.clone());
+    {
+        // It doesn't wait for a thread that writes at the moment, which may be the one with the panic.
+        let _busy = lock(&screen.drawn);
+        clear();
+    }
+    assert!(!lock(&screen.drawn).is_over);
+    clear();
+    assert!(lock(&screen.drawn).is_over);
+    screen.draw(&["a line".to_owned()], 80);
+    assert!(lock(&screen.drawn).lines.is_empty());
+    *lock(&SCREEN) = None;
+}
