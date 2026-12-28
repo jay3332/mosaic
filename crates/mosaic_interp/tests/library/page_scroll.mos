@@ -151,16 +151,24 @@ component Shell {
   }
 }
 
-test "the page in a frame goes back to where it was, and the frame stays" {
-  for inner in [false, true] {
-    let v = render Shell(inner: inner) at (1000px, 120px)
-    let side = v.by_id("side").bounds.y
-    let top = v.by_id("start").bounds.y
-    v.by_id("start").scroll(by: Point(0px, 280px))
-    expect v.by_id("start").bounds.y == top - 280px
-    v.by_id("to prices").click()
-    expect v.by_id("prices").bounds.y == top
-    expect v.by_id("side").bounds.y == side
-    if inner { expect v.by_id("bar").bounds.y == top - 20px }
-  }
+test "the page in a frame moves, and the frame stays" {
+  let v = render Shell(inner: false) at (1000px, 120px)
+  let side = v.by_id("side").bounds.y
+  let top = v.by_id("start").bounds.y
+  v.by_id("start").scroll(by: Point(0px, 280px))
+  expect v.by_id("start").bounds.y == top - 280px
+  v.by_id("to prices").click()
+  expect v.by_id("prices").bounds.y == top
+  expect v.by_id("side").bounds.y == side
+}
+
+test "the page below a bar of its own moves, and the bar stays" {
+  let v = render Shell(inner: true) at (1000px, 120px)
+  let side = v.by_id("side").bounds.y
+  let top = v.by_id("start").bounds.y
+  v.by_id("start").scroll(by: Point(0px, 280px))
+  expect v.by_id("start").bounds.y == top - 280px
+  v.by_id("to prices").click()
+  expect v.by_id("prices").bounds.y == top
+  expect v.by_id("side").bounds.y == side && v.by_id("bar").bounds.y == top - 20px
 }
