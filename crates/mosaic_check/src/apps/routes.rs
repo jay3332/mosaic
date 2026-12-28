@@ -241,6 +241,10 @@ impl<'a> Checker<'a> {
             let Some(address) = &route.address else {
                 continue;
             };
+            // A file is there at its address, whatever the router shows for such a place.
+            if let Shows::File(_) = route.shows {
+                continue;
+            }
             let parts = split(&address.shape);
             let starts_with_value = matches!(address.pieces.first(), Some(Piece::Value));
             let mut covering = above.iter();
@@ -255,21 +259,56 @@ impl<'a> Checker<'a> {
                 }
             });
             if let Some((_, first)) = covering {
-                let text = self.text(route.span);
-                self.report(
-                    Diagnostic::warning(
-                        "route.unreachable",
-                        route.span,
-                        format!("no place gets to {text}"),
-                    )
-                    .label(*first, "this route fits every place that it would fit")
-                    .note("the first route that fits is shown, so put special ones above general ones"),
-                );
+                self.no_place_gets_to(route.span, *first);
             }
             if !address.has_values() {
                 above.push((parts, route.span));
             }
         }
+    }
+
+    /// The same for routes with values in their addresses, once these are known: an earlier route with a name in it can fit all of them.
+    fn unreachable_items(&mut self, found: &[Found<'a>], all: &[Vec<Place>]) {
+        for (number, places) in all.iter().enumerate() {
+            let route = &found[number];
+            let has_values = route.address.as_ref().is_some_and(Address::has_values);
+            if !has_values || places.is_empty() || matches!(route.shows, Shows::File(_)) {
+                continue;
+            }
+            let covering = (0..number).find(|earlier| {
+                let [general] = &all[*earlier][..] else {
+                    return false;
+                };
+                // Two that are the same are reported as such.
+                let general_parts = split(&general.pattern);
+                general.whole().is_none()
+                    && places
+                        .iter()
+                        .all(|place| covers(&general_parts, &split(&place.pattern)))
+            });
+            // What stands before the values can have been enough to say it.
+            let is_told =
+                |told: &Diagnostic| told.code == "route.unreachable" && told.span == route.span;
+            if let Some(earlier) = covering
+                && !self.diagnostics.iter().any(is_told)
+            {
+                self.no_place_gets_to(route.span, found[earlier].span);
+            }
+        }
+    }
+
+    /// `first` is the route above that is shown instead.
+    fn no_place_gets_to(&mut self, route: Span, first: Span) {
+        let text = self.text(route);
+        self.report(
+            Diagnostic::warning(
+                "route.unreachable",
+                route,
+                format!("no place gets to {text}"),
+            )
+            .label(first, "this route fits every place that it would fit")
+            .note("the first route that fits is shown, so put special ones above general ones"),
+        );
     }
 
     /// Works out the addresses of the routes that have values in them, and compares all of them.
@@ -311,6 +350,7 @@ impl<'a> Checker<'a> {
         }
         self.stopping_files(&found);
         self.same_addresses(&found, &all);
+        self.unreachable_items(&found, &all);
         self.circles_of_redirects(&found, &all);
         self.links_to_places(&all);
         self.put_places(&found, all);
@@ -347,6 +387,7 @@ impl<'a> Checker<'a> {
             if let (Shows::View(comp, None), [place]) = (route.shows, &places[..])
                 && let Some(to) = self.redirect(comp)
             {
+                let to = path_of(&to).to_owned();
                 leads.entry(place.shown.clone()).or_insert((to, route.span));
             }
         }
@@ -449,15 +490,22 @@ impl<'a> Checker<'a> {
                     continue;
                 };
                 let is_written = !route.is_many && !found[earlier.route].is_many;
-                if is_written {
+                let is_file = |route: &Found<'_>| matches!(route.shows, Shows::File(_));
+                let files = (is_file(&found[earlier.route]), is_file(route));
+                if is_written && (files == (false, false) || first.is_none()) {
                     // Both stand there, and `route.unreachable` was said if they are the same.
                     continue;
                 }
                 told[number] = true;
                 let shown = &place.shown;
                 let before = &all[earlier.route][earlier.item].shown;
+                let two = match files {
+                    (true, true) => "two files",
+                    (false, false) => "two pages",
+                    _ => "a page and a file",
+                };
                 let mut message = match first {
-                    Some(_) => format!("two pages have the address `{shown}`"),
+                    Some(_) => format!("{two} have the address `{shown}`"),
                     None => format!("`{before}` and `{shown}` are one file on many systems"),
                 };
                 if earlier.route == number {
@@ -589,6 +637,19 @@ fn texts_in(value: &Expr) -> Option<Vec<Vec<String>>> {
 fn split(pattern: &str) -> Vec<Part<'_>> {
     let parts = pattern.split('/').filter(|part| !part.is_empty());
     parts.map(part).collect()
+}
+
+/// The path of an address that begins with `/`, as routes have it: without what stands behind a `?` or a `#`, and without a `/` at the end. Any other
+/// address stays as it is.
+fn path_of(address: &str) -> &str {
+    if !address.starts_with('/') {
+        return address;
+    }
+    let end = address.find(['?', '#']).unwrap_or(address.len());
+    match address[..end].trim_end_matches('/') {
+        "" => "/",
+        path => path,
+    }
 }
 
 /// Whether a path without `%` leads to a place.
@@ -783,6 +844,20 @@ mod tests {
         assert!(!covered("/a/*rest", "/b/c"));
         assert!(!covered("/:id", "/*rest"));
         assert!(!covered("/home", "/Home"));
+    }
+
+    #[test]
+    fn paths_of_addresses() {
+        for (address, path) in [
+            ("/", "/"),
+            ("/?a=1", "/"),
+            ("/a/", "/a"),
+            ("/a/b?c=/d#e", "/a/b"),
+            ("/a/#e", "/a"),
+            ("https://a.example/", "https://a.example/"),
+        ] {
+            assert_eq!(path_of(address), path);
+        }
     }
 
     #[test]

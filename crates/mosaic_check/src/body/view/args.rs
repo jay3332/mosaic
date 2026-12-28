@@ -252,11 +252,18 @@ impl<'a> Body<'_, 'a> {
         call
     }
 
-    /// Looks at what is written for an `href`.
+    /// Looks at what is written for an `href`, and for where a `Redirect` of the library leads.
     fn addresses(&mut self, call: &Use<'a>) {
+        let is_redirect = call.on.is_some_and(|id| {
+            let other = &self.c.others[id];
+            self.c.index.definitions[other.def].name == "Redirect"
+                && self.c.modules[other.module].is_std
+        });
         for arg in call.own.iter().chain(&call.universal) {
             if arg.name == "href" {
                 self.address(arg.value, Leads::Anywhere);
+            } else if is_redirect && arg.name == "to" {
+                self.address(arg.value, Leads::Inside);
             }
         }
     }

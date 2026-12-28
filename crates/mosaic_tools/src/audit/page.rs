@@ -10,6 +10,18 @@ const MARK: &str =
     "<!-- mosaic audit writes this file. Only what stands behind `Answer:` stays. -->";
 const ABOUT: &str = "<!-- about ";
 const ANSWER: &str = "Answer:";
+/// Stands before an answer to something that has changed.
+const BEFORE: &str = "> Before the last change: ";
+/// How each note begins that says what is wrong with an answer.
+const NOTE: &str = "<!-- the answer ";
+const SECTIONS: [&str; 6] = [
+    "## Broken",
+    "## For a person",
+    "## Held",
+    "## Held without a question",
+    "## Nothing here is about these",
+    "## Exceptions",
+];
 
 /// What somebody has said to a question.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -45,13 +57,19 @@ pub(super) struct Given {
     about: String,
     /// All that stands behind `Answer:`, which can go on over several lines.
     pub text: String,
+    /// What was answered before something changed.
+    before: String,
 }
 
 impl Given {
     /// What it means if the question is about this now.
     pub fn reply(&self, about: &str) -> Reply {
         if self.text.is_empty() {
-            return Reply::None;
+            // It stays until there is a new one.
+            return match self.before.as_str() {
+                "" => Reply::None,
+                before => Reply::Old(before.to_owned()),
+            };
         }
         if self.about != about {
             return Reply::Old(self.text.clone());
@@ -115,14 +133,19 @@ pub(super) fn read(text: &str) -> Vec<Given> {
     let mut all: Vec<Given> = Vec::new();
     let mut number = None;
     let mut about = String::new();
+    let mut before = String::new();
     let mut is_answer = false;
     for line in text.lines() {
-        if line.starts_with('#') {
-            let words = line.trim_start_matches('#').split_whitespace().next();
-            let is_number = |word: &&str| {
-                word.contains('.') && word.chars().all(|c| c.is_ascii_digit() || c == '.')
-            };
-            number = words.filter(is_number).map(str::to_owned);
+        // Other lines with `#` belong to the answer that they stand in.
+        let of_criterion = line.strip_prefix("### ").and_then(|title| {
+            let word = title.split_whitespace().next()?;
+            let is_number = word.split('.').count() == 3
+                && word.chars().all(|c| c.is_ascii_digit() || c == '.');
+            is_number.then(|| word.to_owned())
+        });
+        if of_criterion.is_some() || SECTIONS.contains(&line.trim_end()) {
+            number = of_criterion;
+            before.clear();
             is_answer = false;
         } else if let Some(rest) = line.strip_prefix(ABOUT) {
             about = rest.trim_end().trim_end_matches("-->").trim().to_owned();
@@ -134,8 +157,16 @@ pub(super) fn read(text: &str) -> Vec<Given> {
                 number: number.clone(),
                 about: std::mem::take(&mut about),
                 text: rest.trim().to_owned(),
+                before: std::mem::take(&mut before).trim().to_owned(),
             });
-        } else if line.starts_with("<!--") {
+        } else if let (Some(rest), false) = (line.strip_prefix(BEFORE), is_answer) {
+            before = rest.to_owned();
+        } else if let (Some(rest), false, false) =
+            (line.strip_prefix('>'), is_answer, before.is_empty())
+        {
+            before.push('\n');
+            before.push_str(rest.strip_prefix(' ').unwrap_or(rest));
+        } else if line.starts_with(NOTE) {
             // Written by the command itself, such as what is wrong with the answer.
             is_answer = false;
         } else if let (true, Some(last)) = (is_answer, all.last_mut()) {
@@ -172,7 +203,7 @@ impl Audit<'_> {
         if !self.exceptions.is_empty() {
             out.push_str("\n## Exceptions\n\n");
             for one in &self.exceptions {
-                let at = self.at(one.span);
+                let at = self.in_package(one.span);
                 let _ = writeln!(out, "- `{at}`: `{}`, {}", one.code, one.reason);
             }
         }
@@ -215,7 +246,7 @@ impl Audit<'_> {
         for finding in &row.findings {
             out.push_str("- ");
             if let Some(span) = finding.span {
-                let _ = write!(out, "`{}`: ", self.at(span));
+                let _ = write!(out, "`{}`: ", self.in_package(span));
             }
             out.push_str(&finding.message.replace('\n', " "));
             if let Some(seen) = &finding.seen {
@@ -231,7 +262,7 @@ impl Audit<'_> {
             out.push('\n');
         }
         for place in &asked.places {
-            let _ = writeln!(out, "- `{}`", self.at(*place));
+            let _ = writeln!(out, "- `{}`", self.in_package(*place));
         }
         let _ = write!(out, "\n{ABOUT}{} -->\n", asked.about);
         match &asked.reply {
@@ -240,7 +271,7 @@ impl Audit<'_> {
             }
             Reply::Old(text) => {
                 let text = text.replace('\n', "\n> ");
-                let _ = write!(out, "\n> Before the last change: {text}\n\n{ANSWER}\n");
+                let _ = write!(out, "\n{BEFORE}{text}\n\n{ANSWER}\n");
             }
             Reply::Unclear(why) => {
                 let _ = writeln!(out, "{ANSWER} {}", asked.written);
