@@ -196,13 +196,13 @@ impl<'p> Eval<'p> {
         Ok(Value::Unit)
     }
 
-    /// Offers a key to the handlers for it, until the condition of one holds.
+    /// Offers a key to the handlers for it, until the condition of one holds, and says whether one does.
     pub(super) fn offer_key(
         &mut self,
         handlers: &'p [Handler],
         at: PlaceId,
         pressed: &str,
-    ) -> Result<(), Exit> {
+    ) -> Result<bool, Exit> {
         for handler in handlers {
             let Some(of) = &handler.key else {
                 continue;
@@ -218,10 +218,10 @@ impl<'p> Eval<'p> {
             }
             self.cells.tracking = tracking;
             if is_used {
-                break;
+                return Ok(true);
             }
         }
-        Ok(())
+        Ok(false)
     }
 
     /// Runs a handler that is written in a block.
