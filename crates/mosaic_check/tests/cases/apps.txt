@@ -341,6 +341,7 @@ app Diary {
   route "/${written.iso}/${seven.iso}" => Home()
   route "/at/${moment.iso}" => Home()
 }
+import std.time.{Date, Instant, Time}
 
 ## routes that depend on the running program
 component Page { property name: string; Text(name) }
@@ -488,6 +489,7 @@ func at(hours: List<Hours>, now: Instant) -> List<bool> = [
   is_open(hours, zone: "Europe/Viena", at: now),
   is_open(hours, zone: "+01:00", at: now),
 ]
+import std.time.{Instant}
 >> warning zone.unknown 4:24 `"Vienna"`: systems know no time zone with the name `Vienna`
 >>   fix (likely): use `Europe/Vienna`: 4:24 `"Vienna"` -> `"Europe/Vienna"`
 >> warning zone.unknown 5:18 `"new york"`: systems know no time zone with the name `new york`

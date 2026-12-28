@@ -1267,6 +1267,7 @@ component Table {
   watch size { storage.save("size", size) }
   Button(on click => size += 1) { "$size" }
 }
+import std.ui.{Button}
 >> type.unknown 3:25 `load`: nothing in this call says what `T` is
 >>   note: a value with a type for `T` does, or a type for the result: `let x: … = …`
 >> generic.bound 7:58 `save`: `save` needs a type with the trait `Codable` for `T`, and `(int) -> int` doesn't have it

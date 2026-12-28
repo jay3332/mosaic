@@ -167,6 +167,7 @@ People can follow a site with a feed. It is a file like any other:
 
 ```mosaic
 import std.feed
+import std.time.{Date}
 
 struct Post { title: string, address: string, day: Date }
 const posts = [Post("Lemon cake", "/lemon-cake", Date(2026, 11, 2))]
