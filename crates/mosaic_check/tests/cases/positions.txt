@@ -106,6 +106,9 @@ func main() {
   print("${middle.count} ${first.count}")
   print("abc"[1..end])
 }
+>> type.operator 7:15 `1..end`: `[a..<b]` is for lists, and a part of a text comes from `slice`
+>>   note: `slice(a, b)` gives the part from `a` up to but not including `b`
+>>   fix (certain): take the part with `slice`: 7:14 `[1..end]` -> `.slice(1, end + 1)`
 
 ## what a part of a list gives
 struct Row { cells: List<int>, name: string }
@@ -116,6 +119,14 @@ func d(xs: List<int>?) -> List<int>? = xs[1..<3]
 func e(m: Map<string, int>) -> int? = m[1..<3]
 func f(xs: List<int>) -> List<string> = xs[0..<1]
 func g(xs: List<int>) -> List<int> = xs[0.5..<1.5]
+>> type.operator 5:40 `xs[1..<3]`: `[ ]` gives an item of a list or map, and this is a `List<int>?`
+>>   note: `?.` or `if let` take care of `none` first
+>> type.mismatch 6:41 `1..<3`: this is a `List<int>`, and a `string` is expected
+>> type.mismatch 7:41 `xs[0..<1]`: this is a `List<int>`, and a `List<string>` is expected
+>> type.mismatch 8:41 `0.5`: this is a `float`, and an `int` is expected
+>>   note: an `int` has no fraction
+>> type.mismatch 8:47 `1.5`: this is a `float`, and an `int` is expected
+>>   note: an `int` has no fraction
 
 ## parts that change
 struct Row { cells: List<int>, name: string }
@@ -158,12 +169,23 @@ func c() -> List<int> {
   xs.part(0, 1)
   return xs
 }
->> type.operator 4:24 `1..2`: `[ ]` takes one position, not a range
->>   note: `slice(a, b)` gives the part from `a` up to but not including `b`
->>   fix (certain): take the part with `slice`: 4:23 `[1..2]` -> `.slice(1, 3)`
->> type.operator 5:23 `0..<end`: `[ ]` takes one position, not a range
->>   note: `slice(a, b)` gives the part from `a` up to but not including `b`
->>   fix (certain): take the part with `slice`: 5:22 `[0..<end]` -> `.slice(0, end)`
->> type.operator 7:15 `1..end`: `[ ]` takes one position, not a range
->>   note: `slice(a, b)` gives the part from `a` up to but not including `b`
->>   fix (certain): take the part with `slice`: 7:14 `[1..end]` -> `.slice(1, end + 1)`
+>> assign.target 2:3 `xs[0..<2]`: `xs` is a parameter, so it can't be assigned to
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = xs`
+>> assign.mutating 3:3 `xs[0..<2]`: `xs` is a parameter, so it can't be changed by `swap`
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = xs`
+>> assign.target 5:3 `ys[0..<1]`: `ys` is a `let`, so it can't be assigned to
+>>   6:3 `ys[0..<1][0]`: the same here
+>>   fix (certain): make `ys` a `var`: 4:3 `let` -> `var`
+>> assign.target 11:3 `new?.rows[0..<2]`: a part of a list that is behind a `?.` can't be changed in its place
+>>   note: take the list out with `if let`, change it, and put it back
+>> assign.target 12:3 `new?.rows[0..<2]`: a part of a list that is behind a `?.` can't be changed in its place
+>>   note: take the list out with `if let`, change it, and put it back
+>> type.mismatch 17:15 `5`: this is an `int`, and a `List<int>` is expected
+>>   fix (likely): make a list with this one item: 17:15 `5` -> `[5]`
+>> type.mismatch 18:16 `"a"`: this is a `string`, and an `int` is expected
+>>   18:21 `"b"`: here too
+>>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+>> type.operator 19:3 `xs[0..<2] += [1]`: `+` doesn't work on a `List<int>`
+>>   note: a part of a list keeps its count; `insert_all` and `append` add items to the list
+>> export.private_member 20:6 `part`: `part` of `List<int>` is private, so only the module `core.collections` knows it
+>>   collections.mos `part`: declared here
