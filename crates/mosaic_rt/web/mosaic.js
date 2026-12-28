@@ -13,7 +13,7 @@ const SIGNS = {
 const ACTIONS = { pointerdown: 0, pointermove: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
 const MODES = { email: "email", url: "url", phone: "tel", number: "numeric", decimal: "decimal", search: "search", one_time_code: "numeric",
-  card_number: "numeric", card_expiry: "numeric", card_code: "numeric" };
+  card_number: "numeric", card_code: "numeric" };
 const FILLS = {
   email: "email", url: "url", phone: "tel", password: "current-password", new_password: "new-password", one_time_code: "one-time-code", name: "name",
   username: "username", given_name: "given-name", family_name: "family-name", organization: "organization", street: "address-line1", city: "address-level2",

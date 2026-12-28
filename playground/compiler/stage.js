@@ -23,7 +23,7 @@ import { Compiler } from './index.js';
 /** Every second a program is asked whether it is still there. After so many questions without an answer it is ended. */
 const STUCK = 4;
 const CURSORS = /** @type {Record<string, string>} */ ({ auto: 'default', arrow: 'default', resize_horizontal: 'ew-resize', resize_vertical: 'ns-resize', not_allowed: 'not-allowed', hidden: 'none' });
-const MODES = /** @type {Record<string, string>} */ ({ email: 'email', url: 'url', phone: 'tel', number: 'numeric', decimal: 'decimal', search: 'search', one_time_code: 'numeric', card_number: 'numeric', card_expiry: 'numeric', card_code: 'numeric' });
+const MODES = /** @type {Record<string, string>} */ ({ email: 'email', url: 'url', phone: 'tel', number: 'numeric', decimal: 'decimal', search: 'search', one_time_code: 'numeric', card_number: 'numeric', card_code: 'numeric' });
 /** Keys that only change others. */
 const HELD = /^(Shift|Control|Alt|AltGraph|Meta|CapsLock|NumLock|ScrollLock|Dead|Process|Fn|Unidentified)$/;
 const isApple = /Mac|iPhone|iPad/.test(navigator.platform);

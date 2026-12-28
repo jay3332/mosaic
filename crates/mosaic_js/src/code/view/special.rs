@@ -41,7 +41,8 @@ pub(crate) const INPUT_KINDS: [(&str, &str); 24] = [
     ("", "country-name"),
     ("", "cc-name"),
     ("numeric", "cc-number"),
-    ("numeric", "cc-exp"),
+    // Digits alone have no `/` on some phones.
+    ("", "cc-exp"),
     ("numeric", "cc-csc"),
 ];
 
