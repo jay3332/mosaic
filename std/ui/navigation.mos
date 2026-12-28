@@ -119,13 +119,7 @@ export component NavItem {
     }
     Text(text, overflow: .ellipsis)
     if count > 0 {
-      Text(
-        number,
-        fill: true,
-        text_align: .end,
-        font: font.caption.medium.numeric,
-        color: color.text_muted,
-      )
+      Text(number, fill: true, text_align: .end, font: font.caption.medium.numeric, color: color.text_muted)
     }
   }
 }

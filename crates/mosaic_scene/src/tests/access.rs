@@ -176,6 +176,40 @@ fn what_views_are() {
     );
 }
 
+/// A row that can be pressed gets the focus, and then it is read as a whole. What is in it stays there.
+#[test]
+fn rows() {
+    let mut world = World::new(400.0, 400.0);
+    let row_of = |words: &str| {
+        let cell = row().role(Role::Cell).with([text(words), button("Remove")]);
+        row().role(Role::TableRow).with([cell])
+    };
+    world.add_to(
+        world.scene.root(),
+        column().role(Role::Table).label("People").with([
+            row_of("Ana"),
+            row_of("Ben").on(EventId::Click),
+            row_of("Cleo").on(EventId::Click).label("Cleopatra"),
+        ]),
+    );
+    world.frame();
+    check(
+        &world,
+        r#"
+        table "People"
+          table_row 1 of 3
+            cell "Ana Remove"
+              button "Remove"
+          table_row "Ben Remove" 2 of 3
+            cell "Ben Remove"
+              button "Remove"
+          table_row "Cleopatra" 3 of 3
+            cell "Cleo Remove"
+              button "Remove"
+        "#,
+    );
+}
+
 #[test]
 fn spans() {
     let mut world = World::new(400.0, 100.0);
