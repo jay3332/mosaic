@@ -829,11 +829,8 @@ fn tab_goes_where_a_simple_model_says() {
         let mut all = Vec::new();
         collect(&plan, None, &mut all);
         if let Some(&(_, _, group)) = all.iter().find(|(_, _, group)| group.is_some()) {
-            let mut items: Vec<NodeId> = Vec::new();
-            for index in [1, 2, 0] {
-                let these = all.iter().filter(|(i, _, g)| (*i, *g) == (index, group));
-                items.extend(these.map(|(_, node, _)| node));
-            }
+            let these = all.iter().filter(|(_, _, g)| *g == group);
+            let items: Vec<NodeId> = these.map(|(_, node, _)| *node).collect();
             world.scene.focus(Some(items[0]), true);
             for n in 1..=items.len() {
                 let to = press(&mut world, NamedKey::Down, false);
