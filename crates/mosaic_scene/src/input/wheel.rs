@@ -163,6 +163,7 @@ impl Scene {
         if content.height <= view.height {
             beyond.y = 0.0;
         }
+        self.drop_wish(ix);
         self.set_offset(ix, to);
         if !self.reduced_motion {
             let pull = Point {
@@ -355,7 +356,7 @@ impl Scene {
 
 /// The offset closest to `offset` at which something is visible: all of it, or where it starts if it is too large.
 /// `reversed` is for things that start at their far end.
-fn least_move(offset: f32, view: f32, from: f32, size: f32, reversed: bool) -> f32 {
+pub(crate) fn least_move(offset: f32, view: f32, from: f32, size: f32, reversed: bool) -> f32 {
     let to = from + size;
     if size > view + 0.01 {
         let start = if reversed { to } else { from };

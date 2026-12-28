@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, PropId};
+use mosaic_abi::{EventId, PropId, ScrollAlign, ScrollGoal};
 use mosaic_base::Span;
 use mosaic_scene::{
     Drag, DropItem, EventData, Key, Modifiers, NodeId, Point, Pointer, PointerKind, Size, Str,
@@ -100,7 +100,14 @@ pub(super) fn arguments(data: &EventData) -> Vec<Value> {
             offset,
             viewport,
             content,
-        } => Value::structure([point(*offset), size(*viewport), size(*content)]),
+        } => Value::structure([
+            point(*offset),
+            size(*viewport),
+            size(*content),
+            case(ScrollGoal::Nowhere as u8),
+            Value::Str(Str::default()),
+            case(ScrollAlign::Nearest as u8),
+        ]),
         EventData::Drop(items) => {
             Value::List(items.iter().map(drop_item).collect::<Vec<_>>().into())
         }

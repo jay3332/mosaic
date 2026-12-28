@@ -356,8 +356,12 @@ export intrinsic component Scroll {
   property axis: Axis = .vertical
   /// Follows new content at the end while it is scrolled to the end, as in a conversation.
   property stick_to_end: bool = false
-  /// It has moved, whoever did that. `position.at_end` and `position.progress` say how far.
-  event scroll?(position: ScrollPosition)
+  /// Where it is. A new value moves it there: `.start`, `.end`, `.at(y: 400px)`, or `.item("part")` for the view with this `id`. With
+  /// `bind place`, the state always says where it is. Without it, a `Scroll` begins at its start, or with `stick_to_end` at its end, and only
+  /// people and the focus move it.
+  property position: ScrollPosition = .start
+  /// It has moved, whoever did that, or what is visible or inside has another size. `position.at_end` and `position.progress` say how far it is.
+  event change?(position: ScrollPosition)
 }
 
 /// Text. Strings in a children block become this.

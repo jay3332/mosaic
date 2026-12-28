@@ -73,6 +73,9 @@ impl Group {
                 Self::Inherited
             }
             P::Lazy | P::StickToEnd | P::Anchor | P::HoverOnly | P::Modal => Self::Content,
+            P::ScrollGoal | P::ScrollX | P::ScrollY | P::ScrollName | P::ScrollAlign => {
+                Self::Content
+            }
             P::Text | P::Overflow | P::MaxLines | P::Underline | P::Strikethrough => Self::Content,
             P::TextDirection | P::Wrap | P::Raise | P::Mirror => Self::Content,
             P::Value | P::Placeholder | P::Multiline | P::Secure => Self::Content,

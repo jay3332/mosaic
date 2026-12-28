@@ -28,6 +28,7 @@ component.unknown_argument: write `…`
 context.not_consumed: add `…` to `…`
 context.not_consumed: let `…` use `…`
 context.not_consumed: write `…`
+event.guard: ask in the handler
 event.unknown: use `…`
 explore.target: use `…`
 function.missing_return: return it
@@ -67,10 +68,10 @@ needs.unused: remove `…`
 operator.shape: write `…` with one parameter
 shortcut.text: write `…`
 statement.key: remove it
+statement.return: remove the value
 style.condition: leave out `…`
 style.condition: write `…`
 syntax.argument: move it into the parentheses
-syntax.case: add `…`
 syntax.expected: add `…`
 syntax.expected: write `…`
 syntax.handler: remove `…`

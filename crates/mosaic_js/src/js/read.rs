@@ -67,7 +67,7 @@ pub fn program(text: &str, vars: &mut Vars) -> Result<Program> {
     Ok(found)
 }
 
-/// Reads the `export`s of a module. `import`s are skipped, since all names of the runtime are different.
+/// Reads the functions and constants of a module. `import`s are skipped, since all names of the runtime are different.
 pub fn module(text: &str, vars: &mut Vars) -> Result<Vec<TopLevel>> {
     let mut p = Parser::new(text, vars)?;
     let mut found = Vec::new();
@@ -79,7 +79,8 @@ pub fn module(text: &str, vars: &mut Vars) -> Result<Vec<TopLevel>> {
             p.expect(";")?;
             continue;
         }
-        p.expect_word("export")?;
+        // What only its own module uses needs no `export`.
+        p.take_word("export")?;
         if p.is_word("function") {
             let (name, func) = p.function()?;
             let name = name.ok_or_else(|| p.problem("a name"))?;

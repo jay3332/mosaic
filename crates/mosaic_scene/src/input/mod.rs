@@ -49,6 +49,7 @@ pub(crate) use carry::{
     styles_without,
 };
 pub(crate) use hint::layer_is_open;
+pub(crate) use wheel::least_move;
 
 /// What is known about pointers and the keyboard.
 #[derive(Default)]

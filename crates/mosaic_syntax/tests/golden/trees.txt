@@ -425,13 +425,13 @@ component A {
           (on=> click (block (call f ())))
           (on change (params v w) (block (call g (() (arg v)))))
           (on=> x (block (= y 1)))
+          (on z)
           (on=> key (params k) (if ready) (block (call f ())))
           (on
             key
             (params k)
             (if (, (let p (call q (() (arg k)))) (> p 1)))
             (block (call g (() (arg p)))))
-          (on z)
           (use T)
           (use T (args (arg 1) (: a 2)))
           (use (path a T))

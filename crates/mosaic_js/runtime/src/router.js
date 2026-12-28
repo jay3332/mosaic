@@ -60,15 +60,17 @@ export const followHistory = (o, read, write) => {
  * Whether an address is a place in the program, which the router can show, or something that the system opens. No link leads anywhere else, whoever has written
  * the address: the rule is `Address` in `mosaic_abi`, for all targets, with `addresses.txt` as its test.
  */
-export const isInternal = href => /^ *\/(?![/\\])[^\0-\x1f\x7f-\x9f]*$/.test(href);
+export const isInternal = href => /^ *(\/(?![/\\])|#(?! *$))[^\0-\x1f\x7f-\x9f]*$/.test(href);
 export const isExternal = href => /^ *(https?|mailto|tel|sms):(?! *$| )[^\0-\x1f\x7f-\x9f]*$/i.test(href);
+/** Whether it is a part of the page that is shown, such as `#prices`. */
+const isPart = href => /^ *#/.test(href);
 /** Gives a link an address that isn't known when the program is built. One that leads nowhere is taken away. */
-export const setLink = (n, href) => isInternal(href) ? n.setAttribute('href', site._path + href.trim())
+export const setLink = (n, href) => isInternal(href) ? n.setAttribute('href', isPart(href) ? href.trim() : site._path + href.trim())
   : isExternal(href) ? n.setAttribute('href', href) : n.removeAttribute('href');
 /** The place in the program that a link leads to, if it stays there. */
 export const insideOf = link => {
   const href = link.getAttribute('href');
-  const place = isInternal(href) && href.slice(site._path.length);
+  const place = isInternal(href) && (isPart(href) ? href : href.slice(site._path.length));
   if (place && site._files.includes(place.replace(/[?#].*/s, ''))) return;   //?FILES
   if (place) return place;
 };

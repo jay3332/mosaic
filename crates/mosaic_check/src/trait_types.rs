@@ -219,8 +219,9 @@ impl<'a> Checker<'a> {
             let (parent, name) = (Parent::Param(i as u32), param.name.name);
             self.types_of_bounds(&mut out, parent, name.as_str(), &param.bounds, place.module);
         }
-        if let Some(TraitTypes::Known(wrong)) = self.trait_types.known.get(&of) {
-            return wrong.clone();
+        if let Some(TraitTypes::Known(_)) = self.trait_types.known.get(&of) {
+            // It has asked for itself, which is said. Its own types are there all the same, so that nothing more is said about their names.
+            out.retain(|ty: &TraitType| ty.from.is_none());
         }
         let types: Arc<[TraitType]> = out.into();
         self.trait_types

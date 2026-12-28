@@ -9,6 +9,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{Const, Expr, ExprKind, Pattern};
 
+use crate::Project;
 use crate::checker::Checker;
 
 /// Those that `markdown.notes` shows.
@@ -22,22 +23,30 @@ pub(crate) struct Tag {
     pub call: Span,
 }
 
-/// The texts that are written in the program, and those among them that a `match` looks for.
-#[derive(Default)]
-struct Names {
+/// The texts that are written in the program outside of the library, and those among them that a `match` looks for.
+struct Names<'a> {
+    project: &'a Project,
+    is_own: bool,
     all: BTreeSet<Symbol>,
     looked_for: BTreeSet<Symbol>,
 }
 
-impl Visitor for Names {
+impl Visitor for Names<'_> {
     fn expr(&mut self, e: &Expr) {
-        if let ExprKind::Const(Const::Str(text)) = &e.kind {
+        let before = self.is_own;
+        self.is_own = !self.project.is_std(e.span.file);
+        if self.is_own
+            && let ExprKind::Const(Const::Str(text)) = &e.kind
+        {
             self.all.insert(*text);
         }
         read::walk_expr(self, e);
+        self.is_own = before;
     }
     fn pattern(&mut self, pattern: &Pattern) {
-        if let Pattern::Const(Const::Str(text)) = pattern {
+        if self.is_own
+            && let Pattern::Const(Const::Str(text)) = pattern
+        {
             self.all.insert(*text);
             self.looked_for.insert(*text);
         }
@@ -53,7 +62,12 @@ impl Checker<'_> {
         if tags.is_empty() || self.diagnostics.iter().any(Diagnostic::is_error) {
             return;
         }
-        let mut names = Names::default();
+        let mut names = Names {
+            project: self.project,
+            is_own: false,
+            all: BTreeSet::new(),
+            looked_for: BTreeSet::new(),
+        };
         read::walk_program(&mut names, &self.program);
         tags.sort_by_key(|tag| (tag.place.file, tag.place.start));
         tags.dedup_by_key(|tag| tag.place);

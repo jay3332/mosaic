@@ -1,9 +1,9 @@
 //! Scrolls, and moving pixels instead of painting them again.
 
-use mosaic_abi::{Axis, EventId, Extent, NodeKind, PropId, Sticky};
+use mosaic_abi::{Axis, EventId, Extent, NodeKind, PropId, ScrollAlign, ScrollGoal, Sticky};
 use mosaic_paint::IRect;
 
-use super::{Call, Spec, World, block, column, row, text, view};
+use super::{Call, Spec, World, block, column, row, string, text, view};
 use crate::test_util::Random;
 use crate::{EventData, Input, NodeId, Point, Size, Value};
 
@@ -414,4 +414,163 @@ fn where_a_scroll_starts() {
     world.set(at_start, 0, Value::Extent(Extent::Px(60.0)));
     world.check();
     assert_eq!(told(&mut world), [(at_start, 0.0)]);
+}
+
+/// A scroll of 100 by 50px that tells where it is, and has a `position`.
+fn placed(axis: Axis) -> Spec {
+    scroll(axis)
+        .size(100.0, 50.0)
+        .slot(PropId::ScrollGoal, 0)
+        .slot(PropId::ScrollX, 1)
+        .slot(PropId::ScrollY, 2)
+        .slot(PropId::ScrollName, 3)
+        .slot(PropId::ScrollAlign, 4)
+        .on(EventId::Scroll)
+}
+
+fn want(world: &mut World, node: NodeId, goal: ScrollGoal, x: f32, y: f32) {
+    world.set(node, 0, Value::Enum(goal as u8));
+    world.set(node, 1, Value::F32(x));
+    world.set(node, 2, Value::F32(y));
+}
+
+fn want_view(world: &mut World, node: NodeId, name: &str, align: ScrollAlign) {
+    want(world, node, ScrollGoal::Item, 0.0, 0.0);
+    world.set(node, 3, string(name));
+    world.set(node, 4, Value::Enum(align as u8));
+}
+
+fn told_of(world: &mut World) -> Vec<f32> {
+    let calls = world.host.take().into_iter();
+    let offsets = calls.filter_map(|call| match call {
+        Call::Event(_, EventId::Scroll, EventData::Scroll { offset, .. }) => Some(offset.y),
+        _ => None,
+    });
+    offsets.collect()
+}
+
+#[test]
+fn goes_where_the_program_wants() {
+    let mut world = World::new(200.0, 100.0);
+    let node = world.add(placed(Axis::Vertical).with([block(100.0, 400.0, RED)]));
+    want(&mut world, node, ScrollGoal::At, 0.0, 120.0);
+    // In the first frame already.
+    world.check();
+    assert_eq!(offset(&world, node).y, 120.0);
+    assert_eq!(told_of(&mut world), [120.0]);
+    want(&mut world, node, ScrollGoal::End, 0.0, 0.0);
+    world.check();
+    assert_eq!(told_of(&mut world), [350.0]);
+    // The program gives back what it was told, and that moves nothing, also not later.
+    want(&mut world, node, ScrollGoal::Nowhere, 0.0, 350.0);
+    world.check();
+    wheel(&mut world, 5.0, 5.0, Point::new(0.0, -50.0));
+    world.check();
+    assert_eq!(told_of(&mut world), [300.0]);
+    want(&mut world, node, ScrollGoal::Nowhere, 0.0, 300.0);
+    world.check();
+    assert_eq!(offset(&world, node).y, 300.0);
+    // What another scroll has told, or this one long ago, is a place to go to. Nobody has to hear of it.
+    want(&mut world, node, ScrollGoal::Nowhere, 0.0, 80.0);
+    world.check();
+    assert_eq!(offset(&world, node).y, 80.0);
+    assert_eq!(told_of(&mut world), []);
+    want(&mut world, node, ScrollGoal::Start, 0.0, 0.0);
+    world.check();
+    assert_eq!(offset(&world, node).y, 0.0);
+}
+
+#[test]
+fn waits_for_what_is_not_there_yet() {
+    for goal in [ScrollGoal::At, ScrollGoal::Nowhere] {
+        let mut world = World::new(200.0, 100.0);
+        let node = world.add(placed(Axis::Vertical).with([block(100.0, 60.0, RED)]));
+        want(&mut world, node, goal, 0.0, 150.0);
+        world.check();
+        assert_eq!(offset(&world, node).y, 10.0);
+        // It tells where it is, which the program gives back. It still wants to go on.
+        want(&mut world, node, ScrollGoal::Nowhere, 0.0, 10.0);
+        world.check();
+        world.add_to(node, block(100.0, 60.0, GREEN));
+        world.check();
+        assert_eq!(offset(&world, node).y, 70.0);
+        world.add_to(node, block(100.0, 400.0, BLUE));
+        world.check();
+        assert_eq!(offset(&world, node).y, 150.0);
+        // Once there, it is free.
+        world.add_to(node, block(100.0, 400.0, RED));
+        wheel(&mut world, 5.0, 5.0, Point::new(0.0, 20.0));
+        world.check();
+        assert_eq!(offset(&world, node).y, 170.0);
+    }
+}
+
+#[test]
+fn stops_waiting_when_somebody_scrolls() {
+    let mut world = World::new(200.0, 100.0);
+    let node = world.add(placed(Axis::Vertical).with([block(100.0, 100.0, RED)]));
+    want(&mut world, node, ScrollGoal::At, 0.0, 300.0);
+    world.check();
+    assert_eq!(offset(&world, node).y, 50.0);
+    wheel(&mut world, 5.0, 5.0, Point::new(0.0, -20.0));
+    world.check();
+    world.add_to(node, block(100.0, 900.0, GREEN));
+    world.check();
+    assert_eq!(offset(&world, node).y, 30.0);
+}
+
+#[test]
+fn goes_to_a_view() {
+    let mut world = World::new(200.0, 100.0);
+    let named = |id: &str| block(100.0, 20.0, GREEN).p(PropId::Id, string(id));
+    let node = world.add(placed(Axis::Vertical).with([
+        block(100.0, 200.0, RED),
+        column().with([block(100.0, 100.0, BLUE), named("a"), named("b")]),
+        block(100.0, 300.0, RED),
+    ]));
+    // "a" is at 300, "b" at 320.
+    for (name, align, at) in [
+        ("a", ScrollAlign::Nearest, 270.0),
+        ("b", ScrollAlign::Nearest, 290.0),
+        ("a", ScrollAlign::Start, 300.0),
+        ("a", ScrollAlign::Center, 285.0),
+        ("b", ScrollAlign::End, 290.0),
+        // Nobody has this name yet.
+        ("c", ScrollAlign::Start, 290.0),
+    ] {
+        want_view(&mut world, node, name, align);
+        world.check();
+        assert_eq!(offset(&world, node).y, at, "{name} {align:?}");
+    }
+    world.add_to(node, named("c"));
+    world.add_to(node, block(100.0, 300.0, BLUE));
+    world.check();
+    assert_eq!(offset(&world, node).y, 640.0);
+}
+
+#[test]
+fn a_heading_that_stays_covers_nothing_that_was_asked_for() {
+    let mut world = World::new(200.0, 100.0);
+    let node = world.add(placed(Axis::Vertical).with([
+        block(100.0, 10.0, RED).p(PropId::Sticky, Value::Enum(Sticky::Top as u8)),
+        block(100.0, 200.0, BLUE),
+        block(100.0, 20.0, GREEN).p(PropId::Id, string("a")),
+        block(100.0, 200.0, BLUE),
+    ]));
+    want_view(&mut world, node, "a", ScrollAlign::Start);
+    world.check();
+    assert_eq!(offset(&world, node).y, 200.0);
+}
+
+#[test]
+fn counts_from_the_start_side() {
+    let mut world = World::new(200.0, 100.0);
+    world.scene.set_rtl(true);
+    let node = world.add(placed(Axis::Horizontal).with([block(400.0, 50.0, RED)]));
+    want(&mut world, node, ScrollGoal::At, 40.0, 0.0);
+    world.check();
+    assert_eq!(offset(&world, node).x, -40.0);
+    want(&mut world, node, ScrollGoal::End, 0.0, 0.0);
+    world.check();
+    assert_eq!(offset(&world, node).x, -300.0);
 }

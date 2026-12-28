@@ -599,7 +599,7 @@ In a `Row` and a `Column` only the part of these names that is across the axis c
 **Pictures.** An `Image` is as large as its picture, and an `Icon` as its `size`. Padding comes on top of that: `size`, `width` and `height` of an `Icon` in px are those of the drawing. An `Image` keeps its ratio like a view with `aspect` and shrinks when there is less room; an `Icon` doesn't shrink. An `Image` with a height in `%` or that fills covers the place it is given and asks for none.
 
 **Scroll** gives its content unlimited space along `axis` and the available space across it. Its padding is part of what scrolls. Children that fill along the axis share the visible part, but none is smaller than its natural size.
-With `stick_to_end: true` it follows new content while it is scrolled to the end.
+With `stick_to_end: true` it follows new content while it is scrolled to the end. `position: bind place` tells where it is and moves it: `place = .end`, `.at(y: 400px)` or `.item("part", align: .start)` for the view with this `id`. What isn't there yet is waited for until somebody scrolls.
 
 **Sticky.** `sticky: .top` keeps a view at that edge of the nearest `Scroll` around it while its place is scrolled out, but never moves it out of its parent. Nothing happens if that `Scroll` doesn't scroll along the axis. The other views don't move.
 
@@ -677,7 +677,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 | `key_up` | `(k: Key)`, for the view whose `key` handler has used the key, once, when it is let go. It comes earlier if the window loses the keyboard, the focus leaves the view or the view is `disabled`, so nothing stays held. Without an `on key` beside it, it never runs (`key_up.unused`). Many terminals don't tell when a key is let go: there it comes right after `key` |
 | `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
-| `scroll` | `(position: ScrollPosition)` (on `Scroll`) |
+| `change` | `(position: ScrollPosition)` (on `Scroll`) |
 | `drop` | `(items: List<DropItem>)`. While something is dragged over it, a view that listens to `drop` is hovered |
 
 - Pointer events go to the topmost view under the pointer, also when it doesn't listen, and then outward. A `click` is handled by the innermost view with an `on click`.
@@ -913,7 +913,7 @@ app Journal {
 It reads the services of the app by their names, can write with `storage` and `files`, and nothing else of the program runs any more. It isn't `async`: a write that it has started is finished. If it stops too, that is the end. It doesn't run in tests.
 
 Whoever runs a program can give it a place that begins with `/`, on every target. It goes to `router.push`, as when a person follows an `href`. A push of the place that is already shown adds nothing to the history. A text that doesn't begin with `/` is relative to the current place, as the address of a link is in a browser: `router.replace("?sort=name")` keeps the path.
-`router.push`, `replace` and `back` are wishes: they come true after the code that called them, in the order of the calls and in the same turn. So `router.path` and what `Router` shows always change together, and a handler that reads `router.path` right after `push` gets the old place.
+`router.push`, `replace` and `back` are wishes: they come true after the code that called them, in the order of the calls and in the same turn. So `router.path` and what `Router` shows always change together, and a handler that reads `router.path` right after `push` gets the old place. A `Scroll` in whose block `Router()` stands is the scroll of the page: it begins at the top of a new page, or at the view whose `id` is behind the `#` of the address, and is at the old place after going back. A component that gets the page as `children` writes `PageScroll` for it.
 
 **Routes.** The first pattern that matches wins. `:id` stands for one part, decoded, and a last part `*rest` for whatever follows: `route "/*rest" => NotFound()`. It also matches nothing, so `/files/*path` matches `/files`. Going from `/notes/1` to `/notes/2` keeps the instance and sets its properties. `for post in posts { route "/${post.name}" => PostPage(post: post) }` makes a route for each item of a constant list, and each is a page of its own. A route with a text or `Bytes` is a file, which `http.get` finds on every target. `Redirect(to: "/new")` is for old addresses, and `site` with `url.full` for whole ones: see [websites](websites.md#23-what-is-built-and-what-is-different). On desktop systems all windows open at the start, and closing the first one ends the program; elsewhere only the first exists.
 `system.platform()` is known when compiling, so views can call it too, and code for other platforms isn't part of a build. Such code is the branches of an `if` or `match` that asks for it there, also with `!`, `&&` and `||`: what a state or `computed` was given isn't followed. A program with its own implementation of `system` keeps everything.

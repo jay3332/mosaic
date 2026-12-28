@@ -110,11 +110,7 @@ export component Columns {
     }
   }
 
-  Column(
-    width: .fill,
-    height: .fill,
-    on key(k) if k.shortcut("z") => board.undo(),
-  ) {
+  Column(width: .fill, height: .fill, on key(k) if k.shortcut("z") => board.undo()) {
     Column(role: .banner, pad_x: space.xl, border_bottom: color.line) {
       Row(height: control.bar, gap: space.lg) {
         Heading("Summer release", level: 1, font: font.heading, overflow: .ellipsis, fill: true)
@@ -231,9 +227,7 @@ component StageColumn {
         pad: space.md,
       )
     }
-    if adding {
-      NewCard(on added, on cancel)
-    }
+    if adding { NewCard(on added, on cancel) }
   }
 }
 
