@@ -583,9 +583,19 @@ impl<'a> Body<'_, 'a> {
         }
         if can_check {
             let text = if text.contains('\n') { "…" } else { &text };
-            diagnostic = diagnostic.note(format!(
-                "`{name}.from({text})` gives a `{name}?`, which is `none` for other values; an `if` with the condition shows it too"
-            ));
+            let is_name = text.chars().all(|c| c.is_alphanumeric() || c == '_');
+            diagnostic = diagnostic.note(match self.c.program.refined[id].count {
+                // `int[2]` isn't a name that a member can stand behind.
+                Some(count) if is_name => {
+                    format!("an `if` with the condition shows it: `if {text}.count == {count} {{ … }}`")
+                }
+                Some(count) => format!(
+                    "an `if` with the condition shows it: `let list = {text}`, and then `if list.count == {count} {{ … }}`"
+                ),
+                None => format!(
+                    "`{name}.from({text})` gives a `{name}?`, which is `none` for other values; an `if` with the condition shows it too"
+                ),
+            });
         }
         diagnostic
     }

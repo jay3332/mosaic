@@ -133,3 +133,68 @@ test "the old value is read first" {
   ys[0] += bump(&ys[0])
   expect ys == [10, 6]
 }
+
+func set_second(mutating xs: List<int>) -> int { xs[1] = 50; return 1 }
+
+test "a part has what the new value has changed" {
+  var xs = [1, 2, 3]
+  xs[0..<2][0] += set_second(&xs)
+  expect xs == [2, 50, 3]
+  xs[0..<2][1] += set_second(&xs)
+  expect xs == [2, 51, 3]
+  var grid = [[1, 2, 3], [4]]
+  grid[0..<1][0][1..<3][1] += set_second(&grid[0])
+  expect grid == [[1, 50, 4], [4]]
+}
+
+struct Stock { n: int; xs: List<int> }
+extend Stock {
+  mutating func take(mutating from: List<int>) -> int {
+    let count = from.count
+    xs.append(from)
+    from = []
+    n += count
+    return count
+  }
+  mutating func count_into(mutating total: int) { total += n; n = 0 }
+  mutating func add(by: int, mutating into: int) -> int { n += by; into += by; return n }
+}
+struct Shop { stock: Stock?; total: int }
+
+func sell(mutating stock: Stock?) -> int { stock = none; return 1 }
+
+test "a function of what is behind a question mark" {
+  var stock: Stock? = Stock(1, xs: [1])
+  var more = [5, 6]
+  let taken = stock?.take(&more)
+  expect taken == 2
+  expect more.is_empty
+  expect stock == Stock(3, xs: [1, 5, 6])
+
+  var nothing: Stock? = none
+  var kept = [7]
+  let not_taken = nothing?.take(&kept)
+  expect not_taken == none
+  expect kept == [7]
+
+  var shops = [Shop(stock: Stock(4, xs: []), total: 1), Shop(stock: none, total: 1)]
+  for i in shops.indices { shops[i].stock?.count_into(&shops[i].total) }
+  expect shops == [Shop(stock: Stock(0, xs: []), total: 5), Shop(stock: none, total: 1)]
+
+  var total = 10
+  var all = ["a": Stock(4, xs: [])]
+  all["a"]?.count_into(&total)
+  all["b"]?.count_into(&total)
+  expect total == 14
+  expect all == ["a": Stock(0, xs: [])]
+}
+
+test "an argument that takes away what is behind a question mark" {
+  var stock: Stock? = Stock(1, xs: [])
+  var total = 10
+  expect stock?.add(2, into: &total) == 3
+  let after = stock?.add(sell(&stock), into: &total)
+  expect after == none
+  expect stock == none
+  expect total == 12
+}

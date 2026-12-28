@@ -7,7 +7,7 @@
 use std::collections::hash_map::Entry;
 
 use mosaic_base::{Diagnostic, FixStatus, Span};
-use mosaic_ir::{EnumId, Program, StructId, Ty, TyId};
+use mosaic_ir::{EnumId, Program, RefinedId, StructId, Ty, TyId};
 use mosaic_syntax::ast::Ident;
 
 use crate::checker::Checker;
@@ -40,9 +40,18 @@ pub(crate) struct Finite {
     keys: Vec<Key>,
 }
 
+/// What a value of a refinement type can't be without: an item for `T[2]`, and otherwise a value of the type below it.
+fn needed(program: &Program, id: RefinedId) -> TyId {
+    let refined = &program.refined[id];
+    match (program.types.get(refined.base), refined.count) {
+        (Ty::List(item), Some(1..)) => *item,
+        _ => refined.base,
+    }
+}
+
 impl Finite {
     /// Whether a type has values. Type parameters stand for types that do.
-    fn has_values(&mut self, program: &Program, ty: TyId) -> bool {
+    pub(crate) fn has_values(&mut self, program: &Program, ty: TyId) -> bool {
         let from = self.keys.len();
         if self.holds(program, ty, Params::MAX) {
             return true;
@@ -100,7 +109,7 @@ impl Finite {
             Ty::Struct(id, args) => (Declared::Struct(*id), args),
             Ty::Enum(id, args) => (Declared::Enum(*id), args),
             Ty::Tuple(parts) => return parts.iter().all(|part| self.holds(program, *part, params)),
-            Ty::Refined(id) => return self.holds(program, program.refined[*id].base, params),
+            Ty::Refined(id) => return self.holds(program, needed(program, *id), params),
             // Whatever can be empty ends it.
             _ => return true,
         };
@@ -230,7 +239,7 @@ impl Checker<'_> {
                 (parts, args)
             }
             Ty::Tuple(parts) => (parts.iter().map(|part| (*part, None)).collect(), [].into()),
-            Ty::Refined(id) => (vec![(self.program.refined[id].base, None)], [].into()),
+            Ty::Refined(id) => (vec![(needed(&self.program, id), None)], [].into()),
             _ => return Vec::new(),
         };
         let types: Vec<TyId> = parts.iter().map(|(ty, _)| *ty).collect();

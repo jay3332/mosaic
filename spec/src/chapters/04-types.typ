@@ -533,7 +533,7 @@ A case with a payload is used like a function, one without like a constant: `Ste
 If no case of an enum has a payload, the enum also has `E.cases`, the `List<E>` of its cases in the order of their declarations, and each value has `name`, the name of its case as a `string`.
 Such an enum can't have a case or another member with the name `cases`.
 
-*Numbers.* Cases without a payload can have whole numbers: #box[`enum Message: uint8 { case hello = 1, case bye = 2 }`]. The type behind the name of the enum is that of the numbers, and without it they are of the type `int`. Such an enum has two members more:
+*Numbers.* Cases without a payload can have whole numbers: #box[`enum Message: uint8 { case hello = 1, case bye = 2 }`]. The type behind the name of the enum is that of the numbers, and without it they are of the type `int`. It is an integer type, a name for one, or a refinement type of one, which all numbers must fit. Such an enum has two members more:
 
 - `m.number` is the number of the case.
 - `E.from(n)` takes an `int64`, and gives the case with this number as an `E?`, or `none` if there is none.
@@ -701,8 +701,8 @@ A type with type parameters, such as `Pair<A, B>`, has a trait of the first thre
 - a tuple with at least one part, and a struct with at least one field and none that is `private`: its parts or fields, in the order of the declaration, with nothing between them;
 - `T[n]` with an $n$ above 0, of such a type: its items in order.
 
-No other type has it, also no other refinement type, and no `extend` outside of the standard library can give it to one: that is the error #code-ref("trait.overlap"). `decode<T>(b, order: o)` gives `ok` with the value for which `encode` gives $b$, and an `error` if there is none. The numbers of the bytes of a NaN are the exception: all of them give NaN.
-#error-rule("binary.type")[A type without a fixed size in bytes is used where a type parameter needs `Binary`.]
+A type of which a value would take more than 2147483647 bytes doesn't have it. No other type has it either, also no other refinement type, and no `extend` outside of the standard library can give it to one: that is the error #code-ref("trait.overlap"). `decode<T>(b, order: o)` gives `ok` with the value for which `encode` gives $b$, and an `error` if there is none. The numbers of the bytes of a NaN are the exception: all of them give NaN.
+#error-rule("binary.type")[A type without a fixed size in bytes, or with one above 2147483647, is used where a type parameter needs `Binary`. That a type made from type parameters is too large may be reported where the program is built.]
 
 *JSON.* `json.encode(v)` gives this text, and `json.decode<T>(s)` reads it:
 
@@ -825,7 +825,7 @@ What is true for another reason, for example by a product of two variables or th
 `T[n]` is the refinement type `List<T> where self.count == n`, the same one wherever it is written with the same `T` and `n`. In `T[m][n]`, `m` lists have `n` items each.
 
 - `n` is written as a whole number from 0 to 2147483647. `T` mentions no type parameter.
-- For the question whether a condition follows, `count` of a list literal is the number of its items, `count` of `List.filled(k, x)` is `k`, and `count` of `xs.map(f)`, `xs.reversed()`, `xs.sorted()`, `xs.sorted(by: f)` and `xs.enumerated()` is `xs.count`.
+- For the question whether a condition follows, `count` of a list literal is the number of its items, `count` of `List.filled(k, x)` is `max(k, 0)`, and `count` of `xs.map(f)`, `xs.reversed()`, `xs.sorted()`, `xs.sorted(by: f)` and `xs.enumerated()` is `xs.count`.
 - In a place, `xs[i] = e`, `xs[i] += e` and changes of a part of `xs[i]` are allowed, and so is `xs.swap(i, j)`, although `xs` has a refinement type: they keep the count. This holds for `T[n]` itself, and not for a type that has another condition on top of it.
 
 #error-rule("type.fixed")[The number isn't a whole number in this range, or the type of the items mentions a type parameter.]

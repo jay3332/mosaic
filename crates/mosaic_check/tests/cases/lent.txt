@@ -127,3 +127,24 @@ func f() -> int {
   b(x: &n)
   return n
 }
+
+## a place behind a question mark
+struct Pile { n: int }
+extend Pile {
+  mutating func move_to(mutating other: int) -> int { other += n; n = 0; return other }
+  mutating func mix(mutating with: Pile?) { n += with?.n ?? 0; with = none }
+}
+struct Box { pile: Pile?; other: int }
+func a(given: Box) -> (Box, int?) {
+  var box = given
+  let moved = box.pile?.move_to(&box.other)
+  return (box, moved)
+}
+func b(given: Pile?) -> Pile? {
+  var pile = given
+  pile?.mix(&pile)
+  return pile
+}
+>> lend.twice 14:14 `pile`: `pile` is lent twice in one call
+>>   14:3 `pile`: lent here too
+>>   note: change one after the other; two items change places with `xs.swap(i, j)`

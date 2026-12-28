@@ -94,3 +94,28 @@ func f(x: A) -> int = match x { case 1 => 1, case _ => 2 }
 ## with type parameters and members of its own
 enum Kind<T> { case a = 1, case b = 2; computed twice: int = number * 2 }
 func f(k: Kind<int>) -> int = k.twice
+
+## a name of the program for the type of the numbers
+type Byte = uint8
+type Few = uint8 where self < 10
+type Far = float
+enum A: Byte { case a = 1, case b = 255 }
+enum B: Byte { case a = 1, case b = 256 }
+enum C: Few { case a = 1, case b = 10 }
+enum D: Far { case a = 1 }
+func f(a: A, n: int) -> uint8 = (A.from(n) ?? a).number
+func g(c: C) -> Few = c.number
+>> number.range 5:37 `256`: `256` doesn't fit in `uint8`, which goes from 0 to 255
+>> refine.unproved 6:36 `10`: `10` isn't a `Few`, which is only for `self < 10`
+>> enum.number 7:9 `Far`: the numbers of cases are whole, so `Far` can't be their type
+>>   note: write `int`, `uint8`, `uint16` or the like
+
+## a trait behind the name, and a type without cases
+enum A: Describable { case a, case b(x: int) }
+enum B: uint8 {}
+enum C {}
+>> syntax.conformance 1:7 `: Describable`: a trait is implemented apart from the type: `extend A: Trait { … }`
+>>   note: Structs and enums can always be compared and copied; that needs no trait.
+>>   fix (likely): remove it: 1:7 `: Describable` -> ``
+>> enum.number 2:9 `uint8`: `uint8` is the type of the numbers of cases, and `B` has no cases
+>>   note: write a case with a number, like `case first = 0`

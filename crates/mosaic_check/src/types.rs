@@ -127,8 +127,8 @@ impl<'a> Checker<'a> {
         if let Some(known) = self.fixed_lists.get(&(item, count)) {
             return *known;
         }
-        let shown = self.show(item);
         if self.has_params(item) {
+            let shown = self.show(item);
             self.report(
                 Diagnostic::error(
                     "type.fixed",
@@ -141,10 +141,7 @@ impl<'a> Checker<'a> {
             );
             return TypeTable::ERROR;
         }
-        let name = match self.kind(item) {
-            Ty::Func { .. } => Symbol::new(&format!("({shown})[{count}]")),
-            _ => Symbol::new(&format!("{shown}[{count}]")),
-        };
+        let name = self.fixed_name(item, count);
         let base = self.ty(Ty::List(item));
         let place = Place {
             ast: alias,
@@ -162,6 +159,25 @@ impl<'a> Checker<'a> {
         let ty = self.push_refined(place, name, base, condition, u32::try_from(count).ok());
         self.fixed_lists.insert((item, count), ty);
         ty
+    }
+
+    /// `T[4]` as it is written. The number of the outer list stands first: `T[4][3]` is four lists of three.
+    fn fixed_name(&self, item: TyId, count: i128) -> Symbol {
+        let mut inner = item;
+        let mut counts = format!("[{count}]");
+        while let Ty::Refined(id) = self.kind(inner) {
+            let refined = &self.program.refined[*id];
+            let (Some(count), Ty::List(item)) = (refined.count, self.kind(refined.base)) else {
+                break;
+            };
+            counts = format!("{counts}[{count}]");
+            inner = *item;
+        }
+        let shown = self.show(inner);
+        Symbol::new(&match self.kind(inner) {
+            Ty::Func { .. } => format!("({shown}){counts}"),
+            _ => format!("{shown}{counts}"),
+        })
     }
 
     /// How many items the lists of a type have, if the type says it: 4 for `int[4]`, also below other conditions.
