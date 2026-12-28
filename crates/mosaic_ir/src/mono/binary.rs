@@ -234,9 +234,10 @@ impl Mono<'_> {
                 let number = self.binary_local(make, "number", ty);
                 let text = make.e(ExprKind::Local(number), ty);
                 let text = ExprKind::Convert(Conversion::ToString, Box::new(text));
-                let name = make.e(ExprKind::Const(Const::Str(name)), TypeTable::STR);
                 let text = make.e(text, TypeTable::STR);
-                let values = vec![make.param(0), text, name, make.param(2)];
+                let reason = Const::Str(Symbol::new(&format!("no `{name}` has this number")));
+                let reason = make.e(ExprKind::Const(reason), TypeTable::STR);
+                let values = vec![make.param(0), text, reason, make.param(2)];
                 let error = self.binary_call(make, NO_SUCH_NUMBER, make.ty, values, make.ret);
                 let known = numbers.into_iter().map(|n| Pattern::Const(Const::Int(n)));
                 let arms = vec![

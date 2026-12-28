@@ -30,9 +30,9 @@ export trait Binary {
   static func check_binary(name: string, data: Bytes, at: int, order: ByteOrder) -> BinaryError? = none
   /// The value at this place, once nothing is wrong with it.
   static func read_binary(data: Bytes, at: int, order: ByteOrder) -> Self
-  /// The mistake for a number that no case has.
-  static func no_such_number(name: string, number: string, of: string, at: int) -> BinaryError? =
-    BinaryError("$name is $number, and no `$of` has this number", at)
+  /// The mistake for a number that stands for nothing.
+  static func no_such_number(name: string, number: string, reason: string, at: int) -> BinaryError? =
+    BinaryError("$name is $number, and $reason", at)
 }
 
 /// The bytes of one value.
@@ -135,7 +135,7 @@ extend bool: Binary {
   }
   static func check_binary(name: string, data: Bytes, at: int, order: ByteOrder) -> BinaryError? =
     if data[at] > 1 {
-      BinaryError("$name is ${data[at]}, and a `bool` is 0 or 1", at)
+      bool.no_such_number(name, "${data[at]}", "a `bool` is 0 or 1", at)
     } else {
       none
     }
