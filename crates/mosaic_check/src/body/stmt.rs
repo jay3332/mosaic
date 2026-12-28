@@ -7,7 +7,6 @@ use mosaic_syntax::ast::{self, Ident, PatternKind};
 use super::control::to_type;
 use super::pattern::{Lowered, Role};
 use super::{Body, LocalName, Part, Ret, VarKind};
-use crate::refine::Facts;
 
 impl<'a> Body<'_, 'a> {
     /// A block whose value nobody uses. Its type is `never` if its end can't be reached, and `void` otherwise.
@@ -727,8 +726,9 @@ impl<'a> Body<'_, 'a> {
 
     /// `defer e`
     fn defer(&mut self, e: &'a ast::Expr) -> Expr {
-        // It runs later, when variables may have other values.
-        let facts = self.flow.back(Facts::new());
+        // It runs later, when variables may have other values. Whoever gets here has seen what is known about the others.
+        let facts = self.flow.fork();
+        self.only_fixed();
         let frame = self.frame();
         let loops = std::mem::take(&mut frame.loops);
         let outer = (frame.in_defer, frame.defer_in_loop);

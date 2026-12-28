@@ -69,7 +69,11 @@ impl<'p> Gen<'p> {
                 // What its text names counts, also where the optimizer has found out that nothing needs it.
                 CellKind::Async {
                     text: Some(text), ..
-                } => text.inputs.iter().for_each(|id| drop(read.insert(id.index()))),
+                } => {
+                    for id in &text.inputs {
+                        read.insert(id.index());
+                    }
+                }
                 _ => {}
             }
         }

@@ -170,9 +170,15 @@ impl<'v, 'c, 'p> Site<'v, 'c, 'p> {
         }
     }
 
-    /// The text of a cell, for statements that no code of the program is in.
+    /// The text of a cell, for statements that no code of the program is in. It has an address, also if a function computes it.
     pub fn read_text(&self, t: &mut super::text::Text<'v, 'c, 'p>, cell: CellId) -> String {
-        self.read(&mut t.needs, cell).text
+        let val = self.read(&mut t.needs, cell);
+        let ty = self.plan.comp.cells[cell].ty;
+        if val.is_place || !self.views.cx.layouts.get(ty).is_aggregate() {
+            return val.text;
+        }
+        let c_type = t.ty(ty);
+        format!("(({c_type}[1]){{{}}})[0]", val.text)
     }
 
     /// The pointer to an instance of a service, for code that runs in this component.

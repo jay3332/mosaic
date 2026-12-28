@@ -114,10 +114,14 @@ impl Calls {
                 text: Some(text), ..
             } = &cell.kind
             {
-                found.extend(text.inputs.iter().filter_map(|id| match comp.cells[*id].kind {
-                    CellKind::Service(service, n) => Some(Used::Cell(service, n)),
-                    _ => None,
-                }));
+                found.extend(
+                    text.inputs
+                        .iter()
+                        .filter_map(|id| match comp.cells[*id].kind {
+                            CellKind::Service(service, n) => Some(Used::Cell(service, n)),
+                            _ => None,
+                        }),
+                );
             }
         }
         self.with_bits(&found)
