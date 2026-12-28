@@ -718,6 +718,10 @@ impl Parser<'_> {
             }
             if kind(i) == T::Lt {
                 i = self.scan_type_args(i, depth + 1)?;
+                // A type that a trait asks for, as in `List<int>.Item`.
+                while kind(i) == T::Dot && kind(i + 1).is_name() {
+                    i += 2;
+                }
             }
         } else {
             return None;

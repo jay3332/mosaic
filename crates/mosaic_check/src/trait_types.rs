@@ -1222,8 +1222,12 @@ impl<'a> Checker<'a> {
                 for of in traits {
                     if self.types_given(ty, of, scope, 0).is_some() {
                         let types = self.types_of_trait(of);
-                        let own = types.iter().filter(|t| t.from.is_none());
-                        names.extend(own.map(|t| t.path));
+                        for own in types.iter().filter(|t| t.from.is_none()) {
+                            // `Add` and `Subtract` both have an `Output`.
+                            if !names.contains(&own.path) {
+                                names.push(own.path);
+                            }
+                        }
                     }
                 }
                 return names;
