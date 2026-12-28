@@ -291,7 +291,7 @@ fn words_come_where_they_fit() {
         // Values that are words.
         ("component A { state is_open = f‸ }", "false"),
         ("component A { Column(fill: t‸) { } }", "true"),
-        ("component A { Button(busy: ‸) { \"a\" } }", "true"),
+        ("component A { Button(busy: ‸) { \"a\" } }\nimport std.ui.{Button}", "true"),
     ]);
     let mut editor = Editor::new();
     let list = editor.complete("func f(items: List<string>) = items.‸");
@@ -332,19 +332,19 @@ fn views_know_their_arguments() {
         ("component A { But‸ }", "Button"),
         ("component A { Row { Te‸ } }", "Text"),
         ("component A { Row(ga‸) { } }", "gap"),
-        ("component A { Row(gap: ‸) { } }", "space.xxs"),
-        ("component A { Row(gap: ‸, pad: space.lg) { } }", "space.lg"),
-        ("component A { Row(gap: s‸) { } }", "space.xs"),
+        ("component A { Row(gap: ‸) { } }\nimport std.ui.{Base}", "space.xxs"),
+        ("component A { Row(gap: ‸, pad: space.lg) { } }\nimport std.ui.{Base}", "space.lg"),
+        ("component A { Row(gap: s‸) { } }\nimport std.ui.{Base}", "space.xs"),
         ("component A { Row(align: .‸) { } }", "start"),
-        ("component A { Button(on ‸) { \"a\" } }", "click"),
-        ("component A { Button(on cl‸) { \"a\" } }", "click"),
+        ("component A { Button(on ‸) { \"a\" } }\nimport std.ui.{Button}", "click"),
+        ("component A { Button(on cl‸) { \"a\" } }\nimport std.ui.{Button}", "click"),
         (
             "import garden.{Plant, PlantCard}\ncomponent A { PlantCard(‸) }",
             "plant",
         ),
     ]);
     let mut editor = Editor::new();
-    let list = editor.complete("component A { Row(gap: space.sm, ‸) { } }");
+    let list = editor.complete("component A { Row(gap: space.sm, ‸) { } }\nimport std.ui.{Base}");
     assert!(!list.has("gap"), "it is given already");
     assert!(list.has("align") && list.has("pad"));
     let text = "import garden.{Plant, PlantCard}\ncomponent A { PlantCard(‸) }";
@@ -377,16 +377,16 @@ fn what_is_meant_comes_first() {
         ),
         // What a field is for is to have its value changed.
         (
-            "component A {\n  state name = \"\"\n  TextField(value: ‸)\n}",
+            "component A {\n  state name = \"\"\n  TextField(value: ‸)\n}\nimport std.ui.{TextField}",
             "bind",
         ),
-        ("app A {\n  theme = ‸\n}", "Base"),
+        ("app A {\n  theme = ‸\n}\nimport std.ui.{Base}", "Base"),
         // A type can't begin a view.
         ("component A {\n  inpu‸\n}", "TextInput"),
     ]);
     let mut editor = Editor::new();
     let list =
-        editor.complete("component A {\n  state count = 0\n  Button(on click => ‸) { \"a\" }\n}");
+        editor.complete("component A {\n  state count = 0\n  Button(on click => ‸) { \"a\" }\n}\nimport std.ui.{Button}");
     let place = |name: &str| list.labels().iter().position(|label| *label == name);
     assert!(place("count") < place("dark") && place("count") < place("self"));
     assert!(place("dark").is_some());
@@ -421,12 +421,12 @@ fn what_is_usual_comes_early() {
         "struct Point { x: int }\nfunc of(p: Point) { }\nfunc f(a: int, b: int) { of(‸) }",
     );
     is_among(&list, 3, "Point");
-    let list = editor.complete("component A {\n  Table(rows: [1], columns: [Tab‸]) {\n  }\n}");
+    let list = editor.complete("component A {\n  Table(rows: [1], columns: [Tab‸]) {\n  }\n}\nimport std.ui.{Table, TableColumn}");
     is_among(&list, 3, "TableColumn");
-    let list = editor.complete("component A {\n  IconButton(us‸)\n}");
+    let list = editor.complete("component A {\n  IconButton(us‸)\n}\nimport std.ui.{IconButton}");
     is_among(&list, 1, "use");
     // `use` and `on` are for components.
-    let list = editor.complete("component A {\n  Button(‸) { \"a\" }\n}");
+    let list = editor.complete("component A {\n  Button(‸) { \"a\" }\n}\nimport std.ui.{Button}");
     is_among(&list, 6, "use");
     is_among(&list, 6, "on click");
     let list = editor.complete("func of(p: int) { }\nfunc f() { of(‸) }");
@@ -528,7 +528,7 @@ fn imports_know_modules_and_names() {
 #[test]
 fn colors_have_squares() {
     let mut editor = Editor::new();
-    let list = editor.complete("component A { Box(background: color.acc‸) { } }");
+    let list = editor.complete("component A { Box(background: color.acc‸) { } }\nimport std.ui.{Base}");
     assert_eq!(list.first(), "accent");
     let accent = list.item("accent");
     assert_eq!(accent.get("kind").and_then(Json::as_i64), Some(16));
@@ -560,10 +560,10 @@ fn matching_offers_the_cases_that_are_left() {
 #[test]
 fn templates_and_settings_are_known() {
     let mut editor = Editor::new();
-    let list = editor.complete("component A { Button(use ‸) { \"a\" } }");
+    let list = editor.complete("component A { Button(use ‸) { \"a\" } }\nimport std.ui.{Button}");
     assert!(list.has("Primary"), "{:?}", list.labels());
     assert!(list.accept("Hushed").starts_with("import garden.{Hushed}"));
-    let list = editor.complete("template Loud for Button { set ‸ }");
+    let list = editor.complete("template Loud for Button { set ‸ }\nimport std.ui.{Button}");
     assert!(
         list.has("radius") && list.has("background"),
         "{:?}",
@@ -630,7 +630,7 @@ fn tests_know_what_they_test() {
     first_is(&[
         ("test \"a\" w‸ { }", "with"),
         (
-            "test \"a\" {\n  let clock = TestClock()\n  clock.ad‸\n}",
+            "test \"a\" {\n  let clock = TestClock()\n  clock.ad‸\n}\nimport std.test.{TestClock}",
             "advance",
         ),
         (
@@ -890,7 +890,7 @@ fn drawings_and_other_declarations_have_their_own_words() {
         ("draw Ring {\n  ‸\n}", "func paint"),
         ("draw Glow {\n  pix‸\n}", "func pixel"),
         (
-            "draw Ring {\n  func paint(canvas: Canvas, size: Size) {\n    canvas.ar‸\n  }\n}",
+            "draw Ring {\n  func paint(canvas: Canvas, size: Size) {\n    canvas.ar‸\n  }\n}\nimport std.drawing.{Canvas, Size}",
             "arc",
         ),
         ("platform Map {\n  ‸\n}", "property"),
@@ -906,7 +906,7 @@ fn drawings_and_other_declarations_have_their_own_words() {
         "{:?}",
         list.labels()
     );
-    let list = editor.complete("draw Ring {\n  func paint(canvas: Canvas, size: Size) { }\n  ‸\n}");
+    let list = editor.complete("draw Ring {\n  func paint(canvas: Canvas, size: Size) { }\n  ‸\n}\nimport std.drawing.{Canvas, Size}");
     assert!(
         !list.has("func paint") && list.has("func"),
         "{:?}",
@@ -919,7 +919,7 @@ fn explorations_know_what_can_change() {
     let explore = |clause: &str| {
         format!(
             "component Badge {{\n  property count: int = 1\n  \"$count\"\n}}\n\
-             explore Badge {{\n  {clause}\n}}"
+             explore Badge {{\n  {clause}\n}}\nimport std.ui.{{Base}}"
         )
     };
     first_is_in(
@@ -944,9 +944,9 @@ fn a_trigger_asks_only_where_little_fits() {
         "anything fits here: {:?}",
         list.labels()
     );
-    let list = editor.complete_after("component A { Row(gap: ‸) { } }", Some(" "));
+    let list = editor.complete_after("component A { Row(gap: ‸) { } }\nimport std.ui.{Base}", Some(" "));
     assert_eq!(list.first(), "space.xxs");
-    let list = editor.complete_after("component A { Button(on ‸) { \"a\" } }", Some(" "));
+    let list = editor.complete_after("component A { Button(on ‸) { \"a\" } }\nimport std.ui.{Button}", Some(" "));
     assert_eq!(list.first(), "click");
     let list = editor.complete_after("func f(name: string) {}\nfunc g() { f(‸) }", Some("("));
     assert!(list.has("name"));

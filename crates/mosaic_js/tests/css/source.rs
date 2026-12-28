@@ -332,7 +332,8 @@ fn columns_that_are_known_are_constants() {
     Button(on click => wide = !wide) {{ \"Wide\" }}
     Grid(columns: {columns}, gap: 8px) {{ \"a\" \"b\" }}
   }}
-}}"
+}}
+import std.ui.{{Button}}"
         );
         let program = program(&source);
         let options = Options {

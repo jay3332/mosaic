@@ -87,6 +87,7 @@ component App {{
 {cells}
   Button(\"Go\", on click {{ {code} }})
 }}
+import std.ui.{{Button}}
 "
     );
     let answer = tried(&text, "click \"Go\"").text(Default::default());

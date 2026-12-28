@@ -207,7 +207,7 @@ fn windows() {
     let page = "component Page { Text(\"a\") }\n";
     let none = ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"];
     assert_eq!(names(page), none);
-    let app = "theme Sea: Base { look { hue = 220.0 } }\napp Main { theme = Sea; window Main { Page() } }\nimport std.ui.{Base, Page}\n";
+    let app = "theme Sea: Base { look { hue = 220.0 } }\napp Main { theme = Sea; window Main { Page() } }\nimport std.ui.{Base}\n";
     let [light, dark, ..] = names(&format!("{page}{app}"));
     assert_eq!([light, dark], ["Sea", "SeaDark"]);
 }

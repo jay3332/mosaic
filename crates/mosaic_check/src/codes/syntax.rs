@@ -218,6 +218,8 @@ component Save {
         "The event has a result",
         "An event says that something happened. Maybe nobody listens, and a handler may wait, so there is no place for an answer. The owner answers with what it gives as a property.",
         r#"
+import std.ui.{Button}
+
 component Digit {
   property value: int
   event step(by: int) -> bool
@@ -278,6 +280,8 @@ async func pi() -> Result<string, FileError> needs { files } = await files.read(
         "A handler starts with `on`",
         "What happens on an event is written `on name => statement` or `on name(value) { … }`, between the other arguments.",
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   Button(onClick: () => save()) { "Save" }

@@ -330,7 +330,7 @@ impl Gen {
         let (a, b, c) = (self.length(1, 9), self.length(1, 9), self.length(1, 9));
         let items = vec![
             format!(
-                "theme {theme} {{\n  look {{ hue = {}.0; density = 1.{} }}\n  space {{ {group} = space.md + {a} }}\n}}",
+                "theme {theme}: Base {{\n  look {{ hue = {}.0; density = 1.{} }}\n  space {{ {group} = space.md + {a} }}\n}}",
                 self.rng.below(360),
                 self.rng.below(3)
             ),

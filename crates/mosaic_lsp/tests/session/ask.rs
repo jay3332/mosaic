@@ -266,7 +266,7 @@ fn completion_in_code_that_is_not_finished() {
         for (code, expected) in UNFINISHED {
             for rest in ["\n}\n", "\n}\n\ncomponent Other { Text(\"b\") }\n", ""] {
                 let code = format!(
-                    "component App {{\n  state items = [\"a\"]\n  state count = 0\n  state is_open = false\n  {code}{rest}"
+                    "import std.ui.{{Button}}\n\ncomponent App {{\n  state items = [\"a\"]\n  state count = 0\n  state is_open = false\n  {code}{rest}"
                 );
                 let labels = offered(&mut answers, &code);
                 let place = labels.iter().position(|label| label == expected);

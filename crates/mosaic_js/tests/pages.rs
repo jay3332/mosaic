@@ -330,7 +330,8 @@ fn rows_that_can_be_pressed_are_those_of_a_grid() {
     on select(name) => open = name,
   )
 }}
-{APP}"
+{APP}
+import std.ui.{{Button, ListRow, RowList}}"
     ));
     // The rows of such a list are made by the script.
     let script = page(&output, "app.js");
@@ -355,7 +356,9 @@ fn a_page_says_that_it_has_no_icon() {
     assert_eq!(tags(&html, "link"), ["link rel=icon href=data:,"], "{html}");
 }
 
-const SITE: &str = "component Home {
+const SITE: &str = "import std.ui.{Redirect}
+
+component Home {
   page(title: \"Rice & more\", description: \"What we cook\", also: [\"/feed.xml\"])
   Column {
     Text(\"home\", id: \"start\")
@@ -574,8 +577,9 @@ fn the_page_for_other_places_leads_to_places_too() {
         "Redirect(to: \"/start\")",
         "Text(\"start\", href: \"/start\")",
     ] {
+        let imports = mosaic_check::imports_for(lost);
         let output = build(&format!(
-            "app Restaurant {{\n  route \"/\" => Text(\"rice\")\n  route \"/*rest\" => {lost}\n}}"
+            "app Restaurant {{\n  route \"/\" => Text(\"rice\")\n  route \"/*rest\" => {lost}\n}}\n{imports}"
         ));
         let found: Vec<&str> = output.broken.iter().map(|link| &*link.address).collect();
         assert_eq!(found, ["/start"], "{lost}");

@@ -249,7 +249,8 @@ fn one_theme_for_both() {
             "theme Paper: Base {{ color {{ accent = #0a5f7a }} }}\n\
              theme Night: Base {{ look {{ dark = true }} }}\n\
              app Main {{ theme = {theme}\n dark_theme = {theme}\n window Main {{ App() }} }}\n\
-             component App {{ Text(if look.dark {{ \"dark\" }} else {{ \"light\" }}) }}"
+             component App {{ Text(if look.dark {{ \"dark\" }} else {{ \"light\" }}) }}\n\
+             import std.ui.{{Base}}"
         );
         let program = program(&Project::single("app.mos", source.as_str())).expect("it is right");
         let optimized = Rc::new(opt((*program).clone(), &OptOptions::default()));

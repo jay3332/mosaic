@@ -418,6 +418,7 @@ test \"a ladder\" {{
     print(view.text.lines().first ?? \"\")
   }}
 }}
+import std.ui.{{Button}}
 "
     );
     check("ladder.mos", &source, "100 50\nless\nless\n20 10");
@@ -456,7 +457,7 @@ fn drawing() {
 /// A finished program that shows this, printed.
 fn finished(shown: &str) -> String {
     let source = format!(
-        "export component App {{\n  state name = \"js\"\n  Column {{\n    TextField(label: \"Name\", value: bind name)\n    {shown}\n  }}\n}}\n"
+        "export component App {{\n  state name = \"js\"\n  Column {{\n    TextField(label: \"Name\", value: bind name)\n    {shown}\n  }}\n}}\nimport std.ui.{{Code, TextField}}\n"
     );
     let project = Project::single("main.mos", source);
     let mut checked = mosaic_check::check(&project);

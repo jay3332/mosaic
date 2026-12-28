@@ -225,7 +225,8 @@ component App {{
     Pixels(width: 40px, height: 150px)
     Paints(width: 40px, height: 150px)
   }}
-}}",
+}}
+import std.drawing.{{Canvas, Point, Rect, Size}}",
         rows.join(", ")
     );
     let mut session = start(&source, Some("App"));

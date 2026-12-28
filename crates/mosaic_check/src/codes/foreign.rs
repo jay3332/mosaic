@@ -243,6 +243,8 @@ export func double(n: int) -> int = n * 2
         "Views aren't written as tags",
         "A view is written like a call, `Name(argument: value)`, with its children in braces. Texts are strings, and `if` and `for` stand between the views as they are.",
         r#"
+import std.ui.{Base}
+
 component Greeting {
   property name: string
   <Row gap={space.sm}>Hello, {name}</Row>

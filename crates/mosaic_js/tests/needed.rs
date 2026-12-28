@@ -3,7 +3,7 @@
 
 mod common;
 
-use mosaic_check::Project;
+use mosaic_check::{Project, imports_for};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::{ExprKind, Optimize, Program, visit::read};
@@ -64,8 +64,9 @@ const CONTROLS: [&str; 3] = [
 #[test]
 fn a_control_alone_has_no_row() {
     for control in CONTROLS {
+        let imports = imports_for(control);
         let (program, _) = compile(&format!(
-            "export component App {{\n  state on = false\n  Column {{\n    {control}\n    Text(\"$on\")\n  }}\n}}\n"
+            "export component App {{\n  state on = false\n  Column {{\n    {control}\n    Text(\"$on\")\n  }}\n}}\n{imports}"
         ));
         assert!(!has(&program, "ListRow"), "{control}");
         assert!(program.contexts.iter().all(|c| c.name != "in_row_group"));
@@ -151,7 +152,7 @@ import std.ui.{Button}
 #[test]
 fn themes_that_nobody_names_do_not_count() {
     let compile = |settings: &str, more: &str| {
-        let own = "theme Low: Base { control { height = 28px } }\nimport std.ui.{Base}\n";
+        let own = "theme Low: Base { control { height = 28px } }\nimport std.ui.{Base, TerminalTheme}\n";
         let app = format!("app Test {{\n  {settings}\n  window Main {{ Main() }}\n}}\n");
         compile(&(app + own + &COUNTER.replace("MORE", more))).0
     };
@@ -188,8 +189,9 @@ fn no_script_compares_two_constants() {
     assert!(compares_numbers("let e=36<20;") && compares_numbers("()=>36<=20.5?0:16"));
     assert!(!compares_numbers("a=>a<20||a-1<2||36<b") && !compares_numbers("<h2>2</h2>"));
     for control in CONTROLS {
+        let imports = imports_for(control);
         let (_, script) = compile(&format!(
-            "export component App {{\n  state on = false\n  Column(gap: space.md) {{\n    {control}\n    Button(on click => on = !on) {{ \"$on\" }}\n    TextField(label: \"Name\", value: bind name)\n  }}\n  state name = \"\"\n}}\n"
+            "export component App {{\n  state on = false\n  Column(gap: space.md) {{\n    {control}\n    Button(on click => on = !on) {{ \"$on\" }}\n    TextField(label: \"Name\", value: bind name)\n  }}\n  state name = \"\"\n}}\n{imports}import std.ui.{{Button, TextField}}\n"
         ));
         assert!(!compares_numbers(&script), "{control}:\n{script}");
     }

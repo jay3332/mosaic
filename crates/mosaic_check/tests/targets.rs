@@ -119,7 +119,6 @@ test "on a phone" {
   let page = render Page() with { system }
   expect page.text.contains("phone")
 }
-import std.ui.{Page}
 "#;
     let program = format!("{PROGRAM}{PRETEND}{test}");
     assert_eq!(has(&made_for(&program, Some("web"))), "Web on_web");

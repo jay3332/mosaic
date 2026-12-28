@@ -494,7 +494,7 @@ fn one_check_is_enough_for_many() {
 fn state_stays_after_an_edit() {
     let source = |word: &str| {
         format!(
-            "component Count {{ state n = 0\n  Button(\"{word} $n\", on click {{ n += 1 }})\n}}\n"
+            "component Count {{ state n = 0\n  Button(\"{word} $n\", on click {{ n += 1 }})\n}}\nimport std.ui.{{Button}}\n"
         )
     };
     let mut small = workspace(&[("main.mos", &source("Clicked"))]);

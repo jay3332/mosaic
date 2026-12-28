@@ -2,7 +2,7 @@
 
 mod common;
 
-use mosaic_check::Project;
+use mosaic_check::{Project, imports_for};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
@@ -270,7 +270,7 @@ fn springs_go_on() {
   Box(width: if on {{ 20px }} else {{ 10px }}, height: 10px, animate: {motion}, label: \"a\", on click => on = !on)
 }}"
         );
-        let output = build(&source);
+        let output = build(&format!("{source}\n{}", imports_for(&source)));
         assert_eq!(has(&output, "onTransition"), hears, "{motion}");
         assert!(!has(&output, "moves"), "{motion}");
     }
@@ -365,7 +365,7 @@ fn links() {
   }}
 }}"
         );
-        let output = build(&source);
+        let output = build(&format!("{source}\n{}", imports_for(&source)));
         let script = output.text("app.js").expect("a script");
         let found = (
             script.contains("closest?.('a[href],[role=link][href]')"),
@@ -563,7 +563,9 @@ fn what_the_runtime_is_for() {
   }}
 }}
 component Tile {{ Box(width: 10px, height: 10px, animate: linear(200ms), background: color.accent) }}
-{APP}"
+{APP}
+import std.style.{{linear}}
+import std.ui.{{Link}}"
     );
     let (project, program) = ready(&source);
     let options = Options::release(Entry::App);

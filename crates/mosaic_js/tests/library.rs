@@ -383,6 +383,7 @@ func changed() -> Bytes {
 func longer() -> Bytes = asset.bytes(\"files/every.dat\").concat(asset.bytes(\"files/few.dat\"))
 func word() -> string? = string.from_bytes(asset.bytes(\"texts/odd.txt\"))
 func line(at: int) -> string? = asset.text(\"long.txt\").lines().get(at)
+import std.binary.{Bytes}
 ";
     let mut project = Project::single("files.mos", source);
     let package = project.root().expect("the program");

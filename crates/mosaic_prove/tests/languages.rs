@@ -129,7 +129,11 @@ import std.locale.{Words}"#,
         )
     );
     // In Hungarian the parts of a date stay together.
-    let date = beside("Date(2026, 12, 24).text()", "", "");
+    let date = beside(
+        "Date(2026, 12, 24).text()",
+        "import std.time.{Date}\n",
+        "",
+    );
     let said = said(&date, &[("hu", "")]);
     assert!(said.contains("the language is `hu`"), "{said}");
     assert!(said.contains("2026. dec. 24."), "{said}");

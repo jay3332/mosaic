@@ -27,6 +27,9 @@ theme Office: Base {
         "A motion is for a part of a view, not for one property",
         "`Motions` has a motion for each of four parts: `place` for where a view is painted, `size` for what layout works with, `color` for what it is filled and drawn with, and `opacity`. What belongs to one part moves together, because it is seen as one change. The motion without a name is for all parts that aren't named. A `Motion` by itself is the same for all of them.",
         r#"
+import std.style.{Motions}
+import std.ui.{Base}
+
 component Panel {
   Box(animate: Motions(motion.settle, background: motion.quick), background: color.surface) { "One" }
 }
@@ -478,6 +481,8 @@ func tint(urgent: bool) -> Color = if urgent { color.danger } else { color.text 
         "The theme has no such token",
         "The group has no token with this name. The message suggests one that is close. To add one, give it a value in your theme.",
         r#"
+import std.ui.{Base}
+
 component Note {
   Text("Hi", color: color.text_mutted)
 }

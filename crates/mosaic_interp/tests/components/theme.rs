@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::path::Path;
 
-use mosaic_check::Project;
+use mosaic_check::{Project, imports_for};
 use mosaic_interp::data::Data;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::{Options, Runtime};
@@ -98,6 +98,7 @@ fn compute(dark: bool) -> Tokens {
         );
     }
 
+    code += &imports_for(&code);
     let project = Project::single("tokens.mos", code);
     let program = super::compile(&project);
     let platform = Box::new(Memory::default());

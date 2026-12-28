@@ -147,9 +147,9 @@ const eighteen = ‹1px¦alpha()›
 theme Alpha { extra { a: float = ‹1.0¦extra.b›; b: float = extra.a } }
 component Bravo { Box(theme: Alpha) { "a" } }
 === theme.duplicate_token
-theme Alpha { look { hue = 140.0; ‹tint¦hue› = 0.5 } }
+theme Alpha: Base { look { hue = 140.0; ‹tint¦hue› = 0.5 } }
 === theme.contrast
-theme Alpha { color { accent = #003366; on_accent = ‹#ffffff¦#004477› } }
+theme Alpha: Base { color { accent = #003366; on_accent = ‹#ffffff¦#004477› } }
 component Bravo { Box(theme: Alpha) { "a" } }
 === theme.pair
 theme Alpha { color { ‹extra = #003366; ¦›on_extra = #ffffff } }

@@ -171,7 +171,7 @@ fn no_route_takes_the_name_of_a_file_of_the_build() {
     ] {
         let main = format!(
             "component Home {{ state n = 0; Button(\"$n\", on click => n += 1) }}\n\
-             app Small {{\n  route \"/\" => Home()\n  route \"/a\" => Text(\"a\")\n  route {route}\n}}\n"
+             app Small {{\n  route \"/\" => Home()\n  route \"/a\" => Text(\"a\")\n  route {route}\n}}\nimport std.ui.{{Button}}\n"
         );
         let folder = Folder::package(&main);
         let ran = folder.run(&["build", "-t", "web"]);

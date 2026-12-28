@@ -724,6 +724,8 @@ component Editor {
         "Only a handler for `key` has a condition",
         "A key goes on to the next handler if the condition is false. Every other event arrives in any case, so ask in the handler: `on click { if ready { … } }`.",
         r#"
+import std.ui.{Button}
+
 component Save {
   event save()
   state ready = false

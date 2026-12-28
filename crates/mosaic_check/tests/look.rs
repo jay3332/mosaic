@@ -491,7 +491,7 @@ fn what_a_test_can_give() {
 
 #[test]
 fn a_service_that_a_test_makes() {
-    let text = "test \"a\" { let clock = TestClock()\n clock.«x» }";
+    let text = "test \"a\" { let clock = TestClock()\n clock.«x» }\nimport std.test.{TestClock}";
     let found = own(&at(text));
     assert!(
         found.iter().any(|one| one.starts_with("advance func")),

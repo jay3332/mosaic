@@ -41,7 +41,11 @@ fn script(source: &str, languages: &[&str]) -> String {
 
 /// A program around some code, whose numbers can't be known before it runs.
 fn with(code: &str) -> String {
-    format!("async func main() {{\n  let n = \"12 34\".split(\" \").count\n  print({code})\n}}\n")
+    let main = format!(
+        "async func main() {{\n  let n = \"12 34\".split(\" \").count\n  print({code})\n}}\n"
+    );
+    let imports = mosaic_check::imports_for(&main);
+    main + &imports
 }
 
 #[test]

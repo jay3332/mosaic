@@ -81,7 +81,7 @@ fn every_view_is_followed() {
     assert_eq!(missing("component Page { Save() }", &[]), needs);
     assert_eq!(
         missing(
-            "component Page { Row { if 1 > 2 { Card { Save() } } } }\nimport std.ui.{Card}",
+            "component Page { Row { if 1 > 2 { Card { Save() } } } }",
             &[]
         ),
         needs
@@ -95,7 +95,7 @@ fn every_view_is_followed() {
     );
     assert_eq!(
         missing(
-            "func view() -> View = Card(children: Save())\ncomponent Page { view() }\nimport std.ui.{Card}",
+            "func view() -> View = Card(children: Save())\ncomponent Page { view() }",
             &[]
         ),
         needs
@@ -107,7 +107,7 @@ fn every_view_is_followed() {
 fn providing_helps_inside() {
     assert!(
         missing(
-            "component Page { provide store = FileStore() { Card { Save() } } }\nimport std.ui.{Card}",
+            "component Page { provide store = FileStore() { Card { Save() } } }",
             &[]
         )
         .is_empty()
@@ -121,7 +121,7 @@ fn slots_see_what_is_provided_around_them() {
     assert!(missing("component Page { Safe { Save() } }", &[]).is_empty());
     assert!(
         missing(
-            "component Page { Safe { Card { Save() } } }\nimport std.ui.{Card}",
+            "component Page { Safe { Card { Save() } } }",
             &[]
         )
         .is_empty()
@@ -158,10 +158,10 @@ component Show<T: Shown> { property x: T; Column { x.shown() } }";
     for page in [
         "component Page { let row = Save(); let same = row; Column { same } }",
         "component Slots { property first: View; Column { let shown = first; shown } }\ncomponent Page { Slots(Save()) }",
-        "func framed(v: View) -> View = Card { v }\ncomponent Page { framed(Save()) }\nimport std.ui.{Card}",
+        "func framed(v: View) -> View = Card { v }\ncomponent Page { framed(Save()) }",
         "func pick(a: bool) -> View { if a { Save() } else { \"b\" } }\ncomponent Page { Column { pick(1 > 2) } }",
-        "component Page { let frame = (v: View) => Card { v }; Column { frame(Save()) } }\nimport std.ui.{Card}",
-        "component Wrap { property frame: (View) -> View; Column { frame(Save()) } }\ncomponent Page { Wrap(frame: v => Card { v }) }\nimport std.ui.{Card}",
+        "component Page { let frame = (v: View) => Card { v }; Column { frame(Save()) } }",
+        "component Wrap { property frame: (View) -> View; Column { frame(Save()) } }\ncomponent Page { Wrap(frame: v => Card { v }) }",
         "component Page { state row: () -> View = () => Save(); Column { row() } }",
         "component Page { state row: () -> View = () => \"a\"; Column { row(); Button(\"b\", on click => row = () => Save()) } }\nimport std.ui.{Button}",
         "component Page { state rows: List<() -> View> = []; Column { for (i, row) in rows.enumerated() key i { row() }; Button(\"b\", on click => rows.push(() => Save())) } }\nimport std.ui.{Button}",
@@ -224,14 +224,14 @@ fn contexts_without_a_value_are_followed_like_services() {
     let needs = ["day in Today"];
     assert_eq!(
         missing(
-            "component Page { Card { Today() } }\nimport std.ui.{Card}",
+            "component Page { Card { Today() } }",
             &[]
         ),
         needs
     );
     assert!(
         missing(
-            "component Page { Week { Card { Today() } } }\nimport std.ui.{Card}",
+            "component Page { Week { Card { Today() } } }",
             &[]
         )
         .is_empty()

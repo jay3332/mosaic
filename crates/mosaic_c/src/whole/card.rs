@@ -46,7 +46,7 @@ fn can_have(system: System) -> bool {
 #[cfg(test)]
 mod tests {
     use mosaic_base::{Severity, Symbol};
-    use mosaic_check::{Project, check};
+    use mosaic_check::{Project, check, imports_for};
     use mosaic_ir::Optimize;
 
     use super::*;
@@ -60,9 +60,10 @@ mod tests {
 
     /// The reason of a program with this in its window, and the text that it points to.
     fn of(content: &str, more: &str, options: &Options) -> Option<(Card, String)> {
-        let text = format!(
+        let mut text = format!(
             "{APP}component App {{\n  consume system\n  Column {{ {content} }}\n}}\n{more}"
         );
+        text += &imports_for(&text);
         let project = Project::single("small.mos", text);
         let checked = check(&project);
         let mut errors = (checked.diagnostics.iter()).filter(|d| d.severity == Severity::Error);

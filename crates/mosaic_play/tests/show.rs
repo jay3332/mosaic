@@ -256,7 +256,7 @@ fn an_app_has_its_theme_and_its_services() {
             r##"
 service greeter {{ func greet() -> string = "hello" }}
 service Loud for greeter {{ func greet() -> string = "HELLO" }}
-theme Sea {{ color {{ accent = {accent} }} }}
+theme Sea: Base {{ color {{ accent = {accent} }} }}
 component Card {{ Box(width: 200px, height: 100px, background: color.accent) }}
 component Main {{
   consume greeter
@@ -271,6 +271,7 @@ app Harbour {{
   route "/card" => Card()
   window Home {{ Router() }}
 }}
+import std.ui.{{Base}}
 "##
         )
     };

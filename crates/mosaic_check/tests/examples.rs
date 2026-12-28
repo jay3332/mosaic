@@ -114,7 +114,8 @@ import std.json.{JsonError}
     (
         "component PayButton {",
         "
-enum Pay { case open, case paid }",
+enum Pay { case open, case paid }
+import std.ui.{Button}",
     ),
     (
         "test \"searches once",
@@ -131,10 +132,11 @@ import std.ui.{TextField}",
     (
         "app Notes {",
         "
-theme Studio { look { radius_scale = 0.5 } }
+theme Studio: Base { look { radius_scale = 0.5 } }
 theme StudioDark: Studio { look { dark = true } }
 component NoteList { \"All notes\" }
-component NoteEditor { property id: string; \"Note $id\" }",
+component NoteEditor { property id: string; \"Note $id\" }
+import std.ui.{Base}",
     ),
 ];
 

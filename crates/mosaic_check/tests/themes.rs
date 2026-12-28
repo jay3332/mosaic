@@ -18,7 +18,7 @@ fn sample(hues: impl Iterator<Item = u32> + Clone, vividness: &[f64], tints: &[f
                 for dark in [false, true] {
                     let name = format!("Look{hue}x{i}x{j}{}", if dark { "Dark" } else { "" });
                     source.push_str(&format!(
-                        "theme {name} {{ look {{ hue = {hue}.0; vividness = {vivid:?}; tint = {tint:?}; dark = {dark} }} }}\n"
+                        "theme {name}: Base {{ look {{ hue = {hue}.0; vividness = {vivid:?}; tint = {tint:?}; dark = {dark} }} }}\n"
                     ));
                     names.push(name);
                 }
@@ -29,6 +29,7 @@ fn sample(hues: impl Iterator<Item = u32> + Clone, vividness: &[f64], tints: &[f
     source.push_str("  computed all: List<Theme> = [");
     source.push_str(&names.join(", "));
     source.push_str("]\n  Column(theme: all[index]) { Text(\"a\") }\n}\n");
+    source.push_str("import std.style.{Theme}\nimport std.ui.{Base}\n");
     source
 }
 
@@ -243,7 +244,7 @@ fn accents(steps: u32) -> (String, usize) {
         for dark in [false, true] {
             let name = format!("Look{i}{}", if dark { "Dark" } else { "" });
             source.push_str(&format!(
-                "theme {name} {{ look {{ dark = {dark} }}; color {{ accent = {color}; danger = {color} }} }}\n"
+                "theme {name}: Base {{ look {{ dark = {dark} }}; color {{ accent = {color}; danger = {color} }} }}\n"
             ));
             names.push(name);
         }
@@ -253,6 +254,7 @@ fn accents(steps: u32) -> (String, usize) {
     source.push_str("  computed all: List<Theme> = [");
     source.push_str(&names.join(", "));
     source.push_str("]\n  Column(theme: all[index]) { Text(\"a\") }\n}\n");
+    source.push_str("import std.style.{Theme}\nimport std.ui.{Base}\n");
     (source, count)
 }
 

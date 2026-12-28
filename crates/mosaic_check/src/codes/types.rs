@@ -120,11 +120,15 @@ func done(part: int, all: int) -> Percent = (part * 100 / all).clamp(0, 100)
         "Neither the type nor the trait is from this package",
         "A package can give a type a trait if one of the two is its own. Otherwise two packages could do so in different ways. Put the value into a struct of your own.",
         r#"
+import std.drawing.{Point}
+
 extend Point: Describable {
   func describe() -> string = "$x, $y"
 }
 "#,
         r#"
+import std.drawing.{Point}
+
 struct Place { point: Point }
 
 extend Place: Describable {
