@@ -99,3 +99,17 @@ func e(x: (Big, string)) -> Bytes = encode(x, order: .big)
 >>   note: the number of its bytes has to be an `int`: write large data in parts, one after the other
 >> binary.type 8:37 `encode`: a `(Big, string)` has no fixed size in bytes, because of the `string` in it
 >>   note: write the number of its bytes and then `text.to_bytes()`, as most formats do
+
+## arguments of a generic struct that are enums and structs
+import std.binary.{size}
+enum Kind: uint8 {
+  case a = 1
+  case b = 2
+}
+struct Point { x: int, y: int }
+struct Two<A, B> { first: A, second: B }
+struct Named<A> { name: string, value: A }
+const right: int = size<Two<Kind, Point>>() + size<Two<Two<Kind, int>, Point>>()
+const text: int = size<Two<Kind, string>>()
+const name: int = size<Named<Kind>>()
+const inner: int = size<Two<Point, Two<Kind, List<int>>>>()

@@ -772,18 +772,18 @@ impl<'a> Body<'_, 'a> {
             }
         };
         let domain = self.without_refinement(domain);
-        if self.flow.is_on() {
+        let around = self.flow.is_on().then(|| {
             // They run once for each item, like the body of a loop, so what they assign is unknown from their start on.
             let mut assigned = Assigned::default();
             if let Some(filter) = &q.filter {
                 assigned.expr(filter, &self.c.mutating);
             }
             assigned.expr(&q.body, &self.c.mutating);
-            self.forget_assigned(&assigned);
-        }
+            self.begin_loop(&assigned)
+        });
         let effects = self.frame().effects.len();
         let begin = self.begins();
-        let around = std::mem::replace(&mut self.quantified_from, self.vars.next_id());
+        let outer = std::mem::replace(&mut self.quantified_from, self.vars.next_id());
         let whole = self.scoped(|b| {
             let names = q
                 .names
@@ -811,7 +811,8 @@ impl<'a> Body<'_, 'a> {
                 span,
             )
         });
-        self.quantified_from = around;
+        self.quantified_from = outer;
+        self.end_loop(around);
         if self.flow.is_on()
             && let ExprKind::Quantifier(q) = &whole.kind
         {
