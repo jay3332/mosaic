@@ -8,7 +8,6 @@ service late {
 }
 
 app Pages {
-  provide late = late
   route "/" => Long(name: "start")
   route "/long" => Long(name: "long")
   route "/short" => Box(id: "short", height: 20px)
@@ -34,32 +33,31 @@ component Late {
   }
 }
 
-/// Goes to places without a view that would have to be on the screen for it.
+/// The page, and below it what leads to places.
 component Frame {
   property own: bool = false
   consume router
   consume late
-  Column(width: 200px, height: 100px) {
-    for place in [
-      "/", "/long", "/short", "/late", "/long#prices", "/long#two%20words", "/long#nothing", "#prices",
-      "?q=1",
-    ] key place {
-      Box(id: place, label: place, on click => router.push(place))
-    }
-    Box(id: "other query", label: "other query", on click => router.replace("?q=2"))
-    Box(id: "back", label: "back", on click => router.back())
-    Box(id: "load", label: "load", on click => late.load())
-    Box(id: "forget", label: "forget", on click => late.forget())
+  Column {
     if own {
-      Scroll(id: "page", height: 100px, position: .at(y: 10px)) { Router() }
+      Scroll(id: "page", width: 200px, height: 100px, position: .at(y: 10px)) { Router() }
     } else {
-      Scroll(id: "page", height: 100px) { Router() }
+      Scroll(id: "page", width: 200px, height: 100px) { Router() }
     }
+    for place in [
+      "/long", "/short", "/late", "/long#prices", "/long#two%20words", "/long#nothing", "#prices", "?q=1",
+    ] key place {
+      Box(id: place, label: place, size: 24px, on click => router.push(place))
+    }
+    Box(id: "other query", label: "other query", size: 24px, on click => router.replace("?q=2"))
+    Box(id: "back", label: "back", size: 24px, on click => router.back())
+    Box(id: "load", label: "load", size: 24px, on click => late.load())
+    Box(id: "forget", label: "forget", size: 24px, on click => late.forget())
   }
 }
 
 test "a new page begins at its top" {
-  let v = render Frame() at (200px, 100px)
+  let v = render Frame() at (200px, 400px)
   v.by_id("page").scroll(by: Point(0px, 250px))
   expect v.by_id("start").bounds.y == -250px
   v.by_id("/long").click()
@@ -67,7 +65,7 @@ test "a new page begins at its top" {
 }
 
 test "going back leads to where the page was" {
-  let v = render Frame() at (200px, 100px)
+  let v = render Frame() at (200px, 400px)
   v.by_id("page").scroll(by: Point(0px, 250px))
   v.by_id("/short").click()
   expect v.by_id("short").bounds.y == 0px
@@ -80,7 +78,7 @@ test "going back leads to where the page was" {
 }
 
 test "going back waits for what the page loads again" {
-  let v = render Frame() at (200px, 100px)
+  let v = render Frame() at (200px, 400px)
   v.by_id("/late").click()
   v.by_id("load").click()
   v.by_id("page").scroll(by: Point(0px, 300px))
@@ -93,7 +91,7 @@ test "going back waits for what the page loads again" {
 }
 
 test "a place can name a part of its page" {
-  let v = render Frame() at (200px, 100px)
+  let v = render Frame() at (200px, 400px)
   v.by_id("page").scroll(by: Point(0px, 50px))
   v.by_id("/long#prices").click()
   expect v.by_id("prices").bounds.y == 0px
@@ -108,7 +106,7 @@ test "a place can name a part of its page" {
 }
 
 test "the same part again" {
-  let v = render Frame() at (200px, 100px)
+  let v = render Frame() at (200px, 400px)
   v.by_id("#prices").click()
   expect v.by_id("prices").bounds.y == 0px
   v.by_id("page").scroll(by: Point(0px, -100px))
@@ -117,14 +115,14 @@ test "the same part again" {
 }
 
 test "a link to a part of the page" {
-  let v = render Frame() at (200px, 100px)
+  let v = render Frame() at (200px, 400px)
   v.by_id("page").scroll(by: Point(0px, 340px))
   v.by_id("to prices").click()
   expect v.by_id("prices").bounds.y == 0px
 }
 
 test "another query in place of the last one leaves the page where it is" {
-  let v = render Frame() at (200px, 100px)
+  let v = render Frame() at (200px, 400px)
   v.by_id("?q=1").click()
   v.by_id("page").scroll(by: Point(0px, 50px))
   v.by_id("other query").click()
@@ -132,7 +130,7 @@ test "another query in place of the last one leaves the page where it is" {
 }
 
 test "a scroll that says itself where it is" {
-  let v = render Frame(own: true) at (200px, 100px)
+  let v = render Frame(own: true) at (200px, 400px)
   expect v.by_id("start").bounds.y == -10px
   v.by_id("/long").click()
   expect v.by_id("long").bounds.y == -10px

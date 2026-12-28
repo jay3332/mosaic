@@ -10,11 +10,17 @@ component Rows {
   state told: List<string> = []
 
   Column {
-    Row(height: 20px) {
-      Box(id: "more", width: 20px, height: 20px, on click => count += 50)
-      Box(id: "to_end", width: 20px, height: 20px, on click => at = .end)
-      Box(id: "to_start", width: 20px, height: 20px, on click => at = .start)
-      Box(id: "to_middle", width: 20px, height: 20px, on click => at = .item("row 8", align: .center))
+    Row(height: 24px) {
+      Box(id: "more", label: "more", width: 24px, height: 24px, on click => count += 50)
+      Box(id: "to_end", label: "to_end", width: 24px, height: 24px, on click => at = .end)
+      Box(id: "to_start", label: "to_start", width: 24px, height: 24px, on click => at = .start)
+      Box(
+        id: "to_middle",
+        label: "to_middle",
+        width: 24px,
+        height: 24px,
+        on click => at = .item("row 8", align: .center),
+      )
     }
     Scroll(id: "rows", height: 60px, width: 100px, position: bind at) {
       Column(lazy: is_lazy) {
@@ -27,10 +33,10 @@ component Rows {
 
 test "a scroll begins where the program says" {
   let v = render Rows(place: .at(y: 50px)) at (100px, 200px)
-  expect v.by_id("row 0").bounds.y == -30px
+  expect v.by_id("row 0").bounds.y == -26px
   expect v.by_id("said").text == "50px false false"
   let last = render Rows(place: .end) at (100px, 200px)
-  expect last.by_id("row 9").bounds.y == 60px
+  expect last.by_id("row 9").bounds.y == 64px
   expect last.by_id("said").text == "140px false true"
 }
 
@@ -38,15 +44,15 @@ test "a scroll goes where the program says, and again" {
   let v = render Rows() at (100px, 200px)
   expect v.by_id("said").text == "0px true false"
   v.by_id("to_end").click()
-  expect v.by_id("row 9").bounds.y == 60px
+  expect v.by_id("row 9").bounds.y == 64px
   v.by_id("rows").scroll(by: Point(0px, -40px))
   expect v.by_id("said").text == "100px false false"
   v.by_id("to_end").click()
   expect v.by_id("said").text == "140px false true"
   v.by_id("to_middle").click()
-  expect v.by_id("row 8").bounds.y == 40px
+  expect v.by_id("row 8").bounds.y == 44px
   v.by_id("to_start").click()
-  expect v.by_id("row 0").bounds.y == 20px
+  expect v.by_id("row 0").bounds.y == 24px
   expect v.by_id("said").text == "0px true false"
 }
 
@@ -55,7 +61,7 @@ test "a scroll waits for what isn't there yet" {
     let v = render Rows(place: .at(y: 400px), first: 5, is_lazy: is_lazy) at (100px, 200px)
     expect v.by_id("said").text == "40px false true"
     v.by_id("more").click()
-    expect v.by_id("row 20").bounds.y == 20px
+    expect v.by_id("row 20").bounds.y == 24px
     expect v.by_id("said").text == "400px false false"
     // It is there, so more doesn't move it.
     v.by_id("more").click()
@@ -65,9 +71,9 @@ test "a scroll waits for what isn't there yet" {
 
 test "a scroll waits for a view" {
   let v = render Rows(place: .item("row 8", align: .start), first: 5) at (100px, 200px)
-  expect v.by_id("row 0").bounds.y == 20px
+  expect v.by_id("row 0").bounds.y == 24px
   v.by_id("more").click()
-  expect v.by_id("row 8").bounds.y == 20px
+  expect v.by_id("row 8").bounds.y == 24px
 }
 
 test "a scroll doesn't wait anymore when somebody has scrolled" {
