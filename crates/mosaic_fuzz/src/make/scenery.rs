@@ -756,7 +756,8 @@ impl Gen {
             self.one_of(&["group", "form", "main", "list", "generic"]),
             self.rng.below(3),
             self.chance(50),
-            self.rng.below(4),
+            // From 1 to 3 would leave out a level, which is a warning.
+            self.rng.below(3),
             self.chance(20),
         )];
         let mut steps = vec!["print(view.spoken.join(\" | \"))".to_string()];
