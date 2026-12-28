@@ -30,6 +30,8 @@ component Bravo { consume clock; state n = 0; mount { ‹await ¦›«clock.slee
 === async.old_value warning
 async func alpha() -> int { return 1 }
 component Bravo { state n = 0; Button("$n", on click { ‹let a = await alpha(); ¦›«n» += ‹a¦await alpha()› }) }
+=== clock.old_date warning
+component Alpha { consume clock; state bravo = ‹Date.at(clock.now())¦«Date.at(clock.now(), clock.utc_offset(clock.now()))»›; Text(bravo.iso) }
 === async.operand
 func alpha() -> int = 1
 async func bravo() -> int needs { } { let a = «‹¦await ›alpha()»; return a }

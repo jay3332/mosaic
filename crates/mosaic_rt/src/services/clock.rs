@@ -1,5 +1,7 @@
 //! Time and random numbers.
 
+use mosaic_abi::Day;
+
 use crate::abi::Op;
 use crate::ops::FrameWait;
 use crate::runtime::with;
@@ -65,6 +67,17 @@ impl crate::runtime::Runtime {
             tzset();
         }
         at.map(utc_offset)
+    }
+
+    /// The day that it is here. In a test it never ends.
+    pub(crate) fn day(&self) -> Day {
+        if self.fake.is_some() {
+            return Day {
+                number: 0,
+                left: f64::INFINITY,
+            };
+        }
+        Day::at(since_1970(), |at| self.offsets([at])[0])
     }
 }
 

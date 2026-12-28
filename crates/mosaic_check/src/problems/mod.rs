@@ -7,6 +7,7 @@
 mod around;
 mod called;
 mod contrast;
+mod date;
 mod dragging;
 mod focus;
 mod headings;
@@ -115,6 +116,11 @@ impl Checker<'_> {
         };
         let is_made = |comp: CompId| self.comps[comp].made_for.is_some();
         found.append(&mut focus::lost(&self.program, &is_asked, &is_made));
+        found.append(&mut date::old_dates(
+            &self.program,
+            &is_library,
+            &self.project.sources,
+        ));
         found.append(&mut overflow::lists_without_scroll(
             &self.program,
             &is_library,

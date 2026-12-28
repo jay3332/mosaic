@@ -414,17 +414,22 @@ pub(crate) fn open_place(window: usize, address: &str) -> bool {
     true
 }
 
-/// Which clocks this place has: how far they are from UTC in the winter and in the summer.
+/// Which clocks this place has: how far they are from UTC in the winter and in the summer. And the day that they show.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Zone {
     /// Two moments that are half a year apart.
     moments: [f64; 2],
     offsets: [f64; 2],
+    /// The number of the day.
+    day: i64,
+    /// When the next one begins.
+    midnight: f64,
     /// When to look again.
     next: f64,
 }
 
-/// Tells the program when this place has other clocks, as after a journey. While anything happens, it looks once in a second.
+/// Tells the program when this place has other clocks, as after a journey, or another day. While anything happens, it looks once in a second, and
+/// it is woken at midnight.
 fn follow_clocks(now: f64) {
     const HALF_A_YEAR: f64 = 182.0 * 86_400_000.0;
     let travelled = with(|rt| {
@@ -441,12 +446,17 @@ fn follow_clocks(now: f64) {
             |zone| zone.moments,
         );
         let offsets = rt.offsets(moments);
+        let day = rt.day();
+        let midnight = now + day.left;
         rt.zone = Some(Zone {
             moments,
             offsets,
-            next: now + 1000.0,
+            day: day.number,
+            midnight,
+            next: midnight.min(now + 1000.0),
         });
-        (before?.offsets != offsets).then_some(travelled)
+        let before = before?;
+        (before.offsets != offsets || before.day != day.number).then_some(travelled)
     });
     if let Some(travelled) = travelled {
         // SAFETY: nothing of the program runs.
@@ -544,7 +554,9 @@ pub(crate) fn waits_for_frame() -> bool {
 pub(crate) fn timer_at() -> Option<f64> {
     // SAFETY: only looks.
     let timer = unsafe { mos_wake_at() };
-    timer.is_finite().then_some(timer)
+    let midnight = with(|rt| rt.zone).map_or(f64::INFINITY, |zone| zone.midnight);
+    let next = timer.min(midnight);
+    next.is_finite().then_some(next)
 }
 
 /// When something has to happen without input: `None` for never.

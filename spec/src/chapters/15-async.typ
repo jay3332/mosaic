@@ -531,7 +531,7 @@ These services are part of every target. Their functions without a body are call
 #table(
   columns: (auto, 1.35fr, 1fr),
   table.header[Service][What it does][Results, and what can fail],
-  [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `utc_offset(at)`: how far the clocks of this place are from UTC at that moment. It is a value and not an effect. When the person is in another time zone or its rules have changed, that is a cause, and everything that has read it is worked out again], [Never fail],
+  [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `time()`: the time of day at that moment. `utc_offset(at)`: how far the clocks of this place are from UTC at that moment. `today`: the date where the person is. The last two are values and not effects. When the person is in another time zone or its rules have changed, and when a new day begins, that is a cause, and everything that has read one of them is worked out again. If the program couldn't run at midnight, the new day begins when it runs again], [Never fail],
   [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict. `int(low, high)`: a whole number from `low` to `high`, each equally likely. If `high` is less than `low`, it is `low`. `id()`: 12 letters and digits], [Never fail],
   [`http`], [`send(request)`: one HTTP request. `timeout` counts from the call to the last byte. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Redirects are followed, at most 20, unless the request has `redirects: false`. `get` finds the files of the program by itself (#sec("apps-files"))], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
   [], [`get(url)`, `post(url, body)`: `send` with this method. `query` is a map whose pairs are added to the query of the address, as `UrlQuery.from` writes them], [As `send`],
@@ -547,6 +547,8 @@ These services are part of every target. Their functions without a body are call
   [`system`], [`platform()`: fixed when the program is built, so it has no effects and views can call it. `language()`: a BCP 47 tag such as `en-US`], [Never fail],
   [`log`], [`info(s)`, `error(s)`: one line each, as with `print`], [],
 )
+
+#error-rule("clock.old_date", severity: "warning")[The whole first value of a `state` is `Date.at(clock.now(), clock.utc_offset(…))`, and nothing gives the state another value.]
 
 - `url` in the answer of `http` is the address that has answered, without a fragment.
 - With `redirects: false`, an answer with the status 301, 302, 303, 307 or 308 and a header `Location` is `.ok`. A browser tells pages nothing about it but that there is one: there, its status is 0, and it has no headers and no body.

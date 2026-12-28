@@ -127,6 +127,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/key_up.mos",
     "crates/mosaic_interp/tests/library/passed_on.mos",
     "crates/mosaic_interp/tests/library/keyed.mos",
+    "crates/mosaic_interp/tests/library/today.mos",
     "crates/mosaic_interp/tests/library/looking.mos",
     "crates/mosaic_interp/tests/library/waiting.mos",
     "crates/mosaic_c/tests/programs/blocks.mos",

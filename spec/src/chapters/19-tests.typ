@@ -70,7 +70,7 @@ Motion takes no time in a test: transitions, `enter` and `exit` are at their end
 
 === The test clock <tests-clock>
 
-`TestClock(at: t)` implements `clock`. `now()` gives its time, `sleep(d)` waits for its time, and `frame()` is `sleep(16ms)` and gives the time that has passed. `utc_offset` is `0s`.
+`TestClock(at: t)` implements `clock`. `now()` gives its time, `sleep(d)` waits for its time, and `frame()` is `sleep(16ms)` and gives the time that has passed. `utc_offset` is `0s`, and `today` the date of its time in UTC. In `advance` the date changes 1ms before midnight, so that what waits for midnight finds the new one, and in `skip` before the time passes. If another implementation of `clock` has no `today`, it is the date of the platform.
 
 Work in the background (#sec("async-background")) is done when the action ends that has started it, as everything else that waits for nothing. `TestClock(work: d)` lets it take time instead: each work arrives $d$ after its call, by this clock, and works that are due at the same time arrive in the order of their calls.
 

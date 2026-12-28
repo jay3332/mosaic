@@ -53,7 +53,7 @@ component MonthView {
   event leave?()
   consume clock, focus
 
-  state today: Date = Date.at(clock.now(), clock.utc_offset(clock.now()))
+  computed today = clock.today
   state place: Date = value ?? today
   /// The day the arrow keys start from. Tab reaches it, so it is always one that can be chosen.
   computed cursor = free(nearest(place))

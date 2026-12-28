@@ -47,7 +47,6 @@ export component Columns {
   consume toasts
   consume clock
 
-  state day = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))
   state query = ""
   state trip: Trip? = none
   state heights: Map<string, px> = [:]
@@ -136,7 +135,7 @@ export component Columns {
       }
     }
     Scroll(axis: .horizontal, fill: true) {
-      provide today = day {
+      provide today = clock.today {
         Row(gap: gap, align: .start, pad: space.xl, height: 100%) {
           for stage in Stage.cases key stage {
             StageColumn(

@@ -11,7 +11,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | built, but for a word when a computed `id` finds nothing | 1 | small |
 | [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | built | 1 | small |
 | [4](#4-offsets-in-parts-of-the-parent) | `offset_x: 50%` | not built | 1 | small |
-| [5](#5-the-date-of-today) | `clock.today` | not built | 1 | small |
+| [5](#5-the-date-of-today) | `clock.today` | built | 1 | small |
 | [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | partly: `mosaic fmt` doesn't shorten the long form | 1 | small |
 | [7](#7-a-key-for-one-view) | `key room.id { … }` | built | 1 | small |
 | [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | built, but for one proposal | 1 | small |
@@ -162,6 +162,8 @@ for placed in arranged(events) key placed.event.id {
 **Rejected.** `x:` and `y:` for children of a `Box`, or a new container: two ways to do what an offset does. Parts of the view itself, as `translate` in CSS: everywhere else in Mosaic `%` is of the parent.
 
 ## 5 The date of today
+
+Built in the library: `today` is worked out from what `time_zone` tells of a new day, so a program that reads only the offset is woken at midnight too. `clock.old_date` is said only for a `state` whose whole first value is the date and that nothing changes. The prover takes it for any date.
 
 **What for.** `board` reads the date once, and after midnight marks cards by the date of yesterday. `calendar` has a loop for it. `Calendar` in the library has the mistake too.
 

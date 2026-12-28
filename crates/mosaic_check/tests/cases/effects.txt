@@ -736,3 +736,28 @@ component Page {
 >> effect.hidden 20:35 `() => next()`: this lambda has effects, and the type that is expected here is for functions without
 >>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
 >>   note: it calls `next`, which changes a state
+
+## the date of today
+component Old {
+  consume clock
+  state today: Date = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))
+  state day = Date.at(clock.now(), clock.utc_offset(clock.now()))
+  "${today.day} ${day.day}"
+}
+component Right {
+  consume clock
+  computed tomorrow = clock.today.plus_days(1)
+  state chosen = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))
+  state first = Date.at(clock.now(), offset: clock.utc_offset(clock.now())).first_of_month
+  state utc = Date.at(clock.now())
+  Column {
+    Button(on click => chosen = clock.today) { "${chosen.day}" }
+    "${clock.today.day} ${tomorrow.day} ${first.day} ${utc.day}"
+  }
+}
+>> warning clock.old_date 3:23 `Date.at(clock.now(), offset: clock.utc_offset(clock.now()))`: this date is read once, and is wrong after midnight
+>>   note: `clock.today` is the date of now, and what shows it follows
+>>   fix (likely): follow the date: 3:3 `state` -> `computed`, 3:23 `Date.at(clock.now(), offset: clock.utc_offset(clock.now()))` -> `clock.today`
+>> warning clock.old_date 4:15 `Date.at(clock.now(), clock.utc_offset(clock.now()))`: this date is read once, and is wrong after midnight
+>>   note: `clock.today` is the date of now, and what shows it follows
+>>   fix (likely): follow the date: 4:3 `state` -> `computed`, 4:15 `Date.at(clock.now(), clock.utc_offset(clock.now()))` -> `clock.today`
