@@ -116,8 +116,15 @@ ways! {
     traits,
     /// `clamp` gets a number that is none, and has only one end.
     clamps,
-    /// The code of `exit` runs once more when its view leaves, because the `if` around it doesn't hold any more.
+    /// The code of `exit` runs once more when its view leaves, because the `if` around it doesn't hold any more. The handler of `disappear`
+    /// runs then too.
     exits,
+    /// A handler waits, and what it knew has changed when it goes on.
+    waits,
+    /// A function gives views, or a lambda does for a component, and its parameter gets another value while they are there.
+    view_functions,
+    /// The same with a component and its property.
+    properties,
     /// A handler changes a state and then reads a `let` of the view, which is evaluated only now.
     view_names,
     /// While the views are updated, a state is changed before what follows in the same block: by the handler of `disappear`, by the
