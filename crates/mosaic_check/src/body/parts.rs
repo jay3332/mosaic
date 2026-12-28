@@ -278,7 +278,9 @@ impl<'a> Body<'_, 'a> {
         let is_whole = self.is_part(&read);
         let parts = self.copies_of_parts(&mut read, target.span, Use::Change, &mut out);
         let reported = self.c.diagnostics.len();
+        let effects = self.frame().effects.len();
         let whole = self.binary_with(op, read.clone(), target, value, span);
+        let has_effects = self.frame().effects.len() > effects;
         if is_whole {
             // What adds to a list would stop here.
             for diagnostic in &mut self.c.diagnostics[reported..] {
@@ -288,7 +290,7 @@ impl<'a> Body<'_, 'a> {
                     .push("a part of a list keeps its count; `insert_all` and `append` add items to the list".into());
             }
         }
-        let value = self.convert(whole, read.ty, span);
+        let mut value = self.convert(whole, read.ty, span);
         let Some(parts) = parts else {
             return Vec::new();
         };
@@ -296,6 +298,21 @@ impl<'a> Body<'_, 'a> {
             return Vec::new();
         };
         self.take_parts(&parts, &mut out);
+        if has_effects {
+            // The new value was worked out with the old one from these copies, and may have changed the list meanwhile.
+            value = self.name_value(value, &mut out);
+            for part in &parts {
+                let copy = Place {
+                    root: PlaceRoot::Local(part.copy),
+                    path: Vec::new(),
+                    ty: part.value.ty,
+                };
+                out.push(Stmt {
+                    kind: StmtKind::Assign(copy, part.value.clone()),
+                    span: part.value.span,
+                });
+            }
+        }
         out.push(Stmt {
             kind: StmtKind::Assign(place, value),
             span,
