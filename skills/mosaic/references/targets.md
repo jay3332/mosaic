@@ -23,11 +23,13 @@ extern js "marked" version "18" {
 
 extern c "sqlite3.h" link "sqlite3" {
   type Database = "sqlite3*" close: sqlite3_close_v2
+  enum Answer = "int" { case ok = "SQLITE_OK", case busy = "SQLITE_BUSY" }
   func sqlite3_open(path: string, out db: Database?) -> int needs { files }
   func sqlite3_close_v2(db: Database) -> int
+  func sqlite3_busy_timeout(db: Database, ms: int) -> Answer? needs { files }
 }
 ```
 
-`pure` is for functions without effects. `mosaic check` doesn't compare the declarations with the header, so read it. `platform` embeds a native view, such as a map.
+The cases of an `enum` in a block for C are constants or macros of the header, which has the numbers. `Answer?` gives `none` for a number that no case has, and `Answer` stops the program. `pure` is for functions without effects. `mosaic check` doesn't compare the declarations with the header, so read it. `platform` embeds a native view, such as a map.
 
 Put foreign code behind a `service` with a few functions and types of your own: tests can replace it, and C isn't there on the web. A text from C that isn't UTF-8 stops the program.

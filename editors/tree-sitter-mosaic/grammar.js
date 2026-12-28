@@ -229,7 +229,11 @@ export default grammar({
       'enum',
       field('name', $._new_type),
       optional(field('type_parameters', $.type_parameters)),
-      optional(seq(':', field('number_type', $.type))),
+      optional(choice(
+        seq(':', field('number_type', $.type)),
+        // In a block for C, the type there.
+        seq('=', field('foreign', $.string)),
+      )),
       field('body', $.enum_body),
     ),
     enum_body: $ => seq(
@@ -476,7 +480,9 @@ export default grammar({
       field('source', $.string),
       repeat($.extern_option),
       '{',
-      lines($, choice($.type_declaration, $.struct_declaration, $.const_declaration, $.function_declaration)),
+      lines($, choice(
+        $.type_declaration, $.struct_declaration, $.const_declaration, $.function_declaration, $.enum_declaration,
+      )),
       '}',
     ),
     extern_option: $ => seq(field('name', $._lower_name), field('value', choice($.string, $._literal))),
