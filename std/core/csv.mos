@@ -1,0 +1,140 @@
+//! Tables as text, one line for each row: CSV, and TSV with `separator: '\t'`.
+//!
+//! It reads what RFC 4180 describes and what spreadsheets write: all three kinds of line ends, quotes around values with a separator, a
+//! quote or a line end in them, two quotes for one, and the mark that Excel puts in front of the text.
+
+/// Why a text is no table, and in which line of it.
+export struct CsvError {
+  /// `a value has a " and no other one that ends it`
+  message: string
+  /// The line in the text, from 1.
+  line: int
+}
+extend CsvError: Describable {
+  func describe() -> string = "line $line: $message"
+}
+
+/// The rows of a table: `csv.decode("name,age\nAda,36")` is `.ok([["name", "age"], ["Ada", "36"]])`.
+///
+/// Values are texts as they stand there, with the spaces around them. A line with nothing in it is no row. Rows can have different lengths.
+/// For a table whose first row says what the columns are, there is `csv.records`.
+export func decode(text: string, separator: char = ',') -> Result<List<List<string>>, CsvError> {
+  let read = read_rows(text, separator)
+  if let error = read.error { return .error(error) }
+  return .ok(read.rows.map(row => row.values))
+}
+
+/// The rows of a table whose first row has the names of the columns, each as a map from the name to the value:
+/// `csv.records("name,age\nAda,36")` is `.ok([["name": "Ada", "age": "36"]])`.
+///
+/// Where a row ends early, the names of the missing values aren't in its map, so `row["age"] ?? ""` says what to take then. A row with
+/// more values than there are names is an error, and so is a name that comes twice.
+export func records(text: string, separator: char = ',') -> Result<List<Map<string, string>>, CsvError> {
+  let read = read_rows(text, separator)
+  if let error = read.error { return .error(error) }
+  let head = read.rows.first else { return .ok([]) }
+  let names = head.values
+  for name in names {
+    if names.filter(other => other == name).count > 1 {
+      return .error(CsvError("two columns have the name \"$name\"", head.line))
+    }
+  }
+  var records: List<Map<string, string>> = []
+  for row in read.rows.drop(1) {
+    if row.values.count > names.count {
+      return .error(CsvError("this row has ${row.values.count} values for ${names.count} columns", row.line))
+    }
+    var record: Map<string, string> = [:]
+    for (i, value) in row.values.enumerated() { record[names[i]] = value }
+    records.push(record)
+  }
+  return .ok(records)
+}
+
+/// The text of a table, one line for each row: `csv.encode([["name", "age"], ["Ada", "36"]])` is `"name,age\nAda,36\n"`.
+///
+/// Quotes stand only around values that need them, so `csv.decode` gives the same rows again. A row without values can't be written, and is
+/// left out.
+export func encode(rows: List<List<string>>, separator: char = ',') -> string {
+  var out: List<string> = []
+  for row in rows {
+    if row.is_empty { continue }
+    // An empty line would be no row.
+    let line = if row == [""] {
+      "\"\""
+    } else {
+      row.map(value => quoted(value, separator)).join("$separator")
+    }
+    out.push("$line\n")
+  }
+  return out.join("")
+}
+
+func quoted(value: string, separator: char) -> string {
+  let has_sign = value.chars().any(c => c == separator || c == '"' || c == '\n' || c == '\r')
+  return if has_sign || value.starts_with("\u{feff}") { "\"${value.replace("\"", "\"\"")}\"" } else { value }
+}
+
+struct Row { values: List<string>, line: int }
+struct Rows { rows: List<Row> = [], error: CsvError? = none }
+
+func read_rows(text: string, separator: char) -> Rows {
+  let chars = text.chars()
+  var rows: List<Row> = []
+  var values: List<string> = []
+  var line = 1
+  // The line in which the row begins. A value in quotes can go over several.
+  var begin = 1
+  var i = if chars.first == '\u{feff}' { 1 } else { 0 }
+  while i < chars.count {
+    if chars[i] == '"' {
+      let opened = line
+      var parts: List<char> = []
+      i += 1
+      while true {
+        let c = chars.get(i) else {
+          return Rows(rows, CsvError("a value has a \" and no other one that ends it", opened))
+        }
+        i += 1
+        if c == '"' {
+          if chars.get(i) != '"' { break }
+          i += 1
+        } else if ends_line(chars, i - 1) {
+          line += 1
+        }
+        parts.push(c)
+      }
+      values.push(string.from_chars(parts))
+      if let c = chars.get(i), c != separator && c != '\n' && c != '\r' {
+        return Rows(
+          rows,
+          CsvError("behind the \" that ends a value stands `$c`; a \" in a value is written twice", line),
+        )
+      }
+    } else {
+      let start = i
+      while i < chars.count && chars[i] != separator && chars[i] != '\n' && chars[i] != '\r' { i += 1 }
+      let is_empty_line = i == start && values.is_empty && chars.get(i) != separator
+      if !is_empty_line { values.push(string.from_chars(chars.slice(start, i))) }
+    }
+    if chars.get(i) == separator {
+      i += 1
+      // Behind the last separator of a text stands one more value, which is empty.
+      if i == chars.count { values.push("") }
+      continue
+    }
+    if !values.is_empty { rows.push(Row(values, begin)) }
+    values = []
+    if i < chars.count {
+      i += if chars[i] == '\r' && chars.get(i + 1) == '\n' { 2 } else { 1 }
+      line += 1
+      begin = line
+    }
+  }
+  if !values.is_empty { rows.push(Row(values, begin)) }
+  return Rows(rows)
+}
+
+/// Whether a line ends with this character: a `\r` in front of a `\n` doesn't count.
+func ends_line(chars: List<char>, i: int) -> bool =
+  chars[i] == '\n' || chars[i] == '\r' && chars.get(i + 1) != '\n'

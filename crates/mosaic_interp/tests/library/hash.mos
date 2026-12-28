@@ -1,0 +1,45 @@
+//! Hashes: `std.hash`. The values are those of the standards that describe them.
+
+import std.hash.{crc32, hmac_sha256, is_same, sha1, sha256}
+
+func text(count: int) -> Bytes = List.filled(count, "a").join("").to_bytes()
+
+test "SHA-256" {
+  expect sha256([]).hex() == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  expect sha256("abc".to_bytes()).hex() == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+  let two_blocks = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"
+  expect sha256(two_blocks.to_bytes()).hex() == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+}
+
+test "around the end of a block" {
+  expect sha256(text(55)).hex() == "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318"
+  expect sha256(text(56)).hex() == "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a"
+  expect sha256(text(63)).hex() == "7d3e74a05d7db15bce4ad9ec0658ea98e3f06eeecf16b4c6fff2da457ddc2f34"
+  expect sha256(text(64)).hex() == "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"
+  expect sha256(text(65)).hex() == "635361c48bb9eab14198e76ea8ab7f1a41685d6ad62aa9146d301d4f17eb0ae0"
+  expect sha256(text(200)).hex() == "c2a908d98f5df987ade41b5fce213067efbcc21ef2240212a41e54b5e7c28ae5"
+}
+
+test "SHA-1" {
+  expect sha1([]).hex() == "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+  expect sha1("abc".to_bytes()).hex() == "a9993e364706816aba3e25717850c26c9cd0d89d"
+  expect sha1(text(55)).hex() == "c1c8bbdc22796e28c0e15163d20899b65621d65a"
+  expect sha1(text(56)).hex() == "c2db330f6083854c99d4b5bfb6e8f29f201be699"
+  expect sha1(text(64)).hex() == "0098ba824b5c16427bd7a1122a5a442a25ec644d"
+  expect sha1(text(200)).hex() == "e61cfffe0d9195a525fc6cf06ca2d77119c24a40"
+}
+
+test "signatures" {
+  let key = "Jefe".to_bytes()
+  let signature = hmac_sha256(key, "what do ya want for nothing?".to_bytes())
+  expect signature.hex() == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+  // A key that is longer than a block.
+  expect hmac_sha256(text(100), text(3)).hex() == "c3141c7107f4d112f357e23195527c8d26e5b7e046bf40e5ddd97a4838fe4f64"
+  expect is_same(signature, signature) && !is_same(signature, key) && !is_same("ab".to_bytes(), "ac".to_bytes())
+}
+
+test "CRC-32" {
+  expect crc32("123456789".to_bytes()) == 0xcbf43926 && crc32([]) == 0
+  expect crc32("6789".to_bytes(), after: crc32("12345".to_bytes())) == 0xcbf43926
+  expect crc32("\0\0".to_bytes()) == 0x41d912ff
+}

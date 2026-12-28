@@ -1,0 +1,58 @@
+//! Tables as text: `std.csv`.
+
+import std.csv
+
+test "rows and values" {
+  expect csv.decode("name,age\nAda,36") == .ok([["name", "age"], ["Ada", "36"]])
+  expect csv.decode("a,b\r\nc,d\r\n") == .ok([["a", "b"], ["c", "d"]])
+  expect csv.decode("a\rb\r") == .ok([["a"], ["b"]])
+  expect csv.decode("") == .ok([])
+  expect csv.decode("\n\n") == .ok([])
+  expect csv.decode("a, b ,\n,\n") == .ok([["a", " b ", ""], ["", ""]])
+  expect csv.decode("a,") == .ok([["a", ""]])
+  expect csv.decode("a\tb,c", separator: '\t') == .ok([["a", "b,c"]])
+  expect csv.decode("\u{feff}a,b") == .ok([["a", "b"]])
+}
+
+test "values in quotes" {
+  expect csv.decode("\"a,b\",\"say \"\"hi\"\"\"") == .ok([["a,b", "say \"hi\""]])
+  expect csv.decode("\"two\nlines\",x\n") == .ok([["two\nlines", "x"]])
+  expect csv.decode("\"\"\n") == .ok([[""]])
+  expect csv.decode("a\"b,c") == .ok([["a\"b", "c"]])
+}
+
+test "what is wrong, and where" {
+  expect csv.decode("a\nb,\"c\nd") == .error(csv.CsvError("a value has a \" and no other one that ends it", 2))
+  let behind = "behind the \" that ends a value stands `d`; a \" in a value is written twice"
+  expect csv.decode("\"a\r\nb\"\r\n\"c\"d") == .error(csv.CsvError(behind, 3))
+  expect csv.records("a,b\n\n\"1\n2\",3\n4,5,6") == .error(csv.CsvError("this row has 3 values for 2 columns", 5))
+  expect csv.records("a,b,a\n") == .error(csv.CsvError("two columns have the name \"a\"", 1))
+  expect "${csv.CsvError("no", 3)}" == "line 3: no"
+}
+
+test "rows with names" {
+  expect csv.records("name,age\nAda,36\nBob\n") == .ok([["name": "Ada", "age": "36"], ["name": "Bob"]])
+  expect csv.records("") == .ok([])
+  expect csv.records("name\n") == .ok([])
+}
+
+test "what is written can be read again" {
+  expect csv.encode([["name", "age"], ["Ada", "36"]]) == "name,age\nAda,36\n"
+  expect csv.encode([]) == ""
+  let signs = ['a', ',', '"', '\n', '\r', '\t', ' ', '\u{feff}']
+  var random = Random(seed: 7)
+  for _ in 0..<300 {
+    var rows: List<List<string>> = []
+    for _ in 0..<random.int(0, 3) {
+      var row: List<string> = []
+      for _ in 0..<random.int(1, 3) {
+        var value: List<char> = []
+        for _ in 0..<random.int(0, 4) { value.push(signs[random.int(0, signs.count - 1)]) }
+        row.push(string.from_chars(value))
+      }
+      rows.push(row)
+    }
+    expect csv.decode(csv.encode(rows)) == .ok(rows)
+    expect csv.decode(csv.encode(rows, separator: '\t'), separator: '\t') == .ok(rows)
+  }
+}

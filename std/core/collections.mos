@@ -118,6 +118,17 @@ export extend<T> List<T> {
     }
     return none
   }
+  /// How many items at the start pass `test`, in a list where all that pass come first: `scores.partition_point(score => score < 60)` in a list that
+  /// goes up is also the place where a 60 belongs. It asks about 20 of a million items, and in a list with another order it gives any number.
+  func partition_point(test: (T) -> bool) -> int {
+    var low = 0
+    var high = count
+    while low < high {
+      let middle = low + (high - low) / 2
+      if test(self[middle]) { low = middle + 1 } else { high = middle }
+    }
+    return low
+  }
   /// True when `test` accepts at least one item.
   func any(test: (T) -> bool) -> bool = find_index(test) != none
   /// True when `test` accepts every item.
@@ -259,6 +270,12 @@ export extend<T: Comparable> List<T> {
       if self[i] < self[best] { best = i }
     }
     return best
+  }
+  /// Position of the first item equal to `item`, in a list with the smallest first. It asks about 20 of a million items, where `index_of` asks all, and in
+  /// a list with another order it may not find what is there.
+  func binary_search(item: T) -> int? {
+    let at = partition_point(x => x < item)
+    return if at < count && self[at] <= item { at } else { none }
   }
   /// Smallest first.
   func sorted() -> List<T> = sorted_with((a, b) => a.compare(b))

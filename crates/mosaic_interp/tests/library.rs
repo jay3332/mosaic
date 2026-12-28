@@ -1278,6 +1278,17 @@ fn members_for_bits() {
 }
 
 #[test]
+fn modules_of_the_library() {
+    for (name, source) in [
+        ("csv.mos", include_str!("library/csv.mos")),
+        ("hash.mos", include_str!("library/hash.mos")),
+        ("paths.mos", include_str!("library/paths.mos")),
+    ] {
+        check_functions(name, source, "");
+    }
+}
+
+#[test]
 fn bits_of_literals() {
     check_functions("bits.mos", include_str!("library/bits.mos"), "");
 }

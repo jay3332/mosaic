@@ -32,6 +32,9 @@ const WAIT: &str = "`await clock.sleep(300ms)` waits, in an `async func`, a `wat
 const LIMIT: &str = "`import std.tasks.{within}` has it: `await within(5s, () => load())` gives `none` when it takes longer, and ends the work.";
 const FIRST: &str = "`import std.tasks.{first}` has it: `await first(() => a(), () => b())` gives the result of the first one that ends, also an error, and ends the others.";
 const UNTIL: &str = "`import std.tasks.{until}` has it: `await until(() => !is_saving)` goes on as soon as the condition holds.";
+const HASH: &str = "`import std.hash.{sha256}` has it: `sha256(text.to_bytes()).hex()`. `hmac_sha256(key, data)` signs, and `crc32(bytes)` finds mistakes.";
+const CSV: &str = "`import std.csv` has it: `csv.decode(text)` gives rows of texts, and `csv.records(text)` a map for each row, by the names in the first.";
+const PATHS: &str = "`import std.paths` has it, as `paths.join(folder, name)`, `paths.stem(path)` and `paths.inside(folder, name)` for names from others.";
 const CANCEL: &str = "Work ends with the component that started it, and with the `watch` that did when it starts again. So a state says what should run, and a `watch` of that state does it.";
 const LATER: &str = "A `watch` does something a while after the last change, because it starts again with each one: `watch text { await clock.sleep(300ms); search(text) }`.";
 const PARSE: &str =
@@ -293,6 +296,14 @@ pub(super) const VALUES: &[Foreign] = &[
     ),
     near("crypto", "random.id()", ""),
     near("uuid", "random.id()", ""),
+    near("hashlib", "sha256(bytes)", HASH),
+    near("createHash", "sha256(bytes)", HASH),
+    near("Papa", "csv.records(text)", CSV),
+    near("DictReader", "csv.records(text)", CSV),
+    near("basename", "paths.name(path)", PATHS),
+    near("dirname", "paths.folder(path)", PATHS),
+    near("extname", "paths.ending(path)", PATHS),
+    near("bisect_left", "sorted.partition_point(x => x < item)", ""),
     near("encodeURIComponent", "url.encode(text)", ""),
     near("decodeURIComponent", "url.decode(text)", ""),
     near("btoa", "text.to_bytes().base64()", ""),

@@ -70,3 +70,16 @@ test "a key may sort too" {
   let lists = [[3, 9], [2, 8, 1], [5]]
   expect lists.sorted(by: list => list.sorted(by: n => -n)[0]) == [[5], [2, 8, 1], [3, 9]]
 }
+
+test "searching in sorted lists" {
+  var random = Random(seed: 1)
+  for _ in 0..<300 {
+    var numbers: List<int> = []
+    for _ in 0..<random.int(0, 12) { numbers.push(random.int(0, 9)) }
+    let sorted = numbers.sorted()
+    for x in 0..10 {
+      expect sorted.binary_search(x) == sorted.index_of(x)
+      expect sorted.partition_point(y => y < x) == sorted.count_where(y => y < x)
+    }
+  }
+}

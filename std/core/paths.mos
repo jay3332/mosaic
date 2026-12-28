@@ -1,0 +1,116 @@
+//! Paths of files and folders as texts: their parts, and how they are put together. Nothing here looks at the disk.
+//!
+//! The sign between folders is `/`, which Windows takes as well. A path that begins with `/`, or with a letter and `:/` as `C:/`, begins at the
+//! top. Others begin at the folder of whoever uses them, which is `"."`. Shares of Windows, `//server/…`, aren't known.
+
+/// The last part of a path: `paths.name("photos/cat.small.jpg")` is `"cat.small.jpg"`. Empty for a path that ends with `..`, and for the top.
+export func name(path: string) -> string {
+  let last = parts_of(path).last ?? ""
+  return if last == ".." { "" } else { last }
+}
+
+/// The name without its ending: `paths.stem("photos/cat.small.jpg")` is `"cat.small"`.
+export func stem(path: string) -> string {
+  let name = name(path)
+  return name.slice(0, name.count - ending_length(name))
+}
+
+/// What stands behind the last point of the name: `paths.ending("photos/cat.small.jpg")` is `"jpg"`. Empty when there is none, as in `notes` and
+/// `.gitignore`. Upper case stays, so compare `paths.ending(path).lower()`.
+export func ending(path: string) -> string {
+  let name = name(path)
+  return name.slice(name.count - max(ending_length(name) - 1, 0))
+}
+
+/// The path with another ending: `paths.with_ending("photos/cat.jpg", "png")` is `"photos/cat.png"`. With `""` it has none.
+export func with_ending(path: string, ending: string) -> string {
+  let name = name(path)
+  if name == "" { return clean(path) }
+  return join(folder(path), if ending == "" { stem(path) } else { "${stem(path)}.$ending" })
+}
+
+/// The folder in which something is: `paths.folder("photos/cat.jpg")` is `"photos"`, `paths.folder("cat.jpg")` is `"."`. The top is in itself.
+export func folder(path: string) -> string = join(path, "..")
+
+/// A path in a folder: `paths.join("photos", "2026/cat.jpg")` is `"photos/2026/cat.jpg"`.
+///
+/// The second always goes on from the first, also when it begins with `/`. It can lead out of the folder with `..`. For a name that somebody else has
+/// chosen, there is `paths.inside`.
+export func join(folder: string, path: string) -> string =
+  clean("${if folder == "" { "." } else { folder }}/$path")
+
+/// A path in a folder, or `none` when it leads out of it: `paths.inside("uploads", "../secrets")` is `none`. For names from others: from a request, an
+/// archive, somebody who types.
+///
+/// A path that begins at the top is `none` too, and so is one with a `\` or `:`, which mean something on Windows. A link on the disk can still lead
+/// elsewhere, because nothing here looks at the disk.
+export func inside(folder: string, path: string) -> string? {
+  if is_from_top(path) || path.contains("\\") || path.contains(":") || path.contains("\0") { return none }
+  var depth = 0
+  for part in path.split("/") {
+    depth += if part == ".." { -1 } else if part == "" || part == "." { 0 } else { 1 }
+    if depth < 0 { return none }
+  }
+  return join(folder, path)
+}
+
+/// The shortest form of a path that means the same: `paths.clean("a//b/./../c/")` is `"a/c"`. For a path that leads nowhere it is `"."`.
+///
+/// If `b` in `b/..` is a link to a folder elsewhere, the system goes to the folder around that one, and this doesn't know it.
+export func clean(path: string) -> string {
+  let top = top_of(path)
+  let parts = parts_of(path)
+  if parts.is_empty {
+    return if top == "" { "." } else { top }
+  }
+  return "$top${parts.join("/")}"
+}
+
+/// Whether a path begins at the top of a disk, and not at a folder that others choose.
+export func is_from_top(path: string) -> bool = top_of(path) != ""
+
+/// How to get from a folder to a path: `paths.between("site/pages", "site/images/cat.jpg")` is `"../images/cat.jpg"`. `none` when only one of the two
+/// begins at the top, or when nobody knows the way back from a folder with `..`.
+export func between(folder: string, path: string) -> string? {
+  if top_of(folder) != top_of(path) { return none }
+  let from = parts_of(folder)
+  let to = parts_of(path)
+  var same = 0
+  while same < min(from.count, to.count) && from[same] == to[same] { same += 1 }
+  let back = from.slice(same)
+  if back.contains("..") { return none }
+  let parts = back.map(_ => "..").concat(to.slice(same))
+  return if parts.is_empty { "." } else { parts.join("/") }
+}
+
+/// `/`, `C:/`, or nothing.
+func top_of(path: string) -> string {
+  if path.starts_with("/") { return "/" }
+  let start = path.slice(0, 3)
+  let letter = start.chars().first else { return "" }
+  let is_drive = start.count == 3 && start.ends_with(":/") && letter.lower() >= 'a' && letter.lower() <= 'z'
+  return if is_drive { start } else { "" }
+}
+
+/// The names in a path. `..` is only at the start, and never behind the top.
+func parts_of(path: string) -> List<string> {
+  let top = top_of(path)
+  var parts: List<string> = []
+  for part in path.slice(top.count).split("/") {
+    if part == "" || part == "." { continue }
+    let last = parts.last ?? ".."
+    if part == ".." && last != ".." {
+      parts.pop()
+    } else if part != ".." || top == "" {
+      parts.push(part)
+    }
+  }
+  return parts
+}
+
+/// How long the ending of a name is with its point. A point at the start hides a file and begins no ending.
+func ending_length(name: string) -> int {
+  let chars = name.chars()
+  let behind = chars.reversed().index_of('.') ?? 0
+  return if behind == 0 || behind == chars.count - 1 { 0 } else { behind + 1 }
+}

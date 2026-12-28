@@ -1,0 +1,146 @@
+//! Short numbers for long data: to see whether two files are the same, whether something was changed on its way, or who has signed it.
+
+/// The SHA-256 of some bytes, 32 bytes long: `sha256("abc".to_bytes()).hex()` begins with `ba7816bf`. Nobody can find two different data with the same
+/// one, so it stands for its data: as the name of a file by its contents, or to see that a download is whole.
+///
+/// It is too fast for passwords, which others would guess by trying.
+export func sha256(data: Bytes) -> Bytes {
+  var state = sha256_start
+  let words = padded(data)
+  for block in 0..<words.count / 16 {
+    var w = words.slice(block * 16, block * 16 + 16)
+    for i in 16..<64 {
+      let a = w[i - 15]
+      let b = w[i - 2]
+      let mixed_a = a.rotate_right(7) ^ a.rotate_right(18) ^ a >> 3
+      let mixed_b = b.rotate_right(17) ^ b.rotate_right(19) ^ b >> 10
+      w.push(w[i - 16].wrapping_add(mixed_a).wrapping_add(w[i - 7]).wrapping_add(mixed_b))
+    }
+    var (a, b, c, d) = (state[0], state[1], state[2], state[3])
+    var (e, f, g, h) = (state[4], state[5], state[6], state[7])
+    for i in 0..<64 {
+      let mixed_e = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25)
+      let choice = e & f ^ !e & g
+      let up = h.wrapping_add(mixed_e).wrapping_add(choice).wrapping_add(sha256_steps[i]).wrapping_add(w[i])
+      let mixed_a = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22)
+      let most = a & b ^ a & c ^ b & c
+      h = g
+      g = f
+      f = e
+      e = d.wrapping_add(up)
+      d = c
+      c = b
+      b = a
+      a = up.wrapping_add(mixed_a).wrapping_add(most)
+    }
+    for (i, x) in [a, b, c, d, e, f, g, h].enumerated() { state[i] = state[i].wrapping_add(x) }
+  }
+  return bytes_of(state)
+}
+
+/// The signature of some bytes with a key that two sides know, as HMAC with SHA-256: 32 bytes. Services sign what they send with it.
+///
+/// Compare a signature that came from outside with `is_same`, and not with `==`, which is faster the earlier the first difference comes.
+export func hmac_sha256(key: Bytes, data: Bytes) -> Bytes {
+  var block = if key.count > 64 { sha256(key) } else { key }
+  while block.count < 64 { block.push(0) }
+  let inner = sha256(block.map(byte => byte ^ 0x36).concat(data))
+  return sha256(block.map(byte => byte ^ 0x5c).concat(inner))
+}
+
+/// Whether two signatures are the same. It takes as long for a wrong one as for the right one, so nobody can find the right one by measuring.
+export func is_same(a: Bytes, b: Bytes) -> bool {
+  if a.count != b.count { return false }
+  var different: uint8 = 0
+  for i in a.indices { different |= a[i] ^ b[i] }
+  return different == 0
+}
+
+/// The SHA-1 of some bytes, 20 bytes long. Only for what asks for it, such as Git and WebSockets: two different data with the same one have been found.
+export func sha1(data: Bytes) -> Bytes {
+  var state: List<uint32> = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0]
+  let words = padded(data)
+  for block in 0..<words.count / 16 {
+    var w = words.slice(block * 16, block * 16 + 16)
+    for i in 16..<80 { w.push((w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1)) }
+    var (a, b, c, d, e) = (state[0], state[1], state[2], state[3], state[4])
+    for i in 0..<80 {
+      let (mixed, step): (uint32, uint32) = match i / 20 {
+        case 0 => (b & c | !b & d, 0x5a827999)
+        case 1 => (b ^ c ^ d, 0x6ed9eba1)
+        case 2 => (b & c | b & d | c & d, 0x8f1bbcdc)
+        case _ => (b ^ c ^ d, 0xca62c1d6)
+      }
+      let next = a.rotate_left(5).wrapping_add(mixed).wrapping_add(e).wrapping_add(step).wrapping_add(w[i])
+      e = d
+      d = c
+      c = b.rotate_left(30)
+      b = a
+      a = next
+    }
+    for (i, x) in [a, b, c, d, e].enumerated() { state[i] = state[i].wrapping_add(x) }
+  }
+  return bytes_of(state)
+}
+
+/// The CRC-32 of some bytes, as in ZIP, gzip and PNG: `crc32("123456789".to_bytes())` is `0xcbf43926`. It finds mistakes on the way, and nobody who changes the
+/// data on purpose. For data in parts, give what came out for the parts before as `after`.
+export func crc32(data: Bytes, after: uint32 = 0) -> uint32 {
+  var crc = !int.from_bits(after)
+  for byte in data { crc = crc >> 8 & 0x00ffffff ^ crc_steps[(crc ^ int(byte)) & 255] }
+  return (!crc).to_bits()
+}
+
+const sha256_start: List<uint32> = [
+  0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+]
+/// The first bits behind the point of the cube roots of the first 64 primes.
+const sha256_steps: List<uint32> = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]
+const crc_steps: List<int> = crc_table()
+
+const func crc_table() -> List<int> {
+  var out: List<int> = []
+  for n in 0..<256 {
+    var c = n
+    for _ in 0..<8 { c = if c & 1 == 1 { c >> 1 & 0x7fffffff ^ -306674912 } else { c >> 1 & 0x7fffffff } }
+    out.push(c)
+  }
+  return out
+}
+
+/// The data as numbers of four bytes with the largest first: a 1 behind it, zeros, and how many bits it had, so that there are 16 in each block.
+func padded(data: Bytes) -> List<uint32> {
+  var words: List<uint32> = []
+  // One byte for the 1 and eight for the count.
+  let blocks = (data.count + 8) / 64 + 1
+  for i in 0..<blocks * 16 - 2 {
+    var word: uint32 = 0
+    for k in 0..<4 {
+      let at = i * 4 + k
+      let byte = data.get(at) ?? if at == data.count { 128 } else { 0 }
+      word = word << 8 | uint32(byte)
+    }
+    words.push(word)
+  }
+  let bits = int64(data.count) * 8
+  words.push(uint32.wrapping(bits >> 32))
+  words.push(uint32.wrapping(bits))
+  return words
+}
+
+func bytes_of(words: List<uint32>) -> Bytes {
+  var out: Bytes = []
+  for word in words {
+    for shift in [24, 16, 8, 0] { out.push(uint8.wrapping(int64(word >> shift))) }
+  }
+  return out
+}

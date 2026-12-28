@@ -134,7 +134,8 @@ The #term[prelude] is what every module knows without an import: the exported it
 - `code` is `ui/code.mos`. All of its items have to be imported, with `import code` or `import code.{parts}`.
 - `markdown` is `ui/markdown.mos`. All of its items have to be imported, with `import markdown` or `import markdown.{Markdown}`. The modules beside it whose names begin with `markdown_` are parts of it: nothing outside of the standard library can import them.
 - `std.icons.all` is `icons/all.mos`. It has to be imported, and its constant `icons: List<IconData>` has every icon of the library, in the order of their names. Whether a program has their drawings depends on whether it uses the list.
-- `std.tasks` is `core/tasks.mos`. Its functions `first` and `within` have to be imported (#sec("async-first")).
+- `std.tasks` is `core/tasks.mos`. Its functions `first`, `within` and `until` have to be imported (#sec("async-first")).
+- `std.csv`, `std.hash` and `std.paths` are `core/csv.mos`, `core/hash.mos` and `core/paths.mos`. All of their items have to be imported, with `import std.csv` for `csv.decode(text)`, or `import std.csv.{decode}`.
 
 The functions of `core/asset.mos` are found through the function `asset`, as `asset.text(path)`, and nothing imports them.
 The icons are constants of `IconData`, so `.star` works where one is expected.

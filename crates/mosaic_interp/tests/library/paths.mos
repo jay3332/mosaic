@@ -1,0 +1,56 @@
+//! Paths of files: `std.paths`.
+
+import std.paths
+
+test "parts of a path" {
+  expect paths.name("photos/cat.small.jpg") == "cat.small.jpg" && paths.name("photos/") == "photos" && paths.name("a/..") == ""
+  expect paths.name("/") == "" && paths.name("") == "" && paths.name("..") == ""
+  expect paths.stem("photos/cat.small.jpg") == "cat.small"
+    && paths.stem(".gitignore") == ".gitignore"
+    && paths.stem("notes") == "notes"
+  expect paths.ending("photos/cat.small.jpg") == "jpg" && paths.ending("photos.old/cat") == ""
+  expect paths.ending(".gitignore") == "" && paths.ending("cat.") == "" && paths.ending(".a.b") == "b"
+  expect paths.with_ending("photos/cat.jpg", "png") == "photos/cat.png" && paths.with_ending("cat", "png") == "cat.png"
+  expect paths.with_ending("/cat.jpg", "") == "/cat" && paths.with_ending("..", "png") == ".."
+  expect paths.folder("photos/cat.jpg") == "photos" && paths.folder("cat.jpg") == "." && paths.folder("/cat.jpg") == "/"
+  expect paths.folder("/") == "/" && paths.folder("..") == "../.." && paths.folder("") == ".." && paths.folder("C:/a") == "C:/"
+}
+
+test "paths put together" {
+  expect paths.join("photos", "2026/cat.jpg") == "photos/2026/cat.jpg"
+    && paths.join("photos/", "/cat.jpg") == "photos/cat.jpg"
+  expect paths.join("", "a") == "a"
+    && paths.join("/", "a") == "/a"
+    && paths.join("a", "../../b") == "../b"
+    && paths.join("a", "") == "a"
+  expect paths.clean("a//b/./../c/") == "a/c"
+    && paths.clean("/../a") == "/a"
+    && paths.clean("a/..") == "."
+    && paths.clean("../a/../..") == "../.."
+  expect paths.clean("C:/a/../../b") == "C:/b" && paths.clean("c:") == "c:" && paths.clean("") == "."
+  expect paths.is_from_top("/a") && paths.is_from_top("D:/") && !paths.is_from_top("a/b") && !paths.is_from_top("1:/")
+}
+
+test "names from others stay in the folder" {
+  expect paths.inside("uploads", "cat.jpg") == "uploads/cat.jpg" && paths.inside("uploads", "a/../b") == "uploads/b"
+  for bad in ["../secrets", "a/../../b", "/etc/passwd", "..\\secrets", "C:/x", "a:b", "..", "a\0"] {
+    expect paths.inside("uploads", bad) == none
+  }
+}
+
+test "from one to the other" {
+  expect paths.between("site/pages", "site/images/cat.jpg") == "../images/cat.jpg"
+  expect paths.between("a", "a") == "." && paths.between(".", "a/b") == "a/b" && paths.between("a/b", ".") == "../.."
+  expect paths.between("/a", "b") == none && paths.between("../a", "b") == none && paths.between("../a", "../b") == "../b"
+  let parts = ["a", "b", "..", ".", "", "c.d"]
+  var random = Random(seed: 3)
+  for _ in 0..<500 {
+    var folder = parts[random.int(0, 5)]
+    for _ in 0..<random.int(0, 3) { folder += "/${parts[random.int(0, 5)]}" }
+    var path = parts[random.int(0, 5)]
+    for _ in 0..<random.int(0, 3) { path += "/${parts[random.int(0, 5)]}" }
+    expect paths.clean(paths.clean(path)) == paths.clean(path)
+    if let way = paths.between(folder, path) { expect paths.join(folder, way) == paths.clean(path) }
+    if let safe = paths.inside("top", path) { expect safe == "top" || safe.starts_with("top/") }
+  }
+}
