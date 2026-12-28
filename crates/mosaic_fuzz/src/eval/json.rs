@@ -479,7 +479,7 @@ fn from_json(
                     let mut all = Vec::new();
                     for field in fields {
                         let name = program.name(field.name.expect("fields have names"));
-                        let ty = field.ty.with(&given);
+                        let ty = program.filled(&field.ty, &given);
                         all.push(
                             match (
                                 entries.iter().rev().find(|(k, _)| k == name),
@@ -512,14 +512,14 @@ fn from_json(
                     let fields = &cases[case].1;
                     let parts = match (&fields[..], json) {
                         ([part], _) if part.name.is_none() => {
-                            vec![inner(eval, name.clone(), json, &part.ty.with(&given))?]
+                            vec![inner(eval, name.clone(), json, &program.filled(&part.ty, &given))?]
                         }
                         (_, Json::Object(parts)) => {
                             let mut all = Vec::new();
                             for (field, name) in fields.iter().zip(part_names(program, fields)) {
                                 let (_, json) =
                                     parts.iter().rev().find(|(k, _)| *k == name).ok_or(Unfit)?;
-                                all.push(inner(eval, name, json, &field.ty.with(&given))?);
+                                all.push(inner(eval, name, json, &program.filled(&field.ty, &given))?);
                             }
                             all
                         }

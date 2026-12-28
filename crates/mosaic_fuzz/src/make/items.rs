@@ -233,6 +233,8 @@ impl Gen {
         }
         self.p.traits.push(Trait {
             name,
+            above: Vec::new(),
+            types: Vec::new(),
             funcs: funcs.clone(),
         });
         self.p.items.push(Item::Trait(of));
@@ -546,6 +548,11 @@ impl Gen {
         self.add_trace();
         let count = self.rng.below(size * 2 + 1);
         self.add_types(count);
+        if self.has.members {
+            for _ in 0..self.rng.below(size) + 1 {
+                self.add_family();
+            }
+        }
         for _ in 0..self.rng.below(size + 1) {
             self.add_const();
         }

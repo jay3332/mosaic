@@ -48,9 +48,15 @@ impl Gen {
             return None;
         }
         let def = LIBRARY + self.rng.below(count);
-        let args = (0..self.p.types[def].params.len())
-            .map(|_| self.random_type(depth))
-            .collect();
+        let mut args = Vec::new();
+        for id in self.p.types[def].params.clone() {
+            let asks = self.p.asked(id);
+            args.push(if asks.is_empty() {
+                self.random_type(depth)
+            } else {
+                self.type_that_has(&asks, &[], depth)?
+            });
+        }
         Some(Type::Named(def, args))
     }
 
@@ -124,7 +130,7 @@ impl Gen {
                     i.of == Bound::Comparable && matches!(i.ty, Type::Named(d, _) if d == *def)
                 }) || matches!(&self.p.types[*def].shape, Shape::Refined(base, ..) if self.is_comparable(base))
             }
-            Type::Param(id) => self.has_bound(*id, Bound::Comparable),
+            Type::Param(_) | Type::Of(..) => self.has_bound(ty, Bound::Comparable),
             _ => false,
         }
     }
@@ -145,7 +151,7 @@ impl Gen {
                     i.of == Bound::Describable && matches!(i.ty, Type::Named(d, _) if d == *def)
                 }) || matches!(&self.p.types[*def].shape, Shape::Refined(base, ..) if self.is_describable(base))
             }
-            Type::Param(id) => self.has_bound(*id, Bound::Describable),
+            Type::Param(_) | Type::Of(..) => self.has_bound(ty, Bound::Describable),
             _ => false,
         }
     }
@@ -177,11 +183,11 @@ impl Gen {
                         .collect();
                     match &def.shape {
                         Shape::Struct(fields) => {
-                            inside.extend(fields.iter().map(|f| f.ty.with(&given)))
+                            inside.extend(fields.iter().map(|f| p.filled(&f.ty, &given)));
                         }
                         Shape::Enum(cases) => {
                             inside
-                                .extend(cases.iter().flat_map(|c| &c.1).map(|f| f.ty.with(&given)));
+                                .extend(cases.iter().flat_map(|c| &c.1).map(|f| p.filled(&f.ty, &given)));
                         }
                         Shape::Refined(base, ..) => inside.push(base.clone()),
                     }
@@ -197,7 +203,7 @@ impl Gen {
     pub(crate) fn is_equatable(&self, ty: &Type) -> bool {
         !self.any_part(ty, &|t| match t {
             Type::Func(..) | Type::View => true,
-            Type::Param(id) => !self.has_bound(*id, Bound::Equatable),
+            Type::Param(_) | Type::Of(..) => !self.has_bound(t, Bound::Equatable),
             _ => false,
         })
     }
@@ -206,7 +212,7 @@ impl Gen {
     pub(crate) fn is_hashable(&self, ty: &Type) -> bool {
         !self.any_part(ty, &|t| match t {
             Type::Func(..) | Type::View => true,
-            Type::Param(id) => !self.has_bound(*id, Bound::Hashable),
+            Type::Param(_) | Type::Of(..) => !self.has_bound(t, Bound::Hashable),
             _ => false,
         })
     }
@@ -214,7 +220,7 @@ impl Gen {
     /// Whether `json.encode` works.
     pub(crate) fn is_codable(&self, ty: &Type) -> bool {
         !self.any_part(ty, &|t| match t {
-            Type::Func(..) | Type::View | Type::Param(_) => true,
+            Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..) => true,
             Type::Named(def, _) => matches!(*def, RESULT | ORDER | crate::program::JSON_ERROR),
             Type::Map(key, _) => match &**key {
                 Type::Str | Type::Int(_) => false,
@@ -225,12 +231,8 @@ impl Gen {
         })
     }
 
-    fn has_bound(&self, id: Id, bound: Bound) -> bool {
-        self.p.funcs.iter().any(|f| {
-            f.generics
-                .iter()
-                .any(|(x, b)| *x == id && *b == Some(bound))
-        })
+    fn has_bound(&self, ty: &Type, bound: Bound) -> bool {
+        self.p.known(ty).iter().any(|ask| ask.of == bound)
     }
 
     /// Whether every value of the type is known to be made without another one of it.
@@ -453,7 +455,7 @@ impl Gen {
                 };
                 Some(Expr::new(Kind::Lambda(Rc::new(lambda)), ty.clone()))
             }
-            Type::Param(_) => {
+            Type::Param(_) | Type::Of(..) => {
                 let all = self.locals_of(ty);
                 let local = if all.is_empty() {
                     None
@@ -462,7 +464,9 @@ impl Gen {
                 };
                 match local {
                     Some(l) => Some(self.read(&l)),
-                    None => (0..5).find_map(|_| self.path_to(ty)),
+                    None => (0..5)
+                        .find_map(|_| self.path_to(ty))
+                        .or_else(|| self.by_trait(ty, 0)),
                 }
             }
             Type::Void | Type::View | Type::Text(_) => None,
@@ -534,7 +538,7 @@ impl Gen {
             if field.default.is_some() && (depth == 0 || self.chance(40)) {
                 continue;
             }
-            let value = self.simple(&field.ty.with(given), depth.saturating_sub(1))?;
+            let value = self.simple(&self.p.filled(&field.ty, given), depth.saturating_sub(1))?;
             args.push(Arg {
                 param,
                 named: false,

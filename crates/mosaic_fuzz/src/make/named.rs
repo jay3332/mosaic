@@ -29,7 +29,7 @@ impl Gen {
                     self.rng.shuffle(&mut which);
                     let changed = which[..count]
                         .iter()
-                        .map(|f| (*f, self.expr(&fields[*f].ty.with(&given), d)))
+                        .map(|f| (*f, self.expr(&self.p.filled(&fields[*f].ty, &given), d)))
                         .collect();
                     return Some(Expr::new(Kind::With(boxed(on), changed), ty.clone()));
                 }

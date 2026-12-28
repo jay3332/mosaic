@@ -66,7 +66,7 @@ impl Gen {
                     .clone()
             })
             .collect();
-        let result = self.p.funcs[func].result.with(&found);
+        let result = self.p.filled(&self.p.funcs[func].result, &found);
         let make = |written, args| {
             Expr::new(
                 Kind::Call {
@@ -102,7 +102,7 @@ impl Gen {
             if field.lent || field.default.is_some() && self.chance(50) {
                 continue;
             }
-            let ty = field.ty.with(given);
+            let ty = self.p.filled(&field.ty, given);
             let is_param = field
                 .ty
                 .any(&|t| matches!(t, Type::Param(id) if given.iter().any(|(x, _)| x == id)));
@@ -163,11 +163,7 @@ impl Gen {
             Some(Bound::Hashable) => self.is_hashable(ty),
             Some(Bound::Comparable) => self.is_comparable(ty),
             Some(Bound::Describable) => self.is_describable(ty),
-            Some(Bound::Trait(of)) => self
-                .p
-                .impls
-                .iter()
-                .any(|i| i.of == Bound::Trait(of) && i.ty == *ty),
+            Some(Bound::Trait(of)) => self.p.has_trait(ty, of),
         }
     }
 
@@ -177,7 +173,7 @@ impl Gen {
                 .p
                 .impls
                 .iter()
-                .filter(|i| Some(i.of) == bound)
+                .filter(|i| Some(i.of) == bound && i.params.is_empty())
                 .map(|i| i.ty.clone())
                 .collect();
             return (!all.is_empty()).then(|| self.rng.pick(&all).clone());
@@ -201,9 +197,14 @@ impl Gen {
                         fitting.push((func, def, found, None));
                     }
                 }
+                // What only a type parameter or a type of a trait can say is written in `by_trait`.
                 Owner::Impl(i)
-                    if self.p.impls.get(i).is_some_and(|i| i.funcs.contains(&func))
-                        && f.result == *ty =>
+                    if f.mode == Mode::Plain
+                        && f.result == *ty
+                        && self.p.impls.get(i).is_some_and(|i| {
+                            i.funcs.contains(&func) && i.params.is_empty() && i.types.is_empty()
+                        })
+                        && !f.params.iter().any(|param| param.ty.any(&Type::is_open)) =>
                 {
                     fitting.push((func, 0, Vec::new(), Some(self.p.impls[i].ty.clone())));
                 }
@@ -219,7 +220,12 @@ impl Gen {
             None => {
                 for id in self.p.types[def].params.clone() {
                     if !found.iter().any(|(x, _)| *x == id) {
-                        let ty = self.plain_type();
+                        let asks = self.p.asked(id);
+                        let ty = if asks.is_empty() {
+                            self.plain_type()
+                        } else {
+                            self.type_that_has(&asks, &[], 1)?
+                        };
                         found.push((id, ty));
                     }
                 }
@@ -237,7 +243,7 @@ impl Gen {
         let params = self.p.funcs[func].params.clone();
         let (mode, result) = (
             self.p.funcs[func].mode,
-            self.p.funcs[func].result.with(&found),
+            self.p.filled(&self.p.funcs[func].result, &found),
         );
         if mode == Mode::Static {
             let generics = self.p.types[def].params.clone();

@@ -167,7 +167,9 @@ impl Gen {
                 let given: Vec<_> = self.p.types[def].params.iter().copied().zip(args).collect();
                 match &self.p.types[def].shape {
                     Shape::Struct(fields) if !fields.is_empty() => {
-                        let types: Vec<Type> = fields.iter().map(|f| f.ty.with(&given)).collect();
+                        let types: Vec<Type> = (fields.iter())
+                            .map(|f| self.p.filled(&f.ty, &given))
+                            .collect();
                         let at = self.rng.below(types.len());
                         Expr::new(Kind::Field(boxed(on), at), types[at].clone())
                     }

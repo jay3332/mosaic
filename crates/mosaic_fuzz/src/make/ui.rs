@@ -209,7 +209,7 @@ impl Gen {
                     .zip(args.iter().cloned())
                     .collect();
                 for (i, field) in fields.iter().enumerate() {
-                    if field.ty.with(&given) == *ty {
+                    if self.p.filled(&field.ty, &given) == *ty {
                         found.push(Place {
                             root,
                             path: vec![Step::Field(*def, i)],

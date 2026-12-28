@@ -197,7 +197,13 @@ impl Gen {
     }
 
     pub(super) fn add_impl(&mut self, of: Bound, ty: Type, funcs: Vec<usize>) {
-        self.p.impls.push(Impl { of, ty, funcs });
+        self.p.impls.push(Impl {
+            of,
+            ty,
+            params: Vec::new(),
+            types: Vec::new(),
+            funcs,
+        });
         self.p.items.push(Item::Impl(self.p.impls.len() - 1));
     }
 

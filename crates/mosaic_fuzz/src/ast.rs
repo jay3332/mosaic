@@ -159,6 +159,8 @@ pub enum Type {
     Named(usize, Vec<Type>),
     /// A type parameter.
     Param(Id),
+    /// `T.Item`: what a type gives for the type of a trait with this name, which is one of [`Trait::types`].
+    Of(Rc<Type>, Id),
     /// `View`.
     View,
     /// A type that only the text knows.
@@ -196,11 +198,18 @@ impl Type {
             Self::Tuple(ts) => Self::Tuple(all(ts)),
             Self::Func(ts, r) => Self::Func(all(ts), on(r)),
             Self::Named(def, ts) => Self::Named(*def, all(ts)),
+            Self::Of(t, id) => Self::Of(on(t), *id),
             _ => self.clone(),
         }
     }
 
-    /// Whether this type, or one inside of it, is as asked.
+    /// Whether only generic code knows it by this name: a type parameter or a type of one.
+    pub fn is_open(&self) -> bool {
+        matches!(self, Self::Param(_) | Self::Of(..))
+    }
+
+    /// Whether this type, or one inside of it, is as asked. The `T` of `T.Item` isn't inside of it: a value of the one says
+    /// nothing about the other.
     pub fn any(&self, test: &dyn Fn(&Self) -> bool) -> bool {
         test(self)
             || match self {
@@ -704,6 +713,8 @@ pub enum Mode {
     Computed,
     /// `async`.
     Async,
+    /// `const` in a trait or an `extend` with it. It has no parameters, and its body is its value.
+    Const,
 }
 
 /// A function.
@@ -744,12 +755,44 @@ pub enum Bound {
     Trait(usize),
 }
 
+/// A bound with what it says about the types of its trait: `Source<Item = int>`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ask {
+    /// The trait.
+    pub of: Bound,
+    /// Types of the trait by their names, and what they must be or have.
+    pub types: Vec<(Id, Known)>,
+}
+
+/// What a bound says about a type of its trait.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Known {
+    /// `Item = T`.
+    Is(Type),
+    /// `Item: B`.
+    Has(Vec<Ask>),
+}
+
+impl Ask {
+    /// A bound that says no more than its name.
+    pub fn plain(of: Bound) -> Self {
+        Self {
+            of,
+            types: Vec::new(),
+        }
+    }
+}
+
 /// A trait of the program.
 #[derive(Clone, Debug)]
 pub struct Trait {
     /// Its name.
     pub name: Id,
-    /// Its functions: positions in [`Program::funcs`].
+    /// The traits that a type needs to have this one.
+    pub above: Vec<Ask>,
+    /// The types that belong to it, with their bounds. Each name belongs to one trait only.
+    pub types: Vec<(Id, Vec<Ask>)>,
+    /// Its functions and constants: positions in [`Program::funcs`].
     pub funcs: Vec<usize>,
 }
 
@@ -760,7 +803,11 @@ pub struct Impl {
     pub of: Bound,
     /// The type.
     pub ty: Type,
-    /// Its functions: positions in [`Program::funcs`].
+    /// The type parameters in it. Their bounds are in [`Program::asks`].
+    pub params: Vec<Id>,
+    /// What it gives for the types of the trait.
+    pub types: Vec<(Id, Type)>,
+    /// Its functions and constants: positions in [`Program::funcs`].
     pub funcs: Vec<usize>,
 }
 
@@ -798,6 +845,9 @@ pub struct Program {
     pub traits: Vec<Trait>,
     /// All implementations of traits.
     pub impls: Vec<Impl>,
+    /// The bounds of the type parameters that have more than one trait, or one with something to say about its types, or belong
+    /// to a type.
+    pub asks: Vec<(Id, Vec<Ask>)>,
     /// All components and services.
     pub parts: Vec<crate::ui::Part>,
     /// The module, in the order in which it is written.

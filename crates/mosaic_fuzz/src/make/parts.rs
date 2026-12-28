@@ -41,7 +41,7 @@ pub(crate) struct Around {
 
 impl Gen {
     pub(super) fn is_state_type(ty: &Type) -> bool {
-        !ty.any(&|t| matches!(t, Type::Func(..) | Type::View | Type::Param(_)))
+        !ty.any(&|t| matches!(t, Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..)))
     }
 
     /// A type for a property, state or event, often one that views like.
@@ -235,7 +235,7 @@ impl Gen {
         let is_known = |ty: &Type| {
             !matches!(
                 ty,
-                Type::Func(..) | Type::View | Type::Param(_) | Type::Text(_)
+                Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..) | Type::Text(_)
             )
         };
         let mut seen: Vec<usize> = Vec::new();

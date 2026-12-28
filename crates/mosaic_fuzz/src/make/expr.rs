@@ -57,7 +57,8 @@ impl Gen {
             return self.leaf(ty);
         }
         for _ in 0..4 {
-            let is_general = self.chance(40) || matches!(ty, Type::Param(_));
+            let is_general =
+                self.chance(if self.open_types.is_empty() { 40 } else { 65 }) || ty.is_open();
             let made = if is_general {
                 self.general(ty, d - 1)
             } else {
@@ -124,7 +125,7 @@ impl Gen {
         let all: Vec<Type> = self
             .locals()
             .map(|l| l.ty.clone())
-            .filter(|t| !t.any(&|t| matches!(t, Type::Func(..) | Type::View | Type::Param(_))))
+            .filter(|t| !t.any(&|t| matches!(t, Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..))))
             .collect();
         if !all.is_empty() && self.chance(60) {
             self.rng.pick(&all).clone()
@@ -144,7 +145,7 @@ impl Gen {
                     None
                 }
             })
-            .filter(|t| !t.any(&|t| matches!(t, Type::Func(..) | Type::View | Type::Param(_))))
+            .filter(|t| !t.any(&|t| matches!(t, Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..))))
             .collect();
         if !all.is_empty() && self.chance(65) {
             self.rng.pick(&all).clone()
@@ -166,7 +167,7 @@ impl Gen {
     /// Ways that exist for every type.
     fn general(&mut self, ty: &Type, d: u32) -> Option<Expr> {
         let has = self.has;
-        let is_open = ty.any(&|t| matches!(t, Type::Param(_)));
+        let is_open = ty.any(&Type::is_open);
         let n = |b: bool, w: u32| u32::from(b) * w;
         let way = self.rng.weighted([
             6,
@@ -185,6 +186,10 @@ impl Gen {
             n(has.optionals, 4),
             n(has.results, 4),
             6,
+            n(
+                has.members,
+                if self.open_types.is_empty() { 8 } else { 45 },
+            ),
             n(has.lambdas, 3),
         ]);
         Some(match way {
@@ -313,6 +318,7 @@ impl Gen {
                 }
             }
             15 => return self.method_of(ty, d),
+            16 => return self.by_trait(ty, d),
             _ => {
                 let all: Vec<Local> = self
                     .locals()
@@ -365,7 +371,9 @@ impl Gen {
                         if fields.is_empty() {
                             break;
                         }
-                        let types: Vec<Type> = fields.iter().map(|f| f.ty.with(&given)).collect();
+                        let types: Vec<Type> = (fields.iter())
+                            .map(|f| self.p.filled(&f.ty, &given))
+                            .collect();
                         let at = self.rng.below(types.len());
                         Expr::new(Kind::Field(boxed(e), at), types[at].clone())
                     }
@@ -558,7 +566,7 @@ impl Gen {
                 let inner = (!parts.is_empty() && self.chance(85)).then(|| {
                     parts
                         .iter()
-                        .map(|f| self.pat(&f.ty.with(&given), depth - 1, At::Inside, binds))
+                        .map(|f| self.pat(&self.p.filled(&f.ty, &given), depth - 1, At::Inside, binds))
                         .collect()
                 });
                 Pat::Case(*def, case, inner)

@@ -480,7 +480,13 @@ pub fn is_alone(e: &Expr) -> bool {
     struct Look(bool);
     impl Visit for Look {
         fn expr(&mut self, e: &Expr) {
-            self.0 &= !matches!(
+            // What a type parameter has isn't known without the call that says what it is.
+            let is_open = match &e.kind {
+                Kind::TypeCall { of, .. } => of.any(&Type::is_open),
+                Kind::Call { types, .. } => types.iter().any(|ty| ty.any(&Type::is_open)),
+                _ => false,
+            };
+            self.0 &= !is_open && !matches!(
                 e.kind,
                 Kind::Var(_)
                     | Kind::Lend(_)

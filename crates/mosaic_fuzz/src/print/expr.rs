@@ -292,7 +292,9 @@ impl<'p> Printer<'p> {
                 self.put(".");
                 let func = &self.program.funcs[*func];
                 self.name(func.name);
-                self.args(args, &func.params);
+                if func.mode != Mode::Const {
+                    self.args(args, &func.params);
+                }
             }
             Kind::Library { on, name, args } => {
                 self.before_dot(on);
