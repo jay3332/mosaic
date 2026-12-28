@@ -98,6 +98,40 @@ fn takes_folders_of_texts_along() {
     assert!(script.contains(text), "{script}");
 }
 
+/// The addresses of links are put together here, so only the pages show that one leads nowhere.
+#[test]
+fn makes_no_page_with_a_broken_link() {
+    let main = "component Home { Column { for name in [\"rice\", \"soup\"] { Link(name, href: \"/menu/$name\") } } }\n\
+                component Dish { property name: string; Text(name) }\n\
+                app Small {\n  site = \"https://ana.example/kitchen\"\n  route \"/\" => Home()\n  \
+                for name in [\"rice\"] { route \"/menu/$name\" => Dish(name: name) }\n}\n";
+    let folder = Folder::package(main);
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    assert!(
+        ran.out.contains("link.broken") && ran.out.contains("`/menu/soup`"),
+        "{}",
+        ran.out
+    );
+    assert!(ran.out.contains("src/main.mos:1"), "{}", ran.out);
+
+    folder.write(
+        "src/main.mos",
+        main.replace("[\"rice\"] { route", "[\"rice\", \"soup\"] { route"),
+    );
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    // The address of the site says where the pages are on their server.
+    let home = folder.read("dist/web/index.html");
+    assert!(home.contains("<base href=\"/kitchen/\">"), "{home}");
+    let map = folder.read("dist/web/sitemap.xml");
+    assert!(
+        map.contains("<loc>https://ana.example/kitchen/menu/soup/</loc>"),
+        "{map}"
+    );
+    assert!(folder.read("dist/web/404.html").contains("404"));
+}
+
 #[test]
 fn leaves_the_last_one_when_something_is_wrong() {
     let folder = Folder::package(APP);

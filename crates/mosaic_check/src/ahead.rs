@@ -516,8 +516,9 @@ impl Visitor for Uses<'_> {
         match &e.kind {
             ExprKind::Local(id) => self.reads(*id),
             ExprKind::Closure(func, _) => {
-                // It can use what the instance has without naming it here.
-                self.is_free &= self.program.funcs[*func].owner.is_none();
+                let func = &self.program.funcs[*func];
+                // It can use what the instance has without naming it here, and it has the type parameters of the function around it.
+                self.is_free &= func.owner.is_none() && func.generics.is_empty();
             }
             ExprKind::ServiceCell(..)
             | ExprKind::CallService(..)

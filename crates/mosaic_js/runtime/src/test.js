@@ -86,7 +86,7 @@ export const testLater = (o, ms, f) => o?.$work ? testSleep(o, o.$at().$ms, ms).
 /** Takes what is new for a frame, and is never found to have something. */
 export const aside = list => list && { length: 0, push: (...all) => list.push(...all) };
 /** Runs `f`, whose turns have no frame in between: what is new after them is mounted and told its size at the end. */
-export const held = f => {
+export const dueNow = f => {
   const mounts = now._mounts, first = now._first;
   now._mounts = aside(mounts), now._first = aside(first);
   f();
@@ -112,7 +112,7 @@ export const advance = (o, at, ms, alone) => {
     else if (++moments > 10000) stop('turn.endless', 'things that wait for no time come again and again');
     goTo(next);
     // Those that come while these go on have to wait for the next round.
-    held(() => {
+    dueNow(() => {
       for (const timer of timers.filter(([due]) => due <= next)) if (timers.includes(timer)) {
         timers.splice(timers.indexOf(timer), 1);
         turn(resume, timer[1], timer[2] && timer[2] + next - timer[0]);
