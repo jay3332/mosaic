@@ -11,7 +11,7 @@ export struct Velocity {
 }
 
 extend Velocity: Summable {
-  static func zero() -> Velocity = Velocity(0.0, 0.0)
+  const zero: Velocity = Velocity(0.0, 0.0)
   func +(other: Velocity) -> Velocity = Velocity(x + other.x, y + other.y)
 }
 

@@ -13,7 +13,7 @@ export struct Light {
 }
 
 extend Light: Summable {
-  static func zero() -> Light = Light(0.0, 0.0, 0.0)
+  const zero: Light = Light(0.0, 0.0, 0.0)
   func +(other: Light) -> Light = Light(red + other.red, green + other.green, blue + other.blue)
 }
 

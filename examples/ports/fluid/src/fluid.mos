@@ -26,9 +26,9 @@ export struct Fluid {
   static func still(settings: Settings, aspect: float) -> Fluid {
     let grid = Raster.fitting(settings.sim_resolution, aspect)
     return Fluid(
-      velocity: grid.filled(.zero()),
+      velocity: grid.filled(.zero),
       pressure: grid.filled(0.0),
-      dye: Raster.fitting(settings.dye_resolution, aspect).filled(.zero()),
+      dye: Raster.fitting(settings.dye_resolution, aspect).filled(.zero),
       aspect: aspect,
     )
   }
@@ -194,7 +194,7 @@ test "the pressure makes room where the smoke is squeezed" {
   let squeezed = (iterations: int) => {
     let settings = Settings(sim_resolution: 24, dye_resolution: 8, curl: 0.0, pressure_iterations: iterations)
     var fluid = Fluid.still(settings, 1.0)
-    fluid.splat(Splat(0.5, y: 0.5, dx: 300.0, dy: 0.0, color: .zero()), 3.0)
+    fluid.splat(Splat(0.5, y: 0.5, dx: 300.0, dy: 0.0, color: .zero), 3.0)
     fluid.step(0.0, settings)
     return fluid.velocity.divergence().cells.map(it => it.abs()).sum()
   }
