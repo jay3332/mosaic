@@ -182,9 +182,13 @@ export struct Key {
     self.is(if direction == .right_to_left { .left } else { .right })
   /// True for the shortcut key with this character: `k.shortcut("s")`, `k.shortcut(">")`. Another key may be needed to type it,
   /// as Shift is for `>` on many keyboards. `k.shortcut("z", shift: true)` is the one with Shift, and `k.shortcut("z")` the one without.
-  func shortcut(text: string, shift: bool = false) -> bool =
-    command
-    && (base == text && !modifiers.alt && modifiers.shift == shift || self.text == text && self.text != base)
+  func shortcut(text: string, shift: bool = false) -> bool {
+    // One that a program makes may only say what it types.
+    let plain = if base == "" { self.text } else { base }
+    return command
+      && (plain == text && !modifiers.alt && modifiers.shift == shift
+        || self.text == text && self.text != plain)
+  }
   /// True when this character is typed: `k.types("n")`, but not Command+N, Control+N or Meta+N. Alt may be held, because some keyboards need it
   /// for signs such as `@`.
   func types(text: string) -> bool = self.text == text && !command && !modifiers.control && !modifiers.meta
@@ -238,7 +242,8 @@ export struct ScrollPosition {
   const end: ScrollPosition = ScrollPosition(goal: .end)
   /// A distance from the start side and the top. If there isn't that much yet, it goes as far as it can, and on when more comes, until somebody
   /// scrolls.
-  static const func at(x: px = 0px, y: px = 0px) -> ScrollPosition = ScrollPosition(offset: Point(x: x, y: y), goal: .at)
+  static const func at(x: px = 0px, y: px = 0px) -> ScrollPosition =
+    ScrollPosition(offset: Point(x: x, y: y), goal: .at)
   /// A view in the `Scroll` that has this `id`. If there is none yet, it waits for it, until somebody scrolls. An item that a `Column(lazy: true)`
   /// hasn't made yet isn't there.
   static const func item(name: string, align: ScrollAlign = .nearest) -> ScrollPosition =
@@ -247,7 +252,8 @@ export struct ScrollPosition {
   /// True at the top, give or take 1px, or on the way there.
   computed at_start: bool = goal == .start || goal == .nowhere && offset.y <= 1px
   /// True at the bottom, give or take 1px, or on the way there.
-  computed at_end: bool = goal == .end || goal == .nowhere && offset.y + viewport.height >= content.height - 1px
+  computed at_end: bool =
+    goal == .end || goal == .nowhere && offset.y + viewport.height >= content.height - 1px
   /// 0% at the top, 100% at the bottom.
   computed progress: Ratio = 1x * (offset.y / max(content.height - viewport.height, 1px)).clamp(0.0, 1.0)
 }

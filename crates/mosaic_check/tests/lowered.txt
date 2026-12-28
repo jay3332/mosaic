@@ -570,11 +570,15 @@ component main.Page {
 context size: int = 1
 service store { state name = "" }
 service Fixed for store { property first: string; state name = "x"; func f() -> string = first }
-@allow(provide.outer, "the outer ones are asked for")
 component Page {
   consume store, size
   provide size = size + 1 {
-    Column { provide store = Fixed(first: store.name) { "$size ${store.name}" } }
+    Column {
+      provide store = Fixed(first: store.name) {
+        @allow(provide.outer, "the outer ones are asked for")
+        "$size ${store.name}"
+      }
+    }
   }
 }
 =>

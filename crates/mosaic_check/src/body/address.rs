@@ -73,7 +73,8 @@ impl<'a> Body<'_, 'a> {
     /// `text` is the address, or what it begins with.
     fn written_address(&mut self, text: &str, is_whole: bool, span: Span, leads: Leads) {
         let is_inside = matches!(Address::read(text), Some(Address::Inside(_)));
-        if is_whole && is_inside && leads != Leads::Outside && !self.c.project.is_std(span.file) {
+        let is_page = is_inside && !text.trim_start().starts_with('#');
+        if is_whole && is_page && leads != Leads::Outside && !self.c.project.is_std(span.file) {
             let address = text.to_owned();
             self.c.apps.links.push(Link { address, span });
         }
@@ -115,9 +116,6 @@ impl<'a> Body<'_, 'a> {
         };
         diagnostic = diagnostic.note(match leads {
             Leads::Outside if is_inside => "`router.push(…)` shows a place in the program",
-            _ if text.trim().len() > 1 && text.trim().starts_with('#') => {
-                "a part of a page is named behind the address of the page, as in `/menu#rice`, and a `Button` with `on click` does something without leading anywhere"
-            }
             _ if text.trim().starts_with('#') || is_script(text) => {
                 "a `Button` with `on click` does something without leading anywhere"
             }

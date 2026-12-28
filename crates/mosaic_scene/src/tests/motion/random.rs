@@ -73,11 +73,15 @@ fn some_transition(r: &mut Random, enter: bool) -> Transition {
     let opacity = some(1.0, &[0.0, 0.5]);
     let offset_x = some(0.0, &[20.0, -13.5]);
     let offset_y = some(0.0, &[20.0, -13.5]);
+    let offset_x_part = some(0.0, &[1.0, -0.5]);
+    let offset_y_part = some(0.0, &[-1.0, 0.25]);
     let scale = if r.below(4) == 0 { 0.5 } else { 1.0 };
     Transition {
         opacity,
         offset_x,
         offset_y,
+        offset_x_part,
+        offset_y_part,
         scale,
         rotate: if r.below(6) == 0 { 30.0 } else { 0.0 },
         collapse: r.below(3) == 0,

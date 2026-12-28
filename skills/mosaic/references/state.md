@@ -242,7 +242,7 @@ A build for the web writes `404.html` (the view of `/*rest`), and with `site` al
 
 `Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once. All three come true when the handler has ended, so `router.path` is still the old place in the next line.
 
-A `Scroll` around the `Router` stays where it is when the page changes. With `key router.path { Scroll(fill: true) { Router() } }` each page begins at its top.
+A `Scroll` with `Router()` in its block begins at the top for each new page, and is at the old place after going back or forward. `SidebarLayout` does the same. If your own component gets the page as `children`, write `PageScroll(fill: true) { children }` for it. `Link("Prices", href: "#prices")` and `router.push("/tea#prices")` lead to the view with `id: "prices"`.
 
 ## What stays after closing
 

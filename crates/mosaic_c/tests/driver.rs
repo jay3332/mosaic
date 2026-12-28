@@ -160,13 +160,15 @@ fn several_can_build_the_same_at_once() {
                     program: &program,
                 };
                 build.run().unwrap_or_else(|e| panic!("{e}"));
-                assert_eq!(
-                    Command::new(program)
-                        .output()
-                        .expect("the program runs")
-                        .stdout,
-                    b"3 c\n"
-                );
+                // While another thread starts a process, that one has this file open for writing for a moment.
+                let ran = (0..200).find_map(|_| match Command::new(&program).output() {
+                    Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                        None
+                    }
+                    ran => Some(ran.expect("the program runs")),
+                });
+                assert_eq!(ran.expect("a program that nobody writes").stdout, b"3 c\n");
             });
         }
     });

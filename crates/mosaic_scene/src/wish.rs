@@ -17,7 +17,7 @@ pub(crate) struct Wish {
     goal: ScrollGoal,
     /// For a distance, counted from the start side and the top.
     to: Point,
-    /// The `id` of a view.
+    /// The `id` of a view. With a distance, it is only for as long as there is no such view.
     name: Str,
     align: ScrollAlign,
 }
@@ -138,12 +138,11 @@ impl Scene {
                         Axis::Vertical | Axis::Both => content.height > view.height + NEAR,
                     }
                 }
-                ScrollGoal::At | ScrollGoal::Nowhere | ScrollGoal::Item => {
+                _ if !wish.name.as_str().is_empty() => self.item_of(ix, wish).is_some(),
+                ScrollGoal::Item => false,
+                ScrollGoal::At | ScrollGoal::Nowhere => {
                     let to = self.place_of_wish(ix, wish);
-                    to.is_some_and(|to| {
-                        wish.goal == ScrollGoal::Item
-                            || near(to.x, scroll.offset.x) && near(to.y, scroll.offset.y)
-                    })
+                    to.is_some_and(|to| near(to.x, scroll.offset.x) && near(to.y, scroll.offset.y))
                 }
             };
             if is_there {
@@ -162,6 +161,9 @@ impl Scene {
             ScrollGoal::Start if axis == Axis::Horizontal => Point::new(0.0, now.y),
             ScrollGoal::Start => Point::new(now.x, 0.0),
             ScrollGoal::End => scroll.end(axis, rtl),
+            ScrollGoal::At if self.item_of(ix, wish).is_some() => {
+                self.offset_for_item(ix, self.item_of(ix, wish)?, wish.align)
+            }
             ScrollGoal::At | ScrollGoal::Nowhere => Point {
                 x: match axis {
                     Axis::Vertical => now.x,
@@ -173,11 +175,16 @@ impl Scene {
                     _ => wish.to.y,
                 },
             },
-            ScrollGoal::Item => {
-                let item = self.named_in(ix, &wish.name)?;
-                self.offset_for_item(ix, item, wish.align)
-            }
+            ScrollGoal::Item => self.offset_for_item(ix, self.item_of(ix, wish)?, wish.align),
         })
+    }
+
+    /// The view that a wish names, if it is there.
+    fn item_of(&self, ix: u32, wish: &Wish) -> Option<u32> {
+        if wish.name.as_str().is_empty() {
+            return None;
+        }
+        self.named_in(ix, &wish.name)
     }
 
     /// The first view with an `id` in a scroll. What is in a layer isn't in it.

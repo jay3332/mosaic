@@ -100,7 +100,8 @@ typedef uint64_t bits_of_exact;
 static exact product(exact a, exact b) { return (exact)((bits_of_exact)a * (bits_of_exact)b); }
 #define WHOLE(S, T, Least, Greatest, Bits) \
   static void whole_##S(T a, T b) { \
-    exact x = a, y = b, r; \
+    volatile exact x = a, y = b; /* GCC 12 believes that setjmp could lose them */ \
+    exact r; \
     r = x + y; \
     if (r < (exact)(Least) || r > (exact)(Greatest)) STOPS("int.overflow", mos_add_##S(a, b, 0)); \
     else CHECK(mos_add_##S(a, b, 0) == r, "%lld + %lld", (long long)a, (long long)b); \

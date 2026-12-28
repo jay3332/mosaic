@@ -78,7 +78,9 @@ fn numbers_lie_in_the_struct() {
 #[test]
 fn a_loop_checks_its_indexes_once() {
     let text = made(SOURCE);
-    let table = text.split("_table(").last().expect("the function");
+    let (_, table) = text
+        .rsplit_once("_table(")
+        .unwrap_or_else(|| panic!("no function in {text}"));
     let table = table.split("\n}\n").next().expect("its end");
     // Once in front of the loop for both, and in the loop that runs if they don't fit.
     assert!(table.contains("if (mos_span_within("), "{table}");

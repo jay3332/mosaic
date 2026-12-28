@@ -538,7 +538,8 @@ impl<'p> Gen<'p> {
                     Some(html) if is_anchor => {
                         let base = self.options.base_path.trim_end_matches('/');
                         let there = href.as_str().trim();
-                        let there = if is_inside {
+                        // A part of this page is the same wherever the program lives.
+                        let there = if is_inside && !there.starts_with('#') {
                             format!("{base}{there}")
                         } else {
                             there.to_owned()

@@ -804,9 +804,15 @@ impl<'a> Body<'_, 'a> {
         // `enter` is a key in a field, and the pointer elsewhere.
         let named = foreign(text, Place::Event);
         let here = named.filter(|found| found.fix.is_none() || has(found.write));
+        // What only other components have says nothing about this one.
+        let is_elsewhere = |write: &str| {
+            let name = Symbol::new(write.split('(').next().unwrap_or(write));
+            !write.is_empty() && call.sig.event(name).is_none() && call.every.event(name).is_none()
+        };
         let found = here
             .or_else(|| foreign(&format!("mouse_{text}"), Place::Event))
-            .or(named);
+            .or(named)
+            .filter(|found| !found.hint.is_empty() || !is_elsewhere(found.write));
         if close.is_none()
             && let Some(found) = found
         {
@@ -824,7 +830,7 @@ impl<'a> Body<'_, 'a> {
                     name.span,
                     found.write,
                 );
-            } else if !found.write.is_empty() {
+            } else if !found.write.is_empty() && !is_elsewhere(found.write) {
                 diagnostic = diagnostic.note(format!("here it is written as `{}`", found.write));
             }
             if !found.hint.is_empty() {
