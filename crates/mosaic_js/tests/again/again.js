@@ -37,7 +37,9 @@ const server = http.createServer((request, response) => {
   const versions = process.argv.slice(2);
   await says(versions[0]);
   for (version = 1; version < versions.length; version++) {
-    await page.evaluate(() => { dispatchEvent(new Event('mosaic:leave')); setTimeout(() => location.reload()) });
+    await page.evaluate(() => { window.isOld = true; dispatchEvent(new Event('mosaic:leave')); setTimeout(() => location.reload()) });
+    // The old page can say the same as the new one.
+    await page.waitForFunction(() => !window.isOld);
     await says(versions[version]);
     // The last one starts twice: with the old state, which ends it, and without.
     if (version < versions.length - 1) assert.strictEqual(await page.evaluate(() => document.activeElement.textContent.trim()), 'two', 'the focus stays with its item');
