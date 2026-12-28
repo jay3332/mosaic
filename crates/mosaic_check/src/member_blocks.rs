@@ -451,6 +451,7 @@ impl<'a> Checker<'a> {
                         continue;
                     }
                     // The IR has no constants with type parameters, but functions with them.
+                    let from = self.obligations.len();
                     let ret = match &ast.ty {
                         Some(ty) => self.written(ty, &scope),
                         None if of_trait => self.type_from_trait(block, ast.name.name),
@@ -465,6 +466,8 @@ impl<'a> Checker<'a> {
                             TypeTable::ERROR
                         }
                     };
+                    let mut generics = generics.clone();
+                    self.settle(from, &mut generics);
                     let func = self.value_func(
                         Symbol::new(&type_name),
                         ast.name,
@@ -472,7 +475,7 @@ impl<'a> Checker<'a> {
                         def,
                         exported,
                         Source::Value(&ast.value),
-                        generics.clone(),
+                        generics,
                         None,
                         ret,
                     );

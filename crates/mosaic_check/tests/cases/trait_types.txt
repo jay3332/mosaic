@@ -205,3 +205,18 @@ func g<T>(x: List<T>) -> T = x.sum()
 ## a sign that the bounds don't ask for
 func twice<T>(x: T) -> T = x + x
 func scaled<T>(x: T, by: float) -> T = x * by
+
+## a constant of an extension knows the traits of its type parameters
+trait Shelter {
+  const best: Self
+}
+extend int: Shelter {
+  const best = 3
+}
+struct Pair<A: Shelter, B: Shelter> { a: A, b: B }
+extend<A: Shelter, B: Shelter> Pair<A, B>: Shelter {
+  const best: Pair<A, B> = Pair(A.best, B.best)
+}
+extend<A: Shelter, B: Shelter> Pair<A, B> {
+  const other: Pair<A, B> = Pair(A.best, B.best)
+}
