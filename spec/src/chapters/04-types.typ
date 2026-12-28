@@ -736,7 +736,7 @@ trait Parted<By = Self> {
   func /(by: By) -> Output
 }
 
-extend Duration: Parted<float> { }
+extend Duration: Parted<float> {}
 extend Duration: Parted { type Output = float }
 func halved<T: Parted<float>>(x: T) -> T.Output = x / 2.0
 ```
@@ -785,7 +785,7 @@ struct Velocity {
   y: float
   func +(other: Velocity) -> Velocity = Velocity(x + other.x, y + other.y)
 }
-extend Velocity: Add { }
+extend Velocity: Add {}
 
 /// `by` is the part of the way from `a` to `b`.
 func mixed<T: Add + Subtract + Multiply<float, Output = T>>(a: T, b: T, by: float) -> T = a + (b - a) * by

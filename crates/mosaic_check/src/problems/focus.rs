@@ -18,7 +18,6 @@ use crate::text::list_of_names;
 
 /// The `id`s of the views that belong to a component.
 struct Ids<'p> {
-    program: &'p Program,
     is_made: &'p dyn Fn(CompId) -> bool,
     known: Vec<Symbol>,
     /// There can be others.
@@ -43,9 +42,8 @@ fn text_of(e: &Expr) -> Option<Symbol> {
 }
 
 impl<'p> Ids<'p> {
-    fn of(program: &'p Program, is_made: &'p dyn Fn(CompId) -> bool, comp: CompId) -> Self {
+    fn of(program: &Program, is_made: &'p dyn Fn(CompId) -> bool, comp: CompId) -> Self {
         let mut ids = Self {
-            program,
             is_made,
             known: Vec::new(),
             is_open: false,

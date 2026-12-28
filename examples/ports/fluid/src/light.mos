@@ -18,7 +18,7 @@ export struct Light {
   func *(factor: float) -> Light = Light(red * factor, green * factor, blue * factor)
 }
 
-export extend Light: Amount { }
+export extend Light: Amount {}
 
 /// `hsv_to_rgb` of the original: a hue, how colorful and how bright, all from 0 to 1.
 export func light(hue: float, saturation: float, value: float) -> Light {

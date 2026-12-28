@@ -12,8 +12,7 @@ export func display(dye: Field<Light>, settings: Settings, aspect: float, grid: 
   let smoke = dye.fitted(grid)
   let texel = (1.0 / float(grid.width * grid.width) + 1.0 / float(grid.height * grid.height)).sqrt()
   let rays = if settings.sunrays { sunrays(dye, settings, aspect).fitted(grid) } else { grid.filled(1.0) }
-  let glow =
-    if settings.bloom { bloom(dye, settings, aspect).fitted(grid) } else { grid.filled(Light.zero) }
+  let glow = if settings.bloom { bloom(dye, settings, aspect).fitted(grid) } else { grid.filled(Light.zero) }
   return smoke.around((left, right, top, bottom, at) => {
     let shade = if settings.shading { shaders.shading(left, right, top, bottom, texel) } else { 1.0 }
     let halo = glow.cells[at]

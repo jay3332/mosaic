@@ -163,8 +163,7 @@ impl<'a> Checker<'a> {
         known
     }
 
-    /// Those that a module is told of in place of values that are written out. What every program has says nothing about its look, and a
-    /// package with a look of its own isn't told of `Base`.
+    /// Those that a module is told of in place of values that are written out. A package with a look of its own isn't told of `Base`.
     pub fn tokens_of_look(&self, module: ModuleId, group: Symbol) -> Vec<(Symbol, TokenId)> {
         let mut known = self.known_tokens(module, group);
         if !self.is_strict() {
@@ -177,15 +176,13 @@ impl<'a> Checker<'a> {
         if has_look && !has_base {
             known.retain(|(_, id)| self.has_token(module, *id, false));
         }
-        let plain = self.library_theme(PLAIN);
-        let is_plain = |id: TokenId| {
-            let declared_by = &self.tokens.infos[id].declared_by;
-            plain.is_some_and(|plain| declared_by.contains(&plain))
-        };
-        if known.iter().all(|(_, id)| is_plain(*id)) {
-            known.clear();
-        }
         known
+    }
+
+    /// Whether every program has a token.
+    pub fn is_plain_token(&self, id: TokenId) -> bool {
+        let declared_by = &self.tokens.infos[id].declared_by;
+        (self.library_theme(PLAIN)).is_some_and(|plain| declared_by.contains(&plain))
     }
 
     fn knows_token(&self, module: ModuleId, id: TokenId) -> bool {

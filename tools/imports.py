@@ -108,8 +108,10 @@ class Text:
 class Program:
     """Files that are checked together. `files` has the texts by their names."""
 
-    def __init__(self, place, files):
+    def __init__(self, place, files, is_shown=False):
         self.place, self.files = place, files
+        # People read it: a part of a program stays as it is, and what was formatted is formatted again.
+        self.is_shown = is_shown
         self.count, self.left = 0, []
 
     def settle(self, options):
@@ -117,14 +119,19 @@ class Program:
         with tempfile.TemporaryDirectory() as folder:
             is_package = len(self.files) > 1 or "main.mos" not in self.files
             what = Path(folder) if is_package else Path(folder, "main.mos")
-            for _ in range(100):
+            place = lambda name: Path(folder, "src", name) if is_package and name.endswith(".mos") else Path(folder, name)
+            is_formatted = False
+            for turn in range(100):
                 for name, text in self.files.items():
-                    path = Path(folder, "src", name) if is_package and name.endswith(".mos") else Path(folder, name)
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    path.write_text(text.read(), encoding="utf-8")
+                    place(name).parent.mkdir(parents=True, exist_ok=True)
+                    place(name).write_text(text.read(), encoding="utf-8")
                 if is_package and "mosaic.toml" not in self.files:
                     Path(folder, "mosaic.toml").write_text('name = "example"\nversion = "1.0.0"\n', encoding="utf-8")
                 found = checked(what, options)
+                if self.is_shown and turn == 0:
+                    if any(one["code"].startswith("syntax.") for one in found):
+                        return self
+                    is_formatted = formatted(what, options, "--check")
                 edits = {} if options.list else wanted(found, options)
                 if not edits:
                     break
@@ -134,8 +141,18 @@ class Program:
                     if lines:
                         self.files[name].add_last_lines(lines)
                     self.count += 1
+            if is_formatted and self.count and formatted(what, options):
+                for name in self.files:
+                    if name.endswith(".mos"):
+                        self.files[name].chars = Text.plain(place(name).read_text(encoding="utf-8")).chars
             self.left = of_names(found)
         return self
+
+
+def formatted(path, options, *more):
+    """Formats a program. Says whether that worked, or with `--check`, whether it was formatted before."""
+    command = [options.mosaic, "fmt", *more, str(path)]
+    return subprocess.run(command, capture_output=True, check=False).returncode == 0
 
 
 def checked(path, options):
@@ -247,7 +264,7 @@ def embedded(path, options):
             name, part = found[2], Text.plain(found[3])
             add(*found.span(3), part)
             if not name or package is None or name in package.files:
-                program = Program(f"{path}:{line(found.start())}", {})
+                program = Program(f"{path}:{line(found.start())}", {}, is_shown=True)
                 programs.append(program)
                 package = program if name else None
             (package or programs[-1]).files[name.removeprefix("src/") or "main.mos"] = part

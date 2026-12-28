@@ -17,6 +17,9 @@ func half() -> float = size_of(Net(w: 1))
 func box() -> List<string> = again(Box("a"))
 func text() -> string = shown(Box(2), items => "${items.count}")
 func all(nets: List<Net>) -> List<int> = nets.map(size_of)
+>> warning trait.parameter 2:14 `P`: a type can have `Puzzle` only once, so `P` follows from it
+>>   2:24 `size`: no type can have two members with this name
+>>   note: write `type P` in the trait and `type P = …` in each `extend`; for `T: Puzzle` it is `T.P` then
 
 ## A struct, a component and a member of an extend
 
@@ -36,6 +39,9 @@ component Board<P, S: Puzzle<P>> {
 }
 
 component Shown { Board(puzzle: Net(w: 3), label: n => "$n") }
+>> warning trait.parameter 2:14 `P`: a type can have `Puzzle` only once, so `P` follows from it
+>>   2:24 `size`: no type can have two members with this name
+>>   note: write `type P` in the trait and `type P = …` in each `extend`; for `T: Puzzle` it is `T.P` then
 
 ## One after the other
 
@@ -48,6 +54,12 @@ extend Ana: Player<Net> { func puzzle() -> Net = net }
 
 func size<P, S: Puzzle<P>, A: Player<S>>(of: A) -> P = of.puzzle().size()
 func ana() -> int = size(Ana(net: Net(w: 1)))
+>> warning trait.parameter 2:14 `P`: a type can have `Puzzle` only once, so `P` follows from it
+>>   2:24 `size`: no type can have two members with this name
+>>   note: write `type P` in the trait and `type P = …` in each `extend`; for `T: Puzzle` it is `T.P` then
+>> warning trait.parameter 3:14 `S`: a type can have `Player` only once, so `S` follows from it
+>>   3:24 `puzzle`: no type can have two members with this name
+>>   note: write `type S` in the trait and `type S = …` in each `extend`; for `T: Player` it is `T.S` then
 
 ## Other arguments are for the type that follows
 
@@ -61,6 +73,9 @@ func whole(n: int) -> bool = same(to: n, of: Net(w: 1.0))
 func literal() -> bool = same(to: 1, of: Net(w: 1.0))
 func both(n: int) -> bool = either(to: n, other: n, of: Net(w: 1.0))
 func wrong() -> bool = same(to: "1", of: Net(w: 1.0))
+>> warning trait.parameter 2:14 `P`: a type can have `Puzzle` only once, so `P` follows from it
+>>   2:24 `size`: no type can have two members with this name
+>>   note: write `type P` in the trait and `type P = …` in each `extend`; for `T: Puzzle` it is `T.P` then
 >> type.mismatch 11:33 `"1"`: this is a `string`, and a `float` is expected
 >>   fix (likely): write it without quotes: 11:33 `"1"` -> `1`
 
@@ -76,6 +91,9 @@ func start<P, S: Puzzle<P>>(on: S, with: P) -> int = on.size(with)
 func played() -> int = play(Net(w: 1))
 func written() -> int = play<int, Net>(Net(w: 1))
 func started() -> int = start(Net(w: 1), with: "a")
+>> warning trait.parameter 2:14 `P`: a type can have `Puzzle` only once, so `P` follows from it
+>>   2:24 `size`: no type can have two members with this name
+>>   note: write `type P` in the trait and `type P = …` in each `extend`; for `T: Puzzle` it is `T.P` then
 >> type.unknown 9:24 `play`: nothing in this call says what `P` is
 >>   note: `Net` has `Puzzle<int>` and `Puzzle<string>`, so `P` doesn't follow from it
 
@@ -88,6 +106,9 @@ func size_of<P, S: Puzzle<P>>(of: S) -> P = of.size()
 func net() -> int = size_of(Net(w: 1))
 func number() -> int = size_of(1)
 func any<T>(of: T) -> int = size_of(of)
+>> warning trait.parameter 2:14 `P`: a type can have `Puzzle` only once, so `P` follows from it
+>>   2:24 `size`: no type can have two members with this name
+>>   note: write `type P` in the trait and `type P = …` in each `extend`; for `T: Puzzle` it is `T.P` then
 >> generic.bound 6:21 `size_of`: `size_of` needs a type with the trait `Puzzle<int>` for `S`, and `Net` doesn't have it
 >>   note: `extend Net: Puzzle<int> { … }` gives it
 >> generic.bound 7:24 `size_of`: `size_of` needs a type with the trait `Puzzle<int>` for `S`, and `int` doesn't have it
@@ -109,6 +130,9 @@ struct Net { w: int }
 extend Net: Puzzle<int> { func size() -> int = w }
 func size_of<P, S: Puzzle<P>>(of: S) -> P = of.size()
 func net() -> float = size_of<float, Net>(Net(w: 1))
+>> warning trait.parameter 2:14 `P`: a type can have `Puzzle` only once, so `P` follows from it
+>>   2:24 `size`: no type can have two members with this name
+>>   note: write `type P` in the trait and `type P = …` in each `extend`; for `T: Puzzle` it is `T.P` then
 >> generic.bound 6:23 `size_of`: `size_of` needs a type with the trait `Puzzle<float>` for `S`, and `Net` doesn't have it
 >>   note: `extend Net: Puzzle<float> { … }` gives it
 
@@ -124,6 +148,9 @@ func size<P, S: Puzzle<P>, A: Missing9<S>>(of: A) -> int = 0
 func b() -> int = size(Net(1))
 component Frame { property children: Missing9; Box { children } }
 component Page { Frame() }
+>> warning trait.parameter 1:14 `P`: a type can have `Puzzle` only once, so `P` follows from it
+>>   1:24 `size`: no type can have two members with this name
+>>   note: write `type P` in the trait and `type P = …` in each `extend`; for `T: Puzzle` it is `T.P` then
 >> name.unknown 5:21 `Missing9`: there is no type `Missing9` here
 >> name.unknown 6:25 `Missing9`: there is no type `Missing9` here
 >> name.unknown 8:31 `Missing9`: there is no trait `Missing9` here

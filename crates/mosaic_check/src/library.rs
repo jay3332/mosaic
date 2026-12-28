@@ -579,7 +579,7 @@ pub(crate) fn meant_module(word: &str) -> Option<&'static str> {
 }
 
 /// The name of an item in its public module, by the one in its file.
-pub(crate) fn name_in(module: &str, name: &'static str) -> &'static str {
+pub fn name_in<'a>(module: &str, name: &'a str) -> &'a str {
     let mut renamed = RENAMED.iter();
     let found = renamed.find(|(of, before, _)| (*of, *before) == (module, name));
     found.map_or(name, |(.., now)| now)

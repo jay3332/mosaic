@@ -4,7 +4,7 @@ Status: working
 Updated: 2026-12-28 14:32 UTC
 Paths: crates/mosaic_check, crates/mosaic_ir, crates/mosaic_tools/src/{diff,docs,fix,stage}, crates/mosaic_lsp/src, crates/mosaic_fuzz/src, places that read themes and services by name in mosaic_js, mosaic_c, mosaic_interp and mosaic_prove, docs/work/small-prelude.md
 
-By the ninth machine, for [small-prelude.md](../small-prelude.md). `origin/prelude-base` is merged on top of `local/both-next`. **No Rust of this state was compiled, and no test was run.**
+By the ninth machine, for [small-prelude.md](../small-prelude.md). `origin/prelude-base` is merged on top of `local/both-next`. The state `c65b4bfdb` compiled on GitHub at the first attempt and is in `local/both-next`. **What came after it isn't compiled yet**: `mosaic docs std`, the import in `mosaic bind`, and `Plain` hidden without the variable.
 
 ## Done
 
@@ -14,21 +14,24 @@ By the ninth machine, for [small-prelude.md](../small-prelude.md). `origin/prelu
 - **Step 2, only with `MOSAIC_PRELUDE=small`:**
   - A template is found beside its component. For `a.b`, the nearest `a` with a member `b` counts, and own names come before groups of tokens.
   - `style.literal` doesn't name tokens of `Base` in a package with a look of its own.
-  - Fixes for names of other languages write their import too.
-  - Editor: modules after `import std.`, names of the library with their import, "Add all missing imports", and in hover the module of a name.
-  - `mosaic docs` says how a name is reached, and random programs get their imports.
+  - A theme without `Base` can have a token with the name and another type than one of `Base`. The program has both, as `space.md` and `kit/space.md`.
+  - Every fix gets the imports for what it writes, in one place: `fix_imports.rs`.
+  - Editor: modules after `import std.`, names of the library with their import, templates after `use` too, "Add all missing imports", and in hover the module of a name.
+  - `mosaic docs` says how a name is reached. `mosaic docs std` lists the modules, and `mosaic docs std.ui` what is in one.
+  - `mosaic bind` writes `import std.binary.{Bytes}` if it writes `Bytes`. Random programs get their imports.
 - New cases: `own_names.txt`, `template_home.txt`, `bare.txt`.
 
 ## Missing
 
-- The expected messages of `cases/std_modules.txt` and `cases/offered_names.txt`. They were never written, so `golden` has to fail there. By reading, that is the test that failed on the branch.
-- Step 2: `theme.contrast_used`; a token of one's own with the name and another type than one of `Base`; the completion behind `use`, which offers `Outline` without its import; fixes in other places than `names.rs`; `mosaic docs std`; the template `bare` and imports in the other templates of `mosaic new`; `import std.binary.{Bytes}` in what `mosaic bind` writes.
-- Moving examples, site, texts and the specification: `tools/imports.py` needs a command that was built from this state.
+- The expected messages of `cases/std_modules.txt` and `cases/offered_names.txt`, which need `UPDATE=1`.
+- Step 2: `theme.contrast_used`, which waits for step 3. In a package that has a token of its own beside one of `Base`, code of a theme that does extend `Base` gets the own one too.
+- The templates of `mosaic new` are in the branch `local/prelude-moved`, with `bare`: they are right in both forms, so there is no second set of them.
+- The editor has no tests with the variable, since its sessions have no way to set it.
 
 ## Other than in the plan
 
 - 26 modules in place of 20, and 27 with `std.prelude`, for the names that came later.
-- Without the variable, four things aren't as before: `import std.ui.{…}` works; `import std.ui.Button` gets another message; `Plain` is a theme more, so numbers of themes behind it can move; and in a file with a plain comment at its top, the editor can put an import at another line.
+- Without the variable, four things aren't as before: `import std.ui.{…}` works; `import std.ui.Button` gets another message; the program has the theme `Plain` more, which nothing names; and in a file with a plain comment at its top, the editor can put an import at another line.
 - Without the variable the usual dark theme stays `BaseDark`. With it, it is the dark form of `Plain`.
 - `Base` still has all its tokens and doesn't extend `Plain`. `File` in `markdown.mos` keeps its name, and `std.markdown` calls it `Document`. Both change with step 3.
 - `theme.contrast_used` waits for step 3: its example in `codes` and its random mistake are checked without the variable, where it can't come up.
@@ -44,9 +47,15 @@ By the ninth machine, for [small-prelude.md](../small-prelude.md). `origin/prelu
 
 ## How it was tested
 
-`rustfmt` reads all changed files, and no type got two methods with one name. A script over the tables found one home for each export. The new cases went through a finished command of before, without their imports from `std.ui`: what it said is explained by today's rules, or was corrected. It doesn't know the new rules.
+**Without the variable** (`mosaic check --json` and `mosaic test --json` of every package and single file in the repository, and `mosaic docs` with 49 questions):
 
-**Where the Rust may not compile:** `body/names.rs` (`has_member`), `body/members.rs` (`module_or_group`), `templates.rs`, `names.rs` (`imports_of`), `imports.rs` and `imports/public.rs` in `mosaic_check`; `completion/{imports,values,mod}.rs` and `actions.rs` in `mosaic_lsp`; `fix.rs` and `docs/show.rs` in `mosaic_tools`; every `Service { … }` made by hand, which has a new field.
+| Compared | Result |
+|---|---|
+| `17a9a3c14` with `both-next` before it | 444 of 444 the same in both; the web builds of 5 examples too |
+| `c65b4bfdb` with `beff86c41` | 444 of 451 the same in both. The other 7 use what came in between, `Ratio.of`, `Key.types`, `key e { … }` and an event that `on open` passes on, so the older command refuses them |
+| `mosaic docs` | The same but for `Plain`, which was in the list of tokens. It is hidden now |
+
+**With the variable:** see `local/prelude-moved`.
 
 **To run:**
 

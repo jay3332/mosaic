@@ -17,9 +17,11 @@ func b<T>(value: T) -> int = value.hash()
 func c<T: Equatable>(value: T) -> int = value.hash()
 >> type.unknown_member 2:30 `hash`: `Button` has no member `hash`
 >> type.unknown_member 3:36 `hash`: `T` has no member `hash`
->>   note: nothing is known about `T`, except what a bound says: `T: Comparable`
+>>   note: the trait `Hashed` has it
+>>   fix (likely): ask for it with the bound `T: Hashed`: 3:9 `` -> `: Hashed`
 >> type.unknown_member 4:47 `hash`: `T` has no member `hash`
->>   note: nothing is known about `T`, except what a bound says: `T: Comparable`
+>>   note: the trait `Hashed` has it
+>>   fix (likely): ask for it with the bound `T: Hashed`: 4:20 `` -> ` + Hashed`
 
 ## a function of one's own goes first
 struct File { hash: string }
