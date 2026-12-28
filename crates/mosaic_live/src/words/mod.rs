@@ -67,6 +67,8 @@ pub enum Act {
         /// 2 for a double click.
         times: u8,
     },
+    /// Presses a view with the secondary button of the mouse.
+    ContextMenu(u64),
     /// Puts the mouse on a view.
     Hover(u64),
     /// Gives a view the focus.

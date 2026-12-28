@@ -479,7 +479,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "try",
         about: "Uses a program as a person would, and shows what each action changes",
-        details: "Actions have `;` or a line end between them: `click button \"Save\"`, `double_click`, `hover`, `focus`, \
+        details: "Actions have `;` or a line end between them: `click button \"Save\"`, `double_click`, `context_menu`, `hover`, `focus`, \
                   `type \"New item\" \"Buy milk\"`, `press shift+tab`, `shortcut s`, `drag slider \"Volume\" 100,0`, `scroll list 300`, \
                   `wait 1s`, `resize 390x844`, `back`, and `set count 3` for a property.\n\n\
                   A view is named by its role and what it is called, by one of both, or by `#id`. A number after it takes one of several: \

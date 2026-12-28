@@ -40,4 +40,3 @@ Each has a test in its file that fails without the repair, but for three things 
 - `mosaic tree` reports the contrast of what a `Popover` covers in part: "The outline of TextInput has a contrast of 1:1", for a field that is fine without it.
 - `mosaic tree` says that the chips of a `ChipField` can't be reached with the keyboard when its text is below the edge of the window. The arrow keys reach them.
 - `mosaic tree` says "listens to `pointer_down`, but can't be reached with the keyboard" for a `SwipeRow` without actions.
-- `mosaic try` has no action for the right button, and tests have none either. Only the key for menus opens a `Menu(at_pointer: true)` there: `press menu`, and `view.press(.menu)`.
