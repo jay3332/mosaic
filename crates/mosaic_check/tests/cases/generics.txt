@@ -402,3 +402,10 @@ func main() { print(User(1).key()) }
 >> trait.missing_function 3:36 `int`: the result of `key` must be `string`
 >>   1:20 `key`: `Keyed.key` is declared here
 >>   fix (likely): change it to `string`: 3:36 `int` -> `string`
+
+## a sum of things that are no numbers
+struct Sale { name: string, amount: float }
+func total(of: List<Sale>) -> float = of.sum()
+>> generic.missing 2:42 `sum`: `sum` needs the trait `Summable`, which `Sale` doesn't have
+>>   note: `extend Sale: Summable { … }` gives it
+>>   note: `map(x => x.amount).sum()` adds up one part of each
