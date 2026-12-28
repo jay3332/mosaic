@@ -97,6 +97,29 @@ pub trait Platform: Any {
     /// Shows a line from `print` to whoever develops the program.
     fn print(&mut self, line: &str);
 
+    /// The name that the program was called by, and its arguments. There are none for a program that isn't for the command line.
+    fn arguments(&self) -> Vec<Str> {
+        Vec::new()
+    }
+
+    /// Whether something is so on the command line: the case of the library's `Fact` with this number.
+    fn is_so(&self, fact: u32) -> bool {
+        let _ = fact;
+        false
+    }
+
+    /// Writes to standard output, or to standard error for a complaint. The text has its line breaks. Without a command line, whoever develops
+    /// the program sees it.
+    fn write(&mut self, text: &str, is_complaint: bool) {
+        let _ = is_complaint;
+        self.print(text.strip_suffix('\n').unwrap_or(text));
+    }
+
+    /// The program for the command line is done, and has given its code.
+    fn finish(&mut self, code: u8) {
+        let _ = code;
+    }
+
     /// `matches_picture` in a test: compares what is on the screen with a picture that was approved. `file` has the call. See
     /// [`compare_picture`].
     fn matches_picture(
@@ -219,6 +242,8 @@ pub enum Request {
     },
     /// Reads the clipboard. The answer is [`Answer::Text`].
     ReadClipboard,
+    /// Reads from standard input what comes next, up to the end of a line. The answer is [`Answer::Text`], and nothing at the end.
+    ReadInput,
     /// Calls an `async` function of a foreign library. The answer is [`Answer::Foreign`].
     Foreign {
         /// Which one.

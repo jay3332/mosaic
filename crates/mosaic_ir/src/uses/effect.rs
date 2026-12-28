@@ -307,6 +307,7 @@ fn intrinsic(name: &str) -> Effect {
     const QUIET: &[&str] = &[
         "canvas.",
         "child.",
+        "cli.",
         "clipboard.",
         "clock.",
         "files.",

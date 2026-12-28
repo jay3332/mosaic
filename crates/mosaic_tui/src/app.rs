@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use mosaic_abi::Address;
 use mosaic_scene::{Ask, Frame, Input, Point, Scene, Size as PxSize};
 use mosaic_text::{Cells, FontDb};
 
@@ -371,12 +370,9 @@ impl Shell {
     }
 
     /// Opens an address in the program that the person prefers for it. Only `http`, `https`, `mailto`, `tel` and `sms`
-    /// are allowed, because content may choose the address: see [`Address`]. False when it isn't or nothing can open it, as through SSH.
+    /// are allowed, because content may choose the address: see [`mosaic_abi::Address`]. False when it isn't or nothing can open it, as through SSH.
     pub fn open_url(&mut self, url: &str) -> bool {
-        let Some(Address::Outside(url)) = Address::read(url) else {
-            return false;
-        };
-        sys::open_url(&url.replace(' ', "%20"))
+        crate::open_url(url)
     }
 
     /// What the person prefers. [`Notice::Appearance`] tells when it changes.

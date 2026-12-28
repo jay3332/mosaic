@@ -14,7 +14,8 @@
 //! - `func.once(work: () -> T) -> () -> T` gives a function with the same result that works it out at the first call and remembers it. To give
 //!   back `work` itself is right too, and only slower. [`crate::background`] makes calls of it.
 //!
-//! `system.platform` is the only function of a service without effects, because it is fixed when the program is built.
+//! `system.platform`, `cli.given` and `cli.fact` are the only functions of services without effects, because what they say never changes while the
+//! program runs.
 
 use crate::Func;
 
@@ -71,6 +72,8 @@ const TOTAL: &[&str] = &[
     "char.from_code",
     "char.is_letter",
     "char.is_space",
+    "cli.fact",
+    "cli.given",
     "color.alpha",
     "color.blue",
     "color.chroma",
@@ -189,6 +192,7 @@ const TOTAL: &[&str] = &[
     "set.insert",
     "set.remove",
     "set.to_list",
+    "shape_of",
     "storage_problem",
     "string.cells",
     "string.chars",

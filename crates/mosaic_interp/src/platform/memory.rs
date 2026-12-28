@@ -270,6 +270,7 @@ impl Platform for Memory {
                 _ => Sharing::Cancelled,
             }),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
+            Request::ReadInput => Answer::Text(None),
             Request::Foreign {
                 function,
                 arguments,

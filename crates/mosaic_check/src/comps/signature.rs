@@ -610,7 +610,7 @@ impl<'a> Checker<'a> {
 
     /// A function, `watch` or `mount` of a component needs something, so the component has it too, but only under the name
     /// that it has there.
-    fn also_consume(&mut self, comp: CompId, name: Ident, what: Needed) {
+    pub fn also_consume(&mut self, comp: CompId, name: Ident, what: Needed) {
         if what == Needed::Error || self.comps[comp].consumed.iter().any(|c| c.what == what) {
             return;
         }

@@ -2,9 +2,10 @@
 
 /// The modules that need it, and the names that they have in an import. The names in most of them are too common to be known
 /// everywhere, such as `parse`, and nobody wants to be offered every icon twice.
-const IMPORTED: [(&str, &str); 3] = [
+const IMPORTED: [(&str, &str); 4] = [
     ("code", "ui.code"),
     ("markdown", MARKDOWN),
+    ("std.cli", CLI),
     ("std.icons.all", "icons.all"),
 ];
 
@@ -13,6 +14,9 @@ pub(crate) const ASSET_MEMBERS: &str = "core.asset";
 
 /// The module with `markdown.files`, which the checker does a part of.
 pub(crate) const MARKDOWN: &str = "ui.markdown";
+
+/// The module that programs for the command line are run with.
+pub(crate) const CLI: &str = "core.cli";
 
 /// How a program gets at what a module of the library exports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

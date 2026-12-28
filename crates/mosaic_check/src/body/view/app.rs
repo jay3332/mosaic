@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    BlockId, Cell, CellId, CellKind, CompId, CompKind, Expr, ExprKind, Prop, Provided, ServiceId,
-    TypeTable,
+    BlockId, Cell, CellId, CellKind, CompId, CompKind, CompUse, Expr, ExprKind, FuncId, Prop,
+    Provided, ServiceId, Ty, TyId, TypeTable, View,
 };
 use mosaic_syntax::ast::{self, Ident};
 
@@ -80,6 +80,103 @@ impl<'a> Checker<'a> {
         body.route_view(view);
         body.end_names(0);
         comp
+    }
+
+    /// Makes the component that runs a function when it opens, for `run = main`. `None` if it isn't one that can be run, which was reported.
+    pub fn program_content(
+        &mut self,
+        app: Symbol,
+        setting: Ident,
+        module: ModuleId,
+        value: &'a ast::Expr,
+    ) -> Option<CompId> {
+        let func = self.func_to_run(value, module);
+        let is_async = match (&value.kind, func) {
+            (ast::ExprKind::Lambda(lambda), _) => lambda.is_async,
+            (_, Some(func)) => self.sig(func).is_async,
+            _ => true,
+        };
+        let params = vec![self.ty(Ty::List(TypeTable::STR))];
+        if let Some(func) = func {
+            let sig = self.sig(func);
+            let given: Vec<TyId> = sig.params.iter().map(|p| p.ty).collect();
+            let is_wrong = given != params || sig.ret != TypeTable::INT;
+            let mut types = given.iter().chain([&sig.ret]);
+            if types.any(|ty| self.has_error(*ty)) {
+                return None;
+            }
+            if is_wrong {
+                let name = sig.name;
+                let declared = self.program.funcs[func].span;
+                self.report(
+                    Diagnostic::error(
+                        "app.run",
+                        value.span,
+                        format!("`run` needs a function that takes the arguments and gives the exit code, and `{name}` is another one"),
+                    )
+                    .label(declared, "this one")
+                    .note(format!("`func {name}(args: List<string>) -> int`, or an `async` one")),
+                );
+                return None;
+            }
+        }
+        let comp = self.part_of_app(app, setting, module, Sort::Made);
+        let needs = func.and_then(|func| self.funcs[func].needs.clone());
+        for need in needs.unwrap_or_default() {
+            self.also_consume(comp, need.name, need.what);
+        }
+        let ty = self.ty(Ty::Func {
+            is_async,
+            params,
+            ret: TypeTable::INT,
+        });
+        let mut body = self.comp_body(comp, module);
+        body.role = Some(CodeRole::View);
+        let run = body.code(|b| b.check(value, ty));
+        body.end_names(0);
+        let name = if is_async { "Program" } else { "PlainProgram" };
+        let runner = {
+            let mut comps = self.comps.iter_enumerated();
+            let found = comps.find(|(_, c)| c.name == name && Some(c.module) == self.lang.cli);
+            found.map(|(id, _)| id)?
+        };
+        self.uses_comp(runner);
+        // `run` is its only property.
+        let props = self.program.comps[runner].props.iter();
+        let props = props.map(|prop| (prop.cell, run.clone()));
+        let usage = CompUse {
+            comp: runner,
+            type_args: Vec::new(),
+            props: props.collect(),
+            handlers: Vec::new(),
+            outer: Vec::new(),
+            outer_rules: Vec::new(),
+            outer_handlers: Vec::new(),
+            outer_gestures: Vec::new(),
+            span: value.span,
+        };
+        self.program.comps[comp].blocks[BlockId(0)].views = vec![View::Comp(Box::new(usage))];
+        Some(comp)
+    }
+
+    /// The function that an expression names: `main`, or `tool.main`.
+    fn func_to_run(&mut self, value: &ast::Expr, module: ModuleId) -> Option<FuncId> {
+        let entry = match &value.kind {
+            ast::ExprKind::Paren(inner) => return self.func_to_run(inner, module),
+            ast::ExprKind::Name(name) => self.lookup(module, *name)?,
+            ast::ExprKind::Member { object, name, .. } => match &object.kind {
+                ast::ExprKind::Name(of) => match self.lookup(module, *of)?.def {
+                    Def::Module(of) => self.modules[of].names.get(&name.name).copied()?,
+                    _ => return None,
+                },
+                _ => return None,
+            },
+            _ => return None,
+        };
+        match entry.def {
+            Def::Func(func) => Some(func),
+            _ => None,
+        }
     }
 
     fn part_of_app(&mut self, app: Symbol, name: Ident, module: ModuleId, sort: Sort) -> CompId {

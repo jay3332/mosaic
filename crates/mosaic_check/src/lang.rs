@@ -10,7 +10,7 @@ use crate::decl::{
     Def, FuncInfo, Module, ModuleId, OpaqueDeclId, OtherId, Owner, Structural, TypeDef,
 };
 use crate::hash::Map;
-use crate::library::{ASSET_MEMBERS, MARKDOWN};
+use crate::library::{ASSET_MEMBERS, CLI, MARKDOWN};
 use crate::syms::sym;
 
 /// Declarations of the standard library that the language refers to.
@@ -40,6 +40,9 @@ pub(crate) struct Lang {
     /// What the checker makes for `markdown.files`, and the function that goes on with it.
     pub markdown_found: Option<FuncId>,
     pub markdown_made: Option<FuncId>,
+    /// The module of programs for the command line, and its function that reads their arguments.
+    pub cli: Option<ModuleId>,
+    pub cli_parse: Option<FuncId>,
     /// What is behind an effect. It has the name of a component, so only the library itself finds it by its name.
     pub layer: Option<OpaqueDeclId>,
     /// `Canvas`, on which a `draw` paints.
@@ -134,6 +137,11 @@ impl Checker<'_> {
             lang.markdown_files = module.func(Symbol::new("files"));
             lang.markdown_found = module.func(Symbol::new("found"));
             lang.markdown_made = module.func(Symbol::new("made"));
+        }
+        if let Some((id, module)) = members.find(|(_, module)| module.is_std && module.path == CLI)
+        {
+            lang.cli = Some(id);
+            lang.cli_parse = module.func(Symbol::new("parse"));
         }
         drop(members);
         lang.result = lang.enums.get(&Symbol::new("Result")).copied();

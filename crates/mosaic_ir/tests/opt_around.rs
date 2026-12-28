@@ -230,6 +230,7 @@ fn app(main: CompId, routes: Vec<CompId>) -> App {
             .collect(),
         provides: vec![],
         on_stop: None,
+        is_command: false,
         span: Span::default(),
     }
 }

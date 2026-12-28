@@ -12,7 +12,7 @@ use crate::members::Env;
 use crate::types::Wanted;
 
 /// The settings of an app.
-const SETTINGS: [&str; 10] = [
+const SETTINGS: [&str; 11] = [
     "id",
     "title",
     "version",
@@ -23,10 +23,11 @@ const SETTINGS: [&str; 10] = [
     "terminal_dark_theme",
     "fidelity",
     "optimize",
+    "run",
 ];
 
 /// Names that are given to settings elsewhere.
-const OTHER_SETTINGS: [(&str, &str); 7] = [
+const OTHER_SETTINGS: [(&str, &str); 8] = [
     ("name", "title"),
     ("identifier", "id"),
     ("bundle_id", "id"),
@@ -34,7 +35,11 @@ const OTHER_SETTINGS: [(&str, &str); 7] = [
     ("logo", "icon"),
     ("dark", "dark_theme"),
     ("light_theme", "theme"),
+    ("main", "run"),
 ];
+
+/// The targets that have a command line.
+const COMMANDS: [&str; 3] = ["linux", "macos", "windows"];
 
 impl<'a> Checker<'a> {
     /// Finds the app of the package that is built, and checks it.
@@ -98,6 +103,7 @@ impl<'a> Checker<'a> {
             routes: Vec::new(),
             provides: Vec::new(),
             on_stop: None,
+            is_command: false,
             span: ast.name.span,
         };
         self.program.app = Some(app);
@@ -110,10 +116,23 @@ impl<'a> Checker<'a> {
             true => self.routes(module, ast),
             false => Vec::new(),
         };
-        let windows = match is_shown {
+        let mut windows = match is_shown {
             true => self.windows(module, ast),
             false => Vec::new(),
         };
+        let mut settings = ast.settings.iter();
+        let run = settings.find(|(name, _)| name.name == "run");
+        if let Some((setting, value)) = run {
+            self.is_alone(ast, setting.span);
+            let comp = self.program_content(name, *setting, module, value);
+            let window = |comp| Window {
+                name: setting.name,
+                comp,
+                args: Vec::new(),
+                titles: Vec::new(),
+            };
+            windows = comp.map(window).into_iter().collect();
+        }
         let on_stop = match is_shown {
             true => self.on_stop(module, ast),
             false => None,
@@ -124,6 +143,10 @@ impl<'a> Checker<'a> {
             app.provides = provides;
             app.routes = routes;
             app.windows = windows;
+            app.is_command = run.is_some();
+        }
+        if run.is_some() {
+            return;
         }
         if ast.windows.is_empty() && ast.routes.is_empty() {
             self.report(
@@ -147,6 +170,42 @@ impl<'a> Checker<'a> {
             });
             // No view of the program mentions it.
             self.uses_comp(comp);
+        }
+    }
+
+    /// Reports what a program for the command line, which has nothing on the screen, can't have.
+    fn is_alone(&mut self, ast: &ast::App, run: Span) {
+        let window = ast.windows.first().map(|w| ("a window", w.name.span));
+        let route = ast.routes.first().map(|r| ("a route", r.0.span));
+        if let Some((what, span)) = window.or(route) {
+            self.report(
+                Diagnostic::error(
+                    "app.run",
+                    span,
+                    format!("this app runs a function, so it can't have {what} too"),
+                )
+                .label(
+                    run,
+                    "this is for programs of the command line, which show no views",
+                ),
+            );
+        }
+        if let Some(target) = ast
+            .targets
+            .iter()
+            .find(|t| !COMMANDS.contains(&t.name.as_str()))
+        {
+            self.report(
+                Diagnostic::error(
+                    "app.run",
+                    target.span,
+                    format!(
+                        "`{}` has no command line for a program with `run`",
+                        target.name
+                    ),
+                )
+                .note("it runs on `linux`, `macos` and `windows`, which need no `targets`"),
+            );
         }
     }
 
@@ -287,6 +346,10 @@ impl<'a> Checker<'a> {
                 )));
             } else if let Some(twice) = once.add(name.name, name.span, "app.setting") {
                 self.report(twice);
+                continue;
+            }
+            if text == "run" {
+                // It isn't a constant, and is checked with the windows.
                 continue;
             }
             let ty = match is_known {

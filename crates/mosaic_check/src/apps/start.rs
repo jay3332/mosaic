@@ -54,6 +54,7 @@ pub fn start(project: &Project, checked: &mut Checked) -> Result<(), Box<Diagnos
         }],
         routes: Vec::new(),
         on_stop: None,
+        is_command: false,
         provides: Vec::new(),
         span: shown.span,
     });

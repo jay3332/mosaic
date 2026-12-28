@@ -242,6 +242,7 @@ pub fn app_of(program: &Program, comp: CompId) -> App {
         return App {
             windows,
             on_stop: None,
+            is_command: false,
             ..app.clone()
         };
     }
@@ -282,6 +283,7 @@ fn usual_app(program: &Program) -> App {
         routes: Vec::new(),
         provides: Vec::new(),
         on_stop: None,
+        is_command: false,
         span: Span::default(),
     }
 }
