@@ -8,51 +8,94 @@ use mosaic_ir::{FuncId, LocalId, TyId};
 use super::define::{Part, Places};
 use super::layout::Repr;
 use super::owners::address;
+use crate::background::Apart;
 use crate::context::Cx;
 use crate::file::Pieces;
 use crate::items::{Item, Needs, Op};
 use crate::maps::HashSet;
 
+/// What may be in a value besides data.
+#[derive(Clone, Copy)]
+struct May {
+    /// Function values.
+    functions: bool,
+    /// Handles of C, also in blocks that have several owners.
+    handles: bool,
+}
+
 impl Cx<'_> {
-    /// Whether values of a type can go to another thread: functions, views, tasks, images and handles can't.
-    pub(crate) fn can_cross(&self, ty: TyId) -> bool {
-        self.crosses(ty, false, &mut HashSet::default())
+    /// Whether another thread can get values of a type: functions, views, tasks and images can't go there. Handles can if the program finds them
+    /// without going through a list, because each work has to know all of its handles, and lists that are marked already aren't looked through again.
+    pub(crate) fn can_go_in(&self, ty: TyId) -> bool {
+        let may = May {
+            functions: false,
+            handles: false,
+        };
+        self.crosses(ty, may, true, &mut HashSet::default())
+    }
+
+    /// Whether another thread can give values of a type.
+    pub(crate) fn can_come_out(&self, ty: TyId) -> bool {
+        let may = May {
+            functions: false,
+            handles: true,
+        };
+        self.crosses(ty, may, true, &mut HashSet::default())
     }
 
     /// Whether every thread can work with values of a type. Functions are fine, as long as a thread keeps them for itself.
     pub(crate) fn is_known_everywhere(&self, ty: TyId) -> bool {
-        self.crosses(ty, true, &mut HashSet::default())
+        let may = May {
+            functions: true,
+            handles: true,
+        };
+        self.crosses(ty, may, true, &mut HashSet::default())
     }
 
-    fn crosses(&self, ty: TyId, functions: bool, seen: &mut HashSet<TyId>) -> bool {
+    /// `is_direct`: it isn't in a block that has several owners.
+    fn crosses(
+        &self,
+        ty: TyId,
+        may: May,
+        is_direct: bool,
+        seen: &mut HashSet<(TyId, bool)>,
+    ) -> bool {
         let ty = self.layouts.first(ty);
         // A part of itself: whoever began with it decides.
-        if !seen.insert(ty) {
+        if !seen.insert((ty, is_direct)) {
             return true;
         }
         match &self.layouts.get(ty).repr {
-            Repr::Fn { .. } => functions,
-            Repr::Handle(_)
-            | Repr::Image
-            | Repr::Foreign(_)
-            | Repr::View
-            | Repr::OptView
-            | Repr::Nothing => false,
-            Repr::List(of) | Repr::Set(of) | Repr::OptPointer(of) | Repr::OptBox(of) => {
-                self.crosses(*of, functions, seen)
+            Repr::Fn { .. } => may.functions,
+            // Those of other languages may belong to the thread that made them.
+            Repr::Foreign(_) => {
+                (may.handles || is_direct)
+                    && self
+                        .program
+                        .externs
+                        .iter()
+                        .all(|of| of.lang.as_str() == "c")
+            }
+            Repr::Handle(_) | Repr::Image | Repr::View | Repr::OptView | Repr::Nothing => false,
+            Repr::OptPointer(of) => self.crosses(*of, may, is_direct, seen),
+            Repr::List(of) | Repr::Set(of) | Repr::OptBox(of) => {
+                self.crosses(*of, may, false, seen)
             }
             Repr::Map(k, v) => {
-                self.crosses(*k, functions, seen) && self.crosses(*v, functions, seen)
+                self.crosses(*k, may, false, seen) && self.crosses(*v, may, false, seen)
             }
             Repr::Struct(_) | Repr::Tuple(_) | Repr::Enum(_) | Repr::Opt(_) => {
                 match self.places(ty) {
-                    Places::All(parts) => parts
-                        .iter()
-                        .all(|(ty, _)| self.crosses(*ty, functions, seen)),
-                    Places::If(ty, _) => self.crosses(ty, functions, seen),
-                    Places::Cases(cases) => (cases.iter())
-                        .flat_map(|(_, parts)| parts)
-                        .all(|part| self.crosses(part.ty, functions, seen)),
+                    Places::All(parts) => {
+                        (parts.iter()).all(|(ty, _)| self.crosses(*ty, may, is_direct, seen))
+                    }
+                    Places::If(ty, _) => self.crosses(ty, may, is_direct, seen),
+                    Places::Cases(cases) => {
+                        (cases.iter()).flat_map(|(_, parts)| parts).all(|part| {
+                            let is_direct = is_direct && part.boxed.is_none();
+                            self.crosses(part.ty, may, is_direct, seen)
+                        })
+                    }
                 }
             }
             _ => true,
@@ -68,6 +111,7 @@ impl Cx<'_> {
         let layout = self.layouts.get(ty);
         Some(match &layout.repr {
             Repr::Str => format!("mos_mark_text({place})"),
+            Repr::Foreign(_) => format!("mos_mark_foreign({place})"),
             // Null is skipped.
             Repr::OptPointer(of) => return self.mark(needs, *of, place),
             Repr::OptBox(of) => self.mark_box(needs, *of, place),
@@ -190,7 +234,6 @@ impl Cx<'_> {
     /// `f_mark`: marks what the function value of a work has captured.
     pub(crate) fn define_work_mark(&self, out: &mut Pieces, func: FuncId) {
         let mut needs = Needs::default();
-        needs.add(Item::Closure(func));
         let (name, f) = (&self.funcs[func], &self.program.funcs[func]);
         let mut marks = String::new();
         for (i, field) in self.capture_names(func).iter().enumerate() {
@@ -199,12 +242,21 @@ impl Cx<'_> {
                 _ = writeln!(marks, "  {mark};");
             }
         }
-        if marks.is_empty() {
-            marks.push_str("  MOS_UNUSED(c);\n");
-        }
+        let captured = if marks.is_empty() {
+            "  MOS_UNUSED(fn);\n".to_owned()
+        } else {
+            needs.add(Item::Closure(func));
+            format!("  const {name}_data *c = (const {name}_data *)fn;\n")
+        };
+        // First, so that its own line comes before those of its handles.
+        let calls = if self.apart.get(&func) == Some(&Apart::Calls) {
+            "  mos_mark_calls();\n"
+        } else {
+            ""
+        };
         out.need_all(self, &needs);
         out.push(&format!(
-            "static void {name}_mark(const void *fn) {{\n  const {name}_data *c = (const {name}_data *)fn;\n{marks}}}\n"
+            "static void {name}_mark(const void *fn) {{\n{captured}{calls}{marks}}}\n"
         ));
     }
 }

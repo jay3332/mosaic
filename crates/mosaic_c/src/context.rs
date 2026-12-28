@@ -140,7 +140,7 @@ pub struct Cx<'p> {
     /// Who calls whom, and who takes what over.
     pub analysis: Analysis,
     /// Works in the background that run on another thread, by their functions.
-    pub(crate) apart: HashSet<FuncId>,
+    pub(crate) apart: HashMap<FuncId, crate::background::Apart>,
     /// Services that are only functions.
     pub services: Services,
     /// Values that can refer to themselves.
@@ -325,7 +325,7 @@ impl<'p> Cx<'p> {
             proofs,
             effects,
             analysis,
-            apart: HashSet::default(),
+            apart: HashMap::default(),
             services,
             circles,
             wrappers,
