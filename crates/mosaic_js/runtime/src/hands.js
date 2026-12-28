@@ -568,14 +568,26 @@ export const focusHere = el => {
 export const KEYS = ['', 'Enter', 'Tab', ' ', 'Escape', 'Backspace', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown',
   'Insert', 'ContextMenu', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12', 'Unidentified'];
 /** Presses a key, by the number of the std's `NamedKey`, or by what it types. */
-export const strike = (named, text, held = {}) => {
-  const el = document.activeElement || document.body, key = named && KEYS[named] || text, command = held.$control || held.$meta;
-  const goes = dispatch(el, globalThis.KeyboardEvent, 'keydown', {
+export const strike = (named, text, held) => {
+  keyDown(named, text, held);
+  keyUp(named, text, held);                                       //?RELEASE
+};
+export const keyDown = (named, text, held = {}) => {
+  const el = document.activeElement || document.body, command = held.$control || held.$meta;
+  const goes = sendKey('keydown', named, text, held);
+  if (goes && el === (document.activeElement || document.body)) afterKey(el, named, text, held, command);
+  rest();
+};
+export const keyUp = (named, text, held = {}) => {
+  sendKey('keyup', named, text, held);
+  rest();
+};
+export const sendKey = (type, named, text, held) => {
+  const key = named && KEYS[named] || text;
+  return dispatch(document.activeElement || document.body, globalThis.KeyboardEvent, type, {
     key, code: /^[a-z]$/i.test(key) ? 'Key' + key.toUpperCase() : /^\d$/.test(key) ? 'Digit' + key : '',
     shiftKey: !!held.$shift, ctrlKey: !!held.$control, altKey: !!held.$alt, metaKey: !!held.$meta,
   });
-  if (goes && el === (document.activeElement || document.body)) afterKey(el, named, text, held, command);
-  rest();
 };
 /** What a browser does with a key that nobody has used. */
 export const afterKey = (el, named, text, { $shift: shift, $alt: alt }, command) => {
@@ -645,6 +657,15 @@ export const nextFromPlace = list => {
 export const pressKey = (view, key, held) => {
   using(view);
   strike(key, key === 3 ? ' ' : '', held);
+};
+/** Holds a key that doesn't repeat, until `releaseKey`. */
+export const pressAndHold = (view, key, held) => {
+  using(view);
+  keyDown(key, key === 3 ? ' ' : '', held);
+};
+export const releaseKey = (view, key) => {
+  using(view);
+  keyUp(key, key === 3 ? ' ' : '');
 };
 /** Held for a shortcut, by the system of the browser. */
 export const shortcutKey = () => isApple() ? { $meta: true } : { $control: true };

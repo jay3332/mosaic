@@ -1440,6 +1440,11 @@ fn presses_that_end_early() {
 }
 
 #[test]
+fn keys_that_are_let_go() {
+    check("key_up.mos", include_str!("library/key_up.mos"), "");
+}
+
+#[test]
 fn where_scrolls_are() {
     check("scrolls.mos", include_str!("library/scrolls.mos"), "");
 }

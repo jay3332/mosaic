@@ -797,6 +797,8 @@ fn in_test(name: &str) -> Option<&'static str> {
         "testview.by_id" => "findById",
         "testview.has" => "isThere",
         "testview.press" => "pressKey",
+        "testview.hold" => "pressAndHold",
+        "testview.release" => "releaseKey",
         "testview.shortcut" => "pressShortcut",
         "testview.type" => "typeText",
         "testview.resize" => "resizeTo",

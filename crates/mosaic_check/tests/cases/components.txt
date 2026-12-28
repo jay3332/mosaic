@@ -1525,6 +1525,31 @@ component Places {
 >> warning access.only_drag 18:34 `on drag(at) => push(at)`: this can only be done by dragging, and not everybody can do that
 >>   note: let a press, a button or a key do the same
 
+## a key that is let go, for whoever has used it
+component Own { Box(size: 40px, on key_up(k) => print(k.text)) }
+component Both { Box(size: 40px, on key(k) => k.is(.up), on key_up(k) => print(k.text)) }
+component Around {
+  Column(on key(k) => k.is(.up)) {
+    Box(size: 40px, on key_up(k) => print(k.text))
+  }
+}
+gesture Arrow { when idle { on key(k) => k.is(.up) } }
+component ByGesture { Box(size: 40px, use Arrow(), on key_up(k) => print(k.text)) }
+component Uses {
+  Column {
+    Own(on key_up(k) => print(k.text))
+    Own(on key(k) => k.is(.up), on key_up(k) => print(k.text))
+    Both(on key_up(k) => print(k.text))
+    ByGesture(on key_up(k) => print(k.text))
+  }
+}
+>> warning key_up.unused 1:33 `on key_up(k) => print(k.text)`: this never runs, because the view has no `on key`
+>>   note: only the view that used the key hears when it is let go
+>> warning key_up.unused 5:21 `on key_up(k) => print(k.text)`: this never runs, because the view has no `on key`
+>>   note: only the view that used the key hears when it is let go
+>> warning key_up.unused 12:9 `on key_up(k) => print(k.text)`: this never runs, because the view has no `on key`
+>>   note: only the view that used the key hears when it is let go
+
 ## headings that leave out a level
 component Part { property title: string; property children: View; Column { Heading(title, level: 3); children } }
 component Deep { Heading("a", level: 4) }
