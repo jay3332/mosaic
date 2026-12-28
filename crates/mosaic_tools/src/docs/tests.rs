@@ -65,6 +65,7 @@ fn questions_find_what_they_mean() {
         ("date range", "DateRangeField"),
         ("submenu", "Submenu"),
         ("color picker", "ColorField"),
+        ("slideshow", "Carousel"),
         ("hstack", "Row"),
         ("vertical stack", "Column"),
         ("accordion", "Disclosure"),

@@ -42,6 +42,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "ChipField",
         "tags tag input token multiselect multiple select chips labels recipients",
     ),
+    ("Carousel", "slider slideshow swiper gallery pager pageview"),
     (
         "ColorField",
         "colorpicker color picker input swatch palette",
