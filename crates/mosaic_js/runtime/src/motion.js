@@ -252,7 +252,7 @@ export const goOn = (animation, m, way, old) => {
 /** The speed that a movement has now, if there is one, as a part of `way` per second. */
 export const speedAlong = (old, way) => {
   const t = (document.timeline.currentTime - old?._start) / 1000, along = v => v.reduce((sum, x, i) => sum + x * way[i], 0);
-  return old?._f && t > 0 && old._way.length === way.length && (old._f(t + .001) - old._f(t - .001)) * 500 * along(old._way) / along(way) || 0;
+  return old?._f && t > 0 && old._way.length === way.length && (old._f(t + .001) - old._f(t - .001)) * 500 * along(old._way) / (along(way) || Infinity) || 0;
 };
 
 /** The way of a weight on a spring from 0 to 1, by time in seconds. `speed` is how fast it is at the start. */
@@ -313,8 +313,11 @@ export const onTransition = e => {
   const animation = el.getAnimations().find(a => a.transitionProperty === e.propertyName), runs = el._runs ||= {};
   if (!animation) return;
   const name = e.propertyName.replace(/-(.)/g, (_, c) => c.toUpperCase()),
-    [from, to] = animation.effect.getKeyframes().map(k => (k[name].match(/-?[\d.]+(e-?\d+)?/g) || []).map(Number));
-  runs[name] = goOn(animation, m, to.map((x, i) => x - from[i]), runs[name]);
+    texts = animation.effect.getKeyframes().map(k => k[name]),
+    [from, to] = texts.map(text => (text.match(/-?[\d.]+(e-?\d+)?/g) || []).map(Number)),
+    // From a length to a part of its own size, the numbers don't say how far it is, so it starts without a speed.
+    way = texts[0].includes('%') === texts[1].includes('%') ? to.map((x, i) => x - from[i]) : [];
+  runs[name] = goOn(animation, m, way, runs[name]);
 };
 
 /** Views with `shared: "name"`: names by element, where they were in the last frame, what has gone since then, and what is new. */

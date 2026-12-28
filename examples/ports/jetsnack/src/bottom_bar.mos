@@ -16,8 +16,8 @@ export component BottomBar {
     width: .fill,
     height: bar_height,
     background: color.brand,
-    enter: Transition(opacity: 0%, offset_y: bar_height, motion: motion.settle),
-    exit: Transition(opacity: 0%, offset_y: bar_height, motion: motion.settle),
+    enter: Transition(opacity: 0%, offset_y: 100%, motion: motion.settle),
+    exit: Transition(opacity: 0%, offset_y: 100%, motion: motion.settle),
   ) {
     // The chosen tab has two parts of the width and the others one. The ring takes the same parts, so both move alike.
     // The space around it is in a second box, because a `pad` of the first one would be added to its parts.
