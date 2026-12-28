@@ -564,6 +564,12 @@ func right(from: int) -> List<Pos> {
   if n > 0 { all.push(n) }
   return all
 }
+>> refine.unproved 6:14 `n - i`: nothing here shows that this is a `Pos`, which is only for `self > 0`
+>>   note: for example, it is 0 when `n` is 0 and `i` is 0
+>>   note: an `if` with the condition shows it, and `Pos.from(n - i)` gives a `Pos?`, which is `none` for other values
+>> refine.unproved 15:14 `rest.count - i`: nothing here shows that this is a `Pos`, which is only for `self > 0`
+>>   note: for example, it is 0 when `i` is 0 and `rest.count` is 0
+>>   note: an `if` with the condition shows it, and `Pos.from(rest.count - i)` gives a `Pos?`, which is `none` for other values
 
 ## a position that its own assignment changes, and what is still known
 type Pos = int where self > 0

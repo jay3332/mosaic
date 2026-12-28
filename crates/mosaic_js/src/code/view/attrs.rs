@@ -675,7 +675,10 @@ impl<'p> Gen<'p> {
     fn text_inside(&mut self, style: &Style, layer: &Layer<'p>) -> Option<Part> {
         match self.found(style, layer, PropId::Text)? {
             Found::Constant(js::Expr::Str(text)) if text.as_str().is_empty() => None,
-            Found::Constant(js::Expr::Str(text)) => Some(Part::Text(text.as_str().to_owned())),
+            // HTML can't have a U+0000, but the text of a node can.
+            Found::Constant(js::Expr::Str(text)) if !text.as_str().contains('\0') => {
+                Some(Part::Text(text.as_str().to_owned()))
+            }
             found => {
                 let (stmts, value, bits) = found.parts();
                 let node = NodeRef::default();

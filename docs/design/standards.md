@@ -45,7 +45,6 @@ axe-core 4.14, with all its rules for A and AA, finds nothing wrong in the first
 | `Heading(title, level: 3)` becomes `<h2 aria-level=3>`: the level is a property of the component, and the generator takes `h2` when it doesn't see a number. Screen readers understand it, others read a different outline | `mosaic_js`, `code/view/element.rs` | Good practice |
 | A link whose role is worked out while the program runs, such as `role: if to != "" { .link } else { .button }`, becomes `<div role=link href=…>` and not `<a>` when it also has `on click`. Keys and Ctrl with a click work, because the script takes care of them. Search engines follow only `<a>`, and the browser's menu for links doesn't open on it. Where the address is there, `<a>` is right | `mosaic_js`, `Element::new` in `code/view/element.rs` (`role_changes`). `Go` on [the first page of the site in Mosaic](../../site/src/go.mos) | SEO |
 | No `<main>` in an app, so nobody can jump to it | All | Good practice |
-| No description of the page: `page(…)` isn't built | All | SEO |
 | A page without an icon makes the browser ask for `/favicon.ico`, which isn't there | All | Best practices |
 
 **What `mosaic check` finds today:** controls, pictures and lists to choose from without a name, controls that are called something else than what is written on them, what can only be dragged, targets below 24 px, controls inside of pictures, a focus that nobody sees, text without contrast, headings that leave out a level, and children that stick out between 320 and 7680 px. `mosaic tree` says the rest of what it knows about what is on the screen, also with text at 200%, less motion, or for fingers.
@@ -113,7 +112,7 @@ The numbers above are good because little is sent. To keep them, for large pages
 | --- | --- | --- | --- |
 | 1 | The ten findings of section 1. They are mistakes, not features, and can go with the [repairs](../work/next.md) | small, `RowList` medium | axe finds nothing in any example, and this runs in CI |
 | 2 | The 55 criteria as data, the four new messages, `[standards]`. Built: the criteria are in [`wcag.rs`](../../crates/mosaic_check/src/codes/wcag.rs), and `mosaic explain` names them | medium | A program with one mistake for each criterion that the compiler decides |
-| 3 | `site`, `page(…)`, the sitemap and structured data, as in websites.md | large | SEO 100 for every example, and Google's test for structured data |
+| 3 | `site`, `page(…)`, the sitemap and structured data, as in websites.md. They are built, and the two messages and the numbers wait | large | SEO 100 for every example, and Google's test for structured data |
 | 4 | `mosaic audit` with its report | medium | The report for `mail`, checked by somebody who does this for a living |
 | 5 | Pictures in several sizes, letters of fonts | medium | A page with 30 photos: 95 or more on a phone |
 | 6 | People who use a screen reader, VoiceOver, NVDA and TalkBack, on the web and in windows | | What they say |

@@ -8,6 +8,7 @@
 //! [`page`] what programs see of them, and [`html`] reads and writes them.
 
 mod dom;
+mod facts;
 mod html;
 mod library;
 mod ops;
@@ -22,6 +23,7 @@ mod visitor;
 
 use mosaic_base::Symbol;
 
+pub use self::facts::{Told, facts};
 use self::html::Marks;
 pub use self::run::Wait;
 use self::run::{Browser, Result, Stop, asks};
@@ -44,6 +46,12 @@ pub struct Screen {
     pub waits: Vec<Wait>,
     /// The page without a script, if nothing can happen after it. Its links may lead to other places of the program.
     pub still: Option<Still>,
+    /// The addresses of its links.
+    pub links: Vec<String>,
+    /// The `id`s of its views.
+    pub parts: Vec<String>,
+    /// The address of another place that the program has put into the place of its own by now.
+    pub goes_to: Option<String>,
 }
 
 /// A page on which nothing happens.
@@ -68,6 +76,15 @@ const LARGEST: usize = 1 << 20;
 /// # Errors
 /// What it is that can't be known before the program runs in a browser, or isn't there yet, as in "the program asks for …".
 pub fn show(script: &Script, place: &str) -> std::result::Result<Screen, Wait> {
+    with_room(script, place, |first| screen(first, script, place))
+}
+
+/// Gives a page at `place` to `look`, which may have many calls inside of each other.
+fn with_room<'a, T: Send>(
+    script: &'a Script,
+    place: &str,
+    look: impl FnOnce(&Browser<'a>) -> Result<'a, T> + Send,
+) -> std::result::Result<T, Wait> {
     let nowhere = |what: String| Wait {
         what,
         at: Vec::new(),
@@ -75,7 +92,7 @@ pub fn show(script: &Script, place: &str) -> std::result::Result<Screen, Wait> {
     std::thread::scope(|scope| {
         let run = || {
             let first = Browser::new(script, place);
-            screen(&first, script, place).map_err(|stop| match stop {
+            look(&first).map_err(|stop| match stop {
                 Stop::Asks(what) => first.here(&what),
                 Stop::Throws(error) => nowhere(format!("an exception ({})", run::message(&error))),
                 Stop::Waits(_) => first.here("something that happens later"),
@@ -145,6 +162,7 @@ fn screen<'a>(first: &Browser<'a>, script: &'a Script, place: &str) -> Result<'a
         return asks("a page that isn't read as it was written");
     }
     let about = first.about.borrow().clone();
+    let went = first.went.borrow().clone();
     Ok(Screen {
         html,
         title,
@@ -152,6 +170,9 @@ fn screen<'a>(first: &Browser<'a>, script: &'a Script, place: &str) -> Result<'a
         about,
         waits,
         still,
+        links: first.values_of("href"),
+        parts: first.values_of("id"),
+        goes_to: went.filter(|to| to != place),
     })
 }
 

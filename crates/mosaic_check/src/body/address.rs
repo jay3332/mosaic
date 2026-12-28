@@ -7,6 +7,7 @@ use mosaic_syntax::ast::{self, StmtKind, StrPart};
 
 use super::Body;
 use super::infer::Given;
+use crate::apps::Link;
 
 /// Where an address is used.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -69,12 +70,16 @@ impl<'a> Body<'_, 'a> {
 
     /// `text` is the address, or what it begins with.
     fn written_address(&mut self, text: &str, is_whole: bool, span: Span, leads: Leads) {
+        let is_inside = matches!(Address::read(text), Some(Address::Inside(_)));
+        if is_whole && is_inside && leads == Leads::Anywhere && !self.c.project.is_std(span.file) {
+            let address = text.to_owned();
+            self.c.apps.links.push(Link { address, span });
+        }
         // Without an address there is no link.
         if text.trim().is_empty() || !leads_nowhere(text, is_whole, leads) {
             return;
         }
         let shown = self.c.text(span);
-        let is_inside = matches!(Address::read(text), Some(Address::Inside(_)));
         let message = match leads {
             Leads::Outside if is_inside => {
                 format!("`{shown}` is a place in the program, and `open_url` opens what is outside")
