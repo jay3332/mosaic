@@ -185,6 +185,8 @@ pub struct Fun<'c, 'p> {
     frame_end: Option<String>,
     /// A function value that is the argument of a call, and can be on the stack until that is done.
     on_stack: Option<*const Expr>,
+    /// What function values on the stack borrow: the text of the value, and its captures with what reading each of them needed.
+    borrowed: Vec<(String, Vec<Val>, Vec<TyId>)>,
     /// Lists that a loop around this opened.
     opened: Vec<opened::Opened>,
     has_defer: bool,
@@ -230,6 +232,7 @@ impl<'c, 'p> Fun<'c, 'p> {
             task: None,
             frame_end: None,
             on_stack: None,
+            borrowed: Vec::new(),
             opened: Vec::new(),
             has_defer,
             ending: false,

@@ -149,6 +149,9 @@ impl<'p> Fun<'_, 'p> {
 
     /// Makes sure that what `later` does can't take the value away while it is used.
     pub(crate) fn kept_from(&mut self, val: Val, ty: TyId, later: Fx) -> Val {
+        if later.moves(val.fx) {
+            self.keep_captures(&val.text, later);
+        }
         let layout = self.cx.layouts.get(ty);
         let points = layout.by_pointer() || layout.is_pointer();
         if !points || !later.moves(val.fx) || !matches!(val.own, Own::Lent | Own::Plain) {
