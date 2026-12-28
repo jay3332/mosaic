@@ -24,6 +24,7 @@ pub fn with_layer(source: &str) -> Program {
         name: Symbol::new("Layer"),
         foreign: None,
         close: None,
+        cancel: None,
     });
     let to = program.types.intern(Ty::Opaque(layer));
     let at = super::find(&program, "Layer.at");

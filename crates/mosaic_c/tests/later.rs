@@ -320,12 +320,14 @@ fn functions_in_c_run_on_other_threads() {
         name: "Store".into(),
         foreign: Some("Store *".into()),
         close: None,
+        cancel: None,
     });
     let store = l.b.ty(Ty::Opaque(opaque));
     let below = l.b.program.opaques.push(Opaque {
         name: "Cursor".into(),
         foreign: Some("Cursor *".into()),
         close: None,
+        cancel: None,
     });
     let cursor = l.b.ty(Ty::Opaque(below));
     let maybe = l.b.optional(store);
@@ -572,6 +574,7 @@ fn counters(
         name: "Counter".into(),
         foreign: Some("Counter".into()),
         close: None,
+        cancel: None,
     });
     let handle = l.b.ty(Ty::Opaque(opaque));
     let result =

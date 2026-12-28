@@ -349,6 +349,10 @@ impl<'a> Printer<'a> {
                 self.out.push_str(" close ");
                 self.func_name(close);
             }
+            if let Some(cancel) = o.cancel {
+                self.out.push_str(" cancel ");
+                self.func_name(cancel);
+            }
             self.out.push('\n');
         }
         self.traits();
@@ -398,6 +402,9 @@ impl<'a> Printer<'a> {
                 }
                 if !f.memory.is_empty() {
                     put!(p, " memory {:?}", f.memory);
+                }
+                if f.keeps.contains(&true) {
+                    put!(p, " keeps {:?}", f.keeps);
                 }
             });
             self.out.push('\n');

@@ -17,6 +17,13 @@ use crate::index::{DefinitionKind, Meaning};
 use crate::text::similar;
 use crate::types::TypeScope;
 
+/// What a function does for a type of handles.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    Close,
+    Cancel,
+}
+
 impl<'a> Checker<'a> {
     /// Gives everything in a block its name in the module.
     pub fn extern_names(&mut self, module: ModuleId, item: &'a Item, ast: &'a ast::Extern) {
@@ -49,6 +56,7 @@ impl<'a> Checker<'a> {
                     name,
                     foreign,
                     close,
+                    cancel,
                 } => {
                     let def = define(*name, DefinitionKind::Opaque, docs);
                     let decl = self.opaque_decls.push(OpaqueDecl {
@@ -60,7 +68,7 @@ impl<'a> Checker<'a> {
                         library: Some(id),
                         foreign: foreign.as_ref().map(|text| text.value.clone()),
                     });
-                    info.types.push((decl, *close));
+                    info.types.push((decl, [*close, *cancel]));
                     (*name, Def::Type(TypeDef::Opaque(decl)))
                 }
                 ExternItem::Struct(docs, ast) => {
@@ -154,13 +162,15 @@ impl<'a> Checker<'a> {
             for of in self.externs[id].enums.clone() {
                 self.foreign_enum(id, of);
             }
-            for (decl, close) in self.externs[id].types.clone() {
+            for (decl, funcs) in self.externs[id].types.clone() {
                 let ty = self.opaque(decl, Vec::new());
                 let Ty::Opaque(opaque) = *self.kind(ty) else {
                     continue;
                 };
-                if let Some(close) = close {
-                    self.closing_function(id, decl, opaque, close);
+                for (name, purpose) in funcs.into_iter().zip([Purpose::Close, Purpose::Cancel]) {
+                    if let Some(name) = name {
+                        self.handle_function(id, decl, opaque, name, purpose);
+                    }
                 }
             }
             self.extern_options(id);
@@ -243,7 +253,10 @@ impl<'a> Checker<'a> {
             }
             None => TypeTable::VOID,
         };
+        let mut keeps = Vec::new();
         if !is_generic {
+            self.functions_for_c(library, &head);
+            keeps = self.kept_params(library, &head);
             self.externs[library].heads.push(head);
         }
         let own = (ret != TypeTable::VOID).then_some(ret);
@@ -277,6 +290,7 @@ impl<'a> Checker<'a> {
             foreign: foreign.map(|text| text.value.clone()),
             outs,
             memory: Vec::new(),
+            keeps,
             is_const: false,
         }
     }
@@ -319,6 +333,7 @@ impl<'a> Checker<'a> {
             foreign,
             outs: Vec::new(),
             memory: Vec::new(),
+            keeps: Vec::new(),
             is_const: true,
         }
     }
@@ -550,15 +565,31 @@ impl<'a> Checker<'a> {
         word_at(Span::new(name.file, start as u32, name.end), "out")
     }
 
-    /// `close: sqlite3_close`
-    fn closing_function(
+    /// `close: sqlite3_close` or `cancel: sqlite3_interrupt`
+    fn handle_function(
         &mut self,
         library: ExternId,
         decl: OpaqueDeclId,
         opaque: OpaqueId,
         name: Ident,
+        purpose: Purpose,
     ) {
         if name.name == Symbol::EMPTY {
+            return;
+        }
+        let code = match purpose {
+            Purpose::Close => "extern.close",
+            Purpose::Cancel => "extern.cancel",
+        };
+        let lang = self.externs[library].lang;
+        if purpose == Purpose::Cancel
+            && let Some(lang) = lang.filter(|lang| !matches!(lang, Lang::C | Lang::Rust))
+        {
+            let message = format!(
+                "only calls of C and Rust run beside the program, and this block is for {}",
+                lang.name()
+            );
+            self.report(Diagnostic::error(code, name.span, message));
             return;
         }
         let handle = self.opaque_decls[decl].name;
@@ -577,19 +608,26 @@ impl<'a> Checker<'a> {
         let ty = self.opaque(decl, Vec::new());
         let closes = |c: &Self, id: FuncId, ast: &ast::Func| {
             let of = &c.program.funcs[id];
-            ast.params.len() == 1 && of.params == 1 && !of.is_async && of.locals.raw[0].ty == ty
+            ast.params.len() == 1
+                && of.params == 1
+                && !of.is_async
+                && of.locals.raw[0].ty == ty
+                && (purpose == Purpose::Close || of.ret == TypeTable::VOID)
         };
         let found = of_block.iter().find(|(_, ast)| ast.name.name == name.name);
         let Some((id, ast)) = found.copied() else {
             let mut diagnostic = Diagnostic::error(
-                "extern.close",
+                code,
                 name.span,
-                match is_const {
-                    true => format!(
+                match (is_const, purpose) {
+                    (true, Purpose::Close) => format!(
                         "`{}` is a constant, and a handle is closed by a function",
                         name.name
                     ),
-                    false => format!("this block has no function `{}`", name.name),
+                    (true, Purpose::Cancel) => {
+                        format!("`{}` is a constant, and a function ends calls", name.name)
+                    }
+                    _ => format!("this block has no function `{}`", name.name),
                 },
             );
             let fitting = of_block.iter().filter(|(id, ast)| closes(self, *id, ast));
@@ -623,7 +661,30 @@ impl<'a> Checker<'a> {
             self.index.refer(name.span, def);
         }
         if closes(self, id, ast) {
-            self.program.opaques[opaque].close = Some(id);
+            let of = &mut self.program.opaques[opaque];
+            match purpose {
+                Purpose::Close => of.close = Some(id),
+                Purpose::Cancel if of.close == Some(id) => {
+                    let message = format!(
+                        "`{}` closes the handle, and the call that it should end still has it",
+                        name.name
+                    );
+                    self.report(Diagnostic::error(code, name.span, message));
+                }
+                Purpose::Cancel => of.cancel = Some(id),
+            }
+            return;
+        }
+        if purpose == Purpose::Cancel {
+            let message = format!(
+                "`{}` can't end calls with a `{handle}`: it must have this handle as its only parameter, and give nothing",
+                name.name
+            );
+            self.report(
+                Diagnostic::error(code, name.span, message)
+                    .label(ast.name.span, "declared here")
+                    .note("it is called from another thread, while a call with the handle runs whose result nobody wants any more"),
+            );
             return;
         }
         let of = &self.program.funcs[id];
