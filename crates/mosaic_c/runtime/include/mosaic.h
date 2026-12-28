@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 20 // changes whenever something here changes
+#define MOS_INTERFACE 21 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -443,6 +443,7 @@ typedef struct mos_work {
   void (*done)(struct mos_work *work, mos_op *op); // here, later: ends the block, and calls mos_finished unless `op` is null: then nobody waits any more
   const uint64_t *lines;                           // works with the same number never run at the same time, but in the order in which they were started
   uint32_t line_count;
+  void (*cancel)(struct mos_work *work); // or null: here, when nobody waits any more while `run` runs, which should end soon then. If it hasn't begun, it never does
 } mos_work;
 void mos_work_start(mos_op *op, mos_work *work);
 void mos_work_wait(uint64_t line); // until none of those that were started has this number
