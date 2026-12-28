@@ -9,8 +9,6 @@ mod small;
 
 use std::rc::Rc;
 
-use mosaic_check::Project;
-use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::{Code, CompId, Program};
 use mosaic_prove::answer::Verdict;
 use mosaic_prove::exec::{Ask, Leaf, Leaves};
@@ -300,8 +298,11 @@ fn what_is_proved_holds_in_random_runs() {
 }
 
 /// The small language of the other cases has no `layout`, so these are compiled with the real library.
+#[cfg(feature = "check")]
 #[test]
 fn what_is_proved_about_layouts_holds_in_random_runs() {
+    use mosaic_check::Project;
+    use mosaic_ir::mono::{MonoOptions, mono_with};
     let (file, source) = ("layouts.mos", include_str!("honest/layouts.mos"));
     let project = Project::single(file, source);
     let checked = mosaic_check::check(&project);

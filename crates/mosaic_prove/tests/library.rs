@@ -19,8 +19,8 @@ use mosaic_ir::{CompId, Program};
 use mosaic_prove::check::{Checker, Options};
 use mosaic_prove::prove::Prover;
 
-/// Of 100 components of the library, for how many the prover at least says whether everything fits. It was 60 on 28 December. The goal is 85.
-const ANSWERED: usize = 59;
+/// Of 100 components of the library, for how many the prover at least says whether everything fits. It was 61 on 28 December. The goal is 85.
+const ANSWERED: usize = 60;
 
 struct Example {
     name: String,
@@ -126,18 +126,20 @@ const STICKS_OUT: [&str; 11] = [
     "Disclosure",
     // The line between the panes can be taken a bit beside it too, also where it is at the edge.
     "SplitPane",
+    // It is a `SplitPane`.
+    "TwoParts",
     // It has `Steps`, which begin a bit further left for the same reason.
     "Booking",
-    // Without a frame, its words begin where the content does, and the background under the pointer is wider.
-    "Select",
 ];
 
 /// Components of the library with a mistake that isn't put right yet. Nothing here is on purpose: what is put right leaves the list.
-const MISTAKES: [&str; 2] = [
+const MISTAKES: [&str; 3] = [
     // In a low bar, a title with several lines is measured at the width that it wants, and gets less, so that it is higher than the bar thinks.
     "Bar",
     // Where not even the shortest text about the pages has room, it is cut without a sign.
     "Pagination",
+    // A long value in which a line can't break is wider than the panel.
+    "ChartPanel",
 ];
 
 /// The library by itself, and all examples. Generic components of the library are only in programs that use them.

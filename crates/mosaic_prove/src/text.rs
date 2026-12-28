@@ -345,8 +345,8 @@ impl Texts {
             return Formula::TRUE;
         };
         let (a, b) = (Key::Unknown(*a), Key::Unknown(*b));
-        let mut all = vec![self.count_of(cx, &a).eq(&self.count_of(cx, &b))];
-        all.push(self.breaks_of(cx, &a).eq(&self.breaks_of(cx, &b)));
+        let mut all = vec![self.count_of(cx, &a).eq(self.count_of(cx, &b))];
+        all.push(self.breaks_of(cx, &a).eq(self.breaks_of(cx, &b)));
         if let (Some(x), Some(y)) = (self.lines.get(&a), self.lines.get(&b)) {
             all.push(x.eq(y));
         }
