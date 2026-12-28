@@ -129,7 +129,8 @@ export func questions(all: List<(string, string)>) -> Json = thing(
   ],
 )
 
-/// Whether a place is open at a moment: `facts.is_open(hours, zone: "Europe/Vienna", at: clock.now())`.
+/// Whether a place is open at a moment: `facts.is_open(hours, zone: "Europe/Vienna", at: now)`.
+/// `now` is a state that a component sets in `mount { now = clock.now() }`, because a view can't ask the clock itself.
 ///
 /// `zone` is where the place is, and not where the person is. It is one of the names that all systems know, a continent with a city. Nothing is open
 /// in one that the system doesn't know.
