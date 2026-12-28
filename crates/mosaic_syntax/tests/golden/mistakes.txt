@@ -3036,7 +3036,7 @@ func f() {
 ---
 2:12 error syntax.declaration at `,`: each `let` declares one name
     fix (Certain): write `let` before each
-4:12 error syntax.separator at `,`: statements are separated by line breaks, not commas
+5:12 error syntax.separator at `,`: statements are separated by line breaks, not commas
     fix (Certain): remove the comma
 7:12 error syntax.separator at `,`: statements are separated by line breaks, not commas
     fix (Certain): remove the comma

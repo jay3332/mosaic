@@ -1021,4 +1021,7 @@ func f() {
 func f() { for (a,) ||=
 }
 ---
-?
+(module (func f (block (for a <error> (block <error>)))))
+1:21 error syntax.expected at `||`: expected `in`, but found `||`
+1:21 error syntax.colon_block at `||`: a body goes between `{` and `}`
+    fix (Certain): add braces
