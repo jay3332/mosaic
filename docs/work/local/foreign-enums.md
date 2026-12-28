@@ -1,7 +1,7 @@
 # Enums of C headers
 
 Status: working
-Updated: 2026-12-28 10:19 UTC
+Updated: 2026-12-28 10:36 UTC
 Paths: crates/mosaic_syntax (`parser/system.rs`, `parser/data.rs`), crates/mosaic_check/src/externs, crates/mosaic_c/src/code/externs/c.rs, crates/mosaic_bind, spec chapters 3 and 18
 
 By the ninth machine, on top of `local/hash` and `local/foreign`. **Taken from the list:** step 4 of [annotations.md 11](../../design/annotations.md#11-order-of-building).
@@ -12,6 +12,7 @@ Written, not compiled yet:
 
 - `enum Answer = "int" { case ok = "SQLITE_OK" }` in a block for C. The C compiler puts the numbers in, and a name that the header doesn't have is `extern.mismatch`.
 - `Answer?` gives `none` for a number that no case has, and `Answer` stops with `extern.result`. An optional one is only for what C gives.
+- `mosaic bind` makes such an enum of an enum in the header that a function takes or gives. Results are optional there, because a newer version of a library can have more cases. Flags, enums in fields of structs, and enums that no function uses stay constants.
 
 ## How it was tested
 
