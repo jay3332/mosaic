@@ -192,7 +192,21 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
         Err(found) => return Ok(wrong(workspace, found)),
     };
     let named = names(&checked);
-    let (targets, left_out) = targets(&named, options.target.as_deref(), native::has_tools)?;
+    // Programs for the command line of other systems are only built for somebody who names them.
+    let own = is_for_every_command_line(&checked).then_some(env::consts::OS);
+    let wanted = options.target.as_deref().or(own);
+    if let Some(wanted) = wanted
+        && checked
+            .program
+            .app
+            .as_ref()
+            .is_some_and(|app| app.is_command)
+        && !COMMAND_LINES.contains(&wanted)
+    {
+        let message = format!("a program with `run` has no command line on `{wanted}`");
+        return Err(Failure::usage(message).hint(format!("It runs on {}.", list(&COMMAND_LINES))));
+    }
+    let (targets, left_out) = targets(&named, wanted, native::has_tools)?;
     if options.max_script.is_some() {
         if options.develop {
             return Err(Failure::usage(
@@ -336,8 +350,20 @@ pub(crate) fn page(workspace: &Workspace, options: &Options) -> Result<PageFiles
     })
 }
 
-/// The targets that the app names.
+/// Where programs with `run` can be started.
+const COMMAND_LINES: [&str; 3] = ["linux", "macos", "windows"];
+
+/// Whether the app has `run`, and doesn't say where.
+fn is_for_every_command_line(checked: &Checked) -> bool {
+    let app = checked.program.app.as_ref();
+    app.is_some_and(|app| app.is_command && app.targets.is_empty())
+}
+
+/// The targets that the app names, or that can run it at all.
 fn names(checked: &Checked) -> Vec<&str> {
+    if is_for_every_command_line(checked) {
+        return COMMAND_LINES.to_vec();
+    }
     let app = checked.program.app.as_ref();
     let named = app.map_or(&[][..], |app| &app.targets);
     named.iter().map(|name| name.as_str()).collect()

@@ -197,6 +197,8 @@ fn gives(name: &str) -> Option<Gives> {
         | "string.trim"
         | "string.upper" => Gives::Same,
         "char.from_code"
+        | "cli.chunk"
+        | "cli.given"
         | "clipboard.read_text"
         | "decode"
         | "files.choose"
