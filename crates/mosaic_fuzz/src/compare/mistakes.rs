@@ -69,6 +69,7 @@ fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
     // the like, and a mistake can make more of them.
     let is_usual = |said: &Said| {
         let usual = [
+            "call.unnamed",
             "event.unheard",
             "name.unused",
             "needs.unused",
