@@ -370,19 +370,22 @@ layout TextAfter(gap: px) {
   func arrange(children: Children, limits: Limits) -> Size {
     var x = 0px
     var height = 0px
-    for child in children {
-      height = max(height, child.measure(width: child.natural_width).height)
-    }
+    var widths: List<px> = []
     for child in children {
       let room = limits.width - x
       // Of less than this, only the dots would be left.
       if x > 0px && room < min(child.natural_width, 32px) { break }
-      child.place(
-        x: x,
-        y: (height - child.measure(width: child.natural_width).height) / 2,
-        width: min(child.natural_width, room),
-      )
-      x += min(child.natural_width, room) + gap
+      let width = min(child.natural_width, room)
+      widths.push(width)
+      // With less than its natural width, a text can have more lines.
+      height = max(height, child.measure(width: width).height)
+      x += width + gap
+    }
+    x = 0px
+    for (i, width) in widths.enumerated() {
+      let child = children[i]
+      child.place(x: x, y: (height - child.measure(width: width).height) / 2, width: width)
+      x += width + gap
     }
     return Size(max(x - gap, 0px), height)
   }
@@ -975,4 +978,19 @@ test "the main places are in a bar at the bottom of a narrow window" {
   expect view.has(.link, "Inbox 99+")
   view.find(.button, "Menu").click()
   expect view.has(.link, "Settings")
+}
+
+component LowBar {
+  Column(width: 200px) {
+    Bar(title: "A long name of a document that needs lines", max_lines: 3, height: 32px)
+    Text("below")
+  }
+}
+
+test "a low bar is as high as its title" {
+  let view = render LowBar()
+  let title = view.find(.text, "A long name of a document that needs lines")
+  let below = view.find(.text, "below")
+  expect title.bounds.height > 40px
+  expect title.bounds.y + title.bounds.height <= below.bounds.y
 }

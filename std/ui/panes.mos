@@ -371,7 +371,7 @@ export component Pagination {
         align: .center,
         font: font.small.numeric,
         when disabled { set opacity = 50% },
-      ) { Text("$page of $count", overflow: .clip) }
+      ) { Text("$page of $count", overflow: .ellipsis) }
     }
     IconButton(
       icon: .chevron_forward,
