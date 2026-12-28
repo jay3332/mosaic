@@ -36,6 +36,7 @@ ITEM = re.compile(
 )
 RUST_STRING = re.compile(r"""b?r(\#*)"(.*?)"\1|'(?:\\.|[^\\'])'|//[^\n]*|"((?:\\.|[^"\\])*)\"""", re.S)
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", "\\": "\\", '"': '"', "'": "'"}
+FILE = re.compile(r"^(?://|#) file: (.*)\n", re.M)
 FENCE = re.compile(r"^( *)```mosaic *(\S*)\n(.*?)^ *```", re.S | re.M)
 COMMENT_FENCE = re.compile(r"^( *//[/!]) ```mosaic\n((?:\1(?: [^\n]*)?\n)+?)\1 ```$", re.M)
 SKIPPED = {"target", "node_modules", "build", ".git"}
@@ -88,6 +89,24 @@ class Text:
 
     def read(self):
         return "".join(char for char, _ in self.chars)
+
+    def files(self):
+        """The files in it, each behind a line such as `// file: main.mos`, and all parts in their order."""
+        # Where each character of `read` is among the characters, and the end.
+        places = [i for i, (char, _) in enumerate(self.chars) if char] + [len(self.chars)]
+        text = self.read()
+        heads = [*FILE.finditer(text)]
+        # Without files, the program begins below the quotation mark.
+        first = len(text) - len(text.lstrip("\n"))
+        starts = [(head[1].strip(), head.end()) for head in heads] or [("main.mos", first)]
+        ends = [head.start() for head in heads[1:]] + [len(text)]
+        parts, files, at = [], {}, 0
+        for (name, start), end in zip(starts, ends):
+            start, end = places[start], places[end]
+            files[name] = Text(self.chars[start:end], self.is_escaped)
+            parts += [Text(self.chars[at:start], self.is_escaped), files[name]]
+            at = end
+        return parts, files
 
     def written(self):
         text = "".join(raw for _, raw in self.chars)
@@ -273,10 +292,12 @@ def embedded(path, options):
             if raw is None or "{{" in raw:
                 continue
             chars = zip(raw, raw) if group == 2 else pieces_of_string(raw)
-            part = Text(chars, is_escaped=group == 3)
-            if ITEM.search(part.read()):
-                add(*found.span(group), part)
-                programs.append(Program(f"{path}:{line(found.start())}", {"main.mos": part}))
+            whole = Text(chars, is_escaped=group == 3)
+            if ITEM.search(whole.read()):
+                between, files = whole.files()
+                add(*found.span(group), between[0])
+                parts.extend(between[1:])
+                programs.append(Program(f"{path}:{line(found.start())}", files))
     elif path.suffix == ".mos":
         for found in COMMENT_FENCE.finditer(text):
             part = Text.comment(found[2], found[1])
@@ -295,7 +316,7 @@ def embedded(path, options):
     else:
         for found in re.finditer(r"^## [^\n]*\n(.*?)(?=^>>|^## |\Z)", text, re.S | re.M):
             files, (start, end) = {}, found.span(1)
-            heads = [*re.finditer(r"^(?://|#) file: (.*)\n", text[start:end], re.M)]
+            heads = [*FILE.finditer(text[start:end])]
             places = [(head[1].strip(), start + head.end()) for head in heads] or [("main.mos", start)]
             ends = [start + head.start() for head in heads[1:]] + [end]
             for (name, first), last in zip(places, ends):
