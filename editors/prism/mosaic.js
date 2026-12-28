@@ -47,8 +47,8 @@
     'at(?=[ \\t]+\\()',
     'on(?=[ \\t]+\\.)',
     // Before a name or a string that has become a token of its own by now, or after one.
-    anyOf('app assert component draw enum event expect explore func gesture given judge kernel key layout on platform ' +
-      'raw route service struct template test theme trait type verify when') + '(?=[ \\t]+$)',
+    anyOf('app assert component computed draw enum event expect explore func gesture given judge kernel key layout on platform ' +
+      'property raw route service state struct template test theme trait type verify when') + '(?=[ \\t]+$)',
     'extern(?=[ \\t]+' + LOWER + '[ \\t]+$)',
     '(?<=(?:^|' + WORD + ')[ \\t]+)(?:close|cancel)(?=:[ \\t]+' + NAME + ')',
     '(?<=^[ \\t]+)close(?=[ \\t]+' + NAME + '[ \\t]*(?:\\n|$))'

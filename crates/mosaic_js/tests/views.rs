@@ -100,7 +100,6 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/direction.mos",
     "crates/mosaic_interp/tests/library/options.mos",
     "crates/mosaic_interp/tests/library/own_sizes.mos",
-    "crates/mosaic_interp/tests/library/own_parts.mos",
     "crates/mosaic_js/tests/programs/defaults.mos",
     "examples/counter.mos",
     "examples/todo.mos",
@@ -144,6 +143,7 @@ const TESTED: &[&str] = &[
 /// These ask where something is, which needs a browser.
 const PLACED: &[&str] = &[
     "crates/mosaic_js/tests/programs/sizes.mos",
+    "crates/mosaic_interp/tests/library/own_parts.mos",
     "crates/mosaic_interp/tests/library/scroll_places.mos",
     "crates/mosaic_interp/tests/library/page_scroll.mos",
 ];

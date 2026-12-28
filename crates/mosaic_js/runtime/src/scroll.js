@@ -19,7 +19,7 @@ export const onScroll = (el, f) => el.addEventListener('scroll', () => {
   if (known !== el.scrollLeft + ' ' + el.scrollTop) turn(f, place);
 }, { passive: true });
 /** Calls `f` when an element that scrolls, or something directly in it, has another size. Where the content scrolls itself, there can be new children. Gives a function that ends it. */
-const onGrowth = (el, f) => {
+export const onGrowth = (el, f) => {
   const sizes = new ResizeObserver(f), each = (nodes, how) => nodes.forEach(n => { if (n.nodeType === 1) sizes[how](n) });
   each([el, ...el.children], 'observe');
   const list = new MutationObserver(list => list.forEach(r => (each(r.removedNodes, 'unobserve'), each(r.addedNodes, 'observe'))));
@@ -49,7 +49,7 @@ export const stickToEnd = (el, sticks = true) => {
   };
 };
 /** The offset closest to `now` at which something is visible: all of it, or where it starts if it is too large. */
-const leastMove = (now, view, from, size, mirrored) => {
+export const leastMove = (now, view, from, size, mirrored) => {
   const to = from + size, start = mirrored ? to : from;
   if (size > view + 0.01) return start >= now && start <= now + view ? now : mirrored ? to - view : from;
   return from < now - 0.01 ? from : to > now + view + 0.01 ? to - view : now;

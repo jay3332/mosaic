@@ -231,7 +231,7 @@ impl<'p> Fun<'_, 'p> {
         let vals = self.operands(&wants);
         let fx = vals.iter().fold(fx, |fx, v| v.fx.and(fx));
         if let ("zone_now" | "zone_offset", Some(changes)) = (name, args.last())
-            && let (ExprKind::Local(_), Some(val)) = (&changes.kind, vals.last())
+            && let (mosaic_ir::ExprKind::Local(_), Some(val)) = (&changes.kind, vals.last())
         {
             // It only says when to ask again, and may be there for nothing else.
             self.line(&format!("MOS_UNUSED({});", val.text));

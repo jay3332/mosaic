@@ -75,6 +75,7 @@ fn made_here() -> BTreeSet<String> {
                 && !matches!(name, "mos" | "toml")
                 && !mosaic_ir::intrinsics::info(text).pure
                 && text != "focus.to"
+                && text != "markdown.files"
                 && text != "clock.today"
         })
     }

@@ -314,7 +314,6 @@ impl Lower {
             on_stop: None,
             is_command: false,
             provides,
-            contexts: Vec::new(),
             span,
         });
     }
