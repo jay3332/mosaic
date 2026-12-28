@@ -1,0 +1,275 @@
+//! Lists with a fixed count as fields. In native programs those of numbers and the like lie in the struct, up to 1 kB. Nobody may notice.
+
+enum Tone { case low, case high }
+enum Mark { case none_yet, case at(int, int) }
+
+struct Matrix {
+  at: float32[4]
+  name: int = 0
+
+  func plus(other: Matrix) -> Matrix = Matrix(at: at.zip(other.at).map(p => p.0 + p.1).fixed(), name: name)
+  func sum() -> float32 { var all: float32 = 0; for x in at { all += x }; return all }
+  mutating func double() { for i in at.indices { at[i] *= 2 } }
+}
+
+extend List<float32> {
+  func fixed() -> float32[4] = [self[0], self[1], self[2], self[3]]
+}
+
+struct Dot { x: int, y: int }
+struct Board {
+  rows: int[3][2]
+  dots: Dot[2] = [Dot(1, 2), Dot(3, 4)]
+  tones: Tone[3] = [.low, .high, .low]
+  marks: Mark[2] = [.none_yet, .at(1, 2)]
+  flags: bool[2] = [true, false]
+  gaps: int?[2] = [none, 7]
+  pairs: (int, bool)[2] = [(1, true), (2, false)]
+  colors: Color[2] = [#ff0000, #00ff0080]
+  letters: char[3] = ['a', 'é', 'z']
+}
+
+struct Name { bytes: uint8[4], tag: string }
+struct Words { all: string[2], counts: int[2] }
+struct Large { many: int[300], few: int[2] }
+struct Tree { ways: int[2], below: List<Tree> }
+struct Small { two: int16[2] }
+struct Odd { small: uint8[3], wide: float, last: uint8[1] }
+
+func made(n: int) -> Matrix = Matrix(at: [n.to_float32(), 1, 2, 3], name: n)
+func total(xs: List<int>) -> int { var sum = 0; for x in xs { sum += x }; return sum }
+func turned(row: int[2]) -> int[2] = [row[1], row[0]]
+func raise(mutating xs: int[2], by: int) -> int { xs[0] += by; return xs[1] }
+func first(m: Matrix) -> float32 = m.at[0]
+func next(mutating n: int) -> int { n += 1; return n - 1 }
+
+const START = Matrix(at: [1, 2, 3, 4], name: 5)
+const BOARDS = [Board(rows: [[1, 2], [3, 4], [5, 6]]), Board(rows: [[0, 0], [0, 0], [0, 1]])]
+
+test "copies are their own" {
+  var a = Matrix(at: [1, 2, 3, 4])
+  let b = a
+  a.at[1] = 7
+  a.at[2] += 0.5
+  expect a.at == [1, 7, 3.5, 4]
+  expect b.at == [1, 2, 3, 4]
+  expect a != b
+  a.at = b.at
+  expect a == b
+  a.double()
+  expect a.at == [2, 4, 6, 8] && b.sum() == 10 && a.sum() == 20
+  expect b.plus(b) == a
+}
+
+test "a list of it is a list" {
+  var a = made(4)
+  let list = a.at
+  let any: List<float32> = a.at
+  var more = any
+  a.at[0] = 0
+  more.push(9)
+  expect list[0] == 4 && any[0] == 4 && a.at[0] == 0
+  expect more.count == 5 && any.count == 4
+  expect a.at.count == 4 && made(1).at.count == 4
+  expect a.at.map(x => x + 1) == [1, 2, 3, 4]
+  expect made(3).at[0] == 3 && first(made(8)) == 8
+  expect a.at.reversed() == [3, 2, 1, 0]
+}
+
+test "only looked at" {
+  var a = made(4)
+  let before = a.at
+  a.at[0] = 1
+  var sum: float32 = 0
+  for x in before { sum += x }
+  expect sum + before[0] == 14 && before.count == 4
+  let b = a
+  let now = b.at
+  expect now[0] + now[3] == 4
+}
+
+test "a loop that changes what it goes through" {
+  var a = Board(rows: [[1, 2], [3, 4], [5, 6]])
+  var seen: List<int> = []
+  for x in a.rows[1] { a.rows[1][1] = 100; seen.push(x) }
+  expect seen == [3, 4] && a.rows[1] == [3, 100]
+  for dot in a.dots { a.dots[1].x = 50; seen.push(dot.x) }
+  expect seen == [3, 4, 1, 3] && a.dots[1] == Dot(50, 4)
+  for row in a.rows { seen.push(total(row)); a.rows[2][0] = 0 }
+  expect seen == [3, 4, 1, 3, 3, 103, 11]
+}
+
+test "every kind of item" {
+  var a = Board(rows: [[1, 2], [3, 4], [5, 6]])
+  a.tones[0] = .high
+  a.marks[0] = .at(5, 6)
+  a.flags[1] = !a.flags[1]
+  a.gaps[1] = none
+  a.gaps[0] = 3
+  a.pairs[1].0 = 9
+  a.colors[0] = #112233
+  a.letters[2] = 'ß'
+  a.dots[0] = Dot(8, 9)
+  a.dots[1].y -= 1
+  expect a.tones == [.high, .high, .low]
+  expect a.marks == [.at(5, 6), .at(1, 2)]
+  expect a.flags == [true, true]
+  expect a.gaps == [3, none]
+  expect a.pairs == [(1, true), (9, false)]
+  expect a.colors == [#112233, #00ff0080]
+  expect a.letters == ['a', 'é', 'ß'] && string.from_chars(a.letters) == "aéß"
+  expect a.dots == [Dot(8, 9), Dot(3, 3)]
+  expect a.marks[1] is .at(1, _)
+  expect "${a.letters[1]}${a.gaps[0] ?? 0}" == "é3"
+}
+
+test "lists of lists" {
+  var a = Board(rows: [[1, 2], [3, 4], [5, 6]])
+  a.rows[0] = turned(a.rows[2])
+  a.rows[1] = a.rows[0]
+  a.rows[0][0] += 1
+  expect a.rows == [[7, 5], [6, 5], [5, 6]]
+  expect total(a.rows[0]) == 12 && a.rows[2].count == 2 && a.rows.count == 3
+  let rows = a.rows
+  a.rows[2][1] = 0
+  expect rows[2][1] == 6
+  a.rows = rows
+  expect a.rows == rows && a.rows != BOARDS[0].rows
+}
+
+test "an index is worked out once" {
+  var all = [Board(rows: [[1, 2], [3, 4], [5, 6]]), Board(rows: [[0, 0], [0, 0], [0, 0]])]
+  var n = 0
+  all[next(&n)].rows[next(&n)][0] = 9
+  expect n == 2 && all[0].rows[1] == [9, 4]
+  all[1].rows[next(&n)][1] += 5
+  expect n == 3 && all[1].rows[2] == [0, 5]
+  expect raise(&all[0].rows[n - 1], by: 10) == 6 && all[0].rows[2] == [15, 6]
+}
+
+test "functions that change it" {
+  var a = Board(rows: [[1, 2], [3, 4], [5, 6]])
+  let b = a
+  a.rows[1].swap(0, 1)
+  a.dots.swap(0, 1)
+  expect a.rows[1] == [4, 3] && a.dots == [Dot(3, 4), Dot(1, 2)]
+  expect raise(&a.rows[0], by: 5) == 2 && a.rows[0] == [6, 2]
+  expect b.rows[1] == [3, 4] && b.dots[0] == Dot(1, 2)
+}
+
+test "asking for an item that may not be there" {
+  let a = made(6)
+  expect a.at.get(0) == 6 && a.at.get(4) == none && a.at.get(-1) == none
+  let n = a.name
+  if let x = a.at.get(n - 3) { expect x == 3 } else { expect false }
+  expect a.at.first == 6 && a.at.last == 3
+  expect a.at.contains(2) && !a.at.contains(5) && a.at.index_of(3) == 3
+  expect a.at.any(x => x > 5) && !a.at.all(x => x > 5)
+}
+
+test "parts of it" {
+  let a = made(5)
+  var sum: float32 = 0
+  for x in a.at[1..<3] { sum += x }
+  let end = a.at.drop(2)
+  for x in end { sum += x }
+  expect sum == 1 + 2 + 2 + 3
+  expect a.at[0..<2] == [5, 1] && end[1] == 3 && end.count == 2
+}
+
+test "bytes as text" {
+  let name = Name(bytes: [77, 111, 115, 33], tag: "x")
+  expect string.from_bytes(name.bytes) == "Mos!"
+  expect string.from_bytes(name.bytes[0..<3]) == "Mos"
+  var other = name
+  other.bytes[0] = 255
+  expect string.from_bytes(other.bytes) == none && other != name && other.tag == name.tag
+}
+
+test "what stays a list" {
+  var words = Words(all: ["a", "b"], counts: [1, 2])
+  let before = words
+  words.all[0] += "!"
+  words.counts[0] += 1
+  expect words == Words(all: ["a!", "b"], counts: [2, 2]) && before.all == ["a", "b"]
+  var large = Large(many: List.filled(300, 1), few: [0, 0])
+  let old = large
+  for i in large.many.indices { large.many[i] += i }
+  large.few[1] = large.many[299]
+  expect large.few == [0, 300] && old.many[299] == 1 && old.few == [0, 0]
+}
+
+test "in a type that has itself in it" {
+  var tree = Tree(ways: [1, 2], below: [Tree(ways: [3, 4], below: [])])
+  let before = tree
+  tree.below[0].ways[1] = 9
+  tree.below.push(Tree(ways: tree.below[0].ways, below: []))
+  expect tree.below.map(t => t.ways[1]) == [9, 9]
+  expect before.below[0].ways == [3, 4] && tree != before
+}
+
+test "as a key, and in order" {
+  var seen: Set<Small> = Set()
+  seen.insert(Small(two: [1, 2]))
+  seen.insert(Small(two: [2, 1]))
+  seen.insert(Small(two: [1, 2]))
+  expect seen.count == 2 && seen.contains(Small(two: [2, 1]))
+  var names: Map<Small, string> = [:]
+  names[Small(two: [1, 2])] = "a"
+  names[Small(two: [1, 2])] = "b"
+  expect names[Small(two: [1, 2])] == "b" && names.count == 1
+}
+
+test "in lists, optionals and results" {
+  var all = [made(1), made(2)]
+  all.push(START)
+  all[0].at[3] = all[2].at[0]
+  all[1] = Matrix(at: all[0].at, name: 3)
+  expect all.map(m => m.at[3]) == [1, 1, 4]
+  expect all.filter(m => m.at[0] == 1).count == 3
+  var maybe: Matrix? = none
+  expect maybe == none
+  maybe = all[2]
+  expect (maybe?.at ?? [0, 0, 0, 0])[1] == 2
+  if let m = maybe { expect m.at == START.at && m == START }
+  let tuple = (all[0], 5)
+  expect tuple.0.at[1] == 1
+  expect START.at[2] == 3 && BOARDS[1].rows[2][1] == 1 && BOARDS[0].tones[1] == .high
+}
+
+test "floats that aren't themselves" {
+  let nan = 0.0 / 0.0
+  let a = Odd(small: [1, 2, 3], wide: 1, last: [4])
+  expect a == a
+  let b = Matrix(at: [nan.to_float32(), 0, 0, 0])
+  expect b != b && b.at != b.at
+}
+
+test "json" {
+  let a = Board(rows: [[1, 2], [3, 4], [5, 6]])
+  let text = json.encode(a)
+  print(text)
+  expect json.decode<Board>(text) == .ok(a)
+  expect json.decode<Board>("{\"rows\":[[1,2],[3,4],[5,6]]}") == .ok(a)
+  let short = json.decode<Board>("{\"rows\":[[1,2],[3],[5,6]]}")
+  match short {
+    case error(e) => print("${e.path}: ${e.message}")
+    case ok(_) => print("ok")
+  }
+  expect json.decode<Small>("{\"two\":[1]}").value == none
+  expect json.decode<Small>("{}").value == none
+  let odd = Odd(small: [1, 2, 3], wide: 0.5, last: [9])
+  expect json.decode<Odd>(json.encode(odd, pretty: true)) == .ok(odd)
+}
+
+test "in closures and choices" {
+  let a = made(7)
+  let get = (i: int) => a.at[i]
+  expect get(0) + get(3) == 10
+  let b = Matrix(at: if a.name > 5 { a.at } else { [0, 0, 0, 0] })
+  expect b.at[0] == 7
+  let c = Matrix(at: List.filled(4, 0), name: b.at.count)
+  expect c.at == [0, 0, 0, 0] && c.name == 4
+  let d = Matrix(at: List.filled(4, a.at[0]))
+  expect d.sum() == 28
+}
