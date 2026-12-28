@@ -746,6 +746,25 @@ fn background() {
     check("background.mos", source, BACKGROUND);
 }
 
+const ARRIVALS: &str = "works for one
+27
+works for two
+works for three
+6 27, and four was started
+works for four
+10
+nothing came
+mounted
+works for a mounted view
+computed 6
+sum 6";
+
+#[test]
+fn arrivals() {
+    let source = include_str!("library/arrivals.mos");
+    check("arrivals.mos", source, ARRIVALS);
+}
+
 /// A window keeps its pictures while a work runs that takes longer than one of them.
 #[test]
 fn a_long_work_leaves_time_for_pictures() {

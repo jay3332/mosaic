@@ -256,6 +256,7 @@ impl<'a> Pieces<'a> {
             Item::Close(of) => cx.define_close(self, of),
             Item::Operation(ty) => cx.define_operation(self, ty),
             Item::MapAsync(ty) => cx.define_map_async(self, ty),
+            Item::Work(ty) => cx.define_work(self, ty),
             Item::ResultDrop(ty) => cx.define_result_drop(self, ty),
             Item::Func(_) => {}
             _ => {}

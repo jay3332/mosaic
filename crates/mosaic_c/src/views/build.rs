@@ -94,6 +94,7 @@ pub(crate) fn plan<'p>(
             name: builder.field(&format!("{}_load", names::plain(of.name.as_str()))),
             inputs: (text.as_ref()).map_or_else(Vec::new, |text| text.inputs.clone()),
             waits: call.needs_size,
+            only_computes: text.as_ref().is_some_and(|text| text.only_computes),
         });
     }
     if !comp.blocks.is_empty() {

@@ -1,0 +1,33 @@
+//! Works in the background that stop the program.
+
+component Stops {
+  async func start() {
+    let work = spawn in_background(() => fail(1))
+    print("started")
+    print("${await work}")
+  }
+  Button("start", on click => start())
+}
+
+func fail(n: int) -> int {
+  print("works")
+  if n > 0 { panic("too much") }
+  return n
+}
+
+test "a stop comes with the work" {
+  let view = render Stops()
+  view.find(.button, "start").click()
+}
+
+test "a stop that nobody waits for" {
+  let work = spawn in_background(() => fail(2))
+  print("started")
+}
+
+test "one that is not there any more" {
+  let work = spawn in_background(() => count_to(0))
+  expect await work == 1
+}
+
+func count_to(n: int) -> int = [n].count

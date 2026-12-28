@@ -184,6 +184,9 @@ impl<'c, 'p> Views<'c, 'p> {
         for load in &plan.loads {
             lines.push(format!("bool reload_{}", plan.cells[load.cell].field));
             lines.push(format!("mos_run {}_run", load.name));
+            if load.only_computes {
+                lines.push(format!("mos_late {}_late", load.name));
+            }
             if load.waits {
                 lines.push(format!("bool {}_started", load.name));
             }

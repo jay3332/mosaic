@@ -137,6 +137,8 @@ pub enum Item {
     Operation(TyId),
     /// How `map_async` calls a function of this type with items of a list.
     MapAsync(TyId),
+    /// How a work in the background with a function of this type runs.
+    Work(TyId),
     /// The names of the structs of a component.
     InstName(CompId),
     /// The structs of a component: its instances and blocks.

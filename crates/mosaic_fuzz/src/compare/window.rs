@@ -51,6 +51,7 @@ pub(super) fn show(
     };
     // As in a test, where motion takes no time: what goes away doesn't lie over the rest until then.
     rt.window_scene(window).set_still(true);
+    rt.hold_works();
     let mut person = Person {
         rt,
         window,
@@ -188,16 +189,20 @@ impl Person<'_> {
 
     /// Makes frames until none is needed.
     fn rest(&mut self) -> Result<(), Ending> {
-        for _ in 0..FRAMES {
-            // As in a test: works in the background arrive before the next frame. How much time they get in a window depends on the machine.
-            while self.rt.finish_work() {}
+        let mut frames = 0;
+        while frames < FRAMES {
+            frames += 1;
             let frame = self.rt.frame(self.window, self.now);
             match ending(&self.rt) {
                 Ending::Fine => {}
                 other => return Err(other),
             }
             if frame.next.is_none_or(|next| next > self.now) {
-                break;
+                // As in a test: works in the background arrive when nothing else is left. How much time they get in a window depends on the machine.
+                if !self.rt.finish_work() {
+                    break;
+                }
+                frames = 0;
             }
         }
         // Something still moves, and time stands still.

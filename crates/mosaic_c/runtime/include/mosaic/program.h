@@ -10,6 +10,7 @@
 #include "map.h"
 #if defined(MOS_LIBRARY)
 #include "library.h"
+#include "work.h"
 #endif
 #if defined(MOS_TESTS)
 #include "test.h"
