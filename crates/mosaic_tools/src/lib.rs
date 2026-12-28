@@ -35,6 +35,7 @@ pub mod languages;
 pub mod live;
 pub mod new;
 pub mod outline;
+pub mod packages;
 pub mod position;
 pub mod prove;
 pub mod report;

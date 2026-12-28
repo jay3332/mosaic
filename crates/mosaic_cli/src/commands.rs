@@ -542,6 +542,24 @@ pub const COMMANDS: &[Command] = &[
         run: diff::diff,
     },
     Command {
+        name: "search",
+        about: "Finds packages that others have made",
+        details: "Looks in the list of packages for those that have all of the words in their name or in what they say about themselves. \
+                  Without words, it shows all. A package gets into the list with a small file that somebody proposes for \
+                  `github.com/jay3332/mosaic-packages`. `MOSAIC_PACKAGES` can name another list: the address of a repository, or a \
+                  folder, whose mistakes are told as well. `mosaic docs` finds what comes with Mosaic.",
+        arguments: &[Argument {
+            name: "words",
+            about: "What the package should be about",
+            value: Value::Word("words", Vec::new),
+            needed: false,
+            many: true,
+        }],
+        options: &[],
+        example: "mosaic search charts",
+        run: dependencies::search,
+    },
+    Command {
         name: "add",
         about: "Adds a dependency",
         details: "Writes it into `mosaic.toml`, and its commit and the hash of its files into `mosaic.lock`. For a repository, the \
@@ -549,7 +567,8 @@ pub const COMMANDS: &[Command] = &[
                   already, its version changes.",
         arguments: &[Argument {
             name: "place",
-            about: "A folder, or the address of a Git repository: `../charts`, `github.com/ana/charts`, `github.com/ana/charts@2.1`",
+            about: "A folder, the address of a Git repository, or a name that `mosaic search` finds: `../charts`, `github.com/ana/charts`, \
+                    `github.com/ana/charts@2.1`, `charts`, `charts@2`",
             value: Value::Folder,
             needed: true,
             many: false,
