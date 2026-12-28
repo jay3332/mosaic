@@ -1016,3 +1016,31 @@ app Demo {
 >> service.missing 5:22 `log_of.add(problem.message)`: this needs the service `log_of`, and nothing provides it
 >>   1:9 `log_of`: it has functions without a body, so it needs an implementation
 >>   fix (likely): provide `Printed` in the app: 3:11 `` -> `\n  provide log_of = Printed()`
+
+## links to places that aren't there
+component Home {
+  Column {
+    Link("Menu", href: "/menu")
+    Link("Menus", href: "/menus?day=1")
+    Link("A dish", href: "/dishes/rice#top")
+    Link("Dishes", href: "/dishes/a/b")
+    Link("The feed", href: "/feed.xml")
+    Link("A file", href: "/assets/rice.pdf")
+    Link("Somewhere", href: "https://ana.example/menus")
+  }
+}
+component Dish { property name: string; Text(name) }
+app Restaurant {
+  route "/" => Home()
+  route "/menu" => Home()
+  route "/dishes/:name" => Dish(name: route.name)
+  route "/feed.xml" => "<feed/>"
+  route "/*rest" => Home()
+}
+>> warning link.broken 4:25 `"/menus?day=1"`: no page of the program has the address `/menus`
+>>   fix (likely): write `/menu?day=1`: 4:25 `"/menus?day=1"` -> `"/menu?day=1"`
+>> warning link.broken 6:26 `"/dishes/a/b"`: no page of the program has the address `/dishes/a/b`
+
+## a program with one route decides itself what is there
+component Home { Link("Menu", href: "/menu") }
+app Restaurant { route "/*rest" => Home() }

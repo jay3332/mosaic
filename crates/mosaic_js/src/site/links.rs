@@ -156,7 +156,10 @@ fn place_of(program: &Program, sources: Option<&SourceMap>, address: &str, on: &
     walk::walk_program(&mut find, program);
     let mut routes = program.app.iter().flat_map(|app| &app.routes);
     let route = routes.find(|route| on.iter().any(|place| route.places.contains(place)));
+    let windows = program.app.iter().flat_map(|app| &app.windows);
+    let comps = route.map(|route| route.comp).into_iter();
+    let comps = comps.chain(windows.map(|window| window.comp));
     find.found
-        .extend(route.map(|route| program.comps[route.comp].span));
+        .extend(comps.map(|comp| program.comps[comp].span));
     nearest(&find.found, sources)
 }
