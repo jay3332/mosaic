@@ -528,7 +528,6 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
     like("initialScrollOffset", "position"),
     like("scrollTop", "position"),
     like("scrollTo", "position"),
-    like("scroll_to", "position"),
     like("initial_offset", "position"),
     near("horizontal", "axis: .horizontal", ""),
     near("vertical", "axis: .vertical", ""),

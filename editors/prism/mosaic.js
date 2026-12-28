@@ -42,13 +42,13 @@
     'set(?=[ \\t]+' + NAME + '[ \\t]*=)',
     'watch(?=[ \\t]+(?:\\(|' + NOT_INFIX + '[\\p{L}_]))',
     '(?:page|semantics)(?=\\([\\p{L}_]+:)',
-    '(?<=(?:^|[\\n{;])[ \\t]*)reference(?=[ \\t]*(?:\\{|=[ \\t]))',
+    '(?<=(?:^|[\\n{;])[ \\t]*)reference(?=[ \\t]*(?:\\{|=(?:\\s|$)))',
     'keep(?=[ \\t]+(?:if' + END + '|' + NAME + '[ \\t]*:))',
     'at(?=[ \\t]+\\()',
     'on(?=[ \\t]+\\.)',
     // Before a name or a string that has become a token of its own by now, or after one.
-    anyOf('app assert component draw enum event expect explore func gesture given judge kernel key layout on platform ' +
-      'raw route service struct template test theme trait type verify when') + '(?=[ \\t]+$)',
+    anyOf('app assert component computed draw enum event expect explore func gesture given judge kernel key layout on platform ' +
+      'property raw route service state struct template test theme trait type verify when') + '(?=[ \\t]+$)',
     'extern(?=[ \\t]+' + LOWER + '[ \\t]+$)',
     '(?<=(?:^|' + WORD + ')[ \\t]+)(?:close|cancel)(?=:[ \\t]+' + NAME + ')',
     '(?<=^[ \\t]+)close(?=[ \\t]+' + NAME + '[ \\t]*(?:\\n|$))'
@@ -123,6 +123,11 @@
     ],
     // Two words that are keywords before the same brackets elsewhere.
     'case-name': pattern('(' + START + 'case[ \\t]+)(?:page|semantics)(?=\\()', { lookbehind: true, alias: 'function' }),
+    // The same for two that are keywords behind the name of a foreign type.
+    'declared-name': pattern(
+      '(' + START + anyOf('computed const let property state var') + '[ \\t]+)(?:close|cancel)(?=\\s*:)',
+      { lookbehind: true, alias: 'attr-name' }
+    ),
     keyword: pattern(START + '(?:' + keywords.join('|') + ')'),
     boolean: pattern(START + '(?:false|true)' + END + '(?!\\s*:)'),
     constant: pattern(START + 'none' + END + '(?!\\s*:)'),

@@ -1272,3 +1272,20 @@ import std.ui.{Button}
 >>   note: a value with a type for `T` does, or a type for the result: `let x: … = …`
 >> generic.bound 7:58 `save`: `save` needs a type with the trait `Codable` for `T`, and `(int) -> int` doesn't have it
 >>   note: a type has `Codable` when all its parts do; functions, views and handles don't
+
+## a value of a service, below what the same component provides
+service store { state name = "" }
+service Fixed for store { state name = "x" }
+component Page {
+  consume store
+  Column {
+    provide store = Fixed() {
+      Text(store.name)
+      @allow(provide.outer, "the outer one is asked for")
+      "${store.name}"
+    }
+  }
+}
+>> warning provide.outer 7:12 `store.name`: `store` here isn't the one that this block provides
+>>   note: a component doesn't see what it provides itself, only the components inside do
+>>   note: put what is inside into a component of its own, which consumes it

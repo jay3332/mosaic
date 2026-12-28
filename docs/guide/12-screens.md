@@ -54,6 +54,7 @@ component NotFound {
 ![A page with the title "Books" and two links](routes.png)
 
 - `Router()` is where the place of the moment is shown. Around it goes what is always there, such as a bar.
+- In a `Scroll(fill: true) { Router() }` each new page begins at its top, and going back leads to where it was. `Link("Prices", href: "#prices")` goes to the view with `id: "prices"`.
 - `:id` stands for any one part of the address, and `route.id` is what it was. `*rest` stands for whatever is left. The first route that fits is taken, so this one comes last.
 - In a browser these are real addresses: people can go back, and send them to each other. On a computer or a phone they work inside of the program.
 - `page(title: …)` is the title of the window and of the tab, for as long as the component is there. Other components keep the title of the window. It follows the state like everything else, as in `page(title: "$unread new letters")`. `description` says in a sentence what it is about: search engines show it below the title. Give the outermost component one, too, for places that have none. `picture` is shown where people share a link to the page, if the app says where it is with `site = "https://…"`.

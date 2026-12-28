@@ -745,8 +745,6 @@ import std.ui.{Button, Link}
 >>   fix (likely): begin with `/about/`: 16:22 `about/` -> `/about/`
 >> warning link.nowhere 18:16 `"#"`: `"#"` leads nowhere
 >>   note: a `Button` with `on click` does something without leading anywhere
->> warning link.nowhere 19:29 `"#a"`: `"#a"` leads nowhere
->>   note: a part of a page is named behind the address of the page, as in `/menu#rice`, and a `Button` with `on click` does something without leading anywhere
 >> warning link.nowhere 24:21 `"ftp://$id"`: `"ftp://$id"` leads nowhere
 >>   note: a place in the program begins with `/`, and an address outside with `https:`, `http:`, `mailto:`, `tel:` or `sms:`
 >> warning link.nowhere 25:21 `"a\u{62}"`: `"a\u{62}"` leads nowhere

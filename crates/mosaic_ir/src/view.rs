@@ -482,6 +482,11 @@ impl Component {
             .find(|(_, c)| c.block.is_none() && c.name == name)
             .map(|(id, _)| id)
     }
+
+    /// Whether tests put it in the place of `clock` or `random`, also of a program that doesn't name it.
+    pub fn is_stand_in(&self) -> bool {
+        self.implements.is_some() && matches!(self.name.as_str(), "TestClock" | "TestRandom")
+    }
 }
 
 impl View {

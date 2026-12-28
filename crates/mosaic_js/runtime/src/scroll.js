@@ -19,7 +19,7 @@ export const onScroll = (el, f) => el.addEventListener('scroll', () => {
   if (known !== el.scrollLeft + ' ' + el.scrollTop) turn(f, place);
 }, { passive: true });
 /** Calls `f` when an element that scrolls, or something directly in it, has another size. Where the content scrolls itself, there can be new children. Gives a function that ends it. */
-const onGrowth = (el, f) => {
+export const onGrowth = (el, f) => {
   const sizes = new ResizeObserver(f), each = (nodes, how) => nodes.forEach(n => { if (n.nodeType === 1) sizes[how](n) });
   each([el, ...el.children], 'observe');
   const list = new MutationObserver(list => list.forEach(r => (each(r.removedNodes, 'unobserve'), each(r.addedNodes, 'observe'))));
@@ -49,7 +49,7 @@ export const stickToEnd = (el, sticks = true) => {
   };
 };
 /** The offset closest to `now` at which something is visible: all of it, or where it starts if it is too large. */
-const leastMove = (now, view, from, size, mirrored) => {
+export const leastMove = (now, view, from, size, mirrored) => {
   const to = from + size, start = mirrored ? to : from;
   if (size > view + 0.01) return start >= now && start <= now + view ? now : mirrored ? to - view : from;
   return from < now - 0.01 ? from : to > now + view + 0.01 ? to - view : now;
@@ -89,13 +89,14 @@ export const placeScroll = el => {
     if (goal === 1) return [along(0), true];
     // Something that fits has no end yet: what it is waiting for may still come.
     if (goal === 2) return [along(far[+!sideways]), far[+!sideways] > 1];
-    if (goal === 4) {
-      const item = [...el.querySelectorAll('[id]')].find(n => n.id === name && layerOf(n) === layerOf(el));
-      if (!item) return;
+    const item = name && [...el.querySelectorAll('[id]')].find(n => n.id === name && layerOf(n) === layerOf(el));
+    if (item) {
       const to = offsetFor(el, item, align);
       return [[upright ? left : to[0], sideways ? top : to[1]], true];
     }
-    return [[upright ? left : x * sign, sideways ? top : y], (upright || x <= far[0] + 1) && (sideways || y <= far[1] + 1)];
+    if (goal === 4) return;
+    // A distance with a name is only for as long as there is no such view.
+    return [[upright ? left : x * sign, sideways ? top : y], !name && (upright || x <= far[0] + 1) && (sideways || y <= far[1] + 1)];
   };
   const go = () => {
     if (!wish) return;
@@ -126,7 +127,13 @@ export const placeScroll = el => {
   };
   return value => {
     if (String(value) === String(given)) return;
+    const isFirst = !given;
     given = value;
+    if (isFirst && (el.scrollTop || el.scrollLeft)) {
+      // It came with the page, and somebody has scrolled it, or the browser to the part of the address, before the script ran.
+      queueMicrotask(() => el.dispatchEvent(new Event('scroll')));
+      return;
+    }
     const told = (el._told || scrollPosition(el)).$offset;
     if (!value[0] && Math.abs(value[1] - told.$x) <= 1 && Math.abs(value[2] - told.$y) <= 1) return;
     stop(), wish = value;

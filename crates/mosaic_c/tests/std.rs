@@ -36,6 +36,8 @@ fn is_left_out(name: &str) -> bool {
         "other_cases",
         // The two stand-ins for a system are in different time zones.
         "zone_",
+        // This asks what time it is.
+        "day_after",
     ];
     left_out.iter().any(|start| name.starts_with(start))
 }
