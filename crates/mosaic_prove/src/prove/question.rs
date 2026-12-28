@@ -221,12 +221,40 @@ impl<'p> Prover<'p> {
         let size = size_of_values(m);
         let any = any_of(&parts.outside);
         let goal = parts.reached.clone().implies(parts.holds.clone() | any);
+        let usual = m.g.cx.usual.clone();
+        for is_usual in [true, false] {
+            if is_usual && usual.is_empty() {
+                continue;
+            }
+            let solver = &mut m.g.cx.solver;
+            solver.push();
+            for fact in usual.iter().filter(|_| is_usual) {
+                solver.assert(fact.clone());
+            }
+            let found = self.closer(span, m, &goal, &size, ask);
+            m.g.cx.solver.pop();
+            if found.is_some() {
+                return found;
+            }
+        }
+        None
+    }
+
+    /// Values that are more and more like those of a run.
+    fn closer(
+        &self,
+        span: mosaic_base::Span,
+        m: &mut Machine<'p>,
+        goal: &Formula,
+        size: &Term,
+        ask: &impl Fn(&mut Machine<'p>) -> Parts,
+    ) -> Option<Refutation> {
         for _ in 0..MOST_ROUNDS {
             let solver = &mut m.g.cx.solver;
-            let model = match solver.prove_or_minimize(&goal, std::slice::from_ref(&size)) {
+            let model = match solver.prove_or_minimize(goal, std::slice::from_ref(size)) {
                 Outcome::Sat(Minimum { model, .. }) => model,
                 Outcome::Unsat(_) => return None,
-                Outcome::Unknown(_) => match solver.prove(&goal) {
+                Outcome::Unknown(_) => match solver.prove(goal) {
                     Outcome::Sat(model) => model,
                     _ => return None,
                 },
@@ -239,7 +267,9 @@ impl<'p> Prover<'p> {
             if facts.is_empty() {
                 return None;
             }
-            facts.into_iter().for_each(|fact| m.g.cx.fact(fact));
+            for fact in facts {
+                m.g.cx.solver.assert(fact);
+            }
         }
         None
     }
