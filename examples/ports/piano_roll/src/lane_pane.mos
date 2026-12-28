@@ -95,7 +95,7 @@ component LaneTab {
     // A ring around it would be cut off by the bar that scrolls.
     focus_ring: .clear,
     when focus_visible { set background = color.accent_soft },
-    on click => click(),
+    on click,
   ) { Text(mode.name, max_lines: 1) }
 }
 

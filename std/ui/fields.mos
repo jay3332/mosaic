@@ -172,8 +172,8 @@ export component TextField {
         pad_y: space.xxs,
         on focus => typing = true,
         on blur => typing = false,
-        on change(v) => change(v),
-        on submit => submit(),
+        on change,
+        on submit,
       )
       children
       if secret {
@@ -244,9 +244,9 @@ export component TextArea {
         caret_color: color.accent,
         selection_color: color.selection,
         focus_ring: .clear,
-        on change(v) => change(v),
+        on change,
         // With the shortcut key of the system.
-        on submit => submit(),
+        on submit,
         // While an input method composes a word, Enter is a key of its own, which doesn't come here.
         on key(k) {
           let is_control = k.modifiers.control && !k.command
@@ -282,7 +282,7 @@ export component SearchField {
       icon: .search,
       input: .search,
       hide_label: true,
-      on submit => submit(),
+      on submit,
     ) {
       if value != "" {
         Box(

@@ -42,12 +42,7 @@ export component LineView {
     }
     Row(fill: true, clip: true) {
       for piece in start {
-        PieceView(
-          piece: piece,
-          palette: palette,
-          hidden: line.level > 0 && piece.style.link == "",
-          on follow(path) => follow(path),
-        )
+        PieceView(piece: piece, palette: palette, hidden: line.level > 0 && piece.style.link == "", on follow)
       }
     }
   }

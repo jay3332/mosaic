@@ -8,18 +8,18 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | | Addition | State | Order | Size |
 | --- | --- | --- | --- | --- |
 | [1](#1-keys) | Keys: the focused control comes first, and `on key(k) if …` | partly: guards and `k.types`; the order is missing | 1 | medium |
-| [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | built, but for a word when a computed `id` finds nothing | 1 | small |
+| [2](#2-focus-finds-the-control-inside) | `autofocus` and `focus.to` find the control inside | built | 1 | small |
 | [3](#3-the-share-of-two-numbers) | `Ratio.of(part, whole)`, and an error for `int / int` where a share is meant | built | 1 | small |
 | [4](#4-offsets-in-parts-of-the-parent) | `offset_x: 50%` | not built | 1 | small |
 | [5](#5-the-date-of-today) | `clock.today` | built | 1 | small |
-| [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | partly: `mosaic fmt` doesn't shorten the long form | 1 | small |
+| [6](#6-events-that-are-passed-on) | `on open` passes an event on. Events have no result | built, but for one message | 1 | small |
 | [7](#7-a-key-for-one-view) | `key room.id { … }` | built | 1 | small |
 | [8](#8-three-rules-made-exact) | Three rules made exact: kept lambdas, two statements on a line, the help for a missing `key` | built, but for one proposal | 1 | small |
 | [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | not built | 2 | large |
 | [10](#10-storage-keeps-values) | `storage` keeps values, not only text | not built | 2 | small |
 | [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | built, but for the tools that show one component by itself | 2 | medium |
 | [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | not built | 3 | large |
-| [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | partly: typing into `TimeField` is missing | 3 | small |
+| [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | built | 3 | small |
 | [14](#14-is-anybody-looking-and-keys-that-are-let-go) | `window.visible`, `window.active`, `on key_up` | built | 3 | medium |
 | [15](#15-sound) | `asset` for sounds, `sounds`, `player`, `PlayerBar` | not built | 4 | large |
 | [16](#16-later-steps) | Second halves: several things, folders; sound on native systems, video, microphone | designed in outline | 5 | large |
@@ -89,14 +89,14 @@ Column(
 
 ## 2 Focus finds the control inside
 
-Built, but for the words in `mosaic run` and in tests when a computed `id` finds nothing. The warning says nothing either where an `id` in the component is computed.
+Built. The warning says nothing where an `id` in the component is computed. Then `mosaic test` says it with the other warnings of a test, and `mosaic dev` in the console of the browser. A program that `mosaic run` has built says nothing.
 
 **What for.** `TextField(autofocus: true)` gives the argument to its root view, a `Column`, which can't have the focus. The browser runtime finds the field inside, the scene does nothing. `focus.to("x")` with a wrong `id` does nothing either, without a word.
 
 - **Rule.** `autofocus` and `focus.to` give the focus to the view, or if it can't have it, to the first view in it that can, in the order of the tree. A `Layer` in it counts only if the view is in the same layer or is the layer itself.
 - `focus.to` acts after layout and before painting, not after the turn. So it finds a row that a lazy column makes in this frame because of `position` ([9](#9-scrolling-to-a-place)), and views under an `if` with `self.width`.
 - **Targets.** Scene: `focus_wanted` in `input/focus.rs` takes the first that can have it, in place of `can_focus(ix)`. DOM: `giveFocus` does it already; only the moment changes.
-- **Message.** `focus.no_view` (warning): `focus.to("emial")` with a constant that no view has which this component writes. "An `id` belongs to the component that writes it. This one has `email`." In `mosaic run` and tests the same is said when it happens with a computed `id`.
+- **Message.** `focus.no_view` (warning): `focus.to("emial")` with a constant that no view has which this component writes. "An `id` belongs to the component that writes it. This one has `email`." In development and in tests the same is said when it happens with a computed `id`.
 - **Test.** `expect view.find(.text_field, "Email").focused`
 
 ```mosaic
@@ -168,7 +168,7 @@ for placed in arranged(events) key placed.event.id {
 
 ## 5 The date of today
 
-Built in the library: `today` is worked out from what `time_zone` tells of a new day, so a program that reads only the offset is woken at midnight too. `clock.old_date` is said only for a `state` whose whole first value is the date and that nothing changes. The prover takes it for any date.
+Built in the library: `today` is worked out from what `time_zone` tells of a new day, so a program that reads only the offset is woken at midnight too. `clock.old_date` is said only for a `state` whose whole first value is the date and that nothing changes. For the prover the cell of `clock` behind it can hold anything, as every cell of a service; nobody has tried yet what it makes of the date.
 
 **What for.** `board` reads the date once, and after midnight marks cards by the date of yesterday. `calendar` has a loop for it. `Calendar` in the library has the mistake too.
 
@@ -192,7 +192,7 @@ component Due {
 
 ## 6 Events that are passed on
 
-*Missing:* `mosaic fmt` keeps the long form `on open(e) => open(e)`, and `effect.hidden` doesn't name the event that a property needs. The rest is built.
+*Missing:* `effect.hidden` doesn't name the event that a property needs. The rest is built.
 
 **What for.** `on open(e) => open(e)` is every seventh handler in the programs. And who writes `event step(k: Key) -> bool` gets "expected an operator".
 
@@ -201,7 +201,7 @@ DayCell(day: day, on open, on create, on choose)
 ```
 
 - `on open` without `=>` calls the event `open` of the component where it is written. It means exactly `on open(a, b) => open(a, b)`. The parameters are the first ones of the event that arrives, and their types must fit (`event.parameters`). So `on click` passes a click on to `event click()`.
-- `mosaic fmt` writes the long form as the short one when the component declares the event and no local name hides it.
+- `mosaic fmt` writes the long form as the short one when the component declares the event and nothing else in it has this name. Only the form with `=>`: `{ open(e) }` stays.
 - Not for `key`, which needs an answer: a handler at the call of a component reaches its root view anyway. Not for `drop` with types.
 - **Events have no result.** They tell the owner that something happened, maybe nobody listens, a handler may wait, and in React and in a DOM event there is no place for an answer. The owner answers with a property. For keys, the component that reads the key decides, with a guard:
 
@@ -523,7 +523,7 @@ Terminal: 3px are one cell, 48px three rows. Where the terminal keeps Alt with a
 
 ## 13 Fields for numbers and times
 
-*Missing:* the text of a `TimeField`: it opens hours and minutes to choose from, and nothing can be typed. `NumberField` is built.
+Built. In a `TimeField` a typed time is told on Enter and when the focus leaves, not while it is typed: "9" is a time already on the way to "9:30". Its button and Down open hours and minutes, not one list with a time for each `step`, and Up and the page keys do nothing there. So it is a `.text_field` and no `.stepper`. The button isn't a stop for Tab.
 
 **What for.** Nobody can type 1250 into `NumberField`. For a time of day, `calendar` has a `Combobox` with 96 entries. `TimeField` is also in the task `first-steps`; this is what it should be.
 
@@ -533,8 +533,8 @@ TimeField(label: "Begins", value: bind start, step: 15min)
 ```
 
 - `NumberField` keeps its properties and gets `step: int = 1`. The text can be edited. While it is, it stays as typed, and each text that is a whole number from `low` to `high` calls `change`. On Enter and when the focus leaves, a number outside goes to the nearest limit, and something else goes back to the last value. Spaces and marks between thousands are ignored.
-- `TimeField` has `value: Time?`, `earliest`, `latest`, `step: Duration = 15min`, `hint`, `error` and `event change(value: Time)`, like `DateField`. "9", "930", "9:30" and "9:30 pm" are understood. Down opens a list with a time for each `step`, scrolled to the nearest one; times between the steps can be typed.
-- Both: Up and Down are one `step`, Page Up and Page Down ten. The wheel does nothing. In fields with one line these keys go outward ([1](#1-keys)), so this is an ordinary handler. The `TextInput` has the role `.stepper` with its values, and the buttons are skipped by Tab.
+- `TimeField` has `value: Time?`, `earliest`, `latest`, `step: Duration = 15min`, `hint`, `error` and `event change(value: Time)`, like `DateField`. "9", "930", "9:30" and "9:30 pm" are understood. Down opens the times to choose from; those between the steps can be typed.
+- In a `NumberField` Up and Down are one `step`, Page Up and Page Down ten. The wheel does nothing. In fields with one line these keys go outward ([1](#1-keys)), so this is an ordinary handler. The `TextInput` has the role `.stepper` with its values, and the buttons are skipped by Tab.
 - **Targets, messages, tests.** Library only. `find(.stepper, "Guests").type("12")`.
 
 **Rejected.** Fractions and 12 hours by language now: they need the comma and the habits of a language, which is the task `languages`. A second component for prices: the same.

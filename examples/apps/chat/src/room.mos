@@ -245,7 +245,7 @@ component HeartButton {
       "Heart, ${message.hearts.count}"
     },
     color: if liked { color.text_danger } else { color.text_muted },
-    on click => click(),
+    on click,
   ) {
     if message.hearts.is_empty { "" } else { "${message.hearts.count}" }
   }

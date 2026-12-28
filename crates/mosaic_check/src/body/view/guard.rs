@@ -60,7 +60,7 @@ impl<'a> Body<'_, 'a> {
             self.temporary(*ty, span);
         }
         let mut stmts = Vec::new();
-        for handler in guarded {
+        for &handler in guarded {
             let code = self.scoped(|b| {
                 let mut stmts = b.names_of_brought(event, types, handler);
                 stmts.push(b.guarded(event, types, handler));

@@ -232,7 +232,7 @@ component StageColumn {
       )
     }
     if adding {
-      NewCard(on added(title) => added(title), on cancel => cancel())
+      NewCard(on added, on cancel)
     }
   }
 }

@@ -1,5 +1,7 @@
 //! Declarations with members: components, services, gestures and the like, and the rules of styles.
 
+use mosaic_base::Symbol;
+
 use super::walk::Walker;
 use crate::ast::{
     ArgKind, Component, Gesture, Member, MemberKind, Platform, Primitive, Service, Spec,
@@ -14,7 +16,39 @@ impl<'a> Walker<'a> {
         self.space();
         self.any();
         self.generics(&item.generics);
+        self.events = self.own_events(&item.members);
         self.body(|w| w.members(&item.members));
+        self.events.clear();
+    }
+
+    /// The events of a component that only the event can be meant by, wherever their name stands in it.
+    fn own_events(&self, members: &[Member]) -> Vec<Symbol> {
+        let end = members.last().map_or(0, |last| last.span.end);
+        let events = members.iter().filter_map(|member| match &member.kind {
+            MemberKind::Event { name, .. } => Some(name.name),
+            _ => None,
+        });
+        let mut events: Vec<Symbol> = events.collect();
+        if events.is_empty() {
+            return events;
+        }
+        let kind = |at: usize| self.tokens.get(at).map_or(T::Eof, |t| t.kind);
+        for (at, token) in self.tokens.iter().enumerate().skip(self.at) {
+            if token.span.start >= end || events.is_empty() {
+                break;
+            }
+            // A parameter or a variable stands in another way than an event that is declared, handled, called or asked for.
+            let is_event = match (kind(at - 1), kind(at + 1)) {
+                (T::Event | T::On | T::Dot | T::QuestionDot, _) => true,
+                (T::Func, _) => false,
+                (_, next) => matches!(next, T::LParen | T::EqEq | T::NotEq),
+            };
+            if !is_event {
+                let text = &self.src[token.span.start as usize..token.span.end as usize];
+                events.retain(|event| *event != text);
+            }
+        }
+        events
     }
 
     pub fn service(&mut self, item: &'a Service) {

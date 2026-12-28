@@ -470,11 +470,19 @@ impl<'a> Walker<'a> {
         self.tok(T::On);
         self.space();
         self.any();
-        if self.next() == T::LParen {
-            self.list(T::LParen, T::RParen, &handler.params, |w, _| w.any());
-        }
         if handler.passed_on {
             return None;
+        }
+        if self.only_passes_on(handler) {
+            let end = handler.span.end;
+            while !self.lost && self.next_start() < end {
+                self.skip(self.next());
+            }
+            self.prev_end = end;
+            return None;
+        }
+        if self.next() == T::LParen {
+            self.list(T::LParen, T::RParen, &handler.params, |w, _| w.any());
         }
         if let Some(guard) = &handler.guard {
             self.space();
@@ -483,6 +491,41 @@ impl<'a> Walker<'a> {
             self.condition(&guard.cond);
         }
         self.arrow_or_block(&handler.body, handler.arrow)
+    }
+
+    /// `on open(e) => open(e)` means the same as `on open`, if `open` is an event of the component around.
+    fn only_passes_on(&self, handler: &Handler) -> bool {
+        let name = handler.event.name;
+        let [stmt] = &handler.body.stmts[..] else {
+            return false;
+        };
+        let StmtKind::Expr(Expr {
+            kind: ExprKind::Call(call),
+            ..
+        }) = &stmt.kind
+        else {
+            return false;
+        };
+        let args = call.args.as_deref().unwrap_or_default();
+        let is_same = |(arg, param): (&Arg, &Ident)| match &arg.kind {
+            ArgKind::Value {
+                name: None,
+                mode: ArgMode::Plain,
+                value,
+            } => matches!(value.kind, ExprKind::Name(name) if name == param.name),
+            _ => false,
+        };
+        handler.arrow
+            && handler.guard.is_none()
+            && name != "key"
+            && matches!(call.callee.kind, ExprKind::Name(called) if called == name)
+            && self.events.contains(&name)
+            && call.type_args.is_empty()
+            && call.args.is_some()
+            && call.children.is_none()
+            && args.len() == handler.params.len()
+            && args.iter().zip(&handler.params).all(is_same)
+            && !self.has_comment_before(handler.span.end)
     }
 
     /// The body of a handler or an arm.

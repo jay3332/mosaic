@@ -407,6 +407,39 @@ component C {
   )
 }
 
+=== handlers that pass an event on
+component C {
+  event open(at: int, by: string)
+  event close?()
+  event choose(id: int)
+  A(on open(a, b) => open(a, b), on close=>close(  ) , on choose(id) => choose(id,) )
+  A(on open(a, b) => open(b, a), on close { close() }, on choose(id) => { choose(id) })
+  A(on open(a) => open(a, "") , on save => save())
+}
+component D {
+  event open(at: int)
+  event close?()
+  for open in list { A(on open(a) => open(a), on close => close()) }
+  if close != none { A(on close => close()) { "x" } }
+}
+func f() -> View = A(on open(a) => open(a))
+---
+component C {
+  event open(at: int, by: string)
+  event close?()
+  event choose(id: int)
+  A(on open, on close, on choose)
+  A(on open(a, b) => open(b, a), on close { close() }, on choose(id) { choose(id) })
+  A(on open(a) => open(a, ""), on save => save())
+}
+component D {
+  event open(at: int)
+  event close?()
+  for open in list { A(on open(a) => open(a), on close) }
+  if close != none { A(on close) { "x" } }
+}
+func f() -> View = A(on open(a) => open(a))
+
 === texts that are the same in every language
 component C {
   raw   "GitHub"

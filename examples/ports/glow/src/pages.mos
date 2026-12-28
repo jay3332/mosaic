@@ -204,7 +204,7 @@ component EditorKey {
     background: color.glow.help_button,
     cursor: .pointer,
     focus_ring: .clear,
-    on click => click(),
+    on click,
     when focus_visible { set color = color.glow.logo; set background = color.glow.logo_background },
   )
 }

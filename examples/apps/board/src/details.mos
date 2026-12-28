@@ -26,7 +26,7 @@ export component Details {
 
   Sheet(
     title: "Card",
-    on close => close(),
+    on close,
     actions: Button(use Quiet, icon: .trash, on click => asking = true) { "Delete card" },
   ) {
     TextField(label: "Title", value: task.title, on change(v) => board.change(task.with(title: v)))
