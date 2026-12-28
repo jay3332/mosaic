@@ -47,7 +47,9 @@ test "one form for equal addresses" {
     ("https://ada.dev/a//b/", "https://ada.dev/a//b/"),
     ("https://ada.dev./", "https://ada.dev./"),
   ]
-  for (from, to) in pairs { expect clean(from) == to }
+  for (from, to) in pairs {
+    expect clean(from) == to
+  }
 }
 
 test "dots in paths" {
