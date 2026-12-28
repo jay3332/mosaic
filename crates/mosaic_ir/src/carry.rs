@@ -51,6 +51,11 @@ impl Program {
         crate::types_util::is_generic(&self.types, ty)
     }
 
+    /// Whether a type can be carried: its values can be told apart.
+    pub fn can_be_carried(&self, ty: TyId) -> bool {
+        crate::types_util::equatable(self, ty)
+    }
+
     /// The number of a type that is carried, never 0. A view and a target with the same number belong together.
     pub fn carried(&self, ty: TyId) -> i32 {
         self.types.without_optional(ty).0 as i32 + 1

@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::carry::Takes;
 use mosaic_ir::{
     Attr, BlockId, CellKind, CompId, CompUse, Conversion, Expr, ExprKind, Handler, HandlerEvent,
-    Node, Program, Ty, TyId, TypeTable, View, print,
+    Node, Program, Ty, TyId, View, print,
 };
 
 use super::around::{Each, Step, each_view};
@@ -295,8 +295,8 @@ impl All<'_> {
             }
             names
         };
-        // What has an error could be anything.
-        let is_open = |ty: TyId| ty == TypeTable::ERROR || program.is_open(ty);
+        // What can't be carried is an error already.
+        let is_open = |ty: TyId| program.is_open(ty) || !program.can_be_carried(ty);
         let has_open = |types: &[TyId]| types.iter().any(|ty| is_open(*ty));
         for carry in &self.carries {
             let is_known = taken.contains(&carry.ty) || has_open(&taken) || is_open(carry.ty);
