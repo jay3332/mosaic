@@ -240,9 +240,20 @@ test "a rule that doesn't hold is found, with few inputs" {
 }
 
 test "the shortest way is found" {
-  let moves = Move.cases.map(m => Input(pressed: [m]))
-  let way = shortest(Line(x: 2), inputs: moves, goal: line => line.x == 0 && line.jumps == 1) ?? []
+  let choices = Move.cases.map(m => [Input(pressed: [m])])
+  let itself: (Line) -> Line? = line => line
+  let way =
+    shortest(Line(x: 2), choices, alike: itself, goal: line => line.x == 0 && line.jumps == 1) ?? []
   expect way.count == 3
   expect play(Line(x: 2), way) == Line(x: 0, jumps: 1)
-  expect shortest(Line(), inputs: [Input(pressed: [Move.left])], goal: line => line.x > 0) == none
+  // To the left there is nothing new.
+  expect shortest(Line(), choices.take(1), alike: itself, goal: line => line.x > 0) == none
+  // Not through a place that is ruled out.
+  expect shortest(
+    Line(),
+    choices,
+    alike: line => if line.x == 3 { none } else { line.x },
+    goal: line => line.x > 4,
+  )
+    == none
 }

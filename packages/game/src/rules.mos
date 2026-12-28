@@ -1,6 +1,6 @@
 //! Tries whether a rule of a game holds, and finds ways to an end. For tests: `mosaic prove` can't follow a whole game.
 
-import game.{Input, Playable}
+import game.{Input, Playable, play}
 
 /// Plays with `actions` by chance, and gives inputs that lead to a world where `holds` is false. `none` means that nothing was found in these
 /// games, and not that there is nothing.
@@ -87,51 +87,67 @@ func shortened<W: Playable<A>, A: Equatable>(
   return best
 }
 
-/// The shortest way from a world to one that is a `goal`, where each step has one of these inputs. `none` if there is none within `most` steps, or
-/// if it would take more than `limit` worlds to find out. For puzzles, where a world has few places to go to: it remembers every one that it has
-/// seen. Something that counts steps or time makes each of them new, so ask for `W` without it.
+/// The shortest way from a world to one that is a `goal`: does a level have an end, and how is it reached? `none` if `most` choices one after
+/// the other don't lead there, or if more than `limit` worlds would have to be looked at.
+///
+/// `choices` are what a player can do next: one step, or some that belong together. `alike` says what makes two worlds the same, so that it
+/// doesn't go on from both, and gives `none` for one that isn't worth going on from. The fewer worlds there are, the sooner it ends. In a
+/// puzzle that is mostly the world itself, and in a game with movement a rough position.
 ///
 /// ```mosaic
 /// test "the first level can be won" {
-///   let moves = [.left, .right, .up, .down].map(m => Input(pressed: [m]))
-///   expect shortest(level(1), inputs: moves, goal: world => world.is_won) != none
+///   let choices = Move.cases.map(m => [Input(pressed: [m])])
+///   let itself: (World) -> World? = world => world
+///   expect shortest(level(1), choices, alike: itself, goal: world => world.is_won) != none
 /// }
 /// ```
-export func shortest<W: Playable<A> + Hashable, A: Equatable>(
+export func shortest<W: Playable<A>, A: Equatable, K: Hashable>(
   world: W,
-  inputs: List<Input<A>>,
+  choices: List<List<Input<A>>>,
+  alike: (W) -> K?,
   goal: (W) -> bool,
   most: int = 200,
   limit: int = 100_000,
 ) -> List<Input<A>>? {
   if goal(world) { return [] }
-  // Each world that was found, with the one from which it was reached and by which input.
-  var found = [(world, 0, 0)]
-  var seen: Set<W> = [world]
+  // Each world that was found, with the place of the one from which it was reached, and by which choice.
+  var found = [Found(world: world, from: 0, choice: 0)]
+  var seen: Set<K> = []
+  if let key = alike(world) { seen.insert(key) }
   var begin = 0
   for _ in 1..most {
     let end = found.count
     if begin == end { return none }
     for from in begin..<end {
-      for (i, input) in inputs.enumerated() {
-        var next = found[from].0
-        next.step(input)
-        if seen.contains(next) { continue }
-        seen.insert(next)
-        found.push((next, from, i))
-        if goal(next) {
-          var way: List<Input<A>> = []
-          var at = found.count - 1
-          while at > 0 {
-            way.push(inputs[found[at].2])
-            at = found[at].1
-          }
-          return way.reversed()
+      for (choice, inputs) in choices.enumerated() {
+        let next = play(found[from].world, inputs)
+        let is_goal = goal(next)
+        if !is_goal {
+          let key = alike(next) else { continue }
+          if !seen.insert(key) { continue }
         }
+        found.push(Found(world: next, from: from, choice: choice))
+        if is_goal { return way_to_last(found, choices) }
         if found.count > limit { return none }
       }
     }
     begin = end
   }
   return none
+}
+
+struct Found<W> {
+  world: W
+  from: int
+  choice: int
+}
+
+func way_to_last<W, A: Equatable>(found: List<Found<W>>, choices: List<List<Input<A>>>) -> List<Input<A>> {
+  var taken: List<int> = []
+  var at = found.count - 1
+  while at > 0 {
+    taken.push(found[at].choice)
+    at = found[at].from
+  }
+  return taken.reversed().flat_map(choice => choices[choice])
 }

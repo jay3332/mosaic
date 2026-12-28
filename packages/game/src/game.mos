@@ -190,7 +190,6 @@ export component Game<W: Playable<A>, A: Hashable> {
     height: .fill,
     focusable: true,
     autofocus: true,
-    focus_ring: .clear,
     label: label,
     clip: true,
     on key(k) {
