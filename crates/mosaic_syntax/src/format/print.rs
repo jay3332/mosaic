@@ -34,6 +34,8 @@ pub(super) struct Printer {
     column: u32,
     /// Indentation of the current line.
     line_indent: u32,
+    /// The current line has more than comments.
+    has_code: bool,
     /// Indentation of the line where the last multi-line string started.
     string_indent: u32,
     indent: u32,
@@ -49,6 +51,7 @@ impl Printer {
             out: String::with_capacity(capacity),
             column: 0,
             line_indent: 0,
+            has_code: false,
             string_indent: 0,
             indent: 0,
             gap: Gap::None,
@@ -82,6 +85,7 @@ impl Printer {
                 Op::Text(text) => self.text(text),
                 Op::Lower(text) => {
                     self.text("");
+                    self.has_code = true;
                     self.out
                         .extend(text.chars().map(|c| c.to_ascii_lowercase()));
                     self.column += columns(text);
@@ -256,6 +260,7 @@ impl Printer {
         }
         self.out.push_str(text);
         self.column += columns(text);
+        self.has_code |= !text.is_empty();
     }
 
     fn fill_gap(&mut self, text: &str) {
@@ -278,6 +283,7 @@ impl Printer {
                 self.out.extend(std::iter::repeat_n(' ', indent as usize));
                 self.column = indent;
                 self.line_indent = indent;
+                self.has_code = false;
             }
         }
         self.gap = Gap::None;
@@ -293,7 +299,6 @@ impl Printer {
             _ => {}
         }
         self.text("");
-        let starts_line = self.column == self.line_indent;
         let to = self.column;
         let mut line_indent = self.line_indent;
         let content = |line: &'t str| line.trim_start_matches([' ', '\t']);
@@ -339,10 +344,10 @@ impl Printer {
             After::Code => Gap::Loose,
             After::Line | After::Blank => Gap::Lines {
                 blank: after == After::Blank,
-                indent: if starts_line {
-                    line_indent.max(self.indent)
-                } else {
+                indent: if self.has_code {
                     self.indent + INDENT
+                } else {
+                    line_indent.max(self.indent)
                 },
             },
         };

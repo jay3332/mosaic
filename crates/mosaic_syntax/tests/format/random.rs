@@ -1,5 +1,9 @@
 //! Random programs, with comments and line breaks in random places.
 
+use mosaic_syntax::format;
+use mosaic_syntax::token::TokenKind;
+use mosaic_syntax::tree::Tree;
+
 use crate::check::{attempt, check};
 use crate::common::{Random, parse_text};
 use crate::generate::program;
@@ -21,7 +25,8 @@ fn disturb(text: &str, random: &mut Random, changes: usize) -> String {
         let rest = text[at..].trim_start_matches([' ', '\n']);
         let gap = &text[at..text.len() - rest.len()];
         let after_token = index < ends.len();
-        let new = match random.below(21) {
+        let after_sign = after_token && text[..at].ends_with([',', ';']);
+        let new = match random.below(22) {
             0 => String::new(),
             1 => " ".to_owned(),
             2 | 3 => "\n".to_owned(),
@@ -41,6 +46,8 @@ fn disturb(text: &str, random: &mut Random, changes: usize) -> String {
             17 if rest.starts_with(|c: char| c.is_alphabetic()) => format!("\n/// {i}\n"),
             18 => format!("\n  /* {i}\n     * more\n*/\n"),
             19 => format!(" /* {i}\r\r\n\t\t* more */ "),
+            // It documents nothing, also if the sign is at the start of a line.
+            20 if after_sign && !rest.starts_with([',', ';']) => format!(" /// {i}\n"),
             _ => gap.to_owned(),
         };
         let changed = format!("{}{new}{rest}", &text[..at]);
@@ -134,4 +141,32 @@ fn as_generated() {
 #[test]
 fn disturbed() {
     run("disturbed", seeds(1 << 32, 4000), 40);
+}
+
+/// Where a `,` can be left out, or a `;` can stand for it, all forms become the same text.
+#[test]
+fn signs_are_alike() {
+    let mut tried = 0;
+    for seed in seeds(1 << 33, 1500) {
+        let text = program(&mut Random::new(seed + 1));
+        let parsed = parse_text(&text);
+        // A string with values that don't fit on its line stays as it is.
+        if !parsed.is_ok() || parsed.tokens.iter().any(|t| t.kind == TokenKind::StrOpen) {
+            continue;
+        }
+        let tree = Tree::from(&parsed.module).to_string();
+        let formatted = format(&text).unwrap();
+        for token in parsed.tokens.iter().filter(|t| t.kind == TokenKind::Comma) {
+            for sign in ["  ", ";"] {
+                let (start, end) = (token.span.start as usize, token.span.end as usize);
+                let other = format!("{}{sign}{}", &text[..start], &text[end..]);
+                let parsed = parse_text(&other);
+                if parsed.is_ok() && Tree::from(&parsed.module).to_string() == tree {
+                    assert_eq!(format(&other).unwrap(), formatted, "{other}");
+                    tried += 1;
+                }
+            }
+        }
+    }
+    assert!(tried > 1000, "only {tried} signs could be changed");
 }
