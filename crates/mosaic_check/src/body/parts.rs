@@ -8,7 +8,8 @@
 
 use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::{
-    BinaryOp, Const, Expr, ExprKind, FuncId, LocalId, Place, Stmt, StmtKind, TyId, TypeTable,
+    BinaryOp, Const, Expr, ExprKind, FuncId, IntTy, LocalId, Place, PlaceRoot, Stmt, StmtKind,
+    TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 
@@ -55,17 +56,7 @@ impl<'a> Body<'_, 'a> {
         let from = self.position(start, Some(of.span));
         let mut to = self.position(end, Some(of.span));
         if !exclusive {
-            to = match to.kind {
-                ExprKind::Const(Const::Int(last)) if last < i32::MAX.into() => {
-                    Expr::new(ExprKind::Const(Const::Int(last + 1)), to.ty, to.span)
-                }
-                _ => {
-                    let (ty, at) = (to.ty, to.span);
-                    let one = Expr::new(ExprKind::Const(Const::Int(1)), ty, at);
-                    let next = ExprKind::Binary(BinaryOp::Add, Box::new(to), Box::new(one));
-                    Expr::new(next, ty, at)
-                }
-            };
+            to = self.position_behind(to);
         }
         let ty = of.ty;
         let Some(func) = self.c.func_named(ty, "part") else {
@@ -74,6 +65,26 @@ impl<'a> Body<'_, 'a> {
         self.effect(EffectKind::Call(func), span);
         let call = ExprKind::Call(func, vec![item], vec![of, from, to]);
         Expr::new(call, ty, span)
+    }
+
+    /// The position behind another one. The largest `int` stays as it is: no list has an item there, so `part` stops for it.
+    fn position_behind(&mut self, last: Expr) -> Expr {
+        let (ty, at) = (last.ty, last.span);
+        let (_, largest) = IntTy::I32.range();
+        let constant = |n| Expr::new(ExprKind::Const(Const::Int(n)), ty, at);
+        if let ExprKind::Const(Const::Int(last)) = last.kind {
+            return constant(largest.min(last + 1));
+        }
+        let last = match self.c.lang.min {
+            Some(min) => {
+                self.effect(EffectKind::Call(min), at);
+                let values = vec![last, constant(largest - 1)];
+                Expr::new(ExprKind::Call(min, vec![ty], values), ty, at)
+            }
+            None => last,
+        };
+        let next = ExprKind::Binary(BinaryOp::Add, Box::new(last), Box::new(constant(1)));
+        Expr::new(next, ty, at)
     }
 
     /// Whether a value is `xs[a..<b]`.
