@@ -34,6 +34,8 @@ pub(super) struct Printer {
     column: u32,
     /// Indentation of the current line.
     line_indent: u32,
+    /// Where the line began, as long as it has only comments. After one of several lines it is 0.
+    only_comments: Option<u32>,
     /// Indentation of the line where the last multi-line string started.
     string_indent: u32,
     indent: u32,
@@ -49,6 +51,7 @@ impl Printer {
             out: String::with_capacity(capacity),
             column: 0,
             line_indent: 0,
+            only_comments: Some(0),
             string_indent: 0,
             indent: 0,
             gap: Gap::None,
@@ -82,6 +85,7 @@ impl Printer {
                 Op::Text(text) => self.text(text),
                 Op::Lower(text) => {
                     self.text("");
+                    self.only_comments = None;
                     self.out
                         .extend(text.chars().map(|c| c.to_ascii_lowercase()));
                     self.column += columns(text);
@@ -256,6 +260,10 @@ impl Printer {
         }
         self.out.push_str(text);
         self.column += columns(text);
+        // A `;` at the start of a line only stands in front of a comment.
+        if !matches!(text, "" | ";") {
+            self.only_comments = None;
+        }
     }
 
     fn fill_gap(&mut self, text: &str) {
@@ -278,6 +286,7 @@ impl Printer {
                 self.out.extend(std::iter::repeat_n(' ', indent as usize));
                 self.column = indent;
                 self.line_indent = indent;
+                self.only_comments = Some(indent);
             }
         }
         self.gap = Gap::None;
@@ -293,9 +302,7 @@ impl Printer {
             _ => {}
         }
         self.text("");
-        let starts_line = self.column == self.line_indent;
         let to = self.column;
-        let mut line_indent = self.line_indent;
         let content = |line: &'t str| line.trim_start_matches([' ', '\t']);
         // Stars at the start of all lines, one below the other, stay below the one of the first line. In different columns they
         // are a drawing or a list, which moves with the first line. Any other text stays where it is.
@@ -321,7 +328,7 @@ impl Printer {
             if i > 0 {
                 self.out.push('\n');
                 self.column = 0;
-                line_indent = 0;
+                self.only_comments = self.only_comments.map(|_| 0);
                 if stars {
                     let indent = indent(whole);
                     self.out.extend(std::iter::repeat_n(' ', indent as usize));
@@ -339,10 +346,9 @@ impl Printer {
             After::Code => Gap::Loose,
             After::Line | After::Blank => Gap::Lines {
                 blank: after == After::Blank,
-                indent: if starts_line {
-                    line_indent.max(self.indent)
-                } else {
-                    self.indent + INDENT
+                indent: match self.only_comments {
+                    Some(indent) => indent.max(self.indent),
+                    None => self.indent + INDENT,
                 },
             },
         };

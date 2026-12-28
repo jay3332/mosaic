@@ -1028,3 +1028,12 @@ struct A {
 3:9 error syntax.unclosed at `(`: this `(` is never closed
     3:10 expected `)` here
     fix (Likely): add `)`
+
+=== a body that begins with a sign
+func f() { for (a,) ||=
+}
+---
+(module (func f (block (for a <error> (block <error>)))))
+1:21 error syntax.expected at `||`: expected `in`, but found `||`
+1:21 error syntax.colon_block at `||`: a body goes between `{` and `}`
+    fix (Certain): add braces

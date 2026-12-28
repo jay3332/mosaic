@@ -394,6 +394,7 @@ func more(a: Meters) -> Meters = a + 2                    // error type.operator
 `a << n` and `a >> n` take an `int` as $n$ and give the type of `a`. `<<` moves the bits up, puts zeros below, and drops what goes beyond the width, so it never overflows. `>>` moves them down; at the top it repeats the sign for signed types and puts zeros for the others.
 
 #stop-rule("int.shift")[An integer is shifted by a negative number of bits, or by at least as many as its type has.]
+#error-rule("int.shift")[The number of bits is written there as a number, with or without a `-`, and would stop the program each time.]
 
 === Equality <expressions-equality>
 

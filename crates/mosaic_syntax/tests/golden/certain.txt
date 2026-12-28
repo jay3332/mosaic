@@ -2935,3 +2935,14 @@ struct A {
 ---
 3:15 error operator.shape at `+`: `+` has one operand behind the sign; the one before it is `self`
     fix (Likely): write `func +` with one parameter
+
+=== a second statement behind the comma or semicolon of an arm, which is no arm
+func f(n: int) {
+  match n { case 1 => a = 1, b = 2, case 2 => c }
+}
+func g(n: int) {
+  match n { case 1 => a(); b(), case 2 => c }
+}
+---
+2:30 error syntax.expected at `b`: expected `case` or `}`, but found `b`
+5:28 error syntax.expected at `b`: expected `case` or `}`, but found `b`
