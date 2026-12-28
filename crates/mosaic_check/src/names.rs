@@ -190,15 +190,29 @@ impl<'a> Checker<'a> {
     /// Reports a name that an import would make known. Gives the error back if there is none.
     fn missing_import(
         &mut self,
-        diagnostic: Diagnostic,
+        mut diagnostic: Diagnostic,
         name: Ident,
         module: ModuleId,
         wanted: Wanted,
     ) -> Option<Diagnostic> {
         let (mut found, hidden) = self.elsewhere(name.name, module, wanted);
         if wanted == Wanted::Value && !self.stands_in_call(name.span) {
-            // `search` alone is rather a variable that is missing.
-            found.retain(|e| e.origin != Origin::Library || !matches!(e.def, Def::Func(_)));
+            // `search` alone can also be a variable that is missing, so an import isn't certain.
+            let is_function =
+                |e: &Exported| e.origin == Origin::Library && matches!(e.def, Def::Func(_));
+            let (functions, others): (Vec<_>, Vec<_>) = found.into_iter().partition(is_function);
+            found = others;
+            // A function that isn't called can't be shown in a text.
+            let before =
+                &self.project.sources.file(name.span.file).text[..name.span.start as usize];
+            let is_in_text = before.ends_with('$') || before.ends_with("${");
+            if found.is_empty() && !functions.is_empty() && !is_in_text {
+                diagnostic = diagnostic.note(who_exports(&functions));
+                for exported in &functions {
+                    let (title, edit) = self.known_after(module, exported, name, wanted);
+                    diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, vec![edit]);
+                }
+            }
         }
         let is_exported = !found.is_empty();
         let diagnostic = match self.with_import(diagnostic, name, module, wanted, found, hidden) {
