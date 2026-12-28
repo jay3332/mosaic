@@ -185,9 +185,10 @@ impl<'p> Fun<'_, 'p> {
         stmt: &'p Stmt,
     ) {
         self.enter();
-        let (target, _) = self.target(place, &[]);
+        let (mut target, _) = self.target(place, &[]);
+        self.settle_steps(&mut target, false, false);
         let Repr::Int(int) = self.cx.layouts.get(place.ty).repr else {
-            return self.assign_op_float(op, &target, e, stmt);
+            return self.assign_op_float(op, target, e, stmt);
         };
         let is_bytes = !matches!(
             self.cx.program.types.get(self.cx.layouts.base(place.ty)),
@@ -202,7 +203,12 @@ impl<'p> Fun<'_, 'p> {
         let (right, aside) = self.aside(|f| f.wanted(e, Want::Lent));
         let fx = aside.fx.and(right.fx);
         let old = if old.fx.conflicts(fx) || !aside.is_empty() && self.flow.leaves(e) {
-            self.spill_as(old, place.ty, self.flow.awaits(e))
+            // `e` can also change what the indexes are made of.
+            let waits = self.flow.awaits(e);
+            self.settle_steps(&mut target, true, waits);
+            let (text, way) = self.follow(&target, false);
+            let old = Val::place(text, Own::Plain, way.and(target.fx));
+            self.spill_as(old, place.ty, waits)
         } else {
             old
         };
@@ -267,25 +273,31 @@ impl<'p> Fun<'_, 'p> {
     }
 
     /// The same for numbers that never stop the program, and for everything else.
-    fn assign_op_float(&mut self, op: BinaryOp, target: &Target<'p>, e: &'p Expr, stmt: &'p Stmt) {
+    fn assign_op_float(
+        &mut self,
+        op: BinaryOp,
+        mut target: Target<'p>,
+        e: &'p Expr,
+        stmt: &'p Stmt,
+    ) {
         let ty = target.ty;
         let whole = Expr::new(ExprKind::None, ty, stmt.span);
-        let (old_text, old_fx) = self.follow(target, false);
-        let old = Val::place(
-            old_text,
-            if self.cx.layouts.get(ty).counted {
-                Own::Lent
-            } else {
-                Own::Plain
-            },
-            old_fx.and(target.fx),
-        );
+        let own = if self.cx.layouts.get(ty).counted {
+            Own::Lent
+        } else {
+            Own::Plain
+        };
+        let (old_text, old_fx) = self.follow(&target, false);
+        let old = Val::place(old_text, own, old_fx.and(target.fx));
         let (right, aside) = self.aside(|f| f.wanted(e, Want::Lent));
         let fx = aside.fx.and(right.fx);
         let is_written_first = old.fx.conflicts(fx) || !aside.is_empty() && self.flow.leaves(e);
         let old = if is_written_first {
             let moved = fx.moves(old.fx);
             let waits = self.flow.awaits(e);
+            self.settle_steps(&mut target, true, waits);
+            let (text, way) = self.follow(&target, false);
+            let old = Val::place(text, own, way.and(target.fx));
             if waits {
                 self.spill_as(old, ty, true)
             } else {
@@ -306,7 +318,7 @@ impl<'p> Fun<'_, 'p> {
             } else {
                 right
             };
-            let (to, way) = self.follow(target, true);
+            let (to, way) = self.follow(&target, true);
             let (name, _) = self.temp();
             let c_type = self.cx.ty(&mut self.needs, ty).to_owned();
             self.declared += 1;
@@ -320,9 +332,9 @@ impl<'p> Fun<'_, 'p> {
             self.stmt(&text, result.fx.and(Self::root_fx(target.root)));
         } else {
             let result = self.operate(op, &old, ty, &right, e, &whole);
-            let (to, _) = self.follow(target, true);
+            let (to, _) = self.follow(&target, true);
             let text = if self.cx.layouts.get(ty).counted {
-                self.write(target, result);
+                self.write(&target, result);
                 self.leave();
                 return;
             } else if has_index {
@@ -332,7 +344,7 @@ impl<'p> Fun<'_, 'p> {
             };
             self.stmt(&text, result.fx.and(Self::root_fx(target.root)));
         }
-        self.changed(target.root, target);
+        self.changed(target.root, &target);
         self.leave();
     }
 }
