@@ -184,3 +184,14 @@ test "what a trait says itself" {
   expect squared(1.5) == 2.25
   expect squared(3) == 4.5
 }
+
+func given<T>(x: T) -> T = x
+
+test "a type of a trait stands between the arguments for types" {
+  let pairs = given<List<Pairs<Words, Countdown>.Item>>([("a", 2)])
+  expect pairs == [("a", 2)]
+  expect given<Pairs<Words, Countdown>.Item>(("b", 1)).0 == "b"
+  // Two comparisons, as before.
+  let (a, b) = (1, 2)
+  expect (a < b, b > a) == (true, true)
+}
