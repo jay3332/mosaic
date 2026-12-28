@@ -105,8 +105,9 @@ fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
             format!("{}\n{}", texts(said).trim_end(), source(files)),
         ))
     };
-    // A rule that prints can stand in a function that a constant calls. That tells nothing.
-    if !right.is_empty() && right.iter().all(|s| s.code == "const.not_pure") {
+    // A rule that prints can stand in a function that a constant calls, and one that calculates can stop there. That tells nothing.
+    let is_const = |s: &Said| matches!(s.code, "const.not_pure" | "const.stops");
+    if !right.is_empty() && right.iter().all(is_const) {
         return None;
     }
     if let Some(first) = right.first() {

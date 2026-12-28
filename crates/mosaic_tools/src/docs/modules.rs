@@ -4,7 +4,7 @@ use mosaic_base::json::Json;
 use mosaic_base::obj;
 use mosaic_check::library::{Home, MODULES, Public, homes, name_in};
 
-use crate::declarations::{Declaration, Kind, first_sentence};
+use crate::declarations::{Kind, first_sentence};
 use crate::style::{Style, prose, table};
 
 use super::Library;
@@ -25,25 +25,38 @@ impl Library<'_> {
         Some(Some(module))
     }
 
-    /// What a module exports, by the names in it.
-    fn exports(&self, module: &Public) -> Vec<(&str, &Declaration)> {
+    /// What a module exports: the names in it, the kind of each, and what it is in one sentence.
+    fn exports(&self, module: &Public) -> Vec<(&str, &str, String)> {
         let mut found = Vec::new();
+        let is_known = |name: &str| {
+            let is_known = |home: &Home| !matches!(home, Home::Module(_));
+            module.name == "prelude" && homes(name).iter().any(is_known)
+        };
         for page in self.pages.iter().filter(|page| page.package.is_none()) {
             // Functions of some modules are shown with the module in front: `json.encode`.
             let (_, name) = page.name.rsplit_once('.').unwrap_or(("", &page.name));
             let declared = page.declarations.iter().find(|d| {
                 let is_here = match self.project.import_path(name, d.file, d.file) {
                     Some(path) => path == module.path(),
-                    None => {
-                        let is_known = |home: &Home| !matches!(home, Home::Module(_));
-                        module.name == "prelude" && homes(name).iter().any(is_known)
-                    }
+                    None => is_known(name),
                 };
                 d.kind != Kind::Extend && is_here
             });
-            found.extend(declared.map(|d| (name_in(module.name, name), d)));
+            found.extend(declared.map(|d| {
+                let docs = first_sentence(&d.docs).to_string();
+                (name_in(module.name, name), d.kind.name(), docs)
+            }));
         }
-        found.sort_by_key(|(name, _)| *name);
+        // What no file declares: `int`, `List`, `Equatable`.
+        for entry in self.language {
+            let is_type = matches!(entry.kind, "type" | "trait");
+            for name in entry.names.iter().filter(|name| is_type && is_known(name)) {
+                if found.iter().all(|(other, ..)| other != name) {
+                    found.push((name, entry.kind, first_sentence(entry.docs).to_string()));
+                }
+            }
+        }
+        found.sort_by_key(|(name, ..)| *name);
         found
     }
 
@@ -63,9 +76,9 @@ impl Library<'_> {
         let path = module.path();
         let mut out = format!("{} {}\n", style.name(&path), style.dim(module.about));
         let exports = self.exports(module);
-        let rows = exports.iter().map(|(name, d)| {
-            let name = format!("{} {}", style.name(name), style.dim(d.kind.name()));
-            (name, prose(&first_sentence(&d.docs), style))
+        let rows = exports.iter().map(|(name, kind, docs)| {
+            let name = format!("{} {}", style.name(name), style.dim(kind));
+            (name, prose(docs, style))
         });
         out.push_str(&table(&rows.collect::<Vec<_>>(), style, 2));
         if module.name == "icons" {
@@ -86,11 +99,11 @@ impl Library<'_> {
             });
             return obj! { "ok" => true, "modules" => Json::Arr(modules.collect()) };
         };
-        let exports = self.exports(module).into_iter().map(|(name, d)| {
+        let exports = self.exports(module).into_iter().map(|(name, kind, docs)| {
             obj! {
                 "name" => name,
-                "kind" => d.kind.name(),
-                "docs" => first_sentence(&d.docs),
+                "kind" => kind,
+                "docs" => docs,
             }
         });
         obj! {

@@ -246,7 +246,7 @@ contexts:
           scope: punctuation.definition.parameters.end.mosaic
           pop: true
         - include: comments
-        - match: '(?:\b(out)[ \t]+)?([\p{L}_]\w*)\s*(:)'
+        - match: '(?:\b(out|keep)[ \t]+)?([\p{L}_]\w*)\s*(:)'
           captures:
             1: storage.modifier.out.mosaic
             2: variable.parameter.mosaic
@@ -481,7 +481,7 @@ contexts:
           pop: true
         - include: type-parameters
         - include: strings
-        - match: '\b(close)\b\s*(:)?\s*([\p{L}_]\w*)'
+        - match: '\b(close|cancel)\b\s*(:)?\s*([\p{L}_]\w*)'
           captures:
             1: keyword.other.close.mosaic
             2: punctuation.separator.mosaic

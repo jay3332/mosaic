@@ -392,6 +392,10 @@
         "named": true
       },
       {
+        "type": "key_statement",
+        "named": true
+      },
+      {
         "type": "let_statement",
         "named": true
       },
@@ -509,6 +513,10 @@
           "named": true
         },
         {
+          "type": "app_routes",
+          "named": true
+        },
+        {
           "type": "app_setting",
           "named": true
         },
@@ -589,6 +597,50 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "app_routes",
+    "named": true,
+    "fields": {
+      "items": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "expression",
+            "named": true
+          }
+        ]
+      },
+      "pattern": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "pattern",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "annotation",
+          "named": true
+        },
+        {
+          "type": "app_route",
+          "named": true
+        },
+        {
+          "type": "app_routes",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -885,6 +937,42 @@
         "types": [
           {
             "type": "expression",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "associated_type",
+    "named": true,
+    "fields": {
+      "bound": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
             "named": true
           }
         ]
@@ -1730,6 +1818,10 @@
           "named": true
         },
         {
+          "type": "associated_type",
+          "named": true
+        },
+        {
           "type": "computed_declaration",
           "named": true
         },
@@ -1998,7 +2090,7 @@
     "fields": {
       "body": {
         "multiple": false,
-        "required": true,
+        "required": false,
         "types": [
           {
             "type": "block",
@@ -2006,6 +2098,20 @@
           },
           {
             "type": "statement",
+            "named": true
+          }
+        ]
+      },
+      "condition": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "expression",
+            "named": true
+          },
+          {
+            "type": "let_condition",
             "named": true
           }
         ]
@@ -3199,6 +3305,32 @@
           },
           {
             "type": "type_identifier",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "key_statement",
+    "named": true,
+    "fields": {
+      "body": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "block",
+            "named": true
+          }
+        ]
+      },
+      "key": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "expression",
             "named": true
           }
         ]
@@ -5494,6 +5626,16 @@
           }
         ]
       },
+      "bound": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      },
       "name": {
         "multiple": false,
         "required": true,
@@ -5697,14 +5839,68 @@
         {
           "type": "type",
           "named": true
+        },
+        {
+          "type": "type_binding",
+          "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "type_binding",
+    "named": true,
+    "fields": {
+      "bound": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
     "type": "type_declaration",
     "named": true,
     "fields": {
+      "cancel": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      },
       "close": {
         "multiple": false,
         "required": false,
@@ -5787,6 +5983,16 @@
     "fields": {
       "bound": {
         "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      },
+      "default": {
+        "multiple": false,
         "required": false,
         "types": [
           {
@@ -6310,6 +6516,10 @@
   },
   {
     "type": "budget",
+    "named": false
+  },
+  {
+    "type": "cancel",
     "named": false
   },
   {

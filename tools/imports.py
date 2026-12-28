@@ -5,11 +5,12 @@
     python3 tools/imports.py --last-line PATH …   puts the imports on the last lines, so that no other line moves
     python3 tools/imports.py --mosaic PATH …      with this command, instead of the one of `cargo build`
     python3 tools/imports.py --list PATH …        only says which programs still have mistakes in names and themes
+    python3 tools/imports.py --comments PATH …    changes the examples in the comments of files in Mosaic, and nothing else in them
 
 It asks `mosaic check` with MOSAIC_PRELUDE=small, and makes only those changes that are certain and about the library: an import that begins with
 `std`, `: Base` behind the name of a theme, and names that have moved. It asks again until there is none left. Mistakes on purpose stay.
 
-It reads files that end with `.mos`, blocks of `mosaic` in Markdown, programs in strings of Rust, and the cases of tests in `.txt`, which begin with
+It reads files that end with `.mos`, blocks of `mosaic` in Markdown and Typst, programs in strings of Rust, and the cases of tests in `.txt`, which begin with
 `## name`. A program in a string that is only a part of one is left alone, and so is one with `{{`, which `format!` still changes.
 """
 
@@ -35,7 +36,9 @@ ITEM = re.compile(
 )
 RUST_STRING = re.compile(r"""b?r(\#*)"(.*?)"\1|'(?:\\.|[^\\'])'|//[^\n]*|"((?:\\.|[^"\\])*)\"""", re.S)
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0", "\\": "\\", '"': '"', "'": "'"}
+FILE = re.compile(r"^(?://|#) file: (.*)\n", re.M)
 FENCE = re.compile(r"^( *)```mosaic *(\S*)\n(.*?)^ *```", re.S | re.M)
+COMMENT_FENCE = re.compile(r"^( *//[/!]) ```mosaic\n((?:\1(?: [^\n]*)?\n)+?)\1 ```$", re.M)
 SKIPPED = {"target", "node_modules", "build", ".git"}
 
 
@@ -71,18 +74,45 @@ def escaped(char):
 class Text:
     """A file of a program, or a part of another file that has one: its characters, and how each is written there."""
 
-    def __init__(self, chars, is_escaped=False):
-        self.chars, self.is_escaped = list(chars), is_escaped
+    def __init__(self, chars, is_escaped=False, sign=None):
+        # `sign` is what the lines of a comment begin with.
+        self.chars, self.is_escaped, self.sign = list(chars), is_escaped, sign
 
     @staticmethod
     def plain(text):
         return Text((char, char) for char in text)
 
+    @staticmethod
+    def comment(text, sign):
+        lines = (line.removeprefix(sign).removeprefix(" ") for line in text.splitlines(keepends=True))
+        return Text(((char, char) for char in "".join(lines)), sign=sign)
+
     def read(self):
         return "".join(char for char, _ in self.chars)
 
+    def files(self):
+        """The files in it, each behind a line such as `// file: main.mos`, and all parts in their order."""
+        # Where each character of `read` is among the characters, and the end.
+        places = [i for i, (char, _) in enumerate(self.chars) if char] + [len(self.chars)]
+        text = self.read()
+        heads = [*FILE.finditer(text)]
+        # Without files, the program begins below the quotation mark.
+        first = len(text) - len(text.lstrip("\n"))
+        starts = [(head[1].strip(), head.end()) for head in heads] or [("main.mos", first)]
+        ends = [head.start() for head in heads[1:]] + [len(text)]
+        parts, files, at = [], {}, 0
+        for (name, start), end in zip(starts, ends):
+            start, end = places[start], places[end]
+            files[name] = Text(self.chars[start:end], self.is_escaped)
+            parts += [Text(self.chars[at:start], self.is_escaped), files[name]]
+            at = end
+        return parts, files
+
     def written(self):
-        return "".join(raw for _, raw in self.chars)
+        text = "".join(raw for _, raw in self.chars)
+        if self.sign is None:
+            return text
+        return "".join(f"{self.sign} {line}".rstrip() + "\n" for line in text.splitlines())
 
     def change(self, edits):
         """Makes changes, each with its first and last byte and the new text."""
@@ -262,11 +292,18 @@ def embedded(path, options):
             if raw is None or "{{" in raw:
                 continue
             chars = zip(raw, raw) if group == 2 else pieces_of_string(raw)
-            part = Text(chars, is_escaped=group == 3)
-            if ITEM.search(part.read()):
-                add(*found.span(group), part)
-                programs.append(Program(f"{path}:{line(found.start())}", {"main.mos": part}))
-    elif path.suffix == ".md":
+            whole = Text(chars, is_escaped=group == 3)
+            if ITEM.search(whole.read()):
+                between, files = whole.files()
+                add(*found.span(group), between[0])
+                parts.extend(between[1:])
+                programs.append(Program(f"{path}:{line(found.start())}", files))
+    elif path.suffix == ".mos":
+        for found in COMMENT_FENCE.finditer(text):
+            part = Text.comment(found[2], found[1])
+            add(*found.span(2), part)
+            programs.append(Program(f"{path}:{line(found.start())}", {"main.mos": part}, is_shown=True))
+    elif path.suffix in (".md", ".typ"):
         package = None
         for found in FENCE.finditer(text):
             name, part = found[2], Text.plain(found[3])
@@ -279,7 +316,7 @@ def embedded(path, options):
     else:
         for found in re.finditer(r"^## [^\n]*\n(.*?)(?=^>>|^## |\Z)", text, re.S | re.M):
             files, (start, end) = {}, found.span(1)
-            heads = [*re.finditer(r"^(?://|#) file: (.*)\n", text[start:end], re.M)]
+            heads = [*FILE.finditer(text[start:end])]
             places = [(head[1].strip(), start + head.end()) for head in heads] or [("main.mos", start)]
             ends = [start + head.start() for head in heads[1:]] + [end]
             for (name, first), last in zip(places, ends):
@@ -301,7 +338,7 @@ def found_in(path):
             continue
         if inner.is_dir():
             yield from found_in(inner)
-        elif inner.suffix in (".mos", ".md", ".rs") or inner.suffix == ".txt" and "## " in inner.read_text(encoding="utf-8")[:2000]:
+        elif inner.suffix in (".mos", ".md", ".typ", ".rs") or inner.suffix == ".txt" and "## " in inner.read_text(encoding="utf-8")[:2000]:
             yield inner
 
 
@@ -311,12 +348,13 @@ def main():
     parser.add_argument("--mosaic", type=lambda path: str(Path(path).resolve()), default=str(ROOT / "target/debug/mosaic"))
     parser.add_argument("--last-line", action="store_true")
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--comments", action="store_true")
     parser.add_argument("--jobs", type=int, default=os.cpu_count(), help="how many programs are checked at the same time")
     options = parser.parse_args()
     changed, left = 0, 0
     with ThreadPoolExecutor(options.jobs) as pool:
         for path in (inner for path in options.paths for inner in found_in(path.resolve())):
-            if path.is_dir() or path.suffix == ".mos":
+            if path.is_dir() or path.suffix == ".mos" and not options.comments:
                 count, open_ = in_place(path, options)
                 places = [(path, open_)]
             else:

@@ -35,7 +35,9 @@ Not yet as a whole.
 
 ## Questions
 
-None of its own. Those of the branches are in their reports.
+- A private member that a service gets later breaks every implementation elsewhere that has a member with that name: `private state places` in `router` did that to `syncups`, whose `service DeepLink for router` has a `property places`. It has another name now. Should an implementation in another module be allowed to have such a name for itself? Both would exist beside each other then, as if the private one had the name of its module in front.
+
+Those of the branches are in their reports.
 
 ## For others
 
