@@ -617,6 +617,18 @@ fn libraries_need_something_to_give() {
     assert!(ran.err.contains(message), "{}", ran.err);
     let ran = folder.run(&["build", "--lib", "-t", "web"]);
     assert!(ran.err.contains("can't be made yet"), "{}", ran.err);
+    // It isn't made for this system instead.
+    let system = if cfg!(target_os = "linux") {
+        "windows"
+    } else {
+        "linux"
+    };
+    for other in [system, "android"] {
+        let ran = folder.run(&["build", "--lib", "-t", other]);
+        assert_eq!(ran.code, Some(2), "{}{}", ran.out, ran.err);
+        let message = format!("and not for `{other}`");
+        assert!(ran.err.contains(&message), "{}", ran.err);
+    }
     folder.write("src/main.mos", "export func f() -> int = \"no\"\n");
     let ran = folder.run(&["build", "--lib"]);
     assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);

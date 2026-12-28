@@ -41,6 +41,15 @@ Learn Mosaic from the first line to a finished app. The chapters build on each o
 20. [A finished app](20-finished-app.md): a reading list, from the first file to the last
 21. [The command line](21-command-line.md): tools without a window, with words, pipes and exit codes
 
+## Into a program that you have
+
+A part of an existing program can be the first one in Mosaic. Each of these pages stands alone:
+
+1. [Into React](into-react.md): a page in a frame, also for Vue, Svelte and others
+2. [Into SwiftUI](into-swiftui.md): a page that comes with the app, on iOS and macOS
+3. [Into Android](into-android.md): the same for Compose and for views
+4. [Into Qt](into-qt.md): a widget around a library for C, on Linux, macOS and Windows
+
 ## Beside the guide
 
 - `mosaic docs` explains every component, every function and every word of the language, with examples.
