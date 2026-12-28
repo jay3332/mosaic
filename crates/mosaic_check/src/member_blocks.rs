@@ -9,6 +9,7 @@ use crate::functions::intrinsic_name;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
 use crate::signatures::{has_self, ids};
 use crate::syms::sym;
+use crate::trait_types::ExtendHead;
 use crate::types::TypeScope;
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, FuncBody, FuncId, GenericParam, Local, StructId, Ty, TyId, TypeTable};

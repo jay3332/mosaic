@@ -236,7 +236,7 @@ impl<'a> Checker<'a> {
                 "a constant can't have the type `{}`: it {what}",
                 self.show(ty)
             ),
-        ));
+        ))
     }
 
     pub fn has_view_or_action(&mut self, ty: TyId, seen: &mut Vec<TyId>, bad: &mut Option<TyId>) {

@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    Code, Expr, FuncBody, FuncId, GenericParam, GlobalId, Local, ThemeId, TokenId, Ty, TyId,
-    TypeTable,
+    Code, Expr, FuncBody, FuncId, GenericParam, GlobalId, Local, ThemeId, TokenId, TraitId, Ty,
+    TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 

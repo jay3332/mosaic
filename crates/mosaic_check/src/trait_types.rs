@@ -282,7 +282,7 @@ impl<'a> Checker<'a> {
                 from: Some((parent, of, written + i as u32)),
                 of_param,
             });
-            for (name, bounds) in &said.asked {
+            for (name, bounds) in said.asked.iter().copied() {
                 if name.name == ty.path {
                     self.types_of_bounds(out, Parent::Type(at), path.as_str(), bounds, module);
                 }
@@ -474,7 +474,8 @@ impl<'a> Checker<'a> {
         for ty in types.iter() {
             let path = ty.path.as_str();
             let here = joined(&before, path);
-            let given = said.given.iter().find(|(n, _)| n.name == *first_of(path));
+            let mut given = said.given.iter().copied();
+            let given = given.find(|(n, _)| n.name == *first_of(path));
             if ty.of_param {
                 let arg = self.behind_arg(ty, written, &args, scope);
                 args.push(arg.unwrap_or(TypeTable::ERROR));
@@ -528,7 +529,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
-        for (n, bounds) in &said.asked {
+        for (n, bounds) in said.asked.iter().copied() {
             let which = types.iter().position(|ty| ty.path == n.name);
             let Some(which) = which else {
                 continue;
