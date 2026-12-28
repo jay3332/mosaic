@@ -51,6 +51,19 @@ func area(width: int, height: int) -> int = width * height
 func one() -> int = area(width: 2, height: 3)
 "#,
     ),
+    warning(
+        "call.swapped",
+        "Two arguments look swapped",
+        "In `area(height, width)`, each argument has the name of the other's parameter, so the height is taken for the width. Swap them, or write the names if it is meant: `area(width: height, height: width)`. An argument has a name by itself if it is one, `height`, or ends in one, `size.height`. Nothing is said in the function itself and in the type that is made, about a lambda that is only this call and turns its own parameters, and where the same code calls the function the straight way with the same arguments.",
+        r#"
+func area(width: int, height: int) -> string = "$width by $height"
+func label(width: int, height: int) -> string = area(height, width)
+"#,
+        r#"
+func area(width: int, height: int) -> string = "$width by $height"
+func label(width: int, height: int) -> string = area(width, height)
+"#,
+    ),
     error(
         "call.unknown_name",
         "There is no parameter with this name",
@@ -62,6 +75,19 @@ func one() -> int = area(width: 2, heigth: 3)
         r#"
 func area(width: int, height: int) -> int = width * height
 func one() -> int = area(width: 2, height: 3)
+"#,
+    ),
+    warning(
+        "call.unnamed",
+        "Nobody sees what is `true`",
+        "In `save(\"notes\", true)`, only the declaration of `save` says what is true. With the name of the parameter in front, everybody who reads the call sees it. The arguments behind it need their names then, too. Where `true` or `false` is the only argument, the name of the function says enough, as in `set_bold(true)`. And in a list or map that is written out, structs and cases are the rows of a table, which need no names.",
+        r#"
+func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "new $name" }
+func again() -> string = save("notes", true)
+"#,
+        r#"
+func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "new $name" }
+func again() -> string = save("notes", overwrite: true)
 "#,
     ),
     error(

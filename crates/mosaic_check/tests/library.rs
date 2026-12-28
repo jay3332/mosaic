@@ -267,6 +267,32 @@ fn an_extend_changes_nothing_in_the_packages_below() {
     );
 }
 
+/// What a call could say better in a package that a program uses is for the authors of that package.
+#[test]
+fn names_that_other_packages_miss() {
+    let mut project = Project::new();
+    let main = project.add_package("main", "main/");
+    let boxes = project.add_package("boxes", "boxes/");
+    project.add_dependency(main, "boxes", boxes);
+    let own = "import boxes.{area, turned}\n\
+               func all(width: int, height: int) -> int = area(height, width, true) + turned(width, height)\n";
+    project.add_file(main, "main.mos", own);
+    let below = "export func area(width: int, height: int, full: bool) -> int = if full { width - height } else { 0 }\n\
+                 export func turned(width: int, height: int) -> int = area(height, width, true)\n";
+    project.add_file(boxes, "boxes.mos", below);
+    let found = check_all(&project).diagnostics;
+    let found = found
+        .iter()
+        .map(|d| (d.code, &*project.sources().file(d.span.file).path));
+    assert_eq!(
+        found.collect::<Vec<_>>(),
+        [
+            ("call.swapped", "main/main.mos"),
+            ("call.unnamed", "main/main.mos")
+        ]
+    );
+}
+
 /// Something that can't be made is wrong once it is used. Until then, a program that needs all type arguments, such as the one of `sorted` in a
 /// constant, is checked as if it weren't there, whether it belongs to the program or to a package that this uses.
 #[test]

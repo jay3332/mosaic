@@ -23,6 +23,7 @@ mod compare;
 mod content;
 mod control;
 mod convert;
+mod crosswise;
 mod css;
 mod expr;
 mod flexible;
@@ -78,6 +79,7 @@ mod texts;
 mod type_args;
 mod type_call;
 mod unknown;
+mod unnamed;
 mod unused;
 mod variables;
 mod vectors;
@@ -93,6 +95,7 @@ use mosaic_syntax::ast;
 
 pub(crate) use call::unit_word;
 pub(crate) use content::limited;
+pub(crate) use crosswise::Order;
 pub(crate) use meant::{COLORS, is_color_name};
 pub(crate) use proof::has_errors;
 pub(crate) use simple::{Default as DefaultValue, is_literal};
@@ -372,6 +375,14 @@ pub(crate) struct Body<'c, 'a> {
     raws: Vec<Span>,
     /// The members behind each `?.` of the chains around the code whose objects were evaluated, inner ones last.
     chain: Vec<behind::Link>,
+    /// Calls that stand directly in a list or map that is written out.
+    items: Set<Span>,
+    /// The code stands in the arguments of a row of a table.
+    in_row: bool,
+    /// Calls that are all that a lambda does.
+    calling: Map<Span, &'a ast::Lambda>,
+    /// Stands for this body among all of them.
+    number: u32,
     /// How much of the code around is checked again.
     attempts: attempt::Attempts,
     flow: proof::Flow,
@@ -384,6 +395,8 @@ impl<'c, 'a> Body<'c, 'a> {
             names,
             this,
         };
+        c.bodies += 1;
+        let number = c.bodies;
         let flow = proof::Flow::new(c.follow_facts && !c.modules[env.module].is_std);
         Self {
             c,
@@ -430,6 +443,10 @@ impl<'c, 'a> Body<'c, 'a> {
             assigning: None,
             raws: Vec::new(),
             chain: Vec::new(),
+            items: Set::default(),
+            in_row: false,
+            calling: Map::default(),
+            number,
             attempts: Default::default(),
             flow,
         }

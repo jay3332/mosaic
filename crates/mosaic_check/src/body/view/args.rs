@@ -362,7 +362,7 @@ impl<'a> Body<'_, 'a> {
         if !is_missing {
             let all = call.given.args.iter().enumerate().filter(is_wrong);
             let named = all.zip(free).map(|((_, arg), p)| (arg.span, p.name));
-            diagnostic = name_them(diagnostic, &named.collect::<Vec<_>>());
+            diagnostic = name_them(diagnostic, FixStatus::Likely, &named.collect::<Vec<_>>());
         }
         self.report(diagnostic);
         None

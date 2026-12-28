@@ -221,7 +221,7 @@ impl<'a> Body<'_, 'a> {
     }
 }
 
-fn without_parens(mut e: &ast::Expr) -> &ast::Expr {
+pub(super) fn without_parens(mut e: &ast::Expr) -> &ast::Expr {
     while let ast::ExprKind::Paren(inner) = &e.kind {
         e = inner;
     }

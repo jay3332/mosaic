@@ -14,7 +14,6 @@ Nobody has tried to break the first two on purpose yet. That was planned: odd pr
 
 | What | Where | What is missing |
 | --- | --- | --- |
-| **Two warnings**: `save("a", true)` (`call.unnamed`) and `area(h, w)` for `area(w:, h:)` (`call.swapped`) | [unfinished/argument-warnings.patch](unfinished/argument-warnings.patch), against 58e5eddc5f | Built, with tests, but the last run wasn't seen to the end. Then `mosaic fix` over all `.mos` files, about 60 places. The files have commas now, so make those changes anew |
 | **A small prelude**, modules of `std` for the rest | Branch `prelude-base`, `docs/work/small-prelude.md` there | One test of step 1, then steps 2 to 4. By far the largest piece |
 
 The rules of the two warnings. *Unnamed:* a bare `true` or `false` for a parameter declared as `bool` or `bool?`, in a call with two or more arguments. Free are type parameters (`List.filled(9, false)`) and constructors that are items of a list or map, which is a table. The fix is certain, and names every argument behind it, too. *Swapped:* arguments without names whose own names lie crosswise to those of the parameters. Free are calls of a function in itself, a constructor in its own type, and a body that calls it both ways round. Two fixes, neither certain: swap them, or write the names.

@@ -28,7 +28,7 @@ export component App {
 
 A function says which kind of value it wants and which it gives: `(pages: int, per_day: int) -> int`. In a block, `return` gives the result. A function that is only one expression is written with `=`.
 
-You may write the name of an argument, `per_day: 25`, and should when a number alone wouldn't say what it is. What stands behind `//` is a note for people, and Mosaic skips it.
+You may write the name of an argument, `per_day: 25`, and should when a number alone wouldn't say what it is. For a `true` or `false` beside other arguments, `mosaic check` asks for the name, because in `save("Emma", true)` nobody sees what is true. It also says so when two arguments look swapped. What stands behind `//` is a note for people, and Mosaic skips it.
 
 ## Kinds of values
 

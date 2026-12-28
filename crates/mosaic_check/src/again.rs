@@ -14,6 +14,8 @@ pub(crate) struct Before {
     definitions: usize,
     unused: usize,
     stale: usize,
+    crosswise: usize,
+    straight: usize,
     passed: usize,
     quantified: usize,
     works: usize,
@@ -29,6 +31,8 @@ impl Checker<'_> {
             definitions: self.index.definitions.len(),
             unused: self.pending_unused.len(),
             stale: self.pending_stale.len(),
+            crosswise: self.pending_crosswise.len(),
+            straight: self.straight.len(),
             passed: self.passed.len(),
             quantified: self.quantified.len(),
             works: self.works.len(),
@@ -62,6 +66,12 @@ impl Checker<'_> {
         });
         keep(&mut self.pending_stale, before.stale, |p| {
             outside(p.diagnostic.span)
+        });
+        keep(&mut self.pending_crosswise, before.crosswise, |p| {
+            outside(p.0.span)
+        });
+        keep(&mut self.straight, before.straight, |call| {
+            outside(call.span)
         });
         keep(&mut self.passed, before.passed, |p| outside(p.span));
         keep(&mut self.quantified, before.quantified, |effects| {

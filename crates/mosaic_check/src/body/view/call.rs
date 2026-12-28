@@ -13,6 +13,7 @@ use mosaic_syntax::ast::{self, ArgKind, ArgMode};
 
 use super::super::infer::{Arg, Callee, Defaults, Given};
 use super::super::private::without;
+use super::super::unnamed::Matched;
 use super::super::{Body, Direct, Ret};
 use super::args::{EventOf, Use};
 use super::bind::Bound;
@@ -810,10 +811,21 @@ impl<'a> Body<'_, 'a> {
             defaults: Defaults::None,
             direct: Direct::No,
         };
+        let marks = self.c.diagnostics.len();
         let mut failed = false;
         let mut args = self.arguments(given, &mut failed);
         self.match_arguments(&known, &mut args, given, &mut failed);
         let found = self.infer(&callee, args, given, None, failed);
+        self.missed_names(
+            Matched {
+                sig: &known,
+                types: &found.types,
+                defaults: callee.defaults,
+                given,
+                order: &found.order,
+            },
+            marks,
+        );
         let cells = sig.cells.iter().copied().enumerate();
         let cells = cells.filter(|(i, _)| !hidden.contains(i)).map(|(_, c)| c);
         let values = cells.zip(found.values);

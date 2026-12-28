@@ -190,9 +190,15 @@ impl<'p> Printer<'p> {
 
     /// Arguments in parentheses. `names` are those of the parameters.
     pub(super) fn args(&mut self, args: &'p [Arg], params: &[Field]) {
+        // A bare `true` or `false` beside other arguments gets a warning, so it has its name, and
+        // then those behind it need theirs.
+        let is_bare = |arg: &Arg| matches!(arg.value.kind, Kind::Lit(Value::Bool(_), _));
+        let bare = args.iter().position(is_bare).unwrap_or(args.len());
+        let can_have = |arg: &Arg| params[arg.param].name.is_some();
+        let is_missed = args.len() > 1 && args[bare..].iter().all(can_have);
         self.put("(");
-        self.list(args, |p, arg| {
-            if arg.named
+        self.list(args.iter().enumerate(), |p, (i, arg)| {
+            if (arg.named || is_missed && i >= bare)
                 && let Some(name) = params[arg.param].name
             {
                 p.name(name);

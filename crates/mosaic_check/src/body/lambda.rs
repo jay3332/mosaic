@@ -449,6 +449,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn lambda_body(&mut self, l: &'a ast::Lambda, shape: &Shape, known: Want) -> Expr {
+        self.note_lambda(l);
         let body = &l.body;
         if let ast::ExprKind::Block(block) = &body.kind {
             return match known {

@@ -239,7 +239,7 @@ impl<'a> Checker<'a> {
         let shown = self.theme_shown(theme);
         let front = self.token_name(shade.front);
         let package = self.modules[shade.module].package;
-        let is_own = self.project.root().is_none_or(|root| root == package);
+        let is_own = self.is_own(shade.module);
         let at = shade.behind.span;
         let place = match (is_own, self.giver(theme, from)) {
             (true, _) => at,

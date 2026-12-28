@@ -6,6 +6,7 @@ use mosaic_syntax::ast::{self, Ident};
 
 use super::infer::{Defaults, Given};
 use super::members::Target;
+use super::unnamed::Matched;
 use super::{Body, Ret, Want};
 use crate::checker::{Checker, Mention};
 use crate::decl::{FuncInfo, Owner, ParamSig, Sig, Source, TypeDef, TypeParams};
@@ -227,6 +228,7 @@ impl<'a> Body<'_, 'a> {
                 "`over` has no type parameters",
             ));
         }
+        let marks = self.c.diagnostics.len();
         let mut args = self.arguments(given, &mut failed);
         self.match_arguments(&many, &mut args, given, &mut failed);
         let mut is_list = vec![false; one.params.len()];
@@ -258,6 +260,17 @@ impl<'a> Body<'_, 'a> {
         if failed || value.ty == TypeTable::ERROR {
             return Expr::new(ExprKind::Error, many.ret, span);
         }
+        let types: Vec<TyId> = many.params.iter().map(|p| p.ty).collect();
+        self.missed_names(
+            Matched {
+                sig: &one,
+                types: &types,
+                defaults: Defaults::Func(func, 0),
+                given,
+                order: &order,
+            },
+            marks,
+        );
         let mut before = Vec::new();
         self.keep_order(&mut values, &order, &mut before);
         let func_ty = value.ty;

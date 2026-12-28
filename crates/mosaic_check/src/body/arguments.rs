@@ -223,7 +223,7 @@ impl<'a> Body<'_, 'a> {
             _ => "arguments without a name can't follow one with a name",
         };
         let diagnostic = Diagnostic::error("call.order", *first, message);
-        let diagnostic = name_them(diagnostic, &named);
+        let diagnostic = name_them(diagnostic, FixStatus::Likely, &named);
         self.report(diagnostic);
     }
 
@@ -384,7 +384,11 @@ impl<'a> Body<'_, 'a> {
 }
 
 /// The fix that writes the names of arguments in front of them.
-pub(super) fn name_them(diagnostic: Diagnostic, named: &[(Span, Symbol)]) -> Diagnostic {
+pub(super) fn name_them(
+    diagnostic: Diagnostic,
+    status: FixStatus,
+    named: &[(Span, Symbol)],
+) -> Diagnostic {
     if named.is_empty() || named.iter().any(|(_, name)| *name == Symbol::EMPTY) {
         return diagnostic;
     }
@@ -397,5 +401,5 @@ pub(super) fn name_them(diagnostic: Diagnostic, named: &[(Span, Symbol)]) -> Dia
         span: at.at_start(),
         text: format!("{name}: "),
     });
-    diagnostic.fix_edits(FixStatus::Likely, title, edits.collect())
+    diagnostic.fix_edits(status, title, edits.collect())
 }

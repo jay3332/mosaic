@@ -669,6 +669,8 @@ func c(todo: Todo) -> string {
 }
 >> warning statement.lost_change 10:5 `todo.done = true`: nothing reads `todo` after this, so the change is lost
 >>   8:9 `todo`: this is a copy, and what it was copied from stays as it is
+>> warning call.unnamed 12:37 `false`: nobody sees here that `false` is `done`
+>>   fix (certain): name them `done` and `tags`: 12:37 `` -> `done: `, 12:44 `` -> `tags: `
 >> warning statement.lost_change 13:3 `new.finish()`: nothing reads `new` after this, so the change is lost
 >> warning statement.lost_change 15:20 `count += 1`: nothing reads `count` after this, so the change is lost
 >> warning statement.lost_change 26:3 `n = 5`: nothing reads `n` after this, so the change is lost

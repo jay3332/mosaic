@@ -7,6 +7,7 @@ use mosaic_ir::{Code, Expr, ExprKind, FuncId, StyleCond, ThemeId, TyId, TypeTabl
 use mosaic_syntax::ast::{self, ArgKind, StyleKind};
 
 use super::super::infer::{Callee, Defaults, Given};
+use super::super::unnamed::Matched;
 use super::super::{Body, Direct, Ret};
 use super::args::Use;
 use super::fit::Fitter;
@@ -292,10 +293,21 @@ impl<'a> Body<'_, 'a> {
             defaults: Defaults::None,
             direct: Direct::No,
         };
+        let marks = self.c.diagnostics.len();
         let mut failed = false;
         let mut args = self.arguments_with(given, true, &mut failed);
         self.match_arguments(sig, &mut args, given, &mut failed);
         let found = self.infer(&callee, args, given, None, failed);
+        self.missed_names(
+            Matched {
+                sig,
+                types: &found.types,
+                defaults: callee.defaults,
+                given,
+                order: &found.order,
+            },
+            marks,
+        );
         (!found.failed).then_some(found.values)
     }
 

@@ -93,6 +93,8 @@ export struct Box<T> {
 >> type.mismatch 5:30 `3`: this is an `int`, and a `bool` is expected
 >> export.private_member 6:30 `seen`: `seen` of `Page` is private, so only the module `a` knows it
 >>   a.mos:7:11 `seen`: declared here
+>> warning call.unnamed 7:30 `true`: nobody sees here that `true` is `wide`
+>>   fix (certain): name it `wide`: 7:30 `` -> `wide: `
 >> call.arguments 10:25 `)`: `Page` also needs `title: string`
 >>   a.mos:6:3 `title`: declared here
 >> export.private_member 11:41 `seen`: `seen` of `Page` is private, so only the module `a` knows it

@@ -227,6 +227,12 @@ pub(crate) struct Checker<'a> {
     pub pending_unused: Vec<crate::effects::PendingUnused>,
     /// Warnings about variables that change after lambdas have copied them.
     pub pending_stale: Vec<crate::kept::PendingStale>,
+    /// Warnings about calls whose arguments lie crosswise, with the same arguments the straight way.
+    pub pending_crosswise: Vec<(crate::body::Order<'a>, Diagnostic)>,
+    /// Calls whose arguments carry the names of their parameters.
+    pub straight: Vec<crate::body::Order<'a>>,
+    /// How many pieces of code were checked, each on its own.
+    pub bodies: u32,
     /// Functions used as values of types that promise to have no effects.
     pub passed: Vec<crate::effects::Passed>,
     /// For each quantifier, what its condition and body do.
@@ -370,6 +376,9 @@ impl<'a> Checker<'a> {
             context_effects: Vec::new(),
             pending_unused: Vec::new(),
             pending_stale: Vec::new(),
+            pending_crosswise: Vec::new(),
+            straight: Vec::new(),
+            bodies: 0,
             passed: Vec::new(),
             quantified: Vec::new(),
             works: Vec::new(),
@@ -445,6 +454,7 @@ impl<'a> Checker<'a> {
             if !self.is_for_show() {
                 // These only warn.
                 self.stale_lambdas();
+                self.crosswise_calls();
                 self.lost_changes();
                 self.idle_watches();
                 self.unheard_events();
@@ -499,6 +509,13 @@ impl<'a> Checker<'a> {
 
     pub fn report(&mut self, diagnostic: Diagnostic) {
         self.diagnostics.push(diagnostic);
+    }
+
+    /// Whether a module belongs to the package that is checked, so that its author reads what could be better in it. That is the
+    /// library if there is nothing else.
+    pub fn is_own(&self, module: ModuleId) -> bool {
+        let package = self.modules[module].package;
+        self.project.root().is_none_or(|root| root == package)
     }
 
     /// The text of a place in the program.

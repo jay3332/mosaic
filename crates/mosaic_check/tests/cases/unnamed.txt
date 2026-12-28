@@ -1,0 +1,186 @@
+Arguments that are right, and whose names are missed: a bare `true` or `false`.
+
+## a bare true beside another argument
+func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "new $name" }
+func sure(name: string, answer: bool?) -> string = if answer ?? false { name } else { "" }
+func a() -> string = save("a", true)
+func b() -> string = save("a", (false))
+func c() -> string = sure("a", true)
+func d() -> string = save("a", overwrite: true)
+func e(is_new: bool) -> string = save("a", is_new) + save("a", !is_new) + save("a", is_new == true)
+func f() -> string = sure("a", none)
+>> warning call.unnamed 3:32 `true`: nobody sees here that `true` is `overwrite`
+>>   fix (certain): name it `overwrite`: 3:32 `` -> `overwrite: `
+>> warning call.unnamed 4:32 `(false)`: nobody sees here that `false` is `overwrite`
+>>   fix (certain): name it `overwrite`: 4:32 `` -> `overwrite: `
+>> warning call.unnamed 5:32 `true`: nobody sees here that `true` is `answer`
+>>   fix (certain): name it `answer`: 5:32 `` -> `answer: `
+
+## the only argument
+struct Pen { bold: bool = false, wide: bool = false }
+extend Pen { func set_bold(on: bool) -> Pen = with(bold: on) }
+func a() -> Pen = Pen(true)
+func b() -> Pen = Pen().set_bold(true)
+
+## one warning for a call, and names for all that follow
+func show(text: string, loud: bool, size: px = 3px, wrap: bool = false, change: (string) -> string = t => t) -> string = if loud && wrap && size > 1px { change(text) } else { text }
+func a() -> string = show("a", true, 4px, false)
+func b() -> string = show("a", true, 4px, wrap: true)
+func c() -> string = show("a", true, 4px, false, t => t + "b")
+func d() -> string = show("a", false, 4px)
+>> warning call.unnamed 2:32 `true`: nobody sees here that `true` is `loud` and `false` is `wrap`
+>>   fix (certain): name them `loud`, `size` and `wrap`: 2:32 `` -> `loud: `, 2:38 `` -> `size: `, 2:43 `` -> `wrap: `
+>> warning call.unnamed 3:32 `true`: nobody sees here that `true` is `loud`
+>>   fix (certain): name them `loud` and `size`: 3:32 `` -> `loud: `, 3:38 `` -> `size: `
+>> warning call.unnamed 4:32 `true`: nobody sees here that `true` is `loud` and `false` is `wrap`
+>>   fix (certain): name them `loud`, `size`, `wrap` and `change`: 4:32 `` -> `loud: `, 4:38 `` -> `size: `, 4:43 `` -> `wrap: `, 4:50 `` -> `change: `
+>> warning call.unnamed 5:32 `false`: nobody sees here that `false` is `loud`
+>>   fix (certain): name them `loud` and `size`: 5:32 `` -> `loud: `, 5:39 `` -> `size: `
+
+## a call over several lines, with comments
+func save(name: string, overwrite: bool, done: (string) -> string) -> string = if overwrite { done(name) } else { name }
+func a() -> string = save(
+  "a", // the name
+  /* sure */ true,
+  // then
+  name => {
+    return name
+  },
+)
+>> warning call.unnamed 4:14 `true`: nobody sees here that `true` is `overwrite`
+>>   fix (certain): name them `overwrite` and `done`: 4:14 `` -> `overwrite: `, 6:3 `` -> `done: `
+
+## a type parameter that is bool
+struct Pair<A, B> { first: A, second: B }
+func a() -> List<bool> = List.filled(9, false)
+func b() -> Pair<int, bool> = Pair(1, true)
+func c(all: List<bool>) -> bool = all.fold(true, (a, b) => a && b)
+func d() -> List<bool> {
+  var all = [true]
+  all.push(true)
+  all.insert(false, 0)
+  return all
+}
+
+## everything that has names
+struct Row { name: string, done: bool }
+enum Step { case walk(far: int, fast: bool); case rest }
+extend Row {
+  func marked(by: string, done: bool) -> Row = with(name: name + by, done: done)
+  static func made(name: string, done: bool) -> Row = Row(name, done)
+  mutating func mark(name: string, done: bool) { self = Row(name, done) }
+}
+trait Marked { func marked_as(name: string, done: bool) -> string }
+extend int: Marked { func marked_as(name: string, done: bool) -> string = "$self$name$done" }
+func a() -> Row = Row("a", true)
+func b() -> Step = .walk(3, true)
+func c() -> Row = Row(name: "a", done: false).marked("b", true)
+func d() -> Row = Row.made("a", true)
+func e() -> string = 3.marked_as("a", true)
+func f() -> Row {
+  var row = Row("a", done: false)
+  row.mark("b", true)
+  return row
+}
+func g(self_made: Row) -> Row = self_made.with(done: true, name: "a")
+>> warning call.unnamed 10:28 `true`: nobody sees here that `true` is `done`
+>>   fix (certain): name it `done`: 10:28 `` -> `done: `
+>> warning call.unnamed 11:29 `true`: nobody sees here that `true` is `fast`
+>>   fix (certain): name it `fast`: 11:29 `` -> `fast: `
+>> warning call.unnamed 12:59 `true`: nobody sees here that `true` is `done`
+>>   fix (certain): name it `done`: 12:59 `` -> `done: `
+>> warning call.unnamed 13:33 `true`: nobody sees here that `true` is `done`
+>>   fix (certain): name it `done`: 13:33 `` -> `done: `
+>> warning call.unnamed 14:39 `true`: nobody sees here that `true` is `done`
+>>   fix (certain): name it `done`: 14:39 `` -> `done: `
+>> warning call.unnamed 17:17 `true`: nobody sees here that `true` is `done`
+>>   fix (certain): name it `done`: 17:17 `` -> `done: `
+
+## the library, services and events
+import json
+extern c "./marks.h" { func mark(at: int, on: bool) -> int }
+service marks { func set(at: int, on: bool) }
+component Row {
+  event change(at: int, on: bool)
+  consume marks
+  Button("a", on click => { marks.set(1, true); change(1, false) })
+}
+func a() -> string = json.encode([1, 2], true)
+func b() -> int needs { } = mark(1, true)
+>> warning call.unnamed 7:42 `true`: nobody sees here that `true` is `on`
+>>   fix (certain): name it `on`: 7:42 `` -> `on: `
+>> warning call.unnamed 7:59 `false`: nobody sees here that `false` is `on`
+>>   fix (certain): name it `on`: 7:59 `` -> `on: `
+>> warning call.unnamed 9:42 `true`: nobody sees here that `true` is `pretty`
+>>   fix (certain): name it `pretty`: 9:42 `` -> `pretty: `
+>> warning call.unnamed 10:37 `true`: nobody sees here that `true` is `on`
+>>   fix (certain): name it `on`: 10:37 `` -> `on: `
+
+## templates, kernels and what implements a service
+template Tag(size: px, active: bool) for Row {
+  when active { set width = size }
+}
+component Tags { Row(use Tag(30px, true)) { "a" } }
+kernel chosen(a: uint8, on: bool) -> uint8 { reference { return if on { a } else { 0 } } }
+func b(all: List<uint8>) -> List<uint8> = chosen.over(all, true)
+service store { func get(name: string) -> string }
+service Memory for store {
+  property prefix: string
+  property loud: bool
+  func get(name: string) -> string = if loud { prefix + name } else { name }
+}
+app A { provide store = Memory("a", true); window Main { Tags() } }
+>> warning call.unnamed 4:36 `true`: nobody sees here that `true` is `active`
+>>   fix (certain): name it `active`: 4:36 `` -> `active: `
+>> warning name.unused 6:6 `b`: nothing in this program uses the function `b`
+>>   fix (likely): remove it: 6:1 `func b(all: List<uint8>) -> List<uint8> = chosen.over(all, true)…` -> ``
+>> warning call.unnamed 6:60 `true`: nobody sees here that `true` is `on`
+>>   fix (certain): name it `on`: 6:60 `` -> `on: `
+>> warning call.unnamed 13:37 `true`: nobody sees here that `true` is `loud`
+>>   fix (certain): name it `loud`: 13:37 `` -> `loud: `
+
+## where nothing has a name
+enum Step { case walk(int, bool); case run(far: int, bool); case swim(far: bool, int) }
+func a(act: (int, bool) -> int) -> int = act(1, true)
+func b() -> (int, bool) = (1, true)
+func c() -> List<Step> { let walk: Step = .walk(1, true); let run: Step = .run(1, true); let swim: Step = .swim(true, 1); return [walk, run, swim] }
+func d(step: Step) -> bool = match step { case .walk(1, true) => true; case .swim(false, 2) => true; case _ => false }
+
+## rows of a table
+struct Cell { width: int, fixed: bool }
+struct Row { name: string, done: bool, cell: Cell = Cell(1, fixed: true), more: List<Cell> = [] }
+enum Step { case walk(far: int, fast: bool); case rest(Row) }
+func made(name: string, done: bool, cell: Cell = Cell(1, fixed: false)) -> Row = Row(name, done, cell)
+const rows = [Row("a", true), Row("b", false, Cell(1, false)), (Row("c", true, more: [Cell(2, true)]))]
+const steps: List<Step> = [.walk(1, true), .rest(Row("a", false))]
+const by_name: Map<string, Row> = ["a": Row("a", true), "b": made("b", true)]
+const calls = [made("a", true), made("b", done: true, cell: Cell(1, false))]
+const inside = [Row("a", true, made("b", true, Cell(3, true)).cell)]
+const further = [Row("a", true).with(name: "b")]
+const alone = Row("a", true)
+>> warning call.unnamed 7:72 `true`: nobody sees here that `true` is `done`
+>>   fix (certain): name it `done`: 7:72 `` -> `done: `
+>> warning call.unnamed 8:26 `true`: nobody sees here that `true` is `done`
+>>   fix (certain): name it `done`: 8:26 `` -> `done: `
+>> warning call.unnamed 8:69 `false`: nobody sees here that `false` is `fixed`
+>>   fix (certain): name it `fixed`: 8:69 `` -> `fixed: `
+>> warning call.unnamed 9:42 `true`: nobody sees here that `true` is `done`
+>>   fix (certain): name them `done` and `cell`: 9:42 `` -> `done: `, 9:48 `` -> `cell: `
+>> warning call.unnamed 10:27 `true`: nobody sees here that `true` is `done`
+>>   fix (certain): name it `done`: 10:27 `` -> `done: `
+>> warning call.unnamed 11:24 `true`: nobody sees here that `true` is `done`
+>>   fix (certain): name it `done`: 11:24 `` -> `done: `
+
+## only the mistake is said
+func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "new $name" }
+func a() -> string = save(3, true)
+func b() -> string = save("a", true, 3)
+func c() -> string = save(naem, true)
+func d() -> string = save(["a"].map(x => x + 1).join(""), true)
+>> type.mismatch 2:27 `3`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 2:27 `3` -> `"3"`
+>> call.arguments 3:38 `3`: `save` takes 2 arguments, and is given 3
+>>   note: its parameters: `name: string`, `overwrite: bool`
+>> name.unknown 4:27 `naem`: there is no name `naem` here
+>> type.operator 5:42 `x + 1`: `+` doesn't work between a `string` and a number
+>>   note: other values go into a text with an interpolation: `"…${1}"`

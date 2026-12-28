@@ -234,6 +234,33 @@ A call `f(…)` calls a function, a function value, a member, a case or a type. 
 #error-rule("call.unknown_name")[No parameter has the name of an argument.]
 #error-rule("call.order")[An argument without a name follows one with a name.]
 #error-rule("call.not_callable")[Something is called that isn't a function, a case, a type or a component.]
+#error-rule("call.unnamed", severity: "warning")[A call has two or more arguments, and one without a name is the literal `true` or `false`, also in parentheses, for a parameter that is declared as `bool` or `bool?`. There is one warning for each call.]
+#error-rule("call.swapped", severity: "warning")[Two or more arguments without a name _lie crosswise_: each of them carries the name of the parameter of another one, in a ring, and would also fit that parameter. There is one warning for each call.]
+
+An argument _carries a name_ if it is one, or ends in the name of a member, also in parentheses and behind `?.`: `height`, `size.height` and `sizes[0]?.height` all carry `height`.
+In a ring of two, each has the name of the other's parameter: `area(height, width)` for `func area(width: int, height: int)`.
+
+Both warnings are given only in the package that is built, and only if nothing is wrong with the arguments. Neither is given for a call of a component, or if an argument without a name from the first of these on can't get one, because its parameter has none, as in a case without labels.
+
+`call.unnamed` isn't given for a _row of a table_: a call of a struct or a case that is itself an item of a list or a value of a map that is written out, and calls of structs and cases among its arguments. The declaration is the head of the table.
+
+`call.swapped` isn't given where it is meant:
+- in the body of the function that is called, and in the body or an `extend` of the type that is made;
+- for a call directly behind the `=>` of a lambda that turns its own parameters, which stand in the order of the function: `(a, b) => order(b, a)`;
+- if the same body also calls the function with the same arguments for the parameters whose names they carry.
+
+#example[
+```mosaic
+func save(name: string, overwrite: bool) -> string = if overwrite { name } else { "new $name" }
+func area(width: int, height: int) -> string = "$width by $height"
+
+func notes() -> string = save("notes", overwrite: true)
+func turned(width: int, height: int) -> string = area(width: height, height: width)
+```
+```mosaic-part
+func notes() -> string = save("notes", true)                                      // warning call.unnamed
+func turned(width: int, height: int) -> string = area(height, width)              // warning call.swapped
+```]
 
 #infer(
   name: "T-Call",

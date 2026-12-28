@@ -1,0 +1,218 @@
+Arguments that carry the names of each other's parameters.
+
+## names the wrong way round
+struct Box { width: int, height: int, inner: Box2? = none }
+struct Box2 { width: int, height: int }
+func area(width: int, height: int) -> int = width - height
+func a(width: int, height: int) -> int = area(height, width)
+func b(of: Box) -> int = area(of.height, (of.width))
+func c(of: List<Box>, height: int) -> int = area(of[0].height, of[1].width) + area(height, of[0].width)
+func d(of: Box) -> int? { let inner = of.inner; return if let i = inner { area(i.height, i.width) } else { none } }
+func e(width: int?, height: int?) -> int = maybe(height, width)
+func f(of: Box) -> int = maybe(of.inner?.height, of.inner?.width)
+func maybe(width: int?, height: int?) -> int = (width ?? 0) - (height ?? 0)
+>> warning call.swapped 4:47 `height, width`: `height` goes to `width`, and `width` to `height`
+>>   fix (likely): swap them: 4:55 `width` -> `height`, 4:47 `height` -> `width`
+>>   fix (likely): write the names, if it is meant: 4:47 `` -> `width: `, 4:55 `` -> `height: `
+>> warning call.swapped 5:31 `of.height, (of.width)`: `height` goes to `width`, and `width` to `height`
+>>   fix (likely): swap them: 5:42 `(of.width)` -> `of.height`, 5:31 `of.height` -> `(of.width)`
+>>   fix (likely): write the names, if it is meant: 5:31 `` -> `width: `, 5:42 `` -> `height: `
+>> warning call.swapped 6:50 `of[0].height, of[1].width`: `height` goes to `width`, and `width` to `height`
+>>   fix (likely): swap them: 6:64 `of[1].width` -> `of[0].height`, 6:50 `of[0].height` -> `of[1].width`
+>>   fix (likely): write the names, if it is meant: 6:50 `` -> `width: `, 6:64 `` -> `height: `
+>> warning call.swapped 6:84 `height, of[0].width`: `height` goes to `width`, and `width` to `height`
+>>   fix (likely): swap them: 6:92 `of[0].width` -> `height`, 6:84 `height` -> `of[0].width`
+>>   fix (likely): write the names, if it is meant: 6:84 `` -> `width: `, 6:92 `` -> `height: `
+>> warning call.swapped 7:80 `i.height, i.width`: `height` goes to `width`, and `width` to `height`
+>>   fix (likely): swap them: 7:90 `i.width` -> `i.height`, 7:80 `i.height` -> `i.width`
+>>   fix (likely): write the names, if it is meant: 7:80 `` -> `width: `, 7:90 `` -> `height: `
+>> warning call.swapped 8:50 `height, width`: `height` goes to `width`, and `width` to `height`
+>>   fix (likely): swap them: 8:58 `width` -> `height`, 8:50 `height` -> `width`
+>>   fix (likely): write the names, if it is meant: 8:50 `` -> `width: `, 8:58 `` -> `height: `
+>> warning call.swapped 9:32 `of.inner?.height, of.inner?.width`: `height` goes to `width`, and `width` to `height`
+>>   fix (likely): swap them: 9:50 `of.inner?.width` -> `of.inner?.height`, 9:32 `of.inner?.height` -> `of.inner?.width`
+>>   fix (likely): write the names, if it is meant: 9:32 `` -> `width: `, 9:50 `` -> `height: `
+
+## one side alone, and other names
+func area(width: int, height: int) -> int = width - height
+struct Box { width: int, height: int }
+func a(height: int) -> int = area(height, 3)
+func b(width: int, h: int) -> int = area(h, width)
+func c(width: int, height: int) -> int = area(height, height) + area(width, height) + area(-height, width) + area(height + 0, width)
+func d(width: int, height: int) -> int = area(width: height, height: width) + area(height, height: width)
+func e(height: Box, width: Box) -> int = area(height.width, width.height)
+
+## a ring of three, and two rings
+func three(a: int, b: int, c: int) -> int = a - b * c
+func four(a: int, b: int, c: int, d: int) -> int = a - b * c / d
+func u(a: int, b: int, c: int) -> int = three(c, a, b) + three(b, c, a) + three(a, c, b)
+func v(a: int, b: int, c: int, d: int) -> int = four(b, a, d, c) + four(b, a, 1, c) + four(d, c, b, a) + four(b, c, a, a)
+>> warning call.swapped 3:47 `c, a, b`: `c` goes to `a`, `a` to `b`, and `b` to `c`
+>>   fix (likely): put them in the order of the names: 3:53 `b` -> `c`, 3:47 `c` -> `a`, 3:50 `a` -> `b`
+>>   fix (likely): write the names, if it is meant: 3:47 `` -> `a: `, 3:50 `` -> `b: `, 3:53 `` -> `c: `
+>> warning call.swapped 3:64 `b, c, a`: `b` goes to `a`, `c` to `b`, and `a` to `c`
+>>   fix (likely): put them in the order of the names: 3:67 `c` -> `b`, 3:70 `a` -> `c`, 3:64 `b` -> `a`
+>>   fix (likely): write the names, if it is meant: 3:64 `` -> `a: `, 3:67 `` -> `b: `, 3:70 `` -> `c: `
+>> warning call.swapped 3:84 `c, b`: `c` goes to `b`, and `b` to `c`
+>>   fix (likely): swap them: 3:87 `b` -> `c`, 3:84 `c` -> `b`
+>>   fix (likely): write the names, if it is meant: 3:84 `` -> `b: `, 3:87 `` -> `c: `
+>> warning call.swapped 4:54 `b, a, d, c`: `b` goes to `a`, `a` to `b`, `d` to `c`, and `c` to `d`
+>>   fix (likely): put them in the order of the names: 4:57 `a` -> `b`, 4:54 `b` -> `a`, 4:63 `c` -> `d`, 4:60 `d` -> `c`
+>>   fix (likely): write the names, if it is meant: 4:54 `` -> `a: `, 4:57 `` -> `b: `, 4:60 `` -> `c: `, 4:63 `` -> `d: `
+>> warning call.swapped 4:73 `b, a`: `b` goes to `a`, and `a` to `b`
+>>   fix (likely): swap them: 4:76 `a` -> `b`, 4:73 `b` -> `a`
+>>   fix (likely): write the names, if it is meant: 4:73 `` -> `a: `, 4:76 `` -> `b: `, 4:79 `` -> `c: `, 4:82 `` -> `d: `
+>> warning call.swapped 4:92 `d, c, b, a`: `d` goes to `a`, `c` to `b`, `b` to `c`, and `a` to `d`
+>>   fix (likely): put them in the order of the names: 4:101 `a` -> `d`, 4:98 `b` -> `c`, 4:95 `c` -> `b`, 4:92 `d` -> `a`
+>>   fix (likely): write the names, if it is meant: 4:92 `` -> `a: `, 4:95 `` -> `b: `, 4:98 `` -> `c: `, 4:101 `` -> `d: `
+>> warning call.swapped 4:111 `b, c, a`: `b` goes to `a`, `c` to `b`, and `a` to `c`
+>>   fix (likely): put them in the order of the names: 4:114 `c` -> `b`, 4:117 `a` -> `c`, 4:111 `b` -> `a`
+>>   fix (likely): write the names, if it is meant: 4:111 `` -> `a: `, 4:114 `` -> `b: `, 4:117 `` -> `c: `, 4:120 `` -> `d: `
+
+## with defaults, arguments behind them, and names
+func area(width: int, height: int, by: int = 2, also: int = 1) -> int = width - height * by - also
+func a(width: int, height: int, by: int) -> int = area(height, width, 3, 4) + area(height, width, also: 3) + area(1, by, height)
+>> warning call.swapped 2:56 `height, width`: `height` goes to `width`, and `width` to `height`
+>>   fix (likely): swap them: 2:64 `width` -> `height`, 2:56 `height` -> `width`
+>>   fix (likely): write the names, if it is meant: 2:56 `` -> `width: `, 2:64 `` -> `height: `, 2:71 `` -> `by: `, 2:74 `` -> `also: `
+>> warning call.swapped 2:84 `height, width`: `height` goes to `width`, and `width` to `height`
+>>   fix (likely): swap them: 2:92 `width` -> `height`, 2:84 `height` -> `width`
+>>   fix (likely): write the names, if it is meant: 2:84 `` -> `width: `, 2:92 `` -> `height: `
+>> warning call.swapped 2:118 `by, height`: `by` goes to `height`, and `height` to `by`
+>>   fix (likely): swap them: 2:122 `height` -> `by`, 2:118 `by` -> `height`
+>>   fix (likely): write the names, if it is meant: 2:118 `` -> `height: `, 2:122 `` -> `by: `
+
+## everything that has names
+struct Span { from: int, to: int }
+enum Step { case move(from: int, to: int); case jump(int, int); case mixed(from: int, to: int, int) }
+extend int {
+  func between(from: int, to: int) -> bool = self >= from && self < to
+  mutating func fit(from: int, to: int) { self = if self < from { from } else { to } }
+}
+extern c "./lines.h" { func line(from: int, to: int) -> int }
+service lines { func draw(from: int, to: int) { } }
+kernel mix(from: uint8, to: uint8) -> uint8 { reference { return if from > to { from } else { to } } }
+component Lines {
+  property from: int
+  property to: int
+  consume lines
+  event moved(from: int, to: int)
+  Button("a", on click => { lines.draw(to, from); moved(to, from) })
+}
+func a(from: int, to: int) -> Span = Span(to, from)
+func b(from: int, to: int) -> Step = .move(to, from)
+func c(from: int, to: int) -> Step = .jump(to, from)
+func d(from: int, to: int) -> Step = .mixed(to, from, 3)
+func e(from: int, to: int) -> int { var x = 3; x.fit(to, from); return if x.between(to, from) { x } else { 0 } }
+func f(from: List<uint8>, to: List<uint8>) -> List<uint8> = mix.over(to, from)
+func g(act: (int, int) -> int, from: int, to: int) -> int = act(to, from)
+func h(from: int, to: int) -> List<Span> = [Span(to, from)]
+func i(from: int, to: int) -> int needs { } = line(to, from)
+>> warning call.swapped 15:40 `to, from`: `to` goes to `from`, and `from` to `to`
+>>   fix (likely): swap them: 15:44 `from` -> `to`, 15:40 `to` -> `from`
+>>   fix (likely): write the names, if it is meant: 15:40 `` -> `from: `, 15:44 `` -> `to: `
+>> warning call.swapped 15:57 `to, from`: `to` goes to `from`, and `from` to `to`
+>>   fix (likely): swap them: 15:61 `from` -> `to`, 15:57 `to` -> `from`
+>>   fix (likely): write the names, if it is meant: 15:57 `` -> `from: `, 15:61 `` -> `to: `
+>> warning call.swapped 17:43 `to, from`: `to` goes to `from`, and `from` to `to`
+>>   fix (likely): swap them: 17:47 `from` -> `to`, 17:43 `to` -> `from`
+>>   fix (likely): write the names, if it is meant: 17:43 `` -> `from: `, 17:47 `` -> `to: `
+>> warning call.swapped 18:44 `to, from`: `to` goes to `from`, and `from` to `to`
+>>   fix (likely): swap them: 18:48 `from` -> `to`, 18:44 `to` -> `from`
+>>   fix (likely): write the names, if it is meant: 18:44 `` -> `from: `, 18:48 `` -> `to: `
+>> warning call.swapped 21:54 `to, from`: `to` goes to `from`, and `from` to `to`
+>>   fix (likely): swap them: 21:58 `from` -> `to`, 21:54 `to` -> `from`
+>>   fix (likely): write the names, if it is meant: 21:54 `` -> `from: `, 21:58 `` -> `to: `
+>> warning call.swapped 21:85 `to, from`: `to` goes to `from`, and `from` to `to`
+>>   fix (likely): swap them: 21:89 `from` -> `to`, 21:85 `to` -> `from`
+>>   fix (likely): write the names, if it is meant: 21:85 `` -> `from: `, 21:89 `` -> `to: `
+>> warning call.swapped 22:70 `to, from`: `to` goes to `from`, and `from` to `to`
+>>   fix (likely): swap them: 22:74 `from` -> `to`, 22:70 `to` -> `from`
+>>   fix (likely): write the names, if it is meant: 22:70 `` -> `from: `, 22:74 `` -> `to: `
+>> warning call.swapped 24:50 `to, from`: `to` goes to `from`, and `from` to `to`
+>>   fix (likely): swap them: 24:54 `from` -> `to`, 24:50 `to` -> `from`
+>>   fix (likely): write the names, if it is meant: 24:50 `` -> `from: `, 24:54 `` -> `to: `
+>> warning call.swapped 25:52 `to, from`: `to` goes to `from`, and `from` to `to`
+>>   fix (likely): swap them: 25:56 `from` -> `to`, 25:52 `to` -> `from`
+>>   fix (likely): write the names, if it is meant: 25:52 `` -> `from: `, 25:56 `` -> `to: `
+
+## only where the other way fits, too
+func take(count: int, limit: int?) -> int = if let some = limit { some } else { count }
+func pair<A, B>(first: A, second: B) -> (A, B) = (first, second)
+func a(count: int?, limit: int) -> int = take(limit, count)
+func b(count: int, limit: int) -> int = take(limit, count)
+func c(first: int, second: string) -> (string, int) = pair(second, first)
+func d(first: int, second: int) -> (int, int) = pair(second, first)
+>> warning call.swapped 4:46 `limit, count`: `limit` goes to `count`, and `count` to `limit`
+>>   fix (likely): swap them: 4:53 `count` -> `limit`, 4:46 `limit` -> `count`
+>>   fix (likely): write the names, if it is meant: 4:46 `` -> `count: `, 4:53 `` -> `limit: `
+>> warning call.swapped 6:54 `second, first`: `second` goes to `first`, and `first` to `second`
+>>   fix (likely): swap them: 6:62 `first` -> `second`, 6:54 `second` -> `first`
+>>   fix (likely): write the names, if it is meant: 6:54 `` -> `first: `, 6:62 `` -> `second: `
+
+## the body of the function itself, and of the type
+func area(width: int, height: int) -> int {
+  if height > width { return area(height, width) }
+  return [1].map(x => area(height, width) + x).sum()
+}
+struct Step {
+  before: int
+  after: int
+  computed back: Step = Step(after, before)
+  func turned() -> Turn = .left(second, first)
+  computed first: int = before
+  computed second: int = after
+}
+extend Step { func again() -> Step = Step(after, before) }
+enum Turn {
+  case left(first: int, second: int)
+  func other() -> Turn = match self { case .left(first, second) => .left(second, first) }
+}
+func outside(before: int, after: int) -> Step = Step(after, before)
+>> warning call.swapped 9:33 `second, first`: `second` goes to `first`, and `first` to `second`
+>>   fix (likely): swap them: 9:41 `first` -> `second`, 9:33 `second` -> `first`
+>>   fix (likely): write the names, if it is meant: 9:33 `` -> `first: `, 9:41 `` -> `second: `
+>> warning call.swapped 18:54 `after, before`: `after` goes to `before`, and `before` to `after`
+>>   fix (likely): swap them: 18:61 `before` -> `after`, 18:54 `after` -> `before`
+>>   fix (likely): write the names, if it is meant: 18:54 `` -> `before: `, 18:61 `` -> `after: `
+
+## both ways in one body
+func on_one_side(a1: int, a2: int, b1: int, b2: int) -> bool = (a1 - b1) * (a2 - b2) > 0
+func crosses(a1: int, a2: int, b1: int, b2: int) -> bool = !on_one_side(a1, a2, b1, b2) && !on_one_side(b1, b2, a1, a2)
+func turned(a1: int, a2: int, b1: int, b2: int) -> bool {
+  let one = on_one_side(b1, b2, a1, a2)
+  return one || on_one_side(a1: a1, a2: a2, b2: b2, b1: b1)
+}
+func half(a1: int, a2: int, b1: int, b2: int) -> bool = on_one_side(b1, b2, a1, a2) || on_one_side(a1, a2, 0, 0)
+func other(a1: int, a2: int, b1: int, b2: int) -> bool = on_one_side(b1, b2, a1, a2)
+>> warning call.swapped 7:69 `b1, b2, a1, a2`: `b1` goes to `a1`, `b2` to `a2`, `a1` to `b1`, and `a2` to `b2`
+>>   fix (likely): put them in the order of the names: 7:77 `a1` -> `b1`, 7:81 `a2` -> `b2`, 7:69 `b1` -> `a1`, 7:73 `b2` -> `a2`
+>>   fix (likely): write the names, if it is meant: 7:69 `` -> `a1: `, 7:73 `` -> `a2: `, 7:77 `` -> `b1: `, 7:81 `` -> `b2: `
+>> warning call.swapped 8:70 `b1, b2, a1, a2`: `b1` goes to `a1`, `b2` to `a2`, `a1` to `b1`, and `a2` to `b2`
+>>   fix (likely): put them in the order of the names: 8:78 `a1` -> `b1`, 8:82 `a2` -> `b2`, 8:70 `b1` -> `a1`, 8:74 `b2` -> `a2`
+>>   fix (likely): write the names, if it is meant: 8:70 `` -> `a1: `, 8:74 `` -> `a2: `, 8:78 `` -> `b1: `, 8:82 `` -> `b2: `
+
+## a lambda that turns its parameters
+struct Item { size: int }
+func by_size(a: Item, b: Item) -> Order = a.size.compare(b.size)
+func area(width: int, height: int) -> int = width - height
+func all(xs: List<Item>, act: ((int, int) -> int) -> int) -> List<Item> = if act((height, width) => area(height, width)) > 0 { xs.sorted_with((a, b) => by_size(b, a)) } else { xs.sorted_with((b, a) => by_size(b, a)) }
+>> warning call.swapped 4:106 `height, width`: `height` goes to `width`, and `width` to `height`
+>>   fix (likely): swap them: 4:114 `width` -> `height`, 4:106 `height` -> `width`
+>>   fix (likely): write the names, if it is meant: 4:106 `` -> `width: `, 4:114 `` -> `height: `
+>> warning call.swapped 4:210 `b, a`: `b` goes to `a`, and `a` to `b`
+>>   fix (likely): swap them: 4:213 `a` -> `b`, 4:210 `b` -> `a`
+>>   fix (likely): write the names, if it is meant: 4:210 `` -> `a: `, 4:213 `` -> `b: `
+
+## mistakes come first
+func area(width: int, height: int) -> int = width - height
+func both(width: int, height: string) -> int = width + height.count
+func a(width: int, height: int) -> int = area(height, width, 3)
+func b(width: string, height: int) -> int = area(height, width)
+func c(width: int, height: string) -> int = both(height, width)
+>> call.arguments 3:62 `3`: `area` takes 2 arguments, and is given 3
+>>   note: its parameters: `width: int`, `height: int`
+>> type.mismatch 4:58 `width`: this is a `string`, and an `int` is expected
+>>   note: `int.parse(width)` reads a number, and gives `none` for other texts
+>> type.mismatch 5:50 `height`: `both` takes `width` before `height`
+>>   fix (certain): put them in this order: 5:50 `height` -> `width`, 5:58 `width` -> `height`

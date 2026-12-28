@@ -122,9 +122,15 @@ const c: int? = pick(true, 1, none)
 const d = pick(true, 1, 2.5)
 const e = pick(true, "a", 1)
 const f = pick(true, none, none)
+>> warning call.unnamed 2:23 `true`: nobody sees here that `true` is `ok`
+>>   fix (certain): name them `ok`, `a` and `b`: 2:23 `` -> `ok: `, 2:29 `` -> `a: `, 2:32 `` -> `b: `
+>> warning call.unnamed 3:29 `true`: nobody sees here that `true` is `ok`
+>>   fix (certain): name them `ok`, `a` and `b`: 3:29 `` -> `ok: `, 3:35 `` -> `a: `, 3:40 `` -> `b: `
 >> type.mismatch 4:31 `none`: an `int` is always there, so it can't be `none`
 >>   note: `int?` is the type of an `int` or `none`
 >>   fix (likely): write the type: `pick<int?>(…)`: 4:21 `` -> `<int?>`
+>> warning call.unnamed 5:16 `true`: nobody sees here that `true` is `ok`
+>>   fix (certain): name them `ok`, `a` and `b`: 5:16 `` -> `ok: `, 5:22 `` -> `a: `, 5:25 `` -> `b: `
 >> type.mismatch 6:27 `1`: this is an `int`, and a `string` is expected
 >>   fix (likely): write it as a text: 6:27 `1` -> `"1"`
 >> type.unknown 7:22 `none`: nothing here says which type `none` has

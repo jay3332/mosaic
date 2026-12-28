@@ -15,6 +15,10 @@ budget.form: turn it around
 call.arguments: ask a list of them
 call.arguments: call `…`
 call.not_callable: remove the parentheses
+call.unnamed: name it `…`
+call.unnamed: name them `…` and `…`
+call.unnamed: name them `…`, `…` and `…`
+call.unnamed: name them `…`, `…`, `…` and `…`
 component.unknown_argument: handle the event
 component.unknown_argument: name it `…`
 component.unknown_argument: use `…`

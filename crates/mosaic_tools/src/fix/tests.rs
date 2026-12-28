@@ -113,6 +113,31 @@ fn likely_fixes_only_when_asked_for() {
     );
 }
 
+/// Everything behind a bare `true` gets its name too, comments stay where they are, and lines that get too long are broken.
+#[test]
+fn a_bare_true_gets_its_name() {
+    let text = r#"func save(name: string, overwrite: bool, change: (string) -> string) -> string =
+  if overwrite { change(name) } else { name }
+
+func again() -> string = save("the notes of yesterday evening", true, name => name.upper())
+
+func inside() -> string = save("a", true, name => save(name, false, x => x))
+
+func once() -> string = save(
+  "a", // the name
+  /* sure */ true,
+  // then
+  name => {
+    return name
+  },
+)
+"#;
+    let after = r#""#;
+    let (fixes, found) = fix_text(text, false);
+    assert_eq!(fixes.applied.len(), 4);
+    assert_eq!(found, after);
+}
+
 #[test]
 fn an_import_stays_while_there_are_errors() {
     let files = [

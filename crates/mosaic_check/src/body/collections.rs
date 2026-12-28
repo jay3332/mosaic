@@ -11,6 +11,7 @@ use crate::hash::Map;
 
 impl<'a> Body<'_, 'a> {
     pub(super) fn list(&mut self, items: &'a [ast::Expr], span: Span, want: Want) -> Expr {
+        self.note_items(items.iter());
         let expected = want.map(|w| {
             let below = self.c.below_optionals(w);
             self.c.underlying(below)
@@ -118,6 +119,7 @@ impl<'a> Body<'_, 'a> {
             self.c.underlying(below)
         });
         self.duplicate_keys(entries);
+        self.note_items(entries.iter().map(|(_, value)| value));
         let known = match expected.map(|w| self.c.kind(w).clone()) {
             Some(Ty::Map(k, v)) if !self.c.is_open(k) && !self.c.is_open(v) => Some((k, v)),
             _ => None,

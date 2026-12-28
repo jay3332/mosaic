@@ -190,6 +190,12 @@ func bravo() -> int = «alpha(‹a¦b›: 1)»
 === call.order
 func alpha(a: int, b: int) -> int = a + b
 func bravo() -> int = alpha(‹1¦a: 1›, «2»)
+=== call.swapped warning
+func alpha(a: int, b: int) -> int = a - b
+func bravo(a: int, b: int) -> int = alpha(‹a, b¦b, a›)
+=== call.unnamed warning
+func alpha(a: int, b: bool) -> int = if b { a } else { 0 }
+func bravo() -> int = alpha(1, ‹b: true¦true›)
 === call.not_callable
 const seventeen = 1
 func alpha() -> int = ‹seventeen¦seventeen()›

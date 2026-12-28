@@ -258,6 +258,8 @@ async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
 - `while`, `break`, `continue`, `return`, `defer e` (runs when the enclosing block ends, after the result is computed, last first; it can't contain `return`, `?` or `await`).
 - A function body is `= expression` or a block. A block needs `return` to give a value; the compiler offers a fix when it is missing.
 - Parameters may have defaults, which can use tokens and names of the module but not other parameters. Arguments are positional or `name: value`; positional ones come first.
+  `save("a", true)` gives the warning `call.unnamed`, because nobody sees there what is true: `save("a", overwrite: true)`. A single argument is free, as in `set_bold(true)`, and so are structs and cases in a list or map that is written out, `[Todo("Pack", false)]`, which are the rows of a table.
+  `area(height, width)` for `func area(width: int, height: int)` gives `call.swapped`, because each argument has the name of the other's parameter. If that is meant, the names say so: `area(width: height, height: width)`. It is free in `area` itself, in a lambda `(a, b) => order(b, a)`, and beside the same call the straight way.
 - Functions are pure unless they declare `needs { … }`, belong to a component or service, or are extern without `pure`.
   Views, `computed`, `spec`, theme and default-value expressions may only call pure code. The first value of a `state` may also ask a service (`state today = clock.now()`), since it is evaluated once.
 - Painting and arranging are pure, except that `paint` paints on its canvas and `arrange` calls `place`. A function with a parameter `Canvas` may paint on it without `needs`, and can be called only by those who have one: `func dot(canvas: Canvas)`.

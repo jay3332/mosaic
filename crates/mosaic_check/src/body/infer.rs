@@ -11,6 +11,7 @@ use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
 use super::flexible::{is_flexible, is_float_literal};
 use super::raw::RAW_ELSEWHERE;
+use super::unnamed::Matched;
 use super::{Body, Direct, Part, Passing, Want};
 use crate::checker::Checker;
 use crate::decl::{DefaultOf, Sig};
@@ -144,10 +145,24 @@ impl<'a> Body<'_, 'a> {
         if let Some(declared) = declared {
             self.c.broken.used(declared, given.head());
         }
+        let marks = self.c.diagnostics.len();
         let mut failed = false;
         let mut args = self.arguments(given, &mut failed);
         let filled = self.match_arguments(&sig, &mut args, given, &mut failed);
+        let in_row = self.in_row;
+        self.in_row |= self.is_row(callee.defaults, given.span);
         let mut found = self.infer(callee, args, given, want, failed);
+        self.in_row = in_row;
+        self.missed_names(
+            Matched {
+                sig: &sig,
+                types: &found.types,
+                defaults: callee.defaults,
+                given,
+                order: &found.order,
+            },
+            marks,
+        );
         let type_args = match (callee.defaults, self.c.kind(found.ret)) {
             (Defaults::Struct(_) | Defaults::Known(_), Ty::Struct(_, args)) => args.clone(),
             _ => std::mem::take(&mut found.type_args),
