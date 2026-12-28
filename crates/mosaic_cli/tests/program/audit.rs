@@ -1,0 +1,46 @@
+//! `mosaic audit`.
+
+use mosaic_base::json::Json;
+
+use crate::common::Folder;
+
+const MAIN: &str = "export component App { Text(\"Hello\") }\n";
+
+#[test]
+fn the_page_keeps_the_answers() {
+    let folder = Folder::package(MAIN);
+    let text = folder.run(&["audit"]).ended(0);
+    assert!(
+        text.contains("The questions for a person are in audit.md\n"),
+        "{text}"
+    );
+    let page = folder.read("audit.md");
+    let (before, after) = page.split_once("### 2.4.2 ").expect("a question");
+    let after = after.replacen("Answer:", "Answer: yes, Ada Lovelace, 2027-01-31", 1);
+    folder.write("audit.md", &format!("{before}### 2.4.2 {after}"));
+    let json = folder.run(&["audit", "--json"]).json(0);
+    let rows = json.at("criteria").and_then(Json::as_arr).unwrap();
+    let is_title = |row: &&Json| row.at("number").and_then(Json::as_str) == Some("2.4.2");
+    let title = rows.iter().find(is_title).unwrap();
+    assert_eq!(title.at("outcome").and_then(Json::as_str), Some("held"));
+    assert!(
+        folder
+            .read("audit.md")
+            .contains("Answer: yes, Ada Lovelace, 2027-01-31\n")
+    );
+    assert!(
+        folder
+            .read("audit.json")
+            .contains("\"standard\": \"WCAG 2.2 AA\"")
+    );
+    folder.run(&["audit", "--complete"]).ended(1);
+}
+
+#[test]
+fn a_page_of_somebody_else_stays() {
+    let folder = Folder::package(MAIN);
+    folder.write("audit.md", "# Our own notes\n");
+    let text = folder.run(&["audit"]).ended(2);
+    assert!(text.contains("hasn't written it"), "{text}");
+    assert_eq!(folder.read("audit.md"), "# Our own notes\n");
+}
