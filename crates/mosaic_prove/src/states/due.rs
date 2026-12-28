@@ -7,7 +7,7 @@ use mosaic_solver::Formula;
 use super::follow::{Act, Code as Any, Done, RootCode, finds, is_outside, is_quiet};
 use super::turns::{Cause, Point, Turns};
 use crate::boxes::NodeId;
-use crate::exec::{IssueKind, Machine, Shown, Waits};
+use crate::exec::{IssueKind, Machine, Updated, Waits};
 use crate::math::{Range, is_false};
 use crate::scope::Scope;
 use crate::value::Value;
@@ -67,7 +67,7 @@ impl Turns<'_> {
         let mut due = self.due();
         // The views are made with the first values.
         let made = self.m().moment();
-        self.m().shown = Shown::Then(made);
+        self.m().updated = Updated::Then(made);
         for index in 0..due.loads.len() {
             let inputs: Vec<_> = due.loads[index].inputs.iter().map(|(id, _)| *id).collect();
             due.loads[index].inputs = self.values_of(&inputs);
@@ -355,11 +355,11 @@ impl Turns<'_> {
     /// Views are updated: something disappears, and what comes from outside may be something else.
     fn update(&mut self, due: &mut Due, round: usize) -> Formula {
         let mut any = Vec::new();
-        let updated = self.m().moment();
+        let now = self.m().moment();
         // What has disappeared keeps the names that it had, and the rest has new ones.
-        self.m().shown = Shown::Sometime;
+        self.m().updated = Updated::Sometime;
         let has_disappeared = self.disappear(round);
-        self.m().shown = Shown::Then(updated);
+        self.m().updated = Updated::Then(now);
         any.push(has_disappeared);
         let others = {
             let log = self.log();
@@ -370,7 +370,7 @@ impl Turns<'_> {
             let when = others & self.perhaps("whether something outside changes in the same turn");
             self.renew_outside(&when);
             // It may have come before the views were updated, or after that.
-            self.m().shown = Shown::Sometime;
+            self.m().updated = Updated::Sometime;
             any.push(when);
         }
         Formula::or(any)

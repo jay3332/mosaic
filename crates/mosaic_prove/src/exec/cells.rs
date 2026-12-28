@@ -8,7 +8,7 @@ use mosaic_ir::stacks::{PileId, Window};
 use mosaic_ir::{CellId, CellKind, ThemeId, Ty, TyId};
 use mosaic_solver::{Formula, Term};
 
-use super::{Cells, IssueKind, Leaf, Machine, Moment, Origin, Rounded, Shown};
+use super::{Cells, IssueKind, Leaf, Machine, Moment, Origin, Rounded, Updated};
 use crate::math::{Range, is_false};
 use crate::scope::{Instance, Scope};
 use crate::value::Value;
@@ -52,8 +52,8 @@ impl Machine<'_> {
         if let Some((_, value)) = self.cells.get(&(home.id(), id)) {
             return value.clone();
         }
-        if comp.kept.contains(id.0 as usize) && !matches!(self.shown, Shown::Now) {
-            return self.shown_value(&home, id);
+        if comp.kept.contains(id.0 as usize) && !matches!(self.updated, Updated::Now) {
+            return self.updated_value(&home, id);
         }
         if let CellKind::Service(service, index) = cell.kind {
             return self.service_cell(service, index);
@@ -84,19 +84,19 @@ impl Machine<'_> {
     }
 
     /// A `let` of a view for a function that runs in a turn: what the views were updated with last.
-    fn shown_value(&mut self, home: &Scope, id: CellId) -> Value {
-        let shown = std::mem::take(&mut self.shown);
-        let (then, was_before) = match &shown {
-            Shown::Before => (Moment::default(), true),
-            Shown::Then(then) => (then.clone(), false),
-            Shown::Now | Shown::Sometime => {
-                self.shown = shown;
+    fn updated_value(&mut self, home: &Scope, id: CellId) -> Value {
+        let updated = std::mem::take(&mut self.updated);
+        let (then, was_before) = match &updated {
+            Updated::Before => (Moment::default(), true),
+            Updated::Then(then) => (then.clone(), false),
+            Updated::Now | Updated::Sometime => {
+                self.updated = updated;
                 let ty = self.program.comps[home.instance().comp].cells[id].ty;
                 return self.any("what the views were updated with last", ty);
             }
         };
         let (value, issues) = self.isolated(|m| m.at_moment(&then, |m| m.cell(home, id)));
-        self.shown = shown;
+        self.updated = updated;
         if was_before {
             let (stops, others): (Vec<_>, Vec<_>) = issues
                 .into_iter()

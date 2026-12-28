@@ -62,7 +62,7 @@ pub struct Moment {
 
 /// What functions read that name a `let` of a view: such a cell is set when views are made and updated.
 #[derive(Clone, Debug, Default)]
-pub(crate) enum Shown {
+pub(crate) enum Updated {
     /// No function of the state graph runs, only code of views, and everything is what it is now.
     #[default]
     Now,
