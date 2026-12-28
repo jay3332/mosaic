@@ -39,7 +39,7 @@ The work has four steps. This is the first.
 ## How it was tested
 
 - **None of the Rust of the checker, the scene and the interpreter was compiled**, and none of the new tests has run. Compiled here: `mosaic_abi` and `mosaic_syntax` with their tests.
-- `spec/check_grammar.py` accepts all 654 files and found no problems. That was before the last two sentences in chapter 13.
+- `spec/check_grammar.py` accepts all 654 files and found no problems.
 - `List.place` passed a test as a function of a program, with a finished command.
 - The new library test `carrying.mos` can't be read by a finished command. A copy without the new words was checked, and only complained about what was taken out of it.
 
