@@ -74,7 +74,8 @@ fn made_here() -> BTreeSet<String> {
                 && name.chars().all(plain)
                 && !matches!(name, "mos" | "toml")
                 && !mosaic_ir::intrinsics::info(text).pure
-                && text != "focus.to" | "clock.today"
+                && text != "focus.to"
+                && text != "clock.today"
         })
     }
     let groups = all()
