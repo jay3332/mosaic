@@ -213,7 +213,8 @@ fn run_test(place: &Path, is_arm: bool, test: usize) -> Result<Outcome, String> 
     for name in ["first", "last"] {
         let picture = std::fs::read(pictures.join(format!("{name}.png")));
         let picture = picture.ok().and_then(|file| png::decode(&file).ok());
-        (outcome.lines).extend(picture.map(|picture| super::all_pixels(name, &picture)));
+        // Before what the test says about the screen, as the interpreter has it.
+        (outcome.trees).extend(picture.map(|picture| super::all_pixels(name, &picture)));
     }
     _ = std::fs::remove_dir_all(&folder);
     Ok(outcome)

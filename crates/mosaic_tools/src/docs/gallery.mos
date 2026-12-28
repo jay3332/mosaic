@@ -285,7 +285,7 @@ component Gallery {
     // PageScroll
     Column(height: 100%) {
       Bar { Heading("Trips") }
-      PageScroll(fill: true, role: .main) { Router() }
+      PageScroll(fill: true, role: .main) { Text("Nine days in Lisbon") }
     }
 
     // Redirect

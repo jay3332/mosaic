@@ -163,8 +163,8 @@ fn judge(way: &mut Way) -> Judge {
     println!("with {:?}", way.compute.card_name());
     Judge {
         language: "HLSL",
-        // The driver of NVIDIA does that, and says that nobody can ask for something else. Software keeps them.
-        flushes: way.is_card,
+        // What dxc makes for Vulkan doesn't ask to keep numbers near zero. The driver of NVIDIA takes them for 0, and so does the software on GitHub.
+        flushes: true,
         ..way.judge()
     }
 }

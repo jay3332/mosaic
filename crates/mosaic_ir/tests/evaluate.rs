@@ -786,7 +786,7 @@ fn json_is_read() {
     };
     gives_again(" 1e3 ", |_| T::INT, "1000");
     gives_again("-5.0", |_| T::INT, "-5");
-    gives_again("null", |_| T::FLOAT, "null");
+    is_left("null", |_| T::FLOAT);
     gives_again("0.1", |_| T::FLOAT32, "0.1");
     gives_again(r#""a\u00e9\ud83d\ude00\/\n""#, |_| T::STR, r#""aé😀/\n""#);
     gives_again(r##""#FF8000""##, |_| T::COLOR, r##""#ff8000""##);

@@ -346,7 +346,7 @@ func e(s: string) -> string = s.toUpperCase()
 >> type.unknown_member 5:33 `toUpperCase`: `string` has no member `toUpperCase`
 >>   fix (certain): use `upper`: 5:33 `toUpperCase` -> `upper`
 
-## corners of the window that layers don't know
+## corners of the window
 component A {
   Column {
     Layer(anchor: .window_bottom_start) { "a" }

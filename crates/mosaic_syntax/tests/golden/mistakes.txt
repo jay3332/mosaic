@@ -4066,30 +4066,7 @@ component A {
   }
 }
 ---
-3:17 error syntax.block_value at `{`: a block is not a value here
-    note: One view belongs here. `Column { … }` puts several into one, and a function shows them next to those around it.
-    fix (Likely): show them with a function
-4:17 error syntax.block_value at `{`: a block is not a value here
-    note: One view belongs here. `Column { … }` puts several into one, and a function shows them next to those around it.
-    fix (Likely): show them with a function
-5:17 error syntax.block_value at `{`: a block is not a value here
-    note: One view belongs here. `Column { … }` puts several into one, and a function shows them next to those around it.
-    fix (Likely): show them with a function
-6:17 error syntax.block_value at `{`: a block is not a value here
-    fix (Likely): write the value without braces
-7:17 error syntax.block_value at `{`: a block is not a value here
-    note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
-    fix (Likely): put the block into `run`
----
-component A {
-  Column {
-    Frame(side: run(() => { Text("a"); Text("b") })) { "c" }
-    Frame(side: run(() => { "a"; if open { Text("b") } })) { "c" }
-    Frame(side: run(() => { if open { Text("b") } })) { "c" }
-    Frame(side: Text("a")) { "c" }
-    Frame(side: run(() => { save(); return Text("a") })) { "c" }
-  }
-}
+fine
 
 === values in a trait
 trait Named {

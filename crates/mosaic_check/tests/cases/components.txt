@@ -1719,7 +1719,7 @@ component Panel {
   property actions: View
   property foot: View? = none
   property children: View
-  Column { Row { title; actions }; children; if let foot { foot } }
+  Column { Row { title; actions }; children; if let foot = foot { foot } }
 }
 func framed(view: View) -> View = Column { view }
 component App {
