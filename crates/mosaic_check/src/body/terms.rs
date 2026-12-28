@@ -1,5 +1,7 @@
 //! What lowered expressions mean in proofs: [`Reader`] turns them into terms of [`crate::refine`].
 
+use std::fmt::{Debug, Display};
+
 use mosaic_ir::{
     BinaryOp, CellId, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, LocalId, Pattern,
     PatternVar, RefinedId, StmtKind, Ty, TyId, TypeTable, UnaryOp,
@@ -8,7 +10,7 @@ use mosaic_ir::{
 use super::proof::{has_errors, is_never};
 use crate::checker::Checker;
 use crate::hash::Map;
-use crate::refine::{Compare, ITEMS, KEEP_COUNT, Kind, Refinement, Term};
+use crate::refine::{Compare, HIDDEN, ITEMS, KEEP_COUNT, Kind, Refinement, Term};
 
 /// Reads lowered expressions.
 pub(super) struct Reader<'r, 'a> {
@@ -24,6 +26,11 @@ pub(super) struct Subject<'e> {
     pub expr: Option<&'e Expr>,
     pub term: Term,
     pub ty: TyId,
+}
+
+/// The name of an operation in facts: what messages say, and behind it what tells it apart from others that are written the same.
+fn named(shown: impl Display, what: impl Debug) -> String {
+    format!("{shown}{HIDDEN}{what:?}")
 }
 
 impl<'a> Checker<'a> {
@@ -150,14 +157,14 @@ impl Reader<'_, '_> {
             },
             ExprKind::Global(id) => {
                 let global = &self.c.program.globals[*id];
-                let name = global.name;
+                let name = named(global.name, id);
                 // Numbers and choices between them; what they are made of isn't needed for others.
                 if kind == Kind::Other {
-                    return self.unknown(name.as_str(), &[], ty);
+                    return self.unknown(&name, &[], ty);
                 }
                 let value = global.value.expr.clone();
                 if has_errors(&value) || value.ty != ty {
-                    return self.unknown(name.as_str(), &[], ty);
+                    return self.unknown(&name, &[], ty);
                 }
                 Reader {
                     c: self.c,
@@ -168,7 +175,12 @@ impl Reader<'_, '_> {
             }
             ExprKind::ServiceCell(service, cell) => {
                 let states = self.c.terms.states();
-                let name = format!("{service:?}.{cell}");
+                let of = &self.c.program.services[*service];
+                let shown = match of.cells.get(*cell as usize) {
+                    Some((name, _)) => format!("{}.{name}", of.name),
+                    None => of.name.to_string(),
+                };
+                let name = named(shown, (service, cell));
                 self.unknown(&name, &[states], ty)
             }
             ExprKind::Convert(how, a) => {
@@ -179,7 +191,12 @@ impl Reader<'_, '_> {
                     | Conversion::FloatToFloat
                     | Conversion::Retag => self.c.terms.convert(term, kind),
                     Conversion::Refine => term,
-                    _ => self.unknown("value", &[term], ty),
+                    Conversion::Wrap => self.unknown("value", &[term], ty),
+                    // `50%` and `0.5` are the same number, and other texts.
+                    _ => {
+                        let from = self.c.underlying(a.ty);
+                        self.unknown(&named("value", (how, from)), &[term], ty)
+                    }
                 }
             }
             ExprKind::Unary(op, a) => {
@@ -234,13 +251,13 @@ impl Reader<'_, '_> {
                 let parts = self.all(parts);
                 let name = match is_list {
                     true => ITEMS.to_owned(),
-                    false => self.c.show(ty),
+                    false => named(self.c.show(ty), ty),
                 };
                 self.unknown(&name, &parts, ty)
             }
             ExprKind::Variant(case, parts) => {
                 let parts = self.all(parts);
-                let name = format!("{}.{case}", self.c.show(ty));
+                let name = named(format!("{}.{case}", self.c.show(ty)), ty);
                 self.unknown(&name, &parts, ty)
             }
             ExprKind::None => self.unknown("none", &[], ty),
@@ -249,7 +266,7 @@ impl Reader<'_, '_> {
                 self.unknown("value", &[a], ty)
             }
             ExprKind::Call(func, type_args, args) => {
-                if self.c.may_change_state(*func) {
+                if self.c.may_change_state(*func) || self.c.asks_foreign(*func) {
                     return self.fresh(ty);
                 }
                 let args = self.all(args);
@@ -257,28 +274,32 @@ impl Reader<'_, '_> {
             }
             ExprKind::CallTrait {
                 of,
+                args,
                 method,
                 self_ty,
+                type_args,
                 values,
-                ..
             } => {
                 let func = self.c.program.traits[*of].methods[*method as usize];
                 if self.c.may_change_state(func) {
                     return self.fresh(ty);
                 }
                 let values = self.all(values);
-                let name = format!("{}.{}", self.c.show(*self_ty), self.c.func_name(func));
+                let shown = format!("{}.{}", self.c.show(*self_ty), self.c.func_name(func));
+                let name = named(shown, (func, args, self_ty, type_args));
                 self.result(&name, &values, ty)
             }
             ExprKind::CallValue(f, args) if matches!(self.c.kind(f.ty), Ty::Func { is_async: false, ret, .. } if *ret != TypeTable::VOID) =>
             {
                 let mut parts = vec![self.term(f)];
                 parts.extend(self.all(args));
+                // It reads states without naming them, as `() => left` does.
+                parts.push(self.c.terms.states());
                 self.result("call", &parts, ty)
             }
             ExprKind::CheckRefined(id, a) => {
                 let a = self.term(a);
-                let name = format!("{}.from", self.c.program.refined[*id].name);
+                let name = named(format!("{}.from", self.c.program.refined[*id].name), id);
                 self.unknown(&name, &[a], ty)
             }
             ExprKind::Block(stmts, Some(value)) => {
@@ -364,7 +385,7 @@ impl Reader<'_, '_> {
             let shown: Vec<String> = type_args.iter().map(|t| self.c.show(*t)).collect();
             name = format!("{name}<{}>", shown.join(", "));
         }
-        self.result(&name, args, ty)
+        self.result(&named(name, (func, type_args)), args, ty)
     }
 
     /// The condition for a value to match a pattern. Names in the pattern go to `bound` with their values.
