@@ -14,12 +14,12 @@ use mosaic_ir::{
 
 use super::expr::Want;
 use super::{Gen, Order, Slot};
+use crate::Workers;
 use crate::js;
 use crate::js::tree::Binding;
 use crate::js::walk::{Visit, read};
 use crate::js::{Item, Script, Var};
 use crate::runtime::{self, Runtime};
-use crate::Workers;
 
 /// The file with the script for workers.
 pub(crate) const WORKER: &str = "work.js";
@@ -141,7 +141,10 @@ impl<'p> Gen<'p> {
 
     /// Whether a work can run in a worker, as far as the program says. What it needs of the runtime is only known at the end.
     pub fn can_leave(&self, id: FuncId) -> bool {
-        if self.options.workers == Workers::Never || self.stays.contains(&id) || self.tasks.needs_owner(id) {
+        if self.options.workers == Workers::Never
+            || self.stays.contains(&id)
+            || self.tasks.needs_owner(id)
+        {
             return false;
         }
         let program = self.program;
@@ -299,7 +302,9 @@ fn parts(program: &Program, ty: TyId) -> Vec<TyId> {
         }
         Ty::Enum(id, _) => {
             let cases = program.enums[*id].cases.iter();
-            cases.flat_map(|case| case.payload.iter().map(|(_, ty)| *ty)).collect()
+            cases
+                .flat_map(|case| case.payload.iter().map(|(_, ty)| *ty))
+                .collect()
         }
         Ty::Refined(id) => vec![program.refined[*id].base],
         _ => Vec::new(),
@@ -360,8 +365,8 @@ impl Reach<'_> {
                 self.waiting.push(self.program.kernels[*kernel].reference);
             }
             FuncBody::Intrinsic(name) => {
-                self.is_free &= mosaic_ir::intrinsics::info(name.as_str()).pure
-                    || name.as_str() == "print";
+                self.is_free &=
+                    mosaic_ir::intrinsics::info(name.as_str()).pure || name.as_str() == "print";
                 let is_small = |ty: TyId| {
                     matches!(
                         self.program.types.get(ty),
@@ -430,9 +435,11 @@ impl Visitor for Reach<'_> {
 /// another version: browsers and servers may still have an old one, or have a new one already.
 pub(crate) fn finished(app: &mut String, worker: &mut String) {
     // FNV-1a, of which 48 bits are enough.
-    let hash = worker.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    });
+    let hash = worker
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
     let address = format!("{WORKER}?{:012x}", (hash ^ (hash >> 48)) & 0xffff_ffff_ffff);
     for text in [app, worker] {
         *text = text.replace(ADDRESS, &address);

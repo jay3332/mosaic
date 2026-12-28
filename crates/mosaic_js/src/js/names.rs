@@ -155,9 +155,8 @@ impl Names {
     pub fn short_beside(&self, script: &Script) -> Self {
         let mut names = Self::short(script, true);
         let taken: HashSet<&str> = self.properties.values().map(|name| &**name).collect();
-        let is_free = |name: &String| {
-            !ELEMENT_NAMES.contains(&&**name) && !taken.contains(name.as_str())
-        };
+        let is_free =
+            |name: &String| !ELEMENT_NAMES.contains(&&**name) && !taken.contains(name.as_str());
         let mut free = Short::default().filter(is_free);
         let mut own: Vec<Symbol> = names.properties.keys().copied().collect();
         own.sort_by_key(|name| name.as_str());

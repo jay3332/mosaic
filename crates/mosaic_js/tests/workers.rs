@@ -4,12 +4,14 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
+use common::interp::{Random, is_data};
+use common::values::Writer;
 use mosaic_base::json::Json;
-use mosaic_base::{Span, Symbol};
+use mosaic_base::{IndexVec, Span, Symbol};
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
-use mosaic_ir::{FuncId, Program};
+use mosaic_ir::{Expr, ExprKind, Func, FuncBody, FuncId, Program, Ty, TyId};
 use mosaic_js::code::{Facts, Gen};
 use mosaic_js::js::tree::{Expr as E, Func as F, Item};
 use mosaic_js::{Entry, Options, Workers, files_of_script, generate};
@@ -30,7 +32,11 @@ fn options(is_dev: bool, workers: bool) -> Options {
 }
 
 fn workers_if(wanted: bool) -> Workers {
-    if wanted { Workers::Long } else { Workers::Never }
+    if wanted {
+        Workers::Long
+    } else {
+        Workers::Never
+    }
 }
 
 fn compile(source: &str, is_dev: bool) -> Program {
@@ -189,6 +195,188 @@ fn works_of_native_programs() {
     compare("threads", THREADS);
 }
 
+/// The type of a value that works can get and give, as source. `key` if it is to be one of a map or a set.
+fn some_type(random: &mut impl FnMut(usize) -> usize, depth: u32, key: bool) -> String {
+    const KEYS: &[&str] = &[
+        "int", "string", "bool", "char", "int64", "uint8", "Color", "Side", "Key", "ByteSize",
+    ];
+    const OTHERS: &[&str] = &[
+        "float", "float32", "Duration", "Instant", "Date", "Kind", "All", "Item", "uint64", "int?",
+    ];
+    if key {
+        return KEYS[random(KEYS.len())].to_owned();
+    }
+    let kind = if depth == 0 { random(2) } else { 2 + random(7) };
+    match kind {
+        0 => KEYS[random(KEYS.len())].to_owned(),
+        1 | 2 => OTHERS[random(OTHERS.len())].to_owned(),
+        3 | 4 => format!("List<{}>", some_type(random, depth - 1, false)),
+        5 => format!("Set<{}>", some_type(random, depth - 1, true)),
+        6 => {
+            let key = some_type(random, 0, true);
+            format!("Map<{key}, {}>", some_type(random, depth - 1, false))
+        }
+        7 => format!("({})?", some_type(random, depth - 1, false)),
+        _ => {
+            let first = some_type(random, depth - 1, false);
+            format!("({first}, {})", some_type(random, depth - 1, false))
+        }
+    }
+}
+
+/// Values of all types go into a worker and come back as they were: the page can't tell the work from one that runs in it.
+#[test]
+fn values_go_both_ways() {
+    let mut state = 7_u64;
+    let mut random = |below: usize| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (state >> 33) as usize % below
+    };
+    let types = common::module::from_env("TYPES", 90);
+    let mut source = CASES[..CASES.find("async func case0").expect("the first case")].to_owned();
+    for i in 0..types {
+        let ty = some_type(&mut random, 3, false);
+        let body = ["x", "(x, x)", "[x, x]"][i as usize % 3];
+        let ret = [ty.clone(), format!("({ty}, {ty})"), format!("List<{ty}>")];
+        source += &format!(
+            "func give{i}(x: {ty}) -> {} = {body}\n",
+            ret[i as usize % 3]
+        );
+    }
+    for is_dev in [true, false] {
+        let mut program = compile(&source, is_dev);
+        let works: Vec<FuncId> = (program.funcs.iter_enumerated())
+            .filter(|(_, func)| func.name.as_str().starts_with("give"))
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(works.len() as u64, types);
+        let mut calls = Vec::new();
+        for (i, id) in works.into_iter().enumerate() {
+            let param = program.funcs[id].locals.raw[0].ty;
+            assert!(is_data(&program, param));
+            // A work has its values as captures.
+            let work = Func {
+                captures: 1,
+                params: 0,
+                defaults: Vec::new(),
+                ..program.funcs[id].clone()
+            };
+            let work = program.funcs.push(work);
+            for n in 0..6 {
+                let mut random = Random {
+                    program: &program,
+                    state: i as u64 * 1000 + n,
+                    has_big: n % 2 == 1,
+                };
+                let value = random.value(param, 0);
+                calls.push(waits_for(&mut program, work, value));
+            }
+        }
+        let folders = [false, true].map(|workers| values(&program, &calls, is_dev, workers));
+        let all: Vec<usize> = (0..calls.len()).collect();
+        let [right, ran] = folders.map(|folder| run(&folder, "values", &all));
+        for ((ran, right), call) in ran.iter().zip(&right).zip(&calls) {
+            let ty = program.funcs[*call].ret;
+            let what = program.types.get(ty);
+            assert_eq!(
+                (&ran.end, &ran.printed),
+                (&right.end, &right.printed),
+                "{what:?}"
+            );
+            assert_eq!(
+                (ran.count("works"), ran.count("failed")),
+                (1, 0),
+                "{what:?}, {ran:?}"
+            );
+            assert!(!right.end.starts_with("NOT "), "{}", right.end);
+            assert_eq!(right.count("made"), 0);
+        }
+        println!("{} values, such as {}", ran.len(), ran[ran.len() / 2].end);
+    }
+}
+
+/// Adds a function that awaits a work with this value.
+fn waits_for(program: &mut Program, work: FuncId, value: Expr) -> FuncId {
+    let of = program.funcs[work].clone();
+    let task: TyId = program.types.intern(Ty::Task(of.ret));
+    let begun = Expr::new(ExprKind::Background(work, vec![value]), task, of.span);
+    let body = Expr::new(ExprKind::Await(Box::new(begun)), of.ret, of.span);
+    program.funcs.push(Func {
+        name: Symbol::new("waits"),
+        locals: IndexVec::default(),
+        captures: 0,
+        is_async: true,
+        is_pure: false,
+        body: FuncBody::Expr(body),
+        ..of
+    })
+}
+
+/// Writes a module that starts these functions, and says as text what they gave.
+fn values(program: &Program, calls: &[FuncId], is_dev: bool, workers: bool) -> PathBuf {
+    let options = Options {
+        workers: if workers {
+            Workers::Always
+        } else {
+            Workers::Never
+        },
+        ..options(is_dev, false)
+    };
+    let facts = Facts::of(program, &options);
+    let mut g = Gen::new(&facts, &options);
+    let runs = calls.iter().map(|id| {
+        let call = g.func_var(*id);
+        let (start, top) = (g.of_runtime("start"), g.of_runtime("top"));
+        let steps = E::call(call.into(), vec![top.clone()], Span::default());
+        F::giving(vec![], E::call(start, vec![top, steps], Span::default())).into()
+    });
+    let runs = E::Array(runs.collect());
+    let mut writer = Writer {
+        program,
+        vars: &mut g.script.vars,
+        done: Vec::new(),
+        items: Vec::new(),
+    };
+    let tells = calls.iter().map(|id| {
+        let text = writer.of(program.funcs[*id].ret);
+        let task = writer.vars.add(Symbol::new("task"));
+        let value = E::from(task).member("_value");
+        F::giving(vec![task], E::call(text, vec![value], Span::default())).into()
+    });
+    let tells = E::Array(tells.collect());
+    let mut items = std::mem::take(&mut writer.items);
+    let task = g.script.vars.add(Symbol::new("task"));
+    let is_over = F::giving(vec![task], E::from(task).member("_over")).into();
+    for (name, value) in [("runs", runs), ("tells", tells), ("isOver", is_over)] {
+        let var = g.script.vars.add(Symbol::new(name));
+        g.script.exports.push((var, Symbol::new(name)));
+        items.push((var, value));
+    }
+    g.script
+        .items
+        .extend(items.into_iter().map(|(var, value)| Item {
+            var,
+            value,
+            at: Span::default(),
+            pure: true,
+        }));
+    let script = g.script().unwrap_or_else(|missing| panic!("{missing:?}"));
+    let folder = common::folder(&format!("workers_values_{is_dev}_{workers}"));
+    for file in files_of_script(&script, &options) {
+        // The functions that write values are in the text of the module.
+        let checks = if file.path == "app.js" {
+            common::values::CHECKS
+        } else {
+            ""
+        };
+        std::fs::write(folder.join(file.path), format!("{checks}{}", file.text)).expect("a file");
+    }
+    std::fs::write(folder.join("package.json"), r#"{ "type": "module" }"#).expect("a file");
+    folder
+}
+
 /// Without workers, everything runs in the page.
 #[test]
 fn works_where_no_worker_can_be() {
@@ -263,11 +451,16 @@ fn a_page_with_workers() {
             let way = way.as_str().expect("a name");
             println!("{way}: still for {longest:?} of {time:?} ms, {workers:?} workers");
             for (i, seen) in seen.as_arr().expect("a list").iter().enumerate() {
-                assert_eq!(seen.as_str(), Some("right"), "{way}, step {i}, dev: {is_dev}");
+                assert_eq!(
+                    seen.as_str(),
+                    Some("right"),
+                    "{way}, step {i}, dev: {is_dev}"
+                );
             }
             assert_eq!(printed.to_string(), r#"["before the end"]"#, "{way}");
             let errors = errors.to_string();
-            let is_right = errors.starts_with("[\"list.index: ") && errors.contains("20000 items\"]");
+            let is_right =
+                errors.starts_with("[\"list.index: ") && errors.contains("20000 items\"]");
             assert!(is_right, "{way}: {errors}");
             let has_workers = matches!(way, "plain" | "deep" | "policy");
             assert_eq!(workers.as_i64() > Some(0), has_workers, "{way}");
@@ -290,7 +483,11 @@ fn page(is_dev: bool, base: &str, workers: bool) -> PathBuf {
     mosaic_check::start(&project, &mut checked).expect("an app");
     let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
     let passes = OptOptions {
-        level: if is_dev { OptLevel::Dev } else { OptLevel::Release },
+        level: if is_dev {
+            OptLevel::Dev
+        } else {
+            OptLevel::Release
+        },
         ..Default::default()
     };
     let options = match is_dev {
