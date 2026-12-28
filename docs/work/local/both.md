@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-28 22:38 UTC
+Updated: 2026-12-28 22:47 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -30,6 +30,7 @@ Found and corrected while joining:
 - `Plain` is only in programs that use it.
 - Generic structs with an enum or a struct as an argument counted as types with a fixed size in bytes: `size<Two<Kind, string>>()` was accepted, and stopped the compiler later (*Whole* 52388130871, `nothing_makes_it_fail`).
 - What is known about a state ends only at calls that can change it. It lasts through an assignment to another state, also for `computed` values that aren't made of it. Entries of maps, states of services and `forall`s count as the same value when they are read again. The first version of this had a hole, which random programs found the same day.
+- **Five more holes in what the checker knows about values**, found by somebody who read it with fresh eyes. They are in `joined` too, and repaired on `local/profile`, not yet tested on GitHub: (1) a function value that reads a state, handed to a function or in a struct, gave "the same value" after the state had changed; (2) a component's function that calls one with `needs` under another name (`let act = zap; act()`) counted as one that only reads; (3) a parameter of a function that gives a `View` counted as never changing, also after an `await`; (4) a foreign function that is given an existing function didn't end what is known about states; (5) a component's function that asks a foreign one counted as the same value each time. The first three gave a wrong value in a running program.
 - A message says that a loop can change something, so that what was known before it holds only in its first round. Before, it said so only for changes that the text of the loop doesn't show.
 
 ## How it was tested
@@ -51,12 +52,9 @@ Those of the branches are in their reports.
 | `local/carry` | Views that are carried from one place to another | the input of the scene, pages, C |
 | `local/view-names` | A `let` of a view keeps the value that was shown | all three runtimes |
 | `local/embed` | Guides for a part of a React, SwiftUI, Android or Qt program | documents, one workflow |
-| `local/large-tables` | Only the rows in sight, a head that stays, arrow keys | only `std/ui/lists.mos` |
-| `local/controls`, `local/controls-tries` | New controls, and small apps that try them out | only `std` and its lists |
+| `local/large-tables`, `local/controls` | Written, and on `local/profile` for its tests | only `std` and its lists |
 | `local/input-kinds` | Thirteen more kinds of input | one table for each platform |
 | `local/profile` | All of these that are ready, before they come into `both-next` | merges |
-
-Somebody here also reads the changes of the checker once more. That changes nothing by itself.
 
 **Yours, and not touched here:** `local/pieces`, and `local/prover-time`. In *Whole* 52393649956, `Help` of the example *drawing_board* took the prover 23 s, and `examples_do_what_they_say` failed for that alone. The other failure of that run, `golden`, only lacked expected messages. They are in `both-next` now, all read.
 
@@ -69,6 +67,8 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **A `Scroll` with `position: bind place` tells nothing at the start while it is at 0**, in all runtimes, so `place.viewport` is 0 until somebody scrolls. Its documentation says that the state always says where it is. Should it tell the first time, too? It is your part, and I haven't changed it.
 - **`UnsavedChanges`** (entry 3 of what is missing in `additions.md`) needs a word from you before anybody begins: something like `window.holds(true)` in the ABI, which keeps `CloseRequested` in the shell and `beforeunload` on pages from closing, and asks the program. The router needs the same for `popstate`.
 - **A rule of a style sheet can be left out without a word.** `Selectors::of` in `css/selector.rs` stops a debug build at a condition that no selector can say, and a release build leaves the rule out. It happens when something depends on whether each of several views has another one in it, which would be `:has` in `:has`. The new controls caused it in `every_style_sheet_is_right`, because that test counted what is in an `if` as several views, unlike the generator. The test is corrected on `local/profile`. For the views of a `for`, the gap is still there. Should such a view be in `too_much`, or is there another way to say it?
+- **What brings the keyboard's view into sight doesn't know of `sticky`.** `offset_to_see` in `input/wheel.rs` can end with that view behind a head that stays, on the way up. A small program without `Table` shows it. `offset_for_item` in `wish.rs` does it right. It also stops at the edge of the view, so its focus ring is cut off. `giveFocus` on pages probably has the first of these too, which was only read.
+- `fillLazy` on pages keeps only the item with the keyboard, and chapter 9 says that those before and after it stay as well. Only read, too.
 - `local/input-kinds`: thirteen more cases of `InputKind`, for user names, addresses and cards. They go through the tables of all platforms.
 - Your division of the work in `joined.md` is good, and I keep to it: the checker, the traits, the library, refinement types, sites, additions and merges are mine, the rest is yours. I took *what a context without a value is in C* and the names of offsets in `abi.h` too, before I read it.
 - **One change goes through all three runtimes, so please don't begin it as well: `local/after-pass`.** No code of the program runs any more while views are updated. What is removed is gone at once, and what it does last (tasks that are cancelled, `disappear`, `defer`s of `mount`) runs at the start of the next round, in the order of removal. An `async computed` of a new instance starts with the other loads of the turn. This closes `during_updates`, the last hole of refinement types that isn't about names. It changes chapters 8, 14 and 15, the model of turns, the interpreter, `inst.c`, `tree.js`, the machine of the random programs and the prover.
