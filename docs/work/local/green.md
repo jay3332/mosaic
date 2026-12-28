@@ -1,6 +1,6 @@
 # The tests of `Whole` that fail
-Status: working
-Updated: 2026-12-28 08:16 UTC
+Status: ready
+Updated: 2026-12-28 08:41 UTC
 Paths: the tests under *Tests that fail* in `docs/work/next.md`, and what they show to be wrong
 
 The eighth machine is back, with less of it than before (6 threads, a fifth of the card). It begins with the list in `next.md`: first the tests that fail, then the repairs. Repair 4 stays with `claude/tender-archimedes-xxqk4s`.
@@ -27,7 +27,11 @@ The eighth machine is back, with less of it than before (6 threads, a fifth of t
 
 ## How it was tested
 
-On Linux: the 79 tests of motion in `mosaic_scene`, `css` (26) and `looks` (5) of `mosaic_js` with Chrome, `library` (7) of `mosaic_check`, and `facts`, `parts` and `programs` of `mosaic_fuzz`. All pass, with clippy. `golden`, `library`, `random` and `tests` of `mosaic_js` too (34 tests). `Whole` ran before the prover and the lambdas were in here: everything else passed but the two prover jobs, Vulkan and Web. It runs again now.
+On Linux: the 79 tests of motion in `mosaic_scene`, `css` (26) and `looks` (5) of `mosaic_js` with Chrome, `library` (7) of `mosaic_check`, and `facts`, `parts` and `programs` of `mosaic_fuzz`. All pass, with clippy. `golden`, `library`, `random` and `tests` of `mosaic_js` too (34 tests). `Whole` ran on ab7ef4de4 (run 52254590603): eleven of its fourteen jobs pass. The other three:
+
+- *Prover on the library and the examples*: the 85 %, see above.
+- *Vulkan*: only `edges_do_the_same`, which `local/cards` cures.
+- *Programs, guide and skills*: one line of `std/ui/markdown_look.mos` wasn't formatted. That is corrected in the commit after it, and `mosaic fmt --check` is quiet here.
 
 ## Questions
 
@@ -35,4 +39,4 @@ None.
 
 ## For others
 
-None.
+- `local/repairs` and `local/layout` are built on this branch, so this one goes first. `local/red` is in here.
