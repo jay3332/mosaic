@@ -20,6 +20,10 @@ impl Engine {
                 self.propagated += 1;
                 self.visit_clauses(!literal)?;
             } else if let Some(&literal) = self.trail.get(self.bounded) {
+                // A bound can wake a row, and in a large table that is a lot of work.
+                if self.simplex.work >= self.simplex.limit {
+                    return Err(Stop::Limit);
+                }
                 self.bounded += 1;
                 self.apply_limit(literal)?;
             } else {
