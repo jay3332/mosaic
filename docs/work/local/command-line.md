@@ -21,7 +21,7 @@ On Linux x86-64 only.
 - `crates/mosaic_cli/tests/program/command_line.rs` runs one program with `mosaic run` and the same one built, and expects the same output, complaints and codes: options, subcommands, input, two readers, files, three signals, a closed pipe. The test of the built one is ignored by default, as others that build. All 4 passed.
 - By hand, both ways alike too: a second signal, a loop that never waits, a full disk, input that isn't UTF-8, `in_background`.
 - Built programs have 460 to 630 kB (the goal is 1 MB) and start in 0.6 ms (the goal is 10 ms).
-- All tests of `mosaic_ir`, `mosaic_interp`, `mosaic_tui`, `mosaic_cli` and `mosaic_rt` pass, and clippy says nothing about what is new.
+- All tests of `mosaic_ir`, `mosaic_interp`, `mosaic_tui`, `mosaic_cli` and `mosaic_rt` pass, and clippy says nothing about what is new. In `mosaic_rt`, what needs Xvfb or valgrind was left out, because they weren't there.
 - For Windows (`x86_64-pc-windows-gnu`) and macOS (`aarch64-apple-darwin`) the library of the runtime and `mosaic_preview` were only type-checked.
 
 The tests ran with a limit of 4 GB of address space for each program, and some need more:
