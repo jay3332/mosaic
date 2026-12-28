@@ -238,7 +238,8 @@ impl State {
                     }
                 }
                 taken = good;
-                self.texts(workspace, &with_joined_imports(&edits)).unwrap_or_default()
+                self.texts(workspace, &with_joined_imports(&edits))
+                    .unwrap_or_default()
             }
         };
         let edits = with_joined_imports(&edits);

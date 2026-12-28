@@ -319,9 +319,10 @@ impl<'a> Checker<'a> {
     pub fn with_all_items(&self, diagnostic: Diagnostic, target: Inside) -> Diagnostic {
         let names = self.exported_names(target);
         match target {
-            Inside::Public(_) if names.len() <= 16 => {
-                diagnostic.note(format!("it has {}", crate::text::list_of_names(names.iter())))
-            }
+            Inside::Public(_) if names.len() <= 16 => diagnostic.note(format!(
+                "it has {}",
+                crate::text::list_of_names(names.iter())
+            )),
             _ => diagnostic,
         }
     }

@@ -322,7 +322,7 @@ func escaped(address: string, is_in_angles: bool) -> string {
 // Folders of texts
 
 /// A text out of a folder, which `markdown.files` gives. `T` is what stands between the two lines `---` at its top.
-export struct File<T> {
+export struct Document<T> {
   /// Its path in the package: `posts/2026/rice.md`.
   file: string
   /// Its path in the folder, without the ending: `2026/rice`.
@@ -367,7 +367,7 @@ export struct File<T> {
 /// - Pictures are found from the file, as in `![A pot](rice.jpg)`, and come with the program.
 ///
 /// The folder is known while the program is built, as for `asset.names`. Give the list a name with `const`.
-export intrinsic func files<T>(folder: string, at: ((string) -> string)? = none) -> List<File<T>>
+export intrinsic func files<T>(folder: string, at: ((string) -> string)? = none) -> List<Document<T>>
 
 /// What the compiler has read of a file.
 struct Source<T> {
@@ -387,7 +387,7 @@ struct Source<T> {
 // In place of `files`, the compiler calls `made` with what it has found.
 intrinsic func found<T>(folder: string) -> List<Source<T>>
 
-func made<T>(sources: List<Source<T>>, at: ((string) -> string)?) -> List<File<T>> {
+func made<T>(sources: List<Source<T>>, at: ((string) -> string)?) -> List<Document<T>> {
   var addresses: Map<string, string> = [:]
   if let at = at {
     for source in sources { addresses[source.file] = at(source.name) }
@@ -400,7 +400,7 @@ func made<T>(sources: List<Source<T>>, at: ((string) -> string)?) -> List<File<T
       let link =
         (to: string) => source.pictures[to] ?? page_of(to, file: source.file, addresses: addresses) ?? to
       let is_done = source.pictures.is_empty && at == none
-      return File(
+      return Document(
         source.file,
         name: source.name,
         address: addresses[source.file] ?? "",

@@ -46,10 +46,7 @@ fn which_edits_fit_together() {
     assert!(clash((3, 3, ", A"), (3, 3, ", B: 3")));
 
     let taken = [edit(3, 3, "import a\n")];
-    assert_eq!(
-        fits(&taken, &[edit(3, 3, "import a\n")]),
-        Some(vec![])
-    );
+    assert_eq!(fits(&taken, &[edit(3, 3, "import a\n")]), Some(vec![]));
     assert_eq!(
         fits(&taken, &[edit(3, 3, "import a\n"), edit(9, 9, "x")]),
         None

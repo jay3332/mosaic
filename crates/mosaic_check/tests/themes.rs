@@ -185,7 +185,8 @@ fn base_begins_with_the_values_of_plain() {
 
 /// The themes of a finished program, and the one that its app has, by their names.
 fn themes_of(source: &str) -> (Vec<String>, String) {
-    let program = mono_with(check_all(&project(source)).program, &MonoOptions::app()).expect("a program");
+    let program =
+        mono_with(check_all(&project(source)).program, &MonoOptions::app()).expect("a program");
     let names: Vec<String> = program.themes.iter().map(|t| t.name.to_string()).collect();
     let app = program.app.expect("an app");
     let of_app = names[app.theme.0 as usize].clone();

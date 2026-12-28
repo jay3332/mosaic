@@ -293,7 +293,9 @@ impl<'a> Library<'a> {
     /// Finds things by their name: `Button`, `text field`, `List.sorted`, `sorted`, `color.accent`, `draw`.
     pub fn named(&self, name: &str) -> Vec<Topic> {
         // `std.ui.Button` is `Button`, and `std.json.encode` is `json.encode`.
-        if let Some((module, item)) = (name.strip_prefix("std.")).and_then(|rest| rest.split_once('.')) {
+        if let Some((module, item)) =
+            (name.strip_prefix("std.")).and_then(|rest| rest.split_once('.'))
+        {
             let found = self.named(&format!("{module}.{item}"));
             return match found.is_empty() {
                 true => self.named(item),

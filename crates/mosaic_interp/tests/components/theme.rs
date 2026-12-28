@@ -1,5 +1,5 @@
-//! The values of the standard theme. The checker doesn't compile themes yet, so this makes functions of the tokens in
-//! `std/ui/theme.mos` and calls them. It does nothing for programs that have themes.
+//! The values of `Base`. The checker doesn't compile themes yet, so this makes functions of the tokens in `std/ui/theme.mos`, and of
+//! those of `Plain` in `std/core/style.mos`, and calls them. It does nothing for programs that have themes.
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -34,15 +34,21 @@ struct Token {
 }
 
 fn compute(dark: bool) -> Tokens {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std/ui/theme.mos");
-    let source = std::fs::read_to_string(path).unwrap();
-    let from = source
-        .find("export theme Base {")
-        .expect("the standard theme");
+    let std = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std");
+    let theme = |file: &str, head: &str| {
+        let source = std::fs::read_to_string(std.join(file)).unwrap();
+        let from = source.find(head).expect("a theme of the library");
+        let body = source[from..].lines().skip(1);
+        let body = body.take_while(|line| *line != "}").map(str::to_owned);
+        body.collect::<Vec<String>>()
+    };
+    let plain = theme("core/style.mos", "export theme Plain {");
+    let base = theme("ui/theme.mos", "export theme Base: Plain {");
     let (mut tokens, mut functions) = (Vec::<Token>::new(), String::new());
     let mut group = String::new();
-    let body = source[from..].lines().skip(1);
-    for line in body.take_while(|line| *line != "}") {
+    // The token that the next lines go on with.
+    let mut last = 0;
+    for line in plain.iter().chain(&base) {
         let depth = line.len() - line.trim_start().len();
         let text = line.trim();
         if text.starts_with("//") {
@@ -52,15 +58,27 @@ fn compute(dark: bool) -> Tokens {
             functions += &format!("{line}\n");
         } else if let (2, Some(name)) = (depth, text.strip_suffix(" {")) {
             group = name.to_owned();
-        } else if let (4, Some((name, rest))) = (depth, text.split_once(": ")) {
-            tokens.push(Token {
-                group: group.clone(),
-                name: name.to_owned(),
-                rest: rest.to_owned(),
-            });
-        } else if depth > 4 {
-            let token = tokens.last_mut().expect("a token goes on");
-            token.rest += &format!("\n{line}");
+        } else if depth == 4 && text.starts_with(char::is_alphabetic) {
+            let end = text.find([':', ' ']).expect("a token has a value");
+            let (name, rest) = text.split_at(end);
+            if let Some(rest) = rest.strip_prefix(": ") {
+                last = tokens.len();
+                tokens.push(Token {
+                    group: group.clone(),
+                    name: name.to_owned(),
+                    rest: rest.to_owned(),
+                });
+            } else {
+                // `Base` gives a token of `Plain` another value.
+                let mut known = tokens.iter();
+                let known = known.position(|token| token.group == group && token.name == name);
+                last = known.expect("a token of `Plain`");
+                let token = &mut tokens[last];
+                let (ty, _) = token.rest.split_once('=').expect("a token has a value");
+                token.rest = format!("{ty}{}", rest.trim_start());
+            }
+        } else if depth >= 4 {
+            tokens[last].rest += &format!("\n{line}");
         }
     }
     let mut code = functions;

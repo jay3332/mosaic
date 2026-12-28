@@ -8,9 +8,7 @@ use mosaic_syntax::ast::{self, ImportName, Item};
 
 use crate::checker::Checker;
 use crate::decl::{Def, Inside, ModuleId, PublicId};
-use crate::library::{
-    EVERYTHING, Home, LIBRARY, MODULES, homes, meant_module, module_called,
-};
+use crate::library::{EVERYTHING, Home, LIBRARY, MODULES, homes, meant_module};
 use crate::text::list_of_names;
 
 /// Where the names of an import are in the library.

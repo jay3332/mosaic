@@ -470,9 +470,7 @@ impl<'a> Checker<'a> {
             .filter(|(_, t)| t.target == Some(on) || t.target == every)
             .filter(|(id, t)| {
                 t.module == module
-                    || self.modules[t.module].is_std
-                        && t.exported
-                        && self.is_beside(*id, on)
+                    || self.modules[t.module].is_std && t.exported && self.is_beside(*id, on)
             })
             .map(|(_, t)| t.ast.name.name.as_str())
             .collect();

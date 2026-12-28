@@ -31,8 +31,7 @@ export struct Regex {
   pattern: string
   /// The names of the groups in the order of their `(`, with `""` for one without a name. The first stands for the whole match.
   names: List<string>
-  /// How it is looked for. Only for this module.
-  plan: RegexPlan
+  private plan: RegexPlan
 
   /// A pattern that is written in the program. A mistake in it is an error of the program, unless the pattern is only put together when the program
   /// runs: then this stops. What somebody types is for [Regex.parse], which also explains the rest.
@@ -203,12 +202,12 @@ export struct RegexError {
   end: int
 }
 
-/// How a pattern is looked for. Only for this module.
+/// How a pattern is looked for.
 ///
 /// A pattern is a net of steps that lead from its start to its goal. While a text is read, a [RegexScan] keeps the set of steps where a match can be, and
 /// a table remembers which set follows which, so that most characters cost one look into it. For matches, the text is read backward first, which says for
 /// each position which steps lead to the goal from there. Then every match is one way forward that never has to turn back.
-export struct RegexPlan {
+struct RegexPlan {
   steps: List<RegexStep>
   /// The step where a pattern starts. The goal is step 0.
   start: int
@@ -239,8 +238,8 @@ export struct RegexPlan {
   }
 }
 
-/// A pattern without anything that has a meaning. Texts are found much faster than patterns. Only for this module.
-export struct RegexPlain {
+/// A pattern without anything that has a meaning. Texts are found much faster than patterns.
+struct RegexPlain {
   /// In lower case if `ignores_case`.
   text: string
   /// Whether upper and lower case are the same, which is only for letters of ASCII.
@@ -263,7 +262,7 @@ export struct RegexPlain {
 }
 
 /// A step of a [RegexPlan].
-export enum RegexStep {
+enum RegexStep {
   /// Leads on.
   case passes
   /// Leads on behind a character of the set with this number.
@@ -275,7 +274,7 @@ export enum RegexStep {
 }
 
 /// A place between two characters.
-export enum RegexPlace {
+enum RegexPlace {
   /// Before the first character: `^`.
   case text_start
   /// Behind the last character: `$`.
@@ -309,7 +308,7 @@ const always: int = 3
 ///
 /// Each state is a list of numbers: 4 times when it begins, plus the side of the last character, and then 31 steps in the bits of each number. State 0 is the one
 /// that never finds anything.
-export struct RegexScan {
+struct RegexScan {
   is_backward: bool
   /// Where each step leads.
   ways: List<List<int>>

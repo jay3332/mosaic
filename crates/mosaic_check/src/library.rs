@@ -470,7 +470,10 @@ pub fn is_apart(file: &str) -> bool {
 /// assert!(!is_part("ui.markdown"));
 /// ```
 pub fn is_part(file: &str) -> bool {
-    let is_after = |main: &str| file.strip_prefix(main).is_some_and(|rest| rest.starts_with('_'));
+    let is_after = |main: &str| {
+        file.strip_prefix(main)
+            .is_some_and(|rest| rest.starts_with('_'))
+    };
     file == ASSET_MEMBERS || MODULES.iter().any(|module| is_after(module.main))
 }
 

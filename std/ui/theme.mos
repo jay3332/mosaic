@@ -17,8 +17,8 @@ export type Strength = float where self >= 0.0 && self <= 4.0
 /// How much room there is around things, where 1 is usual.
 export type Density = float where self >= 0.5 && self <= 2.0
 
-/// The standard theme. Every other theme begins with it, and replaces only what it names.
-export theme Base {
+/// The theme of the components with a design. A theme that extends it replaces only what it names.
+export theme Base: Plain {
   /// What everything else is made from.
   look {
     /// Direction of the whole palette, 0 to 360: 25 red, 80 amber, 150 green, 200 teal, 260 blue, 300 violet, 350 pink.
@@ -41,21 +41,19 @@ export theme Base {
     title_font: string = look.font
     /// Font of code.
     code_font: string = "system_mono"
-    /// Dark backgrounds with light text.
-    dark: bool = false
     /// Lines where room is enough to tell things apart: between the rows of a list or a table, and under tabs.
     ruled: bool = true
   }
 
   color {
     /// The background of a window.
-    surface: Color = if look.dark { neutral(0.18, 0.010) } else { neutral(0.995, 0.002) }
+    surface = if look.dark { neutral(0.18, 0.010) } else { neutral(0.995, 0.002) }
     /// In front of `surface`: cards, menus and dialogs.
     surface_raised: Color = if look.dark { neutral(0.22, 0.012) } else { neutral(1.0, 0.0) }
     /// Behind `surface`: wells, tracks and side panels.
     surface_sunken: Color = if look.dark { neutral(0.15, 0.010) } else { neutral(0.968, 0.004) }
     /// Main text.
-    text: Color = if look.dark { neutral(0.95, 0.006) } else { neutral(0.215, 0.015) }
+    text = if look.dark { neutral(0.95, 0.006) } else { neutral(0.215, 0.015) }
     /// Less important text.
     text_muted: Color = if look.dark { neutral(0.735, 0.015) } else { neutral(0.485, 0.018) }
     /// Links and highlighted text.
@@ -129,11 +127,10 @@ export theme Base {
     text_warning: Color = if look.dark { oklch(0.82, 0.13, 80.0) } else { oklch(0.48, 0.11, 70.0) }
 
     /// The ring around what has the keyboard focus.
-    focus: Color =
-      like_accent(if look.dark { 0.72 } else { 0.58 }, if look.dark { 0.15 } else { 0.19 }).readable_on(
-        [color.surface, color.surface_raised, color.surface_sunken],
-        least: 3.0,
-      )
+    focus = like_accent(if look.dark { 0.72 } else { 0.58 }, if look.dark { 0.15 } else { 0.19 }).readable_on(
+      [color.surface, color.surface_raised, color.surface_sunken],
+      least: 3.0,
+    )
     /// The ring of what touches an edge that would cut it off. None, because `shadow.focus` draws it inside.
     focus_edge: Color = .clear
     /// Behind selected text.
@@ -231,7 +228,7 @@ export theme Base {
     /// Everything in tools and lists.
     small: Font = Font(look.font, size: 14px, line: 20px)
     /// Text to read.
-    body: Font = Font(look.font, size: 16px, line: 24px)
+    body = Font(look.font, size: 16px, line: 24px)
     /// Buttons and names of fields.
     label: Font = Font(look.font, size: 14px, line: 20px, weight: 500)
     /// The first sentence of a page.
@@ -278,12 +275,6 @@ export theme Base {
   motion {
     /// Answers to the pointer.
     quick: Motion = ease_out(120ms)
-    /// Things that change size or place.
-    settle: Motion = spring(stiffness: 420.0, damping: 38.0)
-    /// Things that appear.
-    enter: Motion = ease_out(220ms)
-    /// Things that go away, a little faster.
-    exit: Motion = ease_out(140ms)
     /// Whole screens.
     page: Motion = ease_in_out(320ms)
   }

@@ -308,7 +308,10 @@ fn own_names_are_not_those_of_the_library() {
     for (id, name) in [(usual.light, "Plain"), (usual.dark, "PlainDark")] {
         assert!(is_of_library(&program.themes[id]), "{name}");
         let mut called = program.themes.iter().filter(|theme| theme.name == name);
-        assert!(called.any(|theme| !is_of_library(theme)), "the own `{name}`");
+        assert!(
+            called.any(|theme| !is_of_library(theme)),
+            "the own `{name}`"
+        );
     }
     let routers = program.services.iter().filter(|s| s.name == "router");
     let mut of_library: Vec<bool> = routers.map(|s| s.is_library).collect();
