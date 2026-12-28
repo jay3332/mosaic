@@ -101,8 +101,7 @@ component A {
   Button(on click )
 }
 ---
-(module (component A (view (call Button (() (on click block))))))
-2:19 error syntax.expected at `)`: expected `=>` or `{` and what to do, but found `)`
+(module (component A (view (call Button (() (on click))))))
 
 === handler with an arrow
 component A {

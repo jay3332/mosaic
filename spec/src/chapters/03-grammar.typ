@@ -278,6 +278,7 @@ A service has no events, no semantics, no spec and no views, because it has no p
 A value is #nt("Open") only in a service without `for` that also has a function without a body, and an `intrinsic` one doesn't count (#sec("async-services")).
 
 #error-rule("syntax.event")[An event is declared without parentheses.]
+#error-rule("syntax.event_result")[An event is declared with a type for a result, as in `event step(k: Key) -> bool`. The type is ignored.]
 
 == Style <grammar-style>
 
@@ -586,13 +587,14 @@ Bind        = "bind" <value-follows> Postfix
 Raw         = "raw" <value-follows> !(string | string-start) Expr
 Lent        = "&" &word Expr
 Handler     = "on" <same-line> name
-                (<same-line> "(" (HandlerParam ("," HandlerParam)* ","?)? ")")?
-                (Arrow | Block)
+                (&("," | ")") | (<same-line> "(" (HandlerParam ("," HandlerParam)* ","?)? ")")?
+                (Arrow | Block))
 HandlerParam = name | "_"
 ArgWhen     = "when" <value-follows> <head> Expr StyleBlock
 ```
 
 A name before `:` is always the label of an argument, also `on`, `use` and `when`.
+A #nt("Handler") that is only a name, as in `DayCell(day: day, on open)`, passes the event on (#sec("components-events")).
 `raw` directly before a string is a #nt("RawText"), also in an argument: in `title: raw "Mosaic " + version` it belongs to the string alone. Before anything else, it belongs to the whole argument.
 
 #error-rule("syntax.handler")[An event is handled in another way than `on name => …` or `on name { … }`, such as `on click: f` or `onClick: f`. `on_click: f` is an argument with a name, which a struct or a function can have. It is this error in a use of a component that has no such property.]

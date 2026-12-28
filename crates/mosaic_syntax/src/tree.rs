@@ -580,6 +580,9 @@ impl From<&Gesture> for Tree {
 
 impl From<&Handler> for Tree {
     fn from(handler: &Handler) -> Self {
+        if handler.passed_on {
+            return Tree::new("on").at(handler.span).with(&handler.event);
+        }
         Tree::new(if handler.arrow { "on=>" } else { "on" })
             .at(handler.span)
             .with(&handler.event)

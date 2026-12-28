@@ -567,6 +567,22 @@ component Save {
 "#,
     ),
     error(
+        "event.forward",
+        "There is no event to pass this one on to",
+        "`on save` alone calls the event `save` of the component where it is written. Without such an event, say what happens: `on save => …`. A handler for `key` always needs that, because it answers whether the key is used.",
+        r#"
+component Editor {
+  Button(on click) { "Save" }
+}
+"#,
+        r#"
+component Editor {
+  event click()
+  Button(on click) { "Save" }
+}
+"#,
+    ),
+    error(
         "event.parameters",
         "The handler takes more than the event brings",
         "A handler can leave out parameters, but not have more than the event.",

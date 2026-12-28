@@ -326,7 +326,8 @@ impl Parser<'_> {
             self.expected("the name of an event after `on`");
             self.missing_ident()
         };
-        let params = if self.at(T::LParen) && self.same_line() {
+        let has_params = self.at(T::LParen) && self.same_line();
+        let params = if has_params {
             self.list("a parameter name", |p| {
                 let name = p.binding_name()?;
                 if p.at(T::Colon) {
@@ -337,7 +338,10 @@ impl Parser<'_> {
         } else {
             Vec::new()
         };
+        let passed_on =
+            !has_params && !event.name.is_empty() && matches!(self.tok.kind, T::Comma | T::RParen);
         let (body, arrow) = match self.tok.kind {
+            _ if passed_on => (self.missing_block(), false),
             T::FatArrow => {
                 self.bump();
                 self.handler_body(event)
@@ -360,6 +364,7 @@ impl Parser<'_> {
             params,
             body,
             arrow,
+            passed_on,
         }
     }
 
@@ -544,6 +549,7 @@ impl Parser<'_> {
             params,
             body,
             arrow,
+            passed_on: false,
         };
         Arg {
             span,

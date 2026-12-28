@@ -1,0 +1,71 @@
+//! Handlers that only pass an event on to the component around: `on open` alone.
+
+component Choice {
+  property name: string
+  event choose(name: string, at: int)
+  event leave?()
+  Column {
+    Button(on click => choose(name, 7)) { name }
+    Button(on click => leave()) { "Leave $name" }
+    Text(if leave != none { "$name can leave" } else { "$name stays" })
+  }
+}
+
+/// Takes all that arrives, and one that nobody has to hear.
+component Middle {
+  property name: string
+  event choose(name: string, at: int)
+  event leave?()
+  Choice(name: name, on choose, on leave)
+}
+
+/// Takes only the first value, as something that can be missing.
+component First {
+  property name: string
+  event choose(name: string?)
+  Choice(name: name, on choose)
+}
+
+component Press {
+  event click()
+  Button(on click) { "Press" }
+}
+
+/// A name in the view with the name of the event doesn't hide it.
+component Rows {
+  event choose(name: string)
+  Column {
+    for choose in ["c", "d"] key choose {
+      Choice(name: choose, on choose)
+    }
+  }
+}
+
+component Page {
+  state log = ""
+  Column {
+    Middle(name: "a", on choose(name, at) => log += "$name$at ", on leave => log += "left ")
+    First(name: "b", on choose(name) => log += "${name ?? "none"} ")
+    Press(on click => log += "press ")
+    Rows(on choose(name) => log += "$name ")
+    Text(log, id: "log")
+  }
+}
+
+test "an event is passed on with the values that the component's own one takes" {
+  let view = render Page()
+  view.find(.button, "a").click()
+  view.find(.button, "b").click()
+  view.find(.button, "Press").click()
+  view.find(.button, "d").click()
+  view.find(.button, "Leave a").click()
+  expect view.by_id("log").text == "a7 b press d left "
+}
+
+test "passing an optional event on doesn't say that somebody listens" {
+  let view = render Page()
+  expect view.text.contains("a can leave")
+  expect view.text.contains("b stays")
+  let alone = render Middle(name: "e")
+  expect alone.text.contains("e stays")
+}

@@ -245,6 +245,12 @@ service A { async computed b: C func c() }
 ---
 component A { B(on click: c()) }
 ---
+component A { B(on click(c)) }
+---
+component A { event b() -> bool }
+---
+gesture A { when b { on click } }
+---
 component A { B(on click = c()) }
 ---
 component A { B(c: ) }

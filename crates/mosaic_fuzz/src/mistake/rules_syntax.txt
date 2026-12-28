@@ -136,6 +136,8 @@ func alpha(a: ‹int?¦int | none›) -> int = 1
 func alpha(a: () -> ‹void¦()›) -> int = 1
 === syntax.event
 component Alpha { event pick‹()¦›; Button("alpha", on click => pick()) }
+=== syntax.event_result
+component Alpha { event pick()‹¦ -> bool›; Button("alpha", on click => pick()) }
 === syntax.duplicate
 kernel alpha(n: int) -> int { reference = n; ‹¦reference = n + 0› }
 === syntax.extern

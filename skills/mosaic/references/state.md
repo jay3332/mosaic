@@ -25,6 +25,7 @@ component Order {
 }
 ```
 
+- An event that a component only passes on needs no `=>`: `DayCell(day: day, on open)` means `on open(e) => open(e)` with an own `event open(…)`. Not for `key`.
 - **Anything that can be calculated is `computed`**, so that nothing can disagree.
 - `bind` works for `property x` with `event change(x: T)` or `event x_change(…)`, and into paths: `bind form.email`, `bind items[i].done`.
 - Change lists and structs in place: `items.push(x)`, `items[i].done = true`, with `for (i, item) in items.enumerated() key item.id`. An `item` from `for` or `find` is a copy.

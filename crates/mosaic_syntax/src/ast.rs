@@ -701,7 +701,7 @@ pub struct Phase {
     pub handlers: Vec<Handler>,
 }
 
-/// `on e(p) => s` or `on e(p) { … }`
+/// `on e(p) => s`, `on e(p) { … }`, or `on e` alone
 #[derive(Clone, Debug)]
 pub struct Handler {
     /// The whole handler.
@@ -714,6 +714,8 @@ pub struct Handler {
     pub body: Block,
     /// Written with `=>`.
     pub arrow: bool,
+    /// Only `on e`: it calls the event `e` of the component around. The body is empty.
+    pub passed_on: bool,
 }
 
 /// `platform P { … }`

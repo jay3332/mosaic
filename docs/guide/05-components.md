@@ -82,6 +82,7 @@ So values go down, and events go up. The state is in one place, here in `App`, a
 - An event is called like a function: `toggle()`.
 - The parent has to say what happens on each event, otherwise `mosaic check` complains. For one that may be ignored, write `event remove?()`. Then `if remove != none { … }` shows something only where somebody listens, such as the button with the bin.
 - An event can have values with it: `event rename(title: string)`. The parent gets them as `on rename(title) => …`. When it doesn't need one, it writes `_`.
+- A component between the two only passes an event on, and there the name is enough: `BookRow(book: book, on toggle, on remove)` calls the events `toggle` and `remove` of the component where it stands.
 
 ## Changing something for the parent
 
