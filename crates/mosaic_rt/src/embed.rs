@@ -170,6 +170,8 @@ pub unsafe extern "C" fn mos_guest_open(item: *mut Item) {
             can_hover: appearance.can_hover,
             fonts: 0,
             storage_problem: rt.storage_problem as u8,
+            visible: true,
+            active: true,
         }
     });
     let place = turns::open_with(
@@ -592,6 +594,11 @@ unsafe extern "C" fn mosaic_type(item: *mut Item, text: *const c_char) -> bool {
 #[unsafe(no_mangle)]
 extern "C" fn mosaic_focus(item: *mut Item, has_focus: bool) {
     input(item, |_| Input::WindowFocus(has_focus));
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_visible(item: *mut Item, is_visible: bool) {
+    input(item, |_| Input::WindowShown(is_visible));
 }
 
 #[unsafe(no_mangle)]

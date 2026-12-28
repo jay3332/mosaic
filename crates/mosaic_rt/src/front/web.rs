@@ -679,6 +679,12 @@ extern "C" fn mos_page_focus(on: bool) {
     input(Input::WindowFocus(on));
 }
 
+/// The page can be seen, or it is in the background. A phone may stop it right after this.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_shown(on: bool) {
+    input(Input::WindowShown(on));
+}
+
 /// Text of the clipboard: null if the page may not read it.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_clipboard(request: u32, text: *mut u8, length: usize) {

@@ -161,7 +161,7 @@ func f(x: inout int, y: list[int], z: some View, w: any View, v: List[int]) {
 }
 ---
 1:11 error syntax.type at `inout`: a type has no `inout` in front of it
-    note: A function gives back what it makes; it can't change the variables of its caller.
+    note: A parameter that changes what the caller has is written `mutating xs: List<int>`, and the call `f(&xs)`.
     fix (Likely): remove `inout`
 1:25 error syntax.type at `list[int]`: this type is written `List<int>`
     fix (Certain): write `List<int>`
@@ -196,7 +196,7 @@ func f(x: inout int, y: List<int>, z: some View, w: any View, v: List<int>) {
   let t = typeof a
 }
 1:11 error syntax.type at `inout`: a type has no `inout` in front of it
-    note: A function gives back what it makes; it can't change the variables of its caller.
+    note: A parameter that changes what the caller has is written `mutating xs: List<int>`, and the call `f(&xs)`.
     fix (Likely): remove `inout`
 1:39 error syntax.type at `some`: a type has no `some` in front of it
     fix (Likely): remove `some`
@@ -613,7 +613,8 @@ func f(x: float) {
 4:11 error syntax.quotes at `f`: strings have no prefix such as `f`
     note: Every string interpolates `$name` and `${expression}`.
     note: A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.
-5:17 error syntax.unexpected at `:`: `:` doesn't belong here
+5:17 error syntax.range at `:`: a part of a list is written `xs[a..<b]`
+    fix (Certain): write `..<`
 
 === parentheses around a condition with a mistake in it
 func f() {
