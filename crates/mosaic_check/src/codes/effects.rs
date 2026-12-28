@@ -29,6 +29,8 @@ async func twice() needs { clock } {
         "Nothing waits here",
         "`clock.sleep(2s)` makes only that code wait that has `await` in front of it. Without it, the next line runs at once. The same goes for a `while true` that starts tasks: if nothing in it waits, no time passes, and it starts more and more of them until the memory is full.",
         r#"
+import std.ui.{Button}
+
 component Copy {
   consume clock
   state copied = false
@@ -40,6 +42,8 @@ component Copy {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Copy {
   consume clock
   state copied = false
@@ -71,6 +75,8 @@ async func pause() needs { clock } {
         "This is the date of when the program began",
         "The first value of a `state` is worked out once. Who leaves the program open sees the date of yesterday after midnight. `clock.today` is the date of now: whatever reads it is worked out again when a new day begins, and when the person comes to another time zone.",
         r#"
+import std.time.{Date}
+
 component Header {
   consume clock
   state today: Date = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))
@@ -89,6 +95,8 @@ component Header {
         "What changes meanwhile is lost",
         "`total += await …` reads `total`, then waits, and then writes what was read plus the result. Whatever has changed `total` in the meantime is overwritten: a press of a button, or the same code that was started twice. Wait on a line of its own, and read the state after that.",
         r#"
+import std.ui.{Button}
+
 component Timer {
   consume clock
   state elapsed = 0s
@@ -99,6 +107,8 @@ component Timer {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 component Timer {
   consume clock
   state elapsed = 0s
@@ -182,6 +192,9 @@ async func score() -> int needs { clock, random } {
         "This can't run in the background",
         "What `in_background` gets runs beside the window, with the values of the moment of the call. So it can only compute, and call functions of C, Rust and wasm. Services, events, states and `await` belong to the code around it: get what the work needs before, and use what it gives after.",
         r#"
+import std.threads.{in_background}
+import std.ui.{Button}
+
 component Notes {
   consume files
   state words = 0
@@ -192,6 +205,9 @@ component Notes {
 }
 "#,
         r#"
+import std.threads.{in_background}
+import std.ui.{Button}
+
 component Notes {
   state words = 0
   async func count() {
@@ -221,6 +237,8 @@ async func later(numbers: List<int>) -> int needs { } {
         "This value stays with the window",
         "Values go to the background and come back, but not functions, views, tasks, a `Canvas`, services, or values of JavaScript, Swift and Kotlin: they can read or change what the window shows. This also holds for parts of a value. Take out what the work needs, and give it that.",
         r#"
+import std.threads.{in_background}
+
 struct Column { title: string, text: (int) -> string }
 
 async func widths(columns: List<Column>) -> List<int> needs { } {
@@ -228,6 +246,8 @@ async func widths(columns: List<Column>) -> List<int> needs { } {
 }
 "#,
         r#"
+import std.threads.{in_background}
+
 struct Column { title: string, text: (int) -> string }
 
 async func widths(columns: List<Column>) -> List<int> needs { } {
@@ -241,11 +261,15 @@ async func widths(columns: List<Column>) -> List<int> needs { } {
         "Only gestures can claim a press",
         "`claim()` says that a press belongs to this gesture alone, so it stands in a handler or function of a `gesture`. Elsewhere, there is nothing to claim for.",
         r#"
+import std.input.{claim}
+
 component Pad {
   Box(label: "Pad", on pointer_down => claim())
 }
 "#,
         r#"
+import std.input.{claim}
+
 gesture Hold() {
   when idle {
     on pointer_down => claim()
@@ -428,6 +452,8 @@ service FakePayments for payments {
         "Nobody provides the service",
         "The service has functions without a body, so it only works with an implementation, and none is given on the way to this place. Provide one in the `app`, or around the views that need it: `provide payments = ShopPayments() { … }`.",
         r#"
+import std.ui.{Button}
+
 service payments {
   func charge(cents: int)
 }
@@ -442,6 +468,8 @@ app Shop {
 }
 "#,
         r#"
+import std.ui.{Button}
+
 service payments {
   func charge(cents: int)
 }

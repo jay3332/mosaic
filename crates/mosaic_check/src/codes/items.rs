@@ -30,14 +30,14 @@ struct Grid<T> { cells: List<T> }
         "This type has no fixed size in bytes",
         "`encode`, `decode` and `Reader` of `std.binary` take what has the same size for every value: numbers, `bool`, enums with numbers, and structs and tuples of these. A text or a list has none, so formats write its length before it. More than 2147483647 bytes are too many, because an `int` counts them.",
         r#"
-import std.binary.{encode}
+import std.binary.{encode, Bytes}
 
 struct Track { id: uint32; title: string }
 
 func save(track: Track) -> Bytes = encode(track, order: .little)
 "#,
         r#"
-import std.binary.{encode}
+import std.binary.{encode, Bytes}
 
 struct Head { id: uint32; length: uint16 }
 struct Track { id: uint32; title: string }

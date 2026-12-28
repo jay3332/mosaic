@@ -16,6 +16,8 @@ component Bar {
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Bar {
   Row(gap: space.sm) {
     Text("Hello")
@@ -98,7 +100,9 @@ theme Sea {
 }
 "#,
         r#"
-theme Sea {
+import std.ui.{Base}
+
+theme Sea: Base {
   space { md = 16px }
 }
 "#,
@@ -203,9 +207,13 @@ func sum(count: int) -> int {
         "Here stands `for`",
         "What a template or an implementation of a service is made for follows the word `for`.",
         r#"
+import std.ui.{Button}
+
 template Calm: Button { set opacity = 80% }
 "#,
         r#"
+import std.ui.{Button}
+
 template Calm for Button { set opacity = 80% }
 "#,
     ),
@@ -241,6 +249,8 @@ component Greeting {
 }
 "#,
         r#"
+import std.ui.{Base}
+
 component Greeting {
   property name: string
   Row(gap: space.sm) { "Hello, $name" }
@@ -384,11 +394,15 @@ func count(names: List<string>) -> int = names.count
         "A look is set with `set`",
         "In a template and a `when`, `set name = value` gives an argument of the view a value.",
         r#"
+import std.ui.{Button}
+
 template Calm for Button {
   opacity = 80%
 }
 "#,
         r#"
+import std.ui.{Button}
+
 template Calm for Button {
   set opacity = 80%
 }

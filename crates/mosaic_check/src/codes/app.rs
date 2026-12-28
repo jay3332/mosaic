@@ -324,6 +324,8 @@ explore Hello {
         "No page has this address",
         "The link leads to a place in the program that no route has. That `/*rest` fits isn't enough, because it is for places that aren't there. While you write, this is a warning, so the program runs before all of its pages are there. A build for the web is finished only without broken links: it also looks at those whose addresses are put together, and at the name behind a `#`, which has to be the `id` of a view on that page.",
         r##"
+import std.ui.{Link}
+
 component Home { Link("Menu", href: "/menus") }
 component Menu { Text("Rice") }
 
@@ -333,6 +335,8 @@ app Restaurant {
 }
 "##,
         r##"
+import std.ui.{Link}
+
 component Home { Link("Menu", href: "/menu") }
 component Menu { Text("Rice") }
 
@@ -348,8 +352,8 @@ app Restaurant {
         "`Markdown` shows no HTML, so the text of a stranger can't bring any into the program. In a file that `markdown.files` reads, this is said once for each file, at the first place. A line that ends with `\\` goes on in a new one, `**` and `*` make words bold and slanted, and for everything else there are tags: `::video{name=\"pan\"}` in a line of its own can be any component, and `show` of `Markdown` says which. A sign that is meant stands in code, `` `<b>` ``, or as `\\<b>`.",
         r#"
 // file: main.mos
-import markdown.{Markdown}
-import markdown
+import std.markdown.{Markdown}
+import std.markdown
 const posts = markdown.files<Map<string, string>>("posts")
 export component Post { Markdown(posts[0].text) }
 // file: posts/rice.md
@@ -357,8 +361,8 @@ Wash it <b>twice</b>.
 "#,
         r#"
 // file: main.mos
-import markdown.{Markdown}
-import markdown
+import std.markdown.{Markdown}
+import std.markdown
 const posts = markdown.files<Map<string, string>>("posts")
 export component Post { Markdown(posts[0].text) }
 // file: posts/rice.md
@@ -371,8 +375,8 @@ Wash it **twice**.
         "A tag in Markdown, `::forecast{city=\"Oslo\"}`, is shown by the function that `Markdown` gets as `show`: `case tag(\"forecast\", values, _) => Forecast(city: values[\"city\"] ?? \"\")`. If the name stands nowhere in the code, no function can look for it. Then only what is in the tag is shown. `note`, `important`, `tip`, `warning` and `caution` are shown by `markdown.notes`, which is there without a `show`.",
         r#"
 // file: main.mos
-import markdown.{Block, Markdown}
-import markdown
+import std.markdown.{Block, Markdown}
+import std.markdown
 const posts = markdown.files<Map<string, string>>("posts")
 func shown(block: Block, usual: View) -> View = match block {
   case tag("forecast", values, _) => Text(values["city"] ?? "")
@@ -384,8 +388,8 @@ export component Post { Markdown(posts[0].text, show: shown) }
 "#,
         r#"
 // file: main.mos
-import markdown.{Block, Markdown}
-import markdown
+import std.markdown.{Block, Markdown}
+import std.markdown
 const posts = markdown.files<Map<string, string>>("posts")
 func shown(block: Block, usual: View) -> View = match block {
   case tag("forecast", values, _) => Text(values["city"] ?? "")
@@ -401,11 +405,15 @@ export component Post { Markdown(posts[0].text, show: shown) }
         "The link leads nowhere",
         "A place in the program begins with `/`, as in `/about`. An address outside begins with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. No target follows anything else: not `example.org` without its `https://`, not `about` without its `/`, and not `#`. What does something without leading anywhere is a `Button` with `on click`.",
         r##"
+import std.ui.{Link}
+
 component Foot {
   Link("About us", href: "about")
 }
 "##,
         r##"
+import std.ui.{Link}
+
 component Foot {
   Link("About us", href: "/about")
 }
@@ -437,6 +445,8 @@ app Notes {
         "Nobody has said where the site is",
         "`url.full(\"/menu\")` puts the address of the site before `/menu`, and `feed.write` does that with all of its addresses. The `app` says it with `site = \"https://…\"`.",
         r#"
+import std.url
+
 component Page { Text(url.full("/menu")) }
 
 app Notes {
@@ -444,6 +454,8 @@ app Notes {
 }
 "#,
         r#"
+import std.url
+
 component Page { Text(url.full("/menu")) }
 
 app Notes {
@@ -458,12 +470,14 @@ app Notes {
         "`facts.is_open` asks the system which time it is where the place is, and systems know such places by the names of the time zone database: a continent and a large city with the same clocks, such as `Europe/Vienna` or `America/New_York`. Nothing is open where nobody knows the time. `CET` or `+01:00` say nothing about summer.",
         r#"
 import std.facts
+import std.time.{Instant}
 
 func is_open(hours: List<facts.Hours>, now: Instant) -> bool =
   facts.is_open(hours, zone: "Vienna", at: now)
 "#,
         r#"
 import std.facts
+import std.time.{Instant}
 
 func is_open(hours: List<facts.Hours>, now: Instant) -> bool =
   facts.is_open(hours, zone: "Europe/Vienna", at: now)
@@ -474,11 +488,17 @@ func is_open(hours: List<facts.Hours>, now: Instant) -> bool =
         "This is no text of a shortcut",
         "A `Shortcut` has one small letter, digit or sign, and says everything else beside it: `shift: true`, `alt: true`. Without that it is Command and the letter on Apple's systems, and Control and the letter elsewhere. `Shortcut.types(\"n\")` is a letter alone, and `Shortcut.key(.f5)` a key that has a name.",
         r#"
+import std.input.{Shortcut}
+import std.ui.{Keys}
+
 component Bar {
   Keys(shortcut: Shortcut("Ctrl+Shift+Z"))
 }
 "#,
         r#"
+import std.input.{Shortcut}
+import std.ui.{Keys}
+
 component Bar {
   Keys(shortcut: Shortcut("z", shift: true))
 }
@@ -496,6 +516,8 @@ app Notes {
 }
 "#,
         r#"
+import std.url
+
 component Page { property name: string; Text(name) }
 
 app Notes {
@@ -508,12 +530,16 @@ app Notes {
         "These routes lead to each other",
         "Each `Redirect` leads on to another one, so nobody ever sees a page. One of them has to lead to a page.",
         r#"
+import std.ui.{Redirect}
+
 app Notes {
   route "/a" => Redirect(to: "/b")
   route "/b" => Redirect(to: "/a")
 }
 "#,
         r#"
+import std.ui.{Redirect}
+
 component Page { property name: string; Text(name) }
 
 app Notes {
@@ -590,6 +616,8 @@ app Notes {
 }
 "#,
         r#"
+import std.json
+
 app Notes {
   route "/numbers.json" => json.encode([1, 2])
 }
@@ -700,6 +728,8 @@ test "comes in" {
 }
 "#,
         r#"
+import std.test.{TestClock}
+
 component Hello { Text("Hello", enter: Transition(opacity: 0%)) }
 
 test "comes in" {
@@ -739,6 +769,8 @@ test "greets" {
 }
 "#,
         r#"
+import std.test.{TestClock}
+
 component Hello { Text("Hello") }
 
 test "greets" {
