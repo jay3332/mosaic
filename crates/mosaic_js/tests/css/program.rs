@@ -14,6 +14,9 @@ use mosaic_ir::{
 
 use super::trees::Rng;
 
+/// What each text says.
+pub const WORDS: &str = "Some words that can be on more than one line.";
+
 /// What a cell can hold.
 #[derive(Clone, Copy, Debug)]
 pub enum Holds {
@@ -473,6 +476,10 @@ impl Maker<'_> {
             self.rng.pick(&leaves)
         };
         let mut attrs = self.attrs(comp, kind, 45);
+        if kind == NodeKind::Text {
+            // An element for a text that could be empty has a character in front, which takes a line of its own where not one letter fits.
+            attrs.push(attr(PropId::Text, string(WORDS)));
+        }
         let is_in_grid = around.is_some_and(|(kind, _)| kind == NodeKind::Grid);
         if is_in_grid && self.is_gallery && self.rng.chance(50) {
             // What its cell says about the height.

@@ -16,7 +16,7 @@ pub(super) struct Asked {
     pub inside: Code,
     /// The same only for the children of a `Row`, `Column` or `Flow`.
     pub in_line: Code,
-    /// No text is cut without a sign.
+    /// No text is cut without a sign, unless whoever uses the component asks for that with one of its properties.
     pub whole: Code,
 }
 
@@ -105,9 +105,17 @@ impl Asked {
                 let clip = ExprKind::Variant(Overflow::Clip as u32, Vec::new());
                 let clip = make.expr(clip, make.overflow);
                 let how = make.attr(view, "overflow", make.overflow);
-                let has_sign = make.compared(BinaryOp::Ne, how, clip);
-                let kind = ExprKind::Or(Box::new(is_whole), Box::new(has_sign));
-                make.expr(kind, TypeTable::BOOL)
+                let has_sign = make.compared(BinaryOp::Ne, how, clip.clone());
+                let either = |a: Expr, b: Expr| {
+                    make.expr(ExprKind::Or(Box::new(a), Box::new(b)), TypeTable::BOOL)
+                };
+                // Where a property is given as `.clip`, the component that gives it is asked about the text.
+                let given = this.props.iter().map(|prop| prop.cell);
+                let given = given.filter(|cell| this.cells[*cell].ty == make.overflow);
+                given.fold(either(is_whole, has_sign), |all, cell| {
+                    let given = make.expr(ExprKind::Cell(cell), make.overflow);
+                    either(all, make.compared(BinaryOp::Eq, given, clip.clone()))
+                })
             }),
         })
     }
