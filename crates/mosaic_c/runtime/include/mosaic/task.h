@@ -186,6 +186,8 @@ void mos_op_dropped(mos_task *op);
   { sizeof(mos_task), 0, 0, NULL, mos_op_dropped, NULL }
 
 void mos_tasks_run(void); // until no task is ready
+// Lets the first task go on whose `until` holds: see `mos_until`. False when there is none.
+bool mos_let_go(void);
 bool mos_tasks_ready(void);
 
 #endif

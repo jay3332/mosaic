@@ -38,10 +38,12 @@ mod text;
 pub(crate) use test::KEYS;
 pub(crate) use text::clusters;
 
+use std::rc::Rc;
+
 use mosaic_ir::intrinsics::normalized;
 
 use crate::platform::{Answer, Request};
-use crate::{Cx, Trap, Value};
+use crate::{Closure, Cx, Trap, Value};
 
 /// A library function that gives its result at once.
 pub type Now = fn(&mut Cx<'_>, &mut [Value]) -> Result<Value, Trap>;
@@ -71,6 +73,8 @@ pub enum Wait {
     Sleep(f64),
     /// Until the next frame of that clock. The result is the time since the last one.
     Frame,
+    /// Until this function gives `true`.
+    Until(Rc<Closure>),
     /// An operation of the platform. When it has finished, [`Finish`] makes the result.
     Operation(Request, Finish),
 }

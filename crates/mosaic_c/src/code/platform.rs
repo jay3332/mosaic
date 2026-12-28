@@ -379,6 +379,22 @@ impl<'p> Fun<'_, 'p> {
             let text = format!("mos_first(&{kind}, (mos_list *){}, {out})", works.at(14));
             return Some((text, fx));
         }
+        if name == "until_holds" {
+            let holds = self.wanted(&args[0], Want::Own);
+            if self.is_dead {
+                return None;
+            }
+            let function = self.cx.layouts.base(args[0].ty);
+            self.need(Item::Work(function));
+            let kind = format!("{}_work_kind", self.cx.layouts.name(function));
+            let fx = (holds.fx.and(self.cx.value_fx(function)))
+                .and(STOPS)
+                .and(ACTS);
+            return Some((
+                format!("mos_until(&{kind}, (mos_fn *){})", holds.at(14)),
+                fx,
+            ));
+        }
         if name == crate::background::WORK {
             return self.start_work(&args[0], e);
         }

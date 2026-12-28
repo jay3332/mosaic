@@ -1,6 +1,7 @@
 // Random async functions, timers, tasks that are values, and cancelling, against a model that looks through all calls each time. Both write down what
 // they do, and that must be the same.
 #include "test.h"
+#include "mosaic/work.h"
 
 // Functions -----------------------------------------------------------------------------------------------------------
 
@@ -592,6 +593,135 @@ static void first_program(void) {
   NO_BLOCKS_LEFT();
 }
 
+// until(holds) --------------------------------------------------------------------------------------------------------
+
+typedef struct { uint8_t asks, than, adds, sleeps; } step; // waits until something holds, adds to `count`, and sleeps, with the lock if it asked for that
+enum { FREE, ABOVE, MULTIPLE, ASKS };
+static step steps[6][4];
+static uint32_t step_count[6];
+typedef struct { int32_t count; bool is_taken; } shared;
+static shared real_shared, model_shared;
+static bool asks(const step *s, const shared *of) {
+  return s->asks == FREE ? !of->is_taken : s->asks == ABOVE ? of->count >= s->than : of->count % (1 + s->than % 3) == 0;
+}
+static void takes(const step *s, shared *of) { of->count += s->adds, of->is_taken |= s->asks == FREE; }
+static void gives(const step *s, shared *of) { of->is_taken &= s->asks != FREE; }
+
+typedef struct { mos_fn head; mos_str kept; const step *of; } holds_fn;
+static void holds_drop(void *fn) { mos_str_drop(((holds_fn *)fn)->kept); }
+static void holds_run(mos_fn *fn, void *result) { *(bool *)result = asks(((holds_fn *)fn)->of, &real_shared); }
+static const mos_work_kind holds_kind = MOS_WORK_KIND(bool, NULL, holds_run);
+typedef struct { mos_task task; uint8_t id, at; } worker;
+
+static bool worker_run(mos_task *task) {
+  static const mos_fn_kind fn_kind = {sizeof(holds_fn), holds_drop, NULL};
+  worker *w = (worker *)task;
+  switch (task->state) {
+    case 0:
+      for (; w->at < step_count[w->id]; w->at++) {
+        if (!asks(&steps[w->id][w->at], &real_shared)) {
+          holds_fn fn = {MOS_FN_OWNED(&fn_kind), mos_str_of_i64(1234567890123), &steps[w->id][w->at]};
+          mos_wait_start(task, 1);
+          mos_wait_for(task, 0, 0, mos_until(&holds_kind, mos_fn_new(&fn.head)));
+          return false;
+          case 1:
+            // It holds here, whatever others have done.
+            note(&real, asks(&steps[w->id][w->at], &real_shared) ? "waited" : "waited for nothing", w->id, w->at);
+        }
+        takes(&steps[w->id][w->at], &real_shared);
+        note(&real, "goes", w->id, (uint32_t)real_shared.count);
+        if (steps[w->id][w->at].sleeps) {
+          mos_wait_start(task, 2);
+          mos_wait_for(task, 0, 0, mos_sleep(steps[w->id][w->at].sleeps));
+          return false;
+          case 2:;
+        }
+        gives(&steps[w->id][w->at], &real_shared);
+      }
+      note(&real, "end", w->id, 0);
+  }
+  return true;
+}
+static void worker_cancel(mos_task *task) { note(&real, "cancelled", ((worker *)task)->id, task->state); }
+
+typedef struct { uint8_t at, state; double due; uint32_t order; } model_worker; // `state` as above, 3 at the end; `order` of its last wait
+static model_worker workers[6];
+static uint32_t waits;
+static void model_run(uint32_t id) {
+  model_worker *w = &workers[id];
+  for (; w->at < step_count[id]; w->at++, w->state = 0) {
+    const step *s = &steps[id][w->at];
+    if (w->state == 0 && !asks(s, &model_shared)) {
+      w->state = 1, w->order = waits++;
+      return;
+    }
+    if (w->state == 1) note(&model, "waited", id, w->at);
+    if (w->state != 2) {
+      takes(s, &model_shared);
+      note(&model, "goes", id, (uint32_t)model_shared.count);
+      if (s->sleeps) {
+        w->state = 2, w->order = waits++, w->due = fake_time + s->sleeps;
+        return;
+      }
+    }
+    gives(s, &model_shared);
+  }
+  w->state = 3;
+  note(&model, "end", id, 0);
+}
+static void model_let_go(uint32_t count) {
+  for (;;) {
+    int next = -1;
+    for (int i = 0; i < (int)count; i++)
+      if (workers[i].state == 1 && asks(&steps[i][workers[i].at], &model_shared) && (next < 0 || workers[i].order < workers[next].order)) next = i;
+    if (next < 0) return;
+    model_run((uint32_t)next);
+  }
+}
+static void until_program(void) {
+  static const mos_task_kind kind = {sizeof(worker), 0, 0, worker_run, worker_cancel, NULL};
+  fake_time = 0, real.used = model.used = 0, waits = 0;
+  real_shared = model_shared = (shared){0, false};
+  uint32_t count = 1 + below(6);
+  memset(workers, 0, sizeof workers);
+  for (uint32_t i = 0; i < count; i++) {
+    step_count[i] = below(5);
+    for (uint32_t j = 0; j < step_count[i]; j++) steps[i][j] = (step){(uint8_t)below(ASKS), (uint8_t)below(9), (uint8_t)below(3), (uint8_t)below(4)};
+  }
+  new_owner(0);
+  for (uint32_t i = 0; i < count; i++) {
+    worker w = {.task = {.kind = &kind}, .id = (uint8_t)i};
+    mos_task_own(&owners[0]->inst, mos_task_go(&w.task));
+  }
+  mos_tasks_run();
+  double last = below(4) ? 100 : below(8);
+  fake_wait(last);
+  fake_time = last;
+  mos_frame_remove(&owners[0]->inst.frame, false);
+
+  fake_time = 0;
+  for (uint32_t i = 0; i < count; i++) model_run(i);
+  model_let_go(count);
+  for (;;) {
+    int next = -1;
+    for (int i = 0; i < (int)count; i++)
+      if (workers[i].state == 2 && workers[i].due <= last &&
+          (next < 0 || workers[i].due < workers[next].due || (workers[i].due == workers[next].due && workers[i].order < workers[next].order)))
+        next = i;
+    if (next < 0) break;
+    fake_time = workers[next].due;
+    model_run((uint32_t)next);
+    model_let_go(count);
+  }
+  fake_time = last;
+  for (uint32_t i = count; i-- > 0;)
+    if (workers[i].state != 3) note(&model, "cancelled", i, workers[i].state);
+  compare(0);
+  see(real.at, real.used);
+  mos_end();
+  NO_BLOCKS_LEFT();
+}
+
 int main(void) {
   static const mos_app app = {.interface = MOS_INTERFACE};
   mos_start(&app);
@@ -601,6 +731,8 @@ int main(void) {
   report("map_async");
   for (int i = 0; i < 4000; i++) first_program();
   report("first");
+  for (int i = 0; i < 4000; i++) until_program();
+  report("until");
   free(real.at), free(model.at);
   return 0;
 }

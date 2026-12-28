@@ -133,6 +133,7 @@ impl Runtime {
     fn nothing_goes_on(&mut self) {
         self.ready.clear();
         self.ready_outside.clear();
+        self.held.clear();
         self.timers.clear();
         self.known.clear();
         self.drop_works();
@@ -169,13 +170,15 @@ impl Runtime {
     /// Runs tasks, watches, `async computed` and views until nothing is out of date.
     fn settle(&mut self) -> Result<(), Trap> {
         self.rounds_left = ROUNDS;
+        self.let_go = 0;
         for _ in 0..IDLE_ROUNDS {
             self.has_worked = false;
             self.round()?;
             if self.has_worked {
                 self.rounds_left -= 1;
             }
-            if !self.is_unsettled() {
+            // What a `watch` has changed last may be what somebody waits for, though nothing shows it.
+            if !self.is_unsettled() && !self.let_go()? {
                 // What is made outside of a turn may take any number of steps.
                 self.rounds_left = ROUNDS;
                 return self.say_titles();
@@ -189,9 +192,14 @@ impl Runtime {
 
     fn round(&mut self) -> Result<(), Trap> {
         self.now.begin_code();
-        while let Some(task) = self.ready.pop_front() {
-            self.work()?;
-            self.resume(&task, None)?;
+        loop {
+            while let Some(task) = self.ready.pop_front() {
+                self.work()?;
+                self.resume(&task, None)?;
+            }
+            if !self.let_go()? {
+                break;
+            }
         }
         let mut started = self.sweep(Flags::WATCHES, Flags::WATCHES_IN, Self::look_at_watches)?;
         started |= self.sweep(Flags::LOADS, Flags::LOADS_IN, Self::look_at_loads)?;

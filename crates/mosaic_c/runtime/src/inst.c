@@ -417,7 +417,8 @@ void mos_settle(void) {
   }
   if (!handled && (mos_tasks_ready() || queue.count || later.count)) begun = NULL;
   handled = false;
-  for (rounds = 1; mos_tasks_ready() || queue.count || later.count; rounds++) {
+  // What a `watch` has changed last may be what somebody waits for, though nothing shows it.
+  for (rounds = 1; mos_tasks_ready() || queue.count || later.count || mos_let_go(); rounds++) {
     // The round after the last one only looks whether something is left to do.
     bool over = rounds > MOST_ROUNDS;
     if (over && mos_tasks_ready()) endless();

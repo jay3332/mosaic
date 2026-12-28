@@ -578,6 +578,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "image.value" => "pictureValue",
         "layer.at" => "layerAt",
         "clock.sleep" => "sleep",
+        "until_holds" => "untilHolds",
         "clock.frame" => "frame",
         "random.float" => "randomFloat",
         "http.send" => "send",

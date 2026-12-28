@@ -24,6 +24,10 @@ void mos_work_cancel(mos_task *task);
 // turn in which it arrives, and of one that is cancelled before, nothing has happened.
 mos_task *mos_background(const mos_work_kind *kind, mos_fn *given);
 
+// `until(holds)` of `std.tasks`, when it doesn't hold yet. `kind` calls the function value, which gives a `bool` and is taken over. Of several that
+// wait, only one goes on at a time, the one that has waited longest, once no other task is ready.
+mos_task *mos_until(const mos_work_kind *kind, mos_fn *given);
+
 // An `async computed` that only computes: a run that is outdated may still arrive, but only for a while.
 typedef struct mos_late {
   mos_run run; // the time that it has

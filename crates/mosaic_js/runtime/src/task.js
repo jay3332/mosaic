@@ -1,5 +1,5 @@
 // Async functions are generators. Waiting is `yield`ing a function that gets the task, starts an operation, and gives back a function that drops it.
-import { turn, now } from './tree.js';
+import { endless, turn, now } from './tree.js';
 
 /** Tasks to go on with, as `[task, value]`. */
 export const ready = [];
@@ -186,6 +186,24 @@ export const fire = () => {
   } finally {
     arm();
   }
+};
+/** Tasks that wait with `until`, those that have waited longest first, as `[task, holds]`. */
+const held = [];
+/** `until(holds)` of `std.tasks`, when it doesn't hold yet. */
+export function* untilHolds(holds) {
+  yield t => {
+    const own = [t, holds];
+    held.push(own);
+    return () => { held.splice(held.indexOf(own), 1) };
+  };
+}
+/** Lets the first task go on whose `until` holds. Only one, because it may change that for the others. */
+export const letGo = () => {
+  const i = held.findIndex(own => own[1]());
+  if (i < 0) return;
+  if (now._freed++ === 1e4) endless();
+  resume(held.splice(i, 1)[0][0]);
+  return 1;
 };
 /** `clock.sleep`: the time stands still during a turn. */
 export function* sleep(ms) {

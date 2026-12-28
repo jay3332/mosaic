@@ -5,6 +5,7 @@
 
 #include "mosaic.h"
 #include "mosaic/inst.h"
+#include "mosaic/work.h"
 #if defined(MOS_TESTS)
 #include "mosaic/test.h"
 #endif
@@ -147,11 +148,56 @@ void mos_task_cancel(mos_task *task) {
 }
 
 void mos_tasks_run(void) {
-  while (ready.first) {
-    mos_task *t = ready.first;
-    unready(t);
-    if (t->kind->run(t)) finish(t);
+  do {
+    while (ready.first) {
+      mos_task *t = ready.first;
+      unready(t);
+      if (t->kind->run(t)) finish(t);
+    }
+  } while (mos_let_go());
+}
+
+// Waits until a function gives `true`. It is in the list of its awaiter, and through `ready_next` in `held`.
+typedef struct {
+  mos_task task;
+  const mos_work_kind *kind;
+  mos_fn *holds;
+} until_wait;
+static row_of_tasks held = {NULL, &held.first};
+
+static void until_cancel(mos_task *t) {
+  *t->ready_from = t->ready_next;
+  if (t->ready_next) t->ready_next->ready_from = t->ready_from;
+  else held.last = t->ready_from;
+  mos_fn *holds = ((until_wait *)t)->holds;
+  if (mos_left(holds)) mos_fn_free(holds);
+}
+
+mos_task *mos_until(const mos_work_kind *kind, mos_fn *given) {
+  static const mos_task_kind own = {sizeof(until_wait), 0, 0, NULL, until_cancel, NULL};
+  mos_task *t = mos_op_new(&own);
+  ((until_wait *)t)->kind = kind, ((until_wait *)t)->holds = given;
+  t->ready_from = held.last;
+  *held.last = t;
+  held.last = &t->ready_next;
+  return t;
+}
+
+enum { MOST_LET_GO = 10000 }; // in one turn
+
+bool mos_let_go(void) {
+  static uint32_t turn, count;
+  for (mos_task *t = held.first; t; t = t->ready_next) {
+    bool holds = false;
+    ((until_wait *)t)->kind->run(((until_wait *)t)->holds, &holds);
+    if (!holds) continue;
+    if (turn != mos_turn) turn = mos_turn, count = 0;
+    if (count++ == MOST_LET_GO) mos_stop_text("turn.endless", "tasks that wait with `until` let each other go on, again and again", 0);
+    until_cancel(t);
+    finish(t);
+    return true;
   }
+  return false;
 }
 
 #if defined(MOS_TESTS)

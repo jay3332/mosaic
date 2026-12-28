@@ -372,6 +372,7 @@ mod tests {
                     // Runs a function that waits.
                     "List.map_async",
                     "first_of",
+                    "until_holds",
                     "in_background",
                     "claim",
                 ]

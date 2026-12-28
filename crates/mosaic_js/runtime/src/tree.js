@@ -6,7 +6,7 @@ import { placeNodes } from './block.js';
 import { measureShared, freshNodes, playNow } from './motion.js';
 import { layers } from './layer.js';
 import { checkFocus } from './focus.js';
-import { cancel, ready, resume } from './task.js';
+import { cancel, letGo, ready, resume } from './task.js';
 import { runWatches, runAsyncs } from './watch.js';
 import { sayTitle, titles } from './service.js';
 
@@ -188,16 +188,21 @@ export const now = {
   _focus: undefined,    //?FOCUS
   _auto: undefined,     //?FOCUS
   _clock: undefined,    //?TASKS
+  _freed: 0,            //?UNTIL
   _time: -Infinity,     //?TIME
   _timed: false,        //?TIME
 };
 export const endless = () => stop('turn.endless', 'changes cause each other without an end');
 /** Section 3 of runtime.md. When nothing but events changes cells, one look at the views is enough. */
 export const settle = () => {
-  for (let round = 0; top._path || ready.length;) {   //?LOOP
+  now._freed = 0;                                     //?UNTIL
+  for (let round = 0; top._path || ready.length       //?LOOP
+    || letGo()                                        //?UNTIL
+  ;) {                                                //?LOOP
     if (round++ === 100) endless();                             //?LOOP
     const starts = now._starts;                       //?SETTLE
     while (ready.length) resume(...ready.shift());    //?TASKS
+    while (letGo()) while (ready.length) resume(...ready.shift());   //?UNTIL
     walk(top, WATCHES, runWatches);                   //?WATCH
     walk(top, ASYNCS, runAsyncs);                     //?ASYNC
     if (starts !== now._starts) continue;             //?SETTLE

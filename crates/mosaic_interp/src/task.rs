@@ -73,6 +73,8 @@ pub(crate) enum Pending {
     Known(u64),
     /// It is a work in the background, with this number.
     Work(u64),
+    /// This function has to give `true`: `until`.
+    Until(Rc<Closure>),
     /// The next frame of the display.
     Frame {
         /// The time of the call.

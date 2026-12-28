@@ -160,6 +160,10 @@ pub struct Runtime {
     ready: VecDeque<Rc<Task>>,
     /// The same for the code of a test itself.
     ready_outside: VecDeque<Rc<Task>>,
+    /// Those that wait with `until`, the ones that have waited longest first.
+    held: Vec<Rc<Task>>,
+    /// How many of them have gone on since the turn began to settle.
+    let_go: u32,
     wanted_focus: Option<(Option<Str>, Option<Rc<Scope>>)>,
 
     // Time and operations
@@ -398,6 +402,8 @@ impl Runtime {
             has_worked: false,
             ready: VecDeque::new(),
             ready_outside: VecDeque::new(),
+            held: Vec::new(),
+            let_go: 0,
             wanted_focus: None,
             time: 0.0,
             last_frame: 0.0,

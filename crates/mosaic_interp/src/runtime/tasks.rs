@@ -18,6 +18,9 @@ use crate::task::{Body, First, Pending, State, Task, Told};
 use crate::value::{identical_in, unchanged};
 use crate::{Closure, Trap, Value};
 
+/// How many tasks may go on in one turn because their `until` holds.
+const MOST_LET_GO: u32 = 10_000;
+
 impl Runtime {
     /// Calls an `async` function that nobody awaits. It runs until it ends or waits.
     pub(crate) fn start_task(
@@ -179,6 +182,34 @@ impl Runtime {
         self.check_owner(task)
     }
 
+    /// Lets the task go on that has waited longest of those whose `until` holds. False if there is none.
+    pub(super) fn let_go(&mut self) -> Result<bool, Trap> {
+        for at in 0..self.held.len() {
+            let holds = match &*self.held[at].pending.borrow() {
+                Some(Pending::Until(holds)) => holds.clone(),
+                _ => continue,
+            };
+            if !self
+                .call_closure(&holds, &mut [], &mut Outside::Nothing)?
+                .as_bool()
+            {
+                continue;
+            }
+            if self.let_go == MOST_LET_GO {
+                return Err(self.endless(
+                    "tasks that wait with `until` let each other go on, again and again",
+                ));
+            }
+            self.let_go += 1;
+            self.has_worked = true;
+            let task = self.held.remove(at);
+            task.pending.take();
+            self.resume(&task, Some(Value::Void))?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     /// Notes what a task waits for outside of the program.
     pub(crate) fn begin_waiting(
         &mut self,
@@ -225,6 +256,10 @@ impl Runtime {
                     }
                 }
             },
+            Wait::Until(holds) => {
+                self.held.push(task.clone());
+                Pending::Until(holds)
+            }
             Wait::Operation(request, finish) => {
                 let id = OperationId(number);
                 self.platform.start(id, request)?;
@@ -239,6 +274,9 @@ impl Runtime {
             Pending::Timer(number) => self.timers.remove(*number),
             Pending::Work(number) => self.drop_work(*number),
             Pending::Known(number) => self.known.retain(|(other, ..)| other != number),
+            Pending::Until(_) => self
+                .held
+                .retain(|task| task.state.get() != State::Cancelled),
             Pending::Frame { .. } => self
                 .frame_waiters
                 .retain(|task| task.state.get() != State::Cancelled),

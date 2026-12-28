@@ -1,4 +1,4 @@
-//! Waiting for the first of several works, and for one with a limit.
+//! Waiting for the first of several works, for one with a limit, and until something holds.
 
 /// Starts the works and gives what the first one gives that ends. The others are cancelled: their `defer`s run before the code goes
 /// on here.
@@ -38,4 +38,20 @@ export async func within<T>(limit: Duration, work: async () -> T) -> T? needs { 
   },
 )
 
+/// Goes on as soon as `holds` gives `true`, at once if it does already. It is asked again whenever something may have changed.
+///
+/// ```mosaic
+/// import std.tasks.{until}
+///
+/// await until(() => !is_saving)
+/// is_saving = true
+/// ```
+///
+/// Of several that wait, only one goes on at a time, the one that has waited longest. So what it waited for still holds on the next
+/// line. What holds only in the middle of a handler isn't seen.
+export async func until(holds: () -> bool) needs {} {
+  if !holds() { await until_holds(holds) }
+}
+
+async intrinsic func until_holds(holds: () -> bool) needs {}
 async intrinsic func first_of<T>(works: List<async () -> T>) -> T needs {}

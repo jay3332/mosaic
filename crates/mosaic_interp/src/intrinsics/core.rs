@@ -22,6 +22,10 @@ pub(super) const TABLE: &Table = &[
     ("testclock.now", Now(now)),
     ("testclock.skip", Now(skip)),
     ("testclock.sleep", Later(sleep)),
+    (
+        "until_holds",
+        Later(|_, args| Ok(Wait::Until(args[0].as_func().clone()))),
+    ),
     ("zone_offset", Now(zone_offset)),
 ];
 
