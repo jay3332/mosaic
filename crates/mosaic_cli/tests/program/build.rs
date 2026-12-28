@@ -481,10 +481,7 @@ fn takes_scripts_of_packages_along() {
     assert!(read("packages/licenses.txt").contains("kit 0.3.0"));
 
     // Files are beside the module, and not at the top of the package.
-    folder.write(
-        "src/main.mos",
-        &main.replace("./say.js", "./kit/src/say.js"),
-    );
+    folder.write("src/main.mos", main.replace("./say.js", "./kit/src/say.js"));
     let ran = folder.run(&["build", "-t", "web"]);
     assert_ne!(ran.code, Some(0), "{}", ran.out);
     assert!(ran.err.contains("`./../kit/src/say.js`"), "{}", ran.err);
