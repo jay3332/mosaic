@@ -455,6 +455,7 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `drop` of files and text | `onDrop(n0, items => …)` | the `List<DropItem>` |
 | `drop` of what is carried | `takes(n0, 5, 7, (item, before) => …)` | see below |
 | `change` of a `Scroll` | `onScroll(n0, p => …)` | the `ScrollPosition` |
+| `pull` of a `Scroll` | `onPull(n0, p => …)` | the `Pull` |
 | `resize`, `appear`, `disappear` | `watchSize`, `mount`, `gone` | |
 
 If only a part of `Pointer` is used, take that part: `placeOf(e, n0)`, `e.shiftKey`.

@@ -637,6 +637,20 @@ export const scrollBy = (el, by) => {
   }
   rest();
 };
+/** Pulls with a finger. A browser says so with events of its own for pointers and for touches, and not every one has a `TouchEvent` to make. */
+export const pullBy = (el, by) => {
+  const [x, y, target] = reach(el);
+  const point = (type, y, more) => mouse(type, [x, y, target], { pointerId: 2, pointerType: 'touch', ...more });
+  const touch = (type, ...at) => {
+    const e = new Event(type, { bubbles: true, cancelable: true, composed: true });
+    e.touches = at.map(y => ({ identifier: 0, target, clientX: x, clientY: y }));
+    target.dispatchEvent(e);
+    rest();
+  };
+  point('pointerdown', y, { buttons: 1, pressure: .5 }), touch('touchstart', y);
+  for (let i = 1; i <= 10; i++) point('pointermove', y + by * i / 10, { button: -1, buttons: 1 }), touch('touchmove', y + by * i / 10);
+  point('pointerup', y + by), touch('touchend');
+};
 export const focusHere = el => {
   viewOf(el);
   if (focusables([el])[0] !== el || !isShown(el) || behind()(el)) unreachable(el, "can't have the focus");

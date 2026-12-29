@@ -169,6 +169,7 @@ const USES: &[Use] = {
             name: "scrolling",
             functions: &[
                 "onScroll",
+                "onPull",
                 "stickToEnd",
                 "placeScroll",
                 "onPressed",

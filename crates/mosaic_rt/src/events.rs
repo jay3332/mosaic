@@ -142,6 +142,10 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
             drop(unsafe { take(name) });
             result
         }
+        EventData::Pull { distance, let_go } => f(at(&abi::Pull {
+            distance: f64::from(*distance),
+            let_go: *let_go,
+        })),
         EventData::Drop(items) => {
             let list = drop_items(items);
             let result = f(at(&list));
