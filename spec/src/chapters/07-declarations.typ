@@ -152,7 +152,7 @@ Every other exported item of the standard library belongs to exactly one #term[p
 #table(
   columns: (auto, 1fr, 2.2fr),
   table.header[Module][What is in it][Names],
-  [`std.app`], [What the program itself can say and hear], [`Fidelity` `Optimize` `Problem` `ShareResult`],
+  [`std.app`], [What the program itself can say and hear], [`Fidelity` `Leaving` `Optimize` `Problem` `ShareResult`],
   [`std.binary`], [Bytes, and values as bytes], [`Binary` `BinaryError` `ByteOrder` `Bytes` `decode` `encode` `encode_items` `Reader` `size`],
   [`std.cli`], [Programs for the command line], [`cli` `CliView` `Ink` `parse` `show` `TestCli`],
   [`std.code`], [Programs as text in colors], [`CodeKind` `CodePart` `language_name` `parts`],

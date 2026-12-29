@@ -71,6 +71,9 @@ They follow the rules of [`on stop`](../../spec/src/chapters/14-execution.typ), 
 | `router.leave(way)` | Goes there. Nobody is asked |
 
 ```mosaic
+import std.app.{Leaving}
+import std.ui.{Button, Dialog}
+
 component Holder {
   consume router, window
   state asks = false

@@ -50,6 +50,9 @@ app Routes {
 
 /// A page that asks before it is left, until its button is pressed.
 const ASKS: &str = r#"
+import std.app.{Leaving}
+import std.ui.{Button}
+
 component Home { Column { Text("home"); Text("write", role: .link, href: "/write") } }
 component Write {
   consume router
@@ -84,6 +87,8 @@ app Asks {
 
 /// Two lists below each other, each with a head that stays.
 const HEADS: &str = r#"
+import std.ui.{Button}
+
 component Part {
   property name: string
   state clicks = 0
@@ -104,6 +109,8 @@ app Heads {
 "#;
 
 const LONG: &str = r#"
+import std.ui.{Button}
+
 component Main {
   state clicks = 0
   Scroll(id: "box", height: 100%) {
