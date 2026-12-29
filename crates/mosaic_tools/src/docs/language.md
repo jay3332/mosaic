@@ -910,6 +910,9 @@ component Portrait {
 A text that people read, in every language of the program and with its plural forms. In the program it is a `string`. The other languages are in files such as `languages/de.toml`: `"$count files" = { one = "$count Datei", other = "$count Dateien" }`. `mosaic languages` makes them, and `mosaic docs references/translating.md` tells all about them.
 
 ```mosaic
+import std.locale.{Words}
+import std.ui.{Heading}
+
 component Folder {
   property title: Words
   property count: int

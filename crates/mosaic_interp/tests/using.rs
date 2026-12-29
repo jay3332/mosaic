@@ -233,6 +233,7 @@ test "a component" {
   let view = render App()
   view.find(.button).click()
 }
+import std.ui.{Button}
 "#;
     let program = Rc::new(common::lower(source));
     let stop = |test: usize| {

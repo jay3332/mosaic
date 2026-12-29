@@ -1007,6 +1007,7 @@ func l(xs: List<Sale>) -> List<Sale> = xs.sorted(by: x => -x.day)
 func m(xs: List<Sale>) -> List<Sale> = xs.sorted(x => -x.name).take(2)
 func n(xs: List<Sale>) -> List<Sale> = xs.sorted(by: x => -x.amount)
 func o(xs: List<Sale>) -> List<Sale> = xs.sorted_with((a, b) => a.day > b.day)
+import std.time.{Date}
 >> call.unknown_name 2:66 `descending`: `sorted` has no parameter `descending`
 >>   note: it puts the smallest first, and `reversed()` turns a list around
 >>   fix (likely): use `reversed()` after it: 2:64 `, descending: true` -> ``, 2:83 `` -> `.reversed()`
@@ -1071,6 +1072,7 @@ component Page {
   state n = 0
   Button("a", on click { func more() { n += 1 }; more() })
 }
+import std.ui.{Button}
 >> syntax.local_function 4:5 `func`: a function inside a function is a value with its own copy of `self`, so it can't change it
 >>   3:17 `read`: `self` belongs to this function
 >>   note: a `mutating func` beside this one can change it
@@ -1105,6 +1107,7 @@ component Page {
   computed choices: List<string?> = [none].concat(ids.map(id => id))
   Select(options: choices, value: bind chosen, label: "Who", name: id => id ?? "Everybody")
 }
+import std.ui.{Select}
 >> type.mismatch 1:81 `ids`: this is a `List<string>`, and a `List<string?>` is expected
 >>   note: only a value itself is converted, not what is inside of it
 >>   fix (likely): convert each item: 1:81 `ids` -> `ids.map(x => x)`

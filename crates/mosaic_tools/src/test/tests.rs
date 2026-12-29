@@ -244,6 +244,7 @@ test "adds" {
   let view = render Total()
   view.find(.button, "Add").click()
 }
+import std.ui.{Button}
 "#;
     workspace.set_modules(&[("a.mos", code)]);
     let tested = run(&workspace, None, None).expect("it has no errors");

@@ -55,6 +55,7 @@ component Shown {
   }
 }
 app A { window Main { Shown() } }
+import std.ui.{Button}
 # file: languages/de.toml
 >> warning language.plain 5:57 `"Address"`: this text is shown, but it isn't translated
 >>   5:84 `"Payment"`: this one too
@@ -103,6 +104,7 @@ component Shown {
   }
 }
 app A { window Main { Shown() } }
+import std.locale.{Words}
 # file: languages/de.toml
 "Files" = "Dateien"
 
@@ -185,6 +187,7 @@ component Shown {
   }
 }
 app A { window Main { Shown() } }
+import std.time.{Date}
 # file: languages/de.toml
 "$price kg" = "$price kg"
 "Due ${day}" = "Fällig am ${day}"

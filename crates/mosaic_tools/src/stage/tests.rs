@@ -469,7 +469,7 @@ export component A {
 component Around {
   property children: View
   Column { children }
-}
+}\nimport std.ui.{TextField}
 ";
     let small = workspace(&[("main.mos", source)]);
     let mut stage = open_one(&small, "A", &[]);
@@ -491,7 +491,7 @@ export component A {
     TextField(label: \"Name\", value: bind name)
     Checkbox(label: \"Agreed\", value: true, on change(_) {})
   }
-}
+}\nimport std.time.{Date}\nimport std.ui.{Checkbox, DateField, TextField}
 ";
     let small = workspace(&[("main.mos", source)]);
     let mut stage = open_one(&small, "A", &[]);

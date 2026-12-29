@@ -2300,6 +2300,7 @@ app Sums {
   window Main { App() }
   on stop(problem) { storage.set("at", problem.place) }
 }
+import std.ui.{Button}
 "#;
     let project = Project::single("app.mos", source);
     let program = Rc::new(compile(&project, &MonoOptions::app()));
