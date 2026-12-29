@@ -23,6 +23,9 @@ typedef struct mos_foreign_data {
   uint32_t above_count, top_count, above_room;
   bool is_marked; // while one above it is closed
   struct mos_foreign_data *next; // the same
+#if defined(MOS_THREADS)
+  uint64_t maker; // the first line of the work that made it, or 0
+#endif
 } *mos_foreign;
 
 mos_foreign mos_foreign_new(void *handle, void (*close)(void *handle)); // `handle` isn't null
@@ -50,6 +53,7 @@ void *mos_foreign_take(mos_foreign f, mos_at at);
 // Works in the background on other threads. One that can call foreign functions has a line of its own, for the handles that it makes, and the lines at
 // the top of those that it gets, so nobody else uses one of them until it has ended.
 extern MOS_PER_THREAD uint64_t mos_work_line; // one of the work which runs on this thread, or 0
+void mos_foreign_leave(uint64_t line); // closes what the work with this first line has made and nobody gets
 uint64_t mos_foreign_new_line(void); // only on the thread of the program, as the next one
 #endif
 struct mos_pack;

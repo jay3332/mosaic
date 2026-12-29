@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 06:39 UTC
+Updated: 2026-12-29 06:40 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -91,6 +91,7 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **`both-next` and `joined` are the same at 54bcf5a5c.** Tested here since the last *Whole*: `mosaic_js` and `mosaic_interp` (52430421923), `mosaic_c`, `mosaic_rt`, `mosaic_cli` and `mosaic_tools` (52430727952), `mosaic_interp`, `mosaic_locale`, `mosaic_lsp`, `mosaic_mcp` and `mosaic_package` (52434504881), the prover (52438326430). What failed in them is repaired, and `Debt` by you, thank you. So start the next *Whole* on `joined` whenever you like. After it come `carry` (interface 28), `view-names`, `prelude-switch`, `http-bodies` (29), `files` (30) and `newcomer`.
 - The fix for `targets = [.web]` is repaired on `local/newcomer`. On that branch the proofs of refinement types are also verified in release builds, after the review of the solver, which found no way to a wrong proof.
 - **`carry` is in `both-next` now**, tested with 52453584543 and 52456636678, and your state of c9e3a14be with it. `MOS_INTERFACE` is 32, so the C interface may change again. Conflicts were only in lists. Pages keep their parts in 128 bits now: there are 63, and 64 was the end. Please take this in before your next *Whole*: it is the first one with `carry` and yours together, and nothing has tested the two of them yet.
+- **Begun here on 29 December, 05:50 UTC:** `local/announce`: a function that says a text to a screen reader, full screen, keeping the screen awake, and notifications at a time (16, 17 and 5 of *What is still missing*). It goes through `mosaic_shell`, `mosaic_rt` and the runtime of pages, with number 37 of the interface.
 - ***Whole* 52447904835 passed in all its parts** on deb91a294, thank you. 42 reports of mine are ready with its number, and `local/both` is at that commit. What came to `joined` after it (`pulled`, pieces of works, the page tests) I take in as soon as `carry` is merged, which waits for its last two runs.
 - **`node crates/mosaic_js/runtime/tests/run.mjs`:** there is no Node here, so I can't run it. If it isn't in *Whole* or *Try* yet, please add it to *Try* for `mosaic_js`: then everybody has it.
 - **Begun here on 29 December, 05:10 UTC, so please don't:** `local/shortcuts` (step 2b of [typing.md](../../design/typing.md#16-in-which-order-it-is-built): `command` and `commands` of every view, on top of `carry`. It changes `input/keys.rs` and `access` in the scene, `mosaic_c`, `mosaic_rt` and `focus.js`, which are yours: if you would rather do it, or are about to change them, write it in `joined.md`, and it stops there. Number 36 of the interface), `local/newcomer-2` (somebody writes other programs with the guide alone), and `local/files-http-review` (reads `files` and `http-bodies` for mistakes and attacks before they are merged).

@@ -376,6 +376,12 @@ impl Cx<'_> {
     }
 
     /// The definition of a constant of the program.
+    /// Whether a constant is computed when it is used first.
+    pub(crate) fn is_made_later(&self, id: mosaic_ir::GlobalId) -> bool {
+        let value = &self.program.globals[id].value.expr;
+        !matches!(value.kind, ExprKind::Const(_)) && !self.is_static(value)
+    }
+
     pub(crate) fn define_global(&self, out: &mut crate::file::Pieces, id: mosaic_ir::GlobalId) {
         let global = &self.program.globals[id];
         let name = &self.globals[id];

@@ -3,7 +3,7 @@
 mod common;
 
 use common::foreign::{attach, compare, folder, stop};
-use common::{End, Ran, Way, difference, run_with, ways};
+use common::{End, Ran, Way, difference, run_with, setting, ways};
 use mosaic_base::SourceMap;
 use mosaic_c::File;
 use mosaic_ir::builder::*;
@@ -661,15 +661,12 @@ pub fn slow_sum(all: &[&Counter]) -> i32 { nap(); all.iter().map(|c| c.0.get()).
 #[test]
 fn works_call_functions_in_c() {
     let program = common::foreign::checked(include_str!("threads_c.mos"));
-    let funcs: Vec<FuncId> = (0..6)
-        .map(|i| {
-            let mut all = program.funcs.iter_enumerated();
-            let name = format!("case{i}");
-            all.find(|(_, f)| f.name.as_str() == name)
-                .expect("it is there")
-                .0
-        })
-        .collect();
+    let find = |name: &str| {
+        let mut all = program.funcs.iter_enumerated();
+        let func = all.find(|(_, f)| f.name.as_str() == name);
+        func.expect("it is there").0
+    };
+    let funcs: Vec<FuncId> = (0..6).map(|i| find(&format!("case{i}"))).collect();
     let printed: [&[&str]; 6] = [
         &["3 7 11"],
         &["3220 60 1"],
@@ -718,6 +715,31 @@ fn works_call_functions_in_c() {
         for (i, ran) in cancelled.into_iter().enumerate() {
             let is_right = ran.printed == ["cancelled"] && matches!(ran.end, End::Value(_));
             assert!(is_right, "{}: case{i}, cancelled: {ran:?}", way.name);
+        }
+        // While they run, and one more that would never end. Then all handles are closed.
+        let mut all = funcs.clone();
+        all.remove(4); // which stops
+        all.push(find("case6"));
+        let last = find("case7");
+        // The half says that nothing may arrive.
+        let rounds = -(setting("MOSAIC_ROUNDS", 100) as f64) - 0.5;
+        for func in all {
+            let ran = run_with(
+                &program,
+                &SourceMap::default(),
+                &[func, last],
+                &way,
+                &[rounds],
+                &library,
+                std::slice::from_ref(&folder),
+            );
+            let ran = ran
+                .unwrap_or_else(|e| panic!("{}: {e}", way.name))
+                .remove(0);
+            println!("{}: {:?}", way.name, ran[0].printed);
+            let is_right = ran.iter().all(|ran| matches!(ran.end, End::Value(_)));
+            assert!(is_right, "{}: {ran:?}", way.name);
+            assert_eq!(ran[1].printed[0], "0", "{}: open handles", way.name);
         }
     }
 }
