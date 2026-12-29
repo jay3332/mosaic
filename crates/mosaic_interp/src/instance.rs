@@ -5,7 +5,7 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::fmt;
 use std::rc::{Rc, Weak};
 
-use mosaic_base::Idx;
+use mosaic_base::{Idx, Span};
 use mosaic_ir::{BlockId, CellId, CompId, ContextId, FuncId, ServiceId};
 
 use crate::Value;
@@ -342,6 +342,21 @@ impl Scope {
             at = outer;
         }
         at
+    }
+
+    /// Where the component is called that it belongs to, and the components around those calls, the innermost first.
+    pub(crate) fn calls(self: &Rc<Self>) -> Vec<Span> {
+        let mut calls = Vec::new();
+        let mut scope = Some(self);
+        while let Some(at) = scope {
+            let inst = at.instance().inst.as_ref();
+            let Some(root) = inst.and_then(|inst| inst.root.as_ref()) else {
+                break;
+            };
+            calls.extend(root.usage.as_ref().map(|usage| usage.span));
+            scope = root.site.as_ref();
+        }
+        calls
     }
 
     /// What only the whole instance has.

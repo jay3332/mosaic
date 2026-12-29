@@ -105,14 +105,26 @@ ways! {
     own_index,
     /// A function value is called twice, and reads a state that has changed in between.
     function_values,
+    /// The same, but the function value is handed to a function, or is in a struct whose own function or function of a trait calls it. Or a
+    /// function that changes a state is handed on in one of these ways.
+    handed_on,
+    /// A function of the component changes a state by another function under another name: `let act = clear; act()`.
+    other_names,
     /// Another function with the same name is called: `n.pick(x: 1)` and `n.pick(y: 1)`.
     same_names,
     /// A function of a trait, which the base type has, gives a `Self`.
     traits,
     /// `clamp` gets a number that is none, and has only one end.
     clamps,
-    /// The code of `exit` runs once more when its view leaves, because the `if` around it doesn't hold any more.
+    /// The code of `exit` runs once more when its view leaves, because the `if` around it doesn't hold any more. The handler of `disappear`
+    /// runs then too.
     exits,
+    /// A handler waits, and what it knew has changed when it goes on.
+    waits,
+    /// A function gives views, or a lambda does for a component, and its parameter gets another value while they are there.
+    view_functions,
+    /// The same with a component and its property. Or all code is in such a component, whose events ask its owner to change something.
+    properties,
     /// A handler changes a state and then reads a `let` of the view, which keeps what the views were updated with last.
     view_names,
     /// While the views are updated, a state is changed before what follows in the same block: by the handler of `disappear`, by the

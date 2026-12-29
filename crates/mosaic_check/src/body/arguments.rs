@@ -57,7 +57,7 @@ impl<'a> Body<'_, 'a> {
                     let found = sig.params.iter().position(|p| p.name == name.name);
                     let Some(found) = found else {
                         *failed = true;
-                        self.unknown_argument(sig, name, &by);
+                        self.unknown_argument(sig, name, &by, given);
                         continue;
                     };
                     found
@@ -346,8 +346,17 @@ impl<'a> Body<'_, 'a> {
         );
     }
 
-    fn unknown_argument(&mut self, sig: &Sig, name: Ident, given: &[Option<Span>]) {
+    fn unknown_argument(
+        &mut self,
+        sig: &Sig,
+        name: Ident,
+        given: &[Option<Span>],
+        call: Given<'a>,
+    ) {
         if let Some(diagnostic) = self.motion_of_property(sig, name) {
+            return self.report(diagnostic);
+        }
+        if let Some(diagnostic) = self.sorted_downwards(sig, name, call) {
             return self.report(diagnostic);
         }
         let free = sig.params.iter().zip(given).filter(|(_, g)| g.is_none());

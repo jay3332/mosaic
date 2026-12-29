@@ -153,3 +153,86 @@ func shown(mood: Mood, name: string?) -> string = "$mood$name"
 >>   fix (likely): use the name of the case: 9:53 `mood` -> `{mood.name}`
 >> type.not_describable 9:58 `name`: a `string?` can be `none`, which has no text
 >>   note: `??` gives a value for that case: `${x ?? …}`
+
+## a member behind the name in a text that has no braces
+struct Album { name: string, tracks: List<string>, by: Artist?, size: (int, int) }
+struct Artist { name: string; func called(shout: bool = false) -> string = if shout { name.upper() } else { name } }
+struct Version { major: int, note: string }
+extend Version: Describable { func describe() -> string = "v$major" }
+enum Mood { case calm; case busy }
+extend Album { func about() -> string = "$self.name by $by.name" }
+func price(cents: int, code: string) -> string = "$cents.text() of $cents.money(\"EUR\") or $cents.money($code)"
+func long(cents: int) -> string = """
+  $cents.money("EUR")
+  """
+func album(a: Album, artist: Artist, mood: Mood) -> string = "$a.name, $artist.name.count, $artist.called(shout: true), $a.size.0, $mood.name"
+func lists(names: List<string>, rows: List<Album>, ages: Map<string, int>) -> string = "$names.count people, $names[0], $rows.count, $rows[0].name, $ages[\"a\"] $names.first"
+func version(v: Version, name: string) -> string = "$v.major, $v.note.count, $name.count letters, $name.upper()"
+func parts(a: Album) -> string = "$a.tracks and $a.by"
+>> type.not_describable 6:43 `self`: an `Album` has no text
+>>   note: `$self` ends with the name, so `.name` is plain text
+>>   fix (certain): write `${self.name}`: 6:43 `self.name` -> `{self.name}`
+>> type.not_describable 6:57 `by`: an `Artist?` can be `none`, which has no text
+>>   note: `$by` ends with the name, so `.name` is plain text
+>>   note: `${by?.name ?? …}` takes both, and says what is shown for `none`
+>> warning syntax.interpolation 7:57 `.text()`: `.text()` is plain text here, because `$cents` ends with the name
+>>   fix (likely): write `${cents.text()}`: 7:52 `cents.text()` -> `{cents.text()}`
+>> warning syntax.interpolation 7:74 `.money(\"EUR\")`: `.money(\"EUR\")` is plain text here, because `$cents` ends with the name
+>>   fix (likely): write `${cents.money("EUR")}`: 7:69 `cents.money(\"EUR\")` -> `{cents.money("EUR")}`
+>> warning syntax.interpolation 7:99 `.money($code)`: `.money($code)` is plain text here, because `$cents` ends with the name
+>>   fix (likely): write `${cents.money(code)}`: 7:94 `cents.money($code)` -> `{cents.money(code)}`
+>> warning syntax.interpolation 9:9 `.money("EUR")`: `.money("EUR")` is plain text here, because `$cents` ends with the name
+>>   fix (likely): write `${cents.money("EUR")}`: 9:4 `cents.money("EUR")` -> `{cents.money("EUR")}`
+>> type.not_describable 11:64 `a`: an `Album` has no text
+>>   note: `$a` ends with the name, so `.name` is plain text
+>>   fix (certain): write `${a.name}`: 11:64 `a.name` -> `{a.name}`
+>> type.not_describable 11:73 `artist`: an `Artist` has no text
+>>   note: `$artist` ends with the name, so `.name.count` is plain text
+>>   fix (certain): write `${artist.name.count}`: 11:73 `artist.name.count` -> `{artist.name.count}`
+>> type.not_describable 11:93 `artist`: an `Artist` has no text
+>>   note: `$artist` ends with the name, so `.called(shout: true)` is plain text
+>>   fix (likely): write `${artist.called(shout: true)}`: 11:93 `artist.called(shout: true)` -> `{artist.called(shout: true)}`
+>> type.not_describable 11:122 `a`: an `Album` has no text
+>>   note: `$a` ends with the name, so `.size.0` is plain text
+>>   fix (certain): write `${a.size.0}`: 11:122 `a.size.0` -> `{a.size.0}`
+>> type.not_describable 11:133 `mood`: a `Mood` has no text
+>>   note: `$mood` ends with the name, so `.name` is plain text
+>>   fix (certain): write `${mood.name}`: 11:133 `mood.name` -> `{mood.name}`
+>> type.not_describable 12:90 `names`: a `List<string>` has no text
+>>   note: `$names` ends with the name, so `.count` is plain text
+>>   fix (certain): write `${names.count}`: 12:90 `names.count` -> `{names.count}`
+>> type.not_describable 12:111 `names`: a `List<string>` has no text
+>>   note: `$names` ends with the name, so `[0]` is plain text
+>>   fix (likely): write `${names[0]}`: 12:111 `names[0]` -> `{names[0]}`
+>> type.not_describable 12:122 `rows`: a `List<Album>` has no text
+>>   note: `$rows` ends with the name, so `.count` is plain text
+>>   fix (certain): write `${rows.count}`: 12:122 `rows.count` -> `{rows.count}`
+>> type.not_describable 12:135 `rows`: a `List<Album>` has no text
+>>   note: `$rows` ends with the name, so `[0].name` is plain text
+>>   fix (likely): write `${rows[0].name}`: 12:135 `rows[0].name` -> `{rows[0].name}`
+>> type.not_describable 12:150 `ages`: a `Map<string, int>` has no text
+>>   note: `$ages` ends with the name, so `[\"a\"]` is plain text
+>>   note: `${ages["a"] ?? …}` takes both, and says what is shown for `none`
+>> type.not_describable 12:163 `names`: a `List<string>` has no text
+>>   note: `$names` ends with the name, so `.first` is plain text
+>>   note: `${names.first ?? …}` takes both, and says what is shown for `none`
+>> warning syntax.interpolation 13:55 `.major`: `.major` is plain text here, because `$v` ends with the name
+>>   fix (likely): write `${v.major}`: 13:54 `v.major` -> `{v.major}`
+>> warning syntax.interpolation 13:65 `.note.count`: `.note.count` is plain text here, because `$v` ends with the name
+>>   fix (likely): write `${v.note.count}`: 13:64 `v.note.count` -> `{v.note.count}`
+>> warning syntax.interpolation 13:83 `.count`: `.count` is plain text here, because `$name` ends with the name
+>>   fix (likely): write `${name.count}`: 13:79 `name.count` -> `{name.count}`
+>> warning syntax.interpolation 13:104 `.upper()`: `.upper()` is plain text here, because `$name` ends with the name
+>>   fix (likely): write `${name.upper()}`: 13:100 `name.upper()` -> `{name.upper()}`
+>> type.not_describable 14:36 `a`: an `Album` has no text
+>>   note: `$a` ends with the name, so `.tracks` is plain text
+>>   note: `${a.tracks}` takes both, but a `List<string>` has no text either
+>> type.not_describable 14:50 `a`: an `Album` has no text
+>>   note: `$a` ends with the name, so `.by` is plain text
+>>   note: `${a.by ?? …}` takes both, and says what is shown for `none`
+
+## a text behind the name in a text
+struct Version { major: int, note: string }
+extend Version: Describable { func describe() -> string = "v$major" }
+func files(name: string, v: Version, n: int) -> List<string> =
+  ["Hello $name.", "$name.Next", "$name.png", "$name.count", "in $name.count.txt or $name.count/a", "$v.zip", "$n.", "$n.5", "$n...", "$n.text", "${name}.upper()", "$name.upper", "\$n.text()", "${n}.text()"]

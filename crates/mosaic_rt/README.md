@@ -162,10 +162,10 @@ cargo test -p mosaic_rt --features test-host
 
 They build C programs with the first of `clang`, `cc` and `gcc`. They use `valgrind`, `Xvfb`, `xdotool` and the Python bindings of AT-SPI when these are installed, and say so when not. With `test-host` the tests of the core in `mosaic_c` run with the real scene behind them, and must print the same as with the one that they bring along. `MOSAIC_ACCEPT=1` writes the files in `tests/expected` anew.
 
-The web needs a browser and a library for WebAssembly, so its test is by hand. It types and clicks in a page, and compares what it shows with the picture of the same program and script for Linux:
+The web needs a browser and a library for WebAssembly, so its test is a script of its own, which *Build* runs on GitHub (alone with `-f only=page`). It types and clicks in a page, and compares what it shows with the picture of the same program and script for Linux:
 
 ```sh
-node crates/mosaic_rt/tests/web.mjs todo.wasm todo.png /path/to/chrome
+crates/mosaic_rt/tests/web.sh /path/to/chrome
 ```
 
 What has run where, up to now:

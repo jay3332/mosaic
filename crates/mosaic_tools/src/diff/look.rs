@@ -168,9 +168,9 @@ pub(super) fn compare(old: &mut Stage, new: &mut Stage, with: With) -> Both {
             if from != to {
                 let mut found = Found::whole(What::Stop, "stops", from, to);
                 let place = |stage: &mut Stage| {
-                    let span = stage.session().stopped()?.span();
-                    // Something without a place in the program has an empty one.
-                    span.filter(|span| *span != Span::default())
+                    let trap = stage.session().stopped()?.clone();
+                    let (span, _) = trap.places(|span| stage.is_own(span))?;
+                    Some(span)
                 };
                 found.at = match is {
                     Some(_) => place(new).map(At::New),

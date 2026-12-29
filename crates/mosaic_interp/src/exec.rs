@@ -21,6 +21,7 @@ use crate::context::Outside;
 use crate::instance::Scope;
 use crate::runtime::Runtime;
 use crate::stack::{Frame, window};
+use crate::task::Body;
 use crate::value::{equal, equal_or_shared, identical, identical_at_a_look};
 use crate::{Code, Fields, List, Trap, Value};
 
@@ -46,12 +47,44 @@ impl Runtime {
             return Err(trap);
         }
         self.count_entry();
-        let result = self.run_frames(outside);
+        let mut result = self.run_frames(outside);
         self.count_exit();
-        if result.is_err() {
+        if let Err(trap) = &mut result {
+            self.say_callers(trap, depth);
             self.stack.unwind(depth);
         }
         result
+    }
+
+    /// Notes who has called the code that stopped, of the calls above `depth`. The place in the last one is known.
+    #[cold]
+    #[inline(never)]
+    fn say_callers(&self, trap: &mut Trap, depth: usize) {
+        let mut call = |chunk: &Chunk, op: Pc| {
+            if let Some(span) = chunk.spans.get(op as usize) {
+                trap.called_at(*span);
+            }
+        };
+        let frames = self.stack.frames.get(depth..).unwrap_or_default();
+        for frame in frames.iter().rev().skip(1) {
+            call(&frame.chunk, frame.pc.wrapping_sub(1));
+        }
+        let Some(first) = frames.first() else {
+            return;
+        };
+        let mut task = first.task.clone();
+        while let Some(called) = task {
+            task = called.awaiters.borrow().first().cloned();
+            if let Some(waiting) = &task
+                && let Body::Code(saved) = &*waiting.body.borrow()
+            {
+                // It goes on with the same instruction, which looks again whether the call has ended.
+                call(&saved.chunk, saved.pc);
+            }
+        }
+        if let Some(scope) = &first.scope {
+            trap.shown_at(|| scope.calls());
+        }
     }
 
     #[allow(clippy::too_many_lines)]
@@ -858,7 +891,8 @@ impl Runtime {
             self.push(chunk, None, &captures, &mut [], (0, 0));
         }
         let chunk = self.stack.frames[0].chunk.clone();
-        if let Err(trap) = self.run_frames(&mut Outside::Nothing) {
+        if let Err(mut trap) = self.run_frames(&mut Outside::Nothing) {
+            self.say_callers(&mut trap, 0);
             self.stack.unwind(0);
             return Err(trap);
         }

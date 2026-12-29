@@ -14,6 +14,15 @@ fn the_page_keeps_the_answers() {
         text.contains("The questions for a person are in audit.md\n"),
         "{text}"
     );
+    assert!(
+        text.contains("wrote audit.md and audit.json into the package. Keep `audit.md` with"),
+        "{text}"
+    );
+    let text = folder.run(&["audit"]).ended(0);
+    assert!(
+        !text.contains("wrote "),
+        "nothing has changed, but it says:\n{text}"
+    );
     let page = folder.read("audit.md");
     let (before, after) = page.split_once("### 2.4.2 ").expect("a question");
     let after = after.replacen("Answer:", "Answer: yes, Ada Lovelace, 2027-01-31", 1);
@@ -68,5 +77,6 @@ fn a_file_alone_gets_no_page() {
     let folder = Folder::new(&[("hello.mos", MAIN)]);
     let text = folder.run(&["audit", "hello.mos"]).ended(0);
     assert!(text.contains(" for hello, 1 state tried, "), "{text}");
+    assert!(!text.contains("wrote "), "{text}");
     assert!(!folder.path().join("audit.md").exists());
 }

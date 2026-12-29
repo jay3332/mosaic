@@ -271,7 +271,7 @@ impl Checker<'_> {
     }
 
     /// How [`Terms`](crate::refine::Terms) write a field of a type, and the type that it was declared with.
-    fn field_at(&self, ty: TyId, i: u32) -> Option<(Symbol, TyId)> {
+    pub(super) fn field_at(&self, ty: TyId, i: u32) -> Option<(Symbol, TyId)> {
         match self.kind(ty) {
             Ty::Struct(id, _) => {
                 let field = self.program.structs[*id].fields.get(i as usize)?;

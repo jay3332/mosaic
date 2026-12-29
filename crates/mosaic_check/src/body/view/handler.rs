@@ -75,7 +75,7 @@ impl<'a> Body<'_, 'a> {
         frame.must_wait = waits.waits && guarded.is_empty();
         frame.params = types.len() as u32;
         frame.handler = Some(brings(event, types, first));
-        self.states_changed();
+        self.begins_later();
         let code = self.apart(|b| {
             b.scoped(|b| {
                 if !guarded.is_empty() {

@@ -6,6 +6,7 @@ use mosaic_paint::IRect;
 
 use super::problems::{Found, ProblemKind};
 use super::sight::{Sight, union};
+use crate::access::paragraph;
 use crate::node::Content;
 
 /// So much may be beyond an edge, for rounding.
@@ -50,6 +51,46 @@ pub(super) fn cut_texts(sight: &Sight<'_>, out: &mut Vec<Found>) {
             out.push(Found::new(ProblemKind::CutText, n, by, 0.0).with(cutter));
         }
     }
+}
+
+/// Finds words that go on in the next line, because the text is too narrow for them.
+pub(super) fn broken_words(sight: &Sight<'_>, out: &mut Vec<Found>) {
+    for n in 0..sight.all.len() {
+        let seen = &sight.all[n];
+        let node = sight.node(n);
+        let Content::Text(text) = &node.content else {
+            continue;
+        };
+        if seen.lines.is_empty() || seen.is_moving {
+            continue;
+        }
+        let block = text.block.paragraph.borrow();
+        let mut broken = block.broken_words().peekable();
+        if broken.peek().is_none() {
+            continue;
+        }
+        let letters: Vec<char> = paragraph(sight.scene, node).chars().collect();
+        let word = broken.find_map(|(word, at)| {
+            let is_meant = letters.get(word.clone()).is_some_and(should_fit);
+            is_meant.then_some([word.start..at, at..word.end])
+        });
+        if let Some(parts) = word {
+            // A word in more lines is worse.
+            let mut found =
+                Found::new(ProblemKind::BrokenWord, n, 1.0 + broken.count() as f32, 0.0);
+            found.parts = Some(parts.map(|part| letters[part].iter().collect()));
+            out.push(found);
+        }
+    }
+}
+
+/// Whether people expect to see a word in one piece. The address of a page or a key of many letters has to break
+/// somewhere, and so do languages that don't have spaces between their words.
+fn should_fit(word: &[char]) -> bool {
+    /// More than nearly every word of a language that writes long ones, and every number.
+    const LONG: usize = 24;
+    let runs_on = |c: &char| matches!(c, '\u{e00}'..='\u{109f}' | '\u{1780}'..='\u{17ff}' | '\u{1950}'..='\u{1aaf}' | '\u{a9e0}'..='\u{aadf}');
+    word.len() <= LONG && !word.iter().any(runs_on)
 }
 
 /// How much of something in a view, given in px from its corner, can never be seen because a view around it cuts it,
@@ -289,11 +330,33 @@ pub(super) fn overlaps(sight: &Sight<'_>, out: &mut Vec<Found>) {
     }
 }
 
-/// Whether something painted after a view hides a part of it, given in pixels of the window.
-pub(super) fn is_covered(sight: &Sight<'_>, n: usize, area: &IRect) -> bool {
-    let layer = sight.outermost(n);
-    let end = sight.all[layer].end;
-    (sight.all[n].end..end).any(|later| {
+/// Whether a part of a view looks different while a layer is open, which hides it or throws a shadow on it.
+pub(super) fn is_behind_layer(sight: &Sight<'_>, n: usize, area: &IRect) -> bool {
+    is_covered(sight, n, area) || is_shaded(sight, n, area)
+}
+
+/// Whether the shadow of a layer in front of a view falls on a part of it.
+pub(super) fn is_shaded(sight: &Sight<'_>, n: usize, area: &IRect) -> bool {
+    let after = sight.all[sight.outermost(n)].end;
+    (after..sight.all.len()).any(|later| {
+        let own = sight.own_box(later);
+        let shadows = sight.node(later).look.shadow.iter();
+        let mut shadows = shadows
+            .flat_map(|all| all.iter())
+            .filter(|shadow| !shadow.inset && shadow.color & 0xff != 0);
+        shadows.any(|shadow| {
+            let by = shadow.spread + shadow.blur.max(0.0) * 1.5;
+            let (width, height) = (own.width + 2.0 * by, own.height + 2.0 * by);
+            let falls = Rect::new(shadow.x - by, shadow.y - by, width, height);
+            let falls = sight.whole_box(later, &falls);
+            width > 0.0 && height > 0.0 && !falls.intersect(area).is_empty()
+        })
+    })
+}
+
+/// Whether something painted after a view hides a part of it, given in pixels of the window: also a layer in front of it.
+fn is_covered(sight: &Sight<'_>, n: usize, area: &IRect) -> bool {
+    (sight.all[n].end..sight.all.len()).any(|later| {
         sight.covers(later) && {
             let own = sight.own_box(later);
             sight.visible_box(later, &own).contains(area)
