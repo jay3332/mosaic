@@ -522,6 +522,35 @@ impl<'w> Hands<'w> {
         Ok(())
     }
 
+    /// Selects in the field with the focus, in characters. The caret is at `to`.
+    pub fn select(&mut self, from: u32, to: u32) -> Result<(), Trap> {
+        self.window.act(&mut |scene, host, _| {
+            scene.input(Input::Select(from, to), host);
+        })
+    }
+
+    /// Shows a text that an input method still works on.
+    pub fn compose(&mut self, text: &str) -> Result<(), Trap> {
+        self.window.act(&mut |scene, host, _| {
+            let input = Input::Compose {
+                text: Str::new(text),
+                over: None,
+                selection: None,
+            };
+            scene.input(input, host);
+        })
+    }
+
+    /// What is composed becomes this, or what it stood for if this is empty.
+    pub fn finish(&mut self, text: &str) -> Result<(), Trap> {
+        if text.is_empty() {
+            return self.compose(text);
+        }
+        self.window.act(&mut |scene, host, _| {
+            scene.input(Input::Text(Str::new(text)), host);
+        })
+    }
+
     /// Replaces what is in a text field.
     pub fn fill(&mut self, field: NodeId, text: &str) -> Result<(), Trap> {
         self.focus(field)?;

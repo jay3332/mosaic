@@ -303,6 +303,7 @@ export const afterLayout = () => {
     f?.() || auto?.();                                    //?FOCUS
   }                                                       //?FOCUS
   checkFocus();                                           //?FOCUS
+  sayChosen();                                            //?CHOSEN
   checkKeys();                                            //?RELEASE
   checkPresses();                                         //?LOST
   checkCarry();                                           //?CARRY

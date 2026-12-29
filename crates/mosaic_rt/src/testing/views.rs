@@ -596,6 +596,37 @@ pub(crate) unsafe extern "C" fn mos_test_type(view: u32, text: TextRef, at: At) 
     Rendered::hands(window_of(view), at, |hands| hands.type_text(text));
 }
 
+/// `view.select(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_select(view: u32, from: i32, to: i32, at: At) {
+    let place = |at: i32| u32::try_from(at).unwrap_or(0);
+    Rendered::hands(window_of(view), at, |hands| {
+        hands.select(place(from), place(to))
+    });
+}
+
+/// `view.compose(…)`
+///
+/// # Safety
+/// `text` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_compose(view: u32, text: TextRef, at: At) {
+    // SAFETY: the caller promises it.
+    let text = unsafe { borrow(text) };
+    Rendered::hands(window_of(view), at, |hands| hands.compose(text));
+}
+
+/// `view.finish(…)`
+///
+/// # Safety
+/// `text` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_finish(view: u32, text: TextRef, at: At) {
+    // SAFETY: the caller promises it.
+    let text = unsafe { borrow(text) };
+    Rendered::hands(window_of(view), at, |hands| hands.finish(text));
+}
+
 /// `view.matches_picture(…)`: the picture is beside the file of the test.
 ///
 /// # Safety

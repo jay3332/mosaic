@@ -110,6 +110,19 @@ impl Geometry<'_> {
         let place = self.pick(&anchors, |g, anchor| {
             use Anchor::*;
             let (from, to) = match anchor {
+                // Nobody knows where the caret is, or whether there is one.
+                Caret => {
+                    let mut place = |what: &str| {
+                        let why = g.cx.note(what);
+                        g.cx.loose_real(why, Range::ANY)
+                    };
+                    let from = place("where the caret is");
+                    if sideways {
+                        (from.clone(), from)
+                    } else {
+                        (from, place("where the line with the caret ends"))
+                    }
+                }
                 Below | BelowEnd | BelowCenter | Above | AboveCenter | After | Before => {
                     let (from, to) = g.around(id, sideways);
                     if is_false(&turned) {
@@ -146,7 +159,7 @@ impl Geometry<'_> {
                     Window | WindowTop | WindowBottom => middle.clone(),
                     WindowStart | WindowTopStart | WindowBottomStart => gap.clone(),
                     WindowEnd | WindowBottomEnd | WindowTopEnd => last.clone(),
-                    Below | Above => from,
+                    Below | Above | Caret => from,
                     BelowEnd => to - &size,
                     BelowCenter | AboveCenter => (from + to - &size) / 2,
                     After | Pointer => beside(true),
@@ -157,7 +170,7 @@ impl Geometry<'_> {
                     Window | WindowStart | WindowEnd => middle.clone(),
                     WindowTop | WindowTopEnd | WindowTopStart => gap.clone(),
                     WindowBottom | WindowBottomEnd | WindowBottomStart => last.clone(),
-                    Below | BelowEnd | BelowCenter => beside(true),
+                    Below | BelowEnd | BelowCenter | Caret => beside(true),
                     Above | AboveCenter => beside(false),
                     After | Before | Pointer => from,
                 }
