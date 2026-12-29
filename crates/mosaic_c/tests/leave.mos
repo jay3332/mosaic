@@ -1,0 +1,150 @@
+// Works that are cancelled while they run, for `leaves_works` in `tasks.rs`. The first ones would never end, and those from `case8` on stop.
+
+struct Row { name: string, tags: List<string>, more: Map<string, List<int>> }
+struct Tree { value: string, left: Tree?, right: Tree? }
+
+const names_made: List<string> = (0..<40).map(i => "a name $i that is made when somebody asks for it")
+
+func rows(count: int) -> List<Row> = (0..<count).map(i => Row(name: "row number $i", tags: ["tag ${i % 7}", "é$i"], more: ["a$i": [i, i + 1], "b": []]))
+
+func told(row: Row) -> string = "${row.name} ${row.tags.join("+")} ${row.more.count}"
+
+func tree(depth: int, name: string) -> Tree? = if depth == 0 { none } else { Tree(value: name, left: tree(depth - 1, "${name}l"), right: tree(depth - 1, "${name}r")) }
+
+func size(tree: Tree?) -> int {
+  let tree = tree else { return 0 }
+  return tree.value.count + size(tree.left) + size(tree.right)
+}
+
+func heavy(n: int) -> int {
+  var h = n
+  for i in 0..<300 { h = (h * 31 + i) % 1000003 }
+  return h
+}
+
+// Never ends, and always has something: its own, what it was given, and long lists.
+async func case0() needs { } {
+  let all = rows(20)
+  let n = await in_background(() => {
+    var kept = all
+    var long: List<int> = []
+    var i = 0
+    while true {
+      i = (i + 1) % 1000
+      kept.push(Row(name: "$i", tags: all[i % 20].tags, more: all[i % 20].more))
+      if kept.count > 200 { kept = kept.slice(150, 190) }
+      long.push(i)
+      if long.count > 3000 { long = [] }
+      if i == 2000 { break }
+    }
+    return kept.count + long.count
+  })
+  print("$n")
+}
+
+// Never ends, and calls nothing.
+async func case1() needs { } {
+  let n = await in_background(() => {
+    var i = 1
+    while i != 0 { i = (i * 7 + 3) % 1000003 + 1 }
+    return i
+  })
+  print("$n")
+}
+
+// Would call itself for hours.
+func deep(n: int, names: List<string>) -> int = if n == 0 { names.count } else { (deep(n - 1, names.concat(["$n"])) + deep(n - 1, names)) % 1000 }
+
+async func case2() needs { } {
+  let names = ["one", "two ${rows(1).count}"]
+  print("${await in_background(() => deep(60, names))}")
+}
+
+// These end. What they give has parts of what they got.
+async func case3() needs { } {
+  let all = rows(150)
+  let (a, b) = await (
+    in_background(() => all.filter(r => heavy(r.name.count) % 2 == 0).map(r => Row(name: told(r), tags: r.tags, more: r.more))),
+    in_background(() => all.map(r => r.name)),
+  )
+  print("${a.count} ${b.count} ${told(all[7])}")
+}
+
+async func case4() needs { } {
+  let t = tree(8, "t")
+  let made = await in_background(() => Tree(value: "${size(t)}", left: t, right: tree(9, "new")))
+  print("${size(made)} ${size(t)}")
+}
+
+// Loops and sorts that several threads do.
+async func case5() needs { } {
+  let all = rows(120)
+  let out = await in_background(() => {
+    var out: List<List<Row>> = []
+    for i in 0..<30 {
+      var inner: List<Row> = []
+      for r in all { if heavy(i + r.tags.count) % 2 == 0 { inner.push(Row(name: "$i", tags: r.tags, more: r.more)) } else { inner.push(r) } }
+      out.push(inner)
+    }
+    return out
+  })
+  print("${out.count} ${told(all[59])}")
+}
+
+async func case6() needs { } {
+  let all = rows(400)
+  let out = await in_background(() => {
+    let made = all.map(r => Row(name: "${heavy(r.name.count * 7)} ${r.name}", tags: r.tags, more: r.more))
+    return made.sorted(by: r => heavy(r.name.count) % 50).map(r => r.tags)
+  })
+  print("${out.count} ${all.count}")
+}
+
+// A constant that is made when it is needed first, and function values.
+async func case7() needs { } {
+  let factor = 3
+  let out = await in_background(() => {
+    let texts = names_made.map(name => { let extra = [name, "x"]; return (n: int) => "$n${extra.join("-")}" })
+    var kept: List<string> = []
+    for i in 0..<20 { for f in texts { kept.push(f(i * factor)) }; kept.push(names_made[i]) }
+    return kept
+  })
+  print("${out.count} ${names_made[3]}")
+}
+
+// They stop, before or after they are cancelled.
+async func case8() needs { } {
+  let all = rows(50)
+  let n = await in_background(() => {
+    let texts = all.map(told)
+    print(texts[7])
+    let at = heavy(texts.count) + 100
+    return texts[at].count
+  })
+  print("$n never")
+}
+
+async func case9() needs { } {
+  let all = rows(300)
+  let out = await in_background(() => {
+    var out: List<string> = []
+    for (i, r) in all.enumerated() {
+      out.push("${r.name} ${heavy(i)}")
+      if i == 290 { panic("no more than ${out.count}") }
+    }
+    return out
+  })
+  print("${out.count} never")
+}
+
+// While it computes, it looks at nothing.
+async func case10() needs { } {
+  let names = ["a ${rows(3).count}", "b"]
+  let n = await in_background(() => {
+    let mine = names.concat(["c${names.count}"])
+    var h = mine.count
+    for i in 0..<200000 { h = (h * 31 + i) % 1000003 }
+    return h / (mine.count - 3)
+  })
+  print("$n never")
+}

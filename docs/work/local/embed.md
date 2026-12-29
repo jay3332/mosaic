@@ -39,12 +39,12 @@ None.
 Ordered by how much it hurts somebody who has a program.
 
 1. **Web components and React components** (`mosaic_js`, `mosaic_tools`). The specification describes both ([exporting](../../../spec/src/chapters/18-interop.typ)), nothing makes them. What is in the way in `mosaic_js`: the reset and the styles are for `body` and `*` of the whole page (`runtime/reset.css`, `css/`), `run` takes one maker and `document.body` (`view/start.rs`), layers, live regions and rulers go into `document.body` (`layer.js`, `env.js`, `ruler.js`), and the focus is read from `document.activeElement`, which stops at the edge of a shadow root. It needs an `Entry` of its own with several components, each with a root, setters and events.
-2. **A library has no accessibility tree** (`mosaic_rt/src/embed.rs`, `view.h`). `mosaic_scene` has it for windows. Without it, no program with duties can take a component through `--lib`.
+2. *Done in [library-view](library-view.md), and [the widget for Qt](qt-guide.md) uses it.* **A library has no accessibility tree** (`mosaic_rt/src/embed.rs`, `view.h`). `mosaic_scene` has it for windows. Without it, no program with duties can take a component through `--lib`.
 3. **`--lib` for iOS and Android** (`build/library.rs` takes `Target::host()`): a static library with a header for Xcode, and an `.aar` with a view. Until then each component on a phone costs a browser.
-4. **Tab never leaves an instance of a library.** `focus_by_tab` in `mosaic_scene/src/input/order.rs` begins again at the first stop, which is right for a window. `mosaic_key(view, "tab")` should give `false` at the end, and let go of the focus.
+4. *Done in the same two.* **Tab never leaves an instance of a library.** `focus_by_tab` in `mosaic_scene/src/input/order.rs` begins again at the first stop, which is right for a window. `mosaic_key(view, "tab")` should give `false` at the end, and let go of the focus.
 5. **A view for windows of others**: `native.md`, section on libraries, promises "a native child view", and `view.h` has none.
-6. **The size that an instance would like** isn't told: something like `mosaic_natural(view, width, &height)`.
-7. **`Ask::Cursor` and `Ask::TextInput` are dropped** in `embed.rs` (`after`). So the pointer keeps its form, a phone wouldn't show its keyboard, and an input method can't show unfinished text or its window in the right place.
-8. **Lists of texts and of structs, enums, and optional numbers** can't cross to C as properties. JSON in a `string` works.
-9. A stop ends the whole process with code 70, also that of the program around the library. A function that hears of it first would let that program save.
+6. *Done in the same two.* **The size that an instance would like** isn't told: something like `mosaic_natural(view, width, &height)`.
+7. *Done in the same two; nobody has tried the keyboard of a phone.* **`Ask::Cursor` and `Ask::TextInput` are dropped** in `embed.rs` (`after`). So the pointer keeps its form, a phone wouldn't show its keyboard, and an input method can't show unfinished text or its window in the right place.
+8. *Done in [library-values](library-values.md).* **Lists of texts and of structs, enums, and optional numbers** can't cross to C as properties. JSON in a `string` works.
+9. *Done in the same one.* A stop ends the whole process with code 70, also that of the program around the library. A function that hears of it first would let that program save.
 10. The files of a page have the same names in each version, so a server has to be told not to keep them.

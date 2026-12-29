@@ -66,6 +66,8 @@ MOS_LIST(List_Todo, Todo, Todo_type) // List_Todo, a pointer
 
 **With `MOS_THREADS`** a block can be known to several threads. `mos_mark(block)`, before another thread gets it, sets the highest bit of its count. From then on everybody counts it with atomics, `mos_is_only` is false for good, and so every change copies. What a marked block reaches is marked or static. So code asks `mos_is_only(block)` and never `owners == 1`, and whoever gives up an owner has to be ready to be the last one. The last call of a thread is `mos_thread_ends()`.
 
+**Works that are left.** What a work makes belongs to its `mos_own` (`src/own.h`). When nobody waits for it any more, `mos_apart_cancel` sets `mos_stack_end` of its threads to `MOS_ALL_STACK`. `MOS_LOOK()` in a loop, `MOS_CHECK_DEPTH` and a stop see that and call `mos_leave()`, a `longjmp` to the beginning of the work. Then its handles are closed, and `mos_own_drop` frees all of its blocks. So code that a work can reach may hold only memory of `mos_alloc` while it calls code of the program, and no lock. While `mos_mine` is set, `mos_keep` and `mos_left` don't touch marked blocks but add up what has changed, and `mos_own_keep` tells them at the end. This needs an owner of each such block for as long as the work runs: its function value. Whoever lets other threads help marks what they get, calls no code of the program before they have ended, and then calls `mos_own_unmark()`.
+
 ## 3. Values
 
 | Mosaic | C |
