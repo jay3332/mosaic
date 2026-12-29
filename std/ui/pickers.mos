@@ -1191,8 +1191,8 @@ component ColorTrack {
   }
 
   Column(gap: space.xs, color: color.text) {
-    Row(hidden: true, font: font.caption) {
-      Text(label, fill: true)
+    Flow(hidden: true, justify: .between, gap: space.xs, font: font.caption) {
+      Text(label)
       Text(name(value), font: font.caption.numeric, color: color.text_muted)
     }
     Row(
