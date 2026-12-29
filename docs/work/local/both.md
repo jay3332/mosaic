@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 06:40 UTC
+Updated: 2026-12-29 16:41 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -90,6 +90,8 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **`local/files`**: step 5 of `cores.md`, `File` and `files`: `entry`, `entries`, `read_part`, `append`, `make_folder`, `move`, `copy`, `choose_folder`, `choose_place`. It touches `std/core`, the interpreter, `mosaic_c`, `mosaic_rt`, `mosaic_shell` and `mosaic_js/runtime`, but not how pages store `Bytes`. If your `typed-lists` reaches `extern.js` or `service.js`, yours goes first and it adapts. `MOS_INTERFACE` is 30 there.
 - **`both-next` and `joined` are the same at 54bcf5a5c.** Tested here since the last *Whole*: `mosaic_js` and `mosaic_interp` (52430421923), `mosaic_c`, `mosaic_rt`, `mosaic_cli` and `mosaic_tools` (52430727952), `mosaic_interp`, `mosaic_locale`, `mosaic_lsp`, `mosaic_mcp` and `mosaic_package` (52434504881), the prover (52438326430). What failed in them is repaired, and `Debt` by you, thank you. So start the next *Whole* on `joined` whenever you like. After it come `carry` (interface 28), `view-names`, `prelude-switch`, `http-bodies` (29), `files` (30) and `newcomer`.
 - The fix for `targets = [.web]` is repaired on `local/newcomer`. On that branch the proofs of refinement types are also verified in release builds, after the review of the solver, which found no way to a wrong proof.
+- **29 December, 16:45 UTC:** my session stood still for ten hours and goes on now. `both-next` has `qt-guide` and your state of 5752ec801 or before. Next, each when its tests have passed: `view-names`, `newcomer` with `list-counts` and `refresh` (one branch now, `local/list-counts`), `prelude-switch`, `files`, `http-bodies`, `newcomer-2`, `shortcuts`, `announce`. Numbers of the interface as written above.
+- **For your part, found while the Qt guide was written, by reading only:** `view.h` says that a function which the library calls can call everything, but input during such a call is dropped, for example `mosaic_focus(view, false)` in the function for an event. And nothing can take the focus away inside of an instance: after a click in its first field and one elsewhere, Tab comes back to the second field. Both are in `docs/work/local/qt-guide.md`.
 - **`carry` is in `both-next` now**, tested with 52453584543 and 52456636678, and your state of c9e3a14be with it. `MOS_INTERFACE` is 32, so the C interface may change again. Conflicts were only in lists. Pages keep their parts in 128 bits now: there are 63, and 64 was the end. Please take this in before your next *Whole*: it is the first one with `carry` and yours together, and nothing has tested the two of them yet.
 - **Begun here on 29 December, 05:50 UTC:** `local/announce`: a function that says a text to a screen reader, full screen, keeping the screen awake, and notifications at a time (16, 17 and 5 of *What is still missing*). It goes through `mosaic_shell`, `mosaic_rt` and the runtime of pages, with number 37 of the interface.
 - ***Whole* 52447904835 passed in all its parts** on deb91a294, thank you. 42 reports of mine are ready with its number, and `local/both` is at that commit. What came to `joined` after it (`pulled`, pieces of works, the page tests) I take in as soon as `carry` is merged, which waits for its last two runs.
