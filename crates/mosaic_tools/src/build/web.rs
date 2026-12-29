@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use mosaic_base::json::Json;
+use mosaic_base::progress::{self, What};
 use mosaic_base::{Diagnostic, Symbol};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
@@ -74,6 +75,7 @@ pub fn page(
         None => app.map_or_else(Default::default, |app| app.optimize),
     };
     let is_exact = app.is_some_and(|app| app.fidelity == Fidelity::Exact);
+    let step = progress::begin(What::Optimizing);
     // What only runs on other systems stays out.
     let only = MonoOptions {
         target: Some(Symbol::new("web")),
@@ -93,6 +95,8 @@ pub fn page(
         }
     };
     let mut program = opt(program, &how);
+    drop(step);
+    let step = progress::begin(What::Generating);
     let imports = Imports::of(&mut program, workspace);
     let wanted = mosaic_js::Options {
         optimize,
@@ -183,6 +187,8 @@ pub fn page(
         parts = parts::with_scripts(parts, &shipped.files);
     }
     files.extend(shipped.files.iter().cloned());
+    drop(step);
+    let _step = progress::begin(What::Assets);
     let own = match own_files(&program) {
         Ok(own) => own,
         Err(found) => return Ok(Err(vec![*found].into())),

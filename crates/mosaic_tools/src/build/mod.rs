@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use mosaic_base::json::Json;
+use mosaic_base::progress::{self, Progress};
 use mosaic_base::{Diagnostic, SourceMap, obj};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
@@ -35,7 +36,7 @@ pub use script::{About, Reason, TooLarge, Used};
 
 use crate::answer::{Answer, Exit, Failure};
 use crate::style::{Style, printable, table};
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, check_all};
 use crate::{View, files, report};
 
 /// What programs can be built for on this computer, by the names that `targets` in an `app` has.
@@ -136,6 +137,8 @@ pub struct Built {
     pub left_out: Vec<String>,
     /// How long it took.
     pub time: Duration,
+    /// How long each step of that took, for each target.
+    pub steps: Vec<progress::Part>,
 }
 
 /// The result for a target.
@@ -170,6 +173,20 @@ pub struct Wrong {
 /// When the tool can't do its work: a target that the app doesn't have, a folder that can't be written. What is wrong with the program is part of
 /// the [answer](Ended).
 pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
+    // Whoever shows the steps has one already.
+    let progress = progress::here().unwrap_or_else(Progress::new);
+    let _following = progress.follow();
+    let ended = build_here(path, options)?;
+    Ok(match ended {
+        Ended::Built(built) => Ended::Built(Built {
+            steps: progress.parts(),
+            ..built
+        }),
+        other => other,
+    })
+}
+
+fn build_here(path: &Path, options: &Options) -> Result<Ended, Failure> {
     let begun = Instant::now();
     if let Some(base) = &options.base {
         let is_plain = |c: char| c.is_ascii_alphanumeric() || "/-._~%".contains(c);
@@ -220,7 +237,9 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
         }
     }
     let mut made = Vec::new();
+    progress::plan(&targets);
     for target in &targets {
+        let _part = progress::part(target);
         let place = match &options.out {
             Some(out) if options.target.is_some() => out.clone(),
             Some(out) => out.join(target),
@@ -251,6 +270,7 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
         made,
         left_out,
         time: begun.elapsed(),
+        steps: Vec::new(),
     }))
 }
 
@@ -301,6 +321,7 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
         Err(found) => return Ok(wrong(workspace, found)),
     };
     let usual = || usual_folder(workspace).join("lib");
+    let _part = progress::part("lib");
     let place = options.out.clone().unwrap_or_else(usual);
     match library::build(workspace, &checked, options, &place)? {
         Ok(content) => Ok(Ended::Built(Built {
@@ -315,6 +336,7 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
             }],
             left_out: Vec::new(),
             time: begun.elapsed(),
+            steps: Vec::new(),
         })),
         Err(found) => Ok(wrong(workspace, found)),
     }
@@ -330,7 +352,7 @@ fn errors(workspace: &Workspace, checked: &Checked) -> Vec<Diagnostic> {
 /// Checks a program, and gives one without an `app` what it needs. Otherwise says what is wrong with it.
 fn checked(workspace: &Workspace) -> Result<Checked, Vec<Diagnostic>> {
     let project = workspace.project();
-    let mut checked = mosaic_check::check(project);
+    let mut checked = check_all(project);
     let errors = errors(workspace, &checked);
     if !errors.is_empty() {
         return Err(errors);
@@ -564,8 +586,31 @@ impl Built {
             "built" => Json::Arr(made.collect()),
             "left_out" => self.left_out.iter().map(String::as_str).collect::<Vec<_>>(),
             "seconds" => self.time.as_secs_f64(),
+            "steps" => Json::Arr(self.steps.iter().flat_map(steps).collect()),
         }
     }
+}
+
+/// The steps of one target, or those that all of them have in common.
+fn steps(part: &progress::Part) -> impl Iterator<Item = Json> {
+    part.steps.iter().map(|step| {
+        let some = |count: usize| (count > 0).then_some(count);
+        let mut answer = obj! {
+            "name" => step.what.name(),
+            "target" => Some(part.name).filter(|name| !name.is_empty()),
+            "seconds" => step.time.as_secs_f64(),
+        };
+        if let Json::Obj(fields) = &mut answer {
+            let counts = [
+                (format!("{}s", step.what.unit()), some(step.done)),
+                ("lines".to_owned(), some(step.lines)),
+                ("from_cache".to_owned(), some(step.kept)),
+            ];
+            let counts = counts.into_iter();
+            fields.extend(counts.filter_map(|(name, count)| Some((name, count?.into()))));
+        }
+        answer
+    })
 }
 
 impl Wrong {

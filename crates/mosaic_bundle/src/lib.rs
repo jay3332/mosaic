@@ -80,6 +80,21 @@ impl Kind {
         Kind::IosProject,
     ];
 
+    /// What people call it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::MacApp => ".app",
+            Kind::Dmg => ".dmg",
+            Kind::Exe => ".exe",
+            Kind::Msi => ".msi",
+            Kind::Deb => ".deb",
+            Kind::AppImage => "AppImage",
+            Kind::Apk => ".apk",
+            Kind::Aab => ".aab",
+            Kind::IosProject => "Xcode project",
+        }
+    }
+
     /// The system whose programs go into it.
     pub fn system(self) -> System {
         match self {

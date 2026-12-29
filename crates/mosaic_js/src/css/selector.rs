@@ -269,11 +269,7 @@ impl Selectors<'_, '_, '_> {
             for all in unfolded(all).0 {
                 match self.compound(view, &all, only_parent, switch) {
                     Some(compound) => compounds.push((all, compound)),
-                    None => debug_assert!(
-                        false,
-                        "a condition of `{}` that no selector can say: {all:?}",
-                        self.web.views[view].name
-                    ),
+                    None => self.web.leave_unsaid(view),
                 }
             }
         }

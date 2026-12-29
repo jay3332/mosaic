@@ -7,6 +7,7 @@ mod commands;
 mod complete;
 mod help;
 mod output;
+mod progress;
 
 use std::cell::RefCell;
 use std::ffi::OsString;
@@ -88,6 +89,7 @@ fn run(words: Vec<OsString>) -> Exit {
     match Call::read(COMMANDS, words) {
         Ok(call) => {
             let mut output = Output::new(call.json, call.color);
+            output.quiet = call.quiet;
             let result = answer(&call, &mut output);
             finish(result.map_err(without_folder), &mut output)
         }
@@ -128,6 +130,7 @@ fn broken(problem: &panic::PanicHookInfo) {
     if thread::current().name() == Some(mosaic_tools::test::THREADS) {
         return;
     }
+    progress::clear();
     let what = problem.payload();
     let what = match (what.downcast_ref::<&str>(), what.downcast_ref::<String>()) {
         (Some(text), _) => *text,

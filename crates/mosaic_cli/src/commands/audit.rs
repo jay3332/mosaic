@@ -12,6 +12,7 @@ use crate::arguments::Call;
 use crate::output::Output;
 
 pub fn audit(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    output.show_progress();
     let workspace = Workspace::open(&call.path())?;
     // A file that belongs to no package gets no other files beside it.
     let place = place_of(&workspace);

@@ -120,6 +120,12 @@ pub const COMMON: &[Opt] = &[
         value: Some(Value::Choice(&["auto", "always", "never"])),
     },
     Opt {
+        name: "quiet",
+        letter: Some('q'),
+        about: "Doesn't show what is being done, nor how long each step took",
+        value: None,
+    },
+    Opt {
         name: "help",
         letter: Some('h'),
         about: "Shows how a command is used",
@@ -190,6 +196,8 @@ pub struct Call {
     pub json: bool,
     /// When to use colors.
     pub color: Color,
+    /// `--quiet`
+    pub quiet: bool,
     /// `--help`
     pub help: bool,
     /// `--version`
@@ -210,6 +218,7 @@ impl Call {
             command: None,
             json: false,
             color: Color::Auto,
+            quiet: false,
             help: false,
             version: false,
             options: Vec::new(),
@@ -299,6 +308,7 @@ impl Call {
         }
         match option.name {
             "json" => self.json = true,
+            "quiet" => self.quiet = true,
             "help" => self.help = true,
             "version" => self.version = true,
             "color" => {

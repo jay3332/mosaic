@@ -46,6 +46,40 @@ fn answers_programs() {
         let there = fs::metadata(folder.path().join("site").join(path)).expect("the file");
         assert_eq!(there.len() as f64, size, "{path}");
     }
+    let whole = answer.at("seconds").and_then(Json::as_f64);
+    let steps = answer.get("steps").and_then(Json::as_arr).expect("a list");
+    let mut sum = 0.0;
+    let mut names = Vec::new();
+    for step in steps {
+        sum += step.get("seconds").and_then(Json::as_f64).expect("a time");
+        names.push((
+            step.get("name").and_then(Json::as_str).expect("a name"),
+            step.get("target").and_then(Json::as_str),
+        ));
+    }
+    let web = Some("web");
+    let expected = [
+        ("reading", None),
+        ("checking", None),
+        ("optimizing", web),
+        ("generating", web),
+        ("fonts and files", web),
+    ];
+    assert_eq!(names, expected);
+    assert!(whole.is_some_and(|whole| sum <= whole), "{}", ran.out);
+    let lines = steps[1].get("lines").and_then(Json::as_f64);
+    assert!(lines.is_some_and(|lines| lines > 1000.0), "{}", ran.out);
+}
+
+/// Scripts read the one, and logs keep the other.
+#[test]
+fn says_nothing_more_without_a_terminal() {
+    let folder = Folder::package(APP);
+    for words in [&["build", "-t", "web"][..], &["build", "-t", "web", "-q"]] {
+        let text = folder.run(words).ended(0);
+        assert!(text.trim_end().ends_with(" s"), "{text}");
+        assert!(!text.contains("checking"), "{text}");
+    }
 }
 
 #[test]

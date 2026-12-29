@@ -6,6 +6,7 @@ pub mod decompose;
 pub mod diagnostic;
 pub mod index;
 pub mod json;
+pub mod progress;
 pub mod render;
 pub mod source;
 pub mod symbol;

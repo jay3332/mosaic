@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
+use mosaic_base::progress::{self, What};
 use mosaic_base::{Diagnostic, FileId, SourceMap, Span, obj};
 use mosaic_interp::tools::{Outcome, TestOptions, TestResult, run_tests};
 use mosaic_interp::{Code, Items, Trap, Warning};
@@ -118,7 +119,13 @@ pub fn run(
         own_fonts: OwnFonts::of(workspace).read(),
         ..TestOptions::default()
     };
-    let report = run_tests(&program, workspace.sources(), &options, &mut |_| {});
+    let step = progress::begin(What::Testing);
+    let is_meant = |name: &&&str| filter.is_none_or(|filter| name.contains(filter));
+    step.expect(own.iter().filter(is_meant).count());
+    let report = run_tests(&program, workspace.sources(), &options, &mut |_| {
+        step.done();
+    });
+    drop(step);
     tested.failed = report.failed();
     tested.passed = report.results.len() - tested.failed;
     tested.left_out = own.len() - report.results.len();
@@ -160,7 +167,9 @@ fn program(
     if of_package.any(Diagnostic::is_error) {
         return Err(errors());
     }
+    let step = progress::begin(What::Checking);
     let checked = mosaic_check::check_for(workspace.project(), &GIVEN);
+    drop(step);
     if checked.diagnostics.iter().any(Diagnostic::is_error) {
         return Err(errors());
     }
@@ -173,6 +182,7 @@ fn program(
         tests: true,
         ..MonoOptions::app()
     };
+    let _step = progress::begin(What::Optimizing);
     let program = mono_with(checked.program, &options)
         .map_err(|wrong| Failure::tool(wrong.message.clone()))?;
     Ok((opt(program, &OptOptions::default()), assets))

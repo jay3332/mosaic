@@ -69,7 +69,7 @@ fn get(folder: &Path, name: &str, arch: &str) -> Result<Vec<u8>, Error> {
     // It gets its name when it is complete and right, also when two of these run at once.
     clean(folder);
     let part = part(folder)?;
-    eprintln!("Gets the start of an AppImage from {from}");
+    mosaic_base::progress::say(&format!("Gets the start of an AppImage from {from}"));
     let mut curl = Command::new("curl");
     curl.args(["-fsSL", "--proto", "=https", "--connect-timeout", "20"]);
     let install = format!("Get {from} in another way, as {}", path.display());

@@ -7,6 +7,7 @@ mod library;
 use std::path::Path;
 use std::{error, fmt};
 
+use mosaic_base::progress::{self, What};
 use mosaic_base::{Diagnostic, SourceMap, Span, Symbol};
 use mosaic_ir::{App, CompId, Fidelity, Optimize, Program, Window, intrinsics, mono, opt};
 
@@ -196,7 +197,7 @@ fn translate_for(
         options.renderer = Renderer::Software;
     }
     let roots = Roots::app_of(&program);
-    let output = generate_program(&program, sources, &options, roots);
+    let output = written(&program, sources, &options, roots);
     if !output.problems.is_empty() {
         return Err(Error::Problems(output.problems));
     }
@@ -219,10 +220,12 @@ fn translate_tests(
         tests: true,
         ..mono::MonoOptions::app()
     };
+    let step = progress::begin(What::Optimizing);
     let program = mono::mono_with(program, &only).map_err(Error::Program)?;
     let mut program = improved(program, options);
+    drop(step);
     let tests = crate::testing::prepare(&mut program);
-    let output = generate_program(&program, sources, options, Roots::tests_of(tests));
+    let output = written(&program, sources, options, Roots::tests_of(tests));
     if !output.problems.is_empty() {
         return Err(Error::Problems(output.problems));
     }
@@ -318,8 +321,10 @@ pub fn translate_library(
         roots: paths.clone(),
         ..mono::MonoOptions::app()
     };
+    let step = progress::begin(What::Optimizing);
     let program = mono::mono_with(program, &only).map_err(Error::Program)?;
     let mut program = improved(program, options);
+    drop(step);
     let find = |path: &Symbol| {
         program
             .comps
@@ -333,7 +338,7 @@ pub fn translate_library(
         funcs: crate::exports::take(&mut program),
         has_windows: exports.has_windows,
     };
-    let output = generate_program(&program, sources, options, Roots::library_of(exports));
+    let output = written(&program, sources, options, Roots::library_of(exports));
     if let Some(wrong) = output
         .header
         .as_ref()
@@ -384,6 +389,14 @@ pub fn build_library(
     Ok(built)
 }
 
+/// Writes the C.
+fn written(program: &Program, sources: &SourceMap, options: &Options, roots: Roots) -> Output {
+    let step = progress::begin(What::Generating);
+    let output = generate_program(program, sources, options, roots);
+    step.reads(output.files.len(), 0);
+    output
+}
+
 /// Leaves what the program uses, and improves it.
 fn ready(program: Program, options: &Options, platform: Option<Symbol>) -> Result<Program, Error> {
     // Who doesn't say the platform compares programs, and may look at everything that is exported.
@@ -394,6 +407,7 @@ fn ready(program: Program, options: &Options, platform: Option<Symbol>) -> Resul
         },
         None => mono::MonoOptions::default(),
     };
+    let _step = progress::begin(What::Optimizing);
     let program = mono::mono_with(program, &only).map_err(Error::Program)?;
     Ok(improved(program, options))
 }
