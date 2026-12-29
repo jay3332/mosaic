@@ -8,7 +8,7 @@ const { parentPort, workerData } = require('node:worker_threads'), { readFileSyn
 globalThis.location = { search: workerData.search };
 globalThis.postMessage = (...all) => {
   if (!all.length) throw TypeError('1 argument required, but only 0 present');
-  parentPort.postMessage(all[0]);
+  parentPort.postMessage(...all);
 };
 for (const [name, event] of [['onmessage', 'message'], ['onmessageerror', 'messageerror']])
   Object.defineProperty(globalThis, name, { set: f => parentPort.on(event, data => f({ data })) });
@@ -16,8 +16,8 @@ require('node:vm').runInThisContext(readFileSync(workerData.file, 'utf8'), { fil
 `;
 
 /** What was seen: how many workers were made, are there, and were there at most, how many works they got, how many of them
- * they couldn't do, and pieces of lists. */
-export const seen = { made: 0, there: 0, most: 0, works: 0, pieces: 0, forgotten: 0, back: 0, failed: 0 };
+ * they couldn't do, how often a list was sent, and in how many pieces, which are more where the computer is slow. */
+export const seen = { made: 0, there: 0, most: 0, works: 0, lists: 0, pieces: 0, forgotten: 0, back: 0, failed: 0 };
 
 // The same number everywhere.
 Object.defineProperty(globalThis, 'navigator', { value: { hardwareConcurrency: 5 }, configurable: true });
@@ -28,14 +28,17 @@ export const install = folder => {
     constructor(address) {
       const [name, search] = address.split('?');
       this._thread = new Thread(INSIDE, { eval: true, workerData: { file: resolve(folder, name), search: '?' + search } });
-      this._thread.on('message', data => { if (data?.length === 1) seen.back++; if (data === 0) seen.failed++; if (!this._gone) this.onmessage({ data }) });
+      this._thread.on('message', data => { if (data?.length === 2) seen.back++; if (data === 0) seen.failed++; if (!this._gone) this.onmessage({ data }) });
       this._thread.on('messageerror', () => { if (!this._gone) this.onmessageerror({}) });
       this._thread.on('error', error => { if (!this._gone) this.onerror({ error, preventDefault() {} }) });
       this._thread.unref();
       seen.made++, seen.most = Math.max(seen.most, ++seen.there);
     }
-    postMessage(data) {
-      this._thread.postMessage(data);
+    postMessage(data, moved) {
+      this._thread.postMessage(data, moved);
+      // The pieces of a list come one after another.
+      if (data.length === 2 && data[0] !== this._list) seen.lists++;
+      this._list = data.length === 2 ? data[0] : undefined;
       seen[data.length === 1 ? 'forgotten' : data.length === 2 ? 'pieces' : 'works']++;
     }
     terminate() {

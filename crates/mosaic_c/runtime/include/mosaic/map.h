@@ -119,6 +119,15 @@ MOS_INLINE uint32_t *mos_map_table(const mos_map *m, uint32_t entry_size) {
       *value = given; \
     } \
   } \
+  /* Moves the value of an entry to `out`, and `left` into its place. False when there was none. */ \
+  MOS_LOCAL bool Name##_take(Name *slot, K key, V *out, V left) { \
+    uint32_t i = (*slot)->head.count ? Name##_find(*slot, &key, HASH(&key)) : UINT32_MAX; \
+    if (i == UINT32_MAX) return false; \
+    Name##_own(slot); \
+    *out = (*slot)->at[i].value; \
+    (*slot)->at[i].value = left; \
+    return true; \
+  } \
   /* Takes an entry out and moves its value to `out`. False when there was none. */ \
   MOS_LOCAL bool Name##_remove(Name *slot, K key, V *out) { \
     uint32_t i = Name##_find(*slot, &key, HASH(&key)); \

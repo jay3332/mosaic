@@ -162,6 +162,7 @@ const USES: &[Use] = {
             name: "scrolling",
             functions: &[
                 "onScroll",
+                "onPull",
                 "stickToEnd",
                 "placeScroll",
                 "onPressed",
@@ -278,7 +279,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "lists, sets and maps",
-            modules: &["value"],
+            modules: &["value", "bytes"],
             ..NO_USE
         },
         Use {

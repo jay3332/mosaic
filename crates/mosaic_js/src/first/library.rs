@@ -1,6 +1,7 @@
 //! What JavaScript has for lists, texts, numbers and objects.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 use mosaic_base::Symbol;
 use mosaic_base::json::Json;
@@ -13,6 +14,11 @@ use crate::js::tree::Binary;
 pub(super) fn place(x: f64, count: usize) -> usize {
     let at = if x < 0.0 { count as f64 + x } else { x };
     at.clamp(0.0, count as f64) as usize
+}
+
+/// What a `Uint8Array` keeps of a number.
+fn byte_of(x: f64) -> u8 {
+    int32(x) as u8
 }
 
 impl<'a> Browser<'a> {
@@ -28,6 +34,11 @@ impl<'a> Browser<'a> {
                 Kind::List(list) => {
                     self.go_through(list.borrow().len())?;
                     Ok(list.borrow().clone())
+                }
+                Kind::Bytes(bytes, count) => {
+                    self.go_through(*count)?;
+                    let bytes = &bytes.borrow()[..*count];
+                    Ok(bytes.iter().map(|byte| V::Num((*byte).into())).collect())
                 }
                 Kind::Map(table) => {
                     self.go_through(table.borrow().len())?;
@@ -54,6 +65,9 @@ impl<'a> Browser<'a> {
                     Kind::List(list) => {
                         let count = list.borrow().len();
                         names.extend((0..count).map(|i| Symbol::new(&i.to_string())));
+                    }
+                    Kind::Bytes(_, count) => {
+                        names.extend((0..*count).map(|i| Symbol::new(&i.to_string())));
                     }
                     Kind::Plain | Kind::Error(_) | Kind::Func(..) => {}
                     _ => return asks("the properties of something of the browser"),
@@ -92,6 +106,14 @@ impl<'a> Browser<'a> {
                     Err(_) if text.starts_with(['_', '$']) => Ok(V::Undefined),
                     Err(_) => method(),
                 },
+                Kind::Bytes(bytes, count) => match text.parse::<usize>() {
+                    _ if text == "length" => Ok(V::int(*count)),
+                    _ if text == "buffer" => Ok(V::object(Kind::Buffer(bytes.clone()))),
+                    Ok(_) => Ok(V::Undefined),
+                    Err(_) if text.starts_with(['_', '$']) => Ok(V::Undefined),
+                    Err(_) => method(),
+                },
+                Kind::Buffer(bytes) if text == "byteLength" => Ok(V::int(bytes.borrow().len())),
                 Kind::Map(table) | Kind::Set(table) if text == "size" => {
                     Ok(V::int(table.borrow().len()))
                 }
@@ -126,11 +148,16 @@ impl<'a> Browser<'a> {
                     if let Kind::List(list) = &o.kind {
                         return Ok(list.borrow().get(i).cloned().unwrap_or(V::Undefined));
                     }
+                    if let Kind::Bytes(bytes, count) = &o.kind {
+                        let byte = bytes.borrow()[..*count].get(i).copied();
+                        return Ok(byte.map_or(V::Undefined, |byte| V::Num(byte.into())));
+                    }
                 }
                 _ => {}
             }
         } else if let V::Num(_) = key
-            && (matches!(of, V::Str(_)) || matches!(of.kind(), Some(Kind::List(_))))
+            && (matches!(of, V::Str(_))
+                || matches!(of.kind(), Some(Kind::List(_) | Kind::Bytes(..))))
         {
             // Nothing is before the first or between two, and no method has such a name.
             return Ok(V::Undefined);
@@ -163,6 +190,15 @@ impl<'a> Browser<'a> {
                 if text == "length" {
                     let count = value.number().unwrap_or(0.0) as usize;
                     list.resize(count, V::Undefined);
+                    return Ok(());
+                }
+            }
+            Kind::Bytes(bytes, count) => {
+                if let Ok(i) = text.parse::<usize>() {
+                    let value = byte_of(self.number(&value)?);
+                    if let Some(byte) = bytes.borrow_mut()[..*count].get_mut(i) {
+                        *byte = value;
+                    }
                     return Ok(());
                 }
             }
@@ -216,6 +252,7 @@ impl<'a> Browser<'a> {
             V::Bool(_) => asks(format!("`{text}` of a bool")),
             V::Obj(o) => match &o.kind {
                 Kind::List(list) => self.list_method(of, list, text, args),
+                Kind::Bytes(bytes, count) => self.bytes_method(of, bytes, *count, text, args),
                 Kind::Map(table) => self.table_method(of, table, text, args, true),
                 Kind::Set(table) => self.table_method(of, table, text, args, false),
                 Kind::Node(id) => self.node_method(*id, text, &args),
@@ -256,6 +293,83 @@ impl<'a> Browser<'a> {
                 _ => asks(format!("the method `{text}`")),
             },
         }
+    }
+
+    /// `new Uint8Array(…)`
+    pub fn make_bytes(&self, args: &[V<'a>]) -> Result<'a> {
+        Ok(match (args.first(), args.first().and_then(V::kind)) {
+            (None, _) => V::bytes(Vec::new()),
+            (Some(V::Num(count)), _) if *count >= 0.0 && *count < 1e7 => {
+                self.go_through(*count as usize)?;
+                V::bytes(vec![0; *count as usize])
+            }
+            (Some(items), Some(Kind::List(_) | Kind::Bytes(..))) => {
+                let items = self.items(items)?;
+                let bytes = items.iter().map(|item| self.number(item).map(byte_of));
+                V::bytes(bytes.collect::<Result<'a, _>>()?)
+            }
+            (_, Some(Kind::Buffer(bytes))) => match args {
+                [_, V::Num(0.0), V::Num(count)] if *count as usize <= bytes.borrow().len() => {
+                    V::object(Kind::Bytes(bytes.clone(), *count as usize))
+                }
+                _ => return asks("another part of a buffer"),
+            },
+            _ => return asks("`new Uint8Array`"),
+        })
+    }
+
+    fn bytes_method(
+        &self,
+        of: &V<'a>,
+        bytes: &Rc<RefCell<Vec<u8>>>,
+        count: usize,
+        name: &str,
+        args: Vec<V<'a>>,
+    ) -> Result<'a> {
+        let at = |i: usize, or: f64| match args.get(i) {
+            None | Some(V::Undefined) => Ok(place(or, count)),
+            Some(v) => self.number(v).map(|x| place(x.trunc(), count)),
+        };
+        if name != "subarray" {
+            self.go_through(count)?;
+        }
+        Ok(match name {
+            "slice" => {
+                let (start, end) = (at(0, 0.0)?, at(1, f64::INFINITY)?);
+                V::bytes(bytes.borrow()[start..end.max(start)].to_vec())
+            }
+            "subarray" if at(0, 0.0)? == 0 => {
+                V::object(Kind::Bytes(bytes.clone(), at(1, f64::INFINITY)?))
+            }
+            "set" => {
+                let new = self.items(args.first().unwrap_or(&V::Undefined))?;
+                let start = args.get(1).map_or(Ok(0.0), |v| self.number(v))? as usize;
+                if start + new.len() > count {
+                    return Err(Stop::Throws(error("RangeError", "offset is out of bounds")));
+                }
+                for (i, item) in new.iter().enumerate() {
+                    bytes.borrow_mut()[start + i] = byte_of(self.number(item)?);
+                }
+                V::Undefined
+            }
+            "fill" => {
+                let value = byte_of(self.number(args.first().unwrap_or(&V::Undefined))?);
+                let (start, end) = (at(1, 0.0)?, at(2, f64::INFINITY)?);
+                bytes.borrow_mut()[start..end.max(start)].fill(value);
+                of.clone()
+            }
+            "copyWithin" => {
+                let (to, start, end) = (at(0, 0.0)?, at(1, 0.0)?, at(2, f64::INFINITY)?);
+                let end = end.max(start).min(start + count - to);
+                bytes.borrow_mut().copy_within(start..end, to);
+                of.clone()
+            }
+            "every" | "some" | "forEach" | "find" | "findIndex" | "reduce" | "join" | "at" => {
+                let items = V::list(self.items(of)?);
+                return self.method(&items, Symbol::new(name), args);
+            }
+            _ => return asks(format!("the method `{name}` of bytes")),
+        })
     }
 
     fn list_method(

@@ -18,7 +18,7 @@ test('values from outside', () => {
   for (const f of [() => x.takeInt(6, -5, 5), () => x.takeInt(1.5, -5, 5), () => x.takeInt('1', -5, 5), () => x.takeInt(1n, -5, 5), () => x.takeBig(1, 0n, 5n), () => x.takeNarrow(0.1), () => x.takeChar('ab'), () => x.takeChar(''),
     () => x.takeBool(1), () => x.takeObject(null), () => x.takeCase('c', ['a', 'b']), () => x.takeTuple([1], 2), () => x.takeSet([1]), () => x.takeMap({}), () => x.takeThing(null), () => x.takeBytes([256]), () => x.takeFunction({})]) refuses(f);
   const list = [1, 2], taken = x.takeList(list, v => x.takeInt(v, 0, 9));
-  same(taken, list), same(taken === list, false), same(x.takeBytes(new Uint8Array([1, 255])), [1, 255]);
+  same(taken, list), same(taken === list, false), same([x.takeBytes(new Uint8Array([1, 255])), x.takeBytes([1, 255])], [Uint8Array.of(1, 255), Uint8Array.of(1, 255)]);
   // A list with holes has `undefined` there.
   refuses(() => x.takeList([1, , 2], v => x.takeInt(v, 0, 9)));
   same(x.takeMap(new Map([['a', 1]]), x.takeText, x.takeNumber), [['a', 1]]), same(x.takeCase('b', ['a', 'b']), 1);
@@ -116,14 +116,14 @@ test('a clock that has slept', () => {
 test('services in tests', async () => {
   const seen = [], folder = path => ({ _tag: 1, _0: { _tag: 2, _0: `"${path}" is a folder` } }), none = { _tag: 1, _0: { _tag: 0 } };
   await t.runTest(function* () {
-    seen.push(yield* i.testRead('a'), yield* i.testWrite('/a/./b/../c.txt', 'é', true), yield* i.testWrite('a/c.txt', '', false), yield* i.testWrite('a/d', [255], true), yield* i.testWrite('a', [], true), yield* i.testWrite('a/d/e', [], true));
+    seen.push(yield* i.testRead('a'), yield* i.testWrite('/a/./b/../c.txt', 'é', true), yield* i.testWrite('a/c.txt', '', false), yield* i.testWrite('a/d', Uint8Array.of(255), true), yield* i.testWrite('a', new Uint8Array, true), yield* i.testWrite('a/d/e', new Uint8Array, true));
     seen.push(yield* i.testRead('a/c.txt'), yield* i.testReadBytes('a/c.txt'), yield* i.testRead('a/d'), yield* i.testRead('a'), yield* i.testList('a'), yield* i.testList(''), yield* i.testList('a/d'), yield* i.testList('b'));
     seen.push(yield* i.testRemoveFile('a'), yield* i.testRemoveFile('a/d'), yield* i.testRemoveFile('a/d'), yield* i.testPaste());
     seen.push(yield* i.testCopy('text')), i.testSet('k', 'v'), i.testSet('l', 'v'), i.testRemove('l');
     seen.push(yield* i.testPaste(), i.testGet('k'), i.testGet('l'), yield* i.testChoose(), yield* i.testRefuse());
   });
   const done = { _tag: 0, _0: undefined }, failed = text => ({ _tag: 1, _0: { _tag: 2, _0: text } });
-  same(seen, [none, done, { _tag: 1, _0: { _tag: 3 } }, done, folder('a'), failed('"a/d" is a file, not a folder'), { _tag: 0, _0: 'é' }, { _tag: 0, _0: [195, 169] }, failed('the file is not text'), folder('a'),
+  same(seen, [none, done, { _tag: 1, _0: { _tag: 3 } }, done, folder('a'), failed('"a/d" is a file, not a folder'), { _tag: 0, _0: 'é' }, { _tag: 0, _0: Uint8Array.of(195, 169) }, failed('the file is not text'), folder('a'),
     { _tag: 0, _0: ['c.txt', 'd'] }, { _tag: 0, _0: ['a'] }, failed('"a/d" is a file'), none, folder('a'), done, none, undefined, true, 'text', 'v', undefined, [], false]);
   // The next test finds nothing of that.
   await t.runTest(() => same([i.testGet('k'), i.isFolder('a')], [undefined, false]));

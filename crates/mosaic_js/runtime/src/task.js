@@ -122,6 +122,10 @@ export function* mapAsync(o, items, change, atOnce) {
   yield* all(Array.from({ length: Math.min(Math.max(atOnce, 1), items.length) }, () => begin(o, work())));
   return results;
 }
+/** The same where the results are `Bytes`. */
+export function* mapBytes(...all) {
+  return new Uint8Array(yield* mapAsync(...all));
+}
 /**
  * `await f()` in a program that waits for stored tasks, where several may go on at once: whoever waits for a call that has waited goes to the end of
  * the queue. In other programs `yield* f()` is the same.

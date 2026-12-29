@@ -1,12 +1,13 @@
 // Numbers, text and colors against what mosaic_ir gives (reference.json), and equality, JSON.
 import { readFileSync } from 'node:fs';
+import * as b from '../src/bytes.js';
 import * as c from '../src/color.js';
 import * as j from '../src/json.js';
 import * as n from '../src/number.js';
 import * as r from '../src/router.js';
 import * as t from '../src/text.js';
 import * as v from '../src/value.js';
-import { same, stops, test } from './check.js';
+import { dice, same, stops, test } from './check.js';
 
 const wanted = JSON.parse(readFileSync(new URL('reference.json', import.meta.url), 'utf8'));
 const float = hex => { const view = new DataView(new ArrayBuffer(8)); view.setBigUint64(0, BigInt('0x' + hex)); return view.getFloat64(0) };
@@ -43,10 +44,36 @@ test('text', () => wanted.text.forEach(([s, p, w, a, b, count, slice, index, upp
     [count, slice, index, upper, lower, replace, split, trim, order], JSON.stringify([s, p, w, a, b]));
   same(t.fromChars(t.chars(s)), s), same(t.fromBytes(t.toBytes(s)), s);
 }));
+test('bytes that change, against arrays', () => {
+  for (let seed = 0; seed < 300; seed++) {
+    const { below, chance } = dice(seed), kept = [];
+    // A slot that owns what is in it, as an array, and a variable that grows.
+    let x = b.noBytes, model = [], out = b.noBytes, n = 0, all = [];
+    for (let i = 0; i < 150; i++) {
+      const value = below(256), at = below(model.length + 1);
+      if (chance(.6)) x = b.pushByte(x, 1, value), model.push(value);
+      else if (chance(.3)) x = b.insertByte(x, 1, value, at), model.splice(at, 0, value);
+      else if (at < model.length) {
+        x = v.ownList(x, 1);
+        if (chance(.5)) x[at] = value, model[at] = value;
+        else x = b.dropByte(x, at), model.splice(at, 1);
+      }
+      if (chance(.1)) kept.push([v.share(x), [...model]]);
+      out = b.room(out, n), out[n++] = value, all.push(value);
+      if (chance(.1)) kept.push([b.cut(out, n), [...all]]);
+      if (chance(.02)) out = kept[below(kept.length)]?.[0] ?? out.slice(0, n), n = out.length, all = [...out];
+      if (chance(.02)) x = v.share(kept[below(kept.length)]?.[0] ?? x), model = [...x];
+    }
+    kept.push([x, model], [b.cut(out, n), all]);
+    for (const [bytes, wanted] of kept) same([...bytes], wanted, `seed ${seed}`);
+  }
+  stops(() => b.insertByte(Uint8Array.of(1), 1, 2, 2), 'list.index'), stops(() => b.dropByte(Uint8Array.of(1), 1), 'list.index'), stops(() => b.itemBefore(Uint8Array.of(1, 2), 1, 1), 'list.index');
+  same([b.filledBytes(-1, 7), b.filledBytes(2, 7), b.joinBytes(Uint8Array.of(1), Uint8Array.of(2, 3))], [new Uint8Array, Uint8Array.of(7, 7), Uint8Array.of(1, 2, 3)]);
+});
 test('characters', () => {
   same([t.fromCode(65), t.fromCode(0xd800), t.fromCode(0x110000), t.fromCode(-1), t.fromCode(0x10ffff)], [65, undefined, undefined, undefined, 0x10ffff]);
   same([t.isLetter(0xe9), t.isLetter(49), t.isSpace(0x3000), t.isSpace(0xfeff)], [true, false, true, false]);
-  same(t.bytesFrom('AP+Aew=='), [0, 255, 128, 123]), same(t.fromBytes([0xff]), undefined), same(t.graphemes('e\u0301👩‍👩‍👧a'), ['e\u0301', '👩‍👩‍👧', 'a']);
+  same(t.bytesFrom('AP+Aew=='), Uint8Array.of(0, 255, 128, 123)), same(t.fromBytes(Uint8Array.of(0xff)), undefined), same(t.graphemes('e\u0301👩‍👩‍👧a'), ['e\u0301', '👩‍👩‍👧', 'a']);
 });
 test('colors', () => wanted.color.forEach(([a, b, l, ch, h, al, m, oklch, mix, covered, light, chroma, hue, contrast, hex]) => {
   same([c.oklch(float(l), float(ch), float(h), float(al)), c.mix(a, b, float(m)), c.covered(a, b), c.hex(a)], [oklch, mix, covered, hex], `${a} ${b}`);

@@ -845,6 +845,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "found.focus" => "focusHere",
         "found.drag" => "dragBy",
         "found.scroll" => "scrollBy",
+        "found.pull" => "pullBy",
         "found.text" => "textIn",
         "found.label" => "labelOf",
         "found.value" => "valueOf",

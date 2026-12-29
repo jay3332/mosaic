@@ -876,6 +876,7 @@ impl Lower {
             "wheel" => "Wheel",
             "key" | "key_up" => "Key",
             "scroll" => "ScrollPosition",
+            "pull" => "Pull",
             "hover" => "bool",
             "change" => "string",
             "focus" | "submit" | "blur" | "appear" | "disappear" | "dismiss" => return Vec::new(),

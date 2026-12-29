@@ -9,6 +9,7 @@ pub mod belong;
 pub mod calls;
 pub mod containers;
 pub mod declare;
+pub mod entries;
 pub mod expr;
 pub mod items;
 pub mod lent;

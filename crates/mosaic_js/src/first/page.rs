@@ -726,9 +726,7 @@ impl<'a> Browser<'a> {
             "TextEncoder" | "TextDecoder" | "Intl.Segmenter" => {
                 return Ok(V::object(Kind::Global(name)));
             }
-            "Uint8Array" if matches!(args.first().and_then(V::kind), Some(Kind::List(_))) => {
-                return self.items(&args[0]).map(V::list);
-            }
+            "Uint8Array" => return self.make_bytes(&args),
             // It is told to stop only later.
             "AbortController" => return Ok(V::object(Kind::Promise)),
             "Date" => return asks("what day it is"),
@@ -813,6 +811,7 @@ const KNOWN: &[&str] = &[
     "TypeError",
     "RangeError",
     "SyntaxError",
+    "Uint8Array",
     "matchMedia",
     "encodeURIComponent",
     "decodeURIComponent",

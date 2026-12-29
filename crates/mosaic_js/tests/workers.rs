@@ -185,7 +185,7 @@ fn works_do_the_same_in_workers() {
         // Long lists come in pieces, and go to each worker once.
         assert!(ran[2].count("pieces") > 1 && ran[2].count("back") > 1);
         assert_eq!((ran[3].count("made"), ran[3].count("works")), (1, 12));
-        assert!(ran[3].count("pieces") < 12, "{:?}", ran[3]);
+        assert_eq!(ran[3].count("lists"), 1, "{:?}", ran[3]);
         assert!(ran[6].count("made") > 1 && ran[6].count("most") <= 8);
     }
 }

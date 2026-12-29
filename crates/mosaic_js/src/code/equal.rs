@@ -388,8 +388,13 @@ impl<'p> Gen<'p> {
                 js::Expr::cond(is(x, js::Expr::Undefined), text("-"), some)
             }
             Ty::List(item) => {
-                let part = self.key_of_item(*item);
-                let texts = js::Expr::method(x, "map", vec![part]);
+                // `map` of bytes gives bytes again.
+                let texts = if self.types.is_bytes(ty) {
+                    x
+                } else {
+                    let part = self.key_of_item(*item);
+                    js::Expr::method(x, "map", vec![part])
+                };
                 plus(
                     plus(text("["), js::Expr::method(texts, "join", Vec::new())),
                     text("]"),
