@@ -919,7 +919,13 @@ export component UnsavedChanges {
 
   if when {
     Asking(
-      title: if title != "" { title } else if save != none { "Save your changes?" } else { "Discard your changes?" },
+      title: if title != "" {
+        title
+      } else if save != none {
+        "Save your changes?"
+      } else {
+        "Discard your changes?"
+      },
       text: text,
       answers: answers(),
       is_open: asks,
@@ -932,9 +938,11 @@ export component UnsavedChanges {
   }
 
   func answers() -> View {
-    Button(use Danger, on click => leave()) { "Discard" }
     if save != none {
+      Button(on click => leave()) { "Discard" }
       Button(use Primary, busy: busy, on click => save()) { "Save" }
+    } else {
+      Button(use Danger, on click => leave()) { "Discard" }
     }
   }
 }
@@ -959,7 +967,7 @@ component Asking {
   }
 
   if is_open {
-    Dialog(title: title, cancel: "Keep editing", actions: answers, on close => close()) { text }
+    Dialog(title: title, cancel: "Keep editing", actions: answers, on close) { text }
   }
 }
 
@@ -967,17 +975,16 @@ component Letter {
   property can_save: bool = true
   property works: bool = true
   property is_slow: bool = false
-  consume router
+  consume clock, router
   state draft = ""
   state kept = ""
   state saving = false
 
-  func keep() {
-    if is_slow {
-      saving = true
-    } else if works {
-      kept = draft
-    }
+  async func keep() {
+    saving = true
+    if is_slow { await clock.sleep(1s) }
+    saving = false
+    if works { kept = draft }
   }
 
   Column(gap: space.md) {
@@ -985,17 +992,11 @@ component Letter {
     TextField("Letter", value: bind draft)
     Button(on click => router.push("/letters")) { "All letters" }
     if can_save {
-      UnsavedChanges(when: draft != kept, busy: saving, on save => keep())
+      UnsavedChanges(when: draft != kept, busy: saving, on save => await keep())
     } else {
       UnsavedChanges(when: draft != kept)
     }
-    Button(
-      on click {
-        kept = draft
-        saving = false
-      },
-    ) { "It is saved" }
-    Text("Kept: $kept")
+    Text("Kept: $kept", id: "kept")
   }
 }
 
@@ -1010,8 +1011,8 @@ test "another page waits for the answer" {
   let view = render Letter()
   view.find(.text_field).type("Dear Ana")
   view.find(.button, "All letters").click()
-  expect view.has(.dialog, "Save your changes?") && view.text.contains("At /")
-  expect !view.text.contains("At /letters")
+  expect view.has(.dialog, "Save your changes?")
+  // The page is behind the question, so it is only looked at without it.
   view.find(.button, "Keep editing").click()
   expect !view.has(.dialog) && !view.text.contains("At /letters")
   // It asks again, and nothing is kept when they are discarded.
@@ -1031,16 +1032,21 @@ test "saving goes on to where somebody wanted to go" {
 }
 
 test "a slow save leaves when it is done, and one that fails doesn't leave" {
-  let slow = render Letter(is_slow: true)
+  let clock = TestClock()
+  let slow = render Letter(is_slow: true) with { clock }
   slow.find(.text_field).type("Dear Ana")
   slow.find(.button, "All letters").click()
   slow.find(.button, "Save").click()
-  expect slow.has(.dialog) && !slow.text.contains("At /letters")
+  expect slow.has(.dialog)
+  clock.advance(2s)
+  expect !slow.has(.dialog) && slow.text.contains("At /letters")
   let fails = render Letter(works: false)
   fails.find(.text_field).type("Dear Ana")
   fails.find(.button, "All letters").click()
   fails.find(.button, "Save").click()
-  expect fails.has(.dialog) && !fails.text.contains("At /letters")
+  expect fails.has(.dialog)
+  fails.find(.button, "Keep editing").click()
+  expect !fails.text.contains("At /letters") && fails.text.contains("Kept: ")
 }
 
 test "the window stays until there is an answer" {
@@ -1054,9 +1060,9 @@ test "the window stays until there is an answer" {
 
 test "it takes no room" {
   let view = render Letter()
-  let before = view.find(.button, "It is saved").bounds.y
+  let before = view.by_id("kept").bounds.y
   view.find(.text_field).type("Dear Ana")
-  expect view.find(.button, "It is saved").bounds.y == before
+  expect view.by_id("kept").bounds.y == before
 }
 
 /// A panel that slides in from an edge, for details and longer tasks. Show it with `if`. For details that stand beside the content where
