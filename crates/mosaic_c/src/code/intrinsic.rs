@@ -643,7 +643,10 @@ impl<'p> Fun<'_, 'p> {
                 e.ty,
                 fx,
             ),
-            "map.remove" => self.map_remove(&ty, place.ty, &slot, &texts[0], e.ty, fx),
+            "map.remove" => self.map_remove((&ty, "remove"), place.ty, &slot, &texts[0], e.ty, fx),
+            mosaic_ir::entries::TAKE => {
+                self.map_remove((&ty, "take"), place.ty, &slot, &texts[0], e.ty, fx)
+            }
             _ => {
                 self.problem(
                     e.span,
@@ -664,10 +667,10 @@ impl<'p> Fun<'_, 'p> {
         result
     }
 
-    /// `m.remove(key)`
+    /// `m.remove(key)`, and the same for a value whose entry stays.
     fn map_remove(
         &mut self,
-        name: &str,
+        (name, what): (&str, &str),
         map: TyId,
         slot: &str,
         key: &str,
@@ -678,6 +681,12 @@ impl<'p> Fun<'_, 'p> {
             return Val::constant("0", Own::Plain);
         };
         let c_type = self.cx.ty(&mut self.needs, ty).to_owned();
+        // What stays in the entry.
+        let left = match (what, &self.cx.layouts.get(of).repr) {
+            ("remove", _) => String::new(),
+            (_, Repr::Str) => ", MOS_EMPTY".to_owned(),
+            _ => format!(", {}", self.cx.empty(&mut self.needs, of)),
+        };
         let own = if self.cx.layouts.get(ty).counted {
             Own::Given
         } else {
@@ -689,7 +698,7 @@ impl<'p> Fun<'_, 'p> {
             Repr::Opt(_) => {
                 self.line(&format!("{c_type} {result} = {{0}};"));
                 self.stmt(
-                    &format!("{result}.has = {name}_remove({slot}, {key}, &{result}.value)"),
+                    &format!("{result}.has = {name}_{what}({slot}, {key}, &{result}.value{left})"),
                     fx,
                 );
             }
@@ -697,7 +706,7 @@ impl<'p> Fun<'_, 'p> {
                 let none = self.cx.none(ty);
                 self.line(&format!("{c_type} {result} = {none};"));
                 self.stmt(
-                    &format!("(void){name}_remove({slot}, {key}, &{result})"),
+                    &format!("(void){name}_{what}({slot}, {key}, &{result}{left})"),
                     fx,
                 );
             }
@@ -718,7 +727,7 @@ impl<'p> Fun<'_, 'p> {
                 let some = self.some_of(val, of, ty);
                 self.stmt(
                     &format!(
-                        "{c_type} {result} = {name}_remove({slot}, {key}, &{value}) ? {} : {none}",
+                        "{c_type} {result} = {name}_{what}({slot}, {key}, &{value}{left}) ? {} : {none}",
                         some.text
                     ),
                     fx,
