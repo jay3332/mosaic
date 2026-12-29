@@ -1,7 +1,7 @@
 # Functions get parts of lists without a copy
 
 Status: working
-Updated: 2026-12-29 05:55 UTC
+Updated: 2026-12-29 06:45 UTC
 Paths: crates/mosaic_c (new `src/lent.rs`, `src/code/{flow,parts,call,function,intrinsic}.rs`, `src/analysis.rs`, `tests/lent.rs`), crates/mosaic_fuzz/corpus, docs/design/low-level.md
 
 The rest of step 5 of [low-level.md 10](../../design/low-level.md#10-order-of-building), on top of `local/joined` (f67293329).

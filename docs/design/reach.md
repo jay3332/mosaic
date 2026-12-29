@@ -156,6 +156,8 @@ A target `device`. A board has 200 to 500 kB of memory, some flash, one or two s
 
 If step 1 misses its goals by more than twice, stop there and keep Linux without a desktop.
 
+**Measured** on 29 December 2026 in QEMU, with the C that the compiler writes today on a small scene for chips ([report](../work/local/microcontroller.md)). The counter needs 50 kB of flash on a Cortex-M4F and 61 kB on a Cortex-M0+, and 10 kB of memory beside 10 kB of lines. `settings` needs 192 kB of flash and 57 kB of memory on a Cortex-M4F. Instructions are counted, and times are estimated from them: a whole frame of the counter takes 4 to 5 ms at 100 MHz, a scrolled page of `settings` 7 to 12 ms, and the frame that opens a dialog 62 to 79 ms. Sending a whole frame by SPI with 40 MHz takes 31 ms, so 16 ms hold for what changes, and not for a whole picture on such a display. No goal of the counter is missed by more than twice, so the recommendation is to go on. Nothing has run on a real chip yet.
+
 ## 5 Games
 
 [gpu.md](gpu.md) said that replacing a game engine isn't a goal. **Jay has changed that**: a library that makes Mosaic a good way to write a game, in 2D and 3D. A tool like Unity, with its editor and its market, still isn't one.

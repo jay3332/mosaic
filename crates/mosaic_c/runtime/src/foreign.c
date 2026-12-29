@@ -25,6 +25,9 @@ static void leave_list(void) { __atomic_clear(&list_is_busy, __ATOMIC_RELEASE); 
 #endif
 
 static void mos_foreign_link(mos_foreign f) { // with the lock
+#if defined(MOS_THREADS)
+  f->maker = mos_work_line;
+#endif
   f->older = mos_newest;
   if (mos_newest) mos_newest->newer = f;
   mos_newest = f;
@@ -227,6 +230,19 @@ void *mos_foreign_take(mos_foreign f, mos_at at) {
   }
   return mos_foreign_unlink(f);
 }
+
+#if defined(MOS_THREADS)
+void mos_foreign_leave(uint64_t line) {
+  for (;;) {
+    lock_list();
+    mos_foreign f = mos_newest; // the newest first, as at the end of the program
+    while (f && f->maker != line) f = f->older;
+    leave_list();
+    if (!f) return;
+    mos_foreign_close(f); // nobody else knows it
+  }
+}
+#endif
 
 // What C gives to a function stays its own: nobody closes it here. If the program has this handle already, it is the same one.
 static mos_foreign mos_foreign_lent(void *handle, void (*close)(void *handle)) {

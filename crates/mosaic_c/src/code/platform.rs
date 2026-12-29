@@ -159,7 +159,7 @@ impl Cx<'_> {
     /// Whether threads can sort such a list together: comparing only gives the order, and the items are data. A stop is taken care of.
     fn sorts_apart(&self, list: TyId, fx: Fx) -> bool {
         !self.apart.is_empty()
-            && self.apart.values().all(|apart| *apart == Apart::Computes)
+            && (self.apart.values()).all(|work| work.apart == Apart::Computes)
             && self.is_data(list)
             && !(fx.acts || fx.sees || fx.changes)
     }
@@ -453,10 +453,13 @@ impl<'p> Fun<'_, 'p> {
         let host = self.host;
         let mut mark = None;
         if let ExprKind::Closure(func, _) = &work.kind
-            && let Some(apart) = self.cx.apart.get(func)
+            && let Some(work) = self.cx.apart.get(func)
         {
             mark = Some(
-                if self.cx.program.funcs[*func].captures == 0 && *apart == Apart::Computes {
+                if self.cx.program.funcs[*func].captures == 0
+                    && work.apart == Apart::Computes
+                    && work.constants.is_empty()
+                {
                     "NULL".to_owned()
                 } else {
                     self.need(Item::WorkMark(*func));
