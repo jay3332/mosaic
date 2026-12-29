@@ -2,7 +2,7 @@
 
 use mosaic_abi::{EventId, Interaction, NodeKind, PropId};
 
-use super::super::{Call, block, column, row, string, text, view};
+use super::super::{Call, Spec, block, column, row, string, text, view};
 use super::{Stage, hears, yes};
 use crate::{EventData, Paint, Point, Pointer, Rect, Size, Value};
 

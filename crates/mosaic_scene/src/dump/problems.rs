@@ -379,7 +379,10 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
             out.write_str(" is below it. Give the text more space, let what is beside it shrink or go below it, or use `overflow: .ellipsis`.")
         }
         ProblemKind::Small => {
-            let r = node.rect();
+            // As in `small`.
+            let stands_out = boxes::is_flat(sight, found.at);
+            let ink = sight.all[found.at].ink.filter(|_| stands_out);
+            let r = ink.unwrap_or_else(|| node.rect());
             let (w, h) = (short(r.width), short(r.height));
             write!(
                 out,
