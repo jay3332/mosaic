@@ -902,7 +902,7 @@ func same<T: Equatable>(a: List<T>, b: List<T>) -> bool = a.all(x => b.contains(
 
 ## Codable
 
-Values that `json.encode` writes and `json.decode` reads. Every type is one when all of its parts are, so nothing has to be written. Functions and views aren't.
+Values that `json.encode` writes and `json.decode` reads. Every type is one when all of its parts are, so nothing has to be written. Functions and views aren't. The keys of a map have to be strings, integers or enums without payloads. A map with other keys is kept as a list of pairs: `json.encode(map.entries)`, and `Map.from(pairs)` makes a map of it again.
 
 ```mosaic
 struct Note { id: int, text: string, tags: List<string> = [] }

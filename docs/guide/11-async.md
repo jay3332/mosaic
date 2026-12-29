@@ -162,7 +162,7 @@ export component App {
     SearchField(value: bind query)
     if let titles = found.value {
       for title in titles { Text(title) }
-      if titles.is_empty { EmptyState(title: "Nothing found", icon: .search) }
+      if titles.is_empty && found is .ready { EmptyState(title: "Nothing found", icon: .search) }
     }
   }
 }
@@ -170,7 +170,7 @@ export component App {
 
 ![A field for searching with six titles below](search.png)
 
-Each letter changes `query`, so `search` is called again, and the call for the letter before is stopped in the middle of its pause. Only after 300 milliseconds without a new letter does it go on and ask. `found.value` still has the last titles in the meantime, so the list doesn't disappear with every letter. With a real server, show too that it can fail: `if let .failed(e) = found { ErrorNote(message: e.message, on retry => found.reload()) }`.
+Each letter changes `query`, so `search` is called again, and the call for the letter before is stopped in the middle of its pause. Only after 300 milliseconds without a new letter does it go on and ask. `found.value` still has the last titles in the meantime, so the list doesn't disappear with every letter. That is also why "Nothing found" asks for `.ready`: without it, it would stand there while the answer to the new word is still on its way. With a real server, show too that it can fail: `if let .failed(e) = found { ErrorNote(message: e.message, on retry => found.reload()) }`.
 
 ## When a value changes
 

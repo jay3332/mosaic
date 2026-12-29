@@ -333,8 +333,14 @@ impl Stage {
                 // The first line says what is wrong, and the others what is on the screen.
                 let mut lines = trap.message().lines();
                 let why = lines.next().unwrap_or_default();
+                let is_one_of_several = why.contains(" views where one ");
                 let failure = Failure::usage(format!("`{}` can't be done: {why}", told.text));
-                return Err(lines.fold(failure, Failure::hint));
+                let failure = lines.fold(failure, Failure::hint);
+                return Err(match is_one_of_several {
+                    true => failure
+                        .hint("A number after the name takes one of them: `button \"Save\" 2`"),
+                    false => failure,
+                });
             }
             if matches!(told.action, Action::Focus(_)) {
                 // Whoever wants to see what has the focus wants to see how it shows that.

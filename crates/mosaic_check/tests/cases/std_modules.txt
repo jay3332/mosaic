@@ -167,6 +167,15 @@ func said(error: HttpError) -> string = error.message
 >>   note: `http` is a service, found behind `consume` and `needs`
 >>   fix (certain): remove `http` from the import: 1:18 `http, ` -> ``
 
+## a service that has the name of something else
+import std.files.{files}
+
+component Open {
+  consume files
+  Text("Open", on click { await files.open() })
+}
+>> import
+
 ## an item as a module
 import std.ui.Button
 

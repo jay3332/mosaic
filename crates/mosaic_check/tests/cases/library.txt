@@ -159,6 +159,12 @@ func load(text: string) -> int {
 >> type.unknown 3:20 `decode`: nothing in this call says what `T` is
 >>   note: a value with a type for `T` does, or a type for the result: `let x: … = …`
 
+## a day where a moment is expected
+import std.time.{Date, Instant}
+func a(day: Date) -> Instant = day
+func b() -> Instant = Date(2026, 5, 13)
+>> type.mismatch
+
 ## numbers
 func a(x: float) -> float = x.sqrt() + float.pi
 func b(x: int) -> int = x.clamp(0, 10).abs()

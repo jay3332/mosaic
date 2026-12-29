@@ -662,6 +662,13 @@ impl<'a> Body<'_, 'a> {
             {
                 diagnostic.note(self.how_to_read(base, span))
             }
+            // `TestClock(at: Date(2026, 5, 13))`
+            (Ty::Struct(..), _) if self.is_moment(target) && self.is_date(base) => replace(
+                diagnostic,
+                FixStatus::Likely,
+                "take the midnight at its start, in UTC".into(),
+                format!("{object}.start()"),
+            ),
             (Ty::Str, Ty::List(item)) if item == TypeTable::UINT8 => replace(
                 diagnostic,
                 FixStatus::Likely,

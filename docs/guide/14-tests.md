@@ -52,12 +52,14 @@ Since a test looks for things by their role and name, it goes on working when yo
 | On the screen | On a view that was found |
 |---|---|
 | `find(role, name)`, `find_all(role)`, `has(role, name)` | `click()`, `click(at: Point(8px, 4px))`, `context_menu()`, `double_click()`, `type("…")`, `hover()`, `drag(by)` |
-| `text`, everything that can be read | `text`, `value`, `label` |
+| `text`, all words that a screen reader finds | `text`, `value`, `label` |
 | `press(.enter)`, `hold(.right)`, `release(.right)`, `type("…")`, `shortcut("s")`, `press_text("t", Modifiers(alt: true))` | `checked`, `selected`, `disabled`, `focused` |
 | `spoken`, what is read aloud, and `title`, what `page(title: …)` says | `bounds`, where it is without motion |
 | `announced`, what was read aloud while keys moved something | |
 | `events`, what it told its parent | `shown`, how it is painted at this moment |
 | `settle()`, until nothing moves | `find(role, name)`, `find_all(role)`: what is in it, such as a button of a dialog |
+
+So `text` has no words that are only for the eye, such as the number beside a `Slider`. Ask the control for them: `view.find(.slider, "Years").value`.
 
 `mosaic docs TestView` and `mosaic docs Found` have the rest.
 
@@ -274,6 +276,25 @@ test "the note is still there" {
 ```
 
 A view that you have found before is gone after it. Find it again.
+
+## A program with routes
+
+`render` takes a component, and not the `app`. `Router()` shows the routes, so `render Router()` is the whole program, and `router.push` goes to another place. If the window has more around it, make that a component of its own, and render this one.
+
+```mosaic
+app Shop {
+  route "/" => Text("All books")
+  route "/books/:id" => Text("The book ${route.id}")
+  window Main { Router() }
+}
+
+test "a book has its own address" {
+  let view = render Router()
+  expect view.text == "All books"
+  router.push("/books/emma")
+  expect view.text == "The book emma"
+}
+```
 
 ## Other sizes
 

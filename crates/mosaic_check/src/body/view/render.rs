@@ -203,6 +203,26 @@ impl<'a> Body<'_, 'a> {
                 let shows = self.view_value(inner.span, |b, out| b.view(inner, out));
                 return self.shown_by_test(shows, TypeTable::NEVER);
             }
+            Target::Other(id) if let ast::ItemKind::App(app) = &self.c.others[id].item.kind => {
+                self.quietly(given);
+                let what = format!(
+                    "`render` shows a component, and `{}` is an app",
+                    self.shorten(given.name)
+                );
+                let shown = app.windows.first().map(|window| {
+                    let body = self.c.text(window.body.span);
+                    body.trim_matches(['{', '}']).trim().to_owned()
+                });
+                let shown = shown.filter(|view| view.ends_with(')') && !view.contains(['\n', '{']));
+                let note = match shown {
+                    Some(view) => format!("`render {view}` shows what is in its window"),
+                    None => {
+                        "make a component of what is in its `window`, and render that".to_owned()
+                    }
+                };
+                self.report(Diagnostic::error("view.type", given.name, what).note(note));
+                return None;
+            }
             _ => {
                 self.quietly(given);
                 self.report(Diagnostic::error(
