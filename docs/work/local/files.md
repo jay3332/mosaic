@@ -2,7 +2,7 @@
 
 Status: working
 
-Updated: 2026-12-29 05:33 UTC
+Updated: 2026-12-29 05:38 UTC
 
 Paths: `std/core/{services,input,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_rt/src/services/{disk,files,watch}.rs`, `crates/mosaic_js/runtime/src/files.js`, `crates/mosaic_interp/src/platform`, `crates/mosaic_tools/src/run/system`, and all who use `DropItem.file`
 
@@ -49,10 +49,12 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 30.
 
 ## How it was tested
 
-- `tool.yml` run 52452901987 passed for `6cf2b26cc`. It only builds the command. All that follows was tried on Linux with this command, so in the interpreter. What came after that commit is a library test, `glow` and the guide.
+- `tool.yml` runs 52452901987 (`6cf2b26cc`) and 52457286150 (`2919775cb`, with the repairs after the review) passed. They only build the command. All that follows was tried on Linux with these commands, so in the interpreter.
 - `mosaic test`: `crates/mosaic_interp/tests/library/disk.mos` (7 tests, and what they print is what `disk.txt` says, for the world of a test and for `TestFiles`), `carrying.mos` (11), `darkroom` (4), `commander` (8), `drawing_board` (252), `glow` (137), `jless` (114), `orca` (101), `piano_roll` (298), `puzzles` (131), `sqlime` (85).
 - `docs/guide/check.py`: nothing in the chapters of this part and in the tutorials, and the tests of chapters 10 and 14 and of the tutorial about logs pass.
 - A program with `mosaic run` on a real disk: a part behind 5 GB, a part beyond the end, one of more than 2 GB (refused), a name that isn't UTF-8, links to nothing and to their own folder, a folder into itself (refused), moving a folder with links to another disk, nothing overwritten, and a file that grows while the program waits.
+- With the second command, the cases of the review again: `new/../src/copy` is refused, links and folders at names that could be guessed change nothing, a private folder has 700 while it is copied, pipes work for `read` and are refused elsewhere, folders are no files, a stopped copy leaves only what `entries` doesn't show, and permissions stay. While a file of 200 MB with 600 was copied, moved to another disk and on its own, and written again, another program looked all the time and saw only 600.
+- Of the programs above, `disk.mos`, `carrying.mos`, `darkroom`, `glow`, `jless` and `sqlime` and the guide were done again with the second command.
 
 **Not confirmed**
 
