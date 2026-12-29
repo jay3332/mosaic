@@ -7,8 +7,8 @@
 use mosaic_abi::{EventId, PropId};
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    CellKind, Code, Const, Expr, ExprKind, FuncId, Handler, HandlerEvent, Pattern, PatternVar,
-    Stmt, StmtKind, Ty, TyId, TypeTable, UnaryOp,
+    CellKind, Code, Expr, ExprKind, FuncId, Handler, HandlerEvent, Pattern, PatternVar, Stmt,
+    StmtKind, Ty, TyId, TypeTable, UnaryOp,
 };
 use mosaic_syntax::ast::Ident;
 

@@ -6,7 +6,7 @@
 //! the present begins ([`Machine::arrive`]).
 
 use mosaic_base::Span;
-use mosaic_ir::{Code, Expr, ExprKind, FuncBody, FuncId, ServiceId, Ty, TyId, visit};
+use mosaic_ir::{Code, Expr, ExprKind, FuncBody, FuncId, Program, ServiceId, Ty, TyId, visit};
 use mosaic_solver::Formula;
 
 use super::{Cells, Frame, Machine};
