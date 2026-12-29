@@ -1,7 +1,7 @@
 # Bodies of requests and answers
 
 Status: working
-Updated: 2026-12-29 06:41 UTC
+Updated: 2026-12-29 16:41 UTC
 Paths: std/core/services.mos (`Body`, `Request`, `Response`, `http`), `http.exchange` in mosaic_interp, mosaic_tools, mosaic_c, mosaic_rt and mosaic_js, `body/sent.rs` in mosaic_check, docs/design/cores.md section 10, chapter 15 of `spec`
 
 The first half of step 8 of [cores.md](../../design/cores.md#10-http).
@@ -20,7 +20,7 @@ The first half of step 8 of [cores.md](../../design/cores.md#10-http).
 The numbers are those of the review.
 
 1. `both-next` is taken in. On pages, `Bytes` is a `Uint8Array` in both directions, also in the tests.
-2. `services.mos` follows redirects by the rules of the Fetch Standard. The runtimes are asked for one answer at a time. Only pages leave it to `fetch`. `Services.java` has lost its own rules.
+2. `services.mos` follows redirects by the rules of the Fetch Standard. The runtimes are asked for one answer at a time. Only pages leave it to `fetch`. `Services.java` has lost its own rules. Each runtime says how long an answer took, so the time limit holds for the whole way.
 3. `Connection`, `Content-Length`, `Expect`, `Host`, `Keep-Alive`, `Proxy-Connection`, `TE`, `Trailer`, `Transfer-Encoding` and `Upgrade` from a program give `.failed`, before anything is sent.
 4. `Request.max_size` is new, `100mb` if nothing else is said. It counts after unpacking. A larger answer gives `.failed`, and every runtime stops loading. More than 2^31 - 1 bytes are never asked for, so `give_bytes` can't stop the program.
 5. The command gets the headers in a file of their own. Headers behind a body are in neither body nor headers, in the command and in C.
@@ -43,12 +43,20 @@ In Node alone, 684 and 644 ms with a plain list, 18 and 1 ms with a `Uint8Array`
 
 ## How it was tested
 
-The state after the review, by hand:
+The state after the review, with the command of Tool run 52483932391 (`5f61307da`) and servers on 127.0.0.1:
 
-- The code for requests in `services.mos`, copied into a program, over the network of an older command (`bab599082`) and a server on 127.0.0.1. `bodies.mos` gives 47 of its 48 lines, and `elsewhere.mos` all 15. The missing line is the one for number 5, which is a change of the command itself.
-- The same two programs with the older command alone, without the limit. Numbers 2, 3, 5, 6 and 10 each give other lines than the tests want, so the tests fail without the repairs. So does the limit.
+- `bodies.mos` and `elsewhere.mos` give all of their 48 and 15 lines.
+- The reviewer's 28 requests, and an answer of 58 kB that is 60 MB: numbers 2, 3, 4, 5, 6, 8 and 10 are gone, by what the program prints and what the server has seen.
+- With an older command, numbers 2, 3, 4, 5, 6 and 10 each give other lines than the two programs want, so the tests fail without the repairs.
 
-Not run yet for this state: everything that has to be compiled. That is the runtimes, the pages and the tests of the crates. The code for Windows, macOS and Android is only written. Runs on Linux, macOS and Windows wait in the line. None builds the Java code.
+Runs of `5f61307da`, whose mistakes are corrected since:
+
+- Try 52478770595 (`mosaic_check mosaic_interp mosaic_js`): only `golden` of the checker failed, at "views that are carried and nobody takes". It fails on `local/joined`, too, and has nothing to do with this branch.
+- Try 52482337431 (`mosaic_c mosaic_rt mosaic_tools mosaic_bind`): four mistakes. Two were in tests: a proxy in front of `localhost`, and bytes that were dropped as a text. One test expected one fix where there are two now. The fourth was real: `http` used `clock`, so a function that sends something needed a component. Clippy only found a line in `lent.rs` of `both-next`, which is corrected here.
+- Try 52484496038 (`mosaic_rt` on macOS): the same mistake with bytes. The new code compiles there.
+- Try 52485170963 (`mosaic_rt` on Windows): the new code compiles there. The tests can't be linked with Microsoft's linker, because they lack the part of the runtime that is in C.
+
+Not run: requests on Windows and Android. The Java code isn't built by any of these runs.
 
 Before the review:
 
