@@ -72,7 +72,7 @@ pub(super) fn broken_words(sight: &Sight<'_>, out: &mut Vec<Found>) {
         let letters: Vec<char> = paragraph(sight.scene, node).chars().collect();
         let word = broken.find_map(|(word, at)| {
             let is_meant = letters.get(word.clone()).is_some_and(should_fit);
-            is_meant.then(|| [word.start..at, at..word.end])
+            is_meant.then_some([word.start..at, at..word.end])
         });
         if let Some(parts) = word {
             // A word in more lines is worse.
