@@ -17,7 +17,7 @@ use super::look::needs_helper;
 use super::rules::{Classes, Place};
 use super::shortest::shortest;
 use super::slot::Test;
-use super::state::{Columns, Inside, Reader, Size, State, Val};
+use super::state::{Columns, Inside, Limit, Reader, Size, State, Val};
 use super::view::{Block, Change, View, ViewId};
 use super::when::{Beside, Marker, Set, When, can_meet, choices, is_cut, sets, take_lost};
 
@@ -1068,10 +1068,14 @@ impl<'a, 'p> Web<'a, 'p> {
             _ => false,
         };
         path.remove(&view);
-        self.can(view, SIZE, &|state| {
+        let props = [SIZE, &[PropId::MinHeightSize, PropId::MaxHeightSize]].concat();
+        self.can(view, &props, &|state| {
             let filled = state.is_positive(PropId::Fill) && main != Main::X;
             let height = state.size(PropId::Height);
-            if matches!(height, Size::Part(..)) && !filled {
+            let has_part = [PropId::MinHeight, PropId::MaxHeight]
+                .iter()
+                .any(|prop| matches!(state.limit(*prop), Some(Limit::Part(..))));
+            if has_part || matches!(height, Size::Part(..)) && !filled {
                 return true;
             }
             if direct && has_loose && as_child(kind, state, main).fills_y {
@@ -1110,12 +1114,21 @@ impl<'a, 'p> Web<'a, 'p> {
     /// The same for the width of a view directly in a scroll that scrolls sideways.
     fn asks_width(&self, view: ViewId, main: Main) -> bool {
         let kind = self.kind(view);
-        let props = [SIZE, &[PropId::MinWidth, PropId::MinWidthSize]].concat();
-        self.can(view, &props, &|state| {
+        let limits = [
+            PropId::MinWidth,
+            PropId::MinWidthSize,
+            PropId::MaxWidth,
+            PropId::MaxWidthSize,
+        ];
+        self.can(view, &[SIZE, &limits].concat(), &|state| {
             let filled = state.is_positive(PropId::Fill) && main == Main::X;
             let is_part = matches!(state.size(PropId::Width), Size::Part(..));
-            let has_least = state.limit(PropId::MinWidth).is_some();
-            is_part && !filled || has_least && as_child(kind, state, main).fills_x
+            let least = state.limit(PropId::MinWidth);
+            // A limit of `.hug` goes by how much room there is too.
+            let has_part = [&least, &state.limit(PropId::MaxWidth)]
+                .into_iter()
+                .any(|limit| matches!(limit, Some(Limit::Part(..) | Limit::Hug)));
+            has_part || is_part && !filled || least.is_some() && as_child(kind, state, main).fills_x
         })
     }
 
