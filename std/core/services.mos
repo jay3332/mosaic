@@ -220,7 +220,7 @@ export struct Transfer {
   /// How much it will be. `none` if the server doesn't say it, or only how large it is while it is packed.
   total: ByteSize? = none
 
-  /// The part that is done, from 0% to 100%, or `none` without a `total`.
+  /// The part that is done, at most 100%, or `none` without a `total`.
   computed share: Ratio? =
     total.map(total => if total <= 0b { 100% } else { min(Ratio.of(done, total), 100%) })
 }
@@ -268,7 +268,7 @@ export service http {
       most: most + 1,
     )
     let line = request.line
-    let answer = if system.platform() == "web" { await ask(first, line)? } else { await follow(first, line)? }
+    let answer = if is_followed() { await ask(first, line)? } else { await follow(first, line)? }
     if !is_fine(answer.status) && (request.redirects || !leads_on(answer)) {
       let said = if line == 0 { answer.body } else { await beginning_of(line, request.timeout) }
       return .error(.status(answer.status, body: readable(first_part(said))))
@@ -283,6 +283,8 @@ export service http {
       url: answer.url,
     ))
   }
+  /// Whether the runtime goes where an answer leads.
+  private func is_followed() -> bool = system.platform() == "web"
   /// Asks, and asks again where the answer leads: fetch.spec.whatwg.org, "HTTP-redirect fetch". Browsers do it by themselves.
   private async func follow(first: Sent, line: int) -> Result<Received, HttpError> {
     var sent = first.with(redirects: false)
@@ -679,6 +681,7 @@ export service TestHttp for http {
     last += 1
     return last
   }
+  private func is_followed() -> bool = false
   private func is_there(line: int) -> bool = line == current
   private async func open(line: int, request: Sent) -> Result<Received, HttpError> {
     let type = request.headers.entries.find(header => header.0.lower() == "content-type")

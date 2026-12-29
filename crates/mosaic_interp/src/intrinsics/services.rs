@@ -96,7 +96,53 @@ pub(super) const TABLE: &Table = &[
         "focus.to",
         act!(|cx, a| cx.focus(FocusWish::To(a[0].as_str().clone()))),
     ),
-    ("http.exchange", Later(exchange)),
+    ("http.exchange", Later(|_, a| send(&a[0], 0))),
+    (
+        "http.hang_up",
+        Now(|cx, a| {
+            let line = a[0].as_int() as i32;
+            let open = &mut cx.runtime.http_lines.open;
+            if let Some(at) = open.iter().position(|other| *other == line) {
+                open.swap_remove(at);
+                cx.platform().close_http(line);
+            }
+            Ok(Value::Void)
+        }),
+    ),
+    (
+        "http.hear",
+        Later(|_, a| {
+            let line = a[0].as_int() as i32;
+            let timeout = a[1].as_float();
+            wait(Request::HttpPart { line, timeout }, http_part)
+        }),
+    ),
+    (
+        "http.is_there",
+        Now(|cx, a| {
+            let line = a[0].as_int() as i32;
+            Ok(cx.runtime.http_lines.open.contains(&line).into())
+        }),
+    ),
+    (
+        "http.new_line",
+        Now(|cx, _| {
+            let lines = &mut cx.runtime.http_lines;
+            lines.last += 1;
+            Ok(Value::Int(lines.last.into()))
+        }),
+    ),
+    (
+        "http.open",
+        Later(|cx, a| {
+            let line = a[0].as_int() as i32;
+            let open = &mut cx.runtime.http_lines.open;
+            if !open.contains(&line) {
+                open.push(line);
+            }
+            send(&a[1], line)
+        }),
+    ),
     (
         "notifications.ask",
         Later(|_, _| wait(Request::AskToNotify, agreed)),
@@ -216,10 +262,10 @@ fn open_url(cx: &mut Cx<'_>, args: &mut [Value]) -> Result {
     Ok(Value::Void)
 }
 
-/// `Sent` is `url`, `method`, `headers`, `body`, `timeout`, `redirects` and `most`.
-fn exchange(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+/// `Sent` is `url`, `method`, `headers`, `body`, `timeout`, `redirects` and `most`. With a `line`, the answer comes in parts.
+fn send(request: &Value, line: i32) -> Result<Wait> {
     const METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
-    let request = args[0].as_struct();
+    let request = request.as_struct();
     let headers = request[2].as_map().iter();
     let request = Request::Http {
         method: METHODS[request[1].as_case() as usize],
@@ -231,6 +277,7 @@ fn exchange(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
         timeout: request[4].as_float(),
         redirects: request[5].as_bool(),
         most: request[6].as_int() as usize,
+        line,
     };
     wait(request, received)
 }
@@ -240,7 +287,6 @@ fn received(_: &mut Cx<'_>, answer: Answer) -> Result {
     let Answer::Http(answer) = answer else {
         wrong(&answer)
     };
-    // The cases of `HttpError`.
     Ok(match answer {
         Ok(answer) => {
             let mut map = Map::default();
@@ -262,9 +308,25 @@ fn received(_: &mut Cx<'_>, answer: Answer) -> Result {
                 (answer.took.as_secs_f64() * 1000.0).into(),
             ]))
         }
-        Err(HttpFailure::Offline) => Value::error(Value::case(0, [])),
-        Err(HttpFailure::Timeout) => Value::error(Value::case(1, [])),
-        Err(HttpFailure::Other(message)) => Value::error(Value::case(3, [message.into()])),
+        Err(failure) => http_error(failure),
+    })
+}
+
+/// The next bytes of an answer.
+fn http_part(_: &mut Cx<'_>, answer: Answer) -> Result {
+    match answer {
+        Answer::HttpPart(Ok(bytes)) => Ok(Value::ok(Value::bytes(bytes))),
+        Answer::HttpPart(Err(failure)) => Ok(http_error(failure)),
+        other => wrong(&other),
+    }
+}
+
+/// The cases of `HttpError`.
+fn http_error(failure: HttpFailure) -> Value {
+    Value::error(match failure {
+        HttpFailure::Offline => Value::case(0, []),
+        HttpFailure::Timeout => Value::case(1, []),
+        HttpFailure::Other(message) => Value::case(3, [message.into()]),
     })
 }
 
@@ -404,13 +466,14 @@ fn append(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
     wait(request, nothing)
 }
 
-/// `files.make_folder`, `move` and `copy`
+/// `files.make_folder`, `move` and `copy`, by the number that the library has for each
 fn alter(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
     let request = Request::AlterFiles {
         how: match args[0].as_int() {
             0 => Alteration::MakeFolder,
             1 => Alteration::Move,
-            _ => Alteration::Copy,
+            2 => Alteration::Copy,
+            _ => Alteration::Replace,
         },
         from: args[1].as_str().clone(),
         to: args[2].as_str().clone(),

@@ -425,6 +425,10 @@ impl Platform for AtPrompt {
         self.system.close_socket(line);
     }
 
+    fn close_http(&mut self, line: i32) {
+        self.system.close_http(line);
+    }
+
     fn stored(&mut self, key: &str) -> Option<Str> {
         self.system.stored(key)
     }

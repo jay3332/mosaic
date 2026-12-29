@@ -131,6 +131,10 @@ pub fn lower(source: &str) -> Program {
                         "Received",
                         "HttpError",
                         "FileError",
+                        "ServerEvent",
+                        "Transfer",
+                        "Lines",
+                        "Events",
                     ]
                     .contains(&name.as_str())
             }));

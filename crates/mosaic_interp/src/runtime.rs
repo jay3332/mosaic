@@ -73,6 +73,14 @@ use self::theme::InForce;
 pub(crate) use self::windows::Seat;
 use self::windows::{Around, Window};
 
+/// The numbers of the connections for answers that come in parts.
+#[derive(Default)]
+pub(crate) struct HttpLines {
+    pub last: i32,
+    /// Those with which something was sent, and that nobody has closed.
+    pub open: Vec<i32>,
+}
+
 /// A running program: its instances, tasks and windows.
 ///
 /// It does nothing by itself. Whoever runs it calls [`start`](Self::start), passes [`input`](Self::input) on, asks for a
@@ -116,6 +124,8 @@ pub struct Runtime {
     shaders: pixels::Shaders,
     shader_runner: Option<&'static (dyn Any + Send + Sync)>,
     spirv: Option<Translate>,
+    /// The answers that come in parts.
+    pub(crate) http_lines: HttpLines,
     /// What tokens are for the drawing whose pixels are being computed.
     given_tokens: Rc<[(TokenId, Value)]>,
 
@@ -464,6 +474,7 @@ impl Runtime {
             names: None,
             keeping: None,
             recorder: None,
+            http_lines: HttpLines::default(),
             platform,
             program,
         };

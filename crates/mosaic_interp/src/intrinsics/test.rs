@@ -96,6 +96,10 @@ pub(super) const TABLE: &Table = &[
     ),
     ("testrandom.float", Now(random)),
     (
+        "testhttp.settle",
+        Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
+    ),
+    (
         "testsocket.settle",
         Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
     ),

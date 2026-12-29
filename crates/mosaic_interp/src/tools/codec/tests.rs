@@ -142,6 +142,8 @@ fn answers_can_be_read_again() {
         Answer::Http(Ok(response("nö".as_bytes()))),
         Answer::Http(Ok(response(&[0, 255]))),
         Answer::Http(Err(HttpFailure::Other("x".into()))),
+        Answer::HttpPart(Ok(vec![0, 255])),
+        Answer::HttpPart(Err(HttpFailure::Offline)),
         Answer::Bytes(Ok(vec![0, 200])),
         Answer::Bytes(Err(FileFailure::NotFound)),
         Answer::Done(Err(FileFailure::AlreadyExists)),

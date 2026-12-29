@@ -267,6 +267,7 @@ fn http() {
         timeout: 30_000.0,
         redirects,
         most: 1000,
+        line: 0,
     };
     let requests = &memory(&mut world).requests;
     assert_eq!(requests.first(), Some(&sent("PATCH", true)));

@@ -369,6 +369,7 @@ mod tests {
                     "Found.",
                     "TestClock.",
                     "TestRandom.",
+                    "TestHttp.",
                     "TestSocket.",
                     "cli.chunk",
                     "cli.finish",

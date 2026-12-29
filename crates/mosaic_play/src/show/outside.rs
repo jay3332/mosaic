@@ -94,6 +94,7 @@ impl Platform for Outside {
         let denied = FileFailure::Denied;
         let answer = match request {
             Request::Http { .. } => Answer::Http(Err(HttpFailure::Offline)),
+            Request::HttpPart { .. } => Answer::HttpPart(Err(HttpFailure::Offline)),
             Request::ReadFile(_) | Request::ReadPart { .. } => {
                 Answer::Bytes(Err(FileFailure::NotFound))
             }
