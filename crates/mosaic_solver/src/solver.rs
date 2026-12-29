@@ -422,7 +422,7 @@ impl Solver {
             // only among those with the same whole numbers. Doing neither could go on forever, with ever smaller steps.
             let vars = &self.vars;
             let engine = innermost(&mut self.layers);
-            let end = engine.work() + *budget;
+            let end = engine.work().saturating_add(*budget);
             let mut lowest = engine.lower(goal, end);
             let below = engine.quantity_value(goal).real + objective.constant();
             let mut held = None;
@@ -559,7 +559,7 @@ impl Solver {
                 let layer = match self.layers.last_mut() {
                     Some(outer) => {
                         let before = outer.engine.work();
-                        outer.engine.settle(before + *budget);
+                        outer.engine.settle(before.saturating_add(*budget));
                         let work = outer.engine.work() - before + outer.engine.copy_work();
                         *budget = budget.saturating_sub(work);
                         outer.clone()
@@ -602,7 +602,7 @@ impl Solver {
         }
         self.update_layers(budget);
         let engine = innermost(&mut self.layers);
-        let end = engine.work() + *budget;
+        let end = engine.work().saturating_add(*budget);
         let status = engine.solve(&self.vars, end);
         *budget = end.saturating_sub(engine.work());
         match status {
