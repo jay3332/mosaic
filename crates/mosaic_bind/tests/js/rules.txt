@@ -144,12 +144,12 @@ export declare class Socket {
   off<K extends keyof Events>(name: K, listener: Events[K]): this;
 }
 =>
-  type Socket = "Socket"
+  type XSocket = "Socket"
   // `Socket`
-  func new_socket(url: string) -> Socket = "(url) => new module.Socket(url)"
-  func socket_on_open(socket: Socket, listener: () -> void) -> Socket =
+  func new_socket(url: string) -> XSocket = "(url) => new module.Socket(url)"
+  func socket_on_open(socket: XSocket, listener: () -> void) -> XSocket =
     "(socket, listener) => socket.on('open', listener)"
-  func socket_on_message(socket: Socket, listener: (string, float) -> void) -> Socket =
+  func socket_on_message(socket: XSocket, listener: (string, float) -> void) -> XSocket =
     "(socket, listener) => socket.on('message', listener)"
 // - hears an event once or first, for which there is a function without that: `Socket.once`
 // - takes a listener away by its function, which is another one for JavaScript each time: `Socket.off`
