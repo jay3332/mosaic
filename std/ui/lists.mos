@@ -2580,8 +2580,8 @@ component Mails {
 }
 
 component Debt {
-  property is_narrow: bool
-  RowGroup(width: if is_narrow { 260px } else { 600px }) {
+  property is_wide: bool
+  RowGroup(width: if is_wide { 600px } else { 260px }) {
     ListRow(title: "Milk and bread", text: "For Ana and Ben") {
       Text("€99,999.99", id: "sum", font: font.title.numeric)
       IconButton(icon: .trash, label: "Remove", on click {})
@@ -2590,8 +2590,8 @@ component Debt {
 }
 
 test "a number at the end of a row goes below the words before it breaks" {
-  let wide = render Debt(is_narrow: false)
-  let narrow = render Debt(is_narrow: true)
+  let wide = render Debt(is_wide: true)
+  let narrow = render Debt(is_wide: false)
   let height = wide.by_id("sum").bounds.height
   expect narrow.by_id("sum").bounds.height == height
   let title = narrow.find_all(.text)[0].bounds
