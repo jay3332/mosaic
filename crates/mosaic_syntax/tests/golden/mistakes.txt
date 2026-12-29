@@ -4566,7 +4566,19 @@ const c = 1 \
   + 2
 const d = xs.map(\x -> x)
 ---
+1:18 error syntax.character at `\`: `\` has no meaning here
+    fix (Likely): write `x => x.count`
+2:18 error syntax.character at `\`: `\` has no meaning here
+    fix (Likely): write `x => x.album.title`
+3:13 error syntax.character at `\`: `\` has no meaning here
+    note: A statement continues on the next line when that line starts with an operator.
+5:18 error syntax.character at `\`: `\` has no meaning here
+    note: A function without a name is written `x => x.count`.
+5:21 error syntax.operator at `->`: functions are written with `=>`; `->` is for types
+    fix (Certain): write `=>`
 
 === a function inside a function that changes what it is given
-func f() { func add(mutating x: int) { x += 1 }  add(&n) }
+func f() { func add(mutating x: int) { x += 1 }; add(&n) }
 ---
+1:12 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    note: A value can't have `mutating` parameters: declare the function outside of this one.

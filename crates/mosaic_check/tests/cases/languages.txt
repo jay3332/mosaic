@@ -135,7 +135,6 @@ app A { window Main { Shown() } }
 # file: languages/de.toml
 "file" = "Datei"
 "files" = "Dateien"
-"Delete " = "Lösche "
 "1 file" = "1 Datei"
 "$count files" = { one = "$count Datei", other = "$count Dateien" }
 >> warning language.pieces 5:10 `"$count ${if count == 1 { "file" } else { "files" }}"`: this text is made of pieces, and other languages order them differently

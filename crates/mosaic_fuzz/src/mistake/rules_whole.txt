@@ -337,7 +337,7 @@ export func alpha(kilos: float) -> Words = "‹${kilos.text()}¦$kilos› kg"
 --- main.mos
 export func alpha(name: string) -> Words = ‹"Delete $name?"¦"Delete " + name + "?"›
 --- languages/de.toml
-‹"Delete $name?" = "$name löschen?"¦"Delete " = "Lösche "›
+‹"Delete $name?" = "$name löschen?"¦›
 === language.plain package warning
 --- main.mos
 component Alpha { property title: ‹Words¦string›; Heading(title) }
