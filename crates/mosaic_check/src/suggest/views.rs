@@ -229,6 +229,10 @@ pub(super) const COMPONENTS: &[Foreign] = &[
     like("Swiper", "Carousel"),
     like("PageView", "Carousel"),
     like("ColorInput", "ColorField"),
+    like("InputOTP", "CodeField"),
+    like("PinInput", "CodeField"),
+    like("CurrencyInput", "AmountField"),
+    like("MoneyInput", "AmountField"),
     like("RangePicker", "DateRangeField"),
     like("CalendarPicker", "Calendar"),
     near(

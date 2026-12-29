@@ -10,6 +10,10 @@ pub(super) fn for_name(name: &str) -> &'static str {
 /// `useState` is `usestate`, and `v-if` is `vif`.
 pub(super) const WORDS: &[(&str, &str)] = &[
     (".with", "merge spread copywith"),
+    (
+        "AmountField",
+        "price money currency decimal float input euro dollar cost",
+    ),
     ("Avatar", "profile picture user photo initials"),
     ("Badge", "tag chip pill counter"),
     (
@@ -39,6 +43,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("Codable", "serializable serialize deserialize save"),
     ("Code", "monospace pre snippet"),
+    (
+        "CodeField",
+        "otp pin one time code verification sms two factor 2fa",
+    ),
     (
         "ColorField",
         "colorpicker color picker input swatch palette",
@@ -225,7 +233,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Tracks", "autofit autofill"),
     ("Transition", "animation appear disappear fade slide"),
     ("Tree", "file explorer hierarchy nested folders outline"),
-    ("UnsavedChanges", "beforeunload dirty form leave popscope unsaved"),
+    (
+        "UnsavedChanges",
+        "beforeunload dirty form leave popscope unsaved",
+    ),
     ("View", "attributes modifier style classname tailwind"),
     ("View.align_self", "position absolute positioned"),
     (
