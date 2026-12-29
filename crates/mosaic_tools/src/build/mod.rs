@@ -445,7 +445,7 @@ fn targets(
     let is_built = |target: &&str| {
         has(target)
             && (is_usual(target)
-                || named.contains(target) && (**target == "device" || has_tools(target)))
+                || named.contains(target) && (*target == "device" || has_tools(target)))
     };
     let found: Vec<&'static str> = can.filter(is_built).collect();
     if found.is_empty() {
