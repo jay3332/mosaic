@@ -2,8 +2,52 @@
 
 Status: working
 
-Updated: 2026-12-29 02:45 UTC
+Updated: 2026-12-29 03:20 UTC
 
-Paths: std/core/services.mos, std/core/input.mos, std/core/test.mos, crates/mosaic_rt/src/services, crates/mosaic_js/runtime/src/files.js, and who uses `DropItem.file`
+Paths: `std/core/{services,input,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_rt/src/services/{disk,files,watch}.rs`, `crates/mosaic_js/runtime/src/files.js`, `crates/mosaic_interp/src/platform`, `crates/mosaic_tools/src/run/system`, and all who use `DropItem.file`
 
-Step 5 of `docs/design/cores.md`. Nothing is confirmed yet.
+Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 30.
+
+## Done
+
+| | Interpreter, `mosaic run` | Native | Pages | Terminal |
+| --- | --- | --- | --- | --- |
+| `entry`, `entries`, `read_part`, `append`, `make_folder`, `move`, `copy`, `changed(since:)` | yes | yes | yes, in the private storage, and in what was chosen where the browser allows it | yes |
+| `choose` and `on drop` with a `File` | yes | yes | yes | nobody can choose |
+| `choose_folder` | yes | yes, but `none` on Android | yes. In Safari and Firefox it is what is in it at that moment | `none` |
+| `choose_place` | yes | yes | Chrome and Edge, elsewhere `none` | `none` |
+
+- `crates/mosaic_rt/src/services/disk.rs` does it on a disk, for finished programs and for `mosaic run`, which has the same file as a module.
+- Tests have a disk in memory with folders, sizes and times. `TestFiles([path: data], chosen: [path])` in the library can do the same.
+- Messages for what is gone: `files.list`, `lines`, `read_lines`, `open` and `stream` (`type.unknown_member`), a pattern `.file(name, data)` (`match.payload`, with a fix) and the same as a value (`call.arguments`).
+
+**Breaking for programs**
+
+- `files.list(folder)` is gone. `entries` gives a `File` for each name.
+- `DropItem.file(name, data)` is `.file(file)`, and `files.choose` gives a `List<File>`. The program reads with `files.read(file.path)` or `read_bytes`.
+- On pages, `files.remove` removes only files, as on the other targets. It used to remove folders with all that is in them.
+- In tests a folder stays when the last file in it is gone, as on a disk.
+
+**Decided here**
+
+- *`read_part` opens the file each time.* The design keeps it open for some seconds.
+- *`from` below zero* is the start of the file.
+- *Paths of `entries`* are `folder/name` with the folder as it was given, and the name alone for `"."` and `""`. The folder of the app exists and is empty before the program has written something.
+- *`move`* gives a file its second name before the first one goes, so nobody else can be overwritten. Where a disk has no second names, it looks first and then renames. On another disk it copies to a hidden name, gives that its name, and then removes the old one. If that isn't possible, the copy of a file goes again. The copy of a folder stays, and the message says so.
+- *`copy`* follows a link that it is given, and keeps links in folders. A copy has the time of now, and what was moved has its old time.
+- *Names that aren't UTF-8* have U+FFFD in their path, and the program can still use that path. If two names would be the same, one gets another U+FFFD.
+- *Times in tests* are those of the system of the test, not of a `TestClock`, and folders have none. On pages folders never have one.
+- *A long copy* holds up the other files of the program, because they stand in one line.
+- *Android*: chosen files are copies in the cache of the app. What is written to `choose_place` is copied to its place.
+- *Pages of `mosaic_rt` as WebAssembly* keep chosen files in memory, and have no folders and places.
+
+## How it was tested
+
+Nothing is confirmed yet.
+
+## Questions
+
+## For others
+
+- `local/typed-lists`: `bytesAsList` in `runtime/src/files.js` is the only place there that makes a list of bytes. `testReadPart`, `testAppend` and `testWrite` slice and join plain arrays.
+- `local/http-bodies`: the length of `ELSEWHERE` in `mosaic_check/src/library.rs` has to count the names of both branches.
