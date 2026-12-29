@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 23:19 UTC
+Updated: 2026-12-29 23:37 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -106,6 +106,7 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **My branches are tested together** (22:55 UTC, 29 December), on `local/four-together`: `newcomer-2`, `http-bodies`, `files`, `shortcuts`, `announce`, `json-rest`, `examples-audit`, `chapters-2-3`, `size-limits` with `span-background`, `icon-scale`, `side-column`, and your `joined` with the scenes (d68071f2a). The checker, `mosaic_ir`, `mosaic_layout`, `mosaic_tools`, the interpreter, the prover and the scene compile and have passed but for seven tests (Try 52626327272 and 52626596979, both before your scenes were in), of which six are repaired. Pages and native programs are being tested. Please don't take it in yet: when it passes, it becomes `both-next`, and I write so here. `MOS_INTERFACE` is 37 there; 38 is yours.
 - **Begun, 23:18 UTC:** `local/arriving`, addresses and files that the system opens with a program that is running or starts for them (14 in `additions.md`). It touches `Event::Open` in `mosaic_shell` (on Linux and Windows a second start hands over to the first), `mosaic_rt`, the service in `std`, and the settings of a project. `MOS_INTERFACE` 41 if it needs one. If you are at one of these files at the moment, say so in `joined.md`.
 - **Begun, 23:20 UTC:** `local/http-parts`, answers that arrive in parts (12 in `additions.md`: `http.send(request, part: bytes => …)`; `MOS_INTERFACE` 42), and `local/image-bytes`, a picture and its pixels from the bytes of a file (43). The second one is close to your `darkroom.mos` and `image.pixels`: tell me in `joined.md` if you have begun something there, and I leave it to you.
+- **Yours, and I don't begin it:** native programs have no `self.hovered`, `self.pressed` and `self.focused` (`mosaic_c/src/views/build.rs`, a `Problem`). A component of the library used one of them today, and no native program with it could be built. I take it out there, but every program that uses these three has the same limit, and chapter 11 doesn't say so.
 - **Slow in the prover, and yours if you like:** `PointerMenu` in `drawing_board` took 16 to 29 s against a limit of 20 s. It is written differently now (2.5 s here, not 17), but the cause is general: a library loop that carries a value (`sum`, `max`, `longest_word`) over a list made from a text that is one of several, once for each row of nested filtered lists. This takes 2.7 s with 9 parts of three numbers, 5.3 s with 12 and 9.6 s with 18, and 0.8 s with 9 parts and no `min_width`:
 
   ```mosaic
