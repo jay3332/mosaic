@@ -68,7 +68,7 @@ impl Checker<'_> {
                     self.report(self.stops(name, span, &places, &why));
                 }
                 (Outcome::Done, Some(result)) => match goal {
-                    Goal::Setting(name, _) => self.set(name, &result, span),
+                    Goal::Setting(name, written) => self.set(name, &result, &written.expr),
                     Goal::Window(at, name, _) => self.window_argument(at, name, result),
                     Goal::Nowhere => {}
                 },
@@ -86,11 +86,12 @@ impl Checker<'_> {
         self.sizes_of_windows();
     }
 
-    /// Puts the value of a setting into the app.
-    fn set(&mut self, name: Symbol, value: &Expr, span: Span) {
+    /// Puts the value of a setting into the app. `written` is what stands there.
+    fn set(&mut self, name: Symbol, value: &Expr, written: &Expr) {
+        let span = written.span;
         match name.as_str() {
-            "schemes" => return self.set_schemes(value, span),
-            "file_types" => return self.set_file_types(value, span),
+            "schemes" => return self.set_schemes(value, written),
+            "file_types" => return self.set_file_types(value, written),
             _ => {}
         }
         let case = match &value.kind {

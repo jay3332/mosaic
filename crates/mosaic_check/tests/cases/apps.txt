@@ -485,7 +485,8 @@ app Todo {
   file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo")]
   route "/" => Home()
 }
->> app.files_unasked 3:16 `[FileType("To-do list", endings: ["todo"], mime: "application/x-todo")]`: the system opens these files with the program, and the program never asks for them
+>> warning app.files_unasked 3:16 `[FileType("To-do list", endings: ["todo"], mime: "application/x-todo")]`: the system opens these files with the program, and the program never asks for them
+>>   note: `await arrivals.opened()` gives them
 >>   note: `await arrivals.opened()` gives them
 
 ## an ending with its dot

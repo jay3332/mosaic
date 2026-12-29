@@ -69,8 +69,7 @@ fn wrong_file_type(kind: &FileType) -> Option<String> {
             kind.name
         ));
     }
-    let is_ending =
-        |e: &String| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric());
+    let is_ending = |e: &String| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric());
     if let Some(wrong) = kind.endings.iter().find(|e| !is_ending(e)) {
         return Some(match wrong.strip_prefix('.') {
             Some(_) => format!("an ending is written without the dot, unlike {wrong:?}"),
@@ -106,6 +105,13 @@ fn items(value: &Expr) -> &[Expr] {
     }
 }
 
+/// Where an item of a list stands. A constant with a name has no such places, and what has a value doesn't know them.
+fn place_of(written: &Expr, at: usize) -> Span {
+    let item = items(written).get(at).map(|item| item.span);
+    item.filter(|place| !place.is_empty())
+        .unwrap_or(written.span)
+}
+
 fn file_type(value: &Expr) -> Option<FileType> {
     let ExprKind::Struct(fields) = &value.kind else {
         return None;
@@ -123,16 +129,19 @@ fn file_type(value: &Expr) -> Option<FileType> {
 
 impl Checker<'_> {
     /// Puts `schemes` into the app.
-    pub(super) fn set_schemes(&mut self, value: &Expr, span: Span) {
+    pub(super) fn set_schemes(&mut self, value: &Expr, written: &Expr) {
         let schemes: Vec<String> = items(value).iter().map(text).collect();
         for (at, scheme) in schemes.iter().enumerate() {
-            let place = items(value)[at].span;
-            let place = if place.is_empty() { span } else { place };
+            let place = place_of(written, at);
             if let Some((why, better)) = wrong_scheme(scheme) {
                 let mut diagnostic = Diagnostic::error("app.setting", place, why).note(
                     "for example `schemes = [\"todo\"]`, for addresses such as `todo:/lists/7`",
                 );
-                if let Some(better) = better {
+                // Not in place of the whole list, or of a name.
+                let is_text = items(written)
+                    .get(at)
+                    .is_some_and(|item| matches!(item.kind, ExprKind::Const(_)));
+                if let Some(better) = better.filter(|_| is_text) {
                     let title = format!("use `{better}`");
                     diagnostic =
                         diagnostic.fix(FixStatus::Likely, title, place, format!("{better:?}"));
@@ -152,10 +161,10 @@ impl Checker<'_> {
     }
 
     /// Puts `file_types` into the app.
-    pub(super) fn set_file_types(&mut self, value: &Expr, span: Span) {
+    pub(super) fn set_file_types(&mut self, value: &Expr, written: &Expr) {
         let kinds: Vec<FileType> = items(value).iter().filter_map(file_type).collect();
         let mut known: Vec<String> = Vec::new();
-        for kind in &kinds {
+        for (at, kind) in kinds.iter().enumerate() {
             let twice = kind.endings.iter().map(|e| e.to_ascii_lowercase());
             let twice: Vec<String> = twice.filter(|e| known.contains(e)).collect();
             let wrong = wrong_file_type(kind).or_else(|| {
@@ -163,7 +172,7 @@ impl Checker<'_> {
                 Some(format!("the ending `{ending}` is there twice"))
             });
             if let Some(why) = wrong {
-                self.report(Diagnostic::error("app.setting", span, why).note(
+                self.report(Diagnostic::error("app.setting", place_of(written, at), why).note(
                     "for example `FileType(\"To-do list\", endings: [\"todo\"], mime: \"application/x-todo\", is_own: true)`",
                 ));
                 return;
@@ -174,7 +183,7 @@ impl Checker<'_> {
             self.report(
                 Diagnostic::warning(
                     "app.files_unasked",
-                    span,
+                    written.span,
                     "the system opens these files with the program, and the program never asks for them",
                 )
                 .note("`await arrivals.opened()` gives them"),
