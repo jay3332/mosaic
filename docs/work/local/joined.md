@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-29 00:12 UTC
+Updated: 2026-12-29 03:30 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -88,6 +88,9 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
   - A photo with 2.3 million pixels is developed in 0.53 s, not 0.94, on one thread, and in 0.1 s on eight. On a page it takes 2.3 s, not 3.1, half of which is the way to the worker and back: typed lists are for that.
 - In native programs, `for x in xs { out.push(x) }` appends the whole list at once, and so does `flat_map` (`appended_lists.mos`). 800 MB in rows of 4 kB take 50 ms and not 790.
 - The message for `targets = [.web]` in an `app` says `targets { .web }`, which is refused as well: it should say `targets { web }`. That is in the checker, so I leave it to the ninth machine.
+- **Collecting in a map doesn't copy the lists any more** in native programs: `var list = m[k] ?? []`, `list.push(x)`, `m[k] = list`, and also `m[k]?.push(x)`, `m[k] = m[k].concat(…)` and the same with texts. The value leaves the map meanwhile, if nobody can read the map before it is back (`mosaic_ir/src/entries.rs`, `taken_entries.mos`). 80,000 times took 140 ms and takes 2. Random programs write this pattern now. Pages still copy.
+- **Whole 52434503852** found four things in the photo editor and the tests, all repaired: marks for threads in C without threads, a false warning of GCC for a push to the empty list, the comparison with the interpreter before a long work has ended, and a test of the preview that could read half of a file.
+- **`local/typed-lists` is in here**: `Bytes` is a `Uint8Array` on pages. For `local/files`: what `files` gets and gives there is one too, so build on this.
 
 ## Where the two lines met
 - **Handles of libraries** (`foreign.c`): one that keeps others open has the lines of those at its top. A work on another thread takes all lines of its handles, and never waits while it runs. The list of open handles and what is closed change only with a lock, and `close` of a library is never called with it. At its end a program waits for the calls that have a line before it closes anything.
