@@ -1,0 +1,209 @@
+//! Somebody who runs, jumps and falls. Numbers are pixels of the world, and pixels in a step.
+
+import game.{Input, Playable, mixed}
+import game.shapes.{Circle, touches}
+import game.tiles.{Tiles}
+import levels.{levels}
+
+export enum Move {
+  case left
+  case right
+  case jump
+}
+
+/// What is seen of a level at one time: 20 by 12 squares.
+export const view: Size = Size(320px, 192px)
+
+const speed_up = 0.35px
+const slow_down = 0.3px
+const top_speed = 2.2px
+const gravity = 0.35px
+const fall_limit = 6px
+const jump = -6px
+/// A jump that is let go early ends sooner.
+const short_jump = -2.5px
+/// For so many steps after an edge one can still jump, and a jump that comes too early waits as long for the ground. Nobody sees it, and
+/// without it a game feels unfair.
+const patience = 6
+
+export struct Hero {
+  box: Rect
+  speed: Point = .zero
+  /// Steps since it stood on the ground, and since a jump was asked for.
+  in_air: int = 0
+  asked: int = 100
+}
+
+export struct Slug {
+  box: Rect
+  speed: px = -0.5px
+}
+
+export enum Stage {
+  case running
+  case won
+  case lost
+}
+
+export struct World {
+  level: int
+  hero: Hero
+  slugs: List<Slug>
+  coins: List<Circle>
+  found: int = 0
+  lives: int = 3
+  /// Steps since the beginning.
+  time: int = 0
+  stage: Stage = .running
+
+  computed map: Tiles = levels[level]
+
+  static func new(level: int) -> World {
+    let map = levels[level]
+    return World(
+      level: level,
+      hero: hero_at_start(map),
+      slugs: map.places('s').map(at => Slug(Rect(at.x + 1px, at.bottom - 10px, 14px, 10px))),
+      coins: map.places('o').map(at => Circle(at.center, radius: 5px)),
+    )
+  }
+
+  mutating func run_and_jump(input: Input<Move>) {
+    let way = input.way(.left, .right)
+    var x = hero.speed.x
+    if way != 0.0 {
+      x = clamp(x + speed_up * way, low: -top_speed, high: top_speed)
+    } else {
+      x = if x > 0px { max(x - slow_down, 0px) } else { min(x + slow_down, 0px) }
+    }
+    var y = min(hero.speed.y + gravity, fall_limit)
+    hero.asked = if input.presses(.jump) { 0 } else { min(hero.asked + 1, 100) }
+    if hero.asked <= patience && hero.in_air <= patience {
+      y = jump
+      hero.asked = 100
+      hero.in_air = 100
+    }
+    if y < short_jump && !input.holds(.jump) { y = short_jump }
+
+    let moved = map.moved(hero.box, by: Point(x, y))
+    hero.box = moved.box
+    hero.speed =
+      Point(if moved.left || moved.right { 0px } else { x }, if moved.above || moved.below { 0px } else { y })
+    hero.in_air = if moved.below { 0 } else { min(hero.in_air + 1, 100) }
+  }
+
+  mutating func move_slugs() {
+    for i in slugs.indices {
+      let slug = slugs[i]
+      let to = map.moved(slug.box, by: Point(slug.speed, 0px))
+      // It turns at walls, and where the ground ends.
+      let ahead = if slug.speed > 0px { to.box.right } else { to.box.x }
+      let row = (slug.box.bottom / map.edge).floor()
+      let has_ground = map.is_wall((ahead / map.edge).floor(), row)
+      if to.left || to.right || !has_ground {
+        slugs[i].speed = -slug.speed
+      } else {
+        slugs[i].box = to.box
+      }
+    }
+  }
+
+  /// Back to the beginning, with one life less.
+  mutating func fail() {
+    lives -= 1
+    if lives == 0 { stage = .lost } else { hero = hero_at_start(map) }
+  }
+}
+
+func hero_at_start(map: Tiles) -> Hero {
+  let start = map.places('@')[0]
+  return Hero(Rect(start.x + 3px, start.y, 10px, 16px))
+}
+
+extend World: Playable {
+  type Action = Move
+
+  mutating func step(input: Input<Move>) {
+    if stage != .running { return }
+    time += 1
+    run_and_jump(input)
+    move_slugs()
+
+    let before = coins.count
+    coins.remove_where(coin => touches(coin, hero.box))
+    found += before - coins.count
+
+    if let i = slugs.find_index(slug => touches(slug.box, hero.box)) {
+      // From above it is the slug that is unlucky.
+      if hero.speed.y > 0px && hero.box.bottom < slugs[i].box.center.y + 4px {
+        let _ = slugs.remove(at: i)
+        hero.speed = Point(hero.speed.x, -4px)
+      } else {
+        fail()
+        return
+      }
+    }
+    if hero.box.y > map.size.height + 32px {
+      fail()
+      return
+    }
+    for (column, row) in map.covered(hero.box) {
+      let box = map.box(column, row)
+      match map.at(column, row) {
+        case '^' if touches(thorn(box), hero.box) {
+          fail()
+          return
+        }
+        case 'F' | '|' if touches(pole(box), hero.box) { stage = .won }
+        case _ {}
+      }
+    }
+  }
+
+  func draw(canvas: Canvas, before: World, part: float) {
+    let map = map
+    let is_same = before.level == level && before.hero.box.center.distance(hero.box.center) < 20px
+    let at = if is_same { mixed(before.hero.box.center, hero.box.center, part) } else { hero.box.center }
+    let left = clamp(at.x - view.width / 2, low: 0px, high: map.size.width - view.width)
+    canvas.fill_rect(Rect(0px, 0px, view.width, view.height), color.accent_soft)
+    canvas.save()
+    canvas.translate(Point(-left, 0px))
+    for (column, row) in map.covered(Rect(left, 0px, view.width, view.height)) {
+      let box = map.box(column, row)
+      match map.at(column, row) {
+        // A little more than the square, so that no line shows between two of them.
+        case '#' => canvas.fill_rect(Rect(box.x, box.y, box.width + 0.5px, box.height + 0.5px), color.data_2)
+        case '^' {
+          var path = Path()
+          path.move_to(Point(box.x + 2px, box.bottom))
+          path.line_to(Point(box.center.x, box.y + 4px))
+          path.line_to(Point(box.right - 2px, box.bottom))
+          path.close()
+          canvas.fill_path(path, color.danger)
+        }
+        case 'F' {
+          let pole = pole(box)
+          canvas.fill_rect(pole, color.text)
+          canvas.fill_rect(Rect(pole.right, pole.y, 12px, 9px), color.danger)
+        }
+        case '|' => canvas.fill_rect(pole(box), color.text)
+        case _ {}
+      }
+    }
+    for coin in coins { canvas.fill_circle(coin.center, coin.radius, color.warning) }
+    for slug in slugs {
+      // It goes on evenly, so it was there a step ago without asking `before`.
+      let x = slug.box.x - slug.speed * (1.0 - part)
+      canvas.fill_rect(slug.box.with(x: x), color.data_4, radius: 5px)
+    }
+    let box = Rect(at.x - 5px, at.y - 8px, 10px, 16px)
+    canvas.fill_rect(box, color.accent, radius: 3px)
+    let eye = if hero.speed.x < 0px { box.x + 3px } else { box.right - 3px }
+    canvas.fill_circle(Point(eye, box.y + 5px), radius: 1.5px, paint: color.on_accent)
+    canvas.restore()
+  }
+}
+
+/// The part of a square that hurts.
+func thorn(at: Rect) -> Rect = Rect(at.x + 4px, at.y + 7px, 8px, 9px)
+func pole(at: Rect) -> Rect = Rect(at.x + 7px, at.y, 2px, at.height)

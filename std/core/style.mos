@@ -517,7 +517,7 @@ export enum Axis {
   case vertical
   /// Sideways.
   case horizontal
-  /// Up, down and sideways, as in a grid or a large picture.
+  /// Up, down and sideways, as in a grid or a large picture. In a `focus_group`, each arrow goes where it points.
   case both
 }
 
@@ -835,6 +835,32 @@ export enum InputKind {
   case one_time_code
   /// The name of a person, which the system can fill in.
   case name
+  /// The name that somebody signs in with. Password managers find the account by it.
+  case username
+  /// The first name, where it has a field of its own. One field with `.name` is right for more people.
+  case given_name
+  /// The last name, where it has a field of its own.
+  case family_name
+  /// A company or something like it.
+  case organization
+  /// The street with the number of the house.
+  case street
+  /// The town or the village.
+  case city
+  /// The state, the province or the canton.
+  case region
+  /// The postal code. It has letters in many countries, so it is no number.
+  case postal_code
+  /// The country, by its name.
+  case country
+  /// The name on a card for paying.
+  case card_name
+  /// The number of a card for paying. Phones show digits.
+  case card_number
+  /// The month and the year until which a card is good, such as 04/29.
+  case card_expiry
+  /// The three or four digits on the back of a card.
+  case card_code
 }
 
 /// A color from perceptual lightness (0 to 1), colorfulness (0 to about 0.37) and hue (0 to 360). Colors a screen can't show are moved to the

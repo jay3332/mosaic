@@ -378,7 +378,7 @@ pub struct Place {
 }
 
 /// Where a [`Place`] starts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PlaceRoot {
     /// A `var`.
     Local(LocalId),

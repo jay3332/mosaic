@@ -58,12 +58,11 @@ pub fn sheet<'p>(program: &'p Program, options: Options<'p>) -> Sheet {
             for parent in walk.views(&Item {
                 comp: id,
                 view,
-                always: true,
+                count: Count::One,
             }) {
-                for item in walk.items(id, &node.children, true, 0) {
+                for item in walk.items(id, &node.children, Count::One, 0) {
                     for child in walk.views(&item) {
-                        let count = if item.always { Count::One } else { Count::Many };
-                        walk.css.put(parent, child, count);
+                        walk.css.put(parent, child, item.count);
                     }
                 }
             }
@@ -101,39 +100,42 @@ struct Walk<'p> {
 struct Item<'p> {
     comp: CompId,
     view: &'p View,
-    always: bool,
+    count: Count,
 }
 
 impl<'p> Walk<'p> {
     /// What can be in a place where these views are written.
-    fn items(&self, comp: CompId, views: &'p [View], always: bool, depth: usize) -> Vec<Item<'p>> {
-        let block = |comp: CompId, id: BlockId, always| {
+    fn items(&self, comp: CompId, views: &'p [View], count: Count, depth: usize) -> Vec<Item<'p>> {
+        let block = |comp: CompId, id: BlockId, count| {
             self.items(
                 comp,
                 &self.program.comps[comp].blocks[id].views,
-                always,
+                count,
                 depth + 1,
             )
         };
         let mut out = Vec::new();
         for view in views {
             match view {
-                View::Node(_) | View::Comp(_) => out.push(Item { comp, view, always }),
+                View::Node(_) | View::Comp(_) => out.push(Item { comp, view, count }),
                 View::If { then, or_else, .. } => {
                     let both = [Some(*then), *or_else].into_iter().flatten();
-                    out.extend(both.flat_map(|id| block(comp, id, false)));
+                    out.extend(both.flat_map(|id| block(comp, id, count.maybe())));
                 }
                 View::Match { arms, .. } => {
-                    out.extend(arms.iter().flat_map(|arm| block(comp, arm.body, false)));
+                    out.extend(
+                        arms.iter()
+                            .flat_map(|arm| block(comp, arm.body, count.maybe())),
+                    );
                 }
-                View::For { body, .. } => out.extend(block(comp, *body, false)),
+                View::For { body, .. } => out.extend(block(comp, *body, Count::Many)),
                 View::ProvideContext { body, .. } | View::ProvideService { body, .. } => {
-                    out.extend(block(comp, *body, always));
+                    out.extend(block(comp, *body, count));
                 }
                 // Anything that is given to the component. Something can give on what it was given.
                 View::Slot { .. } if depth < 8 => {
                     let given = self.given.get(&comp).into_iter().flatten();
-                    out.extend(given.flat_map(|(comp, id)| block(*comp, *id, false)));
+                    out.extend(given.flat_map(|(comp, id)| block(*comp, *id, Count::Many)));
                 }
                 View::Slot { .. } => {}
             }
@@ -193,7 +195,7 @@ impl<'p> Walk<'p> {
             return Vec::new();
         };
         let mut out = Vec::new();
-        for item in self.items(comp, &block.views, true, 0) {
+        for item in self.items(comp, &block.views, Count::One, 0) {
             for id in self.views(&item) {
                 self.css.root(comp, id);
                 out.push(id);

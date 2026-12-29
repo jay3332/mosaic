@@ -404,7 +404,7 @@ impl Terms {
                     return self.int(count.into());
                 }
                 // It gives an empty list for a number below 0.
-                ("List.filled", [count, _]) => {
+                ("List.filled", [count, ..]) => {
                     let count = *count;
                     let none = self.int(0);
                     return self.max(count, none);

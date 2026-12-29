@@ -29,6 +29,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("cli.fact", "mos_cli_fact", Fx::NONE),
     ("cli.finish", "mos_cli_finish", ACTS),
     ("cli.given", "mos_cli_given", Fx::NONE),
+    ("cli.leave", "mos_cli_leave", ACTS),
     ("cli.put", "mos_cli_put", ACTS),
     ("clock.now", "mos_clock_now", SEES),
     ("focus.clear", "mos_focus_clear", ACTS),
@@ -47,6 +48,7 @@ const NOW: &[(&str, &str, Fx)] = &[
 /// Functions that give it later, to a `mos_op`, with the type that the library gives.
 const LATER: &[(&str, &str, &str)] = &[
     ("cli.chunk", "mos_cli_chunk", "mos_str"),
+    ("cli.screen", "mos_cli_screen", "bool"),
     ("clipboard.read_text", "mos_clipboard_read_text", "mos_str"),
     ("clipboard.write_text", "mos_clipboard_write_text", "bool"),
     ("clock.frame", "mos_clock_frame", "double"),
@@ -336,6 +338,9 @@ impl<'p> Fun<'_, 'p> {
             let id = self.wanted(&args[0], Want::Lent);
             let call = format!("mos_focus_to(0, 0, {})", id.text);
             return self.called(call, e.ty, id.fx.and(ACTS));
+        }
+        if name == "focus.back" {
+            return self.called("mos_focus_back(0)".to_owned(), e.ty, ACTS);
         }
         if name == "window.close" {
             return self.called("mos_window_close(0)".into(), e.ty, ACTS);

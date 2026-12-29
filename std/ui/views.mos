@@ -192,7 +192,7 @@ export intrinsic component View {
   /// A press on it picks up the view around it that has a `carry`, also at once with a finger. `Grip` is an icon for that.
   property grip: bool = false
   // Focus
-  /// It can have the keyboard focus. With `on click` or `href` it can anyway.
+  /// It can have the keyboard focus. With `on click` or `href` it can anyway, and then `false` leaves it out for Tab and for the arrow keys of a group.
   property focusable: bool = false
   /// Takes the keyboard focus when it is made. If several are made at once, the first has it.
   property autofocus: bool = false

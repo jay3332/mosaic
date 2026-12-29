@@ -281,6 +281,8 @@ pub(crate) struct Checker<'a> {
     pub mutating: Set<Symbol>,
     /// Names of functions that need a service or context.
     pub needing: Set<Symbol>,
+    /// Names of functions in another language that may give something else each time.
+    pub asking: Set<Symbol>,
     /// Functions of components that are known to only read states.
     pub only_read: Set<FuncId>,
     /// States that a call lends to a function, with the component they belong to.
@@ -428,6 +430,7 @@ impl<'a> Checker<'a> {
             refinements: Map::default(),
             mutating: Set::default(),
             needing: Set::default(),
+            asking: Set::default(),
             only_read: Set::default(),
             partial: Set::default(),
             broken: Broken::default(),
@@ -556,6 +559,9 @@ impl<'a> Checker<'a> {
         let funcs = self.funcs.iter().zip(self.program.funcs.iter());
         let needing = funcs.filter(|(info, _)| info.needs.is_some());
         self.needing = needing.map(|(_, f)| name(f)).collect();
+        let funcs = self.program.funcs.iter_enumerated();
+        let asking = funcs.filter(|(id, _)| self.asks_foreign(*id));
+        self.asking = asking.map(|(_, f)| name(f)).collect();
     }
 
     // Reporting

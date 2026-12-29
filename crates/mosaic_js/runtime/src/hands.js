@@ -637,7 +637,8 @@ export const strike = (named, text, held) => {
 export const keyDown = (named, text, held = {}) => {
   const el = document.activeElement || document.body, command = held.$control || held.$meta;
   const goes = sendKey('keydown', named, text, held);
-  if (goes && el === (document.activeElement || document.body)) afterKey(el, named, text, held, command);
+  // A handler for Tab may have closed what had the focus. The browser goes on from what has it now.
+  if (goes && (named === 2 || el === (document.activeElement || document.body))) afterKey(el, named, text, held, command);
   rest();
 };
 export const keyUp = (named, text, held = {}) => {

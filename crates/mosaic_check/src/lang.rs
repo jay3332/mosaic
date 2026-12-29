@@ -56,9 +56,10 @@ pub(crate) struct Lang {
     /// What the checker makes for `markdown.files`, and the function that goes on with it.
     pub markdown_found: Option<FuncId>,
     pub markdown_made: Option<FuncId>,
-    /// The module of programs for the command line, and its function that reads their arguments.
+    /// The module of programs for the command line, its function that reads their arguments, and the one that shows views below the prompt.
     pub cli: Option<ModuleId>,
     pub cli_parse: Option<FuncId>,
+    pub cli_show: Option<FuncId>,
     pub storage_save: Option<FuncId>,
     pub storage_load: Option<FuncId>,
     /// What is behind an effect. It has the name of a component, so only the library itself finds it by its name.
@@ -195,6 +196,7 @@ impl Checker<'_> {
         {
             lang.cli = Some(id);
             lang.cli_parse = module.func(Symbol::new("parse"));
+            lang.cli_show = module.func(Symbol::new("show"));
         }
         drop(members);
         lang.result = lang.enums.get(&Symbol::new("Result")).copied();

@@ -35,7 +35,9 @@ pub mod languages;
 pub mod live;
 pub mod new;
 pub mod outline;
+pub mod packages;
 pub mod position;
+pub mod profile;
 pub mod prove;
 pub mod report;
 // It writes into a terminal, starts programs and waits for files, and a browser has none of them.

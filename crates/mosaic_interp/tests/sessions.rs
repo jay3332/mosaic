@@ -614,7 +614,9 @@ component App {
     let messages: Vec<_> = warnings.iter().map(|w| w.message.as_str()).collect();
     assert_eq!(
         messages,
-        ["`focus.to(\"row-2\")` finds nothing: no view that this component writes has the `id`"]
+        [
+            "`focus.to(\"row-2\")` finds nothing: no view that this component or one around it writes has the `id`"
+        ]
     );
 }
 

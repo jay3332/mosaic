@@ -15,6 +15,9 @@ pub(super) fn leave() {
     mosaic_tui::restore();
 }
 
+/// Operations that wait for the clipboard, and those requests that are for a text field.
+pub(super) type Pastes = Vec<(RequestId, Option<ops::Ticket>)>;
+
 /// The program in the terminal: its first window.
 struct Program {
     app: &'static abi::App,
@@ -22,12 +25,11 @@ struct Program {
     turns: Turns,
     /// When the scene wants its next frame.
     next_frame: Option<f64>,
-    /// Operations that wait for the clipboard, and those requests that are for a text field.
-    pastes: Vec<(RequestId, Option<ops::Ticket>)>,
+    pastes: Pastes,
     appearance: Appearance,
 }
 
-fn appearance_of(cx: &Shell) -> Appearance {
+pub(super) fn appearance_of(cx: &Shell) -> Appearance {
     let now = cx.appearance();
     Appearance {
         dark: now.dark,
@@ -72,31 +74,7 @@ impl Program {
         match wish {
             Wish::Title(_, title) => cx.set_title(&title),
             Wish::Close(_) => self.close(cx),
-            Wish::OpenUrl(url) => {
-                cx.open_url(&url);
-            }
-            Wish::Copy { ticket, text } => {
-                cx.write_clipboard(&text);
-                ops::finish(ticket, Answer::Done(true));
-            }
-            Wish::Paste(ticket) => {
-                let request = cx.read_clipboard();
-                self.pastes.push((request, Some(ticket)));
-            }
-            Wish::AskToNotify(ticket) => super::ask_to_notify(ticket),
-            Wish::Notify {
-                ticket,
-                title,
-                text,
-            } => super::notify(ticket, title, text),
-            Wish::Share {
-                ticket, text, url, ..
-            } => {
-                cx.write_clipboard(&services::shared_text(&text, &url));
-                ops::finish(ticket, Answer::Shared(Sharing::Copied));
-            }
-            // Nobody can be asked for a file here.
-            wish @ (Wish::Choose { .. } | Wish::SaveAs { .. }) => services::refuse(&wish),
+            wish => fulfill(cx, &mut self.pastes, wish),
         }
     }
 
@@ -111,6 +89,56 @@ impl Program {
             }
         }
         cx.quit();
+    }
+}
+
+/// Does what a program in a terminal wants from the system, except for what belongs to its window.
+pub(super) fn fulfill(cx: &mut Shell, pastes: &mut Pastes, wish: Wish) {
+    match wish {
+        Wish::Title(..) | Wish::Close(_) => {}
+        Wish::OpenUrl(url) => {
+            cx.open_url(&url);
+        }
+        Wish::Copy { ticket, text } => {
+            cx.write_clipboard(&text);
+            ops::finish(ticket, Answer::Done(true));
+        }
+        Wish::Paste(ticket) => {
+            let request = cx.read_clipboard();
+            pastes.push((request, Some(ticket)));
+        }
+        Wish::AskToNotify(ticket) => super::ask_to_notify(ticket),
+        Wish::Notify {
+            ticket,
+            title,
+            text,
+        } => super::notify(ticket, title, text),
+        Wish::Share {
+            ticket, text, url, ..
+        } => {
+            cx.write_clipboard(&services::shared_text(&text, &url));
+            ops::finish(ticket, Answer::Shared(Sharing::Copied));
+        }
+        // Nobody can be asked for a file here.
+        wish @ (Wish::Choose { .. } | Wish::SaveAs { .. }) => services::refuse(&wish),
+    }
+}
+
+/// Gives what was on the clipboard to whoever has asked for it.
+pub(super) fn clipboard_said(
+    window: usize,
+    pastes: &mut Pastes,
+    request: RequestId,
+    text: Option<String>,
+) {
+    let at = pastes.iter().position(|paste| paste.0 == request);
+    match at.map(|at| pastes.swap_remove(at).1) {
+        Some(Some(ticket)) => ops::finish(ticket, Answer::Text(text)),
+        Some(None) => {
+            let text = mosaic_scene::Str::new(&text.unwrap_or_default());
+            turns::input(window, Input::Paste(text));
+        }
+        None => {}
     }
 }
 
@@ -193,16 +221,7 @@ impl App for Program {
                 turns::appearance(self.appearance);
             }
             Notice::Clipboard(request, text) => {
-                let at = self.pastes.iter().position(|paste| paste.0 == request);
-                let waits = at.map(|at| self.pastes.swap_remove(at).1);
-                match waits {
-                    Some(Some(ticket)) => ops::finish(ticket, Answer::Text(text)),
-                    Some(None) => {
-                        let text = mosaic_scene::Str::new(&text.unwrap_or_default());
-                        turns::input(0, Input::Paste(text));
-                    }
-                    None => {}
-                }
+                clipboard_said(0, &mut self.pastes, request, text);
             }
             Notice::Fonts => at_work(0, |scene| {
                 *scene.fonts() = cx.fonts();

@@ -13,6 +13,7 @@ mod languages;
 mod live;
 mod lsp;
 mod package;
+mod profile;
 mod prove;
 mod render;
 mod run;
@@ -69,12 +70,7 @@ const STATE: [Opt; 1 + seeing::AROUND] = seeing::options([seeing::LIVE]);
 
 const TRY: [Opt; 6 + seeing::AROUND] = seeing::options([
     seeing::LIVE,
-    Opt {
-        name: "from",
-        letter: Some('f'),
-        about: "Reads actions from a file, one in a line, or from standard input for `-`",
-        value: Some(Value::Path),
-    },
+    FROM,
     Opt {
         name: "go-on",
         letter: None,
@@ -101,6 +97,23 @@ const TRY: [Opt; 6 + seeing::AROUND] = seeing::options([
     },
 ]);
 
+const FROM: Opt = Opt {
+    name: "from",
+    letter: Some('f'),
+    about: "Reads actions from a file, one in a line, or from standard input for `-`",
+    value: Some(Value::Path),
+};
+
+const PROFILE: [Opt; 2 + seeing::AROUND] = seeing::options([
+    FROM,
+    Opt {
+        name: "all",
+        letter: Some('a'),
+        about: "Lists each place and each function, and not only those with a large part",
+        value: None,
+    },
+]);
+
 const WHY: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
     name: "updates",
     letter: Some('u'),
@@ -114,7 +127,8 @@ pub const COMMANDS: &[Command] = &[
         name: "new",
         about: "Makes a package to start from",
         details: "The package gets the name of the folder. `app` is for windows and the web, `site` has pages with addresses, \
-                  `terminal` runs in a terminal, and `library` is for components that others use.",
+                  `terminal` runs in a terminal, `tool` is for the command line, `game` is one with a world that goes on in steps, and \
+                  `library` is for components that others use.",
         arguments: &[Argument {
             name: "folder",
             about: "Where it goes. The folder has to be new or empty",
@@ -465,7 +479,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "try",
         about: "Uses a program as a person would, and shows what each action changes",
-        details: "Actions have `;` or a line end between them: `click button \"Save\"`, `double_click`, `hover`, `focus`, \
+        details: "Actions have `;` or a line end between them: `click button \"Save\"`, `double_click`, `context_menu`, `hover`, `focus`, \
                   `type \"New item\" \"Buy milk\"`, `press shift+tab`, `shortcut s`, `drag slider \"Volume\" 100,0`, `scroll list 300`, \
                   `wait 1s`, `resize 390x844`, `back`, and `set count 3` for a property.\n\n\
                   A view is named by its role and what it is called, by one of both, or by `#id`. A number after it takes one of several: \
@@ -515,6 +529,34 @@ pub const COMMANDS: &[Command] = &[
         run: why::why,
     },
     Command {
+        name: "profile",
+        about: "Says what the start and each action cost, and where",
+        details: "A step is a call or one more round of a loop. Steps are the same each time and on each computer, so that you can compare \
+                  them before and after a change. The times are only for comparing things with each other: a program that is built is \
+                  many times faster than one that runs in a tool.\n\n\
+                  For each place it says how much of the time it took, with what the library did for it, and how many steps. It also \
+                  lists what ran again in views and gave the same as before. Which state caused an update is in `mosaic why --updates`.",
+        arguments: &[
+            Argument {
+                name: "what",
+                about: "A file, a component or `file.mos:Component`, or an address of the app such as `/users/1`. Without it, the app",
+                value: Value::PathOr("what", complete::components),
+                needed: false,
+                many: false,
+            },
+            Argument {
+                name: "actions",
+                about: "What to do, as in `mosaic try`. Without it, only the start",
+                value: Value::Word("actions", Vec::new),
+                needed: false,
+                many: true,
+            },
+        ],
+        options: &PROFILE,
+        example: "mosaic profile examples/todo.mos 'type \"New item\" \"Buy milk\"; press enter'",
+        run: profile::profile,
+    },
+    Command {
         name: "diff",
         about: "Says what behaves differently since a commit",
         details: "Runs both versions and compares what they do, and not their text: properties and events, how each component looks at \
@@ -542,6 +584,24 @@ pub const COMMANDS: &[Command] = &[
         run: diff::diff,
     },
     Command {
+        name: "search",
+        about: "Finds packages that others have made",
+        details: "Looks in the list of packages for those that have all of the words in their name or in what they say about themselves. \
+                  Without words, it shows all. A package gets into the list with a small file that somebody proposes for \
+                  `github.com/jay3332/mosaic-packages`. `MOSAIC_PACKAGES` can name another list: the address of a repository, or a \
+                  folder, whose mistakes are told as well. `mosaic docs` finds what comes with Mosaic.",
+        arguments: &[Argument {
+            name: "words",
+            about: "What the package should be about",
+            value: Value::Word("words", Vec::new),
+            needed: false,
+            many: true,
+        }],
+        options: &[],
+        example: "mosaic search charts",
+        run: dependencies::search,
+    },
+    Command {
         name: "add",
         about: "Adds a dependency",
         details: "Writes it into `mosaic.toml`, and its commit and the hash of its files into `mosaic.lock`. For a repository, the \
@@ -549,7 +609,8 @@ pub const COMMANDS: &[Command] = &[
                   already, its version changes.",
         arguments: &[Argument {
             name: "place",
-            about: "A folder, or the address of a Git repository: `../charts`, `github.com/ana/charts`, `github.com/ana/charts@2.1`",
+            about: "A folder, the address of a Git repository, or a name that `mosaic search` finds: `../charts`, `github.com/ana/charts`, \
+                    `github.com/ana/charts@2.1`, `charts`, `charts@2`",
             value: Value::Folder,
             needed: true,
             many: false,

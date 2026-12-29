@@ -99,6 +99,17 @@ impl Tags {
     }
 }
 
+/// The newest commit of a repository, on the branch that it shows first.
+pub(crate) fn head(url: &str) -> Get<String> {
+    let output = run(git().args(["ls-remote", "--", url, "HEAD"]), &SHORT)?;
+    let output = String::from_utf8_lossy(&output);
+    let commit = output.split_whitespace().next().unwrap_or_default();
+    if !is_object_name(commit) {
+        return Err(Problem::Refused("it has no commits".into()));
+    }
+    Ok(commit.to_owned())
+}
+
 /// What has become of the tag of a version whose commit is known.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Moved {

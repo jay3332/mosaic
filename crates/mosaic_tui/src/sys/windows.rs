@@ -14,9 +14,9 @@ use windows_sys::Win32::System::Console::{
     DISABLE_NEWLINE_AUTO_RETURN, ENABLE_EXTENDED_FLAGS, ENABLE_PROCESSED_OUTPUT,
     ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WINDOW_INPUT,
     FlushConsoleInputBuffer, GetConsoleMode, GetConsoleOutputCP, GetConsoleScreenBufferInfo,
-    GetStdHandle, INPUT_RECORD, KEY_EVENT, ReadConsoleInputW, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
-    SetConsoleCtrlHandler, SetConsoleMode, SetConsoleOutputCP, WINDOW_BUFFER_SIZE_EVENT,
-    WriteConsoleW,
+    GetStdHandle, INPUT_RECORD, KEY_EVENT, ReadConsoleInputW, STD_ERROR_HANDLE, STD_INPUT_HANDLE,
+    STD_OUTPUT_HANDLE, SetConsoleCtrlHandler, SetConsoleMode, SetConsoleOutputCP,
+    WINDOW_BUFFER_SIZE_EVENT, WriteConsoleW,
 };
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
@@ -51,15 +51,36 @@ static EVENT: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
 static CLEANUP: AtomicPtr<u8> = AtomicPtr::new(null_mut());
 static CLEANUP_LEN: AtomicUsize = AtomicUsize::new(0);
 
+/// The console that the program writes to, whichever output that is.
+static CONSOLE: AtomicPtr<c_void> = AtomicPtr::new(null_mut());
+
 /// Where the program reads and writes.
 fn handles() -> (HANDLE, HANDLE) {
+    let console = CONSOLE.load(Ordering::Acquire);
     // SAFETY: it has no conditions.
     unsafe {
-        (
-            GetStdHandle(STD_INPUT_HANDLE),
-            GetStdHandle(STD_OUTPUT_HANDLE),
-        )
+        let output = match console.is_null() {
+            true => GetStdHandle(STD_OUTPUT_HANDLE),
+            false => console,
+        };
+        (GetStdHandle(STD_INPUT_HANDLE), output)
     }
+}
+
+/// Which output goes to a console: the standard one, or with `errors` that for mistakes if the standard one is something else.
+fn shown_at(errors: bool) -> Option<HANDLE> {
+    let all = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE];
+    all.into_iter()
+        .take(1 + usize::from(errors))
+        .map(|which| {
+            // SAFETY: it has no conditions.
+            unsafe { GetStdHandle(which) }
+        })
+        .find(|output| {
+            let mut mode = 0;
+            // SAFETY: the pointer is to a number.
+            unsafe { GetConsoleMode(*output, &mut mode) != 0 }
+        })
 }
 
 fn check(result: BOOL) -> io::Result<()> {
@@ -192,15 +213,16 @@ pub(crate) struct Terminal {
 }
 
 impl Terminal {
-    /// Whether the output of the program goes to a console.
-    pub fn is_there() -> bool {
-        let mut mode = 0;
-        // SAFETY: the pointer is to a number.
-        unsafe { GetConsoleMode(handles().1, &mut mode) != 0 }
+    /// Whether the output of the program goes to a console, or with `errors` at least that for mistakes.
+    pub fn is_there(errors: bool) -> bool {
+        shown_at(errors).is_some()
     }
 
-    /// Takes over the console. Nothing is sent to it yet. Input that nobody reads is dropped in the end if `drops`.
-    pub fn open(drops: bool) -> io::Result<Self> {
+    /// Takes over the console. Nothing is sent to it yet. A program that has all of it needs the standard output there, and input that nobody
+    /// reads is dropped in the end.
+    pub fn open(full_screen: bool) -> io::Result<Self> {
+        let place = shown_at(!full_screen).ok_or(io::ErrorKind::NotFound)?;
+        CONSOLE.store(place, Ordering::Release);
         let (input, output) = handles();
         if input == INVALID_HANDLE_VALUE || output == INVALID_HANDLE_VALUE {
             return Err(io::Error::last_os_error());
@@ -221,7 +243,7 @@ impl Terminal {
             return Err(io::Error::last_os_error());
         }
         EVENT.store(event, Ordering::Release);
-        DROPS.store(drops, Ordering::Release);
+        DROPS.store(full_screen, Ordering::Release);
         static ONCE: Once = Once::new();
         // SAFETY: the function can be called from any thread.
         ONCE.call_once(|| unsafe {

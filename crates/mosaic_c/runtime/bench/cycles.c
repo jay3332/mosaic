@@ -12,6 +12,7 @@
 #undef main
 #include "null_scene.h"
 void mos_focus_to(mos_node n, const void *instance, mos_str id) { MOS_UNUSED(n), MOS_UNUSED(instance), MOS_UNUSED(id); }
+void mos_focus_or(mos_node n, const void *instance) { MOS_UNUSED(n), MOS_UNUSED(instance); }
 void mos_node_claim(mos_node n, const void *gesture) { MOS_UNUSED(n), MOS_UNUSED(gesture); }
 
 MOS_FN0(Fn_void, void)

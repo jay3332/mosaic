@@ -67,6 +67,7 @@ fn questions_come_back() {
     let acts = [
         Act::Click { view: 7, times: 1 },
         Act::Click { view: 7, times: 2 },
+        Act::ContextMenu(7),
         Act::Hover(1),
         Act::Focus(u64::MAX),
         Act::Type {

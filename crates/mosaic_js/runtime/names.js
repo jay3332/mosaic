@@ -69,6 +69,8 @@ export const parts = {
   WINDOWS: '`render` in tests',
   KIND: 'what pressed, in the `Pointer` of a click',
   PROBLEM: '`storage.problem`',
+  TYPING: '`focus.is_typing`',
+  BACK: '`focus.back()`',
   TITLE: '`page` with a `title` (`titled`)',
   STATE: '`self.hovered`, `self.pressed`, `self.focused` (`statesOf`)',
   LATE: 'an `async computed` that only computes, and so may arrive when it is outdated',

@@ -102,7 +102,7 @@ component PlacePage {
 
 ![Three links, below them the title "Read" and the words "Emma, Dune"](places.png)
 
-For a program with several places, `SidebarLayout` has a column with `NavItem`s, which becomes a menu on a narrow screen. `Tabs` changes between parts of one page, `Breadcrumbs` shows the way back.
+For a program with several places, `SidebarLayout` has a column with `NavItem`s, which becomes a menu on a narrow screen. With `main_places: Row { NavItem(…) … }`, the most important ones also stand in a bar at the bottom there. `Tabs` changes between parts of one page, `Breadcrumbs` shows the way back.
 
 ## A page for each item
 
@@ -114,10 +114,7 @@ struct Dish {
   text: string
 }
 
-const dishes = [
-  Dish("Rice with beans", "From the pot."),
-  Dish("Lemon cake", "With a thick crust."),
-]
+const dishes = [Dish("Rice with beans", "From the pot."), Dish("Lemon cake", "With a thick crust.")]
 
 app Restaurant {
   site = "https://ana.example"
@@ -227,6 +224,23 @@ export component App {
 
 The dialog takes the keyboard, and Escape closes it, which is the event `close`. A "Cancel" is added by itself.
 
+For the question whether somebody really wants to leave a form, there is a view of its own. It asks when they close the window or go to another page, and only while there is something to lose:
+
+```mosaic
+export component App {
+  state name = "Ana"
+  state draft = "Ana"
+
+  Page(title: "Profile") {
+    TextField("Name", value: bind draft)
+    Button(use Primary, on click => name = draft) { "Save" }
+    UnsavedChanges(when: draft != name, on save => name = draft)
+  }
+}
+```
+
+Whoever answers "Save" leaves as soon as `when` is false, so saving may take a while. In a browser, closing the tab brings up the question of the browser instead.
+
 Buttons say what they do: "Remove", not "OK". And ask rarely. People who are asked all the time click without reading. Better do it, and offer a way back:
 
 ```mosaic
@@ -235,9 +249,9 @@ export component App {
   consume toasts
 
   func remove(book: string) {
-    let before = books
-    books.remove_where(b => b == book)
-    toasts.show("Removed “$book”", action: "Undo", run: () => books = before)
+    let place = books.index_of(book) else { return }
+    books.remove(at: place)
+    toasts.show("Removed “$book”", action: "Undo", run: () => books.insert(book, at: min(place, books.count)))
   }
 
   Page(title: "Books") {
@@ -254,7 +268,7 @@ export component App {
 
 ![Two books, and at the lower edge a dark bar with 'Removed "Dune"' and the button "Undo"](undo.png)
 
-Undoing is easy because lists are values: `before` still is what it was.
+"Undo" puts back this one book, at its old place. Don't keep the whole list from before for that: the message stays for some seconds, and whoever adds a book meanwhile would lose it. The `min` is for books that were removed since.
 
 ## Attached to something
 
@@ -289,7 +303,7 @@ export component App {
 | Use | For |
 |---|---|
 | `Tooltip("…")` | The name of a button with only an icon. `IconButton` has one by itself |
-| `Menu`, `MenuButton` | A few things to do with something |
+| `Menu`, `MenuButton` | A few things to do with something. A `Submenu` in it holds more of them, and `Menu(at_pointer: true)` opens where the right button of the mouse was pressed |
 | `Popover` | A small form or an explanation |
 | `Sheet` | Details, or a longer task beside the page |
 | `Dialog` | A question that must be answered now |

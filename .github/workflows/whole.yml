@@ -138,10 +138,10 @@ jobs:
       - name: Check every program
         run: |
           code=0
-          for program in examples/*.mos $(find examples site bench -name mosaic.toml -not -path '*/node_modules/*' -exec dirname {} \;); do
+          for program in examples/*.mos $(find examples site bench packages -name mosaic.toml -not -path '*/node_modules/*' -exec dirname {} \;); do
             timeout 300 target/debug/mosaic check "$program" > said.txt 2>&1 || { code=1; echo "== $program"; tail -5 said.txt; }
           done
           exit $code
       - name: See whether the library and the examples are formatted
         if: always()
-        run: target/debug/mosaic fmt --check std examples site/src
+        run: target/debug/mosaic fmt --check std examples packages site/src
