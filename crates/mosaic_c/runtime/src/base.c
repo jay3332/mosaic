@@ -74,7 +74,7 @@ void *mos_realloc(void *block, size_t old_size, size_t size) {
 }
 #else
 #if defined(MOS_THREADS)
-static void *large_new(size_t size) {
+static void *large_malloc(size_t size) {
   head *h = malloc(sizeof *h + size);
   if (MOS_UNLIKELY(!h)) mos_stop_memory();
   note_large(h);
@@ -86,7 +86,7 @@ static void large_free(void *block) {
   forget_large(h);
   free(h);
 }
-static void *large_resized(void *block, size_t size) {
+static void *large_realloc(void *block, size_t size) {
   head *h = (head *)block - 1;
   forget_large(h);
   h = realloc(h, sizeof *h + size);
@@ -94,18 +94,16 @@ static void *large_resized(void *block, size_t size) {
   note_large(h);
   return h + 1;
 }
+static void *large_calloc(size_t size) {
+  head *h = calloc(1, sizeof *h + size);
+  if (h) h->place = SIZE_MAX; // of no work
+  return h ? h + 1 : NULL;
+}
 #else
-static void *large_new(size_t size) {
-  void *block = malloc(size);
-  if (MOS_UNLIKELY(!block)) mos_stop_memory();
-  return block;
-}
-static void large_free(void *block) { free(block); }
-static void *large_resized(void *block, size_t size) {
-  block = realloc(block, size);
-  if (MOS_UNLIKELY(!block)) mos_stop_memory();
-  return block;
-}
+#define large_calloc(size) calloc(1, size)
+#define large_malloc malloc
+#define large_realloc realloc
+#define large_free free
 #endif
 #if !defined(MOS_PLAIN_MALLOC)
 #include "pools.h"
@@ -113,10 +111,16 @@ static void *large_resized(void *block, size_t size) {
 #if defined(MOS_THREADS)
 void mos_thread_ends(void) {}
 #endif
-void *mos_alloc(size_t size) { return large_new(size); }
+void *mos_alloc(size_t size) {
+  void *block = large_malloc(size);
+  if (MOS_UNLIKELY(!block)) mos_stop_memory();
+  return block;
+}
 void *mos_realloc(void *block, size_t old_size, size_t size) {
   MOS_UNUSED(old_size);
-  return large_resized(block, size);
+  block = large_realloc(block, size);
+  if (MOS_UNLIKELY(!block)) mos_stop_memory();
+  return block;
 }
 void mos_free(void *block, size_t size) {
   MOS_UNUSED(size);
@@ -129,17 +133,10 @@ void *mos_alloc_aside(size_t size) {
 #if defined(MOS_COUNT_BLOCKS)
   MOS_UNUSED(size);
   return NULL;
+#elif !defined(MOS_PLAIN_MALLOC)
+  return size > LARGEST ? large_calloc(size) : NULL; // small ones are from pools
 #else
-#if !defined(MOS_PLAIN_MALLOC)
-  if (size <= LARGEST) return NULL; // small ones are from pools
-#endif
-#if defined(MOS_THREADS)
-  head *h = calloc(1, sizeof *h + size); // of no work
-  if (h) h->place = SIZE_MAX;
-  return h ? h + 1 : NULL;
-#else
-  return calloc(1, size);
-#endif
+  return large_calloc(size);
 #endif
 }
 

@@ -182,7 +182,9 @@ void *mos_alloc(size_t size) {
 #endif
     return s;
   }
-  return large_new(size);
+  void *block = large_malloc(size);
+  if (MOS_UNLIKELY(!block)) mos_stop_memory();
+  return block;
 }
 
 void mos_free(void *block, size_t size) {
@@ -206,5 +208,7 @@ void *mos_realloc(void *block, size_t old_size, size_t size) {
     mos_free(block, old_size);
     return to;
   }
-  return large_resized(block, size);
+  block = large_realloc(block, size);
+  if (MOS_UNLIKELY(!block)) mos_stop_memory();
+  return block;
 }
