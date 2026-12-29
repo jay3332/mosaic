@@ -96,6 +96,9 @@ impl<'p> Compiler<'p> {
 
     /// Evaluates an expression. With `want`, the result is there or in another register from which it has to be copied.
     pub(super) fn expr(&mut self, e: &'p Expr, want: Option<Register>) -> Register {
+        if let Some((_, known)) = self.known.iter().find(|(known, _)| std::ptr::eq(*known, e)) {
+            return *known;
+        }
         let outer = self.span;
         if e.span != mosaic_base::Span::default() {
             self.span = e.span;

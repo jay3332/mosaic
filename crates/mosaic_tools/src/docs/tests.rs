@@ -226,6 +226,12 @@ fn questions_find_what_they_mean() {
         ("sort an array", "List.sorted"),
         ("array length", "List.count"),
         ("group by", "List.grouped"),
+        ("sort descending", "List.reversed"),
+        ("sort backwards", "List.reversed"),
+        ("field for a price", "TextField"),
+        ("plural", "Words"),
+        ("plural forms", "Words"),
+        ("translate a text", "Words"),
     ] {
         let found = names(&library, question);
         if !found.iter().take(3).any(|name| name == expected) {
@@ -795,6 +801,53 @@ fn several_numbers_have_their_functions() {
     for part in ["func dot(other: float3) -> float", "computed length: float"] {
         assert!(page.contains(part), "{part:?} is missing in\n{page}");
     }
+}
+
+/// Whoever says what a thing is means that, and not a function with the same name.
+#[test]
+fn a_name_with_what_it_is() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    for (question, expected) in [
+        ("Words", "Words"),
+        ("type Words", "Words"),
+        ("component Button", "Button"),
+        ("enum Order", "Order"),
+        ("type Order", "Order"),
+        ("service storage", "storage"),
+        ("func save", "storage.save"),
+    ] {
+        let found = names(&library, question);
+        assert!(
+            found.iter().take(2).any(|name| name == expected),
+            "{question}: {found:?}"
+        );
+    }
+    let page = text(&library, "type Words");
+    assert!(
+        page.starts_with("Words built into the language\n"),
+        "{page}"
+    );
+    assert!(page.contains("{ one = "), "{page}");
+}
+
+#[test]
+fn functions_beside_a_service_belong_to_it() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let page = text(&library, "storage");
+    for head in [
+        "  func save<T: Codable>(key: string, value: T)",
+        "  func load<T: Codable>(key: string) -> T?",
+    ] {
+        assert!(page.contains(head), "{head:?} is missing in\n{page}");
+    }
+    assert!(!page.contains("needs {"), "{page}");
+    let page = text(&library, "storage.load");
+    assert!(
+        page.starts_with("func load<T: Codable>(key: string) -> T? in service storage\n"),
+        "{page}"
+    );
 }
 
 #[test]

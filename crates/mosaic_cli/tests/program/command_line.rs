@@ -27,6 +27,8 @@ enum Task {
   case flood(politely: bool = false)
   /// Stops with a mistake of its own
   case fail
+  /// Counts days
+  case days(first: Date, until: Date? = none, every: Duration = 24h, color: Color? = none)
 }
 
 /// Tries things.
@@ -68,6 +70,7 @@ async func main(args: List<string>) -> int needs { cli, clock, files } {
       if politely { await clock.sleep(1ms) }
     }
     case fail => panic("no")
+    case days(first, until, _, _) => cli.print("${(until ?? first).days_since(first)}")
   }
   return options.code
 }
@@ -123,6 +126,41 @@ const CASES: &[Case] = &[
         "",
         0,
         "Writes a word\n\nUsage: tool say [options] <word>\n\nArguments:\n  <word>\n\nOptions:\n  --loud\n  --help  Shows this help\n",
+        "",
+    ),
+    (
+        &["days", "--until", "2026-12-25", "2026-12-20"],
+        "",
+        0,
+        "5\ndone\n",
+        "",
+    ),
+    (
+        &["days", "2026-12-20", "--until=friday"],
+        "",
+        2,
+        "",
+        "error: `--until`: expected a day such as 2026-12-25, and not `friday`\n`tool --help` shows how it is used.\n",
+    ),
+    (
+        &["days", "now"],
+        "",
+        2,
+        "",
+        "error: `<first>`: expected a day such as 2026-12-25, and not `now`\n`tool --help` shows how it is used.\n",
+    ),
+    (
+        &["days", "2026-12-20", "--until"],
+        "",
+        2,
+        "",
+        "error: `--until` needs a value\nWrite `--until <date>`.\n`tool days --help` shows how it is used.\n",
+    ),
+    (
+        &["days", "--help"],
+        "",
+        0,
+        "Counts days\n\nUsage: tool days [options] <first>\n\nArguments:\n  <first>\n\nOptions:\n  --until <date>\n  --every <duration>  (usually 24h)\n  --color <color>\n  --help              Shows this help\n",
         "",
     ),
 ];

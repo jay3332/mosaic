@@ -16,6 +16,7 @@ use mosaic_live::Hello;
 use mosaic_package::canonical;
 use mosaic_syntax::ast::ItemKind;
 use mosaic_tools::fix::fix;
+use mosaic_tools::report;
 use mosaic_tools::run::system::folder_for;
 use mosaic_tools::stage::{Play, Refusal, Subject, Surroundings};
 use mosaic_tools::watch::Watcher;
@@ -412,7 +413,10 @@ pub fn stop(
         }
         _ => trap.message().to_owned(),
     };
-    let mut found = Diagnostic::error(trap.code().name(), trap.span().unwrap_or_default(), message);
+    let place = report::stop_place(sources, trap, |span| report::is_of_program(sources, span));
+    let (span, inside) = place.unwrap_or_default();
+    let mut found = Diagnostic::error(trap.code().name(), span, message);
+    found.notes.extend(inside);
     if let Some([left, right]) = trap.sides() {
         found = found.note(format!("left is {left}, right is {right}"));
     }

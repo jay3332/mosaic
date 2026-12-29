@@ -2,12 +2,12 @@
 
 use mosaic_ir::{
     BinaryOp, Expr, ExprKind, FuncId, IntTy, Iter, LocalId, Pattern, PatternVar, Stmt, StmtKind,
-    Ty, TyId,
+    Ty, TyId, UnaryOp,
 };
 
-use super::{Compiler, Deferred, Label, Loop};
+use super::{Compiler, Deferred, Label, Loop, constant};
 use crate::cells::underlying;
-use crate::code::{Among, Expect, N, Op, Register, Repr, V};
+use crate::code::{Among, Asking, Expect, Giving, N, Op, Register, Repr, V};
 use crate::value::Value;
 
 impl<'p> Compiler<'p> {
@@ -415,12 +415,59 @@ impl<'p> Compiler<'p> {
             {
                 self.expect_items(is_all, list, test);
             }
+            ExprKind::Call(func, _, args) => self.expect_call(e, *func, args),
+            ExprKind::Unary(UnaryOp::Not, call)
+                if let ExprKind::Call(func, _, args) = &call.kind =>
+            {
+                self.expect_call(e, *func, args);
+            }
             _ => {
                 let s = self.number_of(e);
                 self.expects(s, None);
             }
         }
         self.span = outer;
+    }
+
+    /// `expect text.contains(part)`, or the same with `!`: `e` is or has this call. What it is given is kept, to be told if the answer is wrong.
+    fn expect_call(&mut self, e: &'p Expr, func: FuncId, args: &'p [Expr]) {
+        let around = self.known.len();
+        let mut given = Vec::new();
+        for (at, arg) in args.iter().enumerate() {
+            let after: Vec<&Expr> = args[at + 1..].iter().collect();
+            let value = self.operand(arg, &after);
+            self.known.push((arg, value));
+            if self.can_be_told(arg.ty) {
+                given.push(Giving {
+                    span: arg.span,
+                    ty: arg.ty,
+                    value,
+                    is_constant: constant::value(self.program, arg).is_some(),
+                });
+            }
+        }
+        let s = self.number_of(e);
+        self.known.truncate(around);
+        self.expects(s, None);
+        if let Some(last) = self.chunk.expects.last_mut() {
+            last.asked = Some(Asking { func, given });
+        }
+    }
+
+    /// Whether values of a type say something to people when they are written out.
+    fn can_be_told(&self, ty: TyId) -> bool {
+        !matches!(
+            self.program.types.get(ty),
+            Ty::Error
+                | Ty::Never
+                | Ty::Void
+                | Ty::View
+                | Ty::Func { .. }
+                | Ty::Task(_)
+                | Ty::Opaque(_)
+                | Ty::Service(..)
+                | Ty::Rendered(_)
+        )
     }
 
     /// Whether a function is `list.all`, or `list.any`, of the standard library.
@@ -512,6 +559,7 @@ impl<'p> Compiler<'p> {
             sides,
             among: self.among.clone(),
             tried: None,
+            asked: None,
         });
         self.emit(Op::Expect { s, k });
     }

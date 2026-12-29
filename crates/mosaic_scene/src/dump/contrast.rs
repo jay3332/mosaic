@@ -136,8 +136,14 @@ impl Pictures {
     }
 
     /// The contrast of a focus ring to what is around a box, of which `clip` can be seen, both in pixels of the window.
-    /// Nothing if there is no place where the ring could be seen.
-    pub fn ring(&self, edges: &IRect, clip: &IRect, color: u32) -> Option<f32> {
+    /// Nothing if there is no place where the ring could be seen: `is_covered` says where something else is in front of it.
+    pub fn ring(
+        &self,
+        edges: &IRect,
+        clip: &IRect,
+        color: u32,
+        is_covered: impl Fn(&IRect) -> bool,
+    ) -> Option<f32> {
         let away = (crate::present::RING.1 + crate::present::RING.0 / 2.0) * self.scale;
         let away = away.round() as i32;
         let (x, y) = middle(edges);
@@ -151,7 +157,9 @@ impl Pictures {
             .into_iter()
             .filter(|&(x, y)| {
                 let place = pixel(x, y);
-                clip.contains(&place) && self.without.bounds().contains(&place)
+                clip.contains(&place)
+                    && self.without.bounds().contains(&place)
+                    && !is_covered(&place)
             })
             .map(|(x, y)| {
                 let behind = flat(self.without.get(x, y));

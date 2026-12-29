@@ -756,6 +756,65 @@ fn texts_that_only_look_as_if_they_overlap() {
     expect("overlap", &mut world, &[(Kind::Overlap, "And this too")]);
 }
 
+/// A number in two lines is read as another one, and a word is hard to read.
+#[test]
+fn words_that_break_inside() {
+    let narrow = |words: &str| text(words).p(PropId::Width, px(60.0));
+    for words in ["€99,999.99", "It is unbreakable", "Größenordnung"] {
+        let name = format!("\"{words}\"");
+        let mut world = plain([narrow(words)]);
+        expect(&name, &mut world, &[(Kind::BrokenWord, words)]);
+    }
+    let found = problems(&mut plain([narrow("€99,999.99")]));
+    let message = &found[0].message;
+    assert!(
+        message.starts_with("\"€99,999.99\" in Text \"€99,999.99\" has no room"),
+        "{message}"
+    );
+    let mut fine = plain([
+        // Between words, or where a word says that it may break.
+        narrow("It is a day"),
+        narrow("well-made or not"),
+        narrow("un\u{ad}break\u{ad}able"),
+        narrow("これは長い文章です"),
+        // Nobody reads this as a word.
+        narrow("0123456789abcdef0123456789abcdef"),
+        // There is a sign that it goes on.
+        narrow("€99,999.99").short(),
+        text("€99,999.99"),
+    ]);
+    expect("fine", &mut fine, &[]);
+}
+
+/// What is in front of a control says nothing about how it looks when that is gone.
+#[test]
+fn what_a_layer_covers_is_not_faint() {
+    // Its outline has enough contrast to the page, and less to the layer.
+    let field = || {
+        let field = LIGHT.input("Name", "", "").wide();
+        field.fill(0xffff_ffff).border(1.0, 0x7070_70ff)
+    };
+    let page = |field: Spec, layers: Vec<Spec>| {
+        let around = view(NodeKind::Box).size(260.0, 60.0).with([field]);
+        plain([around.with(layers)])
+    };
+    let layer = |color: u32| {
+        view(NodeKind::Layer)
+            .p(PropId::Anchor, Value::Enum(Anchor::Window as u8))
+            .size(300.0, 300.0)
+            .fill(color)
+    };
+    expect("open", &mut page(field(), Vec::new()), &[]);
+    for color in [0xffff_ffff, 0x7070_70ff, 0x0000_00ff] {
+        expect("covered", &mut page(field(), vec![layer(color)]), &[]);
+    }
+    // One that can be seen through hides nothing.
+    let pale = field().border(1.0, 0xeeee_eeff);
+    let mut seen = page(pale.clone(), vec![layer(0xffff_ff20)]);
+    expect("seen", &mut seen, &[(Kind::Contrast, "Name")]);
+    expect("pale", &mut page(pale, vec![layer(0xffff_ffff)]), &[]);
+}
+
 /// Small links in text are fine as long as nothing else is close.
 #[test]
 fn small_links() {
