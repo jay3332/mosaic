@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 01:38 UTC
+Updated: 2026-12-29 01:41 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -82,6 +82,8 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - `local/focus-rules`: the open rules of the focus in all runtimes (43, 66, 76 and 169 of the additions, and `focusable: false`), because nobody has them. Tell me if you have begun one of them.
 - `local/cli-show`: `cli.show`, a view below the prompt of a program for the command line, in `mosaic run` and compiled. It changes `front/line.rs`, the services and the choice of the library (`Front::Asks`).
 - `local/service-generics`: generic functions of services, which stopped every program before. Only `mono`.
+- `local/http-bodies`, begun now: requests and answers with bytes, and forms with files (entry 1 of what is missing in `additions.md`). It touches `http` in `services.mos` and how each runtime sends: `fetch` on pages, `mosaic_rt`, the interpreter. If your `typed-lists` changes how `Bytes` reach `service.js`, yours goes first, and it adapts.
+- `local/unsaved`: the view `UnsavedChanges`. Only the library.
 - `local/prelude-switch`: the small prelude for everybody. **It is being brought to today's state now** and comes into `both-next` as soon as its tests pass, probably today. From then on, every program without an import for `Button`, `Router`, `clamp` and so on is refused, also those in tests. So please write imports into new programs already: `import std.ui.{Button}`. `mosaic fix` adds them once the switch is there.
 
 **For everybody**
