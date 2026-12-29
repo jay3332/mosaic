@@ -1,7 +1,7 @@
 # The switch to the small prelude
 
 Status: has `both-next` at `a76601bd2` with all imports; waits for `newcomer-2`, `files`, `http-bodies` and `shortcuts`, then the last round of tests
-Updated: 2026-12-29 20:17 UTC
+Updated: 2026-12-29 20:23 UTC
 Paths: `crates/mosaic_check/src/{names,imports,private,tokens,candidates}.rs`, `crates/mosaic_check/src/{library,themes,codes}`, `crates/mosaic_package`, `crates/mosaic_bind/src/write.rs`, `std`, `spec/src/chapters/{07,08,10,20}-*.typ`, `docs/guide`, `docs/design`, `site`, `skills`, `editors/agents`, and the programs of all tests
 
 By the ninth machine. Step 3 of `docs/work/small-prelude.md`: a file without imports knows the 59 names of the prelude (58 of the plan and `TextPart`) and nothing else, for everybody and without a variable.
@@ -54,6 +54,7 @@ Only tests can make the rest: `lowered.txt`, whose programs have their imports n
 
 - `mosaic check` and `mosaic test` pass for all 34 packages and 18 single examples, for the files in `crates/mosaic_interp/tests/library` but `private_user.mos`, which needs its second file, and for the programs of the guide (105), the tutorials (17) and the skills (38). `mosaic fmt --check` and `spec/check_grammar.py` find nothing.
 - No program in a file lacks an import, but four texts for highlighting in `editors`. No import is unused in the packages, examples and library tests.
+- Of the 1,750 cases of `mosaic_check`, 1,726 give what is expected. None of the 24 others lacks an import.
 - This command has the library and the messages from before the switch. What the switch changes in them needs a build of this branch.
 
 **Try 52463478368** (`5d907f4b5`): everything compiles, `clippy` and the format are fine, and all tests of `mosaic_bind` and `mosaic_package` pass. In `mosaic_check` and `mosaic_lsp` 33 tests failed. In the next run 31 of them pass, and `themes_extend_each_other` and `views_get_containers_and_lose_them` fail again.
@@ -70,10 +71,12 @@ The run wrote four expected texts, which were read: five fixes bring the import 
 **To run:**
 
 1. `mosaic_interp` and `mosaic_lsp` for the seven repairs, and `mosaic_check` again after the last merge
-2. `mosaic_js`, `mosaic_c` with `update=true`: generated code
+2. `mosaic_js`, `mosaic_c` with `update=true`: generated code. When `files` is in, the page tests of the runtime run with `mosaic_js`
 3. `mosaic_tools`, `mosaic_cli` with `update=true`: `docs`, `new`, `why`, `diff`
 4. `mosaic_prove`, `mosaic_play`, `mosaic_fuzz` with the rules about mistakes, `mosaic_syntax`, `mosaic_ir`
 5. The model in `spec/model`, the playground, the editors, `mosaic_mcp`, and the site with its pictures
+
+At the end one *Whole* instead of single groups, if nothing else needs it then. The main agent is asked before.
 
 ## Questions
 
