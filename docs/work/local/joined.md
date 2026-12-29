@@ -81,6 +81,11 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 - A preview wakes at midnight only if its program uses the clocks of the place.
 - `const` without `export` in a module of the page's runtime is allowed.
 - Random programs offer each typed character to `on key(…) if …`, as the implementations do.
+- **A photo editor** is among the examples (`examples/darkroom.mos`), the second program of `cores.md` section 1. It has no file of a camera, because nothing gives the pixels of a file to a program yet: that would be `image.pixels` the other way around, for `Photo.decode`. It found three things, all repaired:
+  - `float.pow` took 124 ns, where the library of C takes 15. It takes 61 now: the exponent of a number is read from its bits, and the logarithm has 66 bits, not 100. `ln` takes 8 to 11 ns, not 25. In 20 million tries, `ln`, `exp`, `log2`, `log10`, `cbrt` and `float32.pow` gave the same bits as before. `pow` differs in 3 of 10,000, and is as often the nearest number as before (90 of 100, never more than one step away).
+  - On pages, a work in the background that uses the bits of a number (`to_bits`, `encode`, and `pow` since today) ran in the window and not in a worker, because `ArrayBuffer` wasn't on the list of what a worker has. Nobody was told. Dates were missing on it too. A test goes through the whole runtime now and names the four functions that need the page.
+  - A photo with 2.3 million pixels is developed in 0.53 s, not 0.94, on one thread, and in 0.1 s on eight. On a page it takes 2.3 s, not 3.1, half of which is the way to the worker and back: typed lists are for that.
+- The message for `targets = [.web]` in an `app` says `targets { .web }`, which is refused as well: it should say `targets { web }`. That is in the checker, so I leave it to the ninth machine.
 
 ## Where the two lines met
 - **Handles of libraries** (`foreign.c`): one that keeps others open has the lines of those at its top. A work on another thread takes all lines of its handles, and never waits while it runs. The list of open handles and what is closed change only with a lock, and `close` of a library is never called with it. At its end a program waits for the calls that have a line before it closes anything.
