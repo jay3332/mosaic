@@ -1,7 +1,7 @@
 # Saying something without showing it, full screen, and messages at a time
 
 Status: working
-Updated: 2026-12-29 07:00 UTC
+Updated: 2026-12-29 17:08 UTC
 Paths: `std/core/services.mos` (`window`, `notifications`), `std/core/test.mos`, `crates/mosaic_shell`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_interp`, `crates/mosaic_preview`, `crates/mosaic_js`, `crates/mosaic_scene/src/access`, `crates/mosaic_bundle` (Android), chapters 15, 19 and 20
 
 Numbers 16, 17 and 5 of [*What is still missing*](../../design/additions.md#what-is-still-missing). `MOS_INTERFACE` is 37 here. This is the plan, and *Done* says what is built.
@@ -72,7 +72,7 @@ export service notifications {
 | Windows | `SetThreadExecutionState` |
 | macOS, iOS | `beginActivityWithOptions`, `idleTimerDisabled` |
 | Android | `FLAG_KEEP_SCREEN_ON` |
-| Linux | the portal's `Inhibit`, else `org.freedesktop.ScreenSaver` |
+| Linux | `org.freedesktop.ScreenSaver`, else the portal's `Inhibit`, and only that in a sandbox |
 | Pages | `navigator.wakeLock`; without it the call ends |
 | Terminal | the call ends |
 
@@ -91,7 +91,7 @@ export service notifications {
 | Linux, macOS outside of a bundle, a terminal | the program, while it runs |
 | Pages | the page, while it is open |
 
-`TestNotifications` gets `scheduled` and shows a message when `TestClock` has come to its time.
+`TestNotifications` gets `scheduled`. A stand-in that a test makes doesn't see the `TestClock` of the same test, and a service can't be given as a value, so it takes the function that waits: `TestNotifications(until: clock.until)`.
 
 ## Steps
 
@@ -106,7 +106,9 @@ A program that uses none of this must not get larger. `hello` has the same opera
 
 ## Done
 
-**`window.announce`** is written in all layers, and nothing of it has been compiled or run yet.
+All four are written in all layers. *How it was tested* says what of it has run.
+
+**`window.announce`**
 
 - `Scene::say(words, urgent)` is public now. What carrying says goes the same way, and is urgent. `AccessUpdate` has `aside` beside `said`, and `mosaic_tree` in `mosaic/view.h` too.
 - For AccessKit there are two elements, one for each kind. The same text again ends with a no-break space every second time, because systems only notice a change. What waits isn't lost when the whole tree is given again, as with another title of the window.
@@ -114,13 +116,44 @@ A program that uses none of this must not get larger. `hello` has the same opera
 - `false` in a terminal, in a program for the command line, and in a native program that runs in a page (`mosaic_rt/web`), which has no tree for assistive technology at all.
 - `stack` uses it in place of its line of 0px.
 
+**`window.set_full_screen` and `window.full_screen`**
+
+- The cell goes the way of `window.active` through all layers. It changes in a turn of its own before the call gives `true`.
+- A window that is asked twice answers both calls. After 3 seconds without the wished state the answer is `false`.
+- The prover treats it as unknown, and doesn't replay a state that needs a window which fills the screen.
+
+**`window.keep_awake`**
+
+- `Shell::keep_awake(on)` and `Notice::NotAwake`. The runtime asks for it while a call waits in a window that is visible, and lets go when none does.
+- A program that doesn't use it has nothing of its code: the front gets the function only from `mos_window_keep_awake`.
+- The runner of native tests counted `window.closing()` as something that ends, so a test with one that waits could have waited for ever. Now neither it nor `keep_awake` counts. Found by reading, not seen.
+
+**`notifications.schedule` and `withdraw`**
+
+- `Shell::plan_notification(name, at, …)` answers `Planned`, `Unplanned` or `Refused`, and `withdraw_planned(name)` works for earlier runs, too.
+- After `Unplanned` the program shows it itself: `services/later.rs` in `mosaic_rt`, with a thread in a terminal. It looks at the clock at least once a minute, because a computer sleeps and gets another time.
+- On Android the package has a receiver if the app has the permission for notifications. Without it the answer is `while_running`.
+- Chrome on Android shows only messages of a service worker, and says so when it is too late. So there it is `refused`, by the name of the browser.
+
 ## How it was tested
 
-Written, and not run yet: `what_is_only_said` in `mosaic_scene/src/tests/kit.rs`, "texts that are only said" in `event.page.js`, and `library/said.mos` in all runtimes.
+Nothing of full screen, `keep_awake` and `schedule` has been compiled yet.
 
 ## Not confirmed
 
+Nobody has tried these on a real system:
+
 - What NVDA, Narrator, VoiceOver, TalkBack and Orca really say, also of two equal texts and beside a modal view.
+- Full screen on macOS and Windows, and how long it takes there.
+- That the screen really stays on, on any system. On Linux the tests ask services that they play themselves.
+- Messages at a time on Windows, macOS, iOS and Android: whether they come when the program has ended, how late, and that `withdraw` takes them back after a new start.
+
+## What it doesn't do
+
+- Sway and other desktops that have only Wayland's own protocol for it give `unsupported` for `keep_awake`.
+- In a terminal, `withdraw` takes a message from the screen only on Linux, and with `mosaic run` and `mosaic dev` nowhere. There, on Windows, `schedule` is `refused`, as `show` gives `false`.
+- If a message of the program's own can't be shown when its time has come, nobody tells the program.
+- `schedule` in a view of another program (`mosaic_rt` as a library) is `refused`.
 
 ## Questions
 
@@ -129,3 +162,4 @@ None. Answered: `schedule` is a function of its own beside `show`, and `announce
 ## For others
 
 - In a test with several windows on a page, an announcement belongs to the window that was used last. The other runtimes take that of the component that calls.
+- `surroundings` in `mosaic_rt/web/mosaic.js` seems to write into an array of 5 while `web.rs` reads 6 values, the last of them `can_hover`. Only read, not tried, and not changed here.
