@@ -408,6 +408,39 @@ impl<'w> Hands<'w> {
         })
     }
 
+    /// Puts a finger on a view, moves it down by a distance and lets go.
+    pub fn pull(&mut self, node: NodeId, by: f32) -> Result<(), Trap> {
+        let from = reach(self.window, node, None)?;
+        self.finger(PointerAction::Down, from)?;
+        let mut at = from;
+        for step in 1..=DRAG_STEPS {
+            at.y = from.y + by * f32::from(step) / f32::from(DRAG_STEPS);
+            self.finger(PointerAction::Move, at)?;
+        }
+        self.finger(PointerAction::Up, at)
+    }
+
+    fn finger(&mut self, action: PointerAction, position: Point) -> Result<(), Trap> {
+        self.window.act(&mut |scene, host, time| {
+            let input = Input::Pointer {
+                time,
+                action,
+                position,
+                kind: PointerKind::Touch,
+                // Not the mouse.
+                id: 1,
+                button: Button::Primary,
+                pressure: if action == PointerAction::Up {
+                    0.0
+                } else {
+                    1.0
+                },
+                modifiers: Modifiers::default(),
+            };
+            scene.input(input, host);
+        })
+    }
+
     /// Gives a view the focus, as code would.
     pub fn focus(&mut self, node: NodeId) -> Result<(), Trap> {
         let scene = self.window.scene()?;

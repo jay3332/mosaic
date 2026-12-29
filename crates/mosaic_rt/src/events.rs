@@ -82,7 +82,7 @@ pub(crate) fn drop_items(items: &[DropItem]) -> *mut List<abi::DropItem> {
 ///
 /// # Safety
 /// The caller owns the list.
-unsafe fn free_drop_items(list: *mut List<abi::DropItem>) {
+pub(crate) unsafe fn free_drop_items(list: *mut List<abi::DropItem>) {
     // SAFETY: made by `drop_items`; sizes are those that the core uses for lists.
     unsafe {
         if !left(list) {
@@ -107,7 +107,7 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
         ptr::from_ref(value).cast()
     }
     match data {
-        // Compiled programs don't say yet what their views carry.
+        // `carry` knows which handler that is for.
         EventData::None | EventData::Carried(_) => f(ptr::null()),
         EventData::Pointer(p) => f(at(&abi::Pointer {
             position: point(p.position),
@@ -171,6 +171,10 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
             drop(unsafe { take(name) });
             result
         }
+        EventData::Pull { distance, let_go } => f(at(&abi::Pull {
+            distance: f64::from(*distance),
+            let_go: *let_go,
+        })),
         EventData::Drop(items) => {
             let list = drop_items(items);
             let result = f(at(&list));

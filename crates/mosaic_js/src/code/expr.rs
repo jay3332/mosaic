@@ -127,6 +127,7 @@ impl<'p> Gen<'p> {
                 }
                 _ => false,
             },
+            ExprKind::CallMut(id, ..) => !self.is_take(*id),
             ExprKind::Block(_, Some(value)) => self.is_from(value, changes),
             ExprKind::Const(_)
             | ExprKind::None
@@ -139,6 +140,11 @@ impl<'p> Gen<'p> {
             | ExprKind::CallValue(..) => false,
             _ => true,
         }
+    }
+
+    /// Whether a function takes a value out of its map.
+    pub(super) fn is_take(&self, id: mosaic_ir::FuncId) -> bool {
+        matches!(&self.program.funcs[id].body, FuncBody::Intrinsic(name) if name.as_str() == mosaic_ir::entries::TAKE)
     }
 
     /// Makes sure that nobody else can change a value, if that is needed.
@@ -156,7 +162,7 @@ impl<'p> Gen<'p> {
     }
 
     /// Who else has the value of a local when it is read here.
-    fn local_held(&self, e: &Expr, id: LocalId) -> Held {
+    pub(super) fn local_held(&self, e: &Expr, id: LocalId) -> Held {
         let is_last = self.body.uses.as_ref().is_some_and(|uses| uses.is_last(e));
         if is_last && self.body.locals[id.index()].owns {
             Held::Moved
@@ -344,6 +350,7 @@ impl<'p> Gen<'p> {
                 let is_kept = super::pattern::binds(pattern) && self.types.owns(value.ty);
                 let subject = self.subject(value, is_kept);
                 let test = self.test(pattern, &subject, value.ty);
+                self.own_taken(pattern, value);
                 test.unwrap_or(js::Expr::Bool(true))
             }
             ExprKind::Try { value, wrap } => self.try_value(value, *wrap, e.ty, want),

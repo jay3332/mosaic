@@ -71,6 +71,7 @@ impl Gen {
             (Gen::keyed_view, false),
             (Gen::gesture, false),
             (Gen::scrolled, true),
+            (Gen::pulled, false),
             (Gen::dragged, false),
             (Gen::spans, false),
         ];
@@ -677,6 +678,45 @@ impl Gen {
                 _ => {
                     let by = 40 * self.rng.range(-20, 60);
                     format!("view.by_id(\"{id}\").scroll(by: Point(0px, {by}px))")
+                }
+            });
+        }
+        Scene { items, steps }
+    }
+
+    /// A list that a finger pulls down beyond its start, perhaps again before it has gone back. What is new in it is seen while the finger still
+    /// holds it. A view in it hears of the press.
+    fn pulled(&mut self, name: &str) -> Scene {
+        let [id, count, far, item] = [(); 4].map(|()| self.text_name());
+        let height = self.length(20, 60);
+        let more = self.one_of(&["+= 1", "+= 20", "= 0", "/= 2"]);
+        let least = 10 * self.rng.below(8);
+        let items = vec![format!(
+            "component {name} {{\n  state {count} = {}\n  state {far} = 0px\n  Column {{\n    \
+             Scroll(id: \"{id}\", width: 200px, height: {height}, on pull(p) {{\n      \
+             if p.let_go {{ print(\"{id} ${{p.distance.rounded()}}\") }}\n      \
+             if p.let_go && p.distance >= {least}px {{ {count} {more} }}\n      \
+             {far} = if p.let_go {{ 0px }} else {{ p.distance }}\n    }}) {{\n      \
+             if {far} >= {least}px {{ Text(\"{id} is ${{{far}.rounded()}}\") }}\n      \
+             Box(id: \"{id}_box\", height: 40px, on pointer_down(_) => print(\"{id} down\"), on pointer_cancel(_) => print(\"{id} cancel\"))\n      \
+             for {item} in 0..<{count} key {item} {{ Box(height: 40px) }}\n    }}\n    \
+             Text(\"{id} has ${count}\")\n  }}\n}}",
+            self.rng.below(30),
+        )];
+        let mut steps = Vec::new();
+        for _ in 0..self.rng.below(4) + 2 {
+            steps.push(match self.rng.below(5) {
+                0 => {
+                    let by = 40 * self.rng.range(-20, 10);
+                    format!("view.by_id(\"{id}\").scroll(by: Point(0px, {by}px))")
+                }
+                1 => "view.settle()".into(),
+                2 => "print(\"text: ${view.text.words().join(\" \")}\")".into(),
+                _ => {
+                    let on = self.one_of(&["", "_box"]);
+                    let by = 10 * self.rng.range(-3, 25);
+                    let rest = self.one_of(&["", "\nview.settle()"]);
+                    format!("view.by_id(\"{id}{on}\").pull({by}px){rest}")
                 }
             });
         }

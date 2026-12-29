@@ -361,6 +361,13 @@ pub enum EventData {
         /// Size of everything inside.
         content: Size,
     },
+    /// `pull`
+    Pull {
+        /// How far it is pulled down beyond its start, in px.
+        distance: f32,
+        /// The finger has just let go.
+        let_go: bool,
+    },
     /// `drop` of something from outside
     Drop(Vec<DropItem>),
     /// `drop` of something that a view of the window carries

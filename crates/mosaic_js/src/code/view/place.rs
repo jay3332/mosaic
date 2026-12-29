@@ -415,6 +415,7 @@ impl<'p> Gen<'p> {
         } = made;
         let has_key = key.is_some();
         let r = self.spot(place, func, is_owner, Some(uses | in_place), key);
+        self.note_items(r, body);
         let all = bits | uses | key_bits;
         let mut before = Vec::new();
         self.up_to(r, &mut before);

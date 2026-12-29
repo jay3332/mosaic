@@ -1,7 +1,7 @@
 # Parts of a list with `xs[a..<b]`
 
-Status: working
-Updated: 2026-12-28 10:49 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: crates/mosaic_check/src/body/{parts,place,position,call}.rs, std/core/collections.mos, spec chapters 4 and 6, skills
 
 By the ninth machine, on top of `local/expect-items`. **Taken from the list:** step 6 of [low-level.md 10](../../design/low-level.md#10-order-of-building).
@@ -15,6 +15,8 @@ By the ninth machine, on top of `local/expect-items`. **Taken from the list:** s
 - **Not done:** a part behind a `?.` (`doc?.rows[0..<2] = ys`) can be read and not changed. That is `assign.target`, and the message says what to do. `&xs[a..<b]` comes with step 7.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 - `parts.mos` with six tests: values, new items, mutating functions, fields and `self`, the order of evaluation, texts. The same file runs in the interpreter, in JavaScript and in C.
 - `arguments_that_stop` has ten calls more, inside and outside of the list and with a wrong count.

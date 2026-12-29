@@ -65,6 +65,14 @@ pub(super) const TABLE: &Table = &[
         Now(|cx, a| look(cx, a, |scene, node| testing::describe(scene, node).label)),
     ),
     (
+        "found.pull",
+        Now(|cx, a| {
+            hands(cx, a, |hands, node, a| {
+                hands.pull(node, a[1].as_float() as f32)
+            })
+        }),
+    ),
+    (
         "found.scroll",
         Now(|cx, a| {
             hands(cx, a, |hands, node, a| {

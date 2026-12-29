@@ -310,7 +310,7 @@ impl<'p> Fun<'_, 'p> {
                 )
             }
             "kernel.over" => self.over(args, e),
-            crate::pieces::DO => self.in_pieces(args, e),
+            mosaic_ir::pieces::DO => self.in_pieces(args, e),
             crate::sorts::SORT => {
                 let vals = self.operands(&[(&args[0], Want::Own), (&args[1], Want::Lent)]);
                 let cx = self.cx;
@@ -333,7 +333,7 @@ impl<'p> Fun<'_, 'p> {
                     .and(STOPS);
                 self.called(text, e.ty, fx)
             }
-            _ if let Some(number) = name.strip_prefix(crate::pieces::MAY) => {
+            _ if let Some(number) = name.strip_prefix(mosaic_ir::pieces::MAY) => {
                 let piece = FuncId(number.parse().expect("the pass wrote it"));
                 self.may_split(piece, args, e)
             }
@@ -465,15 +465,27 @@ impl<'p> Fun<'_, 'p> {
             let (pointer, list, fx) = self.held_get(args, ty);
             return self.behind(pointer, &list, of, e.ty, fx);
         }
-        let vals = self.looked(args);
-        let [list, index] = vals.as_slice() else {
-            return Val::constant("0", Own::Plain);
-        };
         let is_simple = |val: &Val| {
             val.text
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_')
                 && !val.fx.is_active()
+        };
+        if let Some(part) = self.lent_part(&args[0]) {
+            let mut index = self.wanted(&args[1], Want::Lent);
+            if !is_simple(&index) {
+                index = self.spill(index, args[1].ty);
+            }
+            let pointer = format!(
+                "(uint32_t){0} < {1} ? &{2}[(uint32_t){0}] : NULL",
+                index.text, part.count, part.first
+            );
+            let fx = part.from.fx.and(index.fx);
+            return self.behind(pointer, &part.from, of, e.ty, fx);
+        }
+        let vals = self.looked(args);
+        let [list, index] = vals.as_slice() else {
+            return Val::constant("0", Own::Plain);
         };
         let index_val = if is_simple(index) {
             index.clone()

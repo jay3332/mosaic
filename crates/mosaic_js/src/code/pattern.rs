@@ -76,6 +76,17 @@ pub(super) fn cond_binds(cond: &Expr) -> bool {
 }
 
 impl<'p> Gen<'p> {
+    /// The name for a value that was taken out of its map is the only one who has it.
+    pub(super) fn own_taken(&mut self, pattern: &Pattern, value: &Expr) {
+        if let ExprKind::CallMut(func, ..) = &value.kind
+            && self.is_take(*func)
+            && let Pattern::Some(inner) = pattern
+            && let Pattern::Bind(PatternVar::Local(id)) = **inner
+        {
+            self.body.locals[id.index()].owns = true;
+        }
+    }
+
     /// The value that patterns are tested against. `is_kept` if it can change before the last name for a part of it is used.
     pub(super) fn subject(&mut self, value: &'p Expr, is_kept: bool) -> Subject {
         let want = |g: &mut Self, e: &Expr| {
@@ -308,6 +319,7 @@ impl<'p> Gen<'p> {
         let mut found = Vec::with_capacity(arms.len());
         for (i, arm) in arms.iter().enumerate() {
             let mut test = self.test(&arm.pattern, &subject, value.ty);
+            self.own_taken(&arm.pattern, value);
             // One of the arms always matches.
             if i + 1 == arms.len() && arm.guard.is_none() && !self.sets(&arm.pattern) {
                 test = None;

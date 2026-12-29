@@ -45,6 +45,8 @@ pub(super) enum Given<'a> {
     Lent(&'a str),
     /// A pointer to it, but of another type.
     Pointer(&'a str),
+    /// A variable that has it.
+    Here(&'a str),
 }
 
 /// `MOS_NODE_TEXT_INPUT`
@@ -269,14 +271,13 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
 
     /// Adds the handlers of a layer to a node.
     pub(super) fn listen(&mut self, t: &mut Text<'v, 'c, 'p>, layer: &LayerPiece<'p>, place: &str) {
+        self.takes(t, layer, place);
         let mut entries = Vec::new();
         for handler in layer.handlers {
             let HandlerEvent::Scene(event) = handler.event else {
                 continue;
             };
-            if matches!(event, EventId::Appear | EventId::Disappear)
-                || self.views.cx.program.is_for_carried(handler)
-            {
+            if matches!(event, EventId::Appear | EventId::Disappear | EventId::Drop) {
                 continue;
             }
             let name = self.handler(t, &layer.name, handler, event);
@@ -313,9 +314,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             && !self.views.cx.program.funcs[func].is_async;
         let mut body = Text::new(self.views);
         body.mark(handler.span);
-        // A `drop` with a condition is told that it isn't only asked.
-        let given = [Given::Pointer("data"), Given::Lent("false")];
-        let call = self.call_with(&mut body, func, &given);
+        let call = self.call_with(&mut body, func, &[Given::Pointer("data")]);
         if is_answer {
             body.line(&format!("return {call};"));
         } else {
@@ -360,7 +359,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let by_pointer = cx.layouts.get(ty).by_pointer();
             let place = match given {
                 Given::Lent(name) if by_pointer => format!("*{name}"),
-                Given::Lent(name) => (*name).to_owned(),
+                Given::Lent(name) | Given::Here(name) => (*name).to_owned(),
                 Given::Pointer(name) => {
                     let c_type = cx.ty(&mut t.needs, ty).trim_end().to_owned();
                     let star = if c_type.ends_with('*') { "" } else { " " };

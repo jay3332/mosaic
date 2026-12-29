@@ -463,6 +463,19 @@ void mos_node_exist(mos_node n, const uint32_t *items, uint32_t count) {
   for (uint32_t i = 0; i < count; i++)
     if (items[i] >= at(n)->total || (i && items[i - 1] >= items[i])) wrong("there is no such item, or they aren't in order", n);
 }
+// Nothing is picked up here.
+void mos_node_carry(mos_node n, int32_t what, mos_bring *bring, void *cx) {
+  at(n), MOS_UNUSED(bring), MOS_UNUSED(cx);
+  if (fake_log) printf("  %u: carries %s\n", n, what ? "something" : "nothing");
+}
+void mos_node_takes(mos_node n, const mos_take *takes, uint32_t count, void *cx) {
+  at(n), MOS_UNUSED(takes), MOS_UNUSED(cx);
+  if (fake_log) printf("  %u: takes %u of what is carried\n", n, count);
+}
+void mos_node_items(mos_node n, const uint32_t *count, void *f, uint32_t pos, const mos_places *places, uint32_t places_count, mos_at from) {
+  at(n), MOS_UNUSED(count), MOS_UNUSED(f), MOS_UNUSED(pos), MOS_UNUSED(places), MOS_UNUSED(places_count), MOS_UNUSED(from);
+}
+void mos_node_items_end(const uint32_t *count) { MOS_UNUSED(count); }
 void fake_ranges(mos_node n, const mos_range *ranges, uint32_t count) { memcpy(at(n)->ranges, ranges, count * sizeof *ranges), at(n)->range_count = count; }
 uint32_t fake_total(mos_node n) { return at(n)->total; }
 void mos_node_draw(mos_node n, void (*paint)(void *cx, mos_canvas *canvas, mos_size size), void *cx) { at(n)->paint = paint, at(n)->painter = cx; }

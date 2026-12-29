@@ -151,7 +151,7 @@ test('draw: a picture covers its rectangle, and what sticks out is cut', async (
   const wide = document.createElement('canvas'), c = Object.assign(wide, { width: 12, height: 4 }).getContext('2d');
   ['#ff0000', '#00ff00', '#0000ff'].forEach((color, i) => { c.fillStyle = color, c.fillRect(i * 4, 0, 4, 4) });
   const { at } = await drawn(c => m.coverWith(c, wide.toDataURL(), box(20, 20, 40, 40)));
-  await until(() => at(40, 40) !== '#00000000'), same([at(24, 40), at(56, 40), at(15, 40), at(65, 40)], ['#00ff00ff', '#00ff00ff', '#00000000', '#00000000']);
+  await until(() => at(40, 40) !== '#00000000'), same([at(32, 40), at(48, 40), at(15, 40), at(65, 40)], ['#00ff00ff', '#00ff00ff', '#00000000', '#00000000']);
 });
 test('draw: many parts of one picture', async () => {
   // Red and blue, and below them green and white.

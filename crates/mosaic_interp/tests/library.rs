@@ -1582,6 +1582,11 @@ fn presses_at_a_place() {
 }
 
 #[test]
+fn scrolls_that_are_pulled() {
+    check("pulled.mos", include_str!("library/pulled.mos"), "");
+}
+
+#[test]
 fn keys_that_are_let_go() {
     check("key_up.mos", include_str!("library/key_up.mos"), "");
 }

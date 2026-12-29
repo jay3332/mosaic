@@ -2,6 +2,7 @@
 // Generated code adds those at the start: `on('click', onClick)`.
 import { turn } from './tree.js';
 import { waits } from './task.js';
+import { clickCarried, endCarryPress, holdCarry, moveCarry, pickByClick, pickedBy, pickedByClick, pressCarried } from './carry.js';
 import { FOCUSABLE, focusing } from './focus.js';
 import { isBehind } from './layer.js';
 import { insideOf } from './router.js';
@@ -49,12 +50,14 @@ export const followLink = (link, isElsewhere) => {
 export const onClick = e => {
   // A pointer doesn't reach it, but assistive technology may.
   if (isBehind(e.target)) return e.preventDefault();            //?LAYER
+  if (clickCarried(e)) return;                                  //?CARRY
   const n = nearest(isDisabled(e.target) ? null : e.target, n => n._click
     || isLink(n)                                                //?LINK
   );
   // A click by a key or by assistive technology has no `detail`. Here is what `pointer` says of it.
   if (!e.detail) e._kind = press._key === e.target ? 3 : 4, press._key = undefined;   //?KIND
   if (press._over && e.detail) return e.preventDefault();       //?PRESS
+  const picked = pickedByClick(e);                              //?CARRY
   const link = e.target.closest?.('a[href],[role=link][href]');       //?LINK
   // With a modifier the browser opens a link in another tab or window.
   if (n && link === n && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)) {   //?LINK
@@ -62,6 +65,7 @@ export const onClick = e => {
     return;                                                     //?LINK
   }                                                             //?LINK
   if (n?._click) turn(n._click, e, n);
+  if (picked) pickByClick(picked, e);                           //?CARRY
   // The link around something that was clicked, or that is disabled, isn't followed.
   if (link && link !== n) e.preventDefault();                   //?LINK
   else if (link?._go && insideOf(link)) {                       //?ROUTER
@@ -79,6 +83,7 @@ export const onContextMenu = e => {
   if (e.pointerType === 'touch') {
     // `startHold` has told the program, or will.
     if (nodes.some(n => n._menu || n._hold)) e.preventDefault();
+    if (nodes.some(n => pickedBy(n))) e.preventDefault();       //?CARRY
     return;
   }
   const [n] = first(nodes, n => n._menu);
@@ -113,6 +118,7 @@ export const offerTo = (p, handler, e, may = r => !p._owner || p._owner === r) =
 /** While it is pressed, a pointer belongs to the nodes that it was pressed on. */
 export const onPointerDown = e => {
   if (e.button > 2) return;
+  if (pressCarried(e)) return;                                  //?CARRY
   const p = {
     // `_from`: how it began.
     _nodes: reached(e.target), _from: e,
@@ -133,11 +139,13 @@ export const onPointerDown = e => {
   p._new = false;                                               //?CLAIM
   startDrag(p, e);                                              //?DRAG
   startHold(p, e);                                              //?HOLD
+  holdCarry(p, e);                                              //?CARRY
 };
 export const onPointerMove = e => {
   const p = press._of.get(e.pointerId) || { _nodes: reached(e.target) };
   p._event = e;                                                 //?PRESS
   offer(p, r => r._move, e);
+  moveCarry(p, e);                                              //?CARRY
   moveDrag(p, e, 1);                                            //?DRAG
   if (p._hold && isFar(p, e, 10)) p._hold();                    //?HOLD
 };
@@ -161,6 +169,7 @@ export const endPress = (e, handler, phase) => {
   if (p._owner && !holding(p._owner)) elementOf(p._owner).removeAttribute('data-held');   //?PRESS
   moveDrag(p, e, phase);                                        //?DRAG
   p._hold?.();                                                  //?HOLD
+  endCarryPress(p, phase);                                      //?CARRY
 };
 /**
  * At the end of a turn: a press in which something is disabled or `inert` by now is over. Who has heard of its beginning is told. What goes away is `inert` too, but
@@ -177,6 +186,7 @@ export const checkPresses = () => press._of.forEach((p, id) => {
   if (p._owner && !holding(p._owner)) elementOf(p._owner).removeAttribute('data-held');
   moveDrag(p, p._event, 3);                                     //?DRAG
   p._hold?.();                                                  //?HOLD
+  endCarryPress(p, 3);                                          //?CARRY
   asking._down.delete(id);                                      //?STATE
   lookForStates();                                              //?STATE
 });
@@ -332,23 +342,19 @@ export const canScroll = (n, x, y) => {
     /auto|scroll/.test(overflowX) && moves(Math.abs(n.scrollLeft), n.scrollWidth - n.clientWidth, x * (isMirrored(n) ? -1 : 1));
 };
 
-/** `drop`, for the nodes that listen, which are `targeted` while something is over them. */
-export const onDrop = (el, f) => {
+/** `drop` of files and text, for the nodes that listen, which are `targeted` while some are over them. With `asks`, `f(items, true)` says whether it takes them: nobody knows them before they are let go. */
+export const onDrop = (el, f, asks) => {
   let depth = 0;
-  const over = by => {
-    depth = by ? Math.max(depth + by, 0) : 0;
-    el.toggleAttribute('data-targeted', depth > 0);
-  };
-  el.addEventListener('dragenter', e => { isDisabled(el) || (over(1), e.preventDefault(), e.stopPropagation()) });
-  el.addEventListener('dragover', e => { isDisabled(el) || (e.preventDefault(), e.stopPropagation()) });
-  el.addEventListener('dragleave', e => { isDisabled(el) || (over(-1), e.stopPropagation()) });
-  el.addEventListener('drop', e => {
-    if (isDisabled(el)) return;
-    over(0);
+  [['dragenter', 1], ['dragover'], ['dragleave', -1], ['drop', 0]].forEach(([type, by]) => el.addEventListener(type, e => {
+    // One that wasn't told of `dragenter` leaves it to those around it.
+    if (isDisabled(el) || (by < 0 ? !depth : asks && !f([], true))) return;
+    if (type !== 'dragover') el.toggleAttribute('data-targeted', (depth = by && depth + by) > 0);
     e.preventDefault();
     e.stopPropagation();
+    if (type !== 'drop') return;
+    if (e._items) return turn(f, e._items);                     //?WINDOWS
     droppedItems(e.dataTransfer).then(items => { if (isHere(el)) turn(f, items) });
-  });
+  }));
 };
 
 /** Which shortcut key this system has. */

@@ -1,4 +1,4 @@
-//! Loops of works that several threads can do together: those that only add to a list, such as what is left of `map`, `filter`, `compact_map` and
+//! Loops of works that several threads or web workers can do together: those that only add to a list, such as what is left of `map`, `filter`, `compact_map` and
 //! `flat_map` when they were put in place. What the loop does for a part of the items becomes a function, and the program asks `mos_may_split` each
 //! time whether that is worth it:
 //!
@@ -8,30 +8,50 @@
 //!
 //! The result, what is printed, and which stop is the first are the same in both ways.
 
+use std::collections::{HashMap, HashSet};
+
 use mosaic_base::index::IndexVec;
 use mosaic_base::{BitSet, Span, Symbol};
-use mosaic_ir::visit::{Visitor, VisitorMut, read, write};
-use mosaic_ir::{
+
+use crate::visit::{Visitor, VisitorMut, read, write};
+use crate::{
     BinaryOp, Const, Expr, ExprKind, Func, FuncBody, FuncId, Iter, Local, LocalId, Pattern, Place,
     PlaceRoot, Program, Stmt, StmtKind, Ty, TyId, TypeTable,
 };
 
-use crate::maps::{HashMap, HashSet};
-
 /// The name of the function that asks. The number of the function for a piece follows.
-pub(crate) const MAY: &str = "pieces.may.";
+pub const MAY: &str = "pieces.may.";
 /// The function that does the loop.
-pub(crate) const DO: &str = "pieces.do";
-/// So many loops inside of each other are cut. Each is there twice.
-const DEEPEST: u32 = 2;
+pub const DO: &str = "pieces.do";
+/// The name of a function for a piece of a list that is all that a work gives. Only [`Cut::Outer`] says so.
+pub const WHOLE: &str = "whole_piece";
+
+/// Which loops are cut.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Cut {
+    /// Up to two inside of each other. Each is there twice.
+    Nested,
+    /// Only those that are in no other loop of the works and of what they call outside of loops.
+    Outer,
+}
+
+impl Cut {
+    const fn deepest(self) -> u32 {
+        match self {
+            Self::Nested => 2,
+            Self::Outer => 1,
+        }
+    }
+}
 
 /// Cuts the loops of everything that `works` can call. `all`: also those that do little for each item.
-pub(crate) fn cut(program: &mut Program, works: Vec<FuncId>, all: bool) {
+pub fn cut(program: &mut Program, works: Vec<FuncId>, which: Cut, all: bool) {
+    let own: HashSet<FuncId> = works.iter().copied().collect();
     let mut library = Library::default();
     // How many loops around a function for a piece were cut. The others aren't here.
     let mut depths: HashMap<FuncId, u32> = HashMap::default();
     let mut waiting = works;
-    let mut seen = HashSet::default();
+    let mut seen: HashSet<FuncId> = HashSet::new();
     while let Some(func) = waiting.pop() {
         if !seen.insert(func) {
             continue;
@@ -48,10 +68,15 @@ pub(crate) fn cut(program: &mut Program, works: Vec<FuncId>, all: bool) {
             program,
             library: &mut library,
             all,
+            which,
+            whole: None,
             locals,
             depth: depths.get(&func).copied().unwrap_or(0),
             made: Vec::new(),
         };
+        if which == Cut::Outer && own.contains(&func) {
+            cutter.whole = only_list(&body);
+        }
         match &mut body.kind {
             // The loop of a piece is cut already.
             ExprKind::Block(stmts, _) if cutter.depth > 0 => {
@@ -62,7 +87,7 @@ pub(crate) fn cut(program: &mut Program, works: Vec<FuncId>, all: bool) {
             _ => cutter.expr(&mut body),
         }
         let Cutter { locals, made, .. } = cutter;
-        let mut calls = Calls(Vec::new());
+        let mut calls = Calls(Vec::new(), which);
         calls.expr(&body);
         depths.extend(made);
         waiting.extend(calls.0);
@@ -71,12 +96,67 @@ pub(crate) fn cut(program: &mut Program, works: Vec<FuncId>, all: bool) {
     }
 }
 
-struct Calls(Vec<FuncId>);
+/// The list that a function makes with its last loop and gives, if it does nothing else with it.
+fn only_list(body: &Expr) -> Option<LocalId> {
+    let ExprKind::Block(stmts, last) = &body.kind else {
+        return None;
+    };
+    let (stmts, out) = match (last, stmts.split_last()) {
+        (Some(last), _) if let ExprKind::Local(id) = last.kind => (&stmts[..], id),
+        (None, Some((last, rest)))
+            if let StmtKind::Return(Some(e)) = &last.kind
+                && let ExprKind::Local(id) = e.kind =>
+        {
+            (rest, id)
+        }
+        (Some(last), _) if stmts.is_empty() => return only_list(last),
+        _ => return None,
+    };
+    let (last, rest) = stmts.split_last()?;
+    let (mut made, mut others) = (false, Uses(out, 0));
+    for stmt in rest {
+        match &stmt.kind {
+            StmtKind::Let(id, value) if *id == out => {
+                made = matches!(&value.kind, ExprKind::List(items) if items.is_empty());
+            }
+            _ => others.stmt(stmt),
+        }
+    }
+    (made && others.1 == 0 && matches!(last.kind, StmtKind::For { .. })).then_some(out)
+}
+
+/// Counts where a local is used.
+struct Uses(LocalId, u32);
+
+impl Visitor for Uses {
+    fn local(&mut self, id: &LocalId) {
+        self.1 += u32::from(*id == self.0);
+    }
+}
+
+/// What is called, for [`Cut::Outer`] only outside of loops.
+struct Calls(Vec<FuncId>, Cut);
 
 impl Visitor for Calls {
     fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
         self.0.push(*id);
     }
+
+    fn stmt(&mut self, stmt: &Stmt) {
+        if self.1 == Cut::Nested || !is_loop(stmt) {
+            read::walk_stmt(self, stmt);
+        }
+    }
+
+    fn expr(&mut self, e: &Expr) {
+        if self.1 == Cut::Nested || !matches!(e.kind, ExprKind::Closure(..)) {
+            read::walk_expr(self, e);
+        }
+    }
+}
+
+const fn is_loop(stmt: &Stmt) -> bool {
+    matches!(stmt.kind, StmtKind::For { .. } | StmtKind::While(..))
 }
 
 /// Functions for lists that this needs, by their name and type.
@@ -143,6 +223,9 @@ struct Cutter<'a> {
     program: &'a mut Program,
     library: &'a mut Library,
     all: bool,
+    which: Cut,
+    /// See [`only_list`].
+    whole: Option<LocalId>,
     /// Those of the function.
     locals: IndexVec<LocalId, Local>,
     /// How many loops around this were cut.
@@ -153,7 +236,7 @@ struct Cutter<'a> {
 
 impl VisitorMut for Cutter<'_> {
     fn stmt(&mut self, stmt: &mut Stmt) {
-        if self.depth < DEEPEST
+        if self.depth < self.which.deepest()
             && let StmtKind::For {
                 pattern,
                 iter,
@@ -165,7 +248,9 @@ impl VisitorMut for Cutter<'_> {
             self.replace(stmt, out, &used);
             return;
         }
-        write::walk_stmt(self, stmt);
+        if self.which == Cut::Nested || !is_loop(stmt) {
+            write::walk_stmt(self, stmt);
+        }
     }
 }
 
@@ -388,10 +473,15 @@ impl Cutter<'_> {
         ];
         let stmts = kinds.map(|kind| Stmt { kind, span }).into();
         let whole = ExprKind::Block(stmts, Some(Box::new(read(new_out, ty))));
+        let name = if self.whole == Some(out) {
+            WHOLE
+        } else {
+            "piece"
+        };
         self.program.funcs.push(Func {
             span,
             body: FuncBody::Expr(Expr::new(whole, ty, span)),
-            ..function("piece", locals, captures, 2, ty)
+            ..function(name, locals, captures, 2, ty)
         })
     }
 }
@@ -477,7 +567,7 @@ impl Visitor for Look<'_> {
                     && !self.inside.contains(&id) =>
             {
                 let is_push = matches!(&self.program.funcs[*func].body, FuncBody::Intrinsic(name)
-                    if mosaic_ir::intrinsics::normalized(name.as_str()) == "list.push");
+                    if crate::intrinsics::normalized(name.as_str()) == "list.push");
                 self.is_fine &=
                     is_push && place.path.is_empty() && *self.out.get_or_insert(id) == id;
                 values.iter().for_each(|value| self.expr(value));

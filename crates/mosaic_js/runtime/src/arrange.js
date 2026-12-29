@@ -9,11 +9,11 @@ export const UNLIMITED = 1000000000;
 export const childOf = el => {
   // What is written here is `!important`, so everything else is from the program. `flex-grow` does nothing here: the style sheet says with it that the
   // view has a width of its own, which it keeps whatever is in it.
-  const style = el.style, wants = {}, own = el._own ||= {}, hasWidth = +getComputedStyle(el).flexGrow;
+  const style = el.style, looks = getComputedStyle(el), wants = {}, own = el._own ||= {}, hasWidth = +looks.flexGrow;
   for (const name of ['width', 'height']) if (!style.getPropertyPriority(name)) own[name] = style[name];
   const set = (name, value) => style.setProperty(name, value ?? own[name], value ? 'important' : '');
   const by = word => {
-    if (wants[word] === undefined) set('width', hasWidth ? null : word), set('height'), wants[word] = parseFloat(getComputedStyle(el).width) || 0;
+    if (wants[word] === undefined) set('width', hasWidth ? null : word), set('height'), wants[word] = parseFloat(looks.width) || 0;
     return wants[word];
   };
   const measure = width => {
@@ -22,12 +22,18 @@ export const childOf = el => {
     const [w, h] = sizeOf(el);
     return { $width: w, $height: h };
   };
+  // Whether its limits, or its padding and border, can make it higher or lower than the program says.
+  const isLimited = height => !/^(auto|0px)$/.test(looks.minHeight) || looks.maxHeight !== 'none'
+    || height < ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth'].reduce((sum, name) => sum + parseFloat(looks[name]), 0);
   const child = {
     $width: 0,
     $height: 0,
     $place(x, y, width, height) {
       const size = measure(width);
-      if (height !== undefined) set('height', (size.$height = Math.max(height, 0)) + 'px');
+      if (height !== undefined) {
+        set('height', (size.$height = Math.max(height, 0)) + 'px');
+        if (isLimited(size.$height)) size.$height = sizeOf(el)[1];
+      }
       // NaN is no place.
       style.insetInline = (x || 0) + 'px auto';
       // The sides are those of the child, and its place is from where the children begin.                                   //?WAYS
