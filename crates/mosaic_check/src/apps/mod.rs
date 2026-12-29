@@ -9,6 +9,7 @@ mod constants;
 mod explore;
 mod exports;
 mod links;
+mod opens;
 mod reach;
 mod router;
 mod routes;

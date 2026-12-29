@@ -88,6 +88,11 @@ impl Checker<'_> {
 
     /// Puts the value of a setting into the app.
     fn set(&mut self, name: Symbol, value: &Expr, span: Span) {
+        match name.as_str() {
+            "schemes" => return self.set_schemes(value, span),
+            "file_types" => return self.set_file_types(value, span),
+            _ => {}
+        }
         let case = match &value.kind {
             ExprKind::Variant(number, _) => *number,
             _ => 0,
@@ -137,6 +142,12 @@ impl Checker<'_> {
             "title" => app.title = text,
             "version" => app.version = text,
             "icon" => app.icon = Some(text),
+            "once" => {
+                app.once = match &value.kind {
+                    ExprKind::Const(Const::Bool(once)) => Some(*once),
+                    _ => None,
+                };
+            }
             "fidelity" => {
                 app.fidelity =
                     [Fidelity::Native, Fidelity::Balanced, Fidelity::Exact][case.min(2) as usize];
