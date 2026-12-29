@@ -28,6 +28,16 @@ pub(crate) struct Larger {
     pub top: usize,
 }
 
+impl Larger {
+    /// Copies the wanted part of the painted picture, which is so wide.
+    pub fn cut(&self, picture: &[u32], width: usize, to: &mut [u32]) {
+        let rows = picture.chunks_exact(self.view.width as usize);
+        for (row, from) in to.chunks_exact_mut(width).zip(rows.skip(self.top)) {
+            row.copy_from_slice(&from[self.left..][..width]);
+        }
+    }
+}
+
 impl Sight {
     /// Nothing if there is nothing to see.
     pub fn view(&self, shot: &Shot) -> Option<Larger> {

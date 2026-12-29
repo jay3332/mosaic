@@ -163,13 +163,13 @@ def components(path, needed):
     return out
 
 
-def scene():
-    """The properties of `Scene3D`, which is written in Mosaic around a view of its own."""
+def written(name):
+    """The properties of a component of `scene3d` that is written in Mosaic around a view of its own."""
     text = SPACE.read_text(encoding="utf-8")
-    body = braces(text, text.index("\nexport component Scene3D"))
+    body = braces(text, text.index(f"\nexport component {name} "))
     found = re.findall(r"((?:\s*///[^\n]*\n)*)\s*property (\w+): (.+?)(?: = (.+))?\n", body)
     if len(found) != len(re.findall(r"^\s*property ", body, re.M)):
-        fail("a property of Scene3D isn't understood")
+        fail(f"a property of {name} isn't understood")
     return [(n, t, d or None, " ".join(line.strip()[3:].strip() for line in docs.strip().splitlines())) for docs, n, t, d in found]
 
 
@@ -247,7 +247,7 @@ def generate():
             if name == "children":
                 continue
             add("every view" if owner == "View" else owner, name, kind, default, docs)
-    in_space = [("Scene3D", *of_scene) for of_scene in scene()]
+    in_space = [(name, *own) for name in ("Scene3D", "Light") for own in written(name)]
     for owner, (properties, _) in space.items():
         for name, kind, default, docs in properties:
             if name == "children":
@@ -255,8 +255,8 @@ def generate():
             if name not in abi:
                 fail(f"`{name}` of `{owner}` is in scene3d.mos, but not in mosaic_abi")
             reached.add(name)
-            # What a scene is made of is only for the module.
-            if owner != "SceneView":
+            # What a scene and a light are made of is only for the module.
+            if owner not in ("SceneView", "Lamp"):
                 in_space.append((owner, name, kind, default, docs or abi[name]["docs"]))
     if known := sorted(BEHIND & reached):
         fail(f"a view has it now, so it isn't behind any more: {', '.join(known)}")

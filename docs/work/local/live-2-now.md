@@ -65,5 +65,6 @@ What its plan names, and what there is today:
 - Terminals: `tree` and `render` by cells, and a sign there that a tool is in the program.
 - `mosaic mcp` has no `try`, `apps`, `state` and `log`, neither for components nor for programs that run. So `log` isn't there either.
 - Late frames are only noted in windows, not in a terminal and not with `--hidden`, which paints nothing by itself.
+- `wait idle` doesn't know of what scenes in space do since today: things that move in them, and pictures that are painted beside the program. It can end before those do. Nobody has tried it.
 - `mosaic record`, pages, programs from `mosaic build --inspect`, and files through the door for `--follow`.
 - What people will have trouble with (`problems` of `tree`) isn't in the log: to find it, the whole window is painted.
