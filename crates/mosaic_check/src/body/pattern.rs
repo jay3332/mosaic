@@ -1,7 +1,7 @@
 //! Patterns: which names they bind, and what they match.
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
-use mosaic_ir::{Dim, EnumId, ExprKind, Pattern, PatternVar, Ty, TyId, TypeTable};
+use mosaic_ir::{Const, Dim, EnumId, ExprKind, Pattern, PatternVar, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, PatternKind};
 
 use super::{Body, VarId, VarKind};
