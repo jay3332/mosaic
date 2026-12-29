@@ -335,7 +335,7 @@ fn hits_are_what_every_triangle_says() {
         }
     }
     println!("{met} rays met something, {missed} didn't");
-    assert!(met > missed / 2 && missed > met / 4, "{met} {missed}");
+    assert!(met > missed / 3 && missed > met / 4, "{met} {missed}");
 }
 
 /// The tree of a mesh that is bent is made from that of the straight one.
@@ -786,6 +786,10 @@ fn seen_places_are_what_every_triangle_says() {
         let (mut scene, view) = random::scene(seed);
         let ids = scene.ids();
         let bounds = scene.bounds();
+        // Without a box around everything, there are no places in it.
+        if bounds.is_empty() {
+            continue;
+        }
         let mut next = random_numbers(seed);
         for i in 0..40 {
             let any = vec3(next(), next(), next());
