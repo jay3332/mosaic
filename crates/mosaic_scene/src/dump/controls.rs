@@ -4,7 +4,7 @@ use mosaic_abi::{Address, Axis, EventId, Interaction, NodeKind, PropId, Role};
 use mosaic_layout::Rect;
 use mosaic_paint::IRect;
 
-use super::boxes::inside;
+use super::boxes::{inside, is_behind_layer};
 use super::contrast::Pictures;
 use super::problems::{Detail, Found, ProblemKind};
 use super::sight::Sight;
@@ -267,6 +267,7 @@ pub(super) fn rings(sight: &Sight<'_>, pictures: &Pictures, out: &mut Vec<Found>
                 &sight.whole_box(n, &sight.own_box(n)),
                 &seen.found.clip,
                 color,
+                |place| is_behind_layer(sight, n, place),
             )
             && contrast < FAINT
             && !changes_with_focus(sight, n)

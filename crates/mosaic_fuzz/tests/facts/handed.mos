@@ -1,0 +1,129 @@
+// Right programs in which somebody else calls a function value, gives views, owns the state or knows nothing about the items of a list. What
+// was tested holds as long as nothing has changed a state, and what a parameter says doesn't depend on one.
+
+type Digit = int where self < 10
+
+type Few = List<Tab> where self.count < 4
+
+type Narrow = px where self >= 0px && self < 40px
+
+type Short = Duration where self < 1s
+
+type Thin = float32 where self >= 0.0 && self <= 0.5
+
+type Byte = uint8 where self >= 1
+
+type Word = string where self.count < 8
+
+struct Tab { name: string, act: () -> void }
+
+struct Held {
+  get: () -> int
+  func held() -> int = get()
+}
+
+trait Gives { func given() -> int }
+
+extend Held: Gives { func given() -> int = get() }
+
+func digit(it: Digit) -> int = it
+
+func called(get: () -> int) -> int = get()
+
+func handed<G: Gives>(it: G) -> int = it.given()
+
+func counted(tabs: Few) -> int = tabs.count
+
+func size<T>(xs: List<T>) -> int = if xs.count < 10 { digit(xs.count) } else { 10 }
+
+func size_after<T>(xs: List<T>, act: () -> void) -> int needs { } {
+  if xs.count >= 10 { return 10 }
+  act()
+  return digit(xs.count)
+}
+
+component Values {
+  state left = 5
+  state said = ""
+  func clear() { left = 100 }
+  func values() -> string {
+    let get = () => left
+    let held = Held(get)
+    if called(get) >= 10 || held.held() >= 10 || held.given() >= 10 || handed(held) >= 10 { return "many" }
+    return "${digit(called(get)) + digit(held.held()) + digit(held.given()) + digit(handed(held))}"
+  }
+  func lists() -> int {
+    let tabs = [Tab("a", clear), Tab("b", () => { left = 7 })]
+    left = 3
+    tabs[1].act()
+    return counted(tabs) + size(tabs) + size_after(tabs, clear)
+  }
+  Column {
+    Button(on click { said = "${values()} ${lists()} ${values()}" }) { "Say" }
+    Text("said $said")
+  }
+}
+
+test "function values and lists of them" {
+  let values = render Values()
+  values.find(.button, "Say").click()
+  expect values.text.contains("said 20 6 many")
+}
+
+func shown(n: int, sure: Digit, tell: (int) -> void) -> View needs { clock } = if n >= 10 { Text("many") } else {
+  Column {
+    Text("shown ${digit(n)}")
+    Button(on click { await clock.sleep(1s); tell(digit(sure)) }) { "Later" }
+    Button(on click => tell(digit(sure) + 4)) { "More" }
+  }
+}
+
+component Owned {
+  property left: int
+  event left_change(left: int)
+  consume clock
+  Button(
+    on click {
+      if left < 10 { left_change(digit(left) + 1) }
+      await clock.sleep(1s)
+      if left < 10 { left_change(digit(left) + 1) }
+    },
+  ) { "Twice" }
+}
+
+component Owner {
+  consume clock
+  state left = 7
+  Column {
+    shown(left, sure: 4, tell: n => { left = n })
+    Owned(left: bind left)
+  }
+}
+
+test "views from a function, and a state of somebody else" {
+  let clock = TestClock()
+  let owner = render Owner() with { clock }
+  owner.find(.button, "Later").click()
+  owner.find(.button, "More").click()
+  expect owner.text.contains("shown 8")
+  clock.advance(2s)
+  expect owner.text.contains("shown 4")
+  owner.find(.button, "Twice").click()
+  clock.advance(2s)
+  expect owner.text.contains("shown 6")
+}
+
+func sizes(wide: px, long: Duration, thin: float32, byte: uint8, word: string) -> int {
+  var sum = 0
+  if wide >= 0px && wide < 40px { let _: Narrow = wide; sum += 1 }
+  if long < 1s { let _: Short = long; sum += 1 }
+  if thin >= 0.0 && thin <= 0.5 { let _: Thin = thin; sum += 1 }
+  if byte != 0 { let _: Byte = byte; sum += 1 }
+  if word.count < 8 { let _: Word = word; sum += 1 }
+  return sum
+}
+
+test "other numbers, and the length of a text" {
+  expect sizes(39px, long: 999ms, thin: 0.5, byte: 1, word: "seven77") == 5
+  expect sizes(40px, long: 1s, thin: 0.51, byte: 0, word: "eight888") == 0
+}

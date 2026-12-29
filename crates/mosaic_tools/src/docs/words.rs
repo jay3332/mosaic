@@ -10,6 +10,10 @@ pub(super) fn for_name(name: &str) -> &'static str {
 /// `useState` is `usestate`, and `v-if` is `vif`.
 pub(super) const WORDS: &[(&str, &str)] = &[
     (".with", "merge spread copywith"),
+    (
+        "AmountField",
+        "price money currency decimal float input euro dollar cost",
+    ),
     ("Avatar", "profile picture user photo initials"),
     ("Badge", "tag chip pill counter"),
     (
@@ -39,6 +43,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("Codable", "serializable serialize deserialize save"),
     ("Code", "monospace pre snippet"),
+    (
+        "CodeField",
+        "otp pin one time code verification sms two factor 2fa",
+    ),
     (
         "ColorField",
         "colorpicker color picker input swatch palette",
@@ -109,6 +117,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("IconData", "iconpicker icons choose list"),
     ("Image", "img picture photo asyncimage"),
     ("Image.label", "alt"),
+    ("InputKind", "price amount money decimal"),
     ("Key.shortcut", "keyboard hotkey"),
     ("Keys", "keyboard shortcut kbd"),
     (
@@ -125,7 +134,8 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("List.count", "length size"),
     ("List.grouped", "partition"),
     ("List.push", "append add insert end"),
-    ("List.sorted", "sort order"),
+    ("List.reversed", "sort descending backwards reverse"),
+    ("List.sorted", "sort order ascending descending"),
     ("Load", "loading pending async state failed"),
     ("Locale", "i18n l10n localization internationalization"),
     ("Map", "dictionary hash object table"),
@@ -147,6 +157,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     (
         "Progress",
         "bar loading percent progressview linearprogressindicator",
+    ),
+    (
+        "PullToRefresh",
+        "refreshindicator refreshcontrol refresher refreshable swipe reload",
     ),
     ("RadioGroup", "radio button options choice"),
     ("Rating", "stars score review"),
@@ -279,6 +293,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("View.text_align", "centered textalign"),
     ("View.width", "frame sizedbox full fullwidth"),
     ("View.z", "zindex"),
+    (
+        "Words",
+        "translate translation translated plural plurals forms i18n localization",
+    ),
     ("ago", "relative time date"),
     (
         "app",
@@ -334,6 +352,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("extend", "extension impl method"),
     ("extern", "ffi foreign native bindings"),
     ("files", "disk filesystem folder directory"),
+    ("files.read", "read file text"),
     ("float.money", "currency price"),
     (
         "focus",

@@ -107,6 +107,8 @@ pub struct Failure {
     pub place: String,
     /// What was on the screen, for each `render` that the test has done.
     pub screens: Vec<String>,
+    /// What was written with `cli` in a test with a `TestCli`: the output, and what `complain` has written.
+    pub written: [String; 2],
     /// Pictures that are different from the approved ones: the new ones.
     pub pictures: Vec<PathBuf>,
 }
@@ -322,13 +324,14 @@ fn run_one(
                     .collect()
             }
         };
+        let written = runtime.written();
         let platform: &mut dyn std::any::Any = runtime.platform();
         let memory: &mut Memory = platform.downcast_mut().expect("it was made above");
         done.printed = std::mem::take(&mut memory.printed);
         done.new_pictures = std::mem::take(&mut memory.new_pictures);
         let pictures = std::mem::take(&mut memory.changed_pictures);
         done.warnings = runtime.warnings().to_vec();
-        result.map_err(|trap| (trap, screens, pictures))
+        result.map_err(|trap| (trap, screens, written, pictures))
     };
     let result = catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|panic| {
         let why = panic
@@ -340,12 +343,13 @@ fn run_one(
         Err((
             Trap::new(Code::Unsupported, message),
             Vec::new(),
+            Default::default(),
             Vec::new(),
         ))
     });
     place(None);
     done.time = start.elapsed();
-    if let Err((mut trap, screens, pictures)) = result {
+    if let Err((mut trap, screens, written, pictures)) = result {
         if trap.code() == Code::Interrupted && done.time > options.time_limit {
             let message = format!(
                 "the test takes longer than {} s",
@@ -366,6 +370,7 @@ fn run_one(
             },
             trap,
             screens,
+            written,
             pictures,
         }));
     }

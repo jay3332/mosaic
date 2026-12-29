@@ -452,6 +452,7 @@ dependencies = [
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_shader",
+ "mosaic_spirv",
  "mosaic_text",
 ]
 
@@ -744,6 +745,7 @@ dependencies = [
  "jni",
  "libc",
  "mosaic_abi",
+ "mosaic_compute",
  "mosaic_gpu",
  "mosaic_image",
  "mosaic_ir",

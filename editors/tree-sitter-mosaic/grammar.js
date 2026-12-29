@@ -514,9 +514,10 @@ export default grammar({
     kernel_impl: $ => seq(
       'impl',
       field('target', $._lower_name),
-      choice(seq('=', field('body', $.expression)), field('body', $.block)),
+      // `impl gpu` is made from the reference.
+      optional(choice(seq('=', field('body', $.expression)), field('body', $.block))),
     ),
-    kernel_verify: $ => seq('verify', field('method', $._operand)),
+    kernel_verify: $ => seq('verify', field('method', $._operand), optional(seq('within', field('within', $._operand)))),
     kernel_keep: $ => seq('keep', 'if', field('condition', $.expression)),
 
     // Exploration and apps

@@ -116,8 +116,8 @@ impl VisitorMut for Lower {
 
 /// Whether works can run on other threads at all.
 fn has_threads(options: &Options) -> bool {
-    let is_web = options.page || options.target.system == System::Wasm;
-    !options.tests && !is_web && options.library.is_none()
+    let has_none = matches!(options.target.system, System::Wasm | System::Device) || options.page;
+    !options.tests && !has_none && options.library.is_none()
 }
 
 /// The works that run on another thread, by the functions that do them: what goes in and comes out is data, and everything that they reach is made for

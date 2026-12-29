@@ -90,8 +90,6 @@ impl<'a> Encoder<'a> {
         let parts = terms.within(roots);
         let mut solver = Solver::new();
         solver.set_step_limit(steps);
-        // The verifier of the solver is there for proofs of specs. Its tests cover what is needed here.
-        solver.set_checks_proofs(false);
         let mut encoder = Self {
             terms,
             solver,

@@ -593,7 +593,7 @@ impl Preview {
         if let Some(stop) = &mut moment.stop {
             let mut missing = self.missing.iter();
             let hint = missing.find(|(service, _)| source::is_about(&stop.message, service));
-            stop.hint = hint.map(|(_, hint)| hint.clone());
+            stop.hint = hint.map(|(_, hint)| hint.clone()).or(stop.hint.take());
         }
         if !is_open {
             moment.window = asked_about(question);

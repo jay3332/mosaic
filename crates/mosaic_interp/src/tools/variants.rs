@@ -327,6 +327,7 @@ fn is_bad(problem: &Problem) -> bool {
         ProblemKind::Outside
             | ProblemKind::Overlap
             | ProblemKind::CutText
+            | ProblemKind::BrokenWord
             | ProblemKind::Small
             | ProblemKind::Contrast
     )

@@ -337,6 +337,8 @@ pub unsafe extern "C" fn mos_main(
     // Nothing of the program is left when it is over.
     let code = run(app);
     crate::ops::finish_line();
+    #[cfg(feature = "kernels")]
+    crate::kernels::close();
     code
 }
 
@@ -356,6 +358,8 @@ pub unsafe extern "C" fn mos_main_line(
     FRONT.set(Front::Line);
     let code = line::run(app, given);
     crate::ops::finish_line();
+    #[cfg(feature = "kernels")]
+    crate::kernels::close();
     code
 }
 

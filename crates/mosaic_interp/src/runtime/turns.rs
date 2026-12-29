@@ -119,8 +119,12 @@ impl Runtime {
         if matches!(trap.code(), Code::Interrupted | Code::Unsupported) {
             return false;
         }
-        let place = trap.span().zip(self.places.as_ref());
-        let place = place.map_or(String::new(), |(span, places)| places(span));
+        let place = self.places.as_ref().and_then(|places| {
+            // What the library does comes from the program.
+            let (span, _) = trap.places(|span| !places(span).starts_with("std/"))?;
+            Some(places(span))
+        });
+        let place = place.unwrap_or_default();
         let texts = [trap.code().name(), trap.message(), &place];
         let problem = Value::structure(texts.map(|text| Value::Str(Str::new(text))));
         self.now.begin_code();

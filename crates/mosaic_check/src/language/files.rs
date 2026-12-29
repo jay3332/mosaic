@@ -21,8 +21,17 @@ impl Checker<'_> {
         };
         // Without the texts of the places that have mistakes, a translation would seem to be of no use.
         let is_whole = !self.diagnostics.iter().any(Diagnostic::is_error);
+        let package = &project.packages[root];
+        let own = self.own_language(package).unwrap_or(USUAL);
+        // `en.toml` of an English program has only forms for its own texts.
+        let is_other =
+            |tag: &str| data::plain(tag) != data::plain(own) && tag_problem(tag).is_none();
+        let has_others = package.languages.iter().any(|(tag, _)| is_other(tag));
         let texts = if is_whole {
-            let (texts, warnings) = self.find_texts();
+            let (texts, mut warnings) = self.find_texts();
+            // Without another language nothing is translated. Numbers of machines look English.
+            let is_english = data::language_of(own) == Some(USUAL);
+            warnings.retain(|d| has_others || d.code == "language.number" && !is_english);
             self.diagnostics.extend(warnings);
             texts
         } else {
@@ -32,13 +41,9 @@ impl Checker<'_> {
         let mut files: IndexVec<PackageId, Vec<File>> = packages
             .map(|package| self.files_of(package, &texts))
             .collect();
-        let own = self.own_language(&project.packages[root]).unwrap_or(USUAL);
-        // `en.toml` of an English program has only forms for its own texts.
-        let is_other =
-            |tag: &&str| data::plain(tag) != data::plain(own) && tag_problem(tag).is_none();
         let others = files[root].iter().map(|file| file.tag.as_str());
         self.program.languages = std::iter::once(own)
-            .chain(others.filter(is_other))
+            .chain(others.filter(|tag| is_other(tag)))
             .map(Symbol::new)
             .collect();
         if is_whole {

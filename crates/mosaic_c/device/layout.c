@@ -461,11 +461,13 @@ void mcu_place_layer(uint32_t number, box parent) {
 
 // Text ----------------------------------------------------------------------------------------------------------------
 
-const mcu_font *mcu_font_of(int size, int weight) { // the nearest that was drawn
+const mcu_font *mcu_font_of(const mos_font *font) { // the nearest that was drawn
   const mcu_font *best = mcu_fonts;
+  int size = from_program(font->size), weight = font->weight;
+  uint8_t style = mcu_style(font->italic, font->tabular, mcu_hash(font->family->text, font->family->bytes));
   int32_t distance = INT32_MAX;
   for (int i = 0; i < mcu_font_count; i++) {
-    int32_t d = abs(mcu_fonts[i].size - size) * 1000 + abs(mcu_fonts[i].weight - weight);
+    int32_t d = abs(mcu_fonts[i].size - size) * 16 + abs(mcu_fonts[i].weight - weight) + (mcu_fonts[i].style != style ? 1 << 20 : 0);
     if (d < distance) distance = d, best = &mcu_fonts[i];
   }
   return best;
@@ -523,7 +525,7 @@ int mcu_lines(const look *l, fx width) {
 
 void mos_text_measure(mos_str text, const mos_font *font, mos_opt_f64 width, int32_t max_lines, mos_text_size *size) {
   look l = {.text = text, .max_lines = (uint16_t)max_lines, .line = from_program(font->line), .tracking = (int16_t)from_program(font->tracking)};
-  l.font = mcu_font_of((int)(font->size + 0.5), font->weight);
+  l.font = mcu_font_of(font);
   int lines = mcu_lines(&l, width.has ? from_program(width.value) : LIMITLESS);
   *size = (mos_text_size){.width = mcu_text_width(&l, text->text, text->text + text->bytes) / 64.0, .height = l.line / 64.0 * lines, .lines = lines};
 }

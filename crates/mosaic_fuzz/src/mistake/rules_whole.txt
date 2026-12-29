@@ -331,16 +331,19 @@ export func alpha() -> List<Words> = ["Save"]
 === language.number package warning
 --- main.mos
 export func alpha(kilos: float) -> Words = "‹${kilos.text()}¦$kilos› kg"
---- languages/en.toml
+--- languages/de.toml
+"‹${kilos.text()}¦$kilos› kg" = "‹${kilos.text()}¦$kilos› kg"
 === language.pieces package warning
 --- main.mos
 export func alpha(name: string) -> Words = ‹"Delete $name?"¦"Delete " + name + "?"›
---- languages/en.toml
+--- languages/de.toml
+‹"Delete $name?" = "$name löschen?"¦›
 === language.plain package warning
 --- main.mos
 component Alpha { property title: ‹Words¦string›; Heading(title) }
 export component Bravo { Alpha(title: «"Photos"») }
---- languages/en.toml
+--- languages/de.toml
+‹"Photos" = "Fotos"¦›
 === language.unknown package
 --- main.mos
 export func alpha() -> Words = "Save"

@@ -440,6 +440,7 @@ fn source() -> (Program, Vec<String>) {
             func,
             reference,
             impls: Vec::new(),
+            card: None,
             verify: Verify::Sampled(1),
             keep: None,
         });

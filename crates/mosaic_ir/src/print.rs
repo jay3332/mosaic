@@ -431,6 +431,12 @@ impl<'a> Printer<'a> {
             self.out.push_str(" = ");
             self.func_name(k.reference);
             put!(self, " verify {:?}", k.verify);
+            if let Some(card) = k.card {
+                self.out.push_str(" gpu");
+                if let Some(within) = card.within {
+                    put!(self, " within {within}");
+                }
+            }
             if let Some(keep) = k.keep {
                 self.out.push_str(" keep ");
                 self.func_name(keep);

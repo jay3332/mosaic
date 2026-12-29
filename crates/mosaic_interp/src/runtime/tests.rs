@@ -90,6 +90,28 @@ impl Runtime {
         }
     }
 
+    /// What the test has written with `cli`, if it has a `TestCli`: the output, and what `complain` has written.
+    pub(crate) fn written(&self) -> [String; 2] {
+        let is_cli = |scope: &&Rc<Scope>| {
+            self.program.comps[scope.plan.comp].name.as_str() == "TestCli" && scope.inst.is_some()
+        };
+        let Some(cli) = self.services.iter().find(is_cli) else {
+            return Default::default();
+        };
+        let cells = &self.program.comps[cli.plan.comp].cells;
+        ["written", "complaints"].map(|name| {
+            let cell = cells
+                .iter_enumerated()
+                .find(|(_, cell)| cell.name.as_str() == name);
+            let value =
+                cell.map(|(id, _)| cli.cells[self.place_of(cli, id)].value.borrow().clone());
+            match value {
+                Some(Value::Str(text)) => text.as_str().to_owned(),
+                _ => String::new(),
+            }
+        })
+    }
+
     /// Whether this runtime runs a test.
     pub(crate) fn has_test(&self) -> bool {
         self.is_test

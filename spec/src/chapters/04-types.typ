@@ -899,7 +899,7 @@ A #term[fact] is a condition that holds whenever a place in the program is reach
 + In a branch chosen by `is` or a pattern with literals or ranges: what the pattern says about the numbers in it.
 + `xs.count >= 0` for every list, set, map and text.
 
-A fact that mentions a variable ends where the variable is assigned, where a mutating function is called on it, and at the start of the body of a loop or quantifier that does either. If the variable is a state, it also ends at every call that has effects, and at `await`, and at the start of the body of a loop with one of these. For a field, this counts only for the field: `stock.sold += 1` ends the facts that mention `stock` as a whole, `stock.sold`, or a part of that, and those that mention `stock.left` still hold. An assignment to an item, and a mutating function, change the whole list, map or value that they are called on. What a `defer` does, it does at the end of its block. The parts of an expression count one after the other as they are written, arguments too: in `n > 0 && take(&n) > 1`, the second part ends the fact of the first, and in `f(xs.pop(), xs.count)`, a fact about `xs` holds in the first argument and not in the second. An assignment such as `t[t[0]] = 1` gives no fact, because it can change its own position.
+A fact that mentions a variable ends where the variable is assigned, where a mutating function is called on it, and at the start of the body of a loop or quantifier that does either. If the variable is a state, it also ends at every call that has effects, and at `await`, and at the start of the body of a loop with one of these. It ends as well where the code of a handler or lambda begins, because that runs later: two handlers can run for one press, and the first can change what the second finds. A view sees a parameter of the function around it as a state that this function sets, and so do the handlers in it. For a field, this counts only for the field: `stock.sold += 1` ends the facts that mention `stock` as a whole, `stock.sold`, or a part of that, and those that mention `stock.left` still hold. An assignment to an item, and a mutating function, change the whole list, map or value that they are called on. Only the count of a list can still be known then (#sec("types-fixed")). What a `defer` does, it does at the end of its block. The parts of an expression count one after the other as they are written, arguments too: in `n > 0 && take(&n) > 1`, the second part ends the fact of the first, and in `f(xs.pop(), xs.count)`, a fact about `xs` holds in the first argument and not in the second. An assignment such as `t[t[0]] = 1` gives no fact, because it can change its own position.
 
 === What follows <types-entailment>
 
@@ -912,6 +912,19 @@ A condition is proved if it follows from the facts in linear arithmetic, with wh
 - Any other pure expression is an unknown value of its type. The same expression with the same operands, where no variable in it has been assigned in between, is the same unknown. The same expression means the same functions, not only the same names. The call of a function value may read every state, so it is the same unknown only as long as no state may have changed. Each call of a foreign function that isn't `pure` is another unknown.
 
 This question can always be decided, so all implementations accept the same programs.
+
+Of the stops, only those of the linear arithmetic above count: where one of its results can be out of range, the condition isn't proved. Whether any other expression in the condition can stop isn't asked, because it is an unknown value.
+
+#example[
+```mosaic
+type Start = List<int> where self[0] > 0 || self.count == 0
+
+func start(xs: List<int>) -> Start {
+  if xs.count == 0 { return xs }
+  return [1]
+}
+```
+Here `[]` becomes a `Start`, although `self[0]` stops for it. `Start.from([])` is `none` nevertheless, because it evaluates the condition.]
 
 #example[
 ```mosaic
@@ -936,7 +949,15 @@ What is true for another reason, for example by a product of two variables or th
 `T[n]` is the refinement type `List<T> where self.count == n`, the same one wherever it is written with the same `T` and `n`. In `T[m][n]`, `m` lists have `n` items each.
 
 - `n` is written as a whole number from 0 to 2147483647. `T` mentions no type parameter.
-- For the question whether a condition follows, `count` of a list literal is the number of its items, `count` of `List.filled(k, x)` is `max(k, 0)`, and `count` of `xs.map(f)`, `xs.reversed()`, `xs.sorted()`, `xs.sorted(by: f)` and `xs.enumerated()` is `xs.count`.
+- For the question whether a condition follows, the `count` of a list is known by how it is made, for every list and also where no type has a length:
+  - of a list literal, the number of its items; of `List.filled(k, x)`, `max(k, 0)`,
+  - of `xs.map(f)`, `xs.reversed()`, `xs.sorted()`, `xs.sorted(by: f)` and `xs.enumerated()`, `xs.count`,
+  - of `xs.concat(ys)`, the sum of both; of `xs.zip(ys)`, the lesser one,
+  - of `xs[a..<b]`, `b - a`; of `xs.take(n)`, `xs.drop(n)` and `xs.slice(a, b)`, what is left between the positions after they are moved into 0 to `xs.count`,
+  - of `a..<b`, `max(b - a, 0)`, and of `a..b` one more before the `max`, for integers with at most 32 bits,
+  - of an `if` with an `else`, and of a `match` with at most 8 arms and no guard, that of the branch that is chosen. If a branch always leaves, nothing is known.
+  Counts are added and subtracted here without stopping.
+- After a change in its place, the `count` of a list is known from what was known about it before: it is the same after `xs[i] = e`, after a change of a part of `xs[i]`, after `xs[a..<b] = ys` and after `xs.swap(i, j)`, one more after `push` and `insert`, one less after `remove(at: i)`, one less but not below 0 after `pop`, and `ys.count` more after `append(ys)` and `insert_all(ys, at: i)`. After every other mutating function, and at the start of a loop that changes the list, nothing is known about it.
 - In a place, `xs[i] = e`, `xs[i] += e` and changes of a part of `xs[i]` are allowed, and so is `xs.swap(i, j)`, although `xs` has a refinement type: they keep the count. This holds for `T[n]` itself, and not for a type that has another condition on top of it.
 
 #error-rule("type.fixed")[The number isn't a whole number in this range, or the type of the items mentions a type parameter.]

@@ -345,7 +345,11 @@ impl<'a> Checker<'a> {
                 );
                 let list = match &value.kind {
                     ast::ExprKind::List(..) if text == "targets" => {
-                        Some(self.text(value.span).trim_matches(['[', ']']))
+                        // Also `[.web]` and `["web"]`.
+                        let names = self.text(value.span).trim_matches(['[', ']']).split(',');
+                        let names = names.map(|name| name.trim().trim_matches(['.', '"']));
+                        let names: Vec<&str> = names.filter(|name| !name.is_empty()).collect();
+                        Some(names.join(", "))
                     }
                     _ => None,
                 };
@@ -354,7 +358,7 @@ impl<'a> Checker<'a> {
                         FixStatus::Likely,
                         "write the targets in braces",
                         name.span.to(value.span),
-                        format!("targets {{ {} }}", list.trim()),
+                        format!("targets {{ {list} }}"),
                     ),
                     Some((_, better)) => diagnostic.fix(
                         FixStatus::Likely,

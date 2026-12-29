@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use mosaic_base::Severity;
 
-use super::check::checked;
+use super::check::{PATH, checked};
 use super::parts::Parts;
 use super::{Ending, Finding, Job, Outcome, report};
 
@@ -101,8 +101,14 @@ impl Entry {
                 let (project, checked) = checked(&self.source);
                 let mut said: Vec<(bool, String, usize)> = (checked.diagnostics.iter())
                     .map(|d| {
-                        let line = self.source[..d.span.start as usize].matches('\n').count() + 1;
-                        (d.severity != Severity::Error, d.code.to_string(), line)
+                        let file = project.sources().file(d.span.file);
+                        let line = file.text[..d.span.start as usize].matches('\n').count() + 1;
+                        // The checker may also say something about a file of the library, which no program of the corpus expects.
+                        let code = match file.path == PATH {
+                            true => d.code.to_string(),
+                            false => format!("{} in {}", d.code, file.path),
+                        };
+                        (d.severity != Severity::Error, code, line)
                     })
                     .collect();
                 said.sort();

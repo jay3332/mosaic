@@ -80,6 +80,15 @@ const LATER: &[(&str, &str, &str)] = &[
     ("wire.send_bytes", "mos_socket_send_bytes", "uint8_t"),
 ];
 
+/// The C function of a function of the platform.
+pub(crate) fn function_of(name: &str) -> Option<&'static str> {
+    let now = NOW
+        .iter()
+        .find(|entry| entry.0 == name)
+        .map(|entry| entry.1);
+    now.or_else(|| Some(LATER.iter().find(|entry| entry.0 == name)?.1))
+}
+
 impl Cx<'_> {
     /// `T_op_kind`
     pub(crate) fn define_operation(&self, out: &mut Pieces, ty: TyId) {

@@ -90,6 +90,11 @@ const STOPPING: &[(&str, &str)] = &[
     ("float.truncate", "mos_truncate"),
 ];
 
+/// The C function of one of these.
+pub(crate) fn function_of(name: &str) -> Option<&'static str> {
+    find(SAME, name).or_else(|| find(STOPPING, name))
+}
+
 fn find(table: &[(&str, &'static str)], name: &str) -> Option<&'static str> {
     table
         .binary_search_by_key(&name, |entry| entry.0)

@@ -8,7 +8,8 @@ use super::constant::Number;
 use super::facts::Known;
 use super::part::Part;
 use super::term::{
-    Arith, Compare, HIDDEN, ITEMS, Info, Kind, Node, Refinement, Stability, Term, Terms, operands,
+    Arith, Compare, HIDDEN, ITEMS, Info, Kind, Node, RANGE, RANGE_WITH_END, Refinement, Stability,
+    Term, Terms, operands,
 };
 
 impl Terms {
@@ -303,6 +304,26 @@ impl Terms {
                 (ITEMS, items) => {
                     out.push('[');
                     list(out, items);
+                    out.push(']');
+                }
+                (RANGE | RANGE_WITH_END, [from, to]) => {
+                    let sign = if operation.as_str() == RANGE {
+                        "..<"
+                    } else {
+                        ".."
+                    };
+                    out.push('(');
+                    self.write(out, *from, 6, depth - 1);
+                    out.push_str(sign);
+                    self.write(out, *to, 6, depth - 1);
+                    out.push(')');
+                }
+                ("List.part", [of, from, to]) => {
+                    self.write(out, *of, 9, depth - 1);
+                    out.push('[');
+                    self.write(out, *from, 6, depth - 1);
+                    out.push_str("..<");
+                    self.write(out, *to, 6, depth - 1);
                     out.push(']');
                 }
                 // A function of the program can have the same name.

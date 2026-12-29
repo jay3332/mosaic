@@ -205,3 +205,197 @@ func e(xs: int[1.5]) -> int = 1
 >>   fix (certain): write `float32[4][3]`: 4:12 `[` -> ``, 4:13 `[` -> ``, 4:21 `; ` -> `[`, 4:25 `; ` -> `[`
 >> type.fixed 5:16 `1.5`: the number of items is a whole number from 0 to 2147483647
 >>   note: `float32[16]` is a list of 16 numbers, and `List<float32>` one of any length
+
+## counts follow from how a list is made
+func take(xs: int[4]) -> int[3] = xs.take(3)
+func drop(xs: int[4]) -> int[3] = xs.drop(1)
+func part(xs: int[4]) -> int[3] = xs[1..<4]
+func part_to_the_end(xs: int[4]) -> int[3] = xs[1..3]
+func slice(xs: int[4]) -> int[2] = xs.slice(1, 3)
+func concat(xs: int[2]) -> int[3] = xs.concat([4])
+func zip(xs: int[3], ys: List<int>) -> int[3] = if ys.count > 5 { xs.zip(ys).map((x, y) => x + y) } else { xs }
+func range() -> int[3] = 0..<3
+func range_with_end() -> int[3] = (1..3).map(x => x * 2)
+func kept(b: bool, xs: int[3]) -> int[3] { let ys = if b { xs } else { xs.reversed() }; return ys }
+func first_of(n: int, xs: int[3]) -> int[3] { let ys = match n { case 0 => xs, case _ => List.filled(3, n) }; return ys }
+func any(xs: List<int>, n: int) -> int[3] {
+  if xs.count < 5 || n < 0 || n > 2 { return [1, 2, 3] }
+  return xs[n..<n + 3]
+}
+
+## counts that are others
+func take(xs: int[4], n: int) -> int[3] = xs.take(n)
+func drop(xs: int[4]) -> int[3] = xs.drop(2)
+func below_0(xs: int[4]) -> int[3] = xs.take(-3)
+func part(xs: int[4], n: int) -> int[3] = xs[n..3]
+func concat(xs: int[2], ys: List<int>) -> int[3] = xs.concat(ys)
+func zip(xs: int[3], ys: List<int>) -> int[3] = xs.zip(ys).map((x, y) => x + y)
+func range(n: int) -> int[3] = 0..<n
+func backwards() -> int[3] = 3..<0
+func large(n: int64) -> int64[3] = n..<n + 3
+func kept(b: bool, xs: int[3]) -> int[3] { let ys = if b { xs } else { xs.take(2) }; return ys }
+>> refine.unproved 1:43 `xs.take(n)`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = xs.take(n)`, and then `if list.count == 3 { … }`
+>> refine.unproved 2:35 `xs.drop(2)`: this is never an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = xs.drop(2)`, and then `if list.count == 3 { … }`
+>> refine.unproved 3:38 `xs.take(-3)`: this is never an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = xs.take(-3)`, and then `if list.count == 3 { … }`
+>> refine.unproved 4:43 `xs[n..3]`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = xs[n..3]`, and then `if list.count == 3 { … }`
+>> refine.unproved 5:52 `xs.concat(ys)`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = xs.concat(ys)`, and then `if list.count == 3 { … }`
+>> refine.unproved 6:49 `xs.zip(ys).map((x, y) => x + y)`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = xs.zip(ys).map((x, y) => x + y)`, and then `if list.count == 3 { … }`
+>> refine.unproved 7:32 `0..<n`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = 0..<n`, and then `if list.count == 3 { … }`
+>> refine.unproved 8:30 `3..<0`: this is never an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = 3..<0`, and then `if list.count == 3 { … }`
+>> refine.unproved 9:36 `n..<n + 3`: nothing here shows that this is an `int64[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = n..<n + 3`, and then `if list.count == 3 { … }`
+>> refine.unproved 10:93 `ys`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `if ys.count == 3 { … }`
+
+## a list that changes keeps its count, or gets another one
+struct Row { cells: List<int>, name: string }
+type Filled = List<int> where self.count > 0
+func item(xs: int[3]) -> int[3] { var ys: List<int> = xs; ys[0] = 4; ys[1] += 1; ys.swap(0, 2); return ys }
+func grown(xs: int[3]) -> int[4] { var ys: List<int> = xs; ys.push(1); return ys }
+func placed(xs: int[3]) -> int[4] { var ys: List<int> = xs; ys.insert(1, at: 0); return ys }
+func shorter(xs: int[3]) -> int[1] { var ys: List<int> = xs; ys.pop(); ys.remove(at: 0); return ys }
+func more(xs: int[3], other: int[2]) -> int[5] { var ys: List<int> = xs; ys.append(other); return ys }
+func twice(xs: int[3]) -> int[6] { var ys: List<int> = xs; ys.append(ys); return ys }
+func filled(xs: List<int>) -> Filled { var ys = xs; ys.push(1); return ys }
+func still(xs: List<int>) -> Filled { var ys = xs; if ys.count < 2 { return [1] }; ys[0] = 2; ys.pop(); return ys }
+func field(row: Row) -> int[2] { var r = row; if r.cells.count != 2 { return [1, 2] }; r.cells[0] = 3; r.name = "a"; return r.cells }
+
+## a list that changes to another count
+struct Row { cells: List<int>, name: string }
+type Filled = List<int> where self.count > 0
+func grown(xs: int[3]) -> int[3] { var ys: List<int> = xs; ys.push(1); return ys }
+func emptied(xs: List<int>) -> Filled { var ys = xs; if ys.count == 0 { return [1] }; ys.pop(); return ys }
+func in_a_loop(xs: int[3], n: int) -> int[4] { var ys: List<int> = xs; for i in 0..<n { ys.push(i) }; return ys }
+func on_one_way(xs: int[3], b: bool) -> int[4] { var ys: List<int> = xs; if b { ys.push(1) }; return ys }
+func other(xs: int[3], more: List<int>) -> int[4] { var ys: List<int> = xs; ys.append(more); return ys }
+func some(xs: int[3]) -> int[3] { var ys: List<int> = xs; ys.remove_where(y => y > 2); return ys }
+func field(row: Row) -> int[2] { var r = row; if r.cells.count != 2 { return [1, 2] }; r.cells.push(3); return r.cells }
+>> refine.unproved 3:79 `ys`: this is never an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `if ys.count == 3 { … }`
+>> refine.unproved 4:104 `ys`: nothing here shows that this is a `Filled`, which is only for `self.count > 0`
+>>   note: an `if` with the condition shows it, and `Filled.from(ys)` gives a `Filled?`, which is `none` for other values
+>> refine.unproved 5:110 `ys`: nothing here shows that this is an `int[4]`, which is only for `self.count == 4`
+>>   note: an `if` with the condition shows it: `if ys.count == 4 { … }`
+>> refine.unproved 6:102 `ys`: nothing here shows that this is an `int[4]`, which is only for `self.count == 4`
+>>   note: an `if` with the condition shows it: `if ys.count == 4 { … }`
+>> refine.unproved 7:101 `ys`: nothing here shows that this is an `int[4]`, which is only for `self.count == 4`
+>>   note: an `if` with the condition shows it: `if ys.count == 4 { … }`
+>> refine.unproved 8:95 `ys`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `if ys.count == 3 { … }`
+>> refine.unproved 9:112 `r.cells`: this is never an `int[2]`, which is only for `self.count == 2`
+>>   note: an `if` with the condition shows it: `let list = r.cells`, and then `if list.count == 2 { … }`
+
+## a change that is checked later and comes first
+type Below = int where self < 3
+func takes(first: int, xs: int[2]) -> int = xs.count
+func two(xs: int[2]) -> int = xs.count
+func last<T>(a: T, b: T) -> T = b
+func last_of<T>(a: T, b: T, c: T) -> T = c
+func one(xs: int[3], b: bool) -> int {
+  var ys: List<int> = xs
+  return last(if b { ys.pop(); 1 } else { 2 }, takes(ys.remove(at: 0), ys))
+}
+func between(xs: int[3], b: bool) -> int {
+  var ys: List<int> = xs
+  return last_of(ys.remove(at: 0), if b { ys.pop(); 1 } else { 2 }, two(ys))
+}
+func positions(xs: int[3]) -> List<Below> {
+  var ys: List<int> = xs
+  var out: List<Below> = []
+  for (i, _) in ys.concat([ys.remove(at: 0)]).enumerated() { out.push(i) }
+  return out
+}
+>> refine.unproved 8:72 `ys`: nothing here shows that this is an `int[2]`, which is only for `self.count == 2`
+>>   note: an `if` with the condition shows it: `if ys.count == 2 { … }`
+>>   note: what stands in front of this can change `ys`, so what was known about it before doesn't hold here
+>> refine.unproved 12:73 `ys`: nothing here shows that this is an `int[2]`, which is only for `self.count == 2`
+>>   note: an `if` with the condition shows it: `if ys.count == 2 { … }`
+>>   note: what stands in front of this can change `ys`, so what was known about it before doesn't hold here
+>> refine.unproved 17:71 `i`: this can be above 2, and `Below` is only for `self < 3`
+>>   note: for example, 3 doesn't fit
+>>   note: an `if` with the condition shows it, and `Below.from(i)` gives a `Below?`, which is `none` for other values
+
+## counts in a loop that changes the list
+type Filled = List<int> where self.count > 0
+func some(xs: Filled) -> int = xs.count
+func two(xs: int[2]) -> int = xs.count
+func right(xs: List<int>, n: int) -> int {
+  var ys = xs
+  var sum = 0
+  for i in 0..<n {
+    ys.push(i)
+    sum += some(ys)
+    if ys.count == 3 { ys.pop(); sum += two(ys) }
+  }
+  return sum
+}
+func wrong(xs: int[2], n: int) -> int {
+  var ys: List<int> = xs
+  var sum = 0
+  for i in 0..<n {
+    sum += two(ys)
+    ys.push(i)
+  }
+  while ys.count > 0 {
+    ys.pop()
+    sum += some(ys)
+  }
+  return sum
+}
+>> refine.unproved 18:16 `ys`: nothing here shows that this is an `int[2]`, which is only for `self.count == 2`
+>>   note: an `if` with the condition shows it: `if ys.count == 2 { … }`
+>>   note: the loop can change `ys`, so what was known before the loop holds only in its first round
+>> refine.unproved 23:17 `ys`: nothing here shows that this is a `Filled`, which is only for `self.count > 0`
+>>   note: an `if` with the condition shows it, and `Filled.from(ys)` gives a `Filled?`, which is `none` for other values
+
+## what an argument has shown, and one that is checked later changes
+type One = int where self == 1
+type Filled = List<int> where self.count > 0
+func is_one(n: One) -> int = n
+func same(n: int) -> int = n
+func size(xs: List<int>) -> int = xs.count
+func three(xs: int[3]) -> int = xs.count
+func filled(xs: Filled) -> int = xs.count
+func last<T>(a: T, b: T) -> T = b
+func last_of<T>(a: T, b: T, c: T) -> T = c
+func less(mutating n: int) { n = 7 }
+func numbers(start: int, b: bool) -> int {
+  var n = start
+  return last_of(if n == 1 { same(n) } else { return 0 }, if b { less(&n); 1 } else { 2 }, is_one(n))
+}
+func lists(start: List<int>, b: bool) -> int {
+  var ys = start
+  return last_of(if ys.count == 3 { same(5) } else { return 0 }, if b { ys.pop(); 1 } else { 2 }, three(ys))
+}
+func two_lists(mutating zs: List<int>, second: List<int>, b: bool) -> int {
+  var ws = second
+  return last_of(
+    if zs.count > 0 { size(zs) } else { return 0 },
+    if b { zs.pop(); 1 } else { 2 },
+    if b { ws.append(zs); zs.push(1); filled(ws) } else { size(ws) },
+  )
+}
+func right(start: int, first: List<int>, b: bool) -> int {
+  var n = start
+  var ys = first
+  let one = last(if b { less(&n); 1 } else { 2 }, if n == 1 { is_one(n) } else { 0 + same(n) })
+  return one + last(if b { ys.pop(); 1 } else { 2 }, if b { ys.push(1); filled(ys) } else { size(ys) })
+}
+>> refine.unproved 13:99 `n`: nothing here shows that this is an `One`, which is only for `self == 1`
+>>   note: for example, 2 doesn't fit
+>>   note: an `if` with the condition shows it, and `One.from(n)` gives an `One?`, which is `none` for other values
+>>   note: what stands in front of this can change `n`, so what was known about it before doesn't hold here
+>> refine.unproved 17:105 `ys`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `if ys.count == 3 { … }`
+>>   note: what stands in front of this can change `ys`, so what was known about it before doesn't hold here
+>> refine.unproved 24:46 `ws`: nothing here shows that this is a `Filled`, which is only for `self.count > 0`
+>>   note: an `if` with the condition shows it, and `Filled.from(ws)` gives a `Filled?`, which is `none` for other values
+>>   note: what stands in front of this can change `zs`, so what was known about it before doesn't hold here

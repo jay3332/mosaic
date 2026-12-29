@@ -112,6 +112,7 @@ fn compiled(source: &str) -> (Program, Project) {
             func: reference,
             reference,
             impls,
+            card: None,
             verify,
             keep: None,
         });

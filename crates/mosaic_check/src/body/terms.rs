@@ -3,14 +3,17 @@
 use std::fmt::{Debug, Display};
 
 use mosaic_ir::{
-    Arm, BinaryOp, CellId, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, LocalId, Pattern,
-    PatternVar, Quantifier, RefinedId, StmtKind, Ty, TyId, TypeTable, UnaryOp,
+    Arm, BinaryOp, CellId, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, Iter, LocalId,
+    Pattern, PatternVar, PlaceRoot, Quantifier, RefinedId, Stmt, StmtKind, Ty, TyId, TypeTable,
+    UnaryOp,
 };
 
 use super::proof::{has_errors, is_never};
 use crate::checker::Checker;
 use crate::hash::Map;
-use crate::refine::{Compare, HIDDEN, ITEMS, KEEP_COUNT, Kind, Refinement, Term};
+use crate::refine::{
+    COUNTED, Compare, HIDDEN, ITEMS, Kind, RANGE, RANGE_WITH_END, Refinement, Term,
+};
 
 /// Reads lowered expressions.
 pub(super) struct Reader<'r, 'a> {
@@ -231,11 +234,13 @@ impl Reader<'_, '_> {
                 let (a, b) = (self.term(a), self.term(b));
                 self.c.terms.or(a, b)
             }
-            ExprKind::If(c, a, Some(b)) if kind != Kind::Other && !is_never(a) && !is_never(b) => {
+            ExprKind::If(c, a, Some(b))
+                if self.is_looked_into(ty) && !is_never(a) && !is_never(b) =>
+            {
                 let (c, a, b) = (self.term(c), self.term(a), self.term(b));
-                self.c.terms.choose(c, a, b)
+                self.choose(c, a, b, ty)
             }
-            ExprKind::Match(value, arms) if kind != Kind::Other => self.arms(value, arms, ty),
+            ExprKind::Match(value, arms) if self.is_looked_into(ty) => self.arms(value, arms, ty),
             ExprKind::Quantifier(q) => self.quantifier(q, ty),
             ExprKind::Is(value, pattern) => {
                 let subject = Subject {
@@ -330,6 +335,9 @@ impl Reader<'_, '_> {
                 self.unknown(&name, &[a], ty)
             }
             ExprKind::Block(stmts, Some(value)) => {
+                if let Some(range) = self.range(stmts, value) {
+                    return range;
+                }
                 for stmt in stmts {
                     let StmtKind::Let(local, value) = &stmt.kind else {
                         return self.fresh(ty);
@@ -409,8 +417,79 @@ impl Reader<'_, '_> {
         let (_, last) = found.pop().expect("there is an arm");
         let arms = found.into_iter().rev();
         arms.fold(last, |other, (matches, body)| {
-            self.c.terms.choose(matches, body, other)
+            self.choose(matches, body, other, ty)
         })
+    }
+
+    /// Whether something is known about the values of a type by how they are made: numbers, `bool`, and lists, for their count.
+    fn is_looked_into(&self, ty: TyId) -> bool {
+        let of = self.c.underlying(ty);
+        self.c.kind_of(ty) != Kind::Other || matches!(self.c.kind(of), Ty::List(_))
+    }
+
+    fn choose(&mut self, condition: Term, then: Term, other: Term, ty: TyId) -> Term {
+        let chosen = self.c.terms.choose(condition, then, other);
+        if self.c.kind_of(ty) != Kind::Other || chosen == then || chosen == other {
+            return chosen;
+        }
+        self.unknown("if", &[condition, then, other], ty)
+    }
+
+    /// `a..<b` or `a..b` as a list: [`Body::range_list`](super::Body::range_list) makes a loop of it.
+    fn range(&mut self, stmts: &[Stmt], value: &Expr) -> Option<Term> {
+        let [first, second] = stmts else {
+            return None;
+        };
+        let (
+            StmtKind::Let(out, empty),
+            StmtKind::For {
+                pattern,
+                iter,
+                body,
+            },
+        ) = (&first.kind, &second.kind)
+        else {
+            return None;
+        };
+        let (
+            ExprKind::List(items),
+            Pattern::Bind(PatternVar::Local(item)),
+            Iter::Range {
+                start,
+                end,
+                exclusive,
+            },
+            ExprKind::Block(steps, None),
+        ) = (&empty.kind, pattern, iter, &body.kind)
+        else {
+            return None;
+        };
+        let [step] = &steps[..] else {
+            return None;
+        };
+        let StmtKind::Expr(step) = &step.kind else {
+            return None;
+        };
+        let ExprKind::CallMut(push, _, place, values) = &step.kind else {
+            return None;
+        };
+        let is = |e: &Expr, local: &LocalId| matches!(&e.kind, ExprKind::Local(l) if l == local);
+        let adds_each = self.c.is_std_func(*push)
+            && self.c.func_name(*push).as_str() == "List.push"
+            && matches!(place.root, PlaceRoot::Local(local) if local == *out)
+            && place.path.is_empty()
+            && matches!(&values[..], [value] if is(value, item));
+        // The distance of two of them always fits into the numbers that counts are added in.
+        let is_small = match self.c.kind_of(start.ty) {
+            Kind::Int(int) => int.range().0 >= -(1 << 32) && int.range().1 <= 1 << 32,
+            _ => false,
+        };
+        if !items.is_empty() || !is(value, out) || !adds_each || !is_small {
+            return None;
+        }
+        let name = if *exclusive { RANGE } else { RANGE_WITH_END };
+        let ends = [self.term(start), self.term(end)];
+        Some(self.unknown(name, &ends, value.ty))
     }
 
     fn binary(&mut self, op: BinaryOp, a: Term, b: Term, side: TyId, ty: TyId) -> Term {
@@ -466,7 +545,7 @@ impl Reader<'_, '_> {
             _ => {}
         }
         let name = self.c.func_name(func);
-        if self.c.is_std_func(func) && KEEP_COUNT.contains(&name.as_str()) {
+        if self.c.is_std_func(func) && COUNTED.contains(&name.as_str()) {
             return self.result(name.as_str(), args, ty);
         }
         let is_member = self.c.funcs[func]

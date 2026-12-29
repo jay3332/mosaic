@@ -49,7 +49,8 @@ def draw_font(size, weight, chars):
         width, height = math.ceil(box[2] / FINE) - x0, math.ceil(box[3] / FINE) - y0
         if char.isspace() or width <= 0 or height <= 0:
             x0 = y0 = width = height = 0
-        at = len(bits)
+        bits += bytes(-len(bits) % 4)
+        at = len(bits) // 4
         if width:
             image = Image.new("L", (width * FINE, height * FINE))
             draw = ImageDraw.Draw(image)
@@ -185,12 +186,12 @@ def main():
         name, chars = font.split("=", 1)
         size, weight = map(int, name.split(":"))
         ascent, descent, glyphs, bits = draw_font(size, weight, everything if chars == "all" else chars)
-        assert len(bits) < 65536, "a font has at most 64 kB"
+        assert len(bits) < 65536 * 4, "a font has at most 256 kB"
         name = f"font_{size}_{weight}"
         out += [f"static const uint16_t {name}_codes[] = {{", numbers([g[0] for g in glyphs]), "};"]
         out += [f"static const mcu_glyph {name}_glyphs[] = {{", numbers(["{%d, %d, %d, %d, %d, %d}" % g[1:] for g in glyphs], 6), "};"]
         out += [f"static const uint8_t {name}_bits[] = {{", numbers(bits), "};"]
-        fonts.append(f"  {{{size}, {weight}, {len(glyphs)}, {ascent}, {descent}, {name}_codes, {name}_glyphs, {name}_bits}},")
+        fonts.append(f"  {{{size * 64}, {weight}, {len(glyphs)}, {(path_hash('system') << 2) & 255}, {ascent}, {descent}, {name}_codes, {name}_glyphs, {name}_bits}},")
     found = re.findall(r"IconData \w+ = \{MOS_STR\(\w+\), ([\d.]+), MOS_STR\((\w+)\), ([\d.]+)", code)
     for view, path, stroke in sorted(set(found), key=lambda x: x[1]):
         for size in args.icons:
