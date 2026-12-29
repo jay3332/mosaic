@@ -1,7 +1,7 @@
 # Web components, step 1
 
 Status: working
-Updated: 2026-12-29 21:42 UTC
+Updated: 2026-12-29 22:16 UTC
 Paths: `crates/mosaic_js`, `crates/mosaic_tools/src/build`, `crates/mosaic_check/src/{apps/exports.rs,codes}`, `spec/src/chapters/18-interop.typ`, `docs/design/web-parts.md`, `docs/guide`, `skills/mosaic/references/targets.md`, `.github/workflows/try.yml` (for a while)
 
 Step 1 of [web-parts.md](../../design/web-parts.md): `mosaic build --lib --target web` makes elements for any page. Written, and no run has passed yet.
@@ -20,7 +20,7 @@ Not yet.
 
 ## Questions
 
-Decided by the design or as it is simplest for whoever uses an element:
+Decided by the design or as it is simplest for whoever uses an element, and agreed to:
 
 1. A `bool` without a default is `false` until it is given: an attribute that isn't there says no. Every other property without a default keeps the element empty.
 2. `undefined` for a property without a default keeps the old value while the component is shown.
@@ -30,6 +30,20 @@ Decided by the design or as it is simplest for whoever uses an element:
 6. A property `title` has to be a `string`, because every element has one.
 7. `storage` gets the name of the package in front of each key, and `window.close()` does nothing. `files` is refused, although section 7 of the design has it: it has no name in front yet.
 8. Exported functions aren't in the package yet, which is step 2. The build says so.
+
+## After `local/four-together`
+
+That branch changes `try.yml`, `runtime/README.md`, `runtime/names.js` and `src/runtime.rs` too. It is taken in here when it compiles everywhere, and not before. What it adds for pages, read there at f1b8ea280 and not tried in a part:
+
+| What | Plan |
+|---|---|
+| `command`, `commands` (`onCommandKey`, `heardNow`) | Should work while the focus is inside. `heardNow` would find the commands of all parts of the package: it has to stay in the root with the focus |
+| Files that are dropped, chosen or changed (`droppedItems`, `openFiles`, `pickPlace`, `alterFiles` …) | Refused with `files`, by the new names |
+| `window.announce` (`sayText`) | Writes into `document.body` of the page. Into the root of a part, or refused with `live` |
+| `window.set_full_screen` (`fillScreen`), `window.full_screen` (`FULL`) | Refused: it would be the page of somebody else that fills the screen |
+| `window.keep_awake` (`keepAwake`) | Should work as it is: its listener goes with the task, which ends with the part |
+
+The test in `code/view/guest.rs` that asks about the page also has to know `document.fullscreenElement`, `document.exitFullscreen` and listeners of the window.
 
 ## For others
 
