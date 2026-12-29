@@ -28,7 +28,7 @@ export const install = folder => {
     constructor(address) {
       const [name, search] = address.split('?');
       this._thread = new Thread(INSIDE, { eval: true, workerData: { file: resolve(folder, name), search: '?' + search } });
-      this._thread.on('message', data => { if (data?.length === 1) seen.back++; if (data === 0) seen.failed++; if (!this._gone) this.onmessage({ data }) });
+      this._thread.on('message', data => { if (data?.length === 2) seen.back++; if (data === 0) seen.failed++; if (!this._gone) this.onmessage({ data }) });
       this._thread.on('messageerror', () => { if (!this._gone) this.onmessageerror({}) });
       this._thread.on('error', error => { if (!this._gone) this.onerror({ error, preventDefault() {} }) });
       this._thread.unref();

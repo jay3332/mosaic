@@ -18,8 +18,9 @@ export const crew = { _all: [], _waiting: [], _off: false, _ids: new WeakMap, _l
  */
 export function* workApart(n, f, args, nests) {
   args.forEach(share);
+  const lists = [], short = args.map((x, i) => takeLong(x, nests, lists, [i]));
   const found = yield wait(done => {
-    const job = { _n: n, _args: args, _nests: nests, _done: done, _list: undefined, _over: false };
+    const job = { _n: n, _args: short, _long: lists, _nests: nests, _done: done, _lists: [], _over: false };
     crew._waiting.push(job);
     clock._set(hire, 0);
     return () => dropWork(job);
@@ -34,9 +35,9 @@ export const hire = () => {
   while (waiting.length) {
     let own;
     if (!crew._off) {
-      const free = all.filter(own => !own._job), lists = waiting[0]._args.filter(isLong);
+      const free = all.filter(own => !own._job), lists = waiting[0]._long;
       // One that has the lists already.
-      own = free.find(own => lists.every(list => own._has.has(crew._ids.get(list)))) || free[0];
+      own = free.find(own => lists.every(([, list]) => own._has.has(crew._ids.get(list)))) || free[0];
       if (!own && all.length >= Math.min(Math.max((navigator.hardwareConcurrency || 4) - 1, 2), 8)) {
         // Nobody waits for what this one does.
         own = all.find(own => own._job._over);
@@ -71,10 +72,11 @@ export const newWorker = () => {
     // What was on the way when the worker was ended.
     else if (!job) return;
     // A piece of a long list.
-    else if (data.length === 1) job._list ? job._list.push(...data[0]) : job._list = data[0];
+    else if (data.length === 2) job._lists[data[1]] = grown(job._lists[data[1]], data[0]);
     else {
       release(own);
-      job._done(data && [job._list || data[0], data[1]]);
+      data && data[2].forEach((path, i) => putBack(data[0], path, job._lists[i]));
+      job._done(data && [data[0][0], data[1]]);
     }
   };
   own._worker.onerror = e => { e.preventDefault(), fail() };
@@ -85,32 +87,29 @@ export const newWorker = () => {
 };
 /** Sends a work, and before it the long lists that the worker doesn't have. The page can do other things in between. */
 export const give = async (own, job) => {
-  const args = job._args.slice(), lists = [];
+  const lists = [];
   own._job = job;
   clearTimeout(own._rest);
   try {
-    for (let i = 0; i < args.length; i++) {
-      const list = args[i];
-      if (isLong(list)) {
-        let id = crew._ids.get(list), start = performance.now();
-        if (!id) {
-          crew._ids.set(list, id = ++crew._last);
-          crew._gone ||= new FinalizationRegistry(id => crew._all.forEach(own => own._has.delete(id) && own._worker.postMessage([id])));
-          crew._gone.register(list, id);
+    for (const [path, list] of job._long) {
+      let id = crew._ids.get(list), start = performance.now();
+      if (!id) {
+        crew._ids.set(list, id = ++crew._last);
+        crew._gone ||= new FinalizationRegistry(id => crew._all.forEach(own => own._has.delete(id) && own._worker.postMessage([id])));
+        crew._gone.register(list, id);
+      }
+      lists.push([path, id]);
+      if (!own._has.has(id)) {
+        own._has.add(id);
+        for (const _ of pieces(list, job._nests, piece => own._worker.postMessage([id, piece], blockOf(piece)))) if (performance.now() - start > 4) {
+          await new Promise(done => setTimeout(done));
+          if (own._job !== job) return;
+          start = performance.now();
         }
-        lists.push([i, id]);
-        args[i] = 0;
-        if (!own._has.has(id)) {
-          own._has.add(id);
-          for (const _ of pieces(list, job._nests, piece => own._worker.postMessage([id, piece], blockOf(piece)))) if (performance.now() - start > 4) {
-            await new Promise(done => setTimeout(done));
-            if (own._job !== job) return;
-            start = performance.now();
-          }
-        }
-      } else if (job._nests) loosen(list);
+      }
     }
-    job._over ? release(own) : own._worker.postMessage([job._n, args, lists, job._nests]);
+    if (job._nests) loosen(job._args);
+    job._over ? release(own) : own._worker.postMessage([job._n, job._args, lists, job._nests]);
   } catch {
     // Something in it can't be copied, such as a value that is a thousand times in itself.
     if (own._job === job) end(own);
@@ -143,19 +142,66 @@ export const dropWork = job => {
 
 /** Whether a value is a list that goes in pieces, and stays in the worker. */
 export const isLong = x => (Array.isArray(x) || ArrayBuffer.isView(x)) && x.length > 1000;
+/**
+ * A value with 0 where long lists are, also in fields of structs and in tuples. `lists` gets them, each with its path. What is on the path is copied. Lists in
+ * maps, sets and long lists stay where they are.
+ */
+export const takeLong = (x, nests, lists, path) => {
+  if (isLong(x)) {
+    x._own &&= 0;
+    lists.push([path, x]);
+    return 0;
+  }
+  if (!nests || !x || typeof x !== 'object' || path.length > 4 || (Array.isArray(x) ? x.length > 8 : x.forEach)) return x;
+  x._own &&= 0;
+  let y = x;
+  for (const key in x) {
+    const part = takeLong(x[key], nests, lists, [...path, key]);
+    if (part !== x[key]) {
+      if (y === x) y = Array.isArray(x) ? x.slice() : { ...x };
+      y[key] = part;
+    }
+  }
+  return y;
+};
+/** Puts a list to its place again. */
+export const putBack = (x, path, list) => {
+  path.slice(0, -1).forEach(key => { x = x[key] });
+  x[path.at(-1)] = list;
+};
+/** A list with one more piece of it. The first one of an array is the list. */
+export const grown = (list, piece) => {
+  if (!list && (Array.isArray(piece) || piece instanceof Uint8Array)) return piece;
+  list ||= [];
+  for (let i = 0; i < piece.length; i++) list.push(piece[i]);
+  return list;
+};
+/** Numbers as a block of memory, which goes to the other side ten times faster. Everything else stays an array. */
+export const packed = list => {
+  if (typeof list[0] !== 'number') return list;
+  const all = new Float64Array(list.length);
+  let isWhole = true;
+  for (let i = 0; i < list.length; i++) {
+    const x = list[i];
+    if (typeof x !== 'number') return list;
+    all[i] = x;
+    isWhole &&= Object.is(x | 0, x);
+  }
+  return isWhole ? new Int32Array(all) : all;
+};
 /** The memory of a copy of bytes, which goes to the other side without another copy. */
 export const blockOf = piece => ArrayBuffer.isView(piece) ? [piece.buffer] : [];
 /**
- * Posts a list in pieces that take about a millisecond each, and waits after each. Clocks of some browsers only have whole milliseconds, and a piece is given
- * to `push` as arguments, of which there can't be more than about 100,000. Bytes go as a whole: a copy of a megabyte takes less than a millisecond.
+ * Posts a list in pieces that take about a millisecond each, and waits after each. Clocks of some browsers only have whole milliseconds, so a
+ * piece has a most. Bytes go as a whole: a copy of a megabyte takes less than a millisecond.
  */
 export function* pieces(list, nests, post) {
   if (ArrayBuffer.isView(list)) return post(list.slice());
   for (let i = 0, count = 100; i < list.length;) {
-    const piece = list.slice(i, i += count), start = performance.now();
-    if (nests) loosen(piece);
+    const start = performance.now(), piece = packed(list.slice(i, i += count));
+    if (nests && Array.isArray(piece)) loosen(piece);
     post(piece);
-    count = performance.now() - start < 1 ? Math.min(count * 2, 20000) : Math.ceil(count / 2);
+    count = performance.now() - start < 1 ? Math.min(count * 2, Array.isArray(piece) ? 20000 : 200000) : Math.ceil(count / 2);
     yield;
   }
 }
@@ -177,17 +223,15 @@ export const serveWorks = works => {
   console.log = line => { lines.push(line) };
   onmessage = ({ data: [n, args, long, nests] }) => {
     if (!args) lists.delete(n);
-    else if (!long) lists.has(n) ? lists.get(n).push(...args) : lists.set(n, args);
+    else if (!long) lists.set(n, grown(lists.get(n), args));
     else try {
       lines = [];
       stopped._by = undefined;
-      long.forEach(([i, id]) => { args[i] = lists.get(id) });
-      let value = works[n](...args);
-      if (isLong(value)) {
-        for (const _ of pieces(value, nests, piece => postMessage([piece], blockOf(piece)))) ;
-        value = undefined;
-      } else if (nests) loosen(value);
-      postMessage([value, lines]);
+      long.forEach(([path, id]) => putBack(args, path, lists.get(id)));
+      const found = [], value = [takeLong(works[n](...args), nests, found, [0])];
+      found.forEach(([, list], k) => { for (const _ of pieces(list, nests, piece => postMessage([piece, k], blockOf(piece)))) ; });
+      if (nests) loosen(value);
+      postMessage([value, lines, found.map(([path]) => path)]);
     } catch {
       postMessage(0);
     }

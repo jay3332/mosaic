@@ -234,8 +234,39 @@ async func case10() needs { } {
   print("${back.data.count} ${total(back.data)} ${back.more.map(m => "${m.count}:${total(m)}").join(" ")} ${total(named.data)}")
 }
 
-// For the test that nobody waits for it any more: some seconds.
+struct Photo { width: int, light: List<float32>, rows: (List<int>, List<int?>), more: Named }
+
+func sums(photo: Photo) -> string =
+  "${photo.width} ${photo.light.count} ${photo.light.fold(0.0, (sum, x) => sum + float(x))} ${photo.rows.0.sum()} ${photo.rows.1.count_where(x => x == none)} ${total(photo.more.data)} ${1.0 / float(photo.light[1])}"
+
+// Long lists in structs and tuples go by themselves, numbers packed. Both sides change theirs afterwards.
 async func case11() needs { } {
+  let light = (0..<30000).map(i => (float(i) / 7.0).to_float32())
+  let rows = ((0..<5000).map(i => i * 100), (0..<2000).map(i => if i % 3 == 0 { none } else { i }))
+  var photo = Photo(3, light, rows, Named(name: "b", data: (0..<3000).map(i => uint8.clamped(i % 256)), more: []))
+  photo.light[1] = -(0.0.to_float32())
+  let before = photo
+  let work = spawn in_background(() => {
+    var own = photo
+    own.width = busy(3) % 100
+    own.light.push(0.5)
+    own.rows.0[0] = 5
+    own.more.data[2] = 77
+    return own
+  })
+  photo.light[0] = 100.0
+  photo.rows.0.push(1)
+  var back = await work
+  print("${sums(before)} | ${sums(photo)} | ${sums(back)}")
+  back.light[0] = 3.0
+  back.more.data.push(1)
+  let same = await in_background(() => if busy(4) > 0 { before } else { photo })
+  let again = await in_background(() => if busy(5) > 0 { (sums(back), back.light) } else { ("", []) })
+  print("${same == before} ${sums(photo)} | ${again.0} ${again.1 == back.light} ${sums(before) == sums(same)}")
+}
+
+// For the test that nobody waits for it any more: some seconds.
+async func case12() needs { } {
   let n = items(3).count
   print("begins")
   let x = await in_background(() => (0..<(300 * n)).fold(0, (sum, i) => (sum + busy(100000 + i)) % 1000003))
