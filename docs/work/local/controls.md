@@ -16,6 +16,7 @@ By the ninth machine: a part of entry 21 in [additions.md](../../design/addition
 - `Submenu`, and `Menu(at_pointer: true)` for `on context_menu`. A submenu opens under the pointer or with the arrow key that leads on, and stays for a moment while the pointer crosses another entry.
 - `AmountField`: a price, a weight or a length as a `float?`. It reads what people type with `Locale.number`, which was there in all runtimes and which nobody had found, and writes it as the language does, with the sign of the `currency` on its side. `TextField` has a `lead` for that.
 - `CodeField`: a code from a message or an app, with a place for each sign. It is one real field over drawn places, so pasting, what phones fill in and screen readers work as in any field.
+- `PullToRefresh(busy: …, on refresh => …)`, on `on pull` of the eighth machine ([pulled.md](pulled.md)): a `Scroll` with a button above its content, which `hide_button` leaves out. An arrow and words show when to let go. It can be pulled again when `busy` is false.
 - `UnsavedChanges(when: …, on save => …)`, on what the eighth machine built in [holds.md](holds.md): asks when somebody closes the window or goes to another page. If the question is open and nothing is unsaved any more, it leaves, so a slow save needs nothing more, and one that fails leaves the question there.
 - `SidebarLayout(main_places: Row { NavItem(…) … })`: a bar at the bottom where the window is narrow.
 

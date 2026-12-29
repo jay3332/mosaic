@@ -26,6 +26,7 @@
 | A color | `ColorField("Label", value: bind tint, swatches: [("Red", #dc2626), …])`; `only_swatches: true` for a fixed choice | A `TextField` for the code alone |
 | Cards or photos side by side, of which a few are seen | `Carousel("Rooms", item_width: 240px) { for room in rooms { RoomCard(room) } }` | A `Grid`, where all can be seen: people miss what is out of sight |
 | A row with something to do for a finger, such as "Delete" | `SwipeRow(mail.title, actions: [SwipeAction("Delete", icon: .trash, act: () => remove(mail), danger: true)]) { ListRow(…) }` | Swiping alone: the row has a menu with the same actions. In a `RowGroup`, or as `row:` of a `RowList`, whose `on select` still hears a press |
+| A list that gets what is new | `PullToRefresh(fill: true, busy: loading, on refresh => load()) { … }` in place of the `Scroll`. It has a button for everybody who can't pull | `on pull` of a `Scroll` alone |
 | An amount where the exact number doesn't matter | `Slider`, for an `int`, a `float`, a `px` or a `Duration` | |
 | Several actions behind one button | `MenuButton(icon: .ellipsis, label: "More", hide_label: true)` with `MenuItem`s; `shows:` for something else than the label | |
 | Actions for what is under the pointer | `on context_menu => open = true` and `if open { Menu(at_pointer: true, on close => open = false) { … } }`; `Submenu("Move to") { … }` in it. Offer the same in a `MenuButton` | |

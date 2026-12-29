@@ -158,6 +158,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "Progress",
         "bar loading percent progressview linearprogressindicator",
     ),
+    (
+        "PullToRefresh",
+        "refreshindicator refreshcontrol refresher refreshable swipe reload",
+    ),
     ("RadioGroup", "radio button options choice"),
     ("Rating", "stars score review"),
     ("Ratio", "percent percentage fraction share"),
