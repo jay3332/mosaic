@@ -56,6 +56,8 @@ export component Main {
 
   func press(key: string) {
     if let action = session.press(key) { perform(action) }
+    // The page that asks for a file and the editor are there instead of the list, and take the focus by themselves.
+    if session.is_asking || session.draft != none { return }
     // The line for the filter had the focus, and is gone.
     if !session.stash.is_typing { focus.to("keys") }
   }
