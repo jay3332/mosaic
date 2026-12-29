@@ -1,6 +1,6 @@
 # Works in the background on pages run in web workers
-Status: working
-Updated: 2026-12-28 23:50 UTC
+Status: ready
+Updated: 2026-12-29 00:29 UTC
 Paths: crates/mosaic_js, crates/mosaic_fuzz/src/compare, crates/mosaic_tools/src/build/web.rs, docs/design/cores.md, docs/guide/19-shipping.md
 
 Step 13 of [cores.md 19](../../design/cores.md#19-order-of-building), on top of `joined`, without the pieces of one `map`.
@@ -59,7 +59,13 @@ In `crates/mosaic_js/tests/workers.rs`, for development and for release, with th
 - Without `Worker`, with a policy that forbids it, without the file, and with the script of another version.
 - **In a real browser** (headless Chromium), a page with works in an `async computed`, in handlers, with lists that change in between, left in the middle, and with a stop. In seven ways: as it is, at a deeper address, with a strict `Content-Security-Policy`, with `worker-src 'none'`, without the file, with another version, in an old browser. For development at `/`, and as a release with `--base /shop/`.
 
-Random programs: the new part `js-apart` of `mosaic-fuzz`, as `c-apart` natively, runs each program as a whole in a worker of Node. 479 ran that way, some of them with stops, and none did something else than the interpreter. RESTTESTS
+Random programs: the new part `js-apart` of `mosaic-fuzz`, as `c-apart` natively, runs each program as a whole in a worker of Node. 1,139 ran that way, 44 of them with a stop, and none did something else than the interpreter. (Programs with services stay in the page. They are left out and not counted.)
+
+Looked at once by hand in the browser, and in no test: workers end after 30 s without a work and begin again with the next one, a list goes to a worker once, and after the page has collected its garbage, the workers are told which lists to forget.
+
+All suites of `mosaic_js` pass here, except that `library` takes too long for this machine: 8 of its 23 tests ran, with 10 inputs for each function instead of 40. Those of `mosaic_tools` and of `mosaic build` pass too, and no golden file has changed. The parts of `mosaic_fuzz` for C that use the sanitizer for addresses can't run under the memory limit of this machine, where it doesn't get the addresses that it reserves. So `corpus` and `programs_do_the_same_in_c` fail here, and have to run on GitHub. `c-gcc` and `c-apart` did run, because the function that puts a program into a work has moved to a file that both use.
+
+Not tried: Firefox, WebKit and Safari. The browser test only uses what `driver.mjs` has for them, so the jobs on GitHub can run it.
 
 ## Open
 
