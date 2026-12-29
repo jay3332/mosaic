@@ -123,6 +123,7 @@ const LIBRARY: &[&str] = &[
     "Repeat",
     "Request",
     "Response",
+    "Rest",
     "Result",
     "Role",
     "ScrollAlign",

@@ -238,6 +238,12 @@ impl Cx<'_> {
             Op::Write | Op::WriteKey => {
                 format!("MOS_LOCAL void {name}(mos_writer *w, const {ty} *x)")
             }
+            Op::WriteRest => format!(
+                "MOS_LOCAL void {name}(mos_writer *w, const {ty} *value, const char *const *names, uint32_t count)"
+            ),
+            Op::ReadRest => {
+                format!("MOS_LOCAL bool {name}(mos_reader *r, mos_json_rest *rest, {ty} *out)")
+            }
             Op::Show | Op::Tell => format!("MOS_LOCAL void {name}(mos_str *to, const {ty} *x)"),
             Op::Read | Op::ReadKey => format!("MOS_LOCAL bool {name}(mos_reader *r, {ty} *out)"),
             Op::Pack => format!("MOS_LOCAL void {name}(mos_pack *p, const {ty} *x, mos_at at)"),
@@ -254,6 +260,7 @@ impl Cx<'_> {
             _ if self.layouts.is_held(ty) => self.fixed_op(&mut needs, ty, op),
             Op::Write | Op::WriteKey => self.json_write(&mut needs, ty, op),
             Op::Read | Op::ReadKey => self.json_read(&mut needs, ty, op),
+            Op::WriteRest | Op::ReadRest => self.json_rest(&mut needs, ty, op),
             Op::Pack => self.pack(&mut needs, ty),
             Op::Unpack => self.unpack(&mut needs, ty),
             Op::Show => self.show(&mut needs, ty),
