@@ -1467,8 +1467,8 @@ struct TreeRow {
   level: int
 }
 
-/// What is carried from one place in a tree to another.
-struct Branch { id: string }
+/// What is carried from one place in a tree to another, and the label of the tree.
+struct Branch { id: string, of: Words }
 
 /// Things inside things, such as folders and files. A press opens and closes what has something inside. The arrow does so without choosing it.
 ///
@@ -1524,11 +1524,13 @@ export component Tree {
 
   func row_of(id: string) -> TreeRow? = rows.find(r => r.item.id == id)
 
-  /// Whether something can go into an item of this tree: it is from here too, and the item isn't in it.
+  func is_here(branch: Branch) -> bool = branch.of == label && row_of(branch.id) != none
+
+  /// Whether something can go into an item of this tree: the item isn't in it.
   func can_go(from: string, into: string) -> bool {
     var at = into
     while at != "" && at != from { at = row_of(at)?.parent ?? "" }
-    return at == "" && row_of(from) != none
+    return at == ""
   }
 
   func put(from: string, before: Branch?) {
@@ -1569,7 +1571,7 @@ export component Tree {
     label: label,
     focus_group: .vertical,
     font: font.small,
-    on drop(from: Branch, before: Branch?) if row_of(from.id) != none => put(from.id, before: before),
+    on drop(from: Branch, before: Branch?) if is_here(from) => put(from.id, before: before),
   ) {
     for (i, row) in rows.enumerated() key row.item.id {
       let item = row.item
@@ -1586,7 +1588,7 @@ export component Tree {
         selected: is_open_beside,
         checked: if chosen == none { .unset } else { is_chosen },
         expanded: if is_folder { is_open } else { none },
-        carry: if move != none { Branch(item.id) } else { none },
+        carry: if move != none { Branch(item.id, of: label) } else { none },
         height: control.entry,
         pad_start: space.sm - reach,
         pad_end: space.sm,
@@ -1679,7 +1681,7 @@ export component Tree {
           radius: radius.xs,
           // Above and below the name is the place between two items.
           when targeted { set background = color.accent_soft; set color = color.on_accent_soft },
-          on drop(from: Branch) if is_folder && can_go(from.id, into: item.id) =>
+          on drop(from: Branch) if is_folder && is_here(from) && can_go(from.id, into: item.id) =>
             move(from.id, into: item.id, before: none),
         ) {
           if let mark = item.icon {
