@@ -1,6 +1,7 @@
 // `Scroll`, sizes, and lists that only make what is near the visible part.
 import { inOrder, kill, turn, turnInFrame, now } from './tree.js';
 import { eachKeyed, removeNodes } from './block.js';
+import { carrying, standsFor, stepsIn } from './carry.js';
 import { canScroll, chain, isHere, isMirrored, press } from './event.js';
 import { frontLayer, layerOf } from './layer.js';
 import { elementsOf, entering, lessMotion, seen } from './motion.js';
@@ -331,6 +332,7 @@ export const eachLazy = (r, items, d) => {
       _items: items,
       _pairs: new Map,      // by number, those that have blocks
       _index: undefined,    // numbers by key
+      _isKeyed: !!key,      //?CARRY
       _added: undefined,    // keys that weren't in the list before it changed last
       _heights: new Map,    // by key, with the gap behind
       _usual: 0,            // their average
@@ -367,7 +369,9 @@ export const scrollerOf = el => {
   return el || document.scrollingElement;
 };
 /** The elements of a block that take space. */
-export const rowsOf = b => elementsOf(b).filter(el => !el._layer);
+export const rowsOf = b => elementsOf(b).filter(el => !el._layer)
+  .flatMap(standsFor)                                          //?CARRY
+;
 /** `d` is 0 if only the scroll or sizes have changed. */
 export const fillLazy = (r, d, again = 9) => {
   const l = r._lazy, el = r._parent, items = l._items, n = items.length, key = r._key, heights = l._heights, topOf = b => rowsOf(b)[0]?.getBoundingClientRect().top;
@@ -410,6 +414,7 @@ export const fillLazy = (r, d, again = 9) => {
   add(view.height * 2, old);
   // Tab goes to those next to one that stays.
   old.forEach((b, i) => { if (i !== undefined && isHeld(b)) for (const j of [i - 1, i, i + 1]) if (items[j] !== undefined) wanted.add(j) });
+  stepsIn(r).forEach(i => wanted.add(i));                      //?CARRY
   // Those that are still in the list but far away go without a transition.
   r._in = r._in.filter(b => {
     const i = l._index.get(key(b._v)), far = i !== undefined && !wanted.has(i);
@@ -443,4 +448,6 @@ export const fillLazy = (r, d, again = 9) => {
   if ((fresh || d) && again) fillLazy(r, 0, again - 1);
 };
 /** Whether something in a block has the focus, or holds a press, which can belong to a gesture or a drag. */
-export const isHeld = b => elementsOf(b).some(el => [document.activeElement, ...[...press._of.values()].flatMap(p => p._nodes)].some(n => el.contains(n)));
+export const isHeld = b => elementsOf(b).some(el => [document.activeElement, ...[...press._of.values()].flatMap(p => p._nodes)].some(n => el.contains(n))
+  || el.contains(carrying._now?._item)                         //?CARRY
+);

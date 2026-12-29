@@ -149,6 +149,7 @@ const PLACED: &[&str] = &[
     "crates/mosaic_interp/tests/library/scroll_places.mos",
     "crates/mosaic_interp/tests/library/pressed_at.mos",
     "crates/mosaic_interp/tests/library/page_scroll.mos",
+    "crates/mosaic_interp/tests/library/carrying.mos",
 ];
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",
@@ -228,6 +229,10 @@ const EXACT: &[&str] = &[
     "padding counts, and the columns of a grid don't",
     "what is as high as its content gets nothing from what goes by its height",
     "a link with the focus is scrolled into sight",
+    "moves a card with the keyboard, and takes it back",
+    "drags a card between two others in another column",
+    "a card goes to the end when it is let go below the others",
+    "taking back that a card was moved keeps what came after it",
 ];
 
 /// The same without a browser, where nothing has an exact place and nothing moves.

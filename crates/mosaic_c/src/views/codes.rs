@@ -188,6 +188,9 @@ fn each_layer(layer: &LayerPiece, look: &mut dyn FnMut(Look)) {
         .theme
         .into_iter()
         .for_each(|code| look(Look::Code(code)));
+    if let Some(carry) = layer.carry.filter(|carry| carry.is_optional) {
+        look(Look::Code(carry.value));
+    }
     for gesture in &layer.gestures {
         each_use(gesture, look);
     }

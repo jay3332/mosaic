@@ -46,3 +46,12 @@ dialog::backdrop { background: var(--scrim, transparent); }
 
 /* @part press and drag */
 .drag { touch-action: none; user-select: none; -webkit-user-select: none; }
+
+/* @part carried views. What is lifted is a popover, whatever its own style says. Its place is from the window's corner. */
+.carry { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.carry :is(input, textarea) { user-select: text; -webkit-user-select: text; }
+.grip { touch-action: none; }
+.lifted:not(#_) { position: fixed !important; inset: auto !important; left: var(--cx) !important; top: var(--cy) !important; box-sizing: border-box !important; width: var(--cw) !important; height: var(--ch) !important; min-width: 0 !important; max-width: none !important; min-height: 0 !important; max-height: none !important; margin: 0 !important; pointer-events: none !important; }
+.turned:not(#_) { rotate: none !important; scale: none !important; transform: var(--ct) !important; }
+.picture, .picture * { animation: none !important; transition: none !important; }
+.carrying * { cursor: grabbing !important; }

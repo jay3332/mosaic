@@ -177,7 +177,7 @@ A program that never changes such an attribute writes it into the HTML. If it do
 |---|---|
 | `hovered` | `@media(hover:hover){.d:hover{…}}` |
 | `targeted` | `.d[data-targeted]`, which the runtime sets while something is over a view that takes it |
-| `carried` | `.d[data-carried]` |
+| `carried` | `.d[data-carried]`, on the view with `carry` |
 | `pressed` | `.d:active` |
 | `focused` | `.d:focus-within`, or `.d:focus` if nothing inside can have the focus |
 | `focus_visible` | `.d:focus-visible` |
@@ -201,7 +201,7 @@ and what it passes on to its layers is set back on the layer: `cursor`, `text-al
 
 Two views in `.p` may never be there together: two branches of an `if`, or what two calls put into the same slot. Then no rule for one of them looks for the other one, and none for `.p` looks for both. What `.p` says of a view that is there once at most is said by the view itself.
 
-*A press that something has claimed* counts for that view alone. If the program has `drag`, or a gesture that calls `claim`, the rules of `pressed` for views in and around it are `.d:active:not([data-held] *,:has([data-held]))`. The view with `drag` has the class `drag`.
+*A press that something has claimed* counts for that view alone. If the program has `drag`, `carry` or `grip`, or a gesture that calls `claim`, the rules of `pressed` for views in and around it are `.d:active:not([data-held] *,:has([data-held]))`. The view with `drag` has the class `drag`. What is carried has `lifted`, by the part "carried views" of `reset.css`.
 
 Safari on phones uses `:active` only on pages that listen to `touchstart`, so a program with `pressed` has `<body ontouchstart>`. (Known from its documentation, not tried here.)
 

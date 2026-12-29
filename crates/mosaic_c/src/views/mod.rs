@@ -7,6 +7,7 @@ mod app;
 mod border;
 mod build;
 mod calls;
+mod carry;
 mod cells;
 mod choice;
 mod codes;

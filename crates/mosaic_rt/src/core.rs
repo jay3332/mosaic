@@ -9,7 +9,8 @@ use mosaic_scene::{Str, StrHeader, StrMemory};
 
 pub(crate) use crate::abi::borrow;
 use crate::abi::{
-    App, Dict, DictEntry, Frame, List, Map, Op, STATIC, Size, Surroundings, Text, TextRef, Type,
+    App, Dict, DictEntry, Frame, Item, List, Map, Op, STATIC, Size, Surroundings, Text, TextRef,
+    Type,
 };
 
 unsafe extern "C" {
@@ -38,6 +39,8 @@ unsafe extern "C" {
     pub(crate) fn mos_begun() -> *const c_char;
     pub(crate) fn mos_resized(cx: *mut c_void, size: Size);
     pub(crate) fn mos_mounted() -> bool;
+    pub(crate) fn mos_item_around(frame: *mut c_void, item: *mut Item) -> bool;
+    pub(crate) fn mos_node_after(frame: *mut c_void, pos: u32) -> u32;
     pub(crate) fn mos_finished(op: *mut Op, result: *mut c_void);
     pub(crate) fn mos_wake_at() -> f64;
     pub(crate) fn mos_wake(now: f64);
@@ -365,6 +368,8 @@ mod stand_ins {
         mos_begun() -> *const c_char;
         mos_resized(*mut c_void, Size);
         mos_mounted() -> bool;
+        mos_item_around(*mut c_void, *mut Item) -> bool;
+        mos_node_after(*mut c_void, u32) -> u32;
         mos_finished(*mut Op, *mut c_void);
         mos_wake_at() -> f64;
         mos_wake(f64);
