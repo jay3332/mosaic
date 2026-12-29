@@ -1628,6 +1628,11 @@ fn screens_that_stay_on() {
 }
 
 #[test]
+fn what_the_system_opens() {
+    check("opened.mos", include_str!("library/opened.mos"), "");
+}
+
+#[test]
 fn messages_at_a_time() {
     check("later.mos", include_str!("library/later.mos"), "");
 }

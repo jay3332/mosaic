@@ -114,6 +114,17 @@ pub(super) const TABLE: &Table = &[
     ),
     ("testview.hold", Now(hold)),
     ("testview.matches_picture", Now(matches_picture)),
+    (
+        "testview.open",
+        Now(|cx, a| cx.open(window(&a[0]), a[1].as_str()).map(Value::from)),
+    ),
+    (
+        "testview.open_files",
+        Now(|cx, a| {
+            cx.open_files(window(&a[0]), a[1].clone())
+                .map(|()| Value::Void)
+        }),
+    ),
     ("testview.press", Now(press)),
     (
         "testview.press_text",

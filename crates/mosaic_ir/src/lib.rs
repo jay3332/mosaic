@@ -664,6 +664,14 @@ impl App {
     pub fn is_once(&self) -> bool {
         self.once.unwrap_or(!self.schemes.is_empty())
     }
+
+    /// The place that one of the program's own addresses leads to: `/lists/7` for `todo:/lists/7`. It is always one of
+    /// [`mosaic_abi::Address::Inside`].
+    pub fn place_of(&self, address: &str) -> Option<String> {
+        let schemes = self.schemes.iter().map(String::as_str);
+        let place = mosaic_abi::Address::of_program(address, schemes)?;
+        Some(format!("/{place}"))
+    }
 }
 
 /// `FileType("To-do list", endings: ["todo"], mime: "application/x-todo")`: a kind of file that a program opens.

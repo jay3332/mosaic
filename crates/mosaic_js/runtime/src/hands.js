@@ -844,6 +844,27 @@ export const wantsToClose = view => {
   rest();
   return !told.length;
 };
+/**
+ * `view.open(address)`: the system opens an address of the program, which has these schemes, and `go` tells the program the place. Whether there is one.
+ * The rule is `Address::of_program` in `mosaic_abi`.
+ */
+export const openAddress = (view, address, schemes, go) => {
+  using(view);
+  rest();
+  const text = address.replace(/^ +| +$/g, ''), lower = scheme => scheme.replace(/[A-Z]/g, letter => letter.toLowerCase());
+  const [, scheme, place = ''] = /^([^:\0-\x1f\x7f-\x9f]*):\/*([^\/\\\0-\x1f\x7f-\x9f][^\0-\x1f\x7f-\x9f]*)?$/.exec(text) || [];
+  if (!go || scheme == null || !schemes.includes(lower(scheme)) || new TextEncoder().encode(text).length > 65536) return false;
+  turn(go, view._root, '/' + place);
+  rest();
+  return true;
+};
+/** `view.open_files(paths)`: the system opens files with the program. */
+export const openFiles = (view, paths, go) => {
+  using(view);
+  rest();
+  if (go) turn(go, view._root, paths);
+  rest();
+};
 export const hideWindow = view => {
   using(view);
   turn(seeWindow, view, false);

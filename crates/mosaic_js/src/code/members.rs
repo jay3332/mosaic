@@ -69,6 +69,12 @@ impl Facts {
                         self.1.read.insert((*service, *i));
                     }
                     ExprKind::Background(..) => self.1.has_works = true,
+                    ExprKind::Call(id, ..) if opens(self.0, *id).is_some() => {
+                        let all = opens(self.0, *id).into_iter().flatten();
+                        self.1
+                            .called
+                            .extend(all.filter_map(|what| what.find(self.0)));
+                    }
                     ExprKind::Call(id, _, args) if is_member_call(self.0, *id, args) => {
                         self.1.held_funcs.insert(*id);
                     }
@@ -95,6 +101,23 @@ impl Facts {
             (search.1.held_cells).extend(cells_of_test_clock(program));
         }
         search.1
+    }
+}
+
+/// What `view.open` and `view.open_files` in a test call in the program, the first one that it has.
+pub(super) fn opens(program: &Program, id: FuncId) -> Option<&'static [FromOutside]> {
+    let FuncBody::Intrinsic(name) = &program.funcs[id].body else {
+        return None;
+    };
+    opened_by(&mosaic_ir::intrinsics::normalized(name.as_str()))
+}
+
+/// The same for the name of the library function.
+pub(super) fn opened_by(name: &str) -> Option<&'static [FromOutside]> {
+    match name {
+        "testview.open" => Some(&[FromOutside::Arrive, FromOutside::Push]),
+        "testview.open_files" => Some(&[FromOutside::ArriveFiles]),
+        _ => None,
     }
 }
 

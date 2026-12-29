@@ -179,14 +179,49 @@ impl Runtime {
         true
     }
 
-    /// Shows a place in the program, such as `/notes/7`: somebody has followed a link to it from outside. False if the address isn't one of a
-    /// place, or the program has no routes. Links in the program do this by themselves.
+    /// Shows a place in the program: somebody has followed a link to it from outside, to `/notes/7` or to an address with a scheme of the app. False
+    /// if the address isn't one of a place, or the program has no routes. Links in the program do this by themselves.
     pub fn open_place(&mut self, address: &str) -> bool {
-        let Some(Address::Inside(path)) = Address::read(address) else {
+        let path = match Address::read(address) {
+            Some(Address::Inside(path)) => Some(path.to_owned()),
+            _ => self.own_place(address),
+        };
+        let Some(path) = path else {
             return false;
         };
         self.enter();
-        self.call_from_outside(FromOutside::Push, 0, &mut [Value::Str(path.into())])
+        self.arrive(0, &path)
+    }
+
+    /// The place that an address with a scheme of the app leads to.
+    fn own_place(&self, address: &str) -> Option<String> {
+        self.program.app.as_ref()?.place_of(address)
+    }
+
+    fn arrive(&mut self, window: u32, path: &str) -> bool {
+        [FromOutside::Arrive, FromOutside::Push]
+            .into_iter()
+            .any(|what| self.call_from_outside(what, window, &mut [Value::Str(path.into())]))
+    }
+
+    /// `view.open(address)` in a test.
+    pub(crate) fn open_in_test(&mut self, window: u32, address: &str) -> Result<bool, Trap> {
+        self.leave_test()?;
+        self.run_until_idle()?;
+        let Some(path) = self.own_place(address) else {
+            return Ok(false);
+        };
+        let is_place = self.arrive(window, &path);
+        self.run_until_idle()?;
+        Ok(is_place)
+    }
+
+    /// `view.open_files(paths)` in a test.
+    pub(crate) fn open_files_in_test(&mut self, window: u32, paths: Value) -> Result<(), Trap> {
+        self.leave_test()?;
+        self.run_until_idle()?;
+        self.call_from_outside(FromOutside::ArriveFiles, window, &mut [paths]);
+        self.run_until_idle()
     }
 
     /// This place has other clocks now: the person went to another time zone, or chose one. What shows the time of clocks follows.
