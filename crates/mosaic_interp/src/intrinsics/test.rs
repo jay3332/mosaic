@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mosaic_abi::{Interaction, NodeKind, Role, Tristate};
 use mosaic_paint::{Pixmap, Renderer};
-use mosaic_scene::{DropItem, Modifiers, NamedKey, NodeId, Point, Scene, Size};
+use mosaic_scene::{DropItem, FileEntry, Modifiers, NamedKey, NodeId, Point, Scene, Size};
 
 use super::Intrinsic::Now;
 use super::Table;
@@ -257,15 +257,21 @@ fn drop_item(value: &Value) -> DropItem {
     let Value::Enum(case, parts) = value else {
         unreachable!("{value:?} instead of a DropItem");
     };
-    let parts = parts.as_slice();
-    let text = parts[0].as_str().clone();
-    match case {
-        0 => DropItem::Text(text),
-        _ => DropItem::File {
-            name: text,
-            data: parts[1].as_list().to_bytes().as_ref().into(),
-        },
+    let part = &parts.as_slice()[0];
+    if *case == 0 {
+        return DropItem::Text(part.as_str().clone());
     }
+    let file = part.as_struct();
+    DropItem::File(FileEntry {
+        path: file[0].as_str().clone(),
+        name: file[1].as_str().clone(),
+        size: file[2].as_int().max(0).cast_unsigned(),
+        changed: file[3]
+            .clone()
+            .into_option()
+            .map(|at| at.as_struct()[0].as_float()),
+        is_folder: file[4].as_bool(),
+    })
 }
 
 /// Uses the keyboard in a window.

@@ -1,12 +1,10 @@
 //! Recordings as JSON. Numbers are exact.
 
-use std::rc::Rc;
-
 use mosaic_abi::Role;
 use mosaic_base::json::Json;
 use mosaic_base::{Symbol, obj};
 use mosaic_scene::{
-    AssistAction, Button, DropItem, Input, Key, Modifiers, NodeId, Point, PointerAction,
+    AssistAction, Button, DropItem, FileEntry, Input, Key, Modifiers, NodeId, Point, PointerAction,
     PointerKind, Size, Str,
 };
 
@@ -67,6 +65,29 @@ fn text(json: &Json) -> Option<Str> {
 
 fn string(json: &Json) -> Option<String> {
     json.as_str().map(str::to_owned)
+}
+
+fn file_entry(file: &FileEntry) -> Json {
+    list([
+        (&*file.path).into(),
+        (&*file.name).into(),
+        num(file.size as f64),
+        file.changed.map_or(Json::Null, num),
+        file.is_folder.into(),
+    ])
+}
+
+fn read_file_entry(json: &Json) -> Option<FileEntry> {
+    let [path, name, size, changed, is_folder] = json.as_arr()? else {
+        return None;
+    };
+    Some(FileEntry {
+        path: text(path)?,
+        name: text(name)?,
+        size: read_num(size)? as u64,
+        changed: read_num(changed),
+        is_folder: is_folder.as_bool()?,
+    })
 }
 
 fn point(at: Point) -> Json {

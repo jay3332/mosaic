@@ -13,6 +13,8 @@ use mosaic_base::FileId;
 use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
 
+pub use mosaic_scene::FileEntry;
+
 pub use memory::{Files, Memory};
 pub(crate) use pictures::enlarged;
 pub use pictures::{
@@ -203,6 +205,17 @@ pub enum Request {
     },
     /// Reads a file. The answer is [`Answer::Bytes`].
     ReadFile(Str),
+    /// Reads a part of a file. The answer is [`Answer::Bytes`], and empty behind the end.
+    ReadPart {
+        /// Where.
+        path: Str,
+        /// The first byte. Below 0 it is 0.
+        from: i64,
+        /// The one behind the last.
+        to: i64,
+        /// Up to the last line break in it, or up to the next one when there is none.
+        whole_lines: bool,
+    },
     /// Writes a file. The answer is [`Answer::Done`].
     WriteFile {
         /// Where.
@@ -211,16 +224,42 @@ pub enum Request {
         data: Vec<u8>,
         /// Without this, a file that is there stays, and the answer is [`FileFailure::AlreadyExists`].
         overwrite: bool,
+        /// What the clock of the program shows, in ms since 1970, for files that aren't on a disk.
+        time: f64,
+    },
+    /// Writes at the end of a file, or makes it. The answer is [`Answer::Done`].
+    AppendFile {
+        /// Where.
+        path: Str,
+        /// What is new.
+        data: Vec<u8>,
+        /// As for [`Request::WriteFile`].
+        time: f64,
+    },
+    /// Makes a folder, moves or copies. The answer is [`Answer::Done`]. Nothing is overwritten.
+    AlterFiles {
+        /// Which of these.
+        how: Alteration,
+        /// The folder that is made, or what is moved or copied.
+        from: Str,
+        /// Its new place.
+        to: Str,
+        /// As for [`Request::WriteFile`].
+        time: f64,
     },
     /// Removes a file. The answer is [`Answer::Done`].
     RemoveFile(Str),
     /// Waits until somebody else has changed a file. The answer is [`Answer::Changed`]. What the program itself writes isn't a change, and
     /// one between two of these isn't lost: compare with how the file was when the program read or wrote it last.
     FileChanged(Str),
+    /// Waits until a file has another size, or was changed at another time. The answer is [`Answer::Changed`].
+    FileDiffers(Str, u64, Option<f64>),
     /// The same for a text that is kept, with [`Platform::stored`] and [`Platform::store`].
     StoredChanged(Str),
-    /// Names of what is in a folder. The answer is [`Answer::Names`].
-    ListFolder(Str),
+    /// What is at a path. The answer is [`Answer::Entry`].
+    Entry(Str),
+    /// What is in a folder, by name. The answer is [`Answer::Entries`].
+    Entries(Str),
     /// Lets the person choose files. The answer is [`Answer::Files`].
     ChooseFiles {
         /// Endings, or none for all files.
@@ -228,6 +267,10 @@ pub enum Request {
         /// More than one can be chosen.
         many: bool,
     },
+    /// Lets the person choose a folder. The answer is [`Answer::Files`] with one or none.
+    ChooseFolder,
+    /// Lets the person choose where a file with this name is to be. The answer is [`Answer::Files`] with one or none.
+    ChoosePlace(Str),
     /// Lets the person choose where to save. The answer is [`Answer::Agreed`].
     SaveAs(Str, Vec<u8>),
     /// Asks whether messages of the system may be shown. The answer is [`Answer::Agreed`].
@@ -275,10 +318,12 @@ pub enum Answer {
     Done(Result<(), FileFailure>),
     /// Somebody else has changed what was waited for.
     Changed,
-    /// Names in a folder.
-    Names(Result<Vec<Str>, FileFailure>),
-    /// Files that were chosen: names, media types and contents.
-    Files(Vec<(Str, Str, Vec<u8>)>),
+    /// What is at a path.
+    Entry(Result<FileEntry, FileFailure>),
+    /// What is in a folder.
+    Entries(Result<Vec<FileEntry>, FileFailure>),
+    /// Files, folders or places that were chosen.
+    Files(Vec<FileEntry>),
     /// Whether it happened, and the person didn't change their mind.
     Agreed(bool),
     /// What became of something that was to be shared.
@@ -287,6 +332,17 @@ pub enum Answer {
     Text(Option<Str>),
     /// What a foreign function gave, as for [`Platform::foreign`].
     Foreign(Result<Value, Trap>),
+}
+
+/// What [`Request::AlterFiles`] does, in the order of the numbers that the library has for it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Alteration {
+    /// Makes a folder, and those above it.
+    MakeFolder,
+    /// Gives something another path.
+    Move,
+    /// Gives it a second one, with everything that is in it.
+    Copy,
 }
 
 /// How sharing ended, in the order of the cases of the library's `ShareResult`.

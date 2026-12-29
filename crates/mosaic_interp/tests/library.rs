@@ -1352,6 +1352,13 @@ fn answers() {
     check("answers.mos", include_str!("library/answers.mos"), ANSWERS);
 }
 
+/// The C and JavaScript of the same tests print the same: `blocks.rs` of `mosaic_c`, `views.rs` of `mosaic_js`.
+#[test]
+fn disk() {
+    let printed = include_str!("library/disk.txt");
+    check("disk.mos", include_str!("library/disk.mos"), printed);
+}
+
 const VIEWS: &str = "A form, heading level 1\nName, text field, Ada!\nSure, checkbox, checked\nSave, button\nclicks: 0\npainted";
 
 #[test]

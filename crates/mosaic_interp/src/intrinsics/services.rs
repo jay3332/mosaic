@@ -2,7 +2,9 @@
 
 use super::Intrinsic::{Later, Now};
 use super::{Finish, Table, Wait};
-use crate::platform::{Answer, FileFailure, HttpFailure, HttpResponse, Request};
+use crate::platform::{
+    Alteration, Answer, FileEntry, FileFailure, HttpFailure, HttpResponse, Request,
+};
 use crate::runtime::FocusWish;
 use crate::{Cx, Map, Str, Trap, Value};
 
@@ -52,15 +54,19 @@ pub(super) const TABLE: &Table = &[
         "clipboard.write_text",
         Later(|cx, a| Ok(Wait::Done(cx.platform().copy_text(a[0].as_str()).into()))),
     ),
-    (
-        "files.changed",
-        Later(|_, a| wait(Request::FileChanged(path(a)), changed)),
-    ),
+    ("files.alter", Later(alter)),
+    ("files.append", Later(append)),
     ("files.choose", Later(choose)),
+    ("files.differs", Later(differs)),
     (
-        "files.list",
-        Later(|_, a| wait(Request::ListFolder(path(a)), names)),
+        "files.entries",
+        Later(|_, a| wait(Request::Entries(path(a)), entries)),
     ),
+    (
+        "files.entry",
+        Later(|_, a| wait(Request::Entry(path(a)), entry)),
+    ),
+    ("files.pick", Later(pick)),
     (
         "files.read",
         Later(|_, a| wait(Request::ReadFile(path(a)), text_of_file)),
@@ -69,6 +75,7 @@ pub(super) const TABLE: &Table = &[
         "files.read_bytes",
         Later(|_, a| wait(Request::ReadFile(path(a)), bytes_of_file)),
     ),
+    ("files.read_part", Later(read_part)),
     (
         "files.remove",
         Later(|_, a| wait(Request::RemoveFile(path(a)), nothing)),
@@ -79,9 +86,12 @@ pub(super) const TABLE: &Table = &[
     ),
     (
         "files.write",
-        Later(|_, a| write(a, a[1].as_str().as_bytes().to_vec())),
+        Later(|cx, a| write(cx, a, a[1].as_str().as_bytes().to_vec())),
     ),
-    ("files.write_bytes", Later(|_, a| write(a, bytes(&a[1])))),
+    (
+        "files.write_bytes",
+        Later(|cx, a| write(cx, a, bytes(&a[1]))),
+    ),
     ("focus.back", act!(|cx, _a| cx.focus(FocusWish::Back))),
     ("focus.clear", act!(|cx, _a| cx.focus(FocusWish::Clear))),
     (
@@ -139,11 +149,12 @@ fn wait(request: Request, finish: Finish) -> Result<Wait> {
     Ok(Wait::Operation(request, finish))
 }
 
-fn write(args: &[Value], data: Vec<u8>) -> Result<Wait> {
+fn write(cx: &mut Cx<'_>, args: &[Value], data: Vec<u8>) -> Result<Wait> {
     let request = Request::WriteFile {
         path: path(args),
         data,
         overwrite: args[2].as_bool(),
+        time: super::core::time(cx),
     };
     wait(request, nothing)
 }
@@ -300,15 +311,41 @@ fn changed(_: &mut Cx<'_>, answer: Answer) -> Result {
     }
 }
 
-fn names(_: &mut Cx<'_>, answer: Answer) -> Result {
-    let Answer::Names(answer) = answer else {
+/// A `File` of the library.
+pub(crate) fn file_value(file: FileEntry) -> Value {
+    let changed = file.changed.map(|ms| Value::structure([Value::Float(ms)]));
+    Value::structure([
+        file.path.into(),
+        file.name.into(),
+        Value::Int(file.size.try_into().unwrap_or(i64::MAX)),
+        Value::option(changed),
+        file.is_folder.into(),
+    ])
+}
+
+fn file_list(files: Vec<FileEntry>) -> Value {
+    Value::list(files.into_iter().map(file_value).collect())
+}
+
+fn entry(_: &mut Cx<'_>, answer: Answer) -> Result {
+    let Answer::Entry(answer) = answer else {
         wrong(&answer)
     };
-    file(answer, |names| {
-        Ok(Value::ok(Value::list(
-            names.into_iter().map(Value::Str).collect(),
-        )))
-    })
+    file(answer, |entry| Ok(Value::ok(file_value(entry))))
+}
+
+fn entries(_: &mut Cx<'_>, answer: Answer) -> Result {
+    let Answer::Entries(answer) = answer else {
+        wrong(&answer)
+    };
+    file(answer, |entries| Ok(Value::ok(file_list(entries))))
+}
+
+fn chosen(_: &mut Cx<'_>, answer: Answer) -> Result {
+    match answer {
+        Answer::Files(files) => Ok(file_list(files)),
+        other => wrong(&other),
+    }
 }
 
 fn agreed(_: &mut Cx<'_>, answer: Answer) -> Result {
@@ -332,16 +369,63 @@ fn choose(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
         .map(|ending| ending.as_str().clone())
         .collect();
     let many = args[1].as_bool();
-    wait(Request::ChooseFiles { types, many }, |_, answer| {
-        let Answer::Files(files) = answer else {
-            wrong(&answer)
-        };
-        // The case `file(name, data)` of `DropItem`.
-        let files = files
-            .into_iter()
-            .map(|(name, _, data)| Value::case(1, [name.into(), Value::bytes(data)]));
-        Ok(Value::list(files.collect()))
-    })
+    wait(Request::ChooseFiles { types, many }, chosen)
+}
+
+/// `files.choose_folder` and `files.choose_place`
+fn pick(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+    let request = if args[1].as_bool() {
+        Request::ChooseFolder
+    } else {
+        Request::ChoosePlace(path(args))
+    };
+    wait(request, chosen)
+}
+
+fn read_part(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+    let request = Request::ReadPart {
+        path: path(args),
+        from: args[1].as_int(),
+        to: args[2].as_int(),
+        whole_lines: args[3].as_bool(),
+    };
+    wait(request, bytes_of_file)
+}
+
+fn append(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+    let request = Request::AppendFile {
+        path: path(args),
+        data: bytes(&args[1]),
+        time: super::core::time(cx),
+    };
+    wait(request, nothing)
+}
+
+/// `files.make_folder`, `move` and `copy`
+fn alter(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+    let request = Request::AlterFiles {
+        how: match args[0].as_int() {
+            0 => Alteration::MakeFolder,
+            1 => Alteration::Move,
+            _ => Alteration::Copy,
+        },
+        from: args[1].as_str().clone(),
+        to: args[2].as_str().clone(),
+        time: super::core::time(cx),
+    };
+    wait(request, nothing)
+}
+
+/// `files.changed`
+fn differs(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+    let request = if args[1].as_bool() {
+        let (size, time) = (args[2].as_int(), args[3].as_float());
+        let time = time.is_finite().then_some(time);
+        Request::FileDiffers(path(args), size.max(0).cast_unsigned(), time)
+    } else {
+        Request::FileChanged(path(args))
+    };
+    wait(request, changed)
 }
 
 fn notify(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {

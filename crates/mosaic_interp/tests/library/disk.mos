@@ -1,0 +1,187 @@
+//! What `files` does with folders and parts of files, in the world of a test and with a `TestFiles`.
+
+func text(part: Result<Bytes, FileError>) -> string = match part {
+  case ok(data) => string.from_bytes(data) ?? "?"
+  case error(e) => why(e)
+}
+
+func done(result: Result<void, FileError>) -> string = match result {
+  case ok => "ok"
+  case error(e) => why(e)
+}
+
+func why(e: FileError) -> string = match e {
+  case not_found => "not found"
+  case denied => "denied"
+  case failed(_) => "failed"
+  case already_exists => "already there"
+}
+
+func about(file: File) -> string {
+  let time = file.changed.map(at => " at ${at.ms}") ?? ""
+  return if file.is_folder { "${file.path}/" } else { "${file.path} ${file.size / 1b}$time" }
+}
+
+func inside(entries: Result<List<File>, FileError>) -> string = match entries {
+  case ok(all) => all.map(about).join(", ")
+  case error(e) => why(e)
+}
+
+/// The same for whatever stands in for the disk.
+component Uses {
+  consume files
+  state log: List<string> = []
+  func say(what: string, result: string) { log.push("$what: [$result]") }
+
+  async func parts() {
+    await files.write("log/a.txt", "one\ntwö\nthree")
+    say("start", text(await files.read_part("log/a.txt", to: 5b)))
+    say("lines", text(await files.read_part("log/a.txt", to: 5b, whole_lines: true)))
+    say("longer line", text(await files.read_part("log/a.txt", from: 4b, to: 5b, whole_lines: true)))
+    say("no last break", text(await files.read_part("log/a.txt", from: 9b, to: 11b, whole_lines: true)))
+    say("half a letter", text(await files.read_part("log/a.txt", from: 4b, to: 7b)))
+    say("more than there is", text(await files.read_part("log/a.txt", from: 9b, to: 1gb)))
+    say("behind the end", text(await files.read_part("log/a.txt", from: 5gb, to: 6gb)))
+    say("nothing", text(await files.read_part("log/a.txt", from: 5b, to: 5b)))
+    say("backwards", text(await files.read_part("log/a.txt", from: 5b, to: 2b)))
+    say("too much", text(await files.read_part("log/a.txt", to: 3gb)))
+    say("a folder", text(await files.read_part("log", to: 3b)))
+    say("not there", text(await files.read_part("log/b.txt", to: 3b)))
+    await files.write("empty", "")
+    say("empty", text(await files.read_part("empty", to: 3b, whole_lines: true)))
+  }
+
+  async func append() {
+    say("new", done(await files.append("log/more/b.txt", "é".to_bytes())))
+    say("again", done(await files.append("log/more/b.txt", "!".to_bytes())))
+    say("a folder", done(await files.append("log", "!".to_bytes())))
+    say("in a file", done(await files.append("log/more/b.txt/c", "!".to_bytes())))
+    say("then", (await files.read("log/more/b.txt")).or("?"))
+  }
+
+  async func look() {
+    await files.write("a/two.txt", "22")
+    await files.write("a/One.txt", "1")
+    await files.make_folder("a/b/c")
+    say("top", inside(await files.entries(".")))
+    say("folder", inside(await files.entries("a")))
+    say("with a slash", inside(await files.entries("a/")))
+    say("empty", inside(await files.entries("a/b/c")))
+    say("a file", inside(await files.entries("a/two.txt")))
+    say("not there", inside(await files.entries("nowhere")))
+    say("file", (await files.entry("a/../a/two.txt")).map(about).or("?"))
+    say("name", (await files.entry("a/../a/two.txt")).map(file => file.name).or("?"))
+    say("its folder", (await files.entry("a/b/")).map(file => "${file.name} ${about(file)}").or("?"))
+    say("not there", if (await files.entry("a/x")).value == none { "none" } else { "?" })
+    say("in a file", if (await files.entry("a/two.txt/x")).value == none { "none" } else { "?" })
+  }
+
+  async func change() {
+    await files.write("a/b/one.txt", "1")
+    await files.write("other.txt", "2")
+    say("folder that is there", done(await files.make_folder("a/b")))
+    say("folder like a file", done(await files.make_folder("other.txt")))
+    say("folder in a file", done(await files.make_folder("other.txt/x")))
+    say("move over", done(await files.move("other.txt", "a/b/one.txt")))
+    say("move to the same", done(await files.move("other.txt", "other.txt")))
+    say("move nothing", done(await files.move("nothing", "new")))
+    say("move into itself", done(await files.move("a", "a/b/new/a")))
+    say("move into itself in another way", done(await files.move("a/b", "a/../a/b/c")))
+    say("copy over", done(await files.copy("a", "other.txt")))
+    say("copy to the same", done(await files.copy("other.txt", "./other.txt")))
+    say("copy into itself", done(await files.copy("a", "a/copy")))
+    say("copy nothing", done(await files.copy("nothing", "new")))
+    say("nothing has changed", "${inside(await files.entries("."))}, ${inside(await files.entries("a/b"))}")
+    say("copy", done(await files.copy("a", "x/copy")))
+    say("move", done(await files.move("a/b", "x/moved")))
+    say("a", inside(await files.entries("a")))
+    say("x", inside(await files.entries("x")))
+    say("both", (await files.read("x/copy/b/one.txt")).or("?") + (await files.read("x/moved/one.txt")).or("?"))
+    say("a similar name", done(await files.copy("x/moved", "x/moved2")))
+    say("remove", done(await files.remove("x/moved/one.txt")))
+    say("its folder", inside(await files.entries("x/moved")))
+  }
+
+  Button("parts", on click => parts())
+  Button("append", on click => append())
+  Button("look", on click => look())
+  Button("change", on click => change())
+  for line in log { Text(line) }
+}
+
+test "parts of files" {
+  let view = render Uses()
+  view.find(.button, "parts").click()
+  let other = render Uses() with { files: TestFiles() }
+  other.find(.button, "parts").click()
+  expect other.text == view.text
+  print(view.text)
+}
+
+test "writing at the end" {
+  let view = render Uses()
+  view.find(.button, "append").click()
+  let other = render Uses() with { files: TestFiles() }
+  other.find(.button, "append").click()
+  expect other.text == view.text
+  print(view.text)
+}
+
+test "what is in folders" {
+  let view = render Uses()
+  view.find(.button, "look").click()
+  let other = render Uses() with { files: TestFiles() }
+  other.find(.button, "look").click()
+  expect other.text == view.text
+  print(view.text)
+}
+
+test "moving and copying" {
+  let view = render Uses()
+  view.find(.button, "change").click()
+  let other = render Uses() with { files: TestFiles() }
+  other.find(.button, "change").click()
+  expect other.text == view.text
+  print(view.text)
+}
+
+/// Follows a file as a program for logs does.
+component Follows {
+  property since: File? = none
+  consume files
+  state said = "waits"
+  mount { await files.changed("a.log", since: since); said = "changed" }
+  Text(said)
+}
+
+test "a file that another program changes" {
+  let files = TestFiles(["a.log": "one".to_bytes()], chosen: ["a.log", "new.txt", "."])
+  let since = (await files.entry("a.log")).value
+  let view = render Follows() with { files }
+  let other = render Follows(since: since) with { files }
+  expect view.text == "waits" && other.text == "waits"
+  await files.append("a.log", "!".to_bytes())
+  expect view.text == "waits" && other.text == "changed"
+  files.change("a.log", none)
+  expect view.text == "changed"
+}
+
+test "what somebody chooses" {
+  let all = TestFiles(["a.txt": [], "b/c.txt": [1]], chosen: ["b", "b/c.txt", "new.txt", "a.txt"])
+  expect (await all.choose()).map(about) == ["b/c.txt 1 at 0"]
+  expect (await all.choose(many: true)).map(file => file.path) == ["b/c.txt", "a.txt"]
+  expect (await all.choose_folder())?.path == "b"
+  expect (await all.choose_place("x.txt"))?.path == "new.txt"
+  let nobody = TestFiles()
+  expect (await nobody.choose()).is_empty && await nobody.choose_folder() == none
+  // Nobody is there to choose, without a service for it.
+  expect (await files.choose()).is_empty && await files.choose_place("x.txt") == none
+}
+
+test "a file that is different by now" {
+  await files.write("a.log", "one")
+  let before = (await files.entry("a.log")).value
+  await files.append("a.log", "!".to_bytes())
+  await files.changed("a.log", since: before)
+  expect (await files.entry("a.log")).value?.size == 4b
+}

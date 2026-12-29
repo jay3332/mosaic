@@ -104,13 +104,7 @@ fn input_can_be_read_again() {
         Input::DragOver(Some(position)),
         Input::Drop {
             position,
-            items: vec![
-                DropItem::Text(name.clone()),
-                DropItem::File {
-                    name: name.clone(),
-                    data: Rc::from([1, 255]),
-                },
-            ],
+            items: vec![DropItem::Text(name.clone()), DropItem::File(file())],
         },
         Input::Paste(name.clone()),
         assist(AssistAction::Press),
@@ -118,6 +112,16 @@ fn input_can_be_read_again() {
     ];
     for one in &all {
         same(one, input, read_input);
+    }
+}
+
+fn file() -> FileEntry {
+    FileEntry {
+        path: Str::new("a/b.txt"),
+        name: Str::new("b.txt"),
+        size: 5_000_000_000,
+        changed: Some(1.7e12 + 0.25),
+        is_folder: false,
     }
 }
 
@@ -138,8 +142,14 @@ fn answers_can_be_read_again() {
         Answer::Bytes(Err(FileFailure::NotFound)),
         Answer::Done(Err(FileFailure::AlreadyExists)),
         Answer::Done(Ok(())),
-        Answer::Names(Ok(vec![text("a")])),
-        Answer::Files(vec![(text("a"), text("b"), vec![1])]),
+        Answer::Entry(Err(FileFailure::Denied)),
+        Answer::Entry(Ok(file())),
+        Answer::Entries(Ok(vec![file()])),
+        Answer::Files(vec![FileEntry {
+            changed: None,
+            is_folder: true,
+            ..file()
+        }]),
         Answer::Agreed(true),
         Answer::Shared(Sharing::Copied),
         Answer::Changed,

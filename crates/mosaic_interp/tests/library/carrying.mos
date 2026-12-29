@@ -209,7 +209,7 @@ component Inbox {
 
 func name_of(item: DropItem) -> string = match item {
   case text(t) => t
-  case file(name, data) => "$name ${data.count}"
+  case file(file) => "${file.name} ${file.size / 1b}"
 }
 
 test "keys and grips move cards" {
@@ -287,7 +287,7 @@ test "files and text from other programs" {
   box.drop([.text("lost")])
   expect view.by_id("found").text == ""
   view.find(.button, "Open").click()
-  box.drop([.text("hello"), .file(name: "a.txt", data: "abc".to_bytes())])
+  box.drop([.text("hello"), .file(File("some/a.txt", "a.txt", 3b))])
   expect view.by_id("found").text == "hello a.txt 3"
   view.by_id("task").drag(to: box)
   expect view.by_id("found").text == "hello a.txt 3task"
