@@ -4558,3 +4558,15 @@ theme T { color: { a = #ffffff, b = #000000 }, space ={ sm = 4px } }
     fix (Certain): write `;`
 ---
 theme T { color { a = #ffffff, b = #000000 }; space { sm = 4px } }
+
+=== key paths from Swift, and a `\` at the end of a line
+const a = xs.map(\.count)
+const b = xs.map(\Track.album.title, 1)
+const c = 1 \
+  + 2
+const d = xs.map(\x -> x)
+---
+
+=== a function inside a function that changes what it is given
+func f() { func add(mutating x: int) { x += 1 }  add(&n) }
+---

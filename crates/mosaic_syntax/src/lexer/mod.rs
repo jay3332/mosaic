@@ -687,10 +687,21 @@ impl Lexer<'_> {
             diagnostic = diagnostic.fix(FixStatus::Certain, "write `!`", span, "!");
         } else if c == '~' {
             diagnostic = diagnostic.note("`!x` flips every bit of a whole number `x`.");
+        } else if c == '\\'
+            && let Some((of, member)) = key_path(&self.text[self.pos..])
+        {
+            let read = &self.text[self.pos + of..self.pos + member];
+            let text = format!("x => x{read}");
+            let whole = self.span(start, self.pos + member);
+            diagnostic = diagnostic.fix(FixStatus::Likely, format!("write `{text}`"), whole, text);
         } else if c == '\\' {
-            diagnostic = diagnostic.note(
-                "A statement continues on the next line when that line starts with an operator.",
-            );
+            let rest = &self.text[self.pos..];
+            let rest = rest.split(['\r', '\n']).next().unwrap_or("").trim_start();
+            diagnostic = diagnostic.note(if rest.is_empty() || rest.starts_with("//") {
+                "A statement continues on the next line when that line starts with an operator."
+            } else {
+                "A function without a name is written `x => x.count`."
+            });
         } else {
             diagnostic = diagnostic.fix(FixStatus::Likely, "remove it", span, "");
         }
@@ -708,6 +719,26 @@ fn memchr_newline(bytes: &[u8], from: usize) -> usize {
         .iter()
         .position(|b| *b == b'\n')
         .map_or(bytes.len(), |i| from + i)
+}
+
+/// `P.count` after the `\` of a key path from Swift: where `.count` starts and ends.
+fn key_path(text: &str) -> Option<(usize, usize)> {
+    let name_end = |from: usize| {
+        let rest = &text[from..];
+        let end = rest.find(|c: char| !c.is_alphanumeric() && c != '_');
+        from + end.unwrap_or(rest.len())
+    };
+    let of = match text.starts_with(char::is_uppercase) {
+        true => name_end(0),
+        false => 0,
+    };
+    let mut end = of;
+    while text[end..].starts_with('.')
+        && text[end + 1..].starts_with(|c: char| c.is_lowercase() || c == '_')
+    {
+        end = name_end(end + 1);
+    }
+    (end > of).then_some((of, end))
 }
 
 #[cfg(test)]

@@ -417,6 +417,8 @@ impl<'a> Body<'_, 'a> {
             diagnostic = diagnostic.note(format!(
                 "it gets one tuple with {parts} parts, and {parts} parameters take it apart"
             ));
+        } else if given == 2 && wanted == 1 {
+            diagnostic = self.sorted_by_two(diagnostic, l, span);
         } else if given < wanted {
             let mut names: Vec<&str> = l
                 .params

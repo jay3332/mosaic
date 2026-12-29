@@ -7,7 +7,7 @@ use mosaic_syntax::token::TokenKind;
 
 use crate::checker::Checker;
 use crate::hash::{Map, Set};
-use crate::text::is_inside;
+use crate::text::{is_inside, list_of_names};
 
 /// How many places one diagnostic points to, besides its own.
 const MOST_PLACES: usize = 5;
@@ -224,6 +224,7 @@ impl<'a> Checker<'a> {
 
     /// Leaves out what only follows from something else, adds what the parser found, and sorts by place.
     pub fn finish_diagnostics(&mut self) {
+        let changes = self.changes_in_local_functions();
         let confused = self.broken.confused();
         let partial = self.partly_checked();
         let lost = self.without_items();
@@ -276,7 +277,17 @@ impl<'a> Checker<'a> {
         }
         for file in self.project.files() {
             let parsed = self.parsed(file);
-            self.diagnostics.extend(parsed.diagnostics.iter().cloned());
+            for diagnostic in &parsed.diagnostics {
+                let own = changes.iter().filter(|(func, _)| {
+                    diagnostic.code == "syntax.local_function"
+                        && (func.file, func.start) == (diagnostic.span.file, diagnostic.span.start)
+                });
+                let own: Vec<&Label> = own.map(|(_, variable)| variable).collect();
+                self.diagnostics.push(match &own[..] {
+                    [] => diagnostic.clone(),
+                    own => local_function_with(diagnostic.span, own),
+                });
+            }
         }
         self.allow_warnings();
         // What is allowed with a reason isn't raised to an error.
@@ -287,6 +298,31 @@ impl<'a> Checker<'a> {
             .dedup_by(|a, b| a.code == b.code && a.span == b.span && a.message == b.message);
         self.once_for_each_fix();
         self.rename_uses();
+    }
+
+    /// The variables that functions inside of functions try to change, each with the place of the function: a label at the
+    /// declaration, with the name. The parser has reported these functions, so nothing else is said.
+    fn changes_in_local_functions(&mut self) -> Vec<(Span, Label)> {
+        let mut found: Vec<(Span, Label)> = Vec::new();
+        self.diagnostics.retain_mut(|d| {
+            if d.code != "lambda.captured" || d.labels.len() < 2 {
+                return true;
+            }
+            let func = d.labels.remove(1);
+            let variable = Label {
+                span: d.labels[0].span,
+                message: func.message,
+            };
+            let entry = (func.span, variable);
+            if !found.contains(&entry) {
+                found.push(entry);
+            }
+            false
+        });
+        self.diagnostics.retain(|d| {
+            d.code != "lambda.stale" || !found.iter().any(|(func, _)| is_inside(d.span, *func))
+        });
+        found
     }
 
     /// Two errors that the same change repairs are one mistake, such as a `let` that is assigned twice. The first one shows
@@ -348,6 +384,34 @@ impl<'a> Checker<'a> {
             }
         }
     }
+}
+
+/// What is said about a function inside of a function that changes these variables: as a value, it can't.
+fn local_function_with(span: Span, variables: &[&Label]) -> Diagnostic {
+    let names = list_of_names(variables.iter().map(|variable| &variable.message));
+    let first = &variables[0].message;
+    let them = if variables.len() == 1 { "it" } else { "them" };
+    let how = match first.as_str() {
+        "self" => "a `mutating func` beside this one can change it".to_owned(),
+        _ => format!(
+            "a function outside can change {them}: with a parameter `mutating {first}: …` and `&{first}` in the call, or as a `mutating func` of a struct that has {them} as {}",
+            if variables.len() == 1 {
+                "a field"
+            } else {
+                "fields"
+            }
+        ),
+    };
+    let mut diagnostic = Diagnostic::error(
+        "syntax.local_function",
+        span,
+        format!("a function inside a function is a value with its own copy of {names}, so it can't change {them}"),
+    )
+    .note(how);
+    for variable in variables {
+        diagnostic = diagnostic.label(variable.span, "the variable is outside of the function");
+    }
+    diagnostic
 }
 
 /// Directly behind the `$` of a text only one name counts: `$self.name` is `$self`, and then `.name`. So what a fix makes of

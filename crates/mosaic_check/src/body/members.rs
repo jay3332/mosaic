@@ -511,7 +511,12 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// A member of a value.
-    fn value_member(&mut self, value: Expr, object: &'a ast::Expr, name: Ident) -> Target<'a> {
+    pub(super) fn value_member(
+        &mut self,
+        value: Expr,
+        object: &'a ast::Expr,
+        name: Ident,
+    ) -> Target<'a> {
         self.members_here(name.span, &value);
         if let ExprKind::Cell(cell) = value.kind
             && let Some(target) = self.load_member(cell, name)
