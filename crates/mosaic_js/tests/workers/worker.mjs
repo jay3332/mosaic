@@ -8,7 +8,7 @@ const { parentPort, workerData } = require('node:worker_threads'), { readFileSyn
 globalThis.location = { search: workerData.search };
 globalThis.postMessage = (...all) => {
   if (!all.length) throw TypeError('1 argument required, but only 0 present');
-  parentPort.postMessage(all[0]);
+  parentPort.postMessage(...all);
 };
 for (const [name, event] of [['onmessage', 'message'], ['onmessageerror', 'messageerror']])
   Object.defineProperty(globalThis, name, { set: f => parentPort.on(event, data => f({ data })) });
@@ -34,8 +34,8 @@ export const install = folder => {
       this._thread.unref();
       seen.made++, seen.most = Math.max(seen.most, ++seen.there);
     }
-    postMessage(data) {
-      this._thread.postMessage(data);
+    postMessage(data, moved) {
+      this._thread.postMessage(data, moved);
       seen[data.length === 1 ? 'forgotten' : data.length === 2 ? 'pieces' : 'works']++;
     }
     terminate() {

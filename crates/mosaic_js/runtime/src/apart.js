@@ -71,7 +71,7 @@ export const newWorker = () => {
     // What was on the way when the worker was ended.
     else if (!job) return;
     // A piece of a long list.
-    else if (data.length === 1) (job._list ||= []).push(...data[0]);
+    else if (data.length === 1) job._list ? job._list.push(...data[0]) : job._list = data[0];
     else {
       release(own);
       job._done(data && [job._list || data[0], data[1]]);
@@ -102,7 +102,7 @@ export const give = async (own, job) => {
         args[i] = 0;
         if (!own._has.has(id)) {
           own._has.add(id);
-          for (const _ of pieces(list, job._nests, piece => own._worker.postMessage([id, piece]))) if (performance.now() - start > 4) {
+          for (const _ of pieces(list, job._nests, piece => own._worker.postMessage([id, piece], blockOf(piece)))) if (performance.now() - start > 4) {
             await new Promise(done => setTimeout(done));
             if (own._job !== job) return;
             start = performance.now();
@@ -142,12 +142,15 @@ export const dropWork = job => {
 };
 
 /** Whether a value is a list that goes in pieces, and stays in the worker. */
-export const isLong = x => Array.isArray(x) && x.length > 1000;
+export const isLong = x => (Array.isArray(x) || ArrayBuffer.isView(x)) && x.length > 1000;
+/** The memory of a copy of bytes, which goes to the other side without another copy. */
+export const blockOf = piece => ArrayBuffer.isView(piece) ? [piece.buffer] : [];
 /**
  * Posts a list in pieces that take about a millisecond each, and waits after each. Clocks of some browsers only have whole milliseconds, and a piece is given
- * to `push` as arguments, of which there can't be more than about 100,000.
+ * to `push` as arguments, of which there can't be more than about 100,000. Bytes go as a whole: a copy of a megabyte takes less than a millisecond.
  */
 export function* pieces(list, nests, post) {
+  if (ArrayBuffer.isView(list)) return post(list.slice());
   for (let i = 0, count = 100; i < list.length;) {
     const piece = list.slice(i, i += count), start = performance.now();
     if (nests) loosen(piece);
@@ -159,7 +162,7 @@ export function* pieces(list, nests, post) {
 /** Takes all owners out of a value. They can be older collections, and those would be copied too. */
 export const loosen = value => {
   const all = new Set([value]);
-  for (const x of all) if (x && typeof x === 'object') {
+  for (const x of all) if (x && typeof x === 'object' && !ArrayBuffer.isView(x)) {
     x._own &&= 0;
     (x.forEach ? x : Object.values(x)).forEach(part => { if (typeof part === 'object') all.add(part) });
   }
@@ -181,7 +184,7 @@ export const serveWorks = works => {
       long.forEach(([i, id]) => { args[i] = lists.get(id) });
       let value = works[n](...args);
       if (isLong(value)) {
-        for (const _ of pieces(value, nests, piece => postMessage([piece]))) ;
+        for (const _ of pieces(value, nests, piece => postMessage([piece], blockOf(piece)))) ;
         value = undefined;
       } else if (nests) loosen(value);
       postMessage([value, lines]);

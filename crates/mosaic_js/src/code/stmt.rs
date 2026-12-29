@@ -67,6 +67,10 @@ impl<'p> Gen<'p> {
                 } else {
                     let changes = self.is_changed(*local);
                     let found = self.value(value, Want::Keep);
+                    if changes && self.declare_growing(*local, &found) {
+                        self.at = outer;
+                        return;
+                    }
                     let name = self.local_name(*local);
                     let var = if changes {
                         self.changing_var(name)

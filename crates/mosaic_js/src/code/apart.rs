@@ -28,7 +28,7 @@ pub(crate) const ADDRESS: &str = "work.js?xxxxxxxxxxxx";
 
 /// Modules of the runtime that need no page.
 const EVERYWHERE: &[&str] = &[
-    "stop", "number", "text", "value", "color", "json", "moment", "locale",
+    "stop", "number", "text", "value", "bytes", "color", "json", "moment", "locale",
 ];
 
 /// Functions of other modules that need none either.
@@ -37,6 +37,7 @@ const ALSO: &[&str] = &["once", "print"];
 /// Names of the browser that mean the same in a worker.
 const GLOBALS: &[&str] = &[
     "Array",
+    "ArrayBuffer",
     "BigInt",
     "BigInt64Array",
     "BigUint64Array",
