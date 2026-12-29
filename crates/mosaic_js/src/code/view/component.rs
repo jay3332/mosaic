@@ -1,5 +1,7 @@
 //! Components: the function that makes an instance, by section 2 of the runtime's README.
 
+use std::collections::HashMap;
+
 use mosaic_base::{BitSet, Idx, Span};
 use mosaic_ir::{BlockId, CellId, CellKind, CompId, CompKind, View};
 
@@ -37,20 +39,11 @@ impl<'p> Gen<'p> {
                     found.insert(of.usage.comp);
                 }
             }
-            let mut goes_on = !found.is_empty();
-            while goes_on {
-                goes_on = false;
-                for (id, of) in plan.uses.iter_enumerated() {
-                    let comp = of.usage.comp;
-                    if plan.is_fixed(comp) || found.contains(&comp) {
-                        continue;
-                    }
-                    // What is done to the root of a component is done to that of the component which is its root.
-                    if found.contains(&of.comp) && plan.is_root(of.comp, What::Use(id)) {
-                        found.insert(comp);
-                        goes_on = true;
-                    }
-                }
+            // What is done to the root of a component is done to that of the component which is its root.
+            let mut next: Vec<CompId> = found.iter().copied().collect();
+            while let Some(comp) = next.pop() {
+                let inside = plan.comps_at_root(comp);
+                next.extend(inside.filter(|comp| !plan.is_fixed(*comp) && found.insert(*comp)));
             }
             self.views.dressed = Some(found);
         }
@@ -453,7 +446,7 @@ impl<'p> Gen<'p> {
     /// Puts what variables have stood for in their place: the nodes that components go before, and places that share a node.
     fn settle_nodes(&mut self, fragment: Option<Var>, same: &[(Var, Var)]) {
         let holes = std::mem::take(&mut self.frame().holes);
-        let mut found = Vec::with_capacity(holes.len());
+        let mut found = HashMap::with_capacity(holes.len());
         for (var, hole) in &holes {
             let before = hole.before.borrow().clone();
             let before = before.map(|node| node.var(&mut self.script.vars));
@@ -461,18 +454,18 @@ impl<'p> Gen<'p> {
                 Some(node) => Some(node.var(&mut self.script.vars)),
                 None => fragment,
             };
-            found.push((*var, before, parent));
+            found.insert(*var, (before, parent));
         }
-        struct Fill<'a> {
-            holes: Vec<(Var, Option<Var>, Option<Var>)>,
-            same: &'a [(Var, Var)],
+        /// A block can have thousands of components in it.
+        struct Fill {
+            holes: HashMap<Var, (Option<Var>, Option<Var>)>,
+            same: HashMap<Var, Var>,
         }
-        impl VisitMut for Fill<'_> {
+        impl VisitMut for Fill {
             fn expr(&mut self, e: &mut js::Expr) {
                 if let js::Expr::Call(call) = e
                     && let Some(js::Expr::Var(var)) = call.args.last()
-                    && let Some((_, before, parent)) =
-                        self.holes.iter().find(|(v, ..)| v == var).copied()
+                    && let Some((before, parent)) = self.holes.get(var).copied()
                 {
                     // `put(parent, component, before)`, or just the component where it is alone.
                     call.args.pop();
@@ -486,7 +479,7 @@ impl<'p> Gen<'p> {
                     }
                 }
                 if let js::Expr::Var(var) = e
-                    && let Some((_, by)) = self.same.iter().find(|(own, _)| own == var)
+                    && let Some(by) = self.same.get(var)
                 {
                     *var = *by;
                 }
@@ -498,7 +491,10 @@ impl<'p> Gen<'p> {
                 stmts.retain(|stmt| !matches!(stmt.kind, Js::Expr(js::Expr::Var(_))));
             }
         }
-        let mut fill = Fill { holes: found, same };
+        let mut fill = Fill {
+            holes: found,
+            same: same.iter().rev().copied().collect(),
+        };
         let frame = self.frame();
         let pieces = frame.update.iter_mut().map(|piece| &mut piece.stmts);
         let rest = [&mut frame.first, &mut frame.make, &mut frame.last];

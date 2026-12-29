@@ -46,11 +46,7 @@ pub(super) fn queries(css: &Css<'_>, web: &Web<'_, '_>) -> HashMap<CompId, f32> 
         };
         asking.insert(comp);
         // An element can't be asked for its own width.
-        if css
-            .roots
-            .iter()
-            .any(|(c, root)| *c == comp && web.node(*root) == view.node)
-        {
+        if web.roots.contains(&(comp, view.node)) {
             not.insert(comp);
         }
     }
@@ -70,10 +66,10 @@ pub(super) fn queries(css: &Css<'_>, web: &Web<'_, '_>) -> HashMap<CompId, f32> 
     let mut out = HashMap::new();
     for comp in asking.difference(&not) {
         let roots = || {
-            css.roots
-                .iter()
-                .filter(|(c, _)| c == comp)
-                .flat_map(|(_, root)| web.group[&web.node(*root)].iter().copied())
+            let nodes = web
+                .roots
+                .range((*comp, ViewId(0))..=(*comp, ViewId(u32::MAX)));
+            nodes.flat_map(|(_, node)| web.group[node].iter().copied())
         };
         let is_container = |view: ViewId| {
             matches!(
@@ -175,8 +171,8 @@ fn asks_opacity(css: &Css<'_>, group: &[ViewId], own: Opacity) -> bool {
 }
 
 /// Views in a `Box` that come after one which CSS paints late: an element with a position, an opacity or a transform is in front of all others
-/// without one, also of those after it. With a position of their own, they are painted in order again.
-fn covering(css: &Css<'_>, web: &Web<'_, '_>) -> HashSet<ViewId> {
+/// without one, also of those after it. With a position of their own, they are painted in order again. `helped` are the nodes with a helper.
+fn covering(css: &Css<'_>, web: &Web<'_, '_>, helped: &HashSet<ViewId>) -> HashSet<ViewId> {
     const LATE: [PropId; 14] = [
         PropId::Z,
         PropId::Opacity,
@@ -204,7 +200,7 @@ fn covering(css: &Css<'_>, web: &Web<'_, '_>) -> HashSet<ViewId> {
             _ if web.form(view) == Form::Over => true,
             _ => {
                 css.views[view].meaning.has_leaving
-                    || web.has_helper(web.node(view))
+                    || helped.contains(&web.node(view))
                     || values.any(|values| {
                         let mut late = values.iter().filter(|(prop, _)| LATE.contains(prop));
                         late.any(|(_, value)| value.is_some())
@@ -213,14 +209,19 @@ fn covering(css: &Css<'_>, web: &Web<'_, '_>) -> HashSet<ViewId> {
         }
     };
     let mut out = HashSet::new();
-    for &node in web.group.keys() {
-        if web.kind(node) != NodeKind::Box {
-            continue;
-        }
-        let children = web.children_of(node);
+    let of_boxes = || {
+        let nodes = web.children.iter();
+        nodes.filter(|(node, _)| web.kind(**node) == NodeKind::Box)
+    };
+    if of_boxes().next().is_none() {
+        return out;
+    }
+    let late: HashSet<ViewId> = css.views.indices().filter(|view| is_late(*view)).collect();
+    let has_late = web.nodes_around(late.iter().copied());
+    for (_, children) in of_boxes() {
         let first = children
             .iter()
-            .position(|c| is_late(c.view) || web.has_inside(web.node(c.view), &is_late));
+            .position(|c| late.contains(&c.view) || has_late.contains(&web.node(c.view)));
         if let Some(first) = first {
             // One of a `for` comes after itself.
             let next = first + usize::from(children[first].count != Count::Many);
@@ -243,12 +244,22 @@ pub(super) fn settings(
     let has_figures = fonts.iter().any(|font| font.as_ref().is_none_or(tabular));
     let has_ligatures = |font: &Option<Expr>| font.as_ref().is_some_and(ligatures);
     let has_apart = !fonts.iter().all(has_ligatures);
-    let covering = covering(css, web);
+    let nodes = web.group.keys().copied();
+    let helped: HashSet<ViewId> = nodes.filter(|node| web.has_helper(*node)).collect();
+    let covering = covering(css, web, &helped);
     let is_justified = |align: &Option<Expr>| {
         let case = align.as_ref().and_then(case);
         case.is_none_or(|(case, _)| case == TextAlign::Justify as u32)
     };
     let has_justified = given(css, PropId::TextAlign).iter().any(is_justified);
+    let mut asked: HashMap<ViewId, Vec<CompId>> = HashMap::new();
+    for (comp, node) in web
+        .roots
+        .iter()
+        .filter(|(comp, _)| queries.contains_key(comp))
+    {
+        asked.entry(*node).or_default().push(*comp);
+    }
     let turns = turns(css);
     let mut out = HashMap::new();
     for (&node, group) in &web.group {
@@ -263,14 +274,8 @@ pub(super) fn settings(
                 .into_iter()
                 .any(|view| has(view, PropId::Z))
         });
-        let has_helper = web.has_helper(node);
-        let names = css.roots.iter().filter(|(_, root)| web.node(*root) == node);
-        let mut names: Vec<CompId> = names
-            .map(|(c, _)| *c)
-            .filter(|c| queries.contains_key(c))
-            .collect();
-        names.sort_unstable();
-        names.dedup();
+        let has_helper = helped.contains(&node);
+        let names = asked.remove(&node).unwrap_or_default();
         let container = (!names.is_empty()).then(|| {
             if queries.len() == 1 {
                 return String::new();

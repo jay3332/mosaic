@@ -46,6 +46,7 @@ mod cascade;
 mod cases;
 mod finish;
 mod form;
+mod height;
 mod layout;
 mod length;
 mod look;
@@ -68,7 +69,7 @@ mod view;
 mod web;
 mod when;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_abi::NodeKind;
@@ -134,8 +135,11 @@ pub struct Css<'p> {
     read: Reader<'p>,
     views: IndexVec<ViewId, View>,
     children: HashMap<ViewId, Vec<Child>>,
-    window: Vec<ViewId>,
-    roots: Vec<(CompId, ViewId)>,
+    /// Where a view is among those in a node. A slot can have thousands.
+    places: HashMap<(ViewId, ViewId), usize>,
+    window: HashSet<ViewId>,
+    /// The nodes that can be the root of each component.
+    roots: BTreeSet<(CompId, ViewId)>,
     elements: BTreeSet<String>,
 }
 
@@ -149,8 +153,9 @@ impl<'p> Css<'p> {
             options,
             views: IndexVec::new(),
             children: HashMap::new(),
-            window: Vec::new(),
-            roots: Vec::new(),
+            places: HashMap::new(),
+            window: HashSet::new(),
+            roots: BTreeSet::new(),
             elements: BTreeSet::new(),
         }
     }
@@ -204,9 +209,11 @@ impl<'p> Css<'p> {
     /// The same for a view that is there only in some cases, such as a branch. Two with other cases of the same choice are never there together. The
     /// numbers of the choices are up to the parent.
     pub fn put_where(&mut self, parent: ViewId, child: ViewId, count: Count, choices: &[Choice]) {
-        let children = self.children.entry(self.views[parent].node).or_default();
+        let node = self.views[parent].node;
+        let children = self.children.entry(node).or_default();
+        let place = *self.places.entry((node, child)).or_insert(children.len());
         let new = Child::new(child, count, choices);
-        match children.iter_mut().find(|c| c.view == child) {
+        match children.get_mut(place) {
             Some(old) => old.or(&new),
             None => children.push(new),
         }
@@ -214,16 +221,12 @@ impl<'p> Css<'p> {
 
     /// Says that a view can be directly in the window.
     pub fn put_in_window(&mut self, view: ViewId) {
-        if !self.window.contains(&view) {
-            self.window.push(view);
-        }
+        self.window.insert(view);
     }
 
     /// Says that a view can be the root of a component. Only needed for those that ask for `self.width`.
     pub fn root(&mut self, comp: CompId, view: ViewId) {
-        if !self.roots.contains(&(comp, view)) {
-            self.roots.push((comp, view));
-        }
+        self.roots.insert((comp, self.views[view].node));
     }
 
     /// Says that the page has elements with this name, for which the browser's own look has to be taken away. Classes of the runtime count too: `away` for text

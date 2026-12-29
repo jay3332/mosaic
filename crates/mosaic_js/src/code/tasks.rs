@@ -1,5 +1,7 @@
 //! Async functions, which are generators, and tasks, by section 7 of the runtime's README.
 
+use std::collections::HashMap;
+
 use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{Component, Expr, ExprKind, Func, FuncBody, FuncId, Program, ServiceId, Ty};
@@ -39,15 +41,14 @@ impl Facts {
             search.func = Some(id);
             walk::walk_func(&mut search, func);
         }
-        let mut goes_on = true;
-        while goes_on {
-            goes_on = false;
-            for (user, used) in &search.calls {
-                if search.owners.contains(used.index()) && !search.owners.contains(user.index()) {
-                    search.owners.insert(user.index());
-                    goes_on = true;
-                }
-            }
+        let mut users: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (user, used) in &search.calls {
+            users.entry(used.index()).or_default().push(user.index());
+        }
+        let mut next: Vec<usize> = search.owners.iter().collect();
+        while let Some(used) = next.pop() {
+            let users = users.get(&used).into_iter().flatten().copied();
+            next.extend(users.filter(|user| search.owners.insert(*user)));
         }
         // Those of a component run in the function that makes the instance.
         for (id, func) in program.funcs.iter_enumerated() {

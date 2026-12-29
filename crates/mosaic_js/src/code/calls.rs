@@ -41,14 +41,21 @@ impl Calls {
             followed: BitSet::new(),
             noticed: noticed(program),
         };
+        let mut made_by: HashMap<ServiceId, Vec<&Component>> = HashMap::new();
+        for comp in &program.comps {
+            if let Some(of) = &comp.implements {
+                made_by.entry(of.service).or_default().push(comp);
+            }
+        }
         // An implementation can use other services, and those others again.
         loop {
             let mut found = HashMap::new();
             for (service, of) in program.services.iter_enumerated() {
+                let comps = made_by.get(&service).map_or(&[][..], Vec::as_slice);
                 let methods = (0..of.methods.len() as u32).map(|i| Used::Func(service, i));
                 let cells = (0..of.cells.len() as u32).map(|i| Used::Cell(service, i));
                 for used in methods.chain(cells) {
-                    let bits = out.bits_in_service(program, used);
+                    let bits = out.bits_in_service(program, comps, used);
                     if bits != 0 {
                         found.insert(used, bits);
                     }
@@ -138,12 +145,12 @@ impl Calls {
         }
     }
 
-    fn bits_in_service(&self, program: &Program, used: Used) -> u32 {
-        let (Used::Func(service, _) | Used::Cell(service, _)) = used;
+    /// `comps` are the implementations of the service.
+    fn bits_in_service(&self, program: &Program, comps: &[&Component], used: Used) -> u32 {
         let mut out = 0;
         let mut count = 0;
-        for (_, comp) in program.comps.iter_enumerated() {
-            let Some(of) = comp.implements.as_ref().filter(|of| of.service == service) else {
+        for comp in comps {
+            let Some(of) = &comp.implements else {
                 continue;
             };
             let bits = match used {

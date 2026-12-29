@@ -1,6 +1,6 @@
 //! The rules of all views as one style sheet: views with the same rules share them, and the order is that of the cascade.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use mosaic_ir::Program;
 
@@ -102,6 +102,8 @@ pub(crate) struct Entry {
     pub views: Vec<ViewId>,
     /// Entries that have to come before it.
     lower: BTreeSet<EntryId>,
+    /// Whether it has to come before another.
+    is_lower: bool,
     /// Entries that a view has together with it.
     pub others: BTreeSet<EntryId>,
     /// What the program sets.
@@ -153,14 +155,8 @@ impl Entries {
             let text = |text: &str| marked(text, read, symbols, &symbol);
             let switch = |s: &Switch| Symbol::Toggle(owner(s.owner), s.what);
             let mut own = Vec::new();
-            for rule in cascade.written[&view].own() {
-                let of = selectors.of(
-                    view,
-                    rule.element,
-                    &rule.when,
-                    rule.contexts.as_deref(),
-                    &switch,
-                );
+            for (when, rule) in cascade.own_rules(view) {
+                let of = selectors.of(view, rule.element, &when, rule.contexts.as_deref(), &switch);
                 if of.is_empty() {
                     continue;
                 }
@@ -241,12 +237,16 @@ impl Entries {
                     asked,
                     views: Vec::new(),
                     lower: BTreeSet::new(),
+                    is_lower: false,
                     others: BTreeSet::new(),
                     inline: BTreeMap::new(),
                 });
             }
             out.all[id].views.push(view);
             out.all[id].lower.extend(&lower);
+            for &lower in &lower {
+                out.all[lower].is_lower = true;
+            }
             out.of.insert(view, id);
             for &a in lower.iter().chain([&id]) {
                 let others = lower.iter().chain([&id]).filter(|b| **b != a);
@@ -267,11 +267,19 @@ impl Entries {
 
     /// Whether `a` has to come before `b`, or is it.
     fn is_before(&self, a: EntryId, b: EntryId) -> bool {
-        a == b
-            || self.all[b]
-                .lower
-                .iter()
-                .any(|lower| self.is_before(a, *lower))
+        if a == b || !self.all[a].is_lower {
+            return a == b;
+        }
+        let mut seen = HashSet::new();
+        let mut next = vec![b];
+        while let Some(id) = next.pop() {
+            let lower = &self.all[id].lower;
+            if lower.contains(&a) {
+                return true;
+            }
+            next.extend(lower.iter().filter(|id| seen.insert(**id)));
+        }
+        false
     }
 
     /// As they were made, as far as nothing has to come earlier.
@@ -362,6 +370,12 @@ impl Entries {
 
     /// A value that is all of one declaration, which nothing else has to win over, is written into the element.
     fn find_inline(&mut self, symbols: &Symbols, stacks: &BTreeSet<Vec<EntryId>>) {
+        let mut later = vec![BTreeSet::new(); self.all.len()];
+        for stack in stacks {
+            for (i, id) in stack.iter().enumerate() {
+                later[*id].extend(&stack[i + 1..]);
+            }
+        }
         for id in 0..self.all.len() {
             let mut uses: HashMap<SetBy, Vec<(usize, usize)>> = HashMap::new();
             for (p, part) in self.all[id].parts.iter().enumerate() {
@@ -407,14 +421,8 @@ impl Entries {
                         && (i != *p
                             || part.values.iter().filter(|(n, _)| touches(name, n)).count() > 1)
                 });
-                let in_later = stacks.iter().any(|stack| {
-                    let place = stack.iter().position(|other| *other == id);
-                    place.is_some_and(|i| {
-                        stack[i + 1..]
-                            .iter()
-                            .any(|e| self.all[*e].parts.iter().any(sets))
-                    })
-                });
+                let mut later = later[id].iter();
+                let in_later = later.any(|e: &EntryId| self.all[*e].parts.iter().any(sets));
                 if !in_own && !in_later {
                     let name = name.clone();
                     self.all[id].inline.insert(set, name);

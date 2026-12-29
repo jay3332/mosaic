@@ -266,7 +266,7 @@ pub(crate) struct View {
 }
 
 /// What a block changes besides values: what children do, or the place.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Change {
     FillsX,
     FillsY,
