@@ -80,7 +80,7 @@ function check(tolerance) {
       if (bad && !wrong.some(t => t.seed === expected[i].seed)) {
         const lines = views.map((view, j) => {
           const { got, want, same } = results[j];
-          const rules = [view, ...helpersOf(view)].map(at => [...document.styleSheets[0].cssRules].flatMap(r => r.cssRules ? [...r.cssRules] : [r])
+          const rules = [view, ...helpersOf(view)].map(at => [...document.styleSheets[0].cssRules].flatMap(r => r.selectorText ? [r] : [...r.cssRules ?? []])
             .filter(r => r.selectorText && at.matches(r.selectorText) && !/^\.m$/.test(r.selectorText)).map(r => r.cssText).join(' ')).join('\n     >> ');
           const said = expected[i].said[j];
           return `${same ? ' ' : '!'} ${outline(view, w)}\n     says ${said}\n     css ${rules}\n        ${same ? round(got) : `browser ${round(got)}   engine ${round(want)}`}`;

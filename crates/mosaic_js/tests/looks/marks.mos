@@ -1,4 +1,5 @@
-//! What is behind parts of a text, on each of their lines. The letters are clear, because every browser smooths them in its own way.
+//! What is behind parts of a text, on each of their lines. The letters are clear, because every browser smooths them in its own way,
+//! and of the font for code, because in tests browsers have the other one in the same shape at every size.
 
 component Press {
   property name: string
@@ -16,21 +17,24 @@ export component App {
       Press("other", on click => other = !other)
       Press("longer", on click => longer = !longer)
     }
-    Text(width: 180px, color: #00000000) {
+    Text(width: 180px, color: #00000000, font: font.code) {
       "The road to "
-      Span("the old lighthouse on the island", background: if other { #00aa00 } else { #0000cc })
+      Span(
+        if other { "a new lighthouse on the island" } else { "the old lighthouse on the island" },
+        background: if other { #00aa00 } else { #0000cc },
+      )
       " is open from May on."
     }
     // Each line has its own corners, and its own gradient.
-    Text(width: 150px, color: #00000000) {
+    Text(width: 150px, color: #00000000, font: font.code) {
       if longer { "Now " }
       Span("words that go on over two lines", background: ground, radius: 6px)
       " and more"
     }
     // It is as high as its own font, and goes up with it.
-    Text(color: #00000000, font: font.body.with(size: 24px, line: 40px)) {
+    Text(color: #00000000, font: font.code.with(size: 24px, line: 40px)) {
       "m"
-      Span("2", background: #cc0000, font: font.small, raise: if other { 12px } else { 0px })
+      Span("2", background: #cc0000, font: font.code, raise: if other { 12px } else { 0px })
       Span(" of cloth", background: #00aa0080)
     }
   }
