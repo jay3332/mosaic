@@ -829,7 +829,8 @@ fn a_name_with_what_it_is() {
         page.starts_with("Words built into the language\n"),
         "{page}"
     );
-    assert!(page.contains("{ one = "), "{page}");
+    let in_one_line = page.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(in_one_line.contains("{ one = "), "{page}");
 }
 
 #[test]

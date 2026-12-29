@@ -351,6 +351,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("extend", "extension impl method"),
     ("extern", "ffi foreign native bindings"),
     ("files", "disk filesystem folder directory"),
+    ("files.read", "read file text"),
     ("float.money", "currency price"),
     (
         "focus",
