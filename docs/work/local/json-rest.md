@@ -1,7 +1,7 @@
 # What a struct doesn't know of a JSON object
 
 Status: working
-Updated: 2026-12-29 17:16 UTC
+Updated: 2026-12-29 23:29 UTC
 Paths: `std/core/json.mos`, `crates/mosaic_{ir,interp,js,c,check}/**/json*`, `crates/mosaic_check/src/body/{asset,content,func_value,texts,type_args}.rs`, `crates/mosaic_fuzz/src/{program.rs,eval/json.rs,make}`, `spec/src/chapters/04-types.typ`
 
 Entry 167 of [`additions.md`](../../design/additions.md), which is corrected: the type of a field says it, and no argument of `decode`.
@@ -23,7 +23,9 @@ Decided on the way:
 
 ## How it was tested
 
-Not yet.
+- Run 52602206895 on c1899cb85: `mosaic_ir`, `mosaic_check` (with `update=true`), `mosaic_interp`, `mosaic_bind` and `mosaic_tools` passed.
+- Run 52632455516 on `local/four-together` at 3c4d62600: `mosaic_fuzz` passed. In `mosaic_js` the library test `json` failed: the helper `again` of the tests showed the message for a text that isn't JSON, for which every browser has its own words. The helper no longer shows it. No run has passed with this yet.
+- Not run: `crates/mosaic_c/runtime/tests/json.c`, and `docs/guide/check.py`.
 
 ## Questions
 
