@@ -4,6 +4,11 @@ import game.{Game, Input, Playable, TouchButton, mixed, play, script}
 import keys.{Hands, Trigger, pressed_by, rebound}
 import replay.{Replay}
 import rules.{breaks, shortest}
+import std.drawing.{Canvas, Point, Size}
+import std.input.{Key, Modifiers}
+import std.json
+import std.test.{TestClock}
+import std.ui.{Button}
 
 enum Move {
   case left

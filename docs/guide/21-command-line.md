@@ -120,6 +120,7 @@ A program can show a component between two of its lines, and wait for an answer:
 
 ```mosaic src/pick.mos
 import std.cli.{cli}
+import std.ui.{Button}
 
 component Picker {
   property names: List<string>

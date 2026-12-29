@@ -1,6 +1,8 @@
 // A `let` that only views read is computed when one of them looks at it. Pages compute it with every update, so this doesn't run there yet:
 // see `values_that_nobody_needs` in `crates/mosaic_js/tests/views.rs`.
 
+import std.ui.{Button}
+
 component Share {
   state n = 1
   state said = ""

@@ -1,6 +1,7 @@
 //! `cli.show`: views below the prompt of a program for the command line.
 
 import std.cli.{CliView, TestCli, cli}
+import std.ui.{Button}
 
 app Main {
   run = main

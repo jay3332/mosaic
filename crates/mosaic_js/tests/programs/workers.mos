@@ -1,5 +1,8 @@
 // Works in the background that run in workers, for `workers.rs`: `case0` and so on do the same as in the page.
 
+import std.threads.{in_background}
+import std.time.{Date, Instant}
+
 struct Key { id: int, name: string }
 struct Item { key: Key, tags: List<string>, note: string?, when: Date, price: float }
 enum Kind {

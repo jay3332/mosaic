@@ -3,7 +3,12 @@
 
 import keys.{Hands, Trigger, pressed_by}
 import replay.{Replay}
+import std.drawing.{Canvas, Point, Rect, Size}
+import std.input.{Pointer}
+import std.locale.{Words}
+import std.style.{IconData}
 import std.tasks.{until}
+import std.ui.{Base}
 
 /// What a [Game] can show.
 ///

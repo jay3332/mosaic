@@ -1,5 +1,8 @@
 // A `layout` of a program runs on sizes that aren't known. What is proved about these also holds in random runs, see `agree.rs`.
 
+import std.drawing.{Children, Limits, Size}
+import std.test.{fits}
+
 /// Words and something at the end, which is measured at the width that it gets.
 layout Ends(gap: px) {
   func arrange(children: Children, limits: Limits) -> Size {
