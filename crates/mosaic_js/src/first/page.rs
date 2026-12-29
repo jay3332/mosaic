@@ -811,6 +811,7 @@ const KNOWN: &[&str] = &[
     "TypeError",
     "RangeError",
     "SyntaxError",
+    "Uint8Array",
     "matchMedia",
     "encodeURIComponent",
     "decodeURIComponent",

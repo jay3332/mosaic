@@ -5,7 +5,7 @@ export const tests = [];
 export const test = (name, f) => { tests.push([name, f]) };
 export const show = x => JSON.stringify(x, (_, v) =>
   typeof v === 'bigint' ? v + 'n' : v === undefined ? '(undefined)' : typeof v === 'number' && !(v * 0 === 0) ? `(${v})` : Object.is(v, -0) ? '(-0)'
-    : v instanceof Map ? ['Map', ...v] : v instanceof Set ? ['Set', ...v] : v);
+    : v instanceof Uint8Array ? ['Bytes', ...v] : v instanceof Map ? ['Map', ...v] : v instanceof Set ? ['Set', ...v] : v);
 export const same = (found, wanted, note = '') => {
   if (show(found) !== show(wanted)) throw Error(`${note}\n    found  ${show(found)}\n    wanted ${show(wanted)}`);
 };

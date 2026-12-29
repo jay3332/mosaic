@@ -196,8 +196,46 @@ async func case9() needs { } {
   print("$n ${back.count} ${back == many} ${back[2999] ?? "-"}")
 }
 
-// For the test that nobody waits for it any more: some seconds.
+struct Named { name: string, data: Bytes, more: List<Bytes> }
+
+func total(data: Bytes) -> int = data.fold(0, (n, b) => (n * 3 + int(b)) % 1000003)
+
+// Bytes go as one block of memory, which the other side gets. Both sides may change theirs, and a second work gets what the first one had.
 async func case10() needs { } {
+  var data = (0..<200000).map(i => uint8.clamped(i * 7 % 256))
+  let before = data
+  let first = spawn in_background(() => data.map(b => b.wrapping_add(1)))
+  data[0] = 99
+  data.push(1)
+  var changed = await first
+  changed.push(3)
+  changed[1] = 0
+  print("${total(before)} ${total(data)} ${total(changed)} ${data.count} ${changed.count}")
+  let same = await in_background(() => {
+    var own = before
+    own[0] = uint8.clamped(busy(3) % 100)
+    own.push(own[0])
+    return own
+  })
+  let again = await in_background(() => if busy(4) > 0 { before } else { data })
+  print("${total(same)} ${again == before} ${total(again)} ${total(before)}")
+  // Views into longer buffers, and none at all.
+  var short: Bytes = []
+  for i in 0..<100 { short.push(uint8.clamped(i)) }
+  let named = Named(name: "a", data: short, more: [short.slice(3, 5), [], before])
+  var back = await in_background(() => {
+    var own = named
+    own.data.push(uint8.clamped(busy(5) % 256))
+    own.more[1].push(7)
+    return own
+  })
+  back.more[1].push(8)
+  back.data.remove(at: 0)
+  print("${back.data.count} ${total(back.data)} ${back.more.map(m => "${m.count}:${total(m)}").join(" ")} ${total(named.data)}")
+}
+
+// For the test that nobody waits for it any more: some seconds.
+async func case11() needs { } {
   let n = items(3).count
   print("begins")
   let x = await in_background(() => (0..<(300 * n)).fold(0, (sum, i) => (sum + busy(100000 + i)) % 1000003))
