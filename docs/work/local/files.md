@@ -2,7 +2,7 @@
 
 Status: working
 
-Updated: 2026-12-29 03:20 UTC
+Updated: 2026-12-29 05:09 UTC
 
 Paths: `std/core/{services,input,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_rt/src/services/{disk,files,watch}.rs`, `crates/mosaic_js/runtime/src/files.js`, `crates/mosaic_interp/src/platform`, `crates/mosaic_tools/src/run/system`, and all who use `DropItem.file`
 
@@ -43,7 +43,12 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 30.
 
 ## How it was tested
 
-Nothing is confirmed yet.
+- `tool.yml` run 52452901987 passed for `6cf2b26cc`. It only builds the command. All that follows was tried on Linux with this command, so in the interpreter. What came after that commit is a library test, `glow` and the guide.
+- `mosaic test`: `crates/mosaic_interp/tests/library/disk.mos` (7 tests, and what they print is what `disk.txt` says, for the world of a test and for `TestFiles`), `carrying.mos` (11), `darkroom` (4), `commander` (8), `drawing_board` (252), `glow` (137), `jless` (114), `orca` (101), `piano_roll` (298), `puzzles` (131), `sqlime` (85).
+- `docs/guide/check.py`: nothing in the chapters of this part and in the tutorials, and the tests of chapters 10 and 14 and of the tutorial about logs pass.
+- A program with `mosaic run` on a real disk: a part behind 5 GB, a part beyond the end, one of more than 2 GB (refused), a name that isn't UTF-8, links to nothing and to their own folder, a folder into itself (refused), moving a folder with links to another disk, nothing overwritten, and a file that grows while the program waits.
+
+Not confirmed yet: the tests of the crates, finished programs (C), pages in any browser, and Windows, macOS, iOS and Android.
 
 ## Questions
 
@@ -51,3 +56,4 @@ Nothing is confirmed yet.
 
 - `examples/darkroom.mos` could show a photo of the person's own if something gave a program the pixels of a picture. `files.choose` and `files.read_bytes` give the bytes of the file, and nothing in the library unpacks them.
 - `local/http-bodies`: the length of `ELSEWHERE` in `mosaic_check/src/library.rs` has to count the names of both branches.
+- `docs/guide/check.py` finds something in three places that this part hasn't touched: chapters 8 (line 137) and 16 (line 94) have a program that isn't formatted, and the package in chapter 21 (line 121) has no `mosaic.toml`.
