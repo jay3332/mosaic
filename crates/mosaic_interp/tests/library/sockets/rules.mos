@@ -61,6 +61,11 @@ service Desktop for system {
   func platform() -> string = "linux"
 }
 
+/// A page.
+service Browser for system {
+  func platform() -> string = "web"
+}
+
 component Around {
   state url: string = "ws://a"
   state protocols: List<string> = ["v2", "v1"]
@@ -278,8 +283,7 @@ test "what hasn't left when the connection breaks is sent again" {
 test "a server that is faster than a page" {
   let clock = TestClock()
   let wire = FakeLines()
-  // Tests are pages.
-  let view = render Around() with { clock, wire }
+  let view = render Around() with { clock, wire, system: Browser() }
   let large = News(.bytes, data: "a".repeated(4000).repeated(2000).to_bytes())
   wire.tell(large)
   wire.tell(large)

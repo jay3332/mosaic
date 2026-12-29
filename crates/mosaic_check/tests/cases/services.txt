@@ -1304,5 +1304,11 @@ component Room {
 component Page { provide socket = Socket("wss://a.example", hello: "me") { Room() } }
 app Right { window Main { Page() } }
 test "nobody provides one" { let _ = render Room() }
-component Wrong { provide socket = Socket(); Room() }
+component Wrong { provide socket = Socket() { Room() } }
 func not_imported(other: SocketError) { }
+>> service.missing 9:38 `render Room()`: `Room` needs the service `socket`, and nothing provides it
+>>   3:11 `socket`: it is needed here
+>>   sockets.mos `socket`: it has functions without a body, so it needs an implementation
+>>   note: give it one: `with { socket: TestSocket() }`
+>> call.arguments 10:43 `)`: `Socket` also needs `url: string`
+>>   sockets.mos `url`: declared here

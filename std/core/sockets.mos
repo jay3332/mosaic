@@ -21,7 +21,7 @@
 //! }
 //! ```
 
-import core.services.{Instant, clock, random, system}
+import core.services.{clock, random, system}
 import core.tasks.{first, until}
 
 /// Why a socket has no connection.
