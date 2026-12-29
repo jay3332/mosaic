@@ -8,7 +8,7 @@ use mosaic_abi::{EventId, PropId};
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
     CellKind, Code, Const, Expr, ExprKind, FuncId, Handler, HandlerEvent, Pattern, PatternVar,
-    Stmt, StmtKind, Ty, TypeTable,
+    Stmt, StmtKind, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast::Ident;
 
@@ -16,7 +16,7 @@ use super::super::Body;
 use super::args::{EventOf, Use, Value};
 use super::guard::answer;
 use super::handler::Made;
-use super::sheet::{Own, moved};
+use super::sheet::Own;
 use super::style::Ranked;
 use crate::checker::Mention;
 use crate::comps::ViewTarget;
@@ -94,17 +94,16 @@ impl<'a> Body<'_, 'a> {
         own: &mut [Own],
         ranked: &mut Ranked,
     ) {
-        let given = call.commands.is_off.take();
-        let one = match &call.commands.one {
-            Some(one) => Some(one.clone()),
-            // What a component does with its command doesn't count any more where a call says something else about `disabled`.
-            None if given.is_some() => self.own_command(call, own),
-            None => None,
-        };
         let disabled = Symbol::new(PropId::Disabled.name());
-        let (Some(one), Some(of)) = (one, self.c.lang.commands) else {
+        let Some(of) = self.c.lang.commands else {
+            return;
+        };
+        let given = call.commands.is_off.take();
+        let Some(mut one) = call.commands.one.clone() else {
+            // The command of a component, which sees to the rest itself. Only what is said here would take the place of what that says.
             if let Some(given) = given {
-                self.attrs(disabled, given, ranked);
+                let code = self.own_command_off(call, own, given);
+                self.attrs(disabled, code, ranked);
             }
             return;
         };
@@ -117,26 +116,58 @@ impl<'a> Body<'_, 'a> {
         let is_idle = is_node && !does_more(call);
         let code = match given {
             Some(given) => {
-                let mut code = self.code(|b| {
-                    let is_off = |b: &mut Self, c| b.called(of.is_off, c, TypeTable::BOOL);
-                    b.if_command(&one, is_off, answer(is_idle, span))
-                });
-                let given = moved(&given.locals, given.expr, &mut code.locals);
-                let either = ExprKind::Or(Box::new(given), Box::new(code.expr));
-                code.expr = Expr::new(either, TypeTable::BOOL, span);
-                code
+                let given = self.kept(given, span);
+                one = self.off_while(of, &one, &given);
+                call.commands.one = Some(one.clone());
+                let or_else = if is_idle { answer(true, span) } else { given };
+                self.off_or(of, &one, or_else)
             }
-            None if is_node => self.code(|b| {
-                let is_off = |b: &mut Self, c| b.called(of.is_off, c, TypeTable::BOOL);
-                b.if_command(&one, is_off, answer(is_idle, span))
-            }),
+            None if is_node => self.off_or(of, &one, answer(is_idle, span)),
             None => self.if_there(&one, of.is_off, TypeTable::BOOL),
         };
         self.attrs(disabled, code, ranked);
-        if call.commands.one.is_some() {
-            let keys = self.if_there(&one, of.spoken, TypeTable::STR);
-            self.attrs(Symbol::new(PropId::CommandKeys.name()), keys, ranked);
-        }
+        let keys = self.if_there(&one, of.spoken, TypeTable::STR);
+        self.attrs(Symbol::new(PropId::CommandKeys.name()), keys, ranked);
+    }
+
+    /// `disabled` beside the `command` that a component has itself. The component gets one that can't be done while the view is `disabled`.
+    fn own_command_off(&mut self, call: &Use<'a>, own: &mut [Own], given: Code) -> Code {
+        let prop = call.own.iter().find(|value| value.name == COMMAND);
+        let prop = prop.map(|value| value.prop);
+        let own = own.iter_mut().find(|own| Some(own.prop) == prop);
+        let (Some(own), Some(of)) = (own, self.c.lang.commands) else {
+            return given;
+        };
+        let span = own.value.expr.span;
+        let empty = Code::constant(Expr::new(ExprKind::None, own.value.expr.ty, span));
+        let one = self.kept(std::mem::replace(&mut own.value, empty), span);
+        let given = self.kept(given, span);
+        let one = self.off_while(of, &one, &given);
+        own.value = Code::constant(one.clone());
+        self.off_or(of, &one, given)
+    }
+
+    /// The command as one that can't be done while the view is `disabled`. Its keys do nothing then, and nobody else gets them.
+    fn off_while(&mut self, of: Commands, one: &Expr, is_off: &Expr) -> Expr {
+        let (ty, span) = (one.ty, one.span);
+        let code = self.code(|b| {
+            let command = b.c.below_optionals(ty);
+            let off = |b: &mut Self, c| {
+                let new = b.calls(of.off_while, vec![c, is_off.clone()], command, span);
+                match command == ty {
+                    true => new,
+                    false => Expr::new(ExprKind::Some(Box::new(new)), ty, span),
+                }
+            };
+            b.if_command(one, off, Expr::new(ExprKind::None, ty, span))
+        });
+        self.kept(code, span)
+    }
+
+    /// Whether a command can't be done now, or something else if there is none.
+    fn off_or(&mut self, of: Commands, one: &Expr, or_else: Expr) -> Code {
+        let is_off = |b: &mut Self, c| b.called(of.is_off, c, TypeTable::BOOL);
+        self.code(|b| b.if_command(one, is_off, or_else))
     }
 
     /// The properties whose default comes from the `command` of a component, in a call that gives none. Such a call has to say itself what
@@ -164,19 +195,8 @@ impl<'a> Body<'_, 'a> {
         found
     }
 
-    /// The value that a component gets for its own `command`, which other code can read from then on.
-    fn own_command(&mut self, call: &Use<'a>, own: &mut [Own]) -> Option<Expr> {
-        let prop = call.own.iter().find(|value| value.name == COMMAND)?.prop;
-        let given = own.iter_mut().find(|own| own.prop == prop)?;
-        let span = given.value.expr.span;
-        let empty = Code::constant(Expr::new(ExprKind::None, given.value.expr.ty, span));
-        let read = self.kept(std::mem::replace(&mut given.value, empty), span);
-        given.value = Code::constant(read.clone());
-        Some(read)
-    }
-
     /// What a function says about a command: an optional, which is `none` without a command.
-    fn if_there(&mut self, one: &Expr, func: FuncId, ty: mosaic_ir::TyId) -> Code {
+    fn if_there(&mut self, one: &Expr, func: FuncId, ty: TyId) -> Code {
         let optional = self.c.optional(ty);
         let none = Expr::new(ExprKind::None, optional, one.span);
         self.code(|b| {
@@ -213,12 +233,12 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// A call of one of the functions for commands.
-    fn called(&mut self, func: FuncId, command: Expr, ty: mosaic_ir::TyId) -> Expr {
+    fn called(&mut self, func: FuncId, command: Expr, ty: TyId) -> Expr {
         let span = command.span;
         self.calls(func, vec![command], ty, span)
     }
 
-    fn calls(&mut self, func: FuncId, values: Vec<Expr>, ty: mosaic_ir::TyId, at: Span) -> Expr {
+    fn calls(&mut self, func: FuncId, values: Vec<Expr>, ty: TyId, at: Span) -> Expr {
         self.mention(Mention::Func(func), at);
         self.effect(EffectKind::Call(func), at);
         Expr::new(ExprKind::Call(func, Vec::new(), values), ty, at)

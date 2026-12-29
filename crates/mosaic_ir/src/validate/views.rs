@@ -640,7 +640,7 @@ impl<'a> Validator<'a> {
                     });
                     let ret = f.ret == TypeTable::VOID
                         || f.ret == TypeTable::NEVER
-                        || (event == EventId::Key && f.ret == TypeTable::BOOL)
+                        || (event.is_answered() && f.ret == TypeTable::BOOL)
                         || is_asked;
                     self.ensure(ret, || format!("handler `{}` gives a value", f.name));
                 }
@@ -689,7 +689,7 @@ impl<'a> Validator<'a> {
             EventId::Hover => params == [TypeTable::BOOL],
             EventId::Drag => named("Drag"),
             EventId::Wheel => named("Wheel"),
-            EventId::Key | EventId::KeyUp => named("Key"),
+            EventId::Key | EventId::KeyUp | EventId::Shortcut => named("Key"),
             EventId::Resize => named("Size"),
             EventId::Scroll => named("ScrollPosition"),
             EventId::Pull => named("Pull"),

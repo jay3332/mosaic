@@ -845,7 +845,7 @@ impl Lower {
         self.func(id).params = params.len() as u32;
         self.func(id).defaults = vec![None; params.len()];
         self.func(id).owner = around.comp.map(|comp| (comp, around.block));
-        let wants_result = name.as_str() == "key";
+        let wants_result = matches!(name.as_str(), "key" | "shortcut");
         if wants_result {
             env.ret = T::BOOL;
             self.func(id).ret = T::BOOL;
@@ -865,7 +865,7 @@ impl Lower {
             "resize" => "Size",
             "drag" => "Drag",
             "wheel" => "Wheel",
-            "key" | "key_up" => "Key",
+            "key" | "key_up" | "shortcut" => "Key",
             "scroll" => "ScrollPosition",
             "pull" => "Pull",
             "hover" => "bool",

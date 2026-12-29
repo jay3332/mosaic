@@ -2,6 +2,7 @@
 
 use mosaic_abi::EventId;
 
+use super::command::is_typed;
 use crate::node::Flags;
 use crate::{Button, EventData, Host, Key, Modifiers, NamedKey, NodeId, PointerKind, Scene, edit};
 
@@ -81,17 +82,18 @@ impl Scene {
         if edit::key(self, text_input, key, host) {
             return true;
         }
-        if text_input.is_some() && matches!(key.named, NamedKey::Character | NamedKey::Space) {
-            // It is typed.
+        if text_input.is_some() && is_typed(key) {
             return false;
         }
         if self.pick_up_by_key(key) {
             return true;
         }
-        if key.named == NamedKey::Menu || key.named == NamedKey::F10 && mods.shift && plain {
-            return self.open_menu(mods, host);
+        let is_for_menu =
+            key.named == NamedKey::Menu || key.named == NamedKey::F10 && mods.shift && plain;
+        if is_for_menu && self.open_menu(mods, host) || plain && self.plain_key(key, host) {
+            return true;
         }
-        plain && self.plain_key(key, host)
+        self.offer_to_commands(key, host) || plain && self.scroll_by_key(key)
     }
 
     /// Offers a key to handlers from the inside out until one uses it.
@@ -182,7 +184,7 @@ impl Scene {
         is_heard
     }
 
-    /// What a key does without Control, Alt and Meta if no handler has used it.
+    /// What a key does without Control, Alt and Meta if no handler has used it. Commands and scrolling come after it.
     fn plain_key(&mut self, key: &Key, host: &mut dyn Host) -> bool {
         let focused = self.focused_ix();
         let is_grip = |ix: u32| self.picked_by(ix, true).is_some();
@@ -234,7 +236,7 @@ impl Scene {
             self.tell(id, event, host);
             return true;
         }
-        self.scroll_by_key(key)
+        false
     }
 
     /// Escape: the layer in front that is modal or can be dismissed.

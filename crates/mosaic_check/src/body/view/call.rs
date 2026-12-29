@@ -584,7 +584,12 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The default of a property as the component says it.
-    pub(super) fn default_code(&mut self, call: &Use<'a>, comp: CompId, prop: usize) -> Option<Code> {
+    pub(super) fn default_code(
+        &mut self,
+        call: &Use<'a>,
+        comp: CompId,
+        prop: usize,
+    ) -> Option<Code> {
         let cell = call.sig.cells[prop];
         self.c.cell_code(comp, cell, call.given.name);
         let props = &self.c.program.comps[comp].props;
@@ -812,8 +817,7 @@ impl<'a> Body<'_, 'a> {
             types
         };
         let is_key = matches!(event, EventOf::Every(_)) && of.sig.name == "key";
-        let is_click =
-            matches!(event, EventOf::Every(_)) && of.sig.name == EventId::Click.name();
+        let is_click = matches!(event, EventOf::Every(_)) && of.sig.name == EventId::Click.name();
         let handling = Handling {
             command: call.commands.one.as_ref().filter(|_| is_click),
             guarded: if is_key { &call.guarded[..] } else { &[] },
