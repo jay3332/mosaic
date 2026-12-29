@@ -2,7 +2,7 @@
 
 Status: working
 
-Updated: 2026-12-29 16:42 UTC
+Updated: 2026-12-29 16:43 UTC
 
 Paths: `std/core/{services,input,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_rt/src/services/{disk,files,watch}.rs`, `crates/mosaic_js/runtime/src/files.js`, `crates/mosaic_interp/src/platform`, `crates/mosaic_tools/src/run/system`, and all who use `DropItem.file`
 
@@ -60,7 +60,7 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 **Not confirmed**
 
 - The tests of the crates, finished programs (C), pages in any browser, and Windows, macOS, iOS and Android.
-- The tests of the runtime of pages, `crates/mosaic_js/runtime/tests/platform.page.js` and `event.page.js`. Folders, chosen files and handles of a browser are tested only there, and only `ci.yml` runs them, not `try.yml`.
+- The tests of the runtime of pages, `crates/mosaic_js/runtime/tests/platform.page.js` and `event.page.js`. Folders, chosen files and handles of a browser are tested only there. `try.yml` runs them now too, for `mosaic_js`, in a step of its own.
 - Pipes in a finished program of the command line. The test is there: `builds` in `crates/mosaic_cli/tests/program/command_line.rs`. It compiles the library, so it is ignored in runs, and it can't be done on the small server. The test `runs` does the same with `mosaic run`.
 
 ## Questions
@@ -68,7 +68,7 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 ## For others
 
 - `examples/darkroom.mos` could show a photo of the person's own if something gave a program the pixels of a picture. `files.choose` and `files.read_bytes` give the bytes of the file, and nothing in the library unpacks them.
-- `golden` in `mosaic_check` fails at *views that are carried and nobody takes*, also without this part, as in `whole.yml` run 52466186403 on `local/joined`: `check` and `diagnose` name other targets, because one of them also counts `Line` and `Branch` in `std/ui/lists.mos`.
-- On pages, an empty `Text` tells assistive technology of a text that is only U+200B. The interpreter tells of none. `shows_the_same` finds it.
+- **For the other machine:** on pages, an empty `Text` is in the accessible tree as a text that is only U+200B, so a screen reader can stop there. The interpreter has none. `Text("")` where a preview would be in `examples/files.mos` showed it, through `shows_the_same` in `mosaic_js/tests/views.rs`. The example no longer has one.
+- **For the other machine:** `6190f1404` has brought a folder `size/` at the top of the repository, a page that was built, with a map of 1.2 MB. It looks as if nobody wanted it there. I have left it.
 - `local/http-bodies`: the length of `ELSEWHERE` in `mosaic_check/src/library.rs` has to count the names of both branches.
 - `docs/guide/check.py` finds something in three places that this part hasn't touched: chapters 8 (line 137) and 16 (line 94) have a program that isn't formatted, and the package in chapter 21 (line 121) has no `mosaic.toml`.
