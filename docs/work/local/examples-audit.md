@@ -44,8 +44,9 @@ On top of `local/both-next`, with the command of its Tool run 52597385857. `mosa
 ## How it was tested
 
 - With the command from above: `mosaic check`, `mosaic test` and `mosaic fmt --check` pass for each changed program.
-- Pictures with `mosaic render`, at 1280 and 390px and with 100 and 200 %. All changed programs were looked at, `glow`, `jless`, `sqlime` and `uptime` only partly: not every page. Dark ones are missing for `glow`, `jless` and `sqlime`.
+- Pictures with `mosaic render`, at 1280 and 390px and with 100 and 200 %. All changed programs were looked at, `glow`, `jless`, `sqlime` and `uptime` only partly: not every page. Light and dark, but not for each size.
 - **The audit tries less at 200 % than before**: tests that expect the wide layout or a number of rows fail there and count as not tried. They were 0 and are 6 in `glow`, 0 and 5 in `piano_roll`, 1 and 4 in `uptime`, 1 and 2 in `jless`. So the pages of `uptime` and `piano_roll` were looked at with `mosaic render --text-scale 2` as well. That found one more word that broke, which is repaired.
+- No run on GitHub yet: `mosaic_interp mosaic_prove mosaic_cli mosaic_js` waits in line. These crates read the examples in their tests.
 - Not run: any program on a page, on a phone, or as a native program.
 
 ## Questions
