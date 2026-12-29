@@ -109,8 +109,9 @@ impl Cx<'_> {
                 let (list, count) = (format!("x{p}->at"), format!("x{p}->head.count"));
                 let place = self.sent(p, &leaves, &list, &count, &mut before, &mut after);
                 args.push(format!(
-                    "{{{place}, {count}, {}, MOS_CARD_WHOLE}}",
-                    leaves.len()
+                    "{{{place}, {count}, {}, MOS_CARD_WHOLE, {}}}",
+                    leaves.len(),
+                    self.number_of(&leaves, &list)
                 ));
                 continue;
             }
@@ -125,8 +126,9 @@ impl Cx<'_> {
                     &mut after,
                 );
                 args.push(format!(
-                    "{{{place}, count, {}, MOS_CARD_EACH}}",
-                    leaves.len()
+                    "{{{place}, count, {}, MOS_CARD_EACH, {}}}",
+                    leaves.len(),
+                    self.number_of(&leaves, &format!("x{p}"))
                 ));
                 continue;
             }
@@ -144,7 +146,7 @@ impl Cx<'_> {
                 "  const uint32_t w{p}[] = {{{}}};",
                 words.join(", ")
             );
-            args.push(format!("{{w{p}, 1, {}, MOS_CARD_SAME}}", words.len()));
+            args.push(format!("{{w{p}, 1, {}, MOS_CARD_SAME, 0}}", words.len()));
         }
         let ret = in_c(func.ret);
         let is_plain = self.are_words(&results);
@@ -158,6 +160,8 @@ impl Cx<'_> {
             );
             "made"
         };
+        // The number that it gets is only used from now on, so nothing goes wrong if the card can't compute it.
+        let kept = self.number_of(&results, "out").replace("false", "true");
         let mut read = String::new();
         if !is_plain {
             read.push_str("  if (is_done) {\n    for (uint32_t i = 0; i < count; i++) {\n");
@@ -181,8 +185,9 @@ impl Cx<'_> {
             text,
             "static bool {name}_on_card({params}) {{
   if (!mos_is_apart() || !mos_card_wants(&{name}_card, count)) return false;
+  mos_card_sweep();
 {before}  const mos_card_arg args[] = {{{}}};
-  bool is_done = mos_card_over(&{name}_card, args, count, {made_at}, mos_card_is_left);
+  bool is_done = mos_card_over(&{name}_card, args, count, {made_at}, {kept}, mos_card_is_left);
 {read}{after}  MOS_LOOK();
   return is_done;
 }}
@@ -236,6 +241,15 @@ impl Cx<'_> {
                 "#if defined(MOS_THREADS)\n  if (mos_is_apart()) mos_card_took(&{name}_card, count, mos_help_time() - began);\n#endif\n"
             ),
         })
+    }
+
+    /// The number with which the card keeps a list, see `mos_card_hold`.
+    fn number_of(&self, leaves: &[Leaf], items: &str) -> String {
+        if self.are_words(leaves) {
+            format!("mos_card_hold({items}, {}, false)", leaves.len())
+        } else {
+            "0".into()
+        }
     }
 
     /// Where the words of a list are. If its items aren't words as they are, `before` makes them and `after` frees them.

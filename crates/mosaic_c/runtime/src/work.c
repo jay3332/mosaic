@@ -70,6 +70,16 @@ void mos_say(mos_str line) {
 
 bool mos_is_apart(void) { return prints; }
 
+MOS_PER_THREAD mos_holds *mos_on_card;
+// A work is over. What one had that was left goes with everything else that it has made.
+static void end_holds(mos_holds *holds, bool was_left) {
+  for (uint32_t i = 0; i < holds->count; i++) {
+    mos_held *held = &holds->at[i];
+    holds->forget(held->id);
+    if (!was_left && mos_left(held->list)) mos_free(held->list, held->size);
+  }
+}
+
 static MOS_PER_THREAD struct to_mark {
   const void *block;
   void (*inside)(const void *block);
@@ -163,19 +173,22 @@ static void run_apart(mos_work *work) {
   mos_stop_kept *outer = mos_stop_keeps;
   jmp_buf *trying = mos_trying;
   mos_apart *around = doing;
+  mos_holds holds, *held = mos_on_card;
   looker me;
-  prints = &a->printed, mos_stop_keeps = &a->stop, mos_trying = NULL, doing = a;
+  holds.count = 0, holds.size = 0, holds.wasted[0] = holds.wasted[1] = 0, holds.forget = NULL;
+  prints = &a->printed, mos_stop_keeps = &a->stop, mos_trying = NULL, doing = a, mos_on_card = &holds;
   if (a->work.line_count) mos_work_line = a->work.lines[0];
   a->own = mos_own_begin(NULL);
   look_out(a, &me);
   do_work(a);
   look_away(a, &me);
+  end_holds(&holds, a->state == WAS_LEFT);
   mos_own_rest();
   if (a->state == HAS_RUN) mos_own_keep(a->own);
   else if (a->state == WAS_LEFT) undo(a);
   // One that has stopped goes on here only if the program doesn't: that is known when it arrives.
   if (a->state != HAS_STOPPED) drop_fn(a);
-  prints = before, mos_stop_keeps = outer, mos_trying = trying, doing = around, mos_work_line = 0;
+  prints = before, mos_stop_keeps = outer, mos_trying = trying, doing = around, mos_on_card = held, mos_work_line = 0;
   if (!mos_is_main) mos_thread_ends();
 }
 
@@ -281,8 +294,9 @@ static __attribute__((noinline)) void do_piece(split *s, uint32_t n) {
   mos_strs *before = prints;
   mos_stop_kept kept, *outer = mos_stop_keeps;
   jmp_buf *trying = mos_trying; // of the thread that began this, which has to come back to its own function
+  mos_holds *held = mos_on_card;
   uint64_t start = mos_help_time();
-  prints = &p->printed, mos_stop_keeps = &kept, mos_trying = NULL, kept.is_left = false;
+  prints = &p->printed, mos_stop_keeps = &kept, mos_trying = NULL, mos_on_card = NULL, kept.is_left = false;
   if (setjmp(kept.goal) == 0) {
     s->work(s, n);
   } else if (kept.is_left) {
@@ -293,7 +307,7 @@ static __attribute__((noinline)) void do_piece(split *s, uint32_t n) {
     uint32_t known = __atomic_load_n(&s->stopped, __ATOMIC_RELAXED);
     while (n < known && !__atomic_compare_exchange_n(&s->stopped, &known, n, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
   }
-  prints = before, mos_stop_keeps = outer, mos_trying = trying;
+  prints = before, mos_stop_keeps = outer, mos_trying = trying, mos_on_card = held;
   __atomic_fetch_add(&s->time, mos_help_time() - start, __ATOMIC_RELAXED);
 }
 static void loop_piece(split *s, uint32_t n) {

@@ -33,6 +33,7 @@ pub struct Arg {
     count: u32,
     size: u8,
     kind: u8,
+    id: u64,
 }
 
 const EACH: u8 = 0;
@@ -90,6 +91,8 @@ static THREAD: Mutex<Option<Sender<Message>>> = Mutex::new(None);
 
 enum Message {
     Over(Request),
+    /// Nobody needs the list with this number on the card any more.
+    Forget(u64),
     Close(Sender<()>),
 }
 
@@ -99,6 +102,8 @@ struct Request {
     args: *const Arg,
     count: u32,
     out: *mut u32,
+    /// The number of the result, or 0.
+    id: u64,
     is_left: Arc<AtomicBool>,
     done: Sender<bool>,
 }
@@ -242,6 +247,7 @@ pub unsafe extern "C" fn mos_card_over(
     args: *const Arg,
     count: u32,
     out: *mut u32,
+    id: u64,
     is_left: extern "C" fn() -> bool,
 ) -> bool {
     if IS_BUSY.swap(true, Ordering::AcqRel) && mode() == Mode::Auto {
@@ -254,6 +260,7 @@ pub unsafe extern "C" fn mos_card_over(
         args,
         count,
         out,
+        id,
         is_left: left.clone(),
         done,
     };
@@ -285,6 +292,21 @@ pub unsafe extern "C" fn mos_card_over(
         });
     }
     is_done
+}
+
+/// `mos_card_id`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_card_id() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
+}
+
+/// `mos_card_forget`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_card_forget(id: u64) {
+    if let Some(thread) = &*lock(&THREAD) {
+        _ = thread.send(Message::Forget(id));
+    }
 }
 
 /// `mos_card_checks`
@@ -360,16 +382,21 @@ fn run(messages: &Receiver<Message>) {
         eprintln!("kernels: there is no card {:?}", all.reports());
     }
     let mut kernels = HashMap::new();
+    // What works still have, by its number.
+    let mut lists = HashMap::new();
     while let Ok(message) = messages.recv() {
         match message {
             Message::Over(request) => {
-                let is_done = is_there && over(&mut all, &mut kernels, &request).is_some();
+                let is_done =
+                    is_there && over(&mut all, &mut kernels, &mut lists, &request).is_some();
                 if !is_done && mode() != Mode::Auto {
                     not_there(&request, &all.reports());
                 }
                 _ = request.done.send(is_done);
             }
+            Message::Forget(id) => _ = lists.remove(&id),
             Message::Close(done) => {
+                drop(lists);
                 drop(kernels);
                 drop(all);
                 _ = done.send(());
@@ -399,6 +426,7 @@ fn compute() -> Compute {
 fn over(
     all: &mut Compute,
     kernels: &mut HashMap<usize, Rc<compute::Kernel>>,
+    lists: &mut HashMap<u64, compute::Data>,
     request: &Request,
 ) -> Option<()> {
     // SAFETY: whoever sent it promises this, and waits.
@@ -413,16 +441,28 @@ fn over(
         .or_insert_with(|| unsafe { program(kernel, args) })
         .clone();
     let args = args.iter().map(|arg| {
+        if let Some(known) = lists.get(&arg.id) {
+            return match arg.kind {
+                EACH => compute::Arg::Each(known.clone()),
+                _ => compute::Arg::Whole(known.clone()),
+            };
+        }
         let words = arg.count as usize * usize::from(arg.size);
         // SAFETY: as above. An empty list has no place.
         let words: Rc<[u32]> = match words {
             0 => Rc::new([]),
             words => unsafe { std::slice::from_raw_parts(arg.words, words) }.into(),
         };
+        if arg.kind == SAME {
+            return compute::Arg::Same(words);
+        }
+        let list = all.list(arg.size.into(), words);
+        if arg.id != 0 {
+            lists.insert(arg.id, list.clone());
+        }
         match arg.kind {
-            EACH => compute::Arg::Each(all.list(arg.size.into(), words)),
-            SAME => compute::Arg::Same(words),
-            _ => compute::Arg::Whole(all.list(arg.size.into(), words)),
+            EACH => compute::Arg::Each(list),
+            _ => compute::Arg::Whole(list),
         }
     });
     let args = args.collect();
@@ -449,6 +489,9 @@ fn over(
             .as_ptr()
             .copy_to_nonoverlapping(request.out, words.len())
     };
+    if request.id != 0 {
+        lists.insert(request.id, data);
+    }
     Some(())
 }
 

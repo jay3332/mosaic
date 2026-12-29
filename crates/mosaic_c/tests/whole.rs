@@ -160,6 +160,8 @@ fn kernels_on_the_card() {
             let errors = String::from_utf8_lossy(&done.stderr);
             let right = "284698 787110 16586 2330 -172243 247 222481 704358";
             assert!(errors.contains(right), "{name} {mode}: {errors}");
+            let kept = "kept 45539 -414795 775865 -505157 176725 586104 true 228603";
+            assert!(errors.contains(kept), "{name} {mode}: {errors}");
             assert!(
                 errors.contains("int.divide_by_zero"),
                 "{name} {mode}: {errors}"
