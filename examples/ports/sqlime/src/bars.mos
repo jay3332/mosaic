@@ -18,7 +18,8 @@ export component TopBar {
   consume playground
   consume router
 
-  Row(
+  // On a narrow window with large text, the name goes into a line of its own
+  Flow(
     pad_x: if is_wide { 0px } else { space.lg },
     pad_top: if is_wide { 0px } else { space.lg },
     pad_bottom: space.sm,
