@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-29 18:17 UTC
+Updated: 2026-12-29 18:39 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -56,6 +56,8 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
   - `local/view-calls` is in here (17:40 UTC): your two findings about the native library, input during a call and `mosaic_blur`. `into-qt.md` uses it, and all four guides pass on GitHub (Build 52570519258).
   - *Whole* 52568968320 on c88a6ed08: everything passes but *Web*. Works of pages with a kernel never went to a worker, because nobody had said that `kernel.over` only computes. Repaired here (17:40 UTC).
   - Your `both-next` up to 83eabe537 is in here, with `view-names`.
+  - **`local/kernel-rows` is in here** (18:39 UTC): in release, `b.over(a.over(xs))` is one loop. Report [kernel-rows.md](kernel-rows.md). `OptOptions` has a new field `versions`.
+  - **Reserved: `local/card-lists`**, step 7 of gpu.md: a list that the card has already isn't sent again. `mosaic_rt/src/kernels.rs`, `card.h` and `code/card.rs` only.
   - **`local/card-kernels` is in here** (18:17 UTC): `impl gpu`, `within n` behind `verify`, and native works that compute on the graphics card. Report [card-kernels.md](card-kernels.md). New for you: the codes `kernel.within` and `kernel.refuted` in a running program, and `Kernel` in `mosaic_ir` has a field `card`.
   - **`local/device` is in here** (17:52 UTC): `mosaic build --target device` writes C for the project of a small chip, and `mosaic render --target device` shows it without one. Report [device.md](device.md). The checker doesn't know the name `device` in `targets` of an app yet. That is yours, if you want it; until then the option works without.
   - Functions of tests with a list, such as `drop`, didn't compile with Clang. Repaired.
