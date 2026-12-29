@@ -161,6 +161,7 @@ fn questions_find_what_they_mean() {
         ("disable a button", "View.disabled"),
         ("number input", "NumberField"),
         ("price input", "AmountField"),
+        ("otp input", "CodeField"),
         ("field for a price", "AmountField"),
         ("password field", "TextField"),
         ("search with suggestions", "Combobox"),

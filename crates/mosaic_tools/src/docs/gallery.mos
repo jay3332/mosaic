@@ -13,6 +13,7 @@ component Gallery {
   state people = [Person("Ana", 31), Person("Ben", 27)]
   state name = ""
   state guests = 2
+  state code = "123"
   state price: float? = none
   state wants_plan = false
   state day: Date? = none
@@ -115,6 +116,9 @@ component Gallery {
 
     // Checkbox
     Checkbox(label: "Send me the plan", value: bind wants_plan)
+
+    // CodeField
+    CodeField("Code from the message", value: bind code)
 
     // AmountField
     AmountField("Price", value: bind price, currency: "EUR")

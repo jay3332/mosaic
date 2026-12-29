@@ -44,6 +44,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Codable", "serializable serialize deserialize save"),
     ("Code", "monospace pre snippet"),
     (
+        "CodeField",
+        "otp pin one time code verification sms two factor 2fa",
+    ),
+    (
         "ColorField",
         "colorpicker color picker input swatch palette",
     ),

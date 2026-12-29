@@ -1151,6 +1151,105 @@ struct CurrencySign {
   }
 }
 
+/// A code that somebody was sent or that an app shows, with a place for each sign: `CodeField("Code from the message", value: bind code, on
+/// finish(code) => check(code))`. Phones offer the code of a message, and a code that is pasted loses its spaces and dashes.
+///
+/// It is one field for the keyboard and for screen readers. Don't clear it when a code was wrong: say so with `error`, and let people see what
+/// they typed.
+export component CodeField {
+  /// What code it is, above the field.
+  property label: Words
+  /// The signs that are there so far, without any spaces. `value: bind code` stores them.
+  property value: string
+  /// How many signs a code has.
+  property length: int = 6
+  /// It has letters too. They become capital ones.
+  property letters: bool = false
+  /// A line of help below it.
+  property hint: Words = ""
+  /// What is wrong with the code; empty when it is fine.
+  property error: Words = ""
+  /// Keeps the label for assistive technology only.
+  property hide_label: bool = false
+  /// Somebody has typed, pasted or deleted something. This is the whole code then.
+  event change(value: string)
+  /// The last sign is there, so that nobody has to press a button. Enter in a finished code sends it again.
+  event finish?(code: string)
+  consume focus
+  state typing = false
+  computed signs = value.chars()
+
+  /// One sign as it stands in a code. `none` for what has no place there. Digits of all languages are the same ones.
+  func sign(c: char) -> string? {
+    if letters && c.is_letter() { return "$c".upper() }
+    // Keyboards for Arabic, Persian, Hindi, Bengali and Japanese have digits of their own.
+    let zero = ['0', '٠', '۰', '०', '০', '０'].find(z => c.code >= z.code && c.code <= z.code + 9)
+    return zero.map(z => "${c.code - z.code}")
+  }
+
+  func put(text: string) {
+    let code = text.chars().compact_map(c => sign(c)).take(length).join("")
+    if code == value { return }
+    change(code)
+    if code.chars().count == length { finish(code) }
+  }
+
+  Field(
+    label: if hide_label { "" } else { label },
+    hint: hint,
+    error: error,
+    named: true,
+    on label_click => focus.to("input"),
+  ) {
+    // Codes run from left to right in all languages.
+    Box(direction: .left_to_right, max_width: 52px * length) {
+      Row(gap: space.sm, hidden: true) {
+        for i in 0..<length key i {
+          Box(
+            use Outline(wrong: error != "", typing: false),
+            height: control.height + space.sm,
+            fill: true,
+            min_width: 0px,
+            align: .center,
+            color: color.text,
+            font: font.title.numeric,
+            // The place of the next sign. In a finished code, it is the last one.
+            when typing && i == min(signs.count, length - 1) {
+              set border = Border(if error != "" { color.text_danger } else { color.focus })
+              set shadow = shadow.focus
+            },
+          ) {
+            if i < signs.count { Text("${signs[i]}") }
+          }
+        }
+      }
+      // The signs of the field itself can't be seen and take almost no room, so that a press anywhere leads behind the last one.
+      TextInput(
+        id: "input",
+        value: value,
+        label: label,
+        hint: if error == "" { hint } else { error },
+        input: if letters { .text } else { .one_time_code },
+        color: .clear,
+        caret_color: color.surface.faded(1%),
+        selection_color: color.surface.faded(1%),
+        focus_ring: .clear,
+        text_direction: .left_to_right,
+        // All signs of this font are 9.6px wide or a little more. Phones enlarge the page for a smaller one.
+        font: Font("system_mono", size: 16px, tracking: -9px),
+        fill: true,
+        height: 100%,
+        on focus => typing = true,
+        on blur => typing = false,
+        on change(text) => put(text),
+        on submit {
+          if signs.count == length { finish(value) }
+        },
+      )
+    }
+  }
+}
+
 component Bill {
   state price: float? = none
   property currency: string = "EUR"
@@ -1206,6 +1305,54 @@ test "a currency says how many digits there are" {
   yen.find(.text_field).type("1234.4")
   yen.press(.tab)
   expect yen.find(.text_field).value == "1,234"
+}
+
+component SignIn {
+  property letters: bool = false
+  state code = ""
+  state sent: List<string> = []
+  Column {
+    CodeField("Code", value: bind code, letters: letters, on finish(it) => sent.push(it))
+    Text("$code, sent ${sent.join(" and ")}", id: "said")
+  }
+}
+
+test "a code is sent when its last sign is there" {
+  let view = render SignIn()
+  let field = view.find(.text_field, "Code")
+  field.type("12345")
+  expect view.by_id("said").text == "12345, sent "
+  field.type("123456")
+  expect view.by_id("said").text == "123456, sent 123456"
+  view.press(.enter)
+  expect view.by_id("said").text.contains("123456 and 123456")
+}
+
+test "a code that is pasted loses what doesn't belong to it" {
+  let view = render SignIn()
+  view.find(.text_field).type(" 123-456 7")
+  expect view.by_id("said").text == "123456, sent 123456"
+  view.find(.text_field).type("١٢a")
+  expect view.by_id("said").text.starts_with("12,")
+  view.find(.text_field).type("۴۵६")
+  expect view.by_id("said").text.starts_with("456,")
+  let other = render SignIn(letters: true)
+  other.find(.text_field).type("ab1-c2é")
+  expect other.by_id("said").text.starts_with("AB1C2É,")
+}
+
+test "a press on any place goes on behind the last sign" {
+  let view = render SignIn()
+  view.find(.text_field).type("123")
+  view.press(.tab)
+  view.resize(width: 400px, height: 300px)
+  let field = view.find(.text_field)
+  field.click(at: Point(20px, 20px))
+  view.press(.backspace)
+  expect view.by_id("said").text.starts_with("12,")
+  field.click(at: Point(200px, 20px))
+  view.press(.backspace)
+  expect view.by_id("said").text.starts_with("1,")
 }
 
 /// The number has all the room that the buttons leave. Where there is no width, it gets `wish`.
