@@ -99,6 +99,12 @@ impl Facts {
     /// this code runs later than that one, they don't any more: `place` has the newer value.
     pub fn same(&mut self, terms: &mut Terms, place: Term, value: Term, function: usize) {
         if function < self.later {
+            // For the message: what a condition around this code says about `value` was true of `place` then.
+            if self.later != usize::MAX {
+                let number = terms.next_fact();
+                let known = Known::Same(place, value);
+                self.before.push(Fact { number, known });
+            }
             return;
         }
         let known = Known::Same(place, value);
