@@ -40,6 +40,7 @@ const LIBRARY: &[&str] = &[
     "Corners",
     "Cursor",
     "Date",
+    "DateRange",
     "DateStyle",
     "Describable",
     "Direction",

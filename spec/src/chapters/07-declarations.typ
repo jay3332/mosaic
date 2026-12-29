@@ -154,7 +154,7 @@ Every other exported item of the standard library belongs to exactly one #term[p
   table.header[Module][What is in it][Names],
   [`std.app`], [What the program itself can say and hear], [`Fidelity` `Optimize` `Problem` `ShareResult`],
   [`std.binary`], [Bytes, and values as bytes], [`Binary` `BinaryError` `ByteOrder` `Bytes` `decode` `encode` `encode_items` `Reader` `size`],
-  [`std.cli`], [Programs for the command line], [`cli` `Ink` `parse` `TestCli`],
+  [`std.cli`], [Programs for the command line], [`cli` `CliView` `Ink` `parse` `show` `TestCli`],
   [`std.code`], [Programs as text in colors], [`CodeKind` `CodePart` `language_name` `parts`],
   [`std.compression`], [Packing and unpacking gzip, zlib and deflate], [`pack` `PackError` `PackFormat` `unpack`],
   [`std.csv`], [Tables as text], [`CsvError` `decode` `encode` `records`],
@@ -177,8 +177,8 @@ Every other exported item of the standard library belongs to exactly one #term[p
   [`std.test`], [Stand-ins and checks for tests], [`accessible` `Component` `fits` `Found` `no_dead_ends` `Shown` `TestClipboard` `TestClock` `TestLog` `TestNotifications` `TestRandom` `TestStorage` `TestView` `ViewFacts`],
   [`std.text`], [Searching in texts], [`match_score` `search`],
   [`std.threads`], [Work beside the interface], [`in_background`],
-  [`std.time`], [Days, times and moments], [`ago` `Date` `DateStyle` `Instant` `Time` `Weekday`],
-  [`std.ui`], [Components with a design, and the theme that they share], [`Avatar` `Badge` `Bar` `BarEdge` `Base` `BaseDark` `Breadcrumbs` `Button` `Calendar` `Callout` `Card` `card_pad` `CardButton` `Chart` `ChartKind` `Checkbox` `Code` `Combobox` `CommandPalette` `Countdown` `Danger` `DateField` `Density` `DetailLayout` `Dialog` `Disclosure` `Divider` `Donut` `Dot` `DropZone` `EmptyState` `ErrorNote` `Field` `Heading` `Hue` `IconButton` `in_row_group` `Keys` `Large` `Link` `ListBox` `ListRow` `Menu` `MenuButton` `MenuItem` `MenuLine` `NavItem` `nice_step` `NumberField` `Outline` `Page` `PageScroll` `Pagination` `Photo` `PhotoViewer` `Popover` `Primary` `Progress` `Quiet` `RadioGroup` `Rating` `Redirect` `RowGroup` `RowList` `SearchField` `Section` `Segments` `Select` `SelectionBar` `Series` `Sheet` `SidebarLayout` `Skeleton` `Slider` `Small` `Sparkline` `Spinner` `SplitKeep` `SplitPane` `Stat` `Steppable` `Steps` `Strength` `Switch` `Table` `TableColumn` `Tabs` `TerminalTheme` `TextArea` `TextField` `TileList` `TimeField` `Timeline` `TimelineItem` `Toast` `Toasts` `toasts` `Tone` `Tooltip` `Tree` `TreeItem`],
+  [`std.time`], [Days, times and moments], [`ago` `Date` `DateRange` `DateStyle` `Instant` `Time` `Weekday`],
+  [`std.ui`], [Components with a design, and the theme that they share], [`Avatar` `Badge` `Bar` `BarEdge` `Base` `BaseDark` `Breadcrumbs` `Button` `Calendar` `Callout` `Card` `card_pad` `CardButton` `Carousel` `Chart` `ChartKind` `Checkbox` `ChipField` `Code` `ColorField` `Combobox` `CommandPalette` `Countdown` `Danger` `DateField` `DateRangeField` `Density` `DetailLayout` `Dialog` `Disclosure` `Divider` `Donut` `Dot` `DropZone` `EmptyState` `ErrorNote` `Field` `Grip` `Heading` `Hue` `IconButton` `in_row_group` `Keys` `Large` `Link` `ListBox` `ListRow` `Menu` `MenuButton` `MenuItem` `MenuLine` `NavItem` `nice_step` `NumberField` `Outline` `Page` `PageScroll` `Pagination` `Photo` `PhotoViewer` `Popover` `Primary` `Progress` `Quiet` `RadioGroup` `Rating` `Redirect` `RowGroup` `RowList` `SearchField` `Section` `Segments` `Select` `SelectionBar` `Series` `Sheet` `SidebarLayout` `Skeleton` `Slider` `Small` `Sparkline` `Spinner` `SplitKeep` `SplitPane` `Stat` `Steppable` `Steps` `Strength` `Submenu` `SwipeAction` `SwipeRow` `Switch` `Table` `TableColumn` `Tabs` `TerminalTheme` `TextArea` `TextField` `TileList` `TimeField` `Timeline` `TimelineItem` `Toast` `Toasts` `toasts` `Tone` `Tooltip` `Tree` `TreeItem`],
   [`std.url`], [Addresses], [`decode` `encode` `full` `join` `slug` `Url` `UrlQuery`],
 )
 
