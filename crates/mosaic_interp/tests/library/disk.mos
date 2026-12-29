@@ -34,7 +34,7 @@ component Uses {
   func say(what: string, result: string) { log.push("$what: [$result]") }
 
   async func parts() {
-    await files.write("log/a.txt", "one\ntwö\nthree")
+    let _ = await files.write("log/a.txt", "one\ntwö\nthree")
     say("start", text(await files.read_part("log/a.txt", to: 5b)))
     say("lines", text(await files.read_part("log/a.txt", to: 5b, whole_lines: true)))
     say("longer line", text(await files.read_part("log/a.txt", from: 4b, to: 5b, whole_lines: true)))
@@ -47,7 +47,7 @@ component Uses {
     say("too much", text(await files.read_part("log/a.txt", to: 3gb)))
     say("a folder", text(await files.read_part("log", to: 3b)))
     say("not there", text(await files.read_part("log/b.txt", to: 3b)))
-    await files.write("empty", "")
+    let _ = await files.write("empty", "")
     say("empty", text(await files.read_part("empty", to: 3b, whole_lines: true)))
   }
 
@@ -60,9 +60,9 @@ component Uses {
   }
 
   async func look() {
-    await files.write("a/two.txt", "22")
-    await files.write("a/One.txt", "1")
-    await files.make_folder("a/b/c")
+    let _ = await files.write("a/two.txt", "22")
+    let _ = await files.write("a/One.txt", "1")
+    let _ = await files.make_folder("a/b/c")
     say("top", inside(await files.entries(".")))
     say("folder", inside(await files.entries("a")))
     say("with a slash", inside(await files.entries("a/")))
@@ -77,8 +77,8 @@ component Uses {
   }
 
   async func change() {
-    await files.write("a/b/one.txt", "1")
-    await files.write("other.txt", "2")
+    let _ = await files.write("a/b/one.txt", "1")
+    let _ = await files.write("other.txt", "2")
     say("folder that is there", done(await files.make_folder("a/b")))
     say("folder like a file", done(await files.make_folder("other.txt")))
     say("folder in a file", done(await files.make_folder("other.txt/x")))
@@ -96,17 +96,22 @@ component Uses {
     say("move", done(await files.move("a/b", "x/moved")))
     say("a", inside(await files.entries("a")))
     say("x", inside(await files.entries("x")))
-    say("both", (await files.read("x/copy/b/one.txt")).or("?") + (await files.read("x/moved/one.txt")).or("?"))
+    say(
+      "both",
+      (await files.read("x/copy/b/one.txt")).or("?") + (await files.read("x/moved/one.txt")).or("?"),
+    )
     say("a similar name", done(await files.copy("x/moved", "x/moved2")))
     say("remove", done(await files.remove("x/moved/one.txt")))
     say("its folder", inside(await files.entries("x/moved")))
   }
 
-  Button("parts", on click => parts())
-  Button("append", on click => append())
-  Button("look", on click => look())
-  Button("change", on click => change())
-  for line in log { Text(line) }
+  Column {
+    Button("parts", on click => parts())
+    Button("append", on click => append())
+    Button("look", on click => look())
+    Button("change", on click => change())
+    for line in log { Text(line) }
+  }
 }
 
 test "parts of files" {
@@ -150,7 +155,10 @@ component Follows {
   property since: File? = none
   consume files
   state said = "waits"
-  mount { await files.changed("a.log", since: since); said = "changed" }
+  mount {
+    await files.changed("a.log", since: since)
+    said = "changed"
+  }
   Text(said)
 }
 
@@ -160,7 +168,7 @@ test "a file that another program changes" {
   let view = render Follows() with { files }
   let other = render Follows(since: since) with { files }
   expect view.text == "waits" && other.text == "waits"
-  await files.append("a.log", "!".to_bytes())
+  let _ = await files.append("a.log", "!".to_bytes())
   expect view.text == "waits" && other.text == "changed"
   files.change("a.log", none)
   expect view.text == "changed"
@@ -179,9 +187,9 @@ test "what somebody chooses" {
 }
 
 test "a file that is different by now" {
-  await files.write("a.log", "one")
+  let _ = await files.write("a.log", "one")
   let before = (await files.entry("a.log")).value
-  await files.append("a.log", "!".to_bytes())
+  let _ = await files.append("a.log", "!".to_bytes())
   await files.changed("a.log", since: before)
   expect (await files.entry("a.log")).value?.size == 4b
 }
