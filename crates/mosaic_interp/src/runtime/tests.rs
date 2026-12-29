@@ -346,7 +346,7 @@ impl Runtime {
     }
 
     /// A test looks at the program, which first follows what the test has changed itself, such as the state of a service.
-    pub(super) fn follow_test(&mut self) -> Result<(), Trap> {
+    pub(crate) fn follow_test(&mut self) -> Result<(), Trap> {
         if self.is_in_turn || !self.is_unsettled() {
             return Ok(());
         }

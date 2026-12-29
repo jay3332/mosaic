@@ -511,6 +511,7 @@ impl<'a> Checker<'a> {
             self.component_rules();
             self.primitives();
             self.shaders();
+            self.kernels_on_cards();
             self.languages();
             self.compute_calls();
             self.unknown_tags();

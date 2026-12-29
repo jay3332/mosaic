@@ -25,6 +25,7 @@ mod inline;
 mod intrinsic;
 mod json;
 pub mod paths;
+mod rows;
 mod shape;
 mod simplify;
 mod tail;
@@ -74,6 +75,8 @@ pub struct OptOptions {
     /// The address of a picture that comes with the program, by its name, if what runs the program is known. Then a text that has such an address
     /// in it can be made now, and otherwise the running program makes it.
     pub address_of: Option<fn(&str) -> String>,
+    /// Whether what makes the program uses the versions of kernels that work on lanes. A kernel that has some isn't put into another one then.
+    pub versions: bool,
 }
 
 impl Default for OptOptions {
@@ -85,6 +88,7 @@ impl Default for OptOptions {
             keep_unused: false,
             stay: &[],
             address_of: None,
+            versions: true,
         }
     }
 }
@@ -122,22 +126,30 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
     } else {
         // What one round leaves out or writes down lets the next one see more.
         let mut before = facts::fingerprint_all(&program);
-        for round in 0..ROUNDS {
+        let mut round = 0;
+        let mut last = ROUNDS;
+        while round < last {
             let constants = Constants::fold(&mut program, options, &left, round == 0);
-            let mut round = Round {
+            let mut this = Round {
                 constants: &constants,
                 options,
                 left: &left,
                 facts: Facts::new(&program),
             };
-            round.simplify(&mut program);
-            views::simplify(&mut program, &round.facts);
+            this.simplify(&mut program);
+            views::simplify(&mut program, &this.facts);
             effects::compute(&mut program);
             let facts = Facts::new(&program);
             cells::remove_unused(&mut program, &facts);
             if !options.keep_unused {
                 program = prune(program);
             }
+            // Small functions are in place of their calls after the first round. The new kernels need one too.
+            if round == 0 && rows::join(&mut program, options.versions) {
+                effects::compute(&mut program);
+                last += 1;
+            }
+            round += 1;
             let after = facts::fingerprint_all(&program);
             if after == before {
                 break;

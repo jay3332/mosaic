@@ -4,7 +4,7 @@
     tools/libraries.py FOLDER [--target aarch64-unknown-linux-gnu]
 
 FOLDER gets `<target>/libmosaic_rt.a` for programs with windows and `<target>/libmosaic_rt_terminal.a` for those in terminals: with both in one, a
-program for terminals would be twice as large. `libmosaic_rt_line.a` is for programs of the command line, which show nothing, and `libmosaic_rt_asks.a` for those that show something below the prompt with `cli.show`. `libmosaic_rt_gpu.a` is for windows that need the renderer for graphics cards. The tool looks for them in `../lib/mosaic`, and in `lib/mosaic` beside itself.
+program for terminals would be twice as large. `libmosaic_rt_line.a` is for programs of the command line, which show nothing, and `libmosaic_rt_asks.a` for those that show something below the prompt with `cli.show`. `libmosaic_rt_gpu.a` is for windows that need the renderer for graphics cards. All of them can let a graphics card compute kernels, which only programs with `impl gpu` have in them. The tool looks for them in `../lib/mosaic`, and in `lib/mosaic` beside itself.
 """
 import argparse
 import subprocess
@@ -13,11 +13,11 @@ from pathlib import Path
 
 BUILD = Path(__file__).absolute().parents[1] / "crates/mosaic_rt/tools/build.py"
 # As in `features` of crates/mosaic_c/src/whole/library.rs, where a test compares them.
-WINDOW = "images,shaping,desktop,accessibility"
-WINDOW_LINUX = "images,shaping,picture-emoji,desktop,accessibility,x11,wayland"
-TERMINAL = "images,terminal"
-LINE = "command-line"
-ASKS = "images,terminal,command-line"
+WINDOW = "images,shaping,desktop,accessibility,kernels"
+WINDOW_LINUX = "images,shaping,picture-emoji,desktop,accessibility,x11,wayland,kernels"
+TERMINAL = "images,terminal,kernels"
+LINE = "command-line,kernels"
+ASKS = "images,terminal,command-line,kernels"
 
 
 def main():

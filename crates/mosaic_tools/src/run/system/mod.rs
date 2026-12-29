@@ -5,6 +5,7 @@
 
 mod files;
 mod http;
+mod socket;
 mod storage;
 
 use std::cell::RefCell;
@@ -26,9 +27,11 @@ use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
 use mosaic_ir::Program;
 use mosaic_scene::{ImageRef, Picture};
+use mosaic_socket::News;
 
 use self::files::{Done, Watch, Work};
 use self::http::{Call, Reply, UnderWay};
+use self::socket::{Sockets, told};
 use self::storage::Storage;
 
 /// Something that the front end does for the program.
@@ -54,6 +57,7 @@ enum Found {
     Http(Result<Reply, HttpFailure>),
     File(Done),
     Agreed(bool),
+    Socket(News),
     /// Somebody else has changed a file.
     Changed,
     /// The file of a picture, or why there is none, and the run that asked for it.
@@ -163,6 +167,8 @@ pub struct System {
     files: Option<Sender<Job>>,
     watch: Watch<OperationId>,
     requests: HashMap<OperationId, UnderWay>,
+    /// None until the program has one.
+    sockets: Option<Sockets>,
 }
 
 impl std::fmt::Debug for System {
@@ -258,6 +264,7 @@ impl System {
             files: None,
             watch: Watch::new(),
             requests: HashMap::new(),
+            sockets: None,
         }
     }
 
@@ -403,6 +410,11 @@ impl Platform for System {
             Request::StoredChanged(_) => {}
             Request::RemoveFile(path) => self.with_file(id, &path, Work::Remove),
             Request::ListFolder(path) => self.with_file(id, &path, Work::List),
+            Request::Socket(call) => {
+                let sockets = (self.sockets)
+                    .get_or_insert_with(|| Sockets::new(self.to_here.clone(), self.wake.clone()));
+                sockets.start(id, call, &self.agent);
+            }
             Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
             // The program that shows them needs no permission.
             Request::AskToNotify => self.on_thread(Some(id), || Found::Agreed(true)),
@@ -444,6 +456,7 @@ impl Platform for System {
                 }
                 Found::Agreed(done) => Answer::Agreed(done),
                 Found::Changed => Answer::Changed,
+                Found::Socket(news) => Answer::Socket(told(news)),
             };
             let Some(id) = id else { continue };
             self.requests.remove(&id);
@@ -457,6 +470,12 @@ impl Platform for System {
             under_way.give_up();
         }
         self.watch.cancel(id);
+    }
+
+    fn close_socket(&mut self, line: i32) {
+        if let Some(sockets) = &mut self.sockets {
+            sockets.close(line);
+        }
     }
 
     fn stored(&mut self, key: &str) -> Option<Str> {

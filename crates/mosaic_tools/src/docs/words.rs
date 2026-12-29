@@ -200,6 +200,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("Skeleton", "loading placeholder shimmer"),
     ("Slider", "range track volume"),
+    ("Socket", "websocket realtime chat"),
     ("Spacer", "gap push flexible space"),
     ("Span", "rich inline highlight colored"),
     ("Sparkline", "mini chart trend graph"),

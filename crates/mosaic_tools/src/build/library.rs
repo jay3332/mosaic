@@ -103,7 +103,7 @@ pub fn build(
     take_along(&taken.all, &mut folder)?;
     folder.write(
         NOTICES,
-        notices(host, Front::Window, false, &taken.notices).as_bytes(),
+        notices(host, Front::Window, [false; 2], &taken.notices).as_bytes(),
     )?;
     content.files = folder.finish()?;
     Ok(Ok(content))

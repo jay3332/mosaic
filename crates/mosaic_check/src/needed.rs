@@ -246,7 +246,11 @@ fn code_of(item: &Item, out: &mut Vec<Span>) {
                 code.chain(of.impls.iter().map(|(_, code)| code))
                     .map(span_of),
             );
-            out.extend(of.verify.iter().chain(&of.keep).map(|e| e.span));
+            out.extend(
+                (of.verify.iter().chain(&of.within))
+                    .chain(&of.keep)
+                    .map(|e| e.span),
+            );
             // They can stand in any order.
             out[from..].sort_by_key(|span| span.start);
         }

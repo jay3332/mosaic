@@ -1,13 +1,7 @@
 // Paints what changed, a few lines at a time, in 16 bits for each pixel: 5 of red, 6 of green, 5 of blue.
 #include "scene.h"
 
-// The pixels that are being made. More lines need fewer walks over the views, and more memory.
-#ifndef MCU_LINES
-#define MCU_LINES 16
-#endif
-#ifndef MCU_WIDTH
-#define MCU_WIDTH 320
-#endif
+// The pixels that are being made.
 static uint16_t pixels[MCU_WIDTH * MCU_LINES];
 static box band; // what they show. It is as wide as what has to be painted
 
@@ -54,7 +48,9 @@ typedef struct ink { uint16_t color; uint8_t alpha; } ink; // `alpha` from 0 to 
 
 static ink ink_of(mos_color c, uint32_t opacity) { // 0 to 255
   uint32_t alpha = ((c & 255) * opacity * 32 + 32512) / 65025;
-  return (ink){(uint16_t)((c >> 16 & 0xF800) | (c >> 13 & 0x07E0) | (c >> 11 & 0x001F)), (uint8_t)alpha};
+  // The nearest color that 16 bits have: cutting off the lower bits would make everything darker, and gray a little blue.
+  uint32_t red = ((c >> 24) * 249 + 1014) >> 11, green = ((c >> 16 & 255) * 253 + 505) >> 10, blue = ((c >> 8 & 255) * 249 + 1014) >> 11;
+  return (ink){(uint16_t)(red << 11 | green << 5 | blue), (uint8_t)alpha};
 }
 MOS_INLINE void blend(uint16_t *at, uint32_t color, uint32_t alpha) {
   uint32_t under = *at, over = (color | color << 16) & 0x07E0F81F;
@@ -177,7 +173,7 @@ static void text(const look *l, const char *p, const char *end, fx pen, int base
     if (left >= clip.x1) return;
     int from = clip.y0 > top ? clip.y0 - top : 0, to = clip.y1 - top < g->height ? clip.y1 - top : g->height;
     int x0 = clip.x0 > left ? clip.x0 - left : 0, x1 = clip.x1 - left < g->width ? clip.x1 - left : g->width;
-    const uint8_t *row = l->font->bits + g->at + from * ((g->width + 1) / 2);
+    const uint8_t *row = l->font->bits + g->at * 4 + from * ((g->width + 1) / 2);
     for (int y = from; y < to; y++, row += (g->width + 1) / 2) {
       uint16_t *at = pixels + (top + y - band.y0) * (band.x1 - band.x0) + (left - band.x0);
       for (int x = x0; x < x1; x++) {

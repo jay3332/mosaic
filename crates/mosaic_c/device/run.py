@@ -63,7 +63,7 @@ def call(command, **more):
 def generated(name, out):
     maker = os.environ.get("MOSAIC_BUILD")
     maker = [maker] if maker else ["cargo", "run", "-q", "-p", "mosaic_c", "--example", "build", "--"]
-    source = subprocess.run([*maker, f"examples/{name}.mos", "--front", "window", "--optimize", "size"], capture_output=True, text=True, cwd=ROOT)
+    source = subprocess.run([*maker, f"examples/{name}.mos", "--target", "device", "--optimize", "size"], capture_output=True, text=True, cwd=ROOT)
     if source.returncode:
         sys.exit(source.stderr)
     path = out / f"{name}.c"
@@ -85,7 +85,7 @@ def built(name, chip, out, options):
     steps = ",".join('{%s,{%d,%d,%d}}' % (f'"{n}"' if n else 0, x, y, what) for n, what, x, y in program["steps"])
     flags = [*CHIPS[chip][1], "-mthumb", options.level, "-std=gnu11", "-ffunction-sections", "-fdata-sections", "-ffp-contract=off", "-fno-builtin-malloc",
              "-fno-tree-loop-distribute-patterns",  # `memset` isn't a call of itself
-             "-DMOS_CHUNK=1024", f"-I{CORE}/include", f"-I{HERE}", f"-DMCU_LINES={options.lines}", *options.define]
+             "-DMCU_ALONE", "-DMOS_CHUNK=1024", f"-I{CORE}/include", f"-I{HERE}", f"-DMCU_LINES={options.lines}", *options.define]
     ours = ["-Wall", "-Wextra"]
     jobs, objects = [], []
     # The memory for the heap is as large as the chip allows. What a program needs of it is measured.

@@ -75,6 +75,7 @@ fn questions_find_what_they_mean() {
         ("pie chart", "Donut"),
         ("sort a list", "List.sorted"),
         ("wait a second", "clock.sleep"),
+        ("websocket", "Socket"),
         ("read a file", "files.read"),
         ("fetch", "http"),
         ("copy to the clipboard", "clipboard"),

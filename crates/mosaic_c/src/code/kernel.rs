@@ -142,6 +142,8 @@ impl Cx<'_> {
         );
         let mut start = String::new();
         let is_apart = self.runs_apart(kernel.func, func.ret, &types);
+        let in_c = |ty: TyId| self.layouts.name(ty).to_owned();
+        let card = self.on_card(id, lists, &name, &types, &params, &in_c);
         let args = (0..types.len())
             .map(|p| match (is_apart, is_list(p)) {
                 (true, true) => format!("r->x{p} + from"),
@@ -153,7 +155,12 @@ impl Cx<'_> {
             .join(", ");
         let out_at = if is_apart { "r->out + from" } else { "out->at" };
         let args = format!("({out_at}, {args}, count)");
-        let given = if is_apart { "" } else { " out" };
+        let leave = match (is_apart, &card) {
+            (true, _) => "return",
+            (false, None) => "return out",
+            // Something follows.
+            (false, Some(_)) => "break",
+        };
         if let Some(wide) = versions.wide {
             needs.add(Item::Wide(wide));
             let loop_text = self.lane_loop(wide, &name, &params, &types, func.ret, lists);
@@ -165,7 +172,7 @@ impl Cx<'_> {
             );
             _ = write!(
                 start,
-                "#if defined(MOS_WIDE)\n  if (mos_has_avx2()) {{\n    {name}_lanes_wide{args};\n    return{given};\n  }}\n#endif\n"
+                "#if defined(MOS_WIDE)\n  if (mos_has_avx2()) {{\n    {name}_lanes_wide{args};\n    {leave};\n  }}\n#endif\n"
             );
         }
         match versions.lanes {
@@ -202,6 +209,13 @@ impl Cx<'_> {
                 "  {name}_all all = {{out->at, {values}}};\n  mos_run_apart(&{name}_pieces, {name}_part, &all, count);\n"
             );
         }
+        if let Some(card) = card {
+            text += &card.text;
+            if leave == "break" && start.contains("break;") {
+                start = format!("  do {{\n{start}  }} while (0);\n");
+            }
+            start = card.first + &start + &card.last;
+        }
         let result = self.list_of(func.ret);
         let result = self.ty(&mut needs, result).to_owned();
         let mut heads = Vec::new();
@@ -226,7 +240,7 @@ impl Cx<'_> {
                 "  if (MOS_UNLIKELY(x{p}->head.count != count)) mos_stop_counts(count, x{p}->head.count, at);"
             );
         }
-        if lists.count_ones() == 1 {
+        if lists.count_ones() == 1 && !start.contains(", at)") {
             text.push_str("  MOS_UNUSED(at);\n");
         }
         // Empty lists are all the same one, which isn't written to.

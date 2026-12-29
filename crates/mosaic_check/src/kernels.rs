@@ -9,8 +9,8 @@ use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
 use mosaic_ir::opt::evaluate::{Evaluator, Outcome};
 use mosaic_ir::{
-    Code, Const, ExprKind, FuncBody, FuncId, GlobalId, IntTy, Kernel, KernelId, Local, Ty, TyId,
-    TypeTable, Verify,
+    Code, Const, ExprKind, FuncBody, FuncId, GlobalId, IntTy, Kernel, KernelId, Local, OnCard, Ty,
+    TyId, TypeTable, Verify,
 };
 use mosaic_syntax::ast::{self, Ident};
 
@@ -101,6 +101,10 @@ impl<'a> Checker<'a> {
             func,
             reference,
             impls,
+            card: ast.gpu.map(|gpu| OnCard {
+                span: gpu.span,
+                within: None,
+            }),
             verify: Verify::Exhaustive,
             keep,
         });
@@ -257,7 +261,7 @@ impl<'a> Checker<'a> {
         let types: Vec<TyId> = params.iter().map(|p| p.ty).chain([ret]).collect();
         let lanes: Vec<Option<TyId>> = types.iter().map(|ty| self.lanes_of(*ty)).collect();
         let mut is_reported = false;
-        for ((name, _), func) in ast.impls.iter().zip(impls) {
+        for ((name, body), func) in ast.impls.iter().zip(impls) {
             let is_known = TARGETS.contains(&name.name.as_str());
             if is_known && name.name == TARGETS[0] {
                 self.set_head(*func, params, ret);
@@ -268,7 +272,7 @@ impl<'a> Checker<'a> {
                 .map(|ty| ty.unwrap_or(TypeTable::ERROR))
                 .collect();
             if !is_known {
-                self.unknown_target(*name);
+                self.unknown_target(*name, body);
                 // Nobody knows what its code works on.
                 own.fill(TypeTable::ERROR);
             } else if !is_reported && lanes.contains(&None) {
@@ -333,8 +337,25 @@ impl<'a> Checker<'a> {
         ));
     }
 
-    fn unknown_target(&mut self, name: Ident) {
+    fn unknown_target(&mut self, name: Ident, body: &ast::FuncBody) {
         if name.name == Symbol::EMPTY {
+            return;
+        }
+        let end = match body {
+            ast::FuncBody::Expr(e) => e.span.end,
+            ast::FuncBody::Block(block) => block.span.end,
+        };
+        if name.name == "gpu" {
+            let rest = Span::new(name.span.file, name.span.end, end);
+            self.report(
+                Diagnostic::error(
+                    "kernel.target",
+                    name.span,
+                    "`impl gpu` has no code of its own",
+                )
+                .note("what runs on a graphics card is made from the reference")
+                .fix(FixStatus::Likely, "leave the code out", rest, ""),
+            );
             return;
         }
         let mut diagnostic = Diagnostic::error(
@@ -349,7 +370,17 @@ impl<'a> Checker<'a> {
             "lanes" | "vector" => Some("simd"),
             text => similar(text, TARGETS),
         };
+        let is_card =
+            ["cuda", "metal", "vulkan", "webgpu", "wgsl", "card"].contains(&name.name.as_str());
         diagnostic = match meant {
+            _ if is_card => diagnostic
+                .note("`impl gpu` is for every graphics card, and made from the reference")
+                .fix(
+                    FixStatus::Likely,
+                    "use `impl gpu`, without code",
+                    Span::new(name.span.file, name.span.start, end),
+                    "gpu",
+                ),
             Some(meant) => diagnostic.fix(
                 FixStatus::Likely,
                 format!("use `{meant}`"),
@@ -357,7 +388,7 @@ impl<'a> Checker<'a> {
                 meant,
             ),
             None => diagnostic.note(
-                "after `impl` stands `portable` for any processor, or `simd`, `avx2`, `sse4`, `neon` or `wasm_simd` for code that works on lanes",
+                "after `impl` stands `portable` for any processor, or `simd`, `avx2`, `sse4`, `neon` or `wasm_simd` for code that works on lanes. `impl gpu` without code is for graphics cards",
             ),
         };
         self.report(diagnostic);
@@ -415,12 +446,18 @@ impl<'a> Checker<'a> {
     /// Checks that a kernel with versions says how they are compared, and that one without doesn't.
     fn kernel_is_verified(&mut self, id: KernelId, params: &[ParamSig]) {
         let ast = self.kernels.all[id].ast;
-        if ast.impls.is_empty() {
+        if ast.impls.is_empty() && ast.gpu.is_none() {
             self.nothing_to_verify(ast);
             return;
         }
+        if let Some(within) = &ast.within {
+            self.kernel_within(id, within);
+        }
         let Some(verify) = &ast.verify else {
-            self.not_verified(ast, params);
+            // What is made for cards comes from the reference, so only numbers that cards round are in question.
+            if ast.impls.iter().any(|(name, _)| name.name != "gpu") {
+                self.not_verified(ast, params);
+            }
             return;
         };
         let found = match &verify.kind {
@@ -433,6 +470,37 @@ impl<'a> Checker<'a> {
         match found {
             Some(found) => self.program.kernels[id].verify = found,
             None => self.unknown_way(verify),
+        }
+    }
+
+    /// `within n`: how far numbers may be off that come from a graphics card.
+    fn kernel_within(&mut self, id: KernelId, within: &ast::Expr) {
+        if matches!(within.kind, ast::ExprKind::Error) {
+            return;
+        }
+        let units = within.whole_number().and_then(|n| u32::try_from(n).ok());
+        let Some(card) = &mut self.program.kernels[id].card else {
+            self.report(
+                Diagnostic::error(
+                    "kernel.verify",
+                    within.span,
+                    "`within` is only for a kernel with `impl gpu`",
+                )
+                .note("versions for processors give the same result as the reference, to the last bit"),
+            );
+            return;
+        };
+        match units.filter(|units| *units > 0) {
+            Some(units) => card.within = Some(units),
+            None => self.report(
+                Diagnostic::error(
+                    "kernel.verify",
+                    within.span,
+                    "`within` needs a whole number from 1 up",
+                )
+                .note("it says how many units in the last place of a `float32` a result from a graphics card may be off")
+                .fix(FixStatus::Likely, "try 2", within.span, "2"),
+            ),
         }
     }
 
@@ -534,7 +602,9 @@ impl<'a> Checker<'a> {
                 let e = e.as_ref()?;
                 let text = &self.project.sources.file(e.span.file).text;
                 let start = text[..e.span.start as usize].rfind(word)? as u32;
-                Some((*word, Span::new(e.span.file, start, e.span.end)))
+                let within = ast.within.as_ref().filter(|_| *word == "verify");
+                let end = within.map_or(e.span.end, |within| within.span.end);
+                Some((*word, Span::new(e.span.file, start, end)))
             })
             .collect();
         let Some((_, first)) = lines.first() else {

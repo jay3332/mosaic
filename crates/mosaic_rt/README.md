@@ -53,6 +53,7 @@ Nobody pays for what is left out.
 | `headless` | the program runs without a display, for tests |
 | `accessibility` | screen readers |
 | `gpu` | painting with the graphics processor |
+| `kernels` | kernels with `impl gpu` on a graphics card, for works in the background: Metal, or Vulkan on Linux and Windows. It is only in programs that call it |
 | `shaping` | Arabic, Hindi and others, ligatures, text from right to left |
 | `picture-emoji` | emoji of fonts that have them as pictures, as on Linux and Android |
 | `locale` | numbers, dates, units and lists in the languages of the program. Always there with the others; by itself it is what tests of functions need |
@@ -108,6 +109,7 @@ Environment variables, for tests and measurements:
 | `MOSAIC_DATA=folder` | where files and storage are |
 | `MOSAIC_RUN=window`, `terminal` | only there |
 | `MOSAIC_RENDERER=cpu`, `gpu` | who paints, from the first picture on. Without it that is the processor until the graphics processor is ready |
+| `MOSAIC_KERNELS=processor`, `card`, `both` | who computes kernels with `impl gpu`. `card` waits until it is open, takes one that is only software too, and says on the error stream which kernel it hasn't done. With `both`, a program built with `--develop` compares all items, and not only the first 1,000 of each call. Without it, whoever is faster |
 | `MOSAIC_ONCE=1` | ends after the first picture in a window |
 
 Without a display the clock stands still between commands, it is always the same day, and random numbers are always the same. So a script always gives the same result.

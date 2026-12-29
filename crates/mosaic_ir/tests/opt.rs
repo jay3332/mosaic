@@ -1319,3 +1319,147 @@ fn a_defer_of_a_block_in_a_mount_ends_with_the_block() {
     });
     assert_eq!(direct.collect::<Vec<_>>(), [false, false, true]);
 }
+
+/// A kernel with an `int` for each parameter, and its `over` with these lists.
+fn kernel(
+    b: &mut Builder,
+    name: &str,
+    lists: &[bool],
+    make: impl FnOnce(&mut Body<'_>) -> Expr,
+) -> (FuncId, FuncId) {
+    let names = ["x", "y", "z"];
+    let params: Vec<_> = names[..lists.len()].iter().map(|n| (*n, T::INT)).collect();
+    let reference = b.func(&format!("{name}.reference"), &params, T::INT, make);
+    let func = b.declare(name, &params, T::INT);
+    let id = b.program.kernels.push(Kernel {
+        func,
+        reference,
+        impls: Vec::new(),
+        card: None,
+        verify: Verify::Exhaustive,
+        keep: None,
+    });
+    b.program.funcs[func].body = FuncBody::Kernel(id);
+    let ints = b.list(T::INT);
+    let ty = b.func_ty(&vec![T::INT; lists.len()], T::INT);
+    let mut all = vec![("kernel", ty)];
+    let of = |is_list: bool| if is_list { ints } else { T::INT };
+    all.extend(
+        names
+            .iter()
+            .zip(lists)
+            .map(|(n, is_list)| (*n, of(*is_list))),
+    );
+    let over = b.intrinsic("kernel.over", &all, ints);
+    (func, over)
+}
+
+fn over(b: &mut Body<'_>, (func, over): (FuncId, FuncId), args: Vec<Expr>) -> Expr {
+    let mut all = vec![b.closure(func, Vec::new())];
+    all.extend(args);
+    b.call(over, all)
+}
+
+fn half(b: &mut Body<'_>) -> Expr {
+    binary(BinaryOp::Div, b.param(0), int(2))
+}
+
+/// How many times `f` goes through lists, after `make` with two that can't stop and one that can.
+fn loops(
+    options: &OptOptions,
+    make: impl FnOnce(&mut Body<'_>, [(FuncId, FuncId); 4]) -> Expr,
+) -> usize {
+    let mut b = Builder::new();
+    let halve = kernel(&mut b, "halve", &[true], half);
+    let smaller = kernel(&mut b, "smaller", &[true, true], |b| {
+        if_else(lt(b.param(0), b.param(1)), b.param(0), b.param(1))
+    });
+    let more = kernel(&mut b, "more", &[true], |b| add(b.param(0), int(1)));
+    let sum = kernel(&mut b, "sum", &[true, true], |b| {
+        add(b.param(0), b.param(1))
+    });
+    let ints = b.list(T::INT);
+    b.func("f", &[("xs", ints), ("ys", ints)], ints, |b| {
+        make(b, [halve, smaller, more, sum])
+    });
+    let program = run(b.finish(), options);
+    body(&program, "f").matches(".over").count()
+}
+
+#[test]
+fn kernels_in_a_row_are_one() {
+    let mut b = Builder::new();
+    let halve = kernel(&mut b, "halve", &[true], half);
+    let more = kernel(&mut b, "more", &[true], |b| add(b.param(0), int(1)));
+    let ints = b.list(T::INT);
+    b.func("f", &[("xs", ints)], ints, |b| {
+        let first = over(b, halve, vec![b.param(0)]);
+        over(b, more, vec![first])
+    });
+    let program = run(b.finish(), &keeping());
+    let made = program.kernels.iter().last().expect("a kernel");
+    assert_eq!(program.kernels.len(), 3);
+    assert_eq!(program.funcs[made.func].name, "halve_more");
+    assert_eq!(
+        body(&program, "f"),
+        "halve_more.over#9(closure halve_more#8[], xs)"
+    );
+}
+
+#[test]
+fn kernels_in_a_row_stop_as_before() {
+    let count = |make: fn(&mut Body<'_>, [(FuncId, FuncId); 4]) -> Expr| loops(&keeping(), make);
+    let one = count(|b, [halve, ..]| over(b, halve, vec![b.param(0)]));
+    assert_ne!(one, 0);
+    // One of the two can stop.
+    let made = count(|b, [halve, _, more, _]| {
+        let first = over(b, more, vec![b.param(0)]);
+        over(b, halve, vec![first])
+    });
+    assert_eq!(made, one);
+    // Both can.
+    let made = count(|b, [_, _, more, sum]| {
+        let first = over(b, more, vec![b.param(0)]);
+        over(b, sum, vec![first, b.param(1)])
+    });
+    assert_eq!(made, 2 * one);
+    // The counts are compared before anything, and after a kernel that can't stop.
+    let made = count(|b, [halve, smaller, ..]| {
+        let first = over(b, halve, vec![b.param(0)]);
+        over(b, smaller, vec![first, b.param(1)])
+    });
+    assert_eq!(made, one);
+    // The first one stops before the counts of the second are compared.
+    let made = count(|b, [_, smaller, more, _]| {
+        let first = over(b, more, vec![b.param(0)]);
+        over(b, smaller, vec![first, b.param(1)])
+    });
+    assert_eq!(made, 2 * one);
+    // Unless the other list is one of its own.
+    let made = count(|b, [_, smaller, more, _]| {
+        let first = over(b, more, vec![b.param(0)]);
+        over(b, smaller, vec![first, b.param(0)])
+    });
+    assert_eq!(made, one);
+    // With a name for the list in between, which nothing else reads.
+    let made = count(|b, [halve, _, more, _]| {
+        let first = over(b, halve, vec![b.param(0)]);
+        let (name, first) = b.bind("first", first);
+        let second = over(b, more, vec![b.get(name)]);
+        make(
+            ExprKind::Block(vec![first], Some(Box::new(second.clone()))),
+            second.ty,
+        )
+    });
+    assert_eq!(made, one);
+    let made = count(|b, [halve, smaller, ..]| {
+        let first = over(b, halve, vec![b.param(0)]);
+        let (name, first) = b.bind("first", first);
+        let second = over(b, smaller, vec![b.get(name), b.get(name)]);
+        make(
+            ExprKind::Block(vec![first], Some(Box::new(second.clone()))),
+            second.ty,
+        )
+    });
+    assert_eq!(made, 2 * one);
+}

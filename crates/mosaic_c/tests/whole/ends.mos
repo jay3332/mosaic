@@ -1,0 +1,29 @@
+//! Computes for as long as it takes until a graphics card is opened, and ends soon after that: by itself, or because it stops.
+
+app Ends { run = main }
+
+kernel mixed(n: int, by: int) -> int {
+  reference {
+    var x = n ^ by
+    for _ in 0..<100 {
+      x = x ^ (x << 13)
+      x = x ^ (x >> 17)
+      x = x ^ (x << 5)
+    }
+    return x
+  }
+  impl gpu
+}
+
+func work(rounds: int) -> int {
+  var all = (0..<1000000).map(n => n)
+  for round in 0..<rounds { all = mixed.over(all, round) }
+  return all[7]
+}
+
+async func main(args: List<string>) -> int needs {} {
+  let rounds = args.count
+  print("worked ${await in_background(() => work(rounds)) != 0}")
+  if args[0] == "stop" { panic("as it should") }
+  return 0
+}

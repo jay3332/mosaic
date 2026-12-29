@@ -26,6 +26,7 @@ libc = "0.2"
 [dev-dependencies]
 # Tests write what a terminal shows as pictures.
 mosaic_paint = { workspace = true, features = ["png"] }
+mosaic_socket = { workspace = true, features = ["server"] }
 mosaic_text.workspace = true
 
 [lints]

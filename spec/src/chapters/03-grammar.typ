@@ -343,8 +343,8 @@ ExternGiven = <same-line> ("count" ":" Expr | "free" ":" string)
 Kernel      = "kernel" <same-line> name <same-line> Params Result "{"
                 (";" | Annotation* (Reference | Impl | Verify | Keep))* "}"
 Reference   = "reference" Body
-Impl        = "impl" <same-line> name Body
-Verify      = "verify" Expr
+Impl        = "impl" <same-line> (name Body | "gpu")
+Verify      = "verify" Expr (<same-line> "within" Expr)?
 Keep        = "keep" "if" Expr
 ```
 

@@ -4,7 +4,8 @@ use std::collections::{HashMap, VecDeque};
 
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
-    Answer, FileFailure, HttpFailure, OperationId, Platform, Request, Sharing,
+    Answer, FileFailure, HttpFailure, OperationId, Platform, Request, Sharing, SocketCall,
+    SocketNews,
 };
 use mosaic_interp::{Str, Trap};
 
@@ -104,6 +105,8 @@ impl Platform for Outside {
             | Request::SaveAs(..)
             | Request::ShowAtPrompt => Answer::Agreed(false),
             Request::Share { .. } => Answer::Shared(Sharing::Cancelled),
+            Request::Socket(SocketCall::Open { .. }) => Answer::Socket(SocketNews::Offline),
+            Request::Socket(_) => return Ok(()),
             Request::ReadClipboard | Request::ReadInput => Answer::Text(None),
             Request::Foreign { function, .. } => {
                 Answer::Foreign(Err(function.missing(mosaic_interp::Code::Unsupported)))

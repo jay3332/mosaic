@@ -134,6 +134,10 @@ impl Platform for Recorder {
         self.inner.cancel(id);
     }
 
+    fn close_socket(&mut self, line: i32) {
+        self.inner.close_socket(line);
+    }
+
     fn stored(&mut self, key: &str) -> Option<Str> {
         let stored = self.inner.stored(key);
         self.note(Outside::Stored(stored.clone()));
