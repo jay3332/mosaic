@@ -125,7 +125,6 @@ pub(super) const TABLE: &Table = &[
     ),
 ];
 
-/// Where in a picture something is read, and whether it is mixed.
 /// `Converted` is `what`, `width`, `why` and `data`.
 fn converted(_: &mut Cx<'_>, answer: Answer) -> Result<Value, Trap> {
     let Answer::Converted(made) = answer else {
@@ -146,6 +145,7 @@ fn converted(_: &mut Cx<'_>, answer: Answer) -> Result<Value, Trap> {
     ]))
 }
 
+/// Where in a picture something is read, and whether it is mixed.
 fn place(a: &[Value]) -> (f32, f32, bool) {
     (
         a[1].as_float() as f32,
