@@ -14,6 +14,7 @@ By the ninth machine: a part of entry 21 in [additions.md](../../design/addition
 - `Carousel`: things of the same width in a row, with arrows and points below. Nothing moves by itself, and a swipe ends anywhere, not at the next item: `Scroll` has nothing for that.
 - `SwipeRow` and `SwipeAction`: a short swipe shows buttons, a long one does the last action, and a menu at the end has the same ones for everybody who can't swipe. The examples *compass* and *jetsnack* have their own, which delete at once and could use this.
 - `Submenu`, and `Menu(at_pointer: true)` for `on context_menu`. A submenu opens under the pointer or with the arrow key that leads on, and stays for a moment while the pointer crosses another entry.
+- `AmountField`: a price, a weight or a length as a `float?`. It reads what people type with `Locale.number`, which was there in all runtimes and which nobody had found, and writes it as the language does, with the sign of the `currency` on its side. `TextField` has a `lead` for that.
 - `UnsavedChanges(when: …, on save => …)`, on what the eighth machine built in [holds.md](holds.md): asks when somebody closes the window or goes to another page. If the question is open and nothing is unsaved any more, it leaves, so a slow save needs nothing more, and one that fails leaves the question there.
 - `SidebarLayout(main_places: Row { NavItem(…) … })`: a bar at the bottom where the window is narrow.
 

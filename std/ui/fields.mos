@@ -118,6 +118,8 @@ export component TextField {
   property error: Words = ""
   /// Before the text.
   property icon: IconData? = none
+  /// Before the text too, for a sign that isn't an icon, such as "€".
+  property lead: View? = none
   /// What kind of text it is, such as `.email`: for the keyboard of phones, and for what the system offers to fill in.
   property input: InputKind = .text
   /// Keeps the label for assistive technology only.
@@ -153,6 +155,7 @@ export component TextField {
       on pointer_down => focus.to("input"),
     ) {
       if let mark = icon { Icon(mark, size: control.icon) }
+      if let start = lead { start }
       TextInput(
         id: "input",
         value: value,
@@ -1040,6 +1043,169 @@ export component NumberField {
       }
     }
   }
+}
+
+/// A number that needn't be whole, such as a price, a weight or a length. It is typed as people write it, `12.50` or `12,50`, also with signs
+/// between the thousands, and stands there as the `locale` around it writes it. For something that is counted, there is `NumberField`.
+///
+/// ```mosaic
+/// AmountField("Price", value: bind price, currency: "EUR")
+/// AmountField("Weight", value: bind weight, digits: 1) { "kg" }
+/// ```
+///
+/// Sums of money are exact in whole cents: `value: float(cents) / 100.0, on change(it) => cents = ((it ?? 0.0) * 100.0).round()`.
+export component AmountField {
+  /// What it is the amount of, above the field.
+  property label: Words
+  /// The amount, or `none` while there is none.
+  property value: float?
+  /// The code of a currency, such as "EUR". Its sign stands where the language puts it, and it says how many digits there are behind the
+  /// point.
+  property currency: string = ""
+  /// So many digits behind the point: what is typed is rounded to that. Without it and without a `currency`, there are up to three.
+  property digits: int? = none
+  /// The least amount that is possible.
+  property low: float = 0.0
+  /// The greatest amount that is possible.
+  property high: float = 1000000000.0
+  /// An example, shown while it is empty.
+  property placeholder: Words = ""
+  /// A line of help below it.
+  property hint: Words = ""
+  /// What is wrong with the value; empty when it is fine.
+  property error: Words = ""
+  /// Keeps the label for assistive technology only.
+  property hide_label: bool = false
+  /// The unit, shown at the end.
+  property children: View
+  /// There is another amount from `low` to `high`, or none because the field was emptied. `value: bind price` stores it.
+  event change(value: float?)
+  /// Enter was pressed. The amount was sent before.
+  event submit?()
+  /// What is being typed. It may be no number yet, or none that is possible.
+  state draft: string? = none
+  computed sign = CurrencySign.of(currency)
+  computed places = digits ?? (if currency == "" { none } else { sign.digits })
+
+  func rounded(number: float) -> float = float.parse(number.fixed(places ?? 3)) ?? number
+  func shown() -> string = value.map(v => v.text(digits: places)) ?? ""
+  func put(amount: float?) {
+    if amount != value { change(amount) }
+  }
+  /// Typing is over. What isn't possible becomes the nearest amount that is, or the one from before.
+  func finish() {
+    if let text = draft, let number = Locale.current().number(text) { put(rounded(number.clamp(low, high))) }
+    draft = none
+  }
+
+  TextField(
+    label: label,
+    hide_label: hide_label,
+    value: draft ?? shown(),
+    placeholder: placeholder,
+    hint: hint,
+    error: error,
+    input: if low < 0.0 { .text } else { .decimal },
+    lead: if sign.is_before { Text(sign.text, color: color.text_muted) } else { none },
+    font: font.small.numeric,
+    on change(text) {
+      draft = text
+      if text.trim() == "" {
+        put(none)
+      } else if let number = Locale.current().number(text), number >= low && number <= high {
+        put(rounded(number))
+      }
+    },
+    on submit {
+      finish()
+      submit()
+    },
+    on blur => finish(),
+  ) {
+    if sign.text != "" && !sign.is_before { Text(sign.text, color: color.text_muted) }
+    children
+  }
+}
+
+/// How a language writes the sign of a currency.
+struct CurrencySign {
+  text: string = ""
+  is_before: bool = false
+  digits: int = 0
+
+  static func of(currency: string) -> CurrencySign {
+    if currency == "" { return CurrencySign() }
+    // `€0.00`, `0,00 €`, `¥0`. In a few languages, the 0 is another sign.
+    let zero = (0).text()
+    // Some begin with an invisible mark for the direction of writing.
+    let marks = ['\u{200e}', '\u{200f}', '\u{61c}']
+    let whole = string.from_chars((0.0).money(currency).chars().filter(c => !marks.contains(c)))
+    let first = whole.index_of(zero) ?? 0
+    let count = whole.split(zero).count - 1
+    let before = whole.slice(0, first).trim()
+    if before != "" {
+      return CurrencySign(before, is_before: true, digits: count - 1)
+    }
+    let after = whole.split(zero).last ?? ""
+    return CurrencySign(after.trim(), digits: count - 1)
+  }
+}
+
+component Bill {
+  state price: float? = none
+  property currency: string = "EUR"
+  Column(gap: space.md) {
+    AmountField("Price", value: bind price, currency: currency, high: 5000.0)
+    Text("It is ${price.map(p => "$p") ?? "nothing"}", id: "said")
+    Button(on click {}) { "Save" }
+  }
+}
+
+test "an amount is read while it is typed, and written as people write it" {
+  let view = render Bill()
+  let field = view.find(.text_field, "Price")
+  field.type("1234,5")
+  expect view.by_id("said").text == "It is 1234.5"
+  view.press(.tab)
+  expect field.value == "1,234.50" && view.text.contains("€")
+  field.type("12.345")
+  view.press(.tab)
+  expect view.by_id("said").text == "It is 12.35" && field.value == "12.35"
+  field.type("")
+  expect view.by_id("said").text == "It is nothing"
+}
+
+test "what is no amount leaves the one from before, and a larger one becomes the greatest" {
+  let view = render Bill()
+  let field = view.find(.text_field, "Price")
+  field.type("20")
+  view.press(.tab)
+  field.type("20 or so")
+  expect view.by_id("said").text == "It is 20"
+  view.press(.tab)
+  expect field.value == "20.00"
+  field.type("9999")
+  view.press(.tab)
+  expect field.value == "5,000.00"
+}
+
+test "an amount is typed and written as in the region" {
+  let view = render Bill() with { locale: Locale.of("en-DE") }
+  let field = view.find(.text_field, "Price")
+  field.type("1.234,5")
+  view.press(.tab)
+  expect view.by_id("said").text == "It is 1234.5" && field.value == "1.234,50"
+  // Many keyboards have only a point.
+  field.type("12.5")
+  view.press(.tab)
+  expect field.value == "12,50"
+}
+
+test "a currency says how many digits there are" {
+  let yen = render Bill(currency: "JPY")
+  yen.find(.text_field).type("1234.4")
+  yen.press(.tab)
+  expect yen.find(.text_field).value == "1,234"
 }
 
 /// The number has all the room that the buttons leave. Where there is no width, it gets `wish`.

@@ -160,6 +160,8 @@ fn questions_find_what_they_mean() {
         ("toggle switch", "Switch"),
         ("disable a button", "View.disabled"),
         ("number input", "NumberField"),
+        ("price input", "AmountField"),
+        ("field for a price", "AmountField"),
         ("password field", "TextField"),
         ("search with suggestions", "Combobox"),
         ("form validation", "Field"),

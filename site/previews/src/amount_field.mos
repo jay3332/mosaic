@@ -1,0 +1,12 @@
+//! paint 354 fit
+
+export component Preview {
+  state price: float? = 1250.0
+  state weight: float? = 7.5
+  Row(gap: space.md) {
+    AmountField("Price", value: bind price, currency: "EUR", fill: true)
+    AmountField("Weight", value: bind weight, digits: 1, fill: true) {
+      Text("kg", color: color.text_muted)
+    }
+  }
+}

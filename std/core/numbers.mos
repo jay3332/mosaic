@@ -224,7 +224,8 @@ export extend float {
   /// More than any other number, as `1.0 / 0.0` gives it.
   const infinity: float = 1.0 / 0.0
 
-  /// Parses a decimal number, with an optional sign and exponent. `5.` and `.5` are numbers, too, as people type them.
+  /// Parses a decimal number, with an optional sign and exponent. `5.` and `.5` are numbers, too, as people type them. For `1.234,5` and other
+  /// numbers as people write them in their language, there is `Locale.current().number(text)`.
   static intrinsic func parse(text: string) -> float?
   /// Nearest whole number; halves go away from zero. Stops when out of range for `int`.
   intrinsic func round() -> int

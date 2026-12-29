@@ -96,7 +96,7 @@ You could make a button out of a `Box` and a text. But then you also have to thi
 | A title | `Heading("Books")` |
 | A small label | `Badge("New")` |
 | Something to press | `Button`, `IconButton`, `Link` |
-| Something to fill in | `TextField`, `NumberField`, `Checkbox`, `Switch`, `Select`, `ChipField` for several, `DateField`, `DateRangeField`, `ColorField` |
+| Something to fill in | `TextField`, `NumberField`, `AmountField` for prices and weights, `Checkbox`, `Switch`, `Select`, `ChipField` for several, `DateField`, `DateRangeField`, `ColorField` |
 | A frame around things that belong together | `Card` |
 | A note that stands out | `Callout("Only two left")` |
 | A text in Markdown, such as the answer in a chat | `Markdown(answer)`, after `import markdown.{Markdown}` at the top of the file |

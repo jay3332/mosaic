@@ -10,6 +10,7 @@ pub(super) fn for_name(name: &str) -> &'static str {
 /// `useState` is `usestate`, and `v-if` is `vif`.
 pub(super) const WORDS: &[(&str, &str)] = &[
     (".with", "merge spread copywith"),
+    ("AmountField", "price money currency decimal float input euro dollar cost"),
     ("Avatar", "profile picture user photo initials"),
     ("Badge", "tag chip pill counter"),
     (

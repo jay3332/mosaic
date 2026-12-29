@@ -13,6 +13,7 @@ component Gallery {
   state people = [Person("Ana", 31), Person("Ben", 27)]
   state name = ""
   state guests = 2
+  state price: float? = none
   state wants_plan = false
   state day: Date? = none
   state days: DateRange? = none
@@ -114,6 +115,9 @@ component Gallery {
 
     // Checkbox
     Checkbox(label: "Send me the plan", value: bind wants_plan)
+
+    // AmountField
+    AmountField("Price", value: bind price, currency: "EUR")
 
     // NumberField
     NumberField(label: "Guests", value: bind guests, low: 1, high: 8)
