@@ -210,9 +210,11 @@ A thread of `mosaic_rt`, "kernels", owns the card with a device of its own. It w
 
 **In pages**, `yield* chain(…)` runs the loops in slices of 8 ms. If the first slice shows that the rest takes longer than 30 ms, WebGPU gets the work. A slice goes on with a message, because timers and frames stand still while another tab is in front. A page without WebGPU stays with the loops. A lost card starts the chain again: nobody has seen anything of it.
 
+**In pages, as it is built** (step 5, 29 December 2026, [page-kernels.md](../work/local/page-kernels.md)). Works run in workers now, and can be left at a long loop and run once more with its list. Kernels do the same, so there is no pass, no chain and no slice: a work that comes to an `over` that is worth it is left, WebGPU makes the list, and the work runs again and gets it. A kernel in a lambda works too. The lists stay on the card until the work ends. What it costs: everything between the kernels runs again each time, so a work with much of that stays with the processor, and all lists of a work together have at most 30 million items.
+
 **While developing**, 1,000 items of each list are computed on the processor too, and a difference that `verify` doesn't allow stops the program with the kernel, the item and both values. `MOSAIC_KERNELS=processor`, `card` or `both` is for tests: `both` compares every item. `mosaic run` and `mosaic test` compute the references, which is what a kernel means.
 
-**What is built** (29 December 2026, steps 3 and 4, [card-kernels.md](../work/local/card-kernels.md)). Works have threads of their own now, so natively there are no chains and no pass: the thread of the work asks "kernels" and waits. Each `over` sends its lists and gets its result. Not built yet: pages (step 5), and the card of a window before its first picture. Items with `uint8`, `bool` and enums are there (step 6).
+**What is built** (29 December 2026, steps 3 and 4, [card-kernels.md](../work/local/card-kernels.md)). Works have threads of their own now, so natively there are no chains and no pass: the thread of the work asks "kernels" and waits. Each `over` sends its lists and gets its result. Not built yet: the card of a window before its first picture. Items with `uint8`, `bool` and enums are there (step 6).
 
 ### Scenes
 
@@ -255,7 +257,7 @@ Step 1 needs `in_background` in both generators, which `local/background-3` is b
 | 2 | **Built.** Kernels in a row are one | `mosaic_ir/src/opt/rows.rs` 380 new; `opt.rs` 10 | Mac |
 | 3 | **Built.** `impl gpu` and `within` can be written. Together with `impl cuda` | `mosaic_syntax`, `mosaic_check/src/kernels.rs`, `mosaic_ir`, `mosaic_prove`, `editors` 330; chapter 17 | Mac, `mosaic_prove` cloud |
 | 4 | **Built**, without chains. Native programs compute on the card. Needs 1, 3, `local/vulkan` and `local/effects-6` | `mosaic_rt/src/kernels.rs` 280 new; its `Cargo.toml` and `stop.rs`, `mosaic.h`, `mosaic_c/src/whole/{card,library}.rs`, `code/chain.rs` 130; `mosaic_shell/src/gpu.rs`, `mosaic_ir/src/card.rs` 30; `mosaic_compute` 120 | Cloud, Mac, `mosaic_compute` ours |
-| 5 | Pages do, with lists of numbers and colors | `mosaic_compute/web/webgpu.js`, only moved; `runtime/src/chain.js` 110; `mosaic_js/src/{output,code/chain}.rs` 50 | Ours, cloud |
+| 5 | *Done*, also with structs, enums and `bool`, in another way than planned. Pages do, with lists of numbers and colors | `mosaic_compute/web/webgpu.js`, only moved; `runtime/src/chain.js` 110; `mosaic_js/src/{output,code/chain}.rs` 50 | Ours, cloud |
 | 6 | **Built** with 4. Items with `uint8`, `bool` and enums get to the card | `mosaic_c/src/code/chain.rs` 80; `mosaic_compute` 60 | Cloud, ours |
 | 7 | **Built** natively. A list is sent once for many calls | `mosaic_rt/src/kernels.rs` 80; `chain.js` 30 | Cloud |
 | 8 | Pages are fast with lists of structs, on the processor and on the card | `mosaic_js` with its runtime, large: step 12 of `cores.md`, with structs | Cloud |
