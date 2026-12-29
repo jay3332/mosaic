@@ -207,7 +207,7 @@ pub const COMMANDS: &[Command] = &[
                 name: "lib",
                 letter: None,
                 about: "Make a library of what the package exports, for programs that can call C: one that is loaded, one that becomes a part of \
-                        a program, and the header for both",
+                        a program, and the header for both. With `--target web`, elements for any page, as a package for npm",
                 value: None,
             },
             Opt {

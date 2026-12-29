@@ -39,3 +39,5 @@ The cases of an `enum` in a block for C are constants or macros of the header, w
 - `cancel:` names the function that ends a running `async` call when its task is cancelled. The program can't call it itself.
 
 Put foreign code behind a `service` with a few functions and types of your own: tests can replace it, and C isn't there on the web. Bytes in a text from C that aren't UTF-8 become U+FFFD.
+
+The other way round, `mosaic build --lib` makes a library for C of what a package exports, and `mosaic build --lib --target web` elements for any page: `Review` in a package `books` is `<books-review title="Emma">`, `is_new` the field `isNew`, `event rate(stars: int)` an event `rate` with the number as `detail`. Exported components can't have `id`, `style`, `hidden` or another name of an HTML element as a property there, nor functions and views. Layers, pictures, `router`, `live`, `shared` and lazy lists are refused for now, with their place.
