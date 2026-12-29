@@ -6,6 +6,7 @@ use mosaic_abi::{EventId, NodeKind, PropId, Shot, Space};
 use mosaic_paint::{Image, Pixmap};
 
 use super::Step;
+use crate::motion::{Leg, Numbers};
 use crate::node::{Content, Flags, Node};
 use crate::sheet::Group;
 use crate::{EventData, NodeId, Picture, Scene, Seen, Value};
@@ -23,12 +24,13 @@ pub(crate) struct Kept {
 }
 
 /// What a scene or a thing in it has as a node.
-#[derive(Clone, Copy)]
 pub(crate) struct ThingNode {
     /// What the keeper calls it.
     number: u32,
     /// It is in [`Kept::arranged`].
     is_listed: bool,
+    /// What it shows now, without what comes and goes.
+    shown: Vec<(PropId, Rc<[f32]>)>,
 }
 
 /// What a scene has besides.
@@ -52,6 +54,17 @@ impl Node {
     /// Whether it is a thing in a scene. Those have a place in space, and none in the window.
     pub fn is_thing(&self) -> bool {
         self.kind.is_thing()
+    }
+
+    /// What it shows for a property.
+    pub fn thing_value(&self, prop: PropId) -> Value {
+        let thing = match &self.content {
+            Content::Space(space) => &space.thing,
+            Content::Thing(thing) => thing,
+            _ => return Value::Unset,
+        };
+        let found = thing.shown.iter().find(|(shown, _)| *shown == prop);
+        found.map_or(Value::Unset, |(_, numbers)| Value::Numbers(numbers.clone()))
     }
 
     fn thing(&mut self) -> Option<&mut ThingNode> {
@@ -93,6 +106,7 @@ fn run(scene: &mut Scene, step: Step) -> bool {
         Step::Made(ix) => made(scene, ix),
         Step::Arranged(ix) => arranged(scene, ix),
         Step::Describe(ix) => describe(scene, ix),
+        Step::Moved(ix) => tell_keeper(scene, ix),
         Step::Resized(ix) => resized(scene, ix),
         Step::Gone(ix) => gone(scene, ix),
         Step::Tell => return tell(scene),
@@ -110,6 +124,7 @@ fn made(scene: &mut Scene, ix: u32) -> Option<()> {
     let thing = ThingNode {
         number: scene.spaces.as_mut()?.keeper.add(kind),
         is_listed: false,
+        shown: Vec::new(),
     };
     let node = &mut scene.nodes[ix];
     if is_scene {
@@ -153,23 +168,87 @@ fn mark(scene: &mut Scene, ix: u32) {
     }
 }
 
+/// Finds out what a scene or a thing shows now.
 fn describe(scene: &mut Scene, ix: u32) -> Option<()> {
-    let number = scene.nodes[ix].thing()?.number;
+    let mut values = std::mem::take(&mut scene.nodes[ix].thing()?.shown);
+    // Motions ask what was shown before.
+    scene.nodes[ix].thing()?.shown.clone_from(&values);
+    values.clear();
     // The strongest value of a property comes last.
-    let mut values: Vec<(PropId, Rc<[f32]>)> = Vec::new();
-    scene.each_value(ix, Group::Content, |prop, value| {
+    scene.build(ix, Group::Content, |_, prop, value| {
         values.retain(|(other, _)| *other != prop);
         if let Value::Numbers(numbers) = value {
             values.push((prop, numbers.clone()));
         }
     });
-    let look = &scene.nodes[ix].look;
-    let (scale, opacity) = ([look.scale], [look.opacity]);
-    let mut all: Vec<(PropId, &[f32])> = values.iter().map(|(p, v)| (*p, &**v)).collect();
-    all.extend([(PropId::Scale, &scale[..]), (PropId::Opacity, &opacity)]);
-    scene.spaces.as_mut()?.keeper.describe(number, &all);
+    scene.nodes[ix].thing()?.shown = values;
+    tell_keeper(scene, ix)
+}
+
+/// Tells the keeper what it shows, with what comes and goes.
+fn tell_keeper(scene: &mut Scene, ix: u32) -> Option<()> {
+    let node = &mut scene.nodes[ix];
+    let extra = node.extra().copied().unwrap_or_default();
+    let (scale, opacity) = (
+        [node.look.scale * extra.scale],
+        [node.look.opacity * extra.opacity],
+    );
+    let thing = node.thing()?;
+    let own = thing.shown.iter().find(|(prop, _)| *prop == PropId::Turn);
+    let turn = [own.map_or(0.0, |(_, numbers)| numbers[0]) + extra.rotate];
+    let all = thing.shown.iter().map(|(prop, v)| (*prop, &**v));
+    let mut all: Vec<(PropId, &[f32])> = all.filter(|(prop, _)| *prop != PropId::Turn).collect();
+    all.extend([
+        (PropId::Turn, &turn[..]),
+        (PropId::Scale, &scale),
+        (PropId::Opacity, &opacity),
+    ]);
+    let keeper = &mut scene.spaces.as_mut()?.keeper;
+    keeper.describe(thing.number, &all);
     mark(scene, ix);
     Some(())
+}
+
+/// What there is between two values of a scene or a thing, for a motion.
+pub(crate) fn between(
+    scene: &Scene,
+    ix: u32,
+    prop: PropId,
+    from: &Value,
+    to: &Value,
+) -> Option<Numbers> {
+    // Where it is and its angles are 0 where nobody says something else.
+    let zero = |other: &Value| match other {
+        Value::Numbers(other)
+            if matches!(
+                prop,
+                PropId::At | PropId::Turn | PropId::Tilt | PropId::Roll
+            ) =>
+        {
+            Some(vec![0.0; other.len()].into())
+        }
+        _ => None,
+    };
+    let numbers = |value: &Value, other: &Value| -> Option<Rc<[f32]>> {
+        match value {
+            Value::Numbers(numbers) => Some(numbers.clone()),
+            _ => zero(other),
+        }
+    };
+    let (from, to) = (numbers(from, to)?, numbers(to, from)?);
+    let kind = scene.nodes[ix].kind;
+    let keeper = &scene.spaces.as_ref()?.keeper;
+    let mut found = Vec::new();
+    keeper.between(kind, prop, &from, &to, &mut |one| found.push(one));
+    let is_fine = |one: &mosaic_abi::Between| one.from.is_finite() && one.to.is_finite();
+    (!found.is_empty() && found.iter().all(is_fine)).then(|| Numbers {
+        spots: found.iter().map(|one| (one.at, one.kept)).collect(),
+        legs: found
+            .iter()
+            .map(|one| Leg::new(one.from, one.to, 0.0))
+            .collect(),
+        like: Value::Numbers(to),
+    })
 }
 
 /// What the picture of a scene has to be like now. It covers the box inside of the border.
@@ -221,7 +300,7 @@ fn arrange(scene: &mut Scene) {
         };
         let children = scene.nodes.children(ix).iter();
         let inside: Vec<u32> = children
-            .filter_map(|&child| match scene.nodes[child].content {
+            .filter_map(|&child| match &scene.nodes[child].content {
                 Content::Thing(thing) => Some(thing.number),
                 _ => None,
             })

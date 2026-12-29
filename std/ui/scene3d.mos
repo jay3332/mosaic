@@ -132,6 +132,13 @@ export intrinsic component ScenePart {
   property scale: float = 1
   /// Of all of it together, so what is inside doesn't show through.
   property opacity: Ratio = 100%
+  /// How changes of its own values move, such as `motion.quick`: `.instant`, the default, is at once. It isn't for what is inside. With
+  /// [Motions], `place` is for where it is, its angles and its `scale`, `size` for its shape, and `color` for its material.
+  property animate: Motions = .instant
+  /// Where it comes from when it is added, such as `.fade`. `rotate` is its `turn`. It only moves if what it is in was there before.
+  property enter: Transition = Transition()
+  /// Where it goes when it is taken away, such as `.fade`.
+  property exit: Transition = Transition()
   property id: string = ""
 }
 
@@ -149,7 +156,7 @@ export intrinsic component Mesh {
   property children: ScenePart? = none
 }
 
-/// What a [Mesh] is. Its middle lies at `at`, unless `origin` says otherwise. For a rod and for triangles, `at` is the 0 of their places.
+/// What a [Mesh] is. Its middle lies at `at`, unless `origin` says otherwise. For a rod, triangles and heights, `at` is the 0 of their places.
 export enum Shape {
   /// `radius` makes its edges round.
   case box(width: float, height: float, depth: float, radius: float = 0)
@@ -174,6 +181,15 @@ export enum Shape {
   /// `corners` has three numbers of `points` for each triangle, against the clock as seen from outside. A triangle with a number that no
   /// point has isn't there.
   case triangles(points: List<float3>, corners: List<int>)
+  /// Land, as [Shape.land] makes it: rows of heights with this many `across`, the first row at the back.
+  case heights(values: List<float32>, across: int, width: float, depth: float)
+
+  /// Land from a function that says how high it is at `x` and `z`. It is asked `steps` times each way. The 0 of its heights lies at `at`.
+  static func land(width: float, depth: float, steps: int = 128, height: (float, float) -> float) -> Shape {
+    let at = (i: int, long: float) => long * (float(i) / float(steps - 1) - 0.5)
+    let all = (0..<steps * steps).map(i => height(at(i % steps, width), at(i / steps, depth)).to_float32())
+    return .heights(all, across: steps, width: width, depth: depth)
+  }
 }
 
 /// How a surface looks. Only numbers, so that it can be compared, and be the result of a function.
@@ -209,7 +225,7 @@ export enum Cover {
   case shadow
 }
 
-/// A lamp besides the one of the environment. Of what things accept it has `at` and `id`.
+/// A lamp besides the one of the environment. Of what things accept it has `at`, `animate`, `enter`, `exit` and `id`.
 export component Light {
   property kind: LightKind = .sun
   /// Where it shines to, from `at`. Straight down if both are the same place.
@@ -219,7 +235,7 @@ export component Light {
   /// Whether things keep its light from what is behind them.
   property shadows: bool = true
 
-  Lamp(beam: Beam(kind, look_at: look_at, color: color, shadows: shadows))
+  Lamp(beam: Beam(kind, shadows: shadows), middle: look_at, material: Material(color))
 }
 
 /// What kind of lamp a [Light] is.
@@ -235,14 +251,15 @@ export enum LightKind {
 /// What a [Light] says.
 struct Beam {
   kind: LightKind
-  look_at: float3
-  color: Color
   shadows: bool
 }
 
 /// What [Light] is made of.
 intrinsic component Lamp {
   property beam: Beam
+  property middle: float3
+  /// Its color is that of the light.
+  property material: Material
 }
 
 export extend float3 {

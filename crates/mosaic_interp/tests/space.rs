@@ -37,12 +37,18 @@ fn compile(project: &Project, level: OptLevel) -> Program {
 
 /// `App` of a program with the names of `scene3d`.
 fn start(source: &str, size: Size) -> Session {
+    start_with(source, size, true)
+}
+
+/// The same, where motion takes its time unless it is `still`.
+fn start_with(source: &str, size: Size, still: bool) -> Session {
     let names = "Camera, Environment, Group, Light, Material, Mesh, Scene3D, ScenePart";
     let source = format!("import scene3d.{{{names}}}\n{source}");
     let program = compile(&Project::single("main.mos", source), OptLevel::Release);
     let setup = Setup {
         component: Some("App".to_owned()),
         size,
+        still,
         ..Setup::default()
     };
     let platform = Box::new(Memory::default());
@@ -116,6 +122,14 @@ const FRONT: &str = "
 const front = Camera(tilt: 0deg, look_at: float3.zero, shows: 1, parallel: true)
 ";
 
+/// From where a color begins and where it ends in the middle row of a picture.
+fn span(session: &mut Session, width: i32, is: impl Fn([u8; 4]) -> bool) -> Option<(i32, i32)> {
+    let picture = session.picture();
+    let mut all = (0..width).filter(|x| is(picture.get(*x, 100).to_le_bytes()));
+    let first = all.next()?;
+    Some((first, all.last().unwrap_or(first)))
+}
+
 /// Colors as `0xAABBGGRR`.
 const WHITE: u32 = 0xffff_ffff;
 const RED: u32 = 0xff00_00ff;
@@ -169,6 +183,7 @@ fn what_is_not_said_has_its_default() {
         "disc(1)",
         "ring(1, 0.3)",
         "triangles([float3(0, 0, 0), float3(1, 0, 0), float3(0, 1, 0)], [0, 1, 2])",
+        "land(width: 2, depth: 2, steps: 9, height: (x, z) => x * z)",
     ];
     let all = "at: .zero, turn: 0deg, tilt: 0deg, roll: 0deg, scale: 1, opacity: 100%, origin: none, material: Material()";
     let row = |more: &str| {
@@ -178,7 +193,7 @@ fn what_is_not_said_has_its_default() {
     };
     let (short, long) = (row(""), row(&format!(", {all}")));
     let source = format!("component App {{ Column(align: .start) {{ {short}; {long} }} }}");
-    let picture = start(&source, Size::new(440.0, 80.0)).picture();
+    let picture = start(&source, Size::new(480.0, 80.0)).picture();
     keep("defaults", &picture);
     for (left, shape) in (0..).step_by(40).zip(shapes) {
         let places = (0..40).flat_map(|y| (left..left + 40).map(move |x| (x, y)));
@@ -461,4 +476,168 @@ component App {
     );
     click(&mut session, "Fade");
     assert_eq!(shown(&mut session), [[255; 4]; 2]);
+}
+
+fn near(found: Option<(i32, i32)>, wanted: (i32, i32)) {
+    let is_near = found.is_some_and(|f| f.0.abs_diff(wanted.0) < 3 && f.1.abs_diff(wanted.1) < 3);
+    assert!(is_near, "{found:?} instead of {wanted:?}");
+}
+
+/// Each part of a thing moves as `animate` says, and with less motion or in tests all of it is there at once.
+#[test]
+fn things_move() {
+    let source = r#"
+component App {
+  state is_there = false
+  Column(align: .start) {
+    Scene3D(.decorative, camera: front, size: 200px, background: #ffffff) {
+      Mesh(
+        .box(if is_there { 1 } else { 0.5 }, 1, 1),
+        at: if is_there { float3(0.5, 0, 0) } else { float3(-0.5, 0, 0) },
+        material: Material(if is_there { #ff0000 } else { #0000ff }, lit: false),
+        animate: Motions(linear(1000ms), color: linear(500ms)),
+      )
+    }
+    Button(on click => is_there = !is_there) { "Go" }
+  }
+}"#;
+    let source = format!("{FRONT}{source}");
+    let size = Size::new(200.0, 300.0);
+    let colored = |[r, g, b, _]: [u8; 4]| g < 30 && r.max(b) > 100;
+    let (from, to) = ((30, 76), (100, 193));
+    let mut session = start_with(&source, size, false);
+    near(span(&mut session, 200, colored), from);
+    click(&mut session, "Go");
+    near(span(&mut session, 200, colored), from);
+    session.advance(500.0).expect("it goes on");
+    // Halfway: 0.75 wide, in the middle, and as red as it gets.
+    near(span(&mut session, 200, colored), (65, 135));
+    assert_eq!(session.picture().get(100, 100), RED);
+    session.advance(500.0).expect("it goes on");
+    near(span(&mut session, 200, colored), to);
+    assert_eq!(session.next(), None, "nothing moves anymore");
+    // It turns back in the middle of its way, and is where it was after that time.
+    click(&mut session, "Go");
+    session.advance(250.0).expect("it goes on");
+    click(&mut session, "Go");
+    session.advance(260.0).expect("it goes on");
+    near(span(&mut session, 200, colored), to);
+
+    let mut session = start(&source, size);
+    click(&mut session, "Go");
+    near(span(&mut session, 200, colored), to);
+    let mut session = start_with(&source, size, false);
+    let look = session.setup().look;
+    session.set_look(Look {
+        reduced_motion: true,
+        ..look
+    });
+    click(&mut session, "Go");
+    near(span(&mut session, 200, colored), to);
+}
+
+/// Things fade in and out as flat views do, and what goes on and on does so without moving the page.
+#[test]
+fn things_come_and_go() {
+    let source = r#"
+component App {
+  state is_there = false
+  Column(align: .start) {
+    Scene3D(.decorative, camera: front, size: 200px, background: #ffffff) {
+      if is_there {
+        let fade = Transition(opacity: 0%, scale: 0.5, motion: linear(400ms))
+        Mesh(.box(1, 1, 1), material: Material(#ff0000, lit: false), enter: fade, exit: fade)
+      }
+    }
+    Button(on click => is_there = !is_there) { "Go" }
+  }
+}"#;
+    let mut session = start_with(&format!("{FRONT}{source}"), Size::new(200.0, 300.0), false);
+    let there = |[r, g, _, _]: [u8; 4]| r > 200 && g < 250;
+    assert_eq!(span(&mut session, 200, there), None);
+    click(&mut session, "Go");
+    session.advance(200.0).expect("it goes on");
+    near(span(&mut session, 200, there), (65, 135));
+    let half = session.picture().get(100, 100).to_le_bytes()[1];
+    assert!((90..=165).contains(&half), "{half}");
+    session.advance(200.0).expect("it goes on");
+    near(span(&mut session, 200, there), (53, 146));
+    assert_eq!(session.picture().get(100, 100), RED);
+    assert_eq!(session.next(), None);
+    click(&mut session, "Go");
+    session.advance(200.0).expect("it goes on");
+    near(span(&mut session, 200, there), (65, 135));
+    session.advance(200.0).expect("it goes on");
+    assert_eq!(span(&mut session, 200, there), None);
+    assert_eq!(session.next(), None);
+}
+
+/// `rotate` is `turn` for a thing. One that turns forever asks for pictures only while its scene can be seen.
+#[test]
+fn a_thing_that_turns_forever() {
+    let source = r#"
+component App {
+  state is_shown = true
+  Column(align: .start) {
+    Button(on click => is_shown = !is_shown) { "Hide" }
+    if is_shown {
+      Scene3D(.decorative, camera: front, size: 200px, background: #ffffff) {
+        Mesh(
+          .panel(1, 1),
+          material: Material(#ff0000, lit: false, both_sides: true),
+          enter: Transition(rotate: 360deg, motion: linear(6s), repeats: .forever),
+        )
+      }
+    }
+  }
+}"#;
+    let size = Size::new(200.0, 300.0);
+    let mut session = start_with(&format!("{FRONT}{source}"), size, false);
+    let wide = |session: &mut Session| {
+        let picture = session.picture();
+        (0..200).filter(|x| picture.get(*x, 150) == RED).count()
+    };
+    let flat = wide(&mut session);
+    assert!(flat > 88, "{flat}");
+    // After a sixth of a turn it is half as wide.
+    session.advance(1000.0).expect("it goes on");
+    let turned = wide(&mut session);
+    assert!((40..=52).contains(&turned), "{turned}");
+    assert!(session.next().is_some());
+    click(&mut session, "Hide");
+    // The button moves too.
+    session.advance(1000.0).expect("it goes on");
+    assert_eq!(session.next(), None);
+}
+
+/// The camera takes the shorter way around, and comes closer by the same factor in the same time.
+#[test]
+fn a_camera_moves() {
+    let source = r#"
+component App {
+  state is_there = false
+  Column(align: .start) {
+    Scene3D(
+      .decorative,
+      camera: front.with(turn: if is_there { 10deg } else { 350deg }, zoom: if is_there { 4 } else { 1 }),
+      size: 200px,
+      background: #ffffff,
+      animate: linear(1000ms),
+    ) {
+      Mesh(.panel(0.4, 0.4), material: Material(#ff0000, lit: false))
+    }
+    Button(on click => is_there = !is_there) { "Go" }
+  }
+}"#;
+    let size = Size::new(200.0, 300.0);
+    let mut session = start_with(&format!("{FRONT}{source}"), size, false);
+    let red = |[r, g, _, _]: [u8; 4]| r > 200 && g < 100;
+    near(span(&mut session, 200, red), (82, 117));
+    click(&mut session, "Go");
+    session.advance(500.0).expect("it goes on");
+    // Seen from the front, and twice as large.
+    near(span(&mut session, 200, red), (63, 137));
+    session.advance(500.0).expect("it goes on");
+    near(span(&mut session, 200, red), (26, 174));
+    assert_eq!(session.next(), None);
 }

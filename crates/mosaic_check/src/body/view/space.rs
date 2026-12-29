@@ -78,7 +78,7 @@ const LIGHTS: [(&[&str], Instead); 4] = [
 ];
 
 /// The words for the same, and what there is instead of them.
-const INSTEAD: [(&[&str], Instead); 15] = [
+const INSTEAD: [(&[&str], Instead); 16] = [
     (
         &[
             "offset_x",
@@ -101,6 +101,7 @@ const INSTEAD: [(&[&str], Instead); 15] = [
         &["rotate", "rotation", "rotate_y", "heading"],
         Instead::Name("turn"),
     ),
+    (&["transition"], Instead::Name("animate")),
     (&["rotate_x", "pitch"], Instead::Name("tilt")),
     (&["rotate_z"], Instead::Name("roll")),
     (&["geometry", "mesh", "form"], Instead::Name("shape")),
@@ -150,8 +151,10 @@ const INSTEAD: [(&[&str], Instead); 15] = [
         Instead::Says("nothing arranges things in space. `at` says where each of them is"),
     ),
     (
-        &["animate", "enter", "exit", "loop", "transition"],
-        Instead::Says("things in space don't move by themselves yet"),
+        &["loop", "repeat", "spin"],
+        Instead::Says(
+            "an `enter` with `repeats` goes on and on: `Transition(rotate: 360deg, motion: linear(9s), repeats: .forever)`",
+        ),
     ),
     (
         &[

@@ -9,9 +9,11 @@ use mosaic_3d::{
     Background, Cover, Environment, Light, Material, Mesh, Parts, Place, Shape, Vec3, vec3,
 };
 
+use mosaic_abi::{Between, NodeKind, PropId};
+
 use crate::numbers::Numbers;
 
-const SHAPES: [&str; 11] = [
+const SHAPES: [&str; 12] = [
     "box",
     "sphere",
     "cylinder",
@@ -23,6 +25,7 @@ const SHAPES: [&str; 11] = [
     "disc",
     "ring",
     "triangles",
+    "heights",
 ];
 const COVERS: [&str; 3] = ["auto", "glass", "shadow"];
 const LIGHTS: [&str; 3] = ["sun", "point", "spot"];
@@ -108,7 +111,7 @@ pub(crate) fn form(numbers: Numbers, kept: &mut Kept<Mesh>) -> Form {
     Form {
         mesh: kept.get(of, |n| Arc::new(shape(n))),
         own,
-        is_placed: name == "triangles",
+        is_placed: matches!(name, "triangles" | "heights"),
     }
 }
 
@@ -138,10 +141,55 @@ fn triangles(mut n: Numbers) -> Mesh {
     mesh.unwrap_or_else(|| Mesh::plane(0.0, 0.0))
 }
 
+/// Land from rows of heights, with the first row at the back. Without two rows of two it is empty.
+fn heights(mut n: Numbers) -> Mesh {
+    let count = n.count();
+    let values: Vec<f32> = (0..count).map(|_| n.next()).collect();
+    let across = n.next().clamp(0.0, count as f32) as usize;
+    let (width, depth) = (n.length(), n.length());
+    let rows = count.checked_div(across).unwrap_or(0);
+    if across < 2 || rows < 2 {
+        return Mesh::plane(0.0, 0.0);
+    }
+    let part = |i: usize, of: usize| i as f32 / (of - 1) as f32;
+    let all = (0..rows).flat_map(|row| (0..across).map(move |column| (row, column)));
+    let of = |(row, column): (usize, usize)| {
+        let (u, v) = (part(column, across), part(row, rows));
+        let y = values[row * across + column];
+        let at = vec3(width * (u - 0.5), y, depth * (v - 0.5));
+        (at, [u, v])
+    };
+    let (positions, uvs): (Vec<Vec3>, Vec<[f32; 2]>) = all.map(of).unzip();
+    let mut indices = Vec::with_capacity((rows - 1) * (across - 1) * 6);
+    for row in 0..rows - 1 {
+        for column in 0..across - 1 {
+            let back = (row * across + column) as u32;
+            let front = back + across as u32;
+            // The way across that is less steep makes ridges and valleys straighter.
+            let rise = |a: u32, b: u32| (values[a as usize] - values[b as usize]).abs();
+            indices.extend(if rise(back, front + 1) < rise(back + 1, front) {
+                [back, front, front + 1, back, front + 1, back + 1]
+            } else {
+                [back, front, back + 1, back + 1, front, front + 1]
+            });
+        }
+    }
+    let mut parts = Parts {
+        positions,
+        uvs,
+        indices,
+        ..Parts::default()
+    };
+    parts.smooth();
+    Mesh::new(parts).unwrap_or_else(|_| Mesh::plane(0.0, 0.0))
+}
+
 fn shape(mut n: Numbers) -> Mesh {
     let name = n.case(&SHAPES);
-    if name == "triangles" {
-        return triangles(n);
+    match name {
+        "triangles" => return triangles(n),
+        "heights" => return heights(n),
+        _ => {}
     }
     let (a, b) = (n.length(), n.length());
     match name {
@@ -187,8 +235,8 @@ pub(crate) fn material(mut n: Numbers) -> Material {
 /// The strength of a light in which something white is white.
 const WHOLE: f32 = std::f32::consts::PI;
 
-/// The light of a lamp that is at a place in what it is in.
-pub(crate) fn light(mut n: Numbers, at: Vec3) -> Light {
+/// The light of a lamp of a color that shines this way.
+pub(crate) fn light(mut n: Numbers, mut color: Numbers, way: Vec3) -> Light {
     let light = match n.case(&LIGHTS) {
         "point" => {
             let reach = n.length();
@@ -211,12 +259,120 @@ pub(crate) fn light(mut n: Numbers, at: Vec3) -> Light {
             ..Light::sun(Vec3::ZERO, WHOLE)
         },
     };
-    let way = n.place() - at;
-    let (color, opacity) = n.color();
+    let (color, opacity) = color.color();
     Light {
         direction: way.normalized_or(-Vec3::Y),
         shadows: n.flag(),
         ..light.colored(color * opacity)
+    }
+}
+
+/// See [`mosaic_abi::Space::between`]. Nothing if all of them are the same.
+pub(crate) fn between(kind: NodeKind, prop: PropId, from: &[f32], to: &[f32]) -> Vec<Between> {
+    use mosaic_abi::Kept as K;
+    let mut found = Vec::new();
+    let mut add = |at: usize, kept: K, from: f32, to: f32| {
+        let at = at as u32;
+        found.push(Between { at, kept, from, to });
+    };
+    let same_length = from.len() == to.len();
+    let same_case = same_length && from.first() == to.first();
+    match prop {
+        // The camera goes the shorter way around.
+        PropId::Turn if kind == NodeKind::SceneView => {
+            if let (&[from], &[to]) = (from, to) {
+                add(
+                    0,
+                    K::Plain,
+                    from + ((to - from) / 360.0).round() * 360.0,
+                    to,
+                );
+            }
+        }
+        PropId::At | PropId::Turn | PropId::Tilt | PropId::Roll | PropId::Middle if same_length => {
+            for (at, (from, to)) in from.iter().zip(to).enumerate() {
+                add(at, K::Plain, *from, *to);
+            }
+        }
+        PropId::Distance => {
+            if let (&[from], &[to]) = (from, to)
+                && from > 0.0
+                && to > 0.0
+            {
+                add(0, K::Logarithm, from.ln(), to.ln());
+            }
+        }
+        PropId::Shape if same_case => {
+            for at in sizes(from, to) {
+                add(at, K::Plain, from[at], to[at]);
+            }
+        }
+        PropId::Beam if same_case => {
+            let count = match Numbers(to).case(&LIGHTS) {
+                "point" => 1,
+                "spot" => 2,
+                _ => 0,
+            };
+            for at in 1..=count {
+                add(at, K::Plain, from[at], to[at]);
+            }
+        }
+        PropId::Material if same_length && to.len() == WHITE.len() => {
+            for first in [COLOR, GLOW] {
+                let whole = first + 3;
+                for part in 0..3 {
+                    let of = |n: &[f32]| n[first + part] * n[whole];
+                    add(first + part, K::Tint(3 - part as u8), of(from), of(to));
+                }
+                add(whole, K::Opacity, from[whole], to[whole]);
+            }
+            for at in PLAIN {
+                add(at, K::Plain, from[at], to[at]);
+            }
+        }
+        // Its strength and its lamp stand before the last number.
+        PropId::Environment if from.len() > 3 && to.len() > 3 => {
+            for back in [3, 2] {
+                let of = |n: &[f32]| n[n.len() - back];
+                add(to.len() - back, K::Plain, of(from), of(to));
+            }
+        }
+        _ => {}
+    }
+    if found.iter().all(|one| one.from == one.to) {
+        found.clear();
+    }
+    found
+}
+
+/// Where the numbers of a material stand that move: the first ones of its two colors, and the others.
+const COLOR: usize = 0;
+const GLOW: usize = 7;
+const PLAIN: [usize; 3] = [4, 5, 6];
+
+/// Which numbers of a shape say how large it is, or where its points are, if there is something between it and the other one.
+fn sizes(from: &[f32], to: &[f32]) -> std::ops::Range<usize> {
+    let nothing = 0..0;
+    let name = Numbers(to).case(&SHAPES);
+    if !matches!(name, "triangles" | "heights") {
+        return 1..to.len();
+    }
+    if to.get(1) != from.get(1) {
+        return nothing;
+    }
+    let count = to.get(1).map_or(0, |count| *count as usize);
+    let each = if name == "triangles" { 3 } else { 1 };
+    let end = (2 + count * each).min(to.len());
+    // The corners of triangles have to be the same, and the length of a row.
+    let fixed = if name == "triangles" {
+        to.len()
+    } else {
+        (end + 1).min(to.len())
+    };
+    if to[end..fixed] == from[end..fixed] {
+        2..end
+    } else {
+        nothing
     }
 }
 
@@ -332,6 +488,11 @@ mod tests {
         let all = [&[10.0, 3.0][..], &points, &corners].concat();
         same(&all, [2.0, 3.0, 0.0]);
         same(&[10.0, 9.0, 1.0], [0.0; 3]);
+        // Two rows of three heights, and too few for rows.
+        let land = [11.0, 6.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 3.0, 4.0, 5.0];
+        same(&land, [4.0, 2.0, 5.0]);
+        same(&[11.0, 2.0, 0.0, 1.0, 2.0, 4.0, 5.0], [0.0; 3]);
+        same(&[11.0, 2.0, 0.0, 1.0, 0.0, 4.0, 5.0], [0.0; 3]);
         for senseless in [f32::NAN, f32::INFINITY, 1e30] {
             let mesh = form(Numbers(&[0.0, senseless, 1.0, 1.0]), &mut Kept::default()).mesh;
             assert!(mesh.vertices().iter().all(|v| v.at.is_finite()));
@@ -365,25 +526,90 @@ mod tests {
 
     #[test]
     fn lights() {
-        let from = vec3(0.0, 5.0, 0.0);
-        let white = [1.0; 4];
-        let numbers = |kind: &[f32], to: [f32; 3]| [kind, &to, &white, &[1.0]].concat();
-        let sun = light(Numbers(&numbers(&[0.0], [0.0; 3])), from);
+        let down = vec3(0.0, -5.0, 0.0);
+        let light = |kind: &[f32], way: Vec3| {
+            let beam = [kind, &[1.0]].concat();
+            super::light(Numbers(&beam), Numbers(&WHITE), way)
+        };
+        let sun = light(&[0.0], down);
         assert_eq!((sun.direction, sun.strength), (-Vec3::Y, WHOLE));
         // Nowhere is down.
-        let down = light(Numbers(&numbers(&[0.0], from.array())), from);
-        assert_eq!(down.direction, -Vec3::Y);
-        let near = light(Numbers(&numbers(&[1.0, 2.0, 1.0], [0.0; 3])), from);
+        assert_eq!(light(&[0.0], Vec3::ZERO).direction, -Vec3::Y);
+        let near = light(&[1.0, 2.0, 1.0], down);
         assert!(near.fades && near.shadows && near.strength == 4.0 * WHOLE);
-        let even = light(Numbers(&numbers(&[1.0, 2.0, 0.0], [0.0; 3])), from);
+        let even = light(&[1.0, 2.0, 0.0], down);
         assert!(!even.fades && even.strength == WHOLE);
-        let spot = light(Numbers(&numbers(&[2.0, 40.0, 1.0], [5.0, 5.0, 0.0])), from);
+        let spot = light(&[2.0, 40.0, 1.0], vec3(5.0, 0.0, 0.0));
         assert!(matches!(spot.shape, Shape::Spot { outer: 20.0, .. }));
         assert_eq!(spot.direction, Vec3::X);
         // Half of a color is half of its light.
-        let mut half = numbers(&[0.0], [0.0; 3]);
-        half[7] = 0.5;
-        assert_eq!(light(Numbers(&half), from).color, Vec3::splat(0.5));
+        let mut half = WHITE;
+        half[3] = 0.5;
+        let half = super::light(Numbers(&[0.0, 1.0]), Numbers(&half), down);
+        assert_eq!(half.color, Vec3::splat(0.5));
+    }
+
+    #[test]
+    fn what_moves() {
+        use mosaic_abi::Kept as K;
+        let of = |kind, prop, from: &[f32], to: &[f32]| -> Vec<(u32, K, f32, f32)> {
+            let all = between(kind, prop, from, to).into_iter();
+            all.map(|b| (b.at, b.kept, b.from, b.to)).collect()
+        };
+        let mesh = |prop, from: &[f32], to: &[f32]| of(NodeKind::Mesh, prop, from, to);
+        let scene = |prop, from: &[f32], to: &[f32]| of(NodeKind::SceneView, prop, from, to);
+        let plain = |at, from, to| (at, K::Plain, from, to);
+        assert_eq!(
+            mesh(PropId::Turn, &[350.0], &[10.0]),
+            [plain(0, 350.0, 10.0)]
+        );
+        assert_eq!(
+            scene(PropId::Turn, &[350.0], &[10.0]),
+            [plain(0, -10.0, 10.0)]
+        );
+        assert_eq!(
+            scene(PropId::Turn, &[0.0], &[1000.0]),
+            [plain(0, 1080.0, 1000.0)]
+        );
+        // A whole turn is nothing for a camera.
+        assert_eq!(scene(PropId::Turn, &[0.0], &[360.0]), []);
+        let far = scene(PropId::Distance, &[1.0], &[4.0]);
+        assert_eq!(far, [(0, K::Logarithm, 0.0, 4f32.ln())]);
+        assert_eq!(scene(PropId::Distance, &[0.0], &[4.0]), []);
+        // A ball grows, but nothing is between a ball and a box.
+        assert_eq!(
+            mesh(PropId::Shape, &[1.0, 2.0], &[1.0, 3.0]),
+            [plain(1, 2.0, 3.0)]
+        );
+        assert_eq!(mesh(PropId::Shape, &[7.0, 2.0, 1.0], &[8.0, 2.0, 0.0]), []);
+        // One point and one triangle of it.
+        let from = [10.0, 1.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0];
+        let mut to = from;
+        to[3] = 5.0;
+        assert_eq!(mesh(PropId::Shape, &from, &to)[1], plain(3, 0.0, 5.0));
+        to[8] = 1.0;
+        assert_eq!(mesh(PropId::Shape, &from, &to), []);
+        let land = [11.0, 2.0, 0.0, 0.0, 1.0, 2.0, 2.0];
+        let mut higher = land;
+        higher[2] = 1.0;
+        assert_eq!(mesh(PropId::Shape, &land, &higher).len(), 2);
+        higher[4] = 2.0;
+        assert_eq!(mesh(PropId::Shape, &land, &higher), []);
+        // Something red that fades keeps its red. How it is covered changes at once.
+        let mut red = WHITE;
+        (red[1], red[2]) = (0.0, 0.0);
+        let mut clear = red;
+        (clear[3], clear[13]) = (0.5, 1.0);
+        let all = mesh(PropId::Material, &red, &clear);
+        assert_eq!(all[0], (0, K::Tint(3), 1.0, 0.5));
+        assert_eq!(all[3], (3, K::Opacity, 1.0, 0.5));
+        assert!(all.iter().all(|one| one.0 < 11));
+        // From a sky to an even light: only the strength and the lamp have something in common.
+        let sky = [1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0];
+        let even = [2.0, 1.0, 1.0, 1.0, 1.0, 0.5, 0.0, 1.0];
+        let all = scene(PropId::Environment, &sky, &even);
+        assert_eq!(all, [plain(5, 1.0, 0.5), plain(6, 1.0, 0.0)]);
+        assert_eq!(mesh(PropId::Origin, &[1.0], &[2.0]), []);
     }
 
     #[test]

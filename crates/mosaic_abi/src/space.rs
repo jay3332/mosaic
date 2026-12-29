@@ -17,10 +17,46 @@ pub trait Space {
     fn arrange(&mut self, around: u32, inside: &[u32]);
     /// Says everything about one: all properties with their numbers. Those that aren't in the list have their defaults.
     fn describe(&mut self, number: u32, values: &[(PropId, &[f32])]);
+    /// Calls `add` for the numbers that move on the way between two values of a property. Each one that this doesn't mention is at once what it
+    /// is in the end.
+    fn between(
+        &self,
+        kind: NodeKind,
+        prop: PropId,
+        from: &[f32],
+        to: &[f32],
+        add: &mut dyn FnMut(Between),
+    );
     /// How much room the things in a scene take.
     fn around(&mut self, scene: u32) -> Around;
     /// Paints a scene into rows of `shot.width` pixels, each `0xAABBGGRR` with the colors multiplied by the opacity.
     fn paint(&mut self, scene: u32, shot: &Shot, to: &mut [u32]);
+}
+
+/// A number that moves.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Between {
+    /// Its place in the list.
+    pub at: u32,
+    /// How it is kept while it moves.
+    pub kept: Kept,
+    /// Where it is, as it is kept.
+    pub from: f32,
+    /// Where it goes, as it is kept.
+    pub to: f32,
+}
+
+/// How a number that moves is kept.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kept {
+    /// As it is.
+    Plain,
+    /// As its logarithm, so that it grows by the same factor in the same time.
+    Logarithm,
+    /// A part of a color, multiplied by the opacity, which is so many places after it.
+    Tint(u8),
+    /// The opacity of a color.
+    Opacity,
 }
 
 /// An upright cylinder that has all things of a scene in it.

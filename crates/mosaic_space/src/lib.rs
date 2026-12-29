@@ -16,7 +16,7 @@ use mosaic_3d::{
     Cover, Environment, Id, Light, Material, Matrix, Mesh, Painter, Place, Scene, Thing, Turn,
     Vec3, vec3,
 };
-use mosaic_abi::{Align, Around, NodeKind, PropId, Shot};
+use mosaic_abi::{Align, Around, Between, NodeKind, PropId, Shot};
 
 use camera::Sight;
 use made::{Form, Kept, Surroundings, WHITE};
@@ -345,7 +345,8 @@ impl mosaic_abi::Space for Space {
             let origin = origin(align, &form);
             (Some(Shown::Mesh(form, material)), origin)
         } else if let Some(beam) = value(PropId::Beam) {
-            let light = made::light(beam, one.place.at);
+            let color = value(PropId::Material).unwrap_or(Numbers(&WHITE));
+            let light = made::light(beam, color, place_of(PropId::Middle) - one.place.at);
             (Some(Shown::Light(light)), Vec3::ZERO)
         } else {
             (None, Vec3::ZERO)
@@ -354,6 +355,19 @@ impl mosaic_abi::Space for Space {
         if let Some(world) = self.world(number) {
             world.changed = true;
         }
+    }
+
+    fn between(
+        &self,
+        kind: NodeKind,
+        prop: PropId,
+        from: &[f32],
+        to: &[f32],
+        add: &mut dyn FnMut(Between),
+    ) {
+        made::between(kind, prop, from, to)
+            .into_iter()
+            .for_each(add);
     }
 
     fn around(&mut self, scene: u32) -> Around {

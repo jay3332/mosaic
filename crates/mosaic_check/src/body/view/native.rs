@@ -30,7 +30,8 @@ impl Checker<'_> {
         match sig.target {
             ViewTarget::Gesture(_) => nothing(),
             ViewTarget::Comp(comp) if self.is_light(comp) => {
-                only(&self.every(ViewKind::Thing), &["at", "id"])
+                let names = ["at", "animate", "enter", "exit", "id"];
+                only(&self.every(ViewKind::Thing), &names)
             }
             _ => self.every(sig.shows()),
         }

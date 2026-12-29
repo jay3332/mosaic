@@ -13,9 +13,9 @@ mod nothing;
 mod things;
 
 #[cfg(not(feature = "space"))]
-pub(crate) use nothing::{SpaceNode, Spaces, ThingNode};
+pub(crate) use nothing::{SpaceNode, Spaces, ThingNode, between};
 #[cfg(feature = "space")]
-pub(crate) use things::{SpaceNode, Spaces, ThingNode};
+pub(crate) use things::{SpaceNode, Spaces, ThingNode, between};
 
 /// What there is to do for scenes. Most of it is about one node.
 #[derive(Clone, Copy)]
@@ -27,6 +27,8 @@ pub(crate) enum Step {
     Arranged(u32),
     /// Its values are new.
     Describe(u32),
+    /// It comes or goes, and looks different for a while.
+    Moved(u32),
     /// It may have another size.
     Resized(u32),
     /// It is about to be forgotten.

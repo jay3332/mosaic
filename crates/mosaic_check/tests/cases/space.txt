@@ -306,8 +306,9 @@ component A {
     Mesh(.sphere(radius: 1), emissive: #ff0000)
     Mesh(.sphere(radius: 1), pad: 4px, position: (1, 2, 3))
     Group(color: #ff0000) { Cube(sise: 3, scael: 2) }
-    Cube(size: 2, label: "A cube", animate: .spring())
+    Cube(size: 2, label: "A cube", animate: motion.quick)
     Cube(size: 2, weight: 4)
+    Mesh(.sphere(radius: 1), spin: 3deg)
   }
 }
 >> warning import.unused 1:24 `Material`: nothing in this module uses `Material`
@@ -334,10 +335,10 @@ component A {
 >>   fix (likely): use `scale`: 11:43 `scael` -> `scale`
 >> space.argument 12:19 `label`: `Cube` is a thing in space, which has no `label`
 >>   note: people reach only the whole scene. The `label` of the `Scene3D` says what is in it
->> space.argument 12:36 `animate`: `Cube` is a thing in space, which has no `animate`
->>   note: things in space don't move by themselves yet
 >> space.argument 13:19 `weight`: `Cube` has no property `weight`
->>   note: it has `size`, `at`, `turn`, `tilt`, `roll`, `scale`, `opacity` and `id`
+>>   note: it has `size`, `at`, `turn`, `tilt`, `roll`, `scale`, `opacity`, `animate`, `enter`, `exit` and `id`
+>> space.argument 14:30 `spin`: `Mesh` has no property `spin`
+>>   note: an `enter` with `repeats` goes on and on: `Transition(rotate: 360deg, motion: linear(9s), repeats: .forever)`
 
 ## events, gestures and states of things
 import scene3d.{Mesh, Scene3D}
@@ -477,7 +478,7 @@ component A {
 >> space.argument 8:17 `turn`: `Light` has no property `turn`
 >>   note: a light shines from `at` to `look_at`, so it has no angles
 >> space.argument 9:42 `scale`: `Light` is a thing in space, which has no `scale`
->>   note: it has `kind`, `look_at`, `color`, `shadows`, `at` and `id`
+>>   note: it has `kind`, `look_at`, `color`, `shadows`, `at`, `animate`, `enter`, `exit` and `id`
 >> space.argument 9:52 `opacity`: `Light` is a thing in space, which has no `opacity`
 >>   note: a darker `color` shines less, and the `reach` of its kind says how far it goes
 >> space.argument 9:66 `shadow`: `Light` is a thing in space, which has no `shadow`
