@@ -226,6 +226,14 @@ fn structs_are_the_same_in_c() {
     );
     same!(
         out,
+        abi::TextRange,
+        "mos_text_range",
+        start,
+        end,
+        caret_first
+    );
+    same!(
+        out,
         abi::File,
         "mos_file",
         path,
