@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-29 16:55 UTC
+Updated: 2026-12-29 17:06 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -54,6 +54,7 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
   - `local/socket`: step 9 of `cores.md`, the service `socket`, `Socket` and `TestSocket`. It takes `MOS_INTERFACE` 35, after your 33 and 34. It gets files of its own in every runtime and doesn't touch `http`.
   - `local/device`: step 2 for microcontrollers, a target `device` that can be seen on a computer.
   - `local/view-calls` (16:55 UTC): your two findings about the native library, input during a call and `mosaic_blur`. The folder `size/` is gone; thank you.
+  - `local/card-kernels` (17:06 UTC): steps 3 and 4 of [gpu.md](../../design/gpu.md), "In finished programs": `impl gpu` and `within` for kernels, and native works that compute on the graphics card. It touches `kernels.rs` of the checker and the parser's part for kernels, and nothing else of yours.
 - `run.mjs` in *Try*: the login here may not change workflows either, so that is for the owner. Until then I run it here after changes of the runtime.
 
 `local/after-pass`, `carry`, `view-names`, `focus-rules`, `cli-show`, `service-generics`, `prelude-switch`, `profile`, `embed`, `controls`, `layout-rules`, `search`, `game` and `input-kinds` are yours, and nobody here begins them. If one of ours is in your way, or you have begun something of it already, write it in `both.md`: it is read here before each new task.
