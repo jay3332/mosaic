@@ -3,6 +3,8 @@
 //! Conjunctions and disjunctions become clauses directly. A part that is nested deeper gets a proposition of its own,
 //! which implies the part (or, where the part is negated, is implied by it), so formulas never blow up.
 
+use std::collections::HashSet;
+
 use super::log::Origin;
 use super::{Engine, Limit, NONE, Prop, PropKind, Reason, Sum, note_reliance};
 use crate::formula::{Formula, Relation};
@@ -63,24 +65,41 @@ impl Engine {
         guard: Option<Lit>,
         origin: Origin,
     ) {
+        self.emit_but(vars, formula, sign, guard, origin, &mut HashSet::new());
+    }
+
+    /// The same without the shared parts that have been here with their sign.
+    fn emit_but(
+        &mut self,
+        vars: &Vars,
+        formula: &Formula,
+        sign: bool,
+        guard: Option<Lit>,
+        origin: Origin,
+        done: &mut HashSet<(usize, bool)>,
+    ) {
+        if is_done(formula, sign, done) {
+            return;
+        }
         let clause = |parts: &[(&Formula, bool)], engine: &mut Self| {
             let mut literals = Vec::with_capacity(4);
             literals.extend(guard);
+            let mut done = HashSet::new();
             if parts
                 .iter()
-                .all(|(part, sign)| engine.disjuncts(vars, part, *sign, &mut literals))
+                .all(|(part, sign)| engine.disjuncts(vars, part, *sign, &mut literals, &mut done))
             {
                 engine.add_clause(literals, origin);
             }
         };
         match formula {
-            Formula::Not(inner) => self.emit(vars, inner, !sign, guard, origin),
+            Formula::Not(inner) => self.emit_but(vars, inner, !sign, guard, origin, done),
             Formula::And(parts) if sign => parts
                 .iter()
-                .for_each(|part| self.emit(vars, part, sign, guard, origin)),
+                .for_each(|part| self.emit_but(vars, part, sign, guard, origin, done)),
             Formula::Or(parts) if !sign => parts
                 .iter()
-                .for_each(|part| self.emit(vars, part, sign, guard, origin)),
+                .for_each(|part| self.emit_but(vars, part, sign, guard, origin, done)),
             Formula::Linear(linear) if sign && linear.relation == Relation::Eq => {
                 for term in [linear.term.clone(), -&linear.term] {
                     let literal = self.compare(vars, &term, false).literal;
@@ -102,26 +121,31 @@ impl Engine {
     }
 
     /// Adds literals of which one holds exactly if `formula` has the value `sign`. False if it always does.
+    /// `done` are the shared parts that have been here with their sign: their literals are there already.
     fn disjuncts(
         &mut self,
         vars: &Vars,
         formula: &Formula,
         sign: bool,
         out: &mut Vec<Lit>,
+        done: &mut HashSet<(usize, bool)>,
     ) -> bool {
+        if is_done(formula, sign, done) {
+            return true;
+        }
         match formula {
             Formula::Const(value) => return *value != sign,
-            Formula::Not(inner) => return self.disjuncts(vars, inner, !sign, out),
+            Formula::Not(inner) => return self.disjuncts(vars, inner, !sign, out, done),
             Formula::Bool(var) => out.push(self.bool_literal(*var, sign)),
             Formula::Or(parts) if sign => {
                 return parts
                     .iter()
-                    .all(|part| self.disjuncts(vars, part, sign, out));
+                    .all(|part| self.disjuncts(vars, part, sign, out, done));
             }
             Formula::And(parts) if !sign => {
                 return parts
                     .iter()
-                    .all(|part| self.disjuncts(vars, part, sign, out));
+                    .all(|part| self.disjuncts(vars, part, sign, out, done));
             }
             Formula::Linear(linear) => {
                 let term = &linear.term;
@@ -380,4 +404,10 @@ impl Engine {
             }
         }
     }
+}
+
+/// Whether a part that is in several places has been there with this sign. It is from now on.
+fn is_done(formula: &Formula, sign: bool, done: &mut HashSet<(usize, bool)>) -> bool {
+    let shared = formula.address().filter(|_| formula.is_shared());
+    shared.is_some_and(|address| !done.insert((address, sign)))
 }

@@ -77,7 +77,7 @@ func size(big: bool) -> int {
     error(
         "syntax.brace_line",
         "The brace starts a line",
-        "`{` stands on the same line as what it belongs to. A line that ends without it is complete.",
+        "The `{` of the children of a component stands on the same line as the component. A line that ends without it is complete, because a component doesn't need children.",
         r#"
 component Greeting {
   Row
