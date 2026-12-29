@@ -264,7 +264,7 @@ export component Note {
   computed clear = Command("Clear", keys: Shortcut.key(.f8), run: () => text = "")
 
   Column(gap: space.md, commands: [clear]) {
-    TextField(text, label: "Note", on change(new) => text = new)
+    TextField(label: "Note", value: text, on change(new) => text = new)
     Button(command: save)
     Text("Saved: $saved")
   }
