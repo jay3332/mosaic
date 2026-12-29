@@ -109,6 +109,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("IconData", "iconpicker icons choose list"),
     ("Image", "img picture photo asyncimage"),
     ("Image.label", "alt"),
+    ("InputKind", "price amount money decimal"),
     ("Key.shortcut", "keyboard hotkey"),
     ("Keys", "keyboard shortcut kbd"),
     (
@@ -125,7 +126,8 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("List.count", "length size"),
     ("List.grouped", "partition"),
     ("List.push", "append add insert end"),
-    ("List.sorted", "sort order"),
+    ("List.reversed", "sort descending backwards reverse"),
+    ("List.sorted", "sort order ascending descending"),
     ("Load", "loading pending async state failed"),
     ("Locale", "i18n l10n localization internationalization"),
     ("Map", "dictionary hash object table"),
@@ -211,7 +213,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("TextDirection", "rtl ltr"),
     (
         "TextField",
-        "input textbox entry form texteditingcontroller textformfield",
+        "input textbox entry form texteditingcontroller textformfield price amount",
     ),
     ("TextInput.secure", "password secret"),
     (
@@ -225,7 +227,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Tracks", "autofit autofill"),
     ("Transition", "animation appear disappear fade slide"),
     ("Tree", "file explorer hierarchy nested folders outline"),
-    ("UnsavedChanges", "beforeunload dirty form leave popscope unsaved"),
+    (
+        "UnsavedChanges",
+        "beforeunload dirty form leave popscope unsaved",
+    ),
     ("View", "attributes modifier style classname tailwind"),
     ("View.align_self", "position absolute positioned"),
     (
@@ -275,6 +280,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("View.text_align", "centered textalign"),
     ("View.width", "frame sizedbox full fullwidth"),
     ("View.z", "zindex"),
+    (
+        "Words",
+        "translate translation translated plural plurals forms i18n localization",
+    ),
     ("ago", "relative time date"),
     (
         "app",

@@ -16,6 +16,8 @@ export struct Place {
   name: string
   docs: string = ""
   kind: Kind
+  /// What a `.text` has to be, if not any word will do: `date`, `color`.
+  form: string = ""
   /// It has a default, so it is an option.
   is_option: bool = false
   /// Its default as people write it, if that says something.
@@ -303,9 +305,9 @@ func sign(place: Place) -> string {
   return match place.kind {
     case flag => ""
     case whole | number => "<number>"
-    case duration => "<time>"
+    case duration => "<duration>"
     case choice => "<${place.choices.map(written).join("|")}>"
-    case text | commands => "<text>"
+    case text | commands => "<${if place.form == "" { "text" } else { place.form }}>"
   }
 }
 
@@ -386,6 +388,7 @@ func of_notes() -> Shape = Shape(
     ),
     Place("tag", docs: "Only those with it", kind: .text, is_option: true, is_many: true),
     Place("wait", docs: "How long", kind: .duration, is_option: true),
+    Place("since", docs: "From when on", kind: .text, form: "date", is_option: true),
   ],
 )
 
@@ -418,6 +421,7 @@ test "mistakes say what helps" {
   expect after("a --order nmae").contains("Is it `name`?")
   expect after("a --dry-run=yes") == "notes: `--dry-run` takes no value|Write only `--dry-run`."
   expect after("a --wait 5").contains("a time such as")
+  expect after("a --since") == "notes: `--since` needs a value|Write `--since <date>`."
 }
 
 /// `notes [options] <command>`, for the tests.
@@ -453,6 +457,9 @@ test "the help" {
   expect lines.contains("  --most <number>             How many at most (usually 100)")
   expect lines.contains("  --no-color                  With colors")
   expect lines.contains("  --order <name|last-change>  In which order (usually name)")
+  expect lines.contains("  --tag <text>                Only those with it")
+  expect lines.contains("  --wait <duration>           How long")
+  expect lines.contains("  --since <date>              From when on")
   expect after("add --help", with_commands()).starts_with("Makes a note.")
   expect after("--help", with_commands()).contains("  list-all  Lists them.")
 }

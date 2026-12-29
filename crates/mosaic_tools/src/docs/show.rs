@@ -541,7 +541,7 @@ fn one_line(text: &str) -> String {
 }
 
 /// What a page is about: the first thing with the name that isn't only an addition to a type.
-fn kind_of(page: &Page) -> &'static str {
+pub(super) fn kind_of(page: &Page) -> &'static str {
     let kinds = page.declarations.iter().map(|d| d.kind);
     match kinds.into_iter().find(|kind| *kind != Kind::Extend) {
         Some(kind) => kind.name(),

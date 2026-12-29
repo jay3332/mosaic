@@ -172,6 +172,13 @@ impl<'a> Library<'a> {
                 .map(|found| found.name.clone())
                 .collect();
             for mut found in all {
+                if package.is_none() && path == "std/core/services.mos" {
+                    // They stand beside the service, because its own functions have no type parameters.
+                    if ["load", "save"].contains(&found.name.as_str()) {
+                        library.add_to_storage(found);
+                        continue;
+                    }
+                }
                 if !found.exported && !is_open || found.kind == Kind::App {
                     continue;
                 }
@@ -224,6 +231,31 @@ impl<'a> Library<'a> {
         }
         library.describe();
         library
+    }
+
+    /// Adds a function that is called like one of `storage`, before those that it has.
+    fn add_to_storage(&mut self, found: Declaration) {
+        let mut pages = self.pages.iter_mut();
+        let storage = pages.find(|page| page.package.is_none() && page.name == "storage");
+        let Some(storage) = storage else {
+            return;
+        };
+        let parts = &mut storage.declarations[0].parts;
+        let get = parts.iter().position(|part| part.name == "get");
+        let at = get.unwrap_or(parts.len());
+        let text = found.head.split(" needs {").next().unwrap_or_default();
+        parts.insert(
+            at,
+            Part {
+                kind: PartKind::Func,
+                text: text.to_owned(),
+                name: found.name,
+                docs: found.docs,
+                span: found.span,
+                value: None,
+                is_private: false,
+            },
+        );
     }
 
     fn add(&mut self, found: Declaration, package: Option<&str>, is_built_in: bool) {
@@ -463,6 +495,25 @@ impl<'a> Library<'a> {
         known
     }
 
+    /// What somebody asks for who says what it is: `type Words`, `component Button`, `func save`.
+    fn named_with_kind(&self, question: &str) -> Vec<Topic> {
+        let Some((kind, name)) = question.split_once(' ') else {
+            return Vec::new();
+        };
+        let mut named = self.named(name);
+        named.retain(|topic| {
+            let is = match self.part(*topic) {
+                Some((_, part)) => part.kind.name(),
+                None => match (self.entry(*topic), self.page(*topic)) {
+                    (Some(entry), _) => entry.kind,
+                    (None, page) => page.map_or("", show::kind_of),
+                },
+            };
+            is == kind || kind == "type" && ["struct", "enum", "trait"].contains(&is)
+        });
+        named
+    }
+
     /// What a topic of the language is.
     pub fn entry(&self, topic: Topic) -> Option<&'static Entry> {
         match topic {
@@ -528,7 +579,14 @@ impl<'a> Library<'a> {
         if let Some(which) = self.module_named(question) {
             return Ok(Docs::modules(self, which));
         }
-        let named = self.named(question);
+        let mut named = self.named(question);
+        let mut question = question;
+        if named.is_empty() {
+            named = self.named_with_kind(question);
+            if let Some((_, name)) = question.split_once(' ').filter(|_| !named.is_empty()) {
+                question = name;
+            }
+        }
         let mut known = self.known_elsewhere(question);
         // `Toggle` is a component elsewhere, and only looks like the function `Set.toggle`.
         if !known.is_empty() && !named.iter().any(|topic| *topic == topic.whole()) {
