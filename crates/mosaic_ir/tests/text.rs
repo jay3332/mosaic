@@ -251,6 +251,7 @@ fn what_a_function_of_a_module_reads_of_a_service_is_an_input() {
     let store = b.program.services.push(Service {
         name: "store".into(),
         span: Span::default(),
+        is_library: false,
         methods: vec![],
         cells: vec![("name".into(), T::STR), ("count".into(), T::INT)],
         default: None,
