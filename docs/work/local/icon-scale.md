@@ -1,7 +1,7 @@
 # Icons and marks grow with the text
 
 Status: working
-Updated:
+Updated: 2026-12-29 21:41 UTC
 Paths: std/ui, crates/mosaic_tools/src/stage/tests.rs
 
 On top of `local/both-next`. It answers the first point under *The library* in `examples-audit.md`.
