@@ -220,7 +220,7 @@ component App {
 }
 
 test "a call" {
-  print(deep(9))
+  print("${deep(9)}")
 }
 test "a component" {
   let view = render App()

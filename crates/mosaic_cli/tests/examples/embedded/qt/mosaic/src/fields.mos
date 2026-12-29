@@ -1,0 +1,26 @@
+//! What the widget of the guide needs for its test, and the guide's own component doesn't have.
+
+/// Two fields for text, a slider and a button.
+export component Fields {
+  event sent(first: string, second: string)
+  state first = ""
+  state second = ""
+  state loud = 3
+  Column(pad: space.sm, gap: space.sm, background: color.surface) {
+    TextInput(value: bind first, label: "First", width: 200px)
+    TextInput(value: bind second, label: "Second", input: .email, width: 200px)
+    Box(
+      role: .slider,
+      label: "Loud",
+      value_now: float(loud),
+      value_min: 0.0,
+      value_max: 10.0,
+      width: 200px,
+      height: 20px,
+      on increment => loud += 1,
+      on decrement => loud -= 1,
+    )
+    Button(on click => sent(first, second)) { "Send" }
+    if first == "more" { Text("One more line") }
+  }
+}
