@@ -635,13 +635,16 @@ fn the_same_parts_can_mean_two_things() {
 fn steps_can_be_without_a_limit() {
     let mut solver = Solver::new();
     solver.set_step_limit(u64::MAX);
-    let (x, y) = (solver.real("x"), solver.real("y"));
+    // `prove_near` goes from newer variables to older ones.
+    let (y, x) = (solver.real("y"), solver.real("x"));
     solver.assert(x.ge(y));
     solver.assert(y.ge(1));
     for _ in 0..3 {
         assert_sat(&mut solver);
         assert!(solver.prove(&x.ge(1)).is_unsat());
-        assert!(solver.prove_near(&x.ge(1), u64::MAX).is_some());
+        for steps in [1_000, u64::MAX] {
+            assert!(solver.prove_near(&x.ge(1), steps).is_some());
+        }
         assert!(solver.prove_or_minimize(&x.ge(2), &[x.into()]).is_sat());
     }
 }

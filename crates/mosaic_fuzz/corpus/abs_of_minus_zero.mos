@@ -1,0 +1,16 @@
+// Chapter 4, dimensions: the distance from zero has no sign, for a `px` as for a `float`. That of -0px was -0px, and the checker
+// computed with 0px.
+
+func over(x: px) -> float = 1px / x.abs()
+
+func main() {
+  for x in [0px, -0px, 0px * -1.0] { print("${1px / x} ${over(x)} ${1px / x.abs()}") }
+  let name = -0px
+  print("${1px / (-0px).abs()} ${1px / name.abs()} ${1.0 / (-0.0).abs()} ${1px / (-2px).abs()}")
+}
+
+// prints "Infinity Infinity Infinity"
+// prints "-Infinity Infinity Infinity"
+// prints "-Infinity Infinity Infinity"
+// prints "Infinity Infinity Infinity 0.5"
+// ends

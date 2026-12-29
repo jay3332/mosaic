@@ -913,6 +913,19 @@ A condition is proved if it follows from the facts in linear arithmetic, with wh
 
 This question can always be decided, so all implementations accept the same programs.
 
+Of the stops, only those of the linear arithmetic above count: where one of its results can be out of range, the condition isn't proved. Whether any other expression in the condition can stop isn't asked, because it is an unknown value.
+
+#example[
+```mosaic
+type Start = List<int> where self[0] > 0 || self.count == 0
+
+func start(xs: List<int>) -> Start {
+  if xs.count == 0 { return xs }
+  return [1]
+}
+```
+Here `[]` becomes a `Start`, although `self[0]` stops for it. `Start.from([])` is `none` nevertheless, because it evaluates the condition.]
+
 #example[
 ```mosaic
 type Percent = int where self >= 0 && self <= 100

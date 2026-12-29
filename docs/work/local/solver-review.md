@@ -1,8 +1,8 @@
 # Review of the solver and of the ranges beside it
 
 Status: working
-Updated: 2026-12-29 03:40 UTC
-Paths: this report, `crates/mosaic_solver`, `crates/mosaic_check/src/refine/term.rs`, `crates/mosaic_check/tests/cases/refine.txt`
+Updated: 2026-12-29 03:48 UTC
+Paths: this report, `crates/mosaic_solver`, `std/core/numbers.mos`, `spec/src/chapters/04-types.typ`, `crates/mosaic_check/tests/cases/refine.txt`, `crates/mosaic_interp/tests/library/numbers.mos`, `crates/mosaic_fuzz/corpus/abs_of_minus_zero.mos`
 
 ## Done
 
@@ -64,11 +64,11 @@ Read completely: `interval`, `constant`, `term`, `facts`, `part`, `look`, `quest
 
 | Place | Input | Wrong result |
 | --- | --- | --- |
-| `term.rs`, `abs` | `func f() -> Up = 1px / (-0px).abs()` with `type Up = float where self > 0.0` | Accepted, and `f()` is `-Infinity`. Constants were computed with 0 for `(-0px).abs()`, which only `float` and `float32` give. `px.abs()` of the library gives -0px |
+| `std/core/numbers.mos`, `px.abs` | `func f() -> Up = 1px / (-0px).abs()` with `type Up = float where self > 0.0` | Accepted, and `f()` is `-Infinity`. The checker computes with 0px, as `float.abs()` gives it, and the library gave -0px |
 
-Repaired: which zero it is isn't said any more, as for `min` and `max` of two zeros. Case "the distance of -0 from zero" in `refine.txt`.
+Repaired in the library, with the same form as in `float.abs()`. `px` is the only unit with an `abs` of its own. The rules of the optimizer keep the sign of zero (`x - 0.0` becomes `x`, `x + 0.0` doesn't), and equal branches are compared by their bits. Tests: "the distance from zero has no sign" in the library, "the distance of -0 from zero" in `refine.txt`, and `abs_of_minus_zero.mos` for the three runtimes.
 
-### Found, and a question for the specification
+### Stops in conditions
 
 A value for which the condition *stops* isn't in the type (chapter 4), but it is accepted if the rest of the condition holds:
 
@@ -77,7 +77,7 @@ type Start = List<int> where self[0] > 0 || self.count == 0
 func start(xs: List<int>) -> Start { if xs.count == 0 { return xs }; return [1] }
 ```
 
-`start([])` is a `Start`, and `Start.from([])` is `none`. It is the same with `100 / self > 5 || self == 0` for 0, and with `self * self >= 0 || self < 100000` for -100000. Stops of linear arithmetic are looked at, those of other expressions aren't: they are "an unknown value", as "What follows" says. Nothing wrong about numbers follows from it.
+`start([])` is a `Start`, and `Start.from([])` is `none`. It is the same with `100 / self > 5 || self == 0` for 0, and with `self * self >= 0 || self < 100000` for -100000. Stops of linear arithmetic are looked at, those of other expressions aren't. Nothing wrong about numbers follows from it. Decided: the checker stays as it is, and "What follows" in chapter 4 says so now, with this example.
 
 ### How it was looked for
 
@@ -88,12 +88,14 @@ func start(xs: List<int>) -> Start { if xs.count == 0 { return xs }; return [1] 
 ## How it was tested
 
 - Run 52436911827 of Try (`c1c9e38b`), with the tests and without the repairs: the three tests failed, and the comparisons with paper passed.
+- Run 52440325890 (`129109f1`), with the repairs: all tests of `mosaic_solver` passed but `steps_can_be_without_a_limit`. That one asked `prove_near` for a proof from a fact about a newer variable, which it doesn't look at on purpose, whatever the limit is. The test declares them in the other order now, and compares with an ordinary limit. `clippy` stopped at another crate.
+- The new test of the library fails with the program from before the repair. With the new form of `abs` in a program of its own, the interpreter gives what the file in the corpus says, at all levels of the optimizer.
+- Not yet: a run with all of this, C and JavaScript, and `clippy`.
 
 ## Questions
 
-- Should a condition count as proved only if it can't stop? Then `self[0] > 0 || self.count == 0` is refused for an empty list, but so are conditions with functions of which nobody knows here whether they stop, unless they were evaluated before. Or "What follows" says that only the stops of linear arithmetic count. I would say that in the specification and leave the checker as it is.
+None.
 
 ## For others
 
-- `std/core/numbers.mos`: `px.abs()` of -0px is -0px, and `float.abs()` of -0.0 is 0.0. One of them is probably not meant.
 - `mosaic_check`: the programs that double (above).

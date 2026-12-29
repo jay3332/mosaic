@@ -478,10 +478,7 @@ impl Terms {
     pub fn abs(&mut self, a: Term) -> Term {
         let kind = self.kind(a);
         match self.number(a) {
-            // Of -0 it is 0 for a `float`, and -0 for a `px`.
-            Some(Number::Float(value)) if value != 0.0 || value.is_sign_positive() => {
-                self.real(value.abs(), kind)
-            }
+            Some(Number::Float(value)) => self.real(value.abs(), kind),
             Some(Number::Whole(value)) if value >= 0 => a,
             _ if kind.is_whole() => {
                 let negative = self.neg(a, kind);
