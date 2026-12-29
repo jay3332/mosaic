@@ -154,7 +154,7 @@ impl Language {
     }
 
     /// Whether a compiler reads it that mixes up values in short branches: see `branches.rs`. NVIDIA's compiler for Vulkan gets WGSL from
-    /// browsers. GLSL is for OpenGL and WebGL, where it computes the same functions right.
+    /// browsers. GLSL is for OpenGL and WebGL, where it computes the same functions right, and where it becomes SPIR-V, `mosaic_spirv` helps.
     pub(crate) const fn can_mix_up(self) -> bool {
         matches!(self, Self::Wgsl)
     }
