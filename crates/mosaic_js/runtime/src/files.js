@@ -4,11 +4,11 @@ import { changing, fileChanged, fileError, chosenHere, inFolder, isGiven, remove
 import { turnTime, wait } from './task.js';
 import { compareText } from './text.js';
 
-/** A `File` of the std. A folder has no time on the web. */
-export const fileOf = (path, name, size, time) => ({ $path: path, $name: name, $size: BigInt(size ?? 0), $changed: time === undefined ? undefined : { $ms: time }, $is_folder: size === undefined });
+/** A `File` of the std. A folder has no time on the web, and `a/..` no name. */
+export const fileOf = (path, size, time) => ({ $path: path, $name: path.split('/').findLast(step => step && step !== '.')?.replace(/^\.\.$/, '') ?? '', $size: BigInt(size ?? 0), $changed: time === undefined ? undefined : { $ms: time }, $is_folder: size === undefined });
 export const describeFile = async (path, handle) => {
   const file = handle.kind === 'file' ? await handle.getFile() : undefined;
-  return fileOf(path, handle.name, file?.size, file?.lastModified);
+  return fileOf(path, file?.size, file?.lastModified);
 };
 /** The path of something in a folder. Where paths begin, that is its name. */
 export const childPath = (folder, name) => stepsOf(folder).length || folder[0] === '/' ? folder.replace(/\/?$/, '/') + name : name;
@@ -204,7 +204,7 @@ export const droppedItems = async data => {
 // In tests
 export const testFile = path => {
   const place = pathOf(path), data = inside._files.get(place);
-  return fileOf(path, place.split('/').pop(), data?.length, data && inside._times.get(place));
+  return fileOf(path, data?.length, data && inside._times.get(place));
 };
 export function* testEntry(path) { return yield later(hasPath(pathOf(path)) ? fileResult(testFile(path)) : { _tag: 1, _0: { _tag: 0 } }) }
 export function* testEntries(path) {
