@@ -230,7 +230,14 @@ fn only_what_is_used() {
         let kinds = ["_box_", "_column_", "_row_", "_text_", "_icon_", "_outer_"];
         kinds.iter().any(|kind| name.contains(kind))
     };
-    let of_core = ["chunk_size", "maybe_most", "mos_turn", "nowhere", "ready"];
+    let of_core = [
+        "chunk_size",
+        "everywhere",
+        "maybe_most",
+        "mos_turn",
+        "nowhere",
+        "ready",
+    ];
     for part in written {
         let name = &part[".data.".len()..];
         assert!(

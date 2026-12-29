@@ -86,6 +86,7 @@ fn main() {
             program,
             &opt::OptOptions {
                 keep_unused: true,
+                stay: &mosaic_c::STAY,
                 ..options
             },
         );

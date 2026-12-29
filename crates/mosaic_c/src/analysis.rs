@@ -524,7 +524,7 @@ fn spread(
 /// Whether a function of the library takes over the owner of this argument, counted from `self`.
 pub fn takes_over(intrinsic: &str, arg: usize) -> bool {
     match intrinsic {
-        "list.slice" | "list.concat" => arg == 0,
+        "list.slice" | "list.concat" | crate::sorts::SORT => arg == 0,
         "list.push" | "list.insert" => arg == 1,
         _ => false,
     }

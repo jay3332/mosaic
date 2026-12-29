@@ -108,7 +108,7 @@ static void sum_drop(void *closure) {
   Items_drop(c->items), mos_str_drop(c->extra);
 }
 static fn_int make_sum(Items items, mos_str extra) {
-  static const mos_fn_kind kind = {sizeof(sum_closure), sum_drop, NULL};
+  static const mos_fn_kind kind = {sizeof(sum_closure), sum_drop, NULL MOS_FN_MARK(NULL)};
   sum_closure c = {{MOS_FN_OWNED(&kind), sum_call}, Items_keep(items), mos_str_keep(extra)};
   return mos_fn_new(&c.fn.head);
 }
@@ -262,7 +262,7 @@ static Tree *tree_place(Tree *t, val **m) {
 }
 
 #define BY_ID(cx, a, b) (MOS_UNUSED(cx), (a)->id > (b)->id)
-MOS_LIST_SORT(Items, Item, sorted_by_id, int, BY_ID)
+MOS_LIST_SORT(Items, Item, Item_type, sorted_by_id, int, BY_ID)
 
 static void step(void) {
   uint32_t wi = below(WORLDS), oi = below(WORLDS);
@@ -576,7 +576,7 @@ static void maps(void) {
 typedef struct Pair { int32_t key, place; } Pair;
 MOS_LIST(Pairs, Pair, mos_plain8)
 #define PAIR_AFTER(cx, a, b) (++*(cx), (a)->key > (b)->key)
-MOS_LIST_SORT(Pairs, Pair, sorted, uint32_t *, PAIR_AFTER)
+MOS_LIST_SORT(Pairs, Pair, mos_plain8, sorted, uint32_t *, PAIR_AFTER)
 
 // As it is written in std/core/collections.mos.
 static uint32_t as_written(Pair *xs, uint32_t count) {

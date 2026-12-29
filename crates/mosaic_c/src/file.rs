@@ -266,6 +266,8 @@ impl<'a> Pieces<'a> {
             Item::First(ty) => cx.define_first(self, ty),
             Item::Work(ty) => cx.define_work(self, ty),
             Item::WorkMark(func) => cx.define_work_mark(self, func),
+            Item::Pieces(func) => cx.define_pieces(self, func),
+            Item::Sort(list, order, func) => cx.define_sort(self, list, order, func),
             Item::ResultDrop(ty) => {
                 if self.shared.insert(cx.result_drop_name(ty)) {
                     cx.define_result_drop(self, ty);
@@ -600,6 +602,9 @@ fn finish(cx: &Cx, paths: &[String], name: &str, text: &str) -> String {
         "mos_say(",
         "mos_late",
         "mos_may_go_on(",
+        "mos_pieces ",
+        "mos_sort_apart(",
+        "mos_mark_fn(",
     ];
     if of_works.iter().any(|name| text.contains(name)) {
         out.push_str("#include \"mosaic/work.h\"\n");
