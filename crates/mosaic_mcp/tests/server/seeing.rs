@@ -419,16 +419,23 @@ export component Login {
     Text(said)
   }
 }
+
+test \"logs in\" {
+  let view = render Login()
+  view.find(.text_field, \"Password\").type(\"hunter2\")
+  view.find(.button, \"Log in\").click()
+  expect view.text == \"nothing\"
+}
 ";
     let folder = package();
     folder.write("src/login.mos", login);
     let after = "type \"Password\" \"hunter2\"; click button \"Log in\"";
-    let arguments = || obj! { "component" => "Login", "after" => after };
-    for tool in ["tree", "render", "why"] {
-        let mut arguments = arguments();
-        if let (Json::Obj(fields), "why") = (&mut arguments, tool) {
-            fields.push(("view".to_owned(), "#in".into()));
-        }
+    let why = obj! { "component" => "Login", "view" => "#in", "after" => after };
+    for (tool, arguments) in [
+        ("tree", obj! { "test" => "logs in" }),
+        ("render", obj! { "test" => "logs in" }),
+        ("why", why),
+    ] {
         let (failed, blocks) = ask(&folder, tool, arguments);
         let text = blocks.concat();
         assert!(!failed && !text.contains("hunt"), "{tool}: {text}");

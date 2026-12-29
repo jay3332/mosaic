@@ -167,7 +167,7 @@ impl Stage {
     /// Why an action can't be done now, as far as that is known before: in the words of an [`Attempt`], and without beginning one.
     pub(crate) fn refusal(&mut self, action: &Action) -> Option<String> {
         let mut moment = self.answer(&Question {
-            look: Some(ALL),
+            look: Some(Look { named: true, ..ALL }),
             find: Found::names(action),
             ..Question::default()
         });

@@ -5,7 +5,7 @@ use mosaic_live::{Program, Question};
 use super::{ALL, far, stage, tried};
 use crate::profile::Profile;
 use crate::stage::{Attempt, Play, Stage, Steps, Subject, Surroundings};
-use crate::why::Updates;
+use crate::why::{self, Updates, Why};
 use crate::{Answer, Workspace};
 
 const WORD: &str = "hunter2";
@@ -164,6 +164,41 @@ fn other_commands_with_actions() {
     let mut stage = Stage::of(Play::new(&workspace, &subject, &around).unwrap()).unwrap();
     is_clean("render", &stage.play().around.describe());
     is_clean("render", &everything(&mut stage));
+}
+
+/// `mosaic why` with `--after`: values of properties and states, and what was done before.
+#[test]
+fn why_a_view_is_as_it_is() {
+    let mut workspace = Workspace::in_memory("app");
+    workspace.set_modules(&[("a.mos", PROGRAM)]);
+    let around = Surroundings {
+        after: "type \"Password\" \"hunter2\"; click button \"Tell\"".to_owned(),
+        ..Surroundings::default()
+    };
+    let mut values = 0;
+    for view in [
+        "#input",
+        "text_field \"Password\"",
+        "\"It is •••\"",
+        "a.mos:36:5",
+        "a.mos:41:5",
+    ] {
+        for property in [None, Some("value"), Some("text"), Some("width")] {
+            let place = view.starts_with("a.mos").then_some(view);
+            let view = place.is_none().then_some(view);
+            let question = why::Question::find(&workspace, place.unwrap_or("App"), view, property);
+            let Ok(question) = question else { continue };
+            let Ok(why) = Why::of(&workspace, &question, &around) else {
+                continue;
+            };
+            let text = why.text(Default::default());
+            is_clean("why", &text);
+            is_clean("why", &why.json().to_string());
+            assert!(text.contains("type \"Password\" •••; click"), "{text}");
+            values += usize::from(text.matches("•••").count() > 1);
+        }
+    }
+    assert!(values > 0, "none of them has shown it");
 }
 
 /// Another version of the program goes on, and a password from before is still one.

@@ -272,6 +272,8 @@ fn what_makes_no_sense_for_a_running_program() {
     );
 }
 
+const FILLED: &str = "type \"Password\" \"hunter2\"";
+
 /// What has happened since the first look, and nothing of a password in any answer.
 #[test]
 fn what_has_happened_is_told_without_passwords() {
@@ -302,6 +304,46 @@ export component App {
         &["state", "1", "--json"],
         &["try", "1", "hover button \"Log in\"", "--json"],
         // And of one that isn't running.
+        &["tree", "src/main.mos", "--after", FILLED, "--json"],
+        &[
+            "render",
+            "src/main.mos",
+            "--after",
+            FILLED,
+            "--dark",
+            "both",
+            "--out",
+            "a.png",
+        ],
+        &[
+            "render",
+            "src/main.mos",
+            "--after",
+            FILLED,
+            "--json",
+            "--out",
+            "b.png",
+        ],
+        &["try", "src/main.mos", "hover \"Log in\"", "--after", FILLED],
+        &[
+            "try",
+            "src/main.mos",
+            "hover \"Log in\"",
+            "--after",
+            FILLED,
+            "--json",
+        ],
+        &["why", "src/main.mos", "text_field", "--after", FILLED],
+        &[
+            "why",
+            "src/main.mos",
+            "text_field",
+            "value",
+            "--after",
+            FILLED,
+            "--json",
+        ],
+        &["profile", "src/main.mos", FILLED],
         &["try", "src/main.mos", actions],
         &[
             "tree",
