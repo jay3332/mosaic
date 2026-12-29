@@ -107,7 +107,7 @@ app Small {
 ## targets that don't exist
 component Home { "Home" }
 app Small {
-  targets { web, iphone, androd, web, device, chip }
+  targets { web, iphone, androd, web, chip }
   window Main { Home() }
 }
 >> app.target 3:18 `iphone`: there is no target `iphone`
@@ -118,9 +118,9 @@ app Small {
 >>   fix (likely): use `android`: 3:26 `androd` -> `android`
 >> app.target 3:34 `web`: `web` is there twice
 >>   3:13 `web`: the first one is here
->> app.target 3:47 `chip`: there is no target `chip`
+>> app.target 3:39 `chip`: there is no target `chip`
 >>   note: the targets are `web`, `macos`, `windows`, `linux`, `ios`, `android`, `terminal` and `device`
->>   fix (likely): use `device`: 3:47 `chip` -> `device`
+>>   fix (likely): use `device`: 3:39 `chip` -> `device`
 
 ## windows that can't be
 component Home { "Home" }
