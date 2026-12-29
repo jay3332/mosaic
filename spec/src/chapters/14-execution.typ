@@ -144,6 +144,8 @@ A `let` that isn't steady is read only by view code.
 
 #example[The handler assigns 100 to `left`, but `few` is still 5: the button was there because `left` was less than 10. When the views are updated, the button goes.
 ```mosaic
+import std.ui.{Button}
+
 type Small = int where self < 10
 
 component Refill {
