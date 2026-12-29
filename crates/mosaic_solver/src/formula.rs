@@ -129,7 +129,9 @@ impl Formula {
             Self::Const(_) | Self::Bool(_) => None,
             Self::Linear(part) => Some(Arc::as_ptr(part) as usize),
             Self::Not(part) => Some(Arc::as_ptr(part) as usize),
-            Self::And(parts) | Self::Or(parts) => Some(Arc::as_ptr(parts).cast::<u8>() as usize),
+            Self::And(parts) => Some(Arc::as_ptr(parts).cast::<u8>() as usize),
+            // Both can be made from the same parts. Those are aligned, so nothing else has the address behind theirs.
+            Self::Or(parts) => Some(Arc::as_ptr(parts).cast::<u8>() as usize + 1),
             Self::Iff(parts) => Some(Arc::as_ptr(parts) as usize),
             Self::Ite(parts) => Some(Arc::as_ptr(parts) as usize),
         }
