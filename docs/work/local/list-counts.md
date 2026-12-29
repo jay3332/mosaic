@@ -1,7 +1,7 @@
 # The count of a list follows from how it is made
 
-Status: working
-Updated: 2026-12-29 04:07 UTC
+Status: ready
+Updated: 2026-12-29 19:17 UTC
 Paths: crates/mosaic_check (`refine/{term,facts,look}.rs`, `body/{proof,terms}.rs`), spec chapter 4
 
 By the ninth machine, on top of `local/newcomer`. Random programs of the eighth machine found lists with the right count that were refused as `int[3]`.
@@ -14,7 +14,9 @@ By the ninth machine, on top of `local/newcomer`. Random programs of the eighth 
 
 ## How it was tested
 
-Not yet.
+- An independent review found wrong counts that were accepted when arguments are checked in another order than they run, and two older holes of the same kind. All are repaired, and the wrong programs are cases in `fixed_lists.txt`.
+- Try 52578034979 (`mosaic_check`, `mosaic_solver`) and 52581228839 (`mosaic_js`, `mosaic_c`) pass for it.
+- *Whole* 52589357239 on b0ad8b5a3 passes in 14 of 15 parts. The failure in the last one, `case20` of `workers.rs`, was there before.
 
 ## Questions
 

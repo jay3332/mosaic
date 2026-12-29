@@ -1,6 +1,6 @@
 # What a new reader of the guide has found in the tools
-Status: working
-Updated: 2026-12-29 16:58 UTC
+Status: ready
+Updated: 2026-12-29 19:17 UTC
 Paths: `crates/mosaic_interp`, `crates/mosaic_tools`, `crates/mosaic_scene/src/dump`, `crates/mosaic_text/src/paragraph/lines.rs`, `crates/mosaic_ir/src/shape.rs`, `std/core/cli.mos`, `std/core/cli_options.mos`
 
 ## Done
