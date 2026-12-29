@@ -1,7 +1,7 @@
 # A window for small devices, and what they need
 
-Status: working
-Updated: 2026-12-29 22:03 UTC
+Status: done
+Updated: 2026-12-29 22:17 UTC
 Paths: crates/mosaic_c/device/, crates/mosaic_c/src/whole/device.rs, crates/mosaic_tools/src/build/device/, crates/mosaic_preview/src/device.rs, crates/mosaic_cli/src/commands/run.rs
 
 By the eighth machine, on `local/device-run`, from `local/joined`. It goes on from [device.md](device.md). The three parts, in this order: a window, the count of memory, and what examples miss most.
@@ -14,7 +14,7 @@ By the eighth machine, on `local/device-run`, from `local/joined`. It goes on fr
 - The mouse is the finger. Tab, Shift+Tab, Enter, Escape, Backspace, the arrows and letters are the keys of a board.
 - A file that changes builds the program again, and it begins anew. A mistake is told in the terminal, and the program before goes on. If nothing differs on the device, the program isn't touched. After a program has stopped, a press starts it again.
 - **Keys on the device.** `board_touch` has a `key`, and `board.h` names those that aren't characters. The focus goes through everything that can be pressed, in the order of the tree, and what is out of sight is scrolled in. It has the ring of the library, `focused` and `focus_visible` hold, also for views around it, and a modal layer takes the focus and gives it back. Letters go to the end of a text field, which has a cursor.
-- Two mistakes of the runtime for chips were found with it. A text of the same length as the one before wasn't noticed, so the text of a field could stay the old one: `mos_str_same` is only the slow half of `mos_str_eq`. And shadows that a program computes were left out.
+- Three mistakes of the runtime for chips were found with it. A text of the same length as the one before wasn't noticed, so the text of a field could stay the old one: `mos_str_same` is only the slow half of `mos_str_eq`. Shadows that a program computes were left out. And what holds the whole display was a `Box` and not a `Column`, so an outermost view that doesn't fill the window, such as a `Row`, was as high as the display.
 
 ### 2. The count of memory
 
@@ -44,7 +44,6 @@ With `--json` this is `memory`. Without a C compiler, or if the program doesn't 
 - **Keys are in `board.h`**, though a board with only a finger never sends them. They cost about 600 bytes of flash.
 - Settings that a device doesn't have, such as `--dark`, `--locale` or `--hidden`, are refused and not ignored.
 - Two expected pictures of `settings` have changed: a touched text field shows its cursor now.
-
 - **Building runs the program** now, on this computer and for a moment, with nothing around it that it could change: a device has no files and no network. Compiling it takes about a second the first time.
 - "At least" and "about", because pointers of this computer are twice as large as those of a chip, and because a dialog that opens later needs more: 49.0 kB of heap for `settings` instead of 42.3.
 
@@ -55,9 +54,10 @@ With `--json` this is `memory`. Without a C compiler, or if the program doesn't 
 - `mosaic run --target device` itself, once, against a Wayland server that shows nothing: the window came, a press and a letter each painted something new, a mistake was told, and two changes were loaded.
 - `device/run.py` on all four chips: `good`.
 - Texts of numbers, dates and times in six languages, two of them of a region, look like the same texts written out, as `mosaic_locale` gives them.
-- The heap that is counted here is up to a half more than what QEMU had on a chip, and never less, for `counter` and `settings`.
+- The heap that is counted here is 2% more than what QEMU had on a chip for `counter`, and 17% more for `settings`. A test allows up to a half more, and never less.
+- `cargo check --workspace --tests`, and all of the tests here, after merging `local/joined`.
 
-Not tried: a window on a real screen, macOS and Windows.
+Not tried: a window on a real screen, macOS and Windows, and a real board. `texts.c` and `random` were compiled for the four chips but ran only on this computer, because neither example in QEMU uses them.
 
 ## Differences from other systems
 
