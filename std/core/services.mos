@@ -377,9 +377,12 @@ export service files {
   /// Makes a folder, and those above it. One that is there already is fine.
   async func make_folder(path: string) -> Result<void, FileError> = await alter(0, path, "")
   /// Gives a file or a folder another path, also on another disk, and makes the folders above it. Nothing is overwritten: when something is there,
-  /// it gives `.error(.already_exists)`.
+  /// it gives `.error(.already_exists)`. To another disk it copies first, and removes the old one when all of it is there.
   async func move(from: string, to: string) -> Result<void, FileError> = await alter(1, from, to)
   /// Copies a file, or a folder with all that is in it, and makes the folders above it. Nothing is overwritten, as with `move`.
+  ///
+  /// It has another name until it is complete, but on the web a folder can be seen while it grows. A program that is ended in the middle leaves behind
+  /// what it has copied: a file or folder `.mosaic-….new`, which `entries` doesn't show.
   async func copy(from: string, to: string) -> Result<void, FileError> = await alter(2, from, to)
   /// Waits until somebody else has written, made or removed this file: another program, or on the web another page of the site. What this
   /// program writes isn't a change. It compares with the file as this program last read or wrote it, so nothing is lost that happens between
