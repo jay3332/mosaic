@@ -465,7 +465,7 @@ impl<'a> Checker<'a> {
         self.take_syntax(&files);
         self.find_only();
         if let Some(looked_at) = self.look.files {
-            let needed = crate::needed::needed(project, looked_at);
+            let needed = crate::needed::needed(project, looked_at, self.look.is_first);
             files.retain(|file| needed.contains(file));
         }
         self.declare(&files);

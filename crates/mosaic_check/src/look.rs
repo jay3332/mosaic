@@ -32,6 +32,9 @@ pub struct Look<'a> {
     /// What programs see of the library is taken from an earlier look in this process, if that wasn't changed. The result is the same, sooner,
     /// for some memory. This is for somebody who looks again and again.
     pub is_kept: bool,
+    /// What is said about [`Look::files`] is the same as when everything is looked at, as far as [`crate::first_look`] tells it. This takes more
+    /// time.
+    pub is_first: bool,
 }
 
 /// What [`look`] gives.

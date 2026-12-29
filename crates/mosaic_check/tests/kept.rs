@@ -1,5 +1,5 @@
 //! What is kept from one check for the next ones never shows: after each change of a project, everything that a look gives is what one from
-//! the beginning gives.
+//! the beginning gives. And what is said early about a file is still there in the end.
 //!
 //! `ROUNDS=100000 SEED=7 cargo test --release -p mosaic_check --test kept -- --nocapture` makes more changes and says at once what it finds,
 //! `ONLY=sqlime` stays in one package, `ALSO=/a:/b` adds packages, and `RUN=12` repeats one run.
@@ -9,13 +9,13 @@ mod common;
 use std::fmt::{self, Debug, Write};
 use std::hash::{DefaultHasher, Hasher};
 use std::panic::AssertUnwindSafe;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use common::changes::{changed, difference, packages, pieces, words};
 use common::dice::{Dice, number};
-use mosaic_base::{FileId, Span};
-use mosaic_check::{Checked, Look, Looked, Project, load, look};
+use mosaic_base::{Diagnostic, FileId, Span};
+use mosaic_check::{Checked, Look, Looked, Project, first_look, load, look};
 use mosaic_ir::shape::{Source, Sources};
 use mosaic_ir::{Program, TyId, TypeTable};
 
@@ -341,6 +341,37 @@ fn compare(project: &Project, what: Look) -> Result<(), String> {
     Ok(())
 }
 
+/// Says what somebody hears early about a file that a look at everything doesn't say.
+fn compare_early(project: &Project, file: FileId) -> Result<(), String> {
+    let early = first_look(project, file, &AtomicBool::new(false)).expect("nothing stops it");
+    let all = Look {
+        only_used: true,
+        is_kept: true,
+        ..Look::default()
+    };
+    let all = look(project, &all).expect("nothing stops it").checked;
+    let is_there = |d: &Diagnostic| {
+        let mut all = all.diagnostics.iter();
+        all.any(|other| (other.code, other.span, &other.message) == (d.code, d.span, &d.message))
+    };
+    let gone = early.iter().filter(|d| !is_there(d));
+    let shown: Vec<String> = gone
+        .map(|d| mosaic_base::render::text(project.sources(), d, false))
+        .collect();
+    if shown.is_empty() {
+        return Ok(());
+    }
+    let about = all.diagnostics.iter().filter(|d| d.span.file == file);
+    let about: Vec<String> = about
+        .map(|d| format!("{} at {:?}: {}", d.code, d.span, d.message))
+        .collect();
+    Err(format!(
+        "said early, but not in the end:\n{}\nwhat is said in the end:\n{}",
+        shown.join("\n"),
+        about.join("\n")
+    ))
+}
+
 /// Compares everything that can be asked now.
 fn compare_all(work: &Work, dice: &mut Dice) -> Result<(), String> {
     let everything = Look {
@@ -364,7 +395,11 @@ fn compare_all(work: &Work, dice: &mut Dice) -> Result<(), String> {
         at: at.map(|at| Span::new(file, at.start as u32, at.end as u32)),
         ..Look::default()
     };
-    compare(&work.project, one)
+    compare(&work.project, one)?;
+    match work.project.is_std(file) {
+        true => Ok(()),
+        false => compare_early(&work.project, file),
+    }
 }
 
 /// Changes a package step by step. Says what went wrong, if something did.
@@ -417,7 +452,7 @@ fn run(number: u64, seed: u64, steps: u64) -> Option<String> {
 
 #[test]
 fn nothing_shows_what_is_kept() {
-    let (rounds, seed) = (number("ROUNDS", 200), number("SEED", 1));
+    let (rounds, seed) = (number("ROUNDS", 1000), number("SEED", 1));
     let runs = match number("RUN", u64::MAX) {
         u64::MAX => 0..rounds.div_ceil(STEPS),
         one => one..one + 1,
