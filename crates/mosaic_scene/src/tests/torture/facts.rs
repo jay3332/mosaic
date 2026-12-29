@@ -203,8 +203,10 @@ pub(super) fn of_rest(scene: &mut Scene, program: &Program) -> Result<(), String
     }
     let focused: Vec<NodeId> = program.believes(true);
     for &node in &focused {
+        // What is around a view that is gone hears `blur` only when the focus goes elsewhere.
+        let waits = scene.waits_for_blur(node);
         check!(
-            scene.is(node, Interaction::Focused),
+            waits || scene.is(node, Interaction::Focused),
             "{node:?} believes to have the focus"
         );
     }

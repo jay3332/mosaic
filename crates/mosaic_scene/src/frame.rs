@@ -7,7 +7,7 @@ use mosaic_abi::{EventId, NodeKind};
 use crate::canvas::Canvas;
 use crate::node::{Content, Flags, Watcher, dirty};
 use crate::scene::Window;
-use crate::space::Step;
+use crate::space::{Step, waits_for_picture};
 use crate::tree::View;
 use crate::{EventData, Frame, Host, Scene, Size, access, edit, input, motion};
 
@@ -21,6 +21,9 @@ const MOST_TURNS: usize = 100;
 /// How often a frame may find out what is under the pointer. A view that moves away when it is hovered would come and go
 /// forever.
 const MOST_LOOKS: usize = 3;
+
+/// While a picture of a scene in space is painted beside the program, a frame looks so many ms later whether it is finished.
+const UNTIL_FETCH: f64 = 8.0;
 
 impl Scene {
     /// Brings everything up to date for a time in ms, and says what to paint.
@@ -141,7 +144,9 @@ impl Scene {
             || !self.redraw.is_empty()
             || !self.pictures.wanted.is_empty()
             || self.has_scroll_news();
+        let fetches = waits_for_picture(self).then_some(self.now + UNTIL_FETCH);
         [
+            fetches,
             waiting.then_some(self.now),
             host.wake_at(),
             input::next(self),
@@ -531,6 +536,7 @@ impl Scene {
 
     /// Lets the program draw canvases that changed, and paints scenes in space.
     fn draw_canvases(&mut self, host: &mut dyn Host) {
+        self.in_space(Step::Fetch);
         for ix in std::mem::take(&mut self.redraw) {
             if !self.nodes[ix].has(Flags::REDRAW.and(Flags::ATTACHED)) {
                 continue;

@@ -4,8 +4,11 @@
 use std::convert::Infallible;
 
 use super::Step;
+use mosaic_abi::PropId;
+
+use crate::motion::Numbers;
 use crate::node::Node;
-use crate::{Picture, Scene};
+use crate::{Picture, Scene, Value};
 
 pub(crate) type Spaces = Infallible;
 pub(crate) type ThingNode = Infallible;
@@ -22,6 +25,22 @@ impl Node {
     pub fn is_thing(&self) -> bool {
         false
     }
+
+    pub fn picture_on(&self) -> Option<crate::ImageRef> {
+        None
+    }
+
+    pub fn thing_value(&self, _: PropId) -> Value {
+        Value::Unset
+    }
+}
+
+pub(crate) fn between(_: &Scene, _: u32, _: PropId, _: &Value, _: &Value) -> Option<Numbers> {
+    None
+}
+
+pub(crate) fn waits_for_picture(_: &Scene) -> bool {
+    false
 }
 
 impl Scene {

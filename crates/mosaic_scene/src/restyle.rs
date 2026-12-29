@@ -315,7 +315,12 @@ impl Scene {
     }
 
     /// Calls `set` for every property of a group that a node has, with the value that it shows now.
-    fn build(&mut self, ix: u32, group: Group, mut set: impl FnMut(&mut Self, PropId, &Value)) {
+    pub(crate) fn build(
+        &mut self,
+        ix: u32,
+        group: Group,
+        mut set: impl FnMut(&mut Self, PropId, &Value),
+    ) {
         if !self.nodes[ix].has(Flags::ANIMATED) && !motion::is_moving(self, ix) {
             let mut values = std::mem::take(&mut self.values);
             self.each_value(ix, group, |prop, value| values.push((prop, value.clone())));
