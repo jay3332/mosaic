@@ -64,6 +64,22 @@ made up: name = \"Ana de Vries\"";
     );
 }
 
+/// Things have no box in the window, so a line says which they are and what is in them.
+#[test]
+fn a_tree_has_things_in_space() {
+    let program = "import scene3d.{Group, Mesh, Scene3D}\n\nexport component Tower {\n  Scene3D(\"A tower\", height: 200px) {\n    Group(at: float3(0, 1, 0)) {\n      for i in 0..<2 { Mesh(.box(1, 1, 1), id: \"floor $i\") }\n    }\n  }\n}\n";
+    let folder = Folder::package(program);
+    let text = folder.run(&["tree", "Tower"]).ended(0);
+    let expected = "\
+Tower
+  Scene3D image \"A tower\"
+    Group in space
+      Mesh #floor 0 in space
+      Mesh #floor 1 in space
+problems: none";
+    assert_eq!(words(&text), expected);
+}
+
 #[test]
 fn several_at_once() {
     let folder = Folder::package(ROW);

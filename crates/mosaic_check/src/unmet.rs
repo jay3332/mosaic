@@ -142,6 +142,7 @@ impl Checker<'_> {
         match self.kind(ty) {
             Ty::Func { .. }
             | Ty::View
+            | Ty::ScenePart
             | Ty::Rendered(_)
             | Ty::Task(_)
             | Ty::Service(..)

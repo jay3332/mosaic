@@ -24,6 +24,7 @@
   "18-interop",
   "19-tests",
   "20-apps",
+  "21-space",
 )
 
 #let appendices = ("a-grammar", "b-properties", "c-diagnostics", "d-limits", "e-stops")

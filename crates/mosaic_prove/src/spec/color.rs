@@ -371,6 +371,7 @@ impl Machine<'_> {
                 | NodeKind::Image
                 | NodeKind::Icon
                 | NodeKind::Canvas
+                | NodeKind::SceneView
                 | NodeKind::Platform
         ) {
             return true;

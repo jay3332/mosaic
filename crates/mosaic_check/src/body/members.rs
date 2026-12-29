@@ -248,8 +248,8 @@ impl<'a> Body<'_, 'a> {
                         }
                         if let Some(fact) = fact.filter(|_| self.has_facts()) {
                             let whole = object.span.to(name.span);
-                            if is_size && let Some(of) = self.template_without_size() {
-                                self.no_own_size(of, fact, whole);
+                            if let Some((of, kind)) = self.without_facts() {
+                                self.no_own_fact(of, kind, fact, whole);
                                 return Target::Error;
                             }
                             return Target::Value(self.fact(fact, whole));
@@ -346,7 +346,7 @@ impl<'a> Body<'_, 'a> {
             format!("`{}` has no member `{}`", instance.name, name.name),
         );
         let mut names: Vec<&str> = instance.members.keys().map(|n| n.as_str()).collect();
-        if self.has_facts() {
+        if self.has_facts() && self.without_facts().is_none() {
             names.extend(["width", "height", "hovered", "pressed", "focused"]);
         }
         names.sort_unstable();

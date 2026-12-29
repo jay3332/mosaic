@@ -11,6 +11,7 @@ use super::lend::This;
 use super::members::{Object, Target};
 use super::private::without;
 use super::target::known_types;
+use super::view::Holds;
 use super::{Body, Direct, Ret, VarKind, Want};
 use crate::assets::Wanted;
 use crate::checker::Mention;
@@ -234,14 +235,15 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Checks arguments of something that is wrong itself, so that names in them count as used. Gives the types of those that
+    /// Checks what is given to something that is wrong itself, so that names in it count as used. Gives the types of those that
     /// are values.
     pub(super) fn quietly(&mut self, given: Given<'a>) -> Vec<Option<TyId>> {
         let types = self.quiet_arguments(given.args);
-        if let Some(children) = given.children {
-            let marks = self.c.diagnostics.len();
-            self.view_value(children.span, |b, out| b.views(children, out));
-            self.keep_missing_imports(marks);
+        if let Some(block) = given.children {
+            let holds = self.holds;
+            self.only_names(block.span, |b| {
+                b.view_value(block.span, holds, |b, out| b.views(block, out))
+            });
         }
         types
     }
@@ -316,17 +318,22 @@ impl<'a> Body<'_, 'a> {
 
     /// Checks a value that stands in a wrong place, so that names in it count as used.
     pub(super) fn quietly_expr(&mut self, value: &'a ast::Expr) -> Expr {
+        self.only_names(value.span, |b| b.expr(value, Some(TypeTable::ERROR)))
+    }
+
+    /// Checks something at `span` that belongs to a mistake. What only follows from that isn't worth a word, but unknown
+    /// names are.
+    fn only_names(&mut self, span: Span, check: impl FnOnce(&mut Self) -> Expr) -> Expr {
         let marks = self.c.diagnostics.len();
         let proved = self.flow.proved.len();
-        let checked = self.expr(value, Some(TypeTable::ERROR));
+        let checked = check(self);
         self.flow.proved.truncate(proved);
-        // What only follows from the missing function isn't worth a word, but unknown names are.
         let new = self.c.diagnostics.split_off(marks);
         let kept = new.into_iter().filter(|d| {
             matches!(
                 d.code,
                 "name.unknown" | "context.not_consumed" | "name.self" | "component.self"
-            ) || !is_inside(d.span, value.span)
+            ) || !is_inside(d.span, span)
         });
         self.c.diagnostics.extend(kept);
         checked
@@ -335,7 +342,10 @@ impl<'a> Body<'_, 'a> {
     fn call_other(&mut self, id: OtherId, given: Given<'a>) -> Expr {
         if self.c.others[id].is_view() {
             let marks = self.c.diagnostics.len();
-            let value = self.view_value(given.span, |b, out| b.use_component(id, given, out));
+            let kind = self.c.view_sig(id).map(|sig| sig.shows());
+            let holds = Holds::of(kind.unwrap_or_default());
+            let value =
+                self.view_value(given.span, holds, |b, out| b.use_component(id, given, out));
             if self.is_for_package(id, given, marks) {
                 return self.error(given.span);
             }

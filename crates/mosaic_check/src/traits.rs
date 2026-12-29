@@ -262,7 +262,7 @@ impl Checker<'_> {
             return false;
         }
         seen.push(ty);
-        if matches!(self.kind(ty), Ty::Func { .. } | Ty::View) {
+        if matches!(self.kind(ty), Ty::Func { .. }) || self.kind(ty).is_view() {
             return true;
         }
         let parts = self.parts_of(ty);
@@ -283,7 +283,7 @@ impl Checker<'_> {
         let kind = self.kind(ty);
         let mut fields: Vec<TyId> = Vec::new();
         match kind {
-            Ty::Func { .. } | Ty::View => return true,
+            Ty::Func { .. } | Ty::View | Ty::ScenePart => return true,
             Ty::Param(..) | Ty::SelfTy | Ty::Infer(_) => return !is_field,
             Ty::Struct(id, _) => {
                 fields.extend(self.program.structs[*id].fields.iter().map(|f| f.ty));

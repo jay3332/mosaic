@@ -357,6 +357,8 @@ pub enum Spot {
     Closed,
     /// Its container leaves it out.
     None,
+    /// In the space of a scene, whose picture shows it.
+    Space,
 }
 
 /// How far something is scrolled.

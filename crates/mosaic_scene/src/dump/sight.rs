@@ -344,6 +344,7 @@ impl<'a> Sight<'a> {
         let own = self.own_box(n);
         let is_solid = match &node.content {
             Content::Image(_) | Content::Icon(_) | Content::Canvas(_) | Content::Input(_) => true,
+            Content::Space(_) => true,
             _ => node.kind == NodeKind::Platform || self.is_painted(n),
         };
         if is_solid {

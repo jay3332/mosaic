@@ -41,10 +41,11 @@ pub struct Called {
 }
 
 /// Events that a dump doesn't mention, because people don't cause them directly.
-const QUIET: [EventId; 4] = [
+const QUIET: [EventId; 5] = [
     EventId::Appear,
     EventId::Disappear,
     EventId::Resize,
+    EventId::Measure,
     EventId::Scroll,
 ];
 
@@ -95,7 +96,9 @@ impl Scene {
                 line.states.push("behind");
             }
             lines.push(line);
-            if closed || !self.geometry().is_shown(ix, When::Now) {
+            // The picture of a scene shows the things in it.
+            let is_shown = self.geometry().is_shown(ix, When::Now) || self.nodes[ix].is_thing();
+            if closed || !is_shown {
                 continue;
             }
             let children = self.nodes.children(ix).iter().rev();
@@ -188,6 +191,8 @@ impl Scene {
             Place::Inline
         } else if !node.has(Flags::ATTACHED) {
             Place::Away
+        } else if node.is_thing() {
+            Place::Space
         } else if self.geometry().is_shown(ix, When::Now) {
             let r = self.geometry().window_rect(ix, When::Now);
             Place::At(Point::new(r.x, r.y), Size::new(r.width, r.height))
@@ -280,6 +285,8 @@ pub enum Place {
     Closed,
     /// Its container leaves it out.
     None,
+    /// In the space of a scene. Its picture shows it.
+    Space,
 }
 
 /// How far something is scrolled.
@@ -345,6 +352,7 @@ impl Line {
         let (at, size) = match self.place {
             Place::At(at, size) => (at, size),
             Place::Inline => return,
+            Place::Space => return out.push_str(" in space"),
             Place::Away => return out.push_str(" not in the window"),
             Place::Closed => return out.push_str(" closed"),
             Place::None => return out.push_str(" not placed"),
