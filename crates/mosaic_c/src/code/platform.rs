@@ -66,7 +66,7 @@ const LATER: &[(&str, &str, &str)] = &[
         "mos_files_write_bytes",
         "mos_file_done",
     ),
-    ("http.send", "mos_http_send", "mos_http_result"),
+    ("http.exchange", "mos_http_send", "mos_http_result"),
     ("next_turn", "mos_next_turn", "uint8_t"),
     ("notifications.ask", "mos_notifications_ask", "bool"),
     ("notifications.show", "mos_notifications_show", "bool"),

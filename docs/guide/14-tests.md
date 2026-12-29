@@ -179,7 +179,7 @@ struct Book { title: string }
 
 async func load_book(isbn: string) -> Result<Book, HttpError> needs { http } {
   let answer = await http.get("https://example.com/books/$isbn")?
-  return json.decode<Book>(answer.body).map_error(e => .failed(e.message))
+  return json.decode<Book>(answer.text).map_error(e => .failed(e.message))
 }
 
 export component BookTitle {
@@ -197,7 +197,7 @@ export component BookTitle {
 service FakeHttp for http {
   property answer: Result<string, HttpError>
   async func send(request: Request) -> Result<Response, HttpError> =
-    answer.map(body => Response(status: 200, headers: [:], body: body))
+    answer.map(body => Response(status: 200, body: .text(body)))
 }
 
 test "shows the title" {
@@ -213,7 +213,7 @@ test "says when there is no connection" {
 }
 ```
 
-`FakeHttp` has the same functions as `http`, and answers with whatever the test has given it. `get` uses `send`, so one function is enough.
+`FakeHttp` has the same functions as `http`, and answers with whatever the test has given it. `get` uses `send`, so one function is enough. What the program has sent is `request.text`.
 
 Test what is hard to see when you try the program yourself: no connection, an empty list, a very long title, a second click while the first is still at work.
 

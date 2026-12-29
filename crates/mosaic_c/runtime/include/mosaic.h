@@ -461,10 +461,10 @@ mos_image mos_image_pixels(mos_bytes data, int32_t width); // red, green, blue a
 mos_image mos_image_values(const mos_list *data, int32_t width); // of `float`: one number for each
 
 MOS_MAP(mos_dict, mos_str, mos_str, MOS_STR_HASH, MOS_STR_SAME, MOS_KEEP, MOS_STR_DROP, MOS_KEEP, MOS_STR_DROP) // Map<string, string>
-typedef struct MOS_ALIASES mos_request { mos_str url; uint8_t method; mos_dict headers; mos_str body; double timeout; bool redirects; } mos_request;
-typedef struct MOS_ALIASES mos_response { int32_t status; mos_dict headers; mos_str body, url; } mos_response;
+typedef struct MOS_ALIASES mos_request { mos_str url; uint8_t method; mos_dict headers; mos_bytes body; double timeout; bool redirects; int32_t most; } mos_request;
+typedef struct MOS_ALIASES mos_response { int32_t status; mos_dict headers; mos_bytes body; mos_str url; double took; } mos_response; // with any status; 0 is a redirect that a page isn't told more about
 typedef struct MOS_ALIASES mos_http_error {
-  uint8_t tag; // offline, timeout, status, failed
+  uint8_t tag; // offline, timeout, failed as 3. `status` is only for the program
   union { struct { int32_t code; mos_str body; } status; mos_str failed; } as;
 } mos_http_error;
 typedef struct MOS_ALIASES mos_http_result { uint8_t tag; union { mos_response ok; mos_http_error error; } as; } mos_http_result;

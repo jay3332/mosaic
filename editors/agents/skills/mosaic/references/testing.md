@@ -44,9 +44,11 @@ test "searches once after typing stops" {
 service FakeHttp for http {
   property body: string
   async func send(request: Request) -> Result<Response, HttpError> =
-    .ok(Response(status: 200, headers: [:], body: body))
+    .ok(Response(status: 200, body: .text(body)))
 }
 ```
+
+`.json(value)` is a body, too. In a fake, `request.text` is what the program has sent.
 
 Three stand-ins are there already, for what only goes wrong on other people's devices: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`.
 

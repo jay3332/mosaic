@@ -740,8 +740,8 @@ service payments {
 service StripePayments for payments {
   consume http
   async func charge(total: Money) -> Result<Order, PayError> {
-    let answer = await http.post("https://pay.example.com/charge", json.encode(total))?
-    return .ok(json.decode<Order>(answer.body)?)
+    let answer = await http.post("https://pay.example.com/charge", .json(total))?
+    return .ok(json.decode<Order>(answer.text)?)
   }
 }
 
@@ -762,7 +762,7 @@ component CartButton {
   provided wherever the app can reach a use (`service.missing`).
 - Built-in services: `clock http random storage files clipboard router window focus notifications share log system`.
 - `http.get(address, query: ["name": name])` adds names and values to an address, whatever characters they have. For everything else there is
-  `http.send(Request(…))`. Addresses are texts there. `Url.parse(text)` gives the parts of one, `Url?`, as browsers do, and its `text()` puts them together. `url.encode(text)` makes a piece
+  `http.send(Request(…))`. What is sent is a `Body`: `.json(order)`, `.text(t)`, `.bytes(data, type: "image/png")` or `.form([("title", .text(t)), …])`, and the header `Content-Type` comes from it. `answer.text` and `answer.bytes` are what came back. Addresses are texts there. `Url.parse(text)` gives the parts of one, `Url?`, as browsers do, and its `text()` puts them together. `url.encode(text)` makes a piece
   of an address of any text, and `url.decode(text)` is the way back, `string?`.
 - What browsers allow only right after a press, `clipboard.write_text(s)` and `notifications.ask()`, says whether it worked, as a `bool`. Nothing else may be awaited before it. `storage.problem` is `.full` or `.refused` while changes can't be kept, and views can read it.
 - `await files.changed(path)` and `await storage.changed(key)` end with the next change by somebody else. What the program itself writes doesn't count, and nothing is lost between two calls.

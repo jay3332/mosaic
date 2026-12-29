@@ -3,6 +3,7 @@
 mod common;
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use mosaic_abi::Role;
 use mosaic_base::Span;
@@ -724,8 +725,9 @@ fn answers_have_a_form_outside() {
         Ok(HttpResponse {
             status: 200,
             headers: Vec::new(),
-            body: Str::new("x"),
+            body: b"x".to_vec(),
             url: Str::default(),
+            took: Duration::ZERO,
         }),
     );
     assert_eq!(memory.name(), "web");

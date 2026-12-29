@@ -378,6 +378,7 @@ const ELSEWHERE: [(&str, &str); 27] = [
     ("FillRule", "drawing"),
     // core.services
     ("Instant", "time"),
+    ("Body", "http"),
     ("HttpError", "http"),
     ("Method", "http"),
     ("Request", "http"),

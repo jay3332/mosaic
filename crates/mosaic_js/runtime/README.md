@@ -324,7 +324,7 @@ An `async func` is a generator function. `await f()` is `yield* f()`, or `yield*
 const save = function* () {
   saving = true, mark(o, 1);
   try {
-    const answer = yield* send(request);           // await http.send(…)
+    const answer = yield* send(request);           // what `http.send(…)` waits for
     …
   } finally { saving = false, mark(o, 1) }         // defer
 };
@@ -589,7 +589,7 @@ n0._motion = settle;                               // animate
 
 | Mosaic | Runtime |
 |---|---|
-| `http.send` | `yield* send(request)` |
+| `http.exchange`, of which `http.send` is made | `yield* send(request)`: `$body` is bytes in both directions, `$most` says how many are wanted, and every status is an answer |
 | `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away. `storage.problem` is the cell `storageHere()`, read with `follow`: `undefined`, 0 for `.full` or 1 for `.refused` |
 | `files` | `yield* readText readBytes removeFile listFiles`; `yield* writeFile(path, data, overwrite)`; `yield* fileChanged(path)`, of which pages tell each other through a `BroadcastChannel`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
 | `cli` | `noWords() notInLine() writeLine(text) noEnd()`, `yield* noInput()`: a page has no command line |

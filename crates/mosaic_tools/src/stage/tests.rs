@@ -453,7 +453,7 @@ export component Letters {
 }
 service Fine for http {
   async func send(request: Request) -> Result<Response, HttpError> =
-    .ok(Response(status: 200, headers: [:], body: \"[]\"))
+    .ok(Response(status: 200, body: .text(\"[]\")))
 }
 ";
 

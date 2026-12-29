@@ -7,6 +7,7 @@
 //! `NO_SANITIZER=1` leaves out the sanitizers, for computers where those don't get their memory.
 
 mod blocks;
+mod bodies;
 #[path = "../../../mosaic_interp/tests/library/sockets/joined.rs"]
 mod joined;
 #[path = "../../../../ci/left_out.rs"]

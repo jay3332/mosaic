@@ -159,7 +159,7 @@ component Note {
   consume http
   state text: string = ""
   Text(text)
-  mount { text = (await http.get("https://example.com/a")).value?.body ?? "" }
+  mount { text = (await http.get("https://example.com/a")).value?.text ?? "" }
 }
 
 func said(error: HttpError) -> string = error.message

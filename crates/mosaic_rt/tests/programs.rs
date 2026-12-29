@@ -231,7 +231,6 @@ fn answer(stream: TcpStream) -> std::io::Result<()> {
     };
     let mut body = vec![0; value("content-length").parse().unwrap_or(0)];
     reader.read_exact(&mut body)?;
-    let body = String::from_utf8_lossy(&body).into_owned();
     let path = first.split(' ').nth(1).unwrap_or("");
     let path = path.split('?').next().unwrap_or("");
     let (status, more, text) = match path {
@@ -240,15 +239,31 @@ fn answer(stream: TcpStream) -> std::io::Result<()> {
             "X-Answer: yes\r\nX-Answer: no\r\n",
             "Grüße".to_owned(),
         ),
+        // Bytes that aren't text, too.
+        "/same" => {
+            let type_ = value("content-type");
+            let length = body.len();
+            write!(
+                &stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: {type_}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+            )?;
+            return (&stream).write_all(&body);
+        }
         "/echo" => {
             let sent = format!(
-                "{} {} by {} as {}: {body}",
+                "{} {} by {} as {}: {}",
                 first.trim(),
                 value("x-sent"),
                 value("user-agent"),
-                value("content-type")
+                value("content-type"),
+                String::from_utf8_lossy(&body)
             );
             ("201 Created", "Content-Type: text/plain\r\n", sent)
+        }
+        "/trailer" => {
+            let answer = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n\
+                          5\r\nhello\r\n0\r\nX-T: trailer\r\n\r\n";
+            return (&stream).write_all(answer.as_bytes());
         }
         "/moved" => ("302 Found", "Location: /hello\r\n", String::new()),
         // It leads elsewhere and doesn't say where.

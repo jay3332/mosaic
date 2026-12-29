@@ -9,6 +9,7 @@ mod socket;
 
 use std::any::Any;
 use std::fmt;
+use std::time::Duration;
 
 use mosaic_base::FileId;
 use mosaic_paint::Pixmap;
@@ -193,7 +194,7 @@ impl StorageProblem {
 /// Something that takes time.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Request {
-    /// `http.send`. The answer is [`Answer::Http`].
+    /// `http.exchange`. The answer is [`Answer::Http`].
     Http {
         /// `GET`, `POST`, …
         method: &'static str,
@@ -201,12 +202,14 @@ pub enum Request {
         url: Str,
         /// Names and values.
         headers: Vec<(Str, Str)>,
-        /// What is sent.
-        body: Str,
+        /// What is sent. The headers say what it is.
+        body: Vec<u8>,
         /// How long to wait, in milliseconds.
         timeout: f64,
         /// Whether an answer that leads elsewhere is followed. If not, it is the answer.
         redirects: bool,
+        /// How many bytes of the answer are wanted. The rest can be left out.
+        most: usize,
     },
     /// Reads a file. The answer is [`Answer::Bytes`].
     ReadFile(Str),
@@ -319,9 +322,11 @@ pub struct HttpResponse {
     /// Names and values.
     pub headers: Vec<(Str, Str)>,
     /// The content.
-    pub body: Str,
+    pub body: Vec<u8>,
     /// The address that answered, which is another one after redirects.
     pub url: Str,
+    /// How long it was under way. Where the time stands still, it is nothing.
+    pub took: Duration,
 }
 
 /// Why there is no answer to an HTTP request.

@@ -577,7 +577,7 @@ pub(super) fn big(value: i128) -> js::Expr {
 /// What the outside is in tests: nothing but memory.
 fn in_test(name: &str) -> Option<&'static str> {
     Some(match name {
-        "http.send" => "testSend",
+        "http.exchange" => "testSend",
         "storage.get" => "testGet",
         "storage.set" => "testSet",
         "storage.remove" => "testRemove",
@@ -666,7 +666,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "next_turn" => "nextTurn",
         "clock.frame" => "frame",
         "random.float" => "randomFloat",
-        "http.send" => "send",
+        "http.exchange" => "send",
         "storage.get" => "getKept",
         "storage.set" => "setKept",
         "storage.remove" => "removeKept",

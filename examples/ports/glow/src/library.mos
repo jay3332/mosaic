@@ -70,7 +70,7 @@ export service library {
 
   /// The text of a page.
   async func fetch(url: string) -> Result<string, string> = match await http.get(url) {
-    case ok(answer) => .ok(answer.body)
+    case ok(answer) => .ok(answer.text)
     case error(.status(code, _)) => .error("HTTP status $code")
     case error(e) => .error("unable to get url: ${e.message}")
   }
@@ -103,8 +103,8 @@ export service library {
     let question = question_for(source) else { return none }
     let answer = (await http.get(question)).value else { return none }
     return if source is .github {
-      json.decode<GithubReadme>(answer.body).value?.download_url
-    } else if let project = json.decode<GitlabProject>(answer.body).value {
+      json.decode<GithubReadme>(answer.text).value?.download_url
+    } else if let project = json.decode<GitlabProject>(answer.text).value {
       raw_address(project.readme_url)
     } else {
       none

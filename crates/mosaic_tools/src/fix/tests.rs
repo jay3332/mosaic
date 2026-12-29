@@ -361,7 +361,7 @@ fn a_fix_that_brings_back_its_problem_is_made_once() {
 
 #[test]
 fn waiting_is_put_in_parentheses() {
-    let text = "async func load(id: int) -> Result<string, string> needs { http } {\n  let answer = await http.get(\"https://example.com/$id\").map_error(e => e.message)?\n  return .ok(answer.body)\n}\n";
+    let text = "async func load(id: int) -> Result<string, string> needs { http } {\n  let answer = await http.get(\"https://example.com/$id\").map_error(e => e.message)?\n  return .ok(answer.text)\n}\n";
     let (fixes, text) = fix_text(text, true);
     assert_eq!(fixes.applied.len(), 1);
     assert!(

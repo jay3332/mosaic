@@ -1361,6 +1361,11 @@ fn answers() {
     check("answers.mos", include_str!("library/answers.mos"), ANSWERS);
 }
 
+#[test]
+fn bodies_of_requests() {
+    check("bodies.mos", include_str!("library/bodies.mos"), "");
+}
+
 const VIEWS: &str = "A form, heading level 1\nName, text field, Ada!\nSure, checkbox, checked\nSave, button\nclicks: 0\npainted";
 
 #[test]

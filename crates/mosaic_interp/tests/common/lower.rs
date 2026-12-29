@@ -122,8 +122,17 @@ pub fn lower(source: &str) -> Program {
                 };
                 is_plain
                     && !known.contains(&name)
-                    && !["Role", "Request", "Response", "HttpError", "FileError"]
-                        .contains(&name.as_str())
+                    && ![
+                        "Role",
+                        "Body",
+                        "Request",
+                        "Response",
+                        "Sent",
+                        "Received",
+                        "HttpError",
+                        "FileError",
+                    ]
+                    .contains(&name.as_str())
             }));
     }
     lower.module(&library);

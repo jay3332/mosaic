@@ -188,7 +188,7 @@ fn request<'a>(env: &mut Env<'a>, class: &JClass, call: &Call) -> Result<JObject
     env.call_static_method(
         class,
         jni_str!("send"),
-        jni_sig!((url: JString, method: JString, headers: [JString], body: [jbyte], timeout: jint, redirects: jboolean) -> [java.lang.Object]),
+        jni_sig!((url: JString, method: JString, headers: [JString], body: [jbyte], timeout: jint, redirects: jboolean, most: jint) -> [java.lang.Object]),
         &[
             (&url).into(),
             (&method).into(),
@@ -196,6 +196,7 @@ fn request<'a>(env: &mut Env<'a>, class: &JClass, call: &Call) -> Result<JObject
             (&body).into(),
             timeout.into(),
             redirects.into(),
+            i32::try_from(call.most).unwrap_or(i32::MAX).into(),
         ],
     )?
     .l()

@@ -1,0 +1,103 @@
+//! Bodies of requests and answers, as far as no server is needed. `tests/bodies.rs` has one.
+
+import std.binary.{Bytes}
+import std.http.{Body, HttpError, Request, Response}
+
+/// Keeps what it was sent, and answers with it.
+service Mirror for http {
+  state asked: List<Request> = []
+  async func send(request: Request) -> Result<Response, HttpError> {
+    asked.push(request)
+    return .ok(Response(status: 200, body: request.body))
+  }
+}
+
+func read(data: Bytes) -> string = Response(status: 200, body: .bytes(data)).text
+
+func written(body: Body) -> string = Request("https://a.example", body: body).text
+
+/// What a text in hexadecimal digits is, again as such digits.
+func mended(digits: string) -> string = read(Bytes.from_hex(digits) ?? []).to_bytes().hex()
+
+test "wrong bytes are U+FFFD in a text, as in browsers" {
+  let bad = "efbfbd"
+  expect mended("61c3a462") == "61c3a462"
+  expect mended("61ff62") == "61${bad}62"
+  expect mended("e282") == bad
+  expect mended("e28261") == "${bad}61"
+  expect mended("f0808080") == bad.repeated(4)
+  expect mended("eda080") == bad.repeated(3)
+  expect mended("f09f98") == bad
+  expect mended("f09f9880c0af") == "f09f9880${bad.repeated(2)}"
+  expect mended("f4908080") == bad.repeated(4)
+  expect mended("c3a4e3") == "c3a4$bad"
+  // The mark at the start is no character of the text.
+  expect mended("efbbbf61") == "61"
+  expect mended("efbbbfff") == bad
+}
+
+test "every body as text and as bytes" {
+  let answer = Response(status: 200, body: .json(["a": 1]))
+  expect answer.headers == [:]
+  expect answer.text == "{\"a\":1}"
+  expect answer.bytes == answer.text.to_bytes()
+  let nothing = Response(status: 204, body: .empty)
+  expect nothing.text == "" && nothing.bytes == []
+  let picture: Bytes = [0, 255, 13]
+  expect Response(status: 200, body: .bytes(picture, type: "image/png")).bytes == picture
+  expect Response(status: 200, body: .text("é")).bytes == [0xc3, 0xa9]
+}
+
+test "a form of texts" {
+  expect written(.form([])) == ""
+  expect written(.form([("a b", .text("ä &~*")), ("e", .empty)])) == "a+b=%C3%A4+%26%7E*&e="
+  // Every kind of line break is the same one.
+  expect written(.form([("a", .text("1\n2\r3\r\n4"))])) == "a=1%0D%0A2%0D%0A3%0D%0A4"
+}
+
+test "a form with a file" {
+  let line = "${"-".repeated(40)}mosaic1"
+  let form: Body = .form([
+    ("title", .text("x\ny")),
+    ("a \"ö\"\r", .bytes([255], type: "image/png")),
+    ("order", .json([1, 2])),
+  ])
+  let parts = [
+    "--$line",
+    "Content-Disposition: form-data; name=\"title\"",
+    "",
+    "x",
+    "y",
+    "--$line",
+    "Content-Disposition: form-data; name=\"a %22ö%22%0D%0A\"; filename=\"a %22ö%22%0D%0A\"",
+    "Content-Type: image/png",
+    "",
+    "\u{fffd}",
+    "--$line",
+    "Content-Disposition: form-data; name=\"order\"; filename=\"order\"",
+    "Content-Type: application/json",
+    "",
+    "[1,2]",
+    "--$line--",
+    "",
+  ]
+  expect written(form) == parts.join("\r\n")
+  expect written(form) == written(form)
+}
+
+test "what stands between the fields of a form is in none of them" {
+  let line = "-".repeated(40)
+  let form: Body = .form([
+    ("a", .text("x-${"-".repeated(100)}mosaic1 -mosaic2")),
+    ("b", .bytes("${line}mosaic2 ${line}mosaic30".to_bytes())),
+  ])
+  expect written(form).ends_with("\r\n--${line}mosaic4--\r\n")
+}
+
+test "a fake sees what was sent" {
+  let http = Mirror()
+  let answer = (await http.post("https://a.example", .form([("a", .text("1"))]))).value
+  expect answer?.text == "a=1"
+  expect http.asked.map(request => request.text) == ["a=1"]
+  expect http.asked[0].method is .post
+}

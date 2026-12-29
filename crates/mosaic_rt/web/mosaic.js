@@ -11,6 +11,17 @@ const SIGNS = {
   Comma: ",", Period: ".", Slash: "/", IntlBackslash: "<",
 };
 const ACTIONS = { pointerdown: 0, pointermove: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
+/** The first bytes of an answer, as many as are wanted. The rest isn't loaded. */
+const firstBytes = async (answer, most) => {
+  const reader = answer.body?.getReader(), parts = [];
+  let count = 0;
+  for (let part; count < most && (part = (await reader?.read())?.value); count += part.length) parts.push(part);
+  if (count >= most) reader?.cancel();
+  const all = new Uint8Array(Math.min(count, most));
+  let at = 0;
+  for (const part of parts) all.set(part.subarray(0, most - at), at), (at += part.length);
+  return all;
+};
 const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
 const MODES = { email: "email", url: "url", phone: "tel", number: "numeric", decimal: "decimal", search: "search", one_time_code: "numeric",
   card_number: "numeric", card_code: "numeric" };
@@ -206,18 +217,18 @@ export async function start(canvas, source) {
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
     },
-    send: async (request, at, length, body, bodyLength, timeout, redirects) => {
+    send: async (request, at, length, body, bodyLength, timeout, redirects, most) => {
       const [method, url, ...rest] = words(at, length);
       const headers = [];
       // A page can't choose its own name.
       for (let i = 0; i < rest.length; i += 2) if (rest[i].toLowerCase() !== "user-agent") headers.push([rest[i], rest[i + 1]]);
-      const data = bodyLength && !/^(GET|HEAD)$/.test(method) ? bytes(body, bodyLength).slice() : undefined;
+      const data = bodyLength ? bytes(body, bodyLength).slice() : undefined;
       const stop = new AbortController();
       const clock = timeout < 2 ** 31 ? setTimeout(() => stop.abort(), timeout) : 0;
       try {
         // A page isn't told where an answer leads that it doesn't follow.
         const answer = await fetch(url, { method, headers, body: data, signal: stop.signal, redirect: redirects ? "follow" : "manual" });
-        const all = new Uint8Array(await answer.arrayBuffer());
+        const all = await firstBytes(answer, most);
         const said = [answer.url, ...[...answer.headers].flat()].map((word) => `${word}\0`).join("");
         wasm.mos_page_reply(request, answer.status, ...give(said), ...give(all));
       } catch (error) {

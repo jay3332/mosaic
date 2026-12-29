@@ -34,10 +34,10 @@ if (inBrowser.length) {
     const [, page, rest] = request.url.split('/');
     if (page === 'echo') {
       // For tests of `http`.
-      let body = '';
-      request.on('data', part => body += part).on('end', () => {
+      const body = [];
+      request.on('data', part => body.push(part)).on('end', () => {
         const status = rest === 'moved' ? 302 : +rest || 200, wait = rest === 'slow' ? 5000 : 0;
-        setTimeout(() => answer.writeHead(status, { 'content-type': 'text/plain', 'x-method': request.method, ...rest === 'moved' && { location: '/echo/200?moved' } }).end(request.headers['x-test'] + ':' + body), wait);
+        setTimeout(() => answer.writeHead(status, { 'content-type': 'text/plain', 'x-method': request.method, ...rest === 'moved' && { location: '/echo/200?moved' } }).end(Buffer.concat([Buffer.from(request.headers['x-test'] + ':'), ...body])), wait);
       });
     } else answer.writeHead(200, { 'content-type': 'text/html' }).end(pages.get(page) || pages.get(request.headers.referer?.split('/')[3]) || '');
   });

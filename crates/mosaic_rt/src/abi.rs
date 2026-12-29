@@ -817,32 +817,36 @@ pub struct Request {
     /// Names and values.
     pub headers: Dict,
     /// What is sent.
-    pub body: TextRef,
+    pub body: *mut List<u8>,
     /// In ms.
     pub timeout: f64,
-    /// Whether an answer that leads elsewhere is followed.
+    /// Whether an answer that leads elsewhere is followed. The library only wants it in browsers.
     pub redirects: bool,
+    /// How many bytes of the answer are wanted, at most 2^31 - 1.
+    pub most: i32,
 }
 
 /// `mos_response`
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Response {
-    /// 200 to 299, or that of a redirect which wasn't followed.
+    /// Any, or 0 for a redirect that a page isn't told more about.
     pub status: i32,
     /// Names in lower case, and values.
     pub headers: Dict,
     /// What came back.
-    pub body: TextRef,
+    pub body: *mut List<u8>,
     /// The address that answered.
     pub url: TextRef,
+    /// How long it was under way, in ms. In a browser it is 0.
+    pub took: f64,
 }
 
 /// `mos_http_error`
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct HttpError {
-    /// Offline, timeout, status, failed.
+    /// Offline, timeout, status, failed. Only the program itself makes a `status`.
     pub tag: u8,
     /// The payload.
     pub value: HttpErrorValue,

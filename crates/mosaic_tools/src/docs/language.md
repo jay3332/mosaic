@@ -114,7 +114,7 @@ An `async func` can wait, and so can handlers, `watch` and `mount`. `await f()?`
 ```mosaic
 async func title(id: int) -> Result<string, HttpError> needs { http } {
   let answer = await http.get("https://example.com/$id")?
-  return .ok(answer.body.lines()[0])
+  return .ok(answer.text.lines()[0])
 }
 ```
 

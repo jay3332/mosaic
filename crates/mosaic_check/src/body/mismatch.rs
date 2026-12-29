@@ -464,6 +464,9 @@ impl<'a> Body<'_, 'a> {
         let replace = |diagnostic: Diagnostic, status, title: String, new: String| {
             diagnostic.fix(status, title, span, new)
         };
+        if let Some(instead) = self.sent_instead(from, to, span) {
+            return instead.say(diagnostic);
+        }
         let digits = text.trim_start_matches('-').replace('_', "");
         let is_literal =
             digits.starts_with(|c: char| c.is_ascii_digit()) && digits.parse::<f64>().is_ok();

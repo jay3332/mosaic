@@ -80,6 +80,7 @@ unsafe extern "C" {
         length: usize,
         timeout: f64,
         redirects: bool,
+        most: usize,
     );
     fn fetch_picture(number: u32, url: *const u8, length: usize);
     /// Shows or hides the keyboard, and tells it about the field.
@@ -229,7 +230,8 @@ pub(crate) fn http_send(op: *mut Op, call: &Call) {
         body.as_ptr(),
         body.len(),
         call.timeout,
-        call.redirects
+        call.redirects,
+        call.most
     ));
 }
 
@@ -806,11 +808,7 @@ extern "C" fn mos_page_reply(
     };
     event(|| {
         if let Some(Waiting::Http(ticket)) = answered(request) {
-            let answer = Answered {
-                takes_redirects: status == 0,
-                ..Answered::from(reply)
-            };
-            finish(ticket, Answer::Http(Ok(answer)));
+            finish(ticket, Answer::Http(Ok(Answered::from(reply))));
         }
         true
     });
