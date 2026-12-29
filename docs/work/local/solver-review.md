@@ -1,7 +1,7 @@
 # Review of the solver and of the ranges beside it
 
 Status: working
-Updated: 2026-12-29 03:48 UTC
+Updated: 2026-12-29 03:54 UTC
 Paths: this report, `crates/mosaic_solver`, `std/core/numbers.mos`, `spec/src/chapters/04-types.typ`, `crates/mosaic_check/tests/cases/refine.txt`, `crates/mosaic_interp/tests/library/numbers.mos`, `crates/mosaic_fuzz/corpus/abs_of_minus_zero.mos`
 
 ## Done
@@ -89,8 +89,8 @@ func start(xs: List<int>) -> Start { if xs.count == 0 { return xs }; return [1] 
 
 - Run 52436911827 of Try (`c1c9e38b`), with the tests and without the repairs: the three tests failed, and the comparisons with paper passed.
 - Run 52440325890 (`129109f1`), with the repairs: all tests of `mosaic_solver` passed but `steps_can_be_without_a_limit`. That one asked `prove_near` for a proof from a fact about a newer variable, which it doesn't look at on purpose, whatever the limit is. The test declares them in the other order now, and compares with an ordinary limit. `clippy` stopped at another crate.
-- The new test of the library fails with the program from before the repair. With the new form of `abs` in a program of its own, the interpreter gives what the file in the corpus says, at all levels of the optimizer.
-- Not yet: a run with all of this, C and JavaScript, and `clippy`.
+- The new test of the library fails with the program from before the repair. With the new form of `abs` in a program of its own, the interpreter gives what the file in the corpus says, and the JavaScript that is built for it has the branch for 0.
+- Not yet: a run with all of this, with the optimizer, C and JavaScript compared, and `clippy`.
 
 ## Questions
 
