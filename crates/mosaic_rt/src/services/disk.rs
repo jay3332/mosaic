@@ -266,9 +266,35 @@ pub(crate) fn entries(place: &Path, path: &str) -> Result<Vec<Entry>, Problem> {
 
 // Reading
 
+/// Whether Windows can take a name for a device in every folder, such as `con` and `nul.txt`. Newer versions do that less often, but a file with
+/// such a name would stop a program elsewhere: whoever reads `con` waits for the keyboard.
+pub(super) fn is_device(name: &str) -> bool {
+    let name = name.split(['.', ':']).next().unwrap_or_default();
+    let name = name.trim_end_matches(' ').to_ascii_lowercase();
+    if matches!(&*name, "con" | "prn" | "aux" | "nul" | "conin$" | "conout$") {
+        return true;
+    }
+    let number = name.strip_prefix("com").or(name.strip_prefix("lpt"));
+    let mut number = number.unwrap_or_default().chars();
+    matches!(
+        (number.next(), number.next()),
+        (Some('0'..='9' | '¹' | '²' | '³'), None)
+    )
+}
+
+/// Refuses the names of devices, on Windows only.
+fn check_name(place: &Path) -> Result<(), Problem> {
+    let name = place.file_name().unwrap_or_default();
+    match cfg!(windows) && is_device(&name.to_string_lossy()) {
+        true => Err(failed(NO_FILE)),
+        false => Ok(()),
+    }
+}
+
 /// Whether what is at a place can be used like a file, if there is something. Whoever opens a pipe waits until somebody else does, and all other
 /// work with files would wait too.
 fn check(place: &Path) -> Result<(), Problem> {
+    check_name(place)?;
     match fs::metadata(place) {
         Ok(about) if about.is_dir() => Err(failed(A_FOLDER)),
         Ok(about) if !about.is_file() => Err(failed(NO_FILE)),
@@ -404,6 +430,7 @@ pub(crate) fn append(place: &Path, bytes: &[u8], make: Make) -> Result<Metadata,
 /// `files.write`, when its folder is there. Gives how the file is then.
 pub(crate) fn write(place: &Path, bytes: &[u8], overwrite: bool) -> Result<Metadata, Problem> {
     if !overwrite {
+        check_name(place)?;
         return Ok(create(place, bytes)?);
     }
     check(place)?;
@@ -502,6 +529,7 @@ fn make_room(
         true => Err(failed(&format!("a folder can't be {done} into itself"))),
         false => Ok(()),
     };
+    check_name(to)?;
     check()?;
     make_above(to, make)?;
     check()

@@ -491,6 +491,90 @@ fn what_files_have_besides_comes_along() {
     }
 }
 
+#[test]
+fn names_of_devices() {
+    for name in [
+        "con",
+        "NUL",
+        "nul.txt",
+        "Aux .tar.gz",
+        "com1",
+        "LPT9.x",
+        "com²",
+        "CONIN$",
+    ] {
+        assert!(is_device(name), "{name}");
+    }
+    for name in [
+        "",
+        "console",
+        "null",
+        "com",
+        "com10",
+        "a.con",
+        "auxiliary.txt",
+        "lpt",
+    ] {
+        assert!(!is_device(name), "{name}");
+    }
+    if !cfg!(windows) {
+        return;
+    }
+    // None of them is opened: `con` would wait for the keyboard.
+    let folder = Folder::new("devices");
+    folder.write("one", "1");
+    let no = "this is neither a file nor a folder";
+    for name in ["con", "nul", "deep/aux.txt"] {
+        let place = folder.at(name);
+        assert_eq!(why(open(&place).map(drop)), no);
+        assert_eq!(why(append(&place, b"x", make).map(drop)), no);
+        assert_eq!(why(write(&place, b"x", true).map(drop)), no);
+        assert_eq!(why(write(&place, b"x", false).map(drop)), no);
+        assert_eq!(why(folder.copy("one", name)), no);
+        assert_eq!(why(folder.rename("one", name)), no);
+    }
+    assert_eq!(folder.all(), "deep/ one=1");
+}
+
+/// Windows has no permissions like others, but files that are only for reading.
+#[cfg(windows)]
+#[test]
+fn files_that_are_only_for_reading() {
+    let folder = Folder::new("reading");
+    let only = |path: &str, is_so: bool| {
+        let mut permissions = fs::metadata(folder.at(path)).unwrap().permissions();
+        permissions.set_readonly(is_so);
+        fs::set_permissions(folder.at(path), permissions).unwrap();
+    };
+    let is_only = |path: &str| {
+        fs::metadata(folder.at(path))
+            .unwrap()
+            .permissions()
+            .readonly()
+    };
+    folder.write("a/one", "1");
+    only("a/one", true);
+    folder.copy("a", "b").unwrap();
+    folder.copy("a/one", "two").unwrap();
+    assert!(is_only("b/one") && is_only("two"));
+    move_by_copy(&folder.at("two"), &folder.at("three"), false).unwrap();
+    move_by_copy(&folder.at("b"), &folder.at("c"), true).unwrap();
+    assert!(is_only("three") && is_only("c/one"));
+    assert_eq!(folder.all(), "a/ a/one=1 c/ c/one=1 three=1");
+    // Either it is written and stays for reading only, or it is refused and nothing is left behind.
+    let written = write(&folder.at("three"), b"3", true);
+    let text = match written {
+        Ok(_) => "3",
+        Err(why) => {
+            assert_eq!(why, Problem::Denied);
+            "1"
+        }
+    };
+    assert!(is_only("three"));
+    assert_eq!(folder.all(), format!("a/ a/one=1 c/ c/one=1 three={text}"));
+    ["a/one", "c/one", "three"].map(|path| only(path, false));
+}
+
 /// While a private folder is copied, it is as private.
 #[cfg(unix)]
 #[test]
