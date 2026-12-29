@@ -720,13 +720,18 @@ export const tab = back => {
 /** Nothing has the focus, and Tab goes on from an element, or from where it was if it is gone by then. Browsers do this by themselves, but not for a test. */
 export const tabGoesOnAt = el => {
   const place = hands._view._place = [];
-  for (let up; (up = el?.parentNode) && el !== document.body; el = up) place.push([el, [...up.children].slice([...up.children].indexOf(el) + 1)]);
+  for (let up; (up = el?.parentNode) && el !== document.body; el = up) {
+    const all = [...up.children], i = all.indexOf(el);
+    place.push([el, i, all.slice(i + 1)]);
+  }
 };
 /** Which of the stops is the next one from there. Those with a `tab_index` above 0 aren't in the order of the tree. */
 export const nextFromPlace = list => {
   const place = hands._view._place || [], at = place.findIndex(([n]) => n.isConnected);
   if (at < 0) return 0;
-  const [around] = place[at], next = place[at - 1]?.[1].find(n => n.parentNode === around), first = list.filter(n => n.tabIndex > 0).length;
+  const [around] = place[at], first = list.filter(n => n.tabIndex > 0).length, isThere = n => n.parentNode === around;
+  // What was behind something that is gone, or if nothing of that is there, what stands in its place now.
+  const [, before, behind] = place[at - 1] || [], next = at ? behind.find(isThere) || around.children[before] : null;
   const isAfter = n => next ? n === next || isBefore(next, n) : isBefore(around, n) && !(at && around.contains(n));
   const found = list.slice(first).findIndex(isAfter);
   return found < 0 ? list.length : first + found;
