@@ -1,7 +1,7 @@
 # More ways to look for holes in what the checker knows
 
-Status: working
-Updated: 2026-12-29 02:47 UTC
+Status: ready
+Updated: 2026-12-29 03:22 UTC
 Paths: crates/mosaic_fuzz (`src/facts`, `tests/facts`), crates/mosaic_interp/src/runtime/remove.rs
 
 By the ninth machine, on `local/more-facts`, on top of the two repairs of 2026-12-28 (`800b9876f` and `665403e73`).
@@ -34,22 +34,8 @@ A thousand programs take 19.2 seconds here, and took 17.6 before this work. With
 
 ## Still open
 
-- **Right programs that are refused since the repairs.** Both pass their tests with a command from before the two. By reading, the reason is `is_later` in `Facts::same` of `665403e73`: in code that runs later, a parameter and what the views see of it no longer count as the same value. They are in `tests/facts/refused.txt`:
-
-  ```mosaic
-  func row(n: int, tell: (int) -> void) -> View = Column {
-    if n < 10 { Button(on click => tell(next(n))) { "more" } } else { Text("many") }
-  }
-  ```
-
-  Here `next` asks for an `int` below 10. The handler doesn't wait, and is refused all the same.
-
-  ```mosaic
-  Rows(row: n => if n < 10 { Few(left: n) } else { Text("many") })
-  ```
-
-  Here `Few` asks for it, and there is no handler at all. In a function with a name, the same views are accepted.
-- Three more that are right and refused, before the repairs too, in the same file: a fact about a state ends at the call of a function that reads a state with functions in it, in a loop or quantifier that mentions such a value, and, for the state of a service, at an assignment to a state of the component.
+- The two programs that were refused since the repairs are settled on `local/handler-facts`: a lambda that gives views knows its own parameters again, and a handler has to ask once more on purpose, as in a component. Chapter 4 says so, and the message explains it.
+- Three that are right and refused, before the repairs too, in `tests/facts/refused.txt`: a fact about a state ends at the call of a function that reads a state with functions in it, in a loop or quantifier that mentions such a value, and, for the state of a service, at an assignment to a state of the component.
 - `view_names` is still found here. Its repair is on `local/view-names`.
 - Foreign functions (`extern js`) can't run in the interpreter, so this generator doesn't write any. The holes with them need tests of their own.
 - When a computed value is only worked out to see whether it has changed, the interpreter still drops what stops it (`cells.rs`). The value isn't used then, so I left it.
@@ -59,14 +45,14 @@ A thousand programs take 19.2 seconds here, and took 17.6 before this work. With
 ## How it was tested
 
 - Try 52425457435: all tests of `mosaic_fuzz` pass. In `mosaic_interp`, only `library` fails, with the same lines about `std/ui/lists.mos` as in run 52402864427, before this work. `clippy` stops at three places in `make/belong.rs`, `make/ui.rs` and `print/items.rs`, which this work doesn't touch, so it has said nothing about the new code.
-- Not compiled yet: `c2d3625cf`, the only code since that run. It changes how the table of `run facts` counts refused values. Its run (try.yml with `mosaic_fuzz`) waits in the queue.
+- Try 52437081680 on `local/handler-facts`, where all of this is in: all tests of `mosaic_check` and `mosaic_fuzz`, format and `clippy`.
 - The state after the repairs with the command of Tool 52426504601, the one before them with that of Tool 52427652985. That was the branch `local/more-facts-before`, which is deleted.
 - `tests/facts/handed.mos` has right programs with all of this, which must stay accepted.
 
 ## Questions
 
-1. Should a handler that doesn't wait keep what the `if` around its view says about a parameter? Chapter 4 doesn't say that it ends there.
+None.
 
 ## For others
 
-- Whoever works on `track_shown` or `Facts::same` in `mosaic_check`: the two programs above are the ones to accept again. The random programs don't count on them until then (`block_of` in `views.rs`).
+Nothing.
