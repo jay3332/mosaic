@@ -4,7 +4,12 @@
 // With MOS_THREADS each thread has its own lists, so there is nothing to wait for. A thread that only frees what others make would hoard, so it
 // keeps at most two batches of each size, and the others go to a common store. Whoever finds the store busy goes on without it.
 
+// What is asked of the system at once: twice as much each time, or always the same on a chip, where MOS_CHUNK says how much.
+#if defined(MOS_CHUNK)
+enum { STEP = 16, LARGEST = 256, FIRST_CHUNK = MOS_CHUNK, LARGEST_CHUNK = MOS_CHUNK };
+#else
 enum { STEP = 16, LARGEST = 256, FIRST_CHUNK = 16 * 1024, LARGEST_CHUNK = 1024 * 1024 };
+#endif
 // Written into blocks that held something else, which compilers must not reorder with what was done there before.
 typedef struct MOS_ALIASES spare {
   struct spare *next;
