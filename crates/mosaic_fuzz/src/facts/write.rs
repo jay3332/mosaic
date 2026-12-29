@@ -223,7 +223,7 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         1 => Home::Field,
         _ => Home::State,
     };
-    let layout = match rng.weighted([4, 1, 1]) {
+    let layout = match rng.weighted([4, 2, 1]) {
         1 if home == Home::State => Layout::Depot,
         2 if home == Home::State => Layout::Owner,
         _ => Layout::Own,
@@ -633,7 +633,7 @@ impl Writer {
         self.layout != Layout::Own && self.vars[var].home == Home::State
     }
 
-    fn is_in_depot(&self, var: usize) -> bool {
+    pub fn is_in_depot(&self, var: usize) -> bool {
         self.layout == Layout::Depot && self.is_told(var)
     }
 

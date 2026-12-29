@@ -726,7 +726,9 @@ impl Writer {
             return *changing;
         }
         let others = u32::from(self.vars[var].home == Home::State);
-        let changing = match self.rng.weighted([4, others, others, others, others]) {
+        // A function of the module that changes a service is one that the checker has to follow by its name.
+        let named = if self.is_in_depot(var) { 5 } else { others };
+        let changing = match self.rng.weighted([4, others, others, named, others]) {
             0 => Changing::Plain,
             1 => Changing::Called,
             2 => Changing::Lambda,
@@ -760,7 +762,8 @@ impl Writer {
         // A property changes only while the function waits.
         let often = if self.layout == Layout::Owner { 12 } else { 1 };
         let later = if self.here.is_async { often } else { 0 };
-        match self.rng.weighted([2, 1, 3, 3, 3, later]) {
+        let member = if self.layout == Layout::Depot { 6 } else { 2 };
+        match self.rng.weighted([member, 1, 3, 3, 3, later]) {
             0 => Route::Member,
             1 => Route::Lambda,
             2 => Route::Service,
