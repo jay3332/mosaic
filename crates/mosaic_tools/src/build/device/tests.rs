@@ -323,7 +323,7 @@ fn what_a_device_cant_do_has_a_place() {
         &[("it has no files, so `files.read` can't work", 4)],
     );
     // By the name that is written there, and once for each place, though the function and its service both ask for it.
-    let load = "async func load() -> string needs { http } {\n  return (await http.get(\"https://example.com/a\")).value?.body ?? \"\"\n}\n";
+    let load = "async func load() -> string needs { http } {\n  return (await http.get(\"https://example.com/a\")).value?.text ?? \"\"\n}\n";
     refused(
         &format!(
             "{}{load}",
