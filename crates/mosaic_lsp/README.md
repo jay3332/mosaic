@@ -55,7 +55,7 @@ are four kinds of checks, all made by `mosaic_check::look`:
   once, without a version. The version comes with the complete answer, which has all of it too. What only the last complete one knew stays until then.
 
 What programs see of the library from outside is found once. Every check begins with a copy of it (`Look::is_kept`), unless somebody has changed
-the library.
+the library. The copies for the next key press are made after each check.
 
 References and renaming need every file with the name in it, and check just those if the whole package isn't checked yet.
 

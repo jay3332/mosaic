@@ -4,7 +4,7 @@
 //! program. So a check can begin with a copy of what an earlier one has made of the library, see [`Look::is_kept`], and gives the same as one
 //! that makes it anew.
 
-use std::sync::{LazyLock, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 
 use mosaic_base::{FileId, Span};
 use mosaic_syntax::Parsed;
@@ -87,14 +87,45 @@ static KEPT: [[OnceLock<Checker<'static>>; 2]; 2] = [
     [OnceLock::new(), OnceLock::new()],
 ];
 
+/// Copies of [`KEPT`] for the next checks, because making one can take longer than looking at a file.
+static READY: [[Mutex<Vec<Checker<'static>>>; 2]; 2] = [
+    [Mutex::new(Vec::new()), Mutex::new(Vec::new())],
+    [Mutex::new(Vec::new()), Mutex::new(Vec::new())],
+];
+
+/// A key press can want two: for a file and for everything.
+const MOST_READY: usize = 2;
+
+/// Makes copies of the library for the next looks at a project with [`Look::is_kept`]. For somebody who has time between two of them.
+pub fn get_ready(project: &Project) {
+    if !project.has_usual_library() {
+        return;
+    }
+    let (of, notes) = (project.has_small_prelude(), Notes::are_needed(project));
+    let ready = &READY[usize::from(of)][usize::from(notes)];
+    let count = || ready.lock().unwrap_or_else(PoisonError::into_inner).len();
+    while count() < MOST_READY {
+        let copy = copy(of, notes);
+        let mut ready = ready.lock().unwrap_or_else(PoisonError::into_inner);
+        ready.push(copy);
+    }
+}
+
 /// The library for programs with one of the preludes, from an earlier check if there was one.
-fn kept(has_small_prelude: bool, has_notes: bool) -> Checker<'static> {
+fn copy(has_small_prelude: bool, has_notes: bool) -> Checker<'static> {
     let of = usize::from(has_small_prelude);
     let kept = KEPT[of][usize::from(has_notes)].get_or_init(|| {
         // A copy has no spare room in its lists.
         Checker::with_library(&ALONE[of], None, has_notes, &[]).clone()
     });
     kept.clone()
+}
+
+/// The same, made before if there was time for it.
+fn kept(has_small_prelude: bool, has_notes: bool) -> Checker<'static> {
+    let ready = &READY[usize::from(has_small_prelude)][usize::from(has_notes)];
+    let ready = ready.lock().unwrap_or_else(PoisonError::into_inner).pop();
+    ready.unwrap_or_else(|| copy(has_small_prelude, has_notes))
 }
 
 impl<'a> Checker<'a> {

@@ -317,7 +317,7 @@ mod tests {
                 changes: package.changes,
                 project,
                 file,
-                found: found.expect("nothing stops it"),
+                found: found.expect("nothing stops it").diagnostics,
             };
             let is_news = package.set_early(early);
             self.hear();

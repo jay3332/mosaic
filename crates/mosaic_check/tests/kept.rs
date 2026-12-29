@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use common::changes::{changed, difference, packages, pieces, words};
 use common::dice::{Dice, number};
 use mosaic_base::{Diagnostic, FileId, Span};
-use mosaic_check::{Checked, Look, Looked, Project, first_look, load, look};
+use mosaic_check::{Checked, Look, Looked, Project, first_look, get_ready, load, look};
 use mosaic_ir::shape::{Source, Sources};
 use mosaic_ir::{Program, TyId, TypeTable};
 
@@ -328,6 +328,7 @@ fn compare(project: &Project, what: Look) -> Result<(), String> {
         ..what
     };
     let kept = look(project, &kept).expect("nothing stops it");
+    get_ready(project);
     let anew = look(project, &what).expect("nothing stops it");
     for ((name, kept), (_, anew)) in parts(&kept).into_iter().zip(parts(&anew)) {
         if sum(&*kept) != sum(&*anew) {
@@ -344,6 +345,7 @@ fn compare(project: &Project, what: Look) -> Result<(), String> {
 /// Says what somebody hears early about a file that a look at everything doesn't say.
 fn compare_early(project: &Project, file: FileId) -> Result<(), String> {
     let early = first_look(project, file, &AtomicBool::new(false)).expect("nothing stops it");
+    let early = early.diagnostics;
     let all = Look {
         only_used: true,
         is_kept: true,

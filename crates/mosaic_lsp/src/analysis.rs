@@ -9,7 +9,7 @@ use mosaic_base::source::SourceFile;
 use mosaic_base::{Diagnostic, FileId, Span};
 use mosaic_check::{
     Checked, Definition, DefinitionId, Here, LOOK_STACK, Look, Meaning, Project, SemanticIndex,
-    first_look, look_on_this_thread,
+    first_look, get_ready, look_on_this_thread,
 };
 use mosaic_ir::{TyId, print};
 
@@ -190,6 +190,7 @@ impl Background {
                     let looked = (!is_stopped)
                         .then(|| look_on_this_thread(&job.project, &look_at))
                         .flatten();
+                    let project = job.project.clone();
                     let analysis = looked.map(|looked| {
                         Arc::new(Analysis {
                             project: job.project.clone(),
@@ -204,6 +205,7 @@ impl Background {
                     if !is_wanted {
                         break;
                     }
+                    get_ready(&project);
                 }
             })
             .expect("starting a thread");
@@ -239,18 +241,22 @@ fn look_first(todo: &Receiver<(FileId, Job)>, early: &impl Fn(Early) -> bool) {
         if job.stop.load(Ordering::Relaxed) {
             continue;
         }
-        let Some(found) = first_look(&job.project, file, &job.stop) else {
+        let Some(mut looked) = first_look(&job.project, file, &job.stop) else {
             continue;
         };
+        let project = job.project.clone();
         let is_wanted = early(Early {
             package: job.package,
             changes: job.changes,
             project: job.project,
             file,
-            found,
+            found: std::mem::take(&mut looked.diagnostics),
         });
         if !is_wanted {
             break;
         }
+        drop(looked);
+        // There is time now until the next key is pressed.
+        get_ready(&project);
     }
 }
