@@ -5,7 +5,7 @@ import { turnTime, wait } from './task.js';
 import { compareText } from './text.js';
 
 /** A `File` of the std. A folder has no time on the web. */
-export const fileOf = ($path, $name, size, time) => ({ $path, $name, $size: BigInt(size ?? 0), $changed: time === undefined ? undefined : { $ms: time }, $is_folder: size === undefined });
+export const fileOf = (path, name, size, time) => ({ $path: path, $name: name, $size: BigInt(size ?? 0), $changed: time === undefined ? undefined : { $ms: time }, $is_folder: size === undefined });
 export const describeFile = async (path, handle) => {
   const file = handle.kind === 'file' ? await handle.getFile() : undefined;
   return fileOf(path, handle.name, file?.size, file?.lastModified);
@@ -126,15 +126,15 @@ export function* fileDiffers(path, isKnown, size, time) {
 // The others only give what is there at that moment, and that gets handles which can do as much.
 export const refuseToWrite = async () => { throw { name: 'NotAllowedError' } };
 export const handleOf = file => ({ kind: 'file', name: file.name, getFile: async () => file, createWritable: refuseToWrite });
-export const folderOf = (name, _in) => {
+export const folderOf = (name, all) => {
   const find = kind => async (name, options) => {
-    const handle = _in.get(name);
+    const handle = all.get(name);
     if (!handle) throw { name: options?.create ? 'NotAllowedError' : 'NotFoundError' };
     if (handle.kind !== kind) throw { name: 'TypeMismatchError' };
     return handle;
   };
-  const removeEntry = async (name, options) => (_in.get(name).remove ?? refuseToWrite).call(_in.get(name), options);
-  return { kind: 'directory', name, _in, getFileHandle: find('file'), getDirectoryHandle: find('directory'), entries: () => _in, removeEntry };
+  const removeEntry = async (name, options) => (all.get(name).remove ?? refuseToWrite).call(all.get(name), options);
+  return { kind: 'directory', name, _in: all, getFileHandle: find('file'), getDirectoryHandle: find('directory'), entries: () => all, removeEntry };
 };
 /** Gives paths to handles, and `File`s for them. One that can't be read is left out. */
 export const putChosen = async handles => (await Promise.all(handles.map(handle => {
@@ -211,7 +211,7 @@ export function* testEntries(path) {
   const place = pathOf(path);
   if (inside._files.has(place)) return yield later({ _tag: 1, _0: { _tag: 2, _0: `"${path}" is a file` } });
   if (!isFolder(place)) return yield later(noFile(place));
-  const names = [...inside._folders, ...inside._files.keys()].filter(p => foldersAbove(p).at(-1) === place).map(p => p.split('/').pop());
+  const names = [...inside._folders, ...inside._files.keys()].filter(p => p && foldersAbove(p).at(-1) === place).map(p => p.split('/').pop());
   return yield later(fileResult(names.map(name => testFile(childPath(path, name))).sort(byName)));
 }
 export function* testReadPart(path, from, to, whole) {
@@ -226,7 +226,7 @@ export function* testReadPart(path, from, to, whole) {
   return yield later(fileResult(data.slice(start, end)));
 }
 export function* testAlter(change, from, to) {
-  const old = pathOf(from), place = change ? pathOf(to) : old, no = (_tag, _0) => ({ _tag: 1, _0: { _tag, _0 } });
+  const old = pathOf(from), place = change ? pathOf(to) : old, no = (tag, why) => ({ _tag: 1, _0: { _tag: tag, _0: why } });
   if (!change && isFolder(old)) return yield later(fileResult());
   if (change && !hasPath(old)) return yield later(no(0));
   if (hasPath(place)) return yield later(no(3));

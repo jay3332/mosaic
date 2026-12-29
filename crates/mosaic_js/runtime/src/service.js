@@ -116,8 +116,8 @@ export function* keptChanged(key) {
 
 // `files`: the private file system of the site. Cases of the std's `FileError`: 0 not_found, 1 denied, 2 failed, 3 already_exists
 export const fileError = e => {
-  const _tag = { NotFoundError: 0, NotAllowedError: 1, NoModificationAllowedError: 1, SecurityError: 1, AlreadyExists: 3 }[e.name];
-  return _tag >= 0 ? { _tag } : { _tag: 2, _0: { TypeMismatchError: 'a file is where a folder should be, or a folder where a file should be', NotReadableError: 'the file has changed: choose it again' }[e.name] ?? e.message };
+  const tag = { NotFoundError: 0, NotAllowedError: 1, NoModificationAllowedError: 1, SecurityError: 1, AlreadyExists: 3 }[e.name];
+  return tag >= 0 ? { _tag: tag } : { _tag: 2, _0: { TypeMismatchError: 'a file is where a folder should be, or a folder where a file should be', NotReadableError: 'the file has changed: choose it again' }[e.name] ?? e.message };
 };
 export const stepsOf = path => {
   const steps = [];

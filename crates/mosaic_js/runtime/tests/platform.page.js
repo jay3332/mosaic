@@ -367,8 +367,8 @@ test('parts of files', async () => {
 test('folders, moving and copying', async () => {
   const append = (path, text) => result(() => m.appendFile(path, [...new TextEncoder().encode(text)])), alter = (...a) => tagOf(() => m.alterFiles(...a)), text = async path => (await result(() => m.readText(path)))._0;
   await append('f/a/one', '1'), await append('f/a/one', '2'), same(await text('f/a/one'), '12');
-  const { $size, $changed, ...file } = (await result(() => m.fileEntry('f/x/../a/one')))._0;
-  same([file, $size, Math.abs(Date.now() - $changed.$ms) < 60000], [{ $path: 'f/x/../a/one', $name: 'one', $is_folder: false }, 2n, true]);
+  const file = (await result(() => m.fileEntry('f/x/../a/one')))._0;
+  same([file.$path, file.$name, file.$is_folder, file.$size, Math.abs(Date.now() - file.$changed.$ms) < 60000], ['f/x/../a/one', 'one', false, 2n, true]);
   same([await alter(0, 'f/b/c', ''), await alter(0, 'f/b/c', ''), await alter(0, 'f/a/one', ''), await alter(0, 'f/a/one/x', '')], ['ok', 'ok', 3, 2]);
   same((await result(() => m.fileEntries('/f')))._0.map(f => [f.$path, f.$is_folder, f.$size, f.$changed]), [['/f/a', true, 0n, undefined], ['/f/b', true, 0n, undefined]]);
   same([await tagOf(() => m.fileEntries('f/a/one')), await tagOf(() => m.fileEntry('f/a/one/x')), await tagOf(() => m.fileEntry('f/none')), await tagOf(() => m.fileEntry('.'))], [2, 0, 0, 'ok']);
@@ -379,12 +379,15 @@ test('folders, moving and copying', async () => {
   await clean('f');
 });
 test('a file that is different', async () => {
-  await result(() => m.writeFile('q', 'one', true));
-  const { $size, $changed } = (await result(() => m.fileEntry('q')))._0, wait = size => result(() => m.fileDiffers('q', true, size, $changed.$ms));
-  await wait($size + 1n);
+  let o;
+  program(up => { o = child(up), o._n = document.createElement('div'); return o });
+  const go = steps => new Promise(done => turn(() => start(o, function* () { done(yield* steps()) }())));
+  await go(() => m.writeFile('q', 'one', true));
+  const file = (await go(() => m.fileEntry('q')))._0, wait = size => go(() => m.fileDiffers('q', true, size, file.$changed.$ms));
+  await wait(file.$size + 1n);
   let over = false;
-  const waits = wait($size).then(() => over = true);
-  await pause(400), same(over, false), await result(() => m.writeFile('q', 'more', true)), await waits, await clean('q');
+  const waits = wait(file.$size).then(() => over = true);
+  await pause(400), same(over, false), await go(() => m.writeFile('q', 'more', true)), await waits, await clean('q');
 });
 test('files and values that other pages change', async () => {
   const seen = [], other = document.body.appendChild(document.createElement('iframe')).contentWindow, told = new BroadcastChannel('files');
