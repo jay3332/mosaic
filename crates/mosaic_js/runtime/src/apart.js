@@ -143,13 +143,16 @@ export const dropWork = job => {
 
 /** Whether a value is a list that goes in pieces, and stays in the worker. */
 export const isLong = x => Array.isArray(x) && x.length > 1000;
-/** Posts a list in pieces that take about a millisecond each, and waits after each. */
+/**
+ * Posts a list in pieces that take about a millisecond each, and waits after each. Clocks of some browsers only have whole milliseconds, and a piece is given
+ * to `push` as arguments, of which there can't be more than about 100,000.
+ */
 export function* pieces(list, nests, post) {
   for (let i = 0, count = 100; i < list.length;) {
     const piece = list.slice(i, i += count), start = performance.now();
     if (nests) loosen(piece);
     post(piece);
-    count = performance.now() - start < 1 ? count * 2 : Math.ceil(count / 2);
+    count = performance.now() - start < 1 ? Math.min(count * 2, 20000) : Math.ceil(count / 2);
     yield;
   }
 }

@@ -67,6 +67,8 @@ All suites of `mosaic_js` pass here, except that `library` takes too long for th
 
 Not tried: Firefox, WebKit and Safari. The browser test only uses what `driver.mjs` has for them, so the jobs on GitHub can run it.
 
+Found when it was read by somebody else: pieces could get as long as the clock of the browser is coarse, and more than about 120,000 items at once are too many for `push`. They have at most 20,000 now. All six tests of `workers.rs` have passed again since.
+
 ## Open
 
 - Pieces of one `map` over several workers, typed arrays that are handed over without a copy, `isolated`, kernels on the GPU.
