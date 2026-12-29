@@ -620,6 +620,11 @@ impl<'p> Fun<'_, 'p> {
         let is_safe = self.cx.proofs.is_safe(e);
         let result = match name {
             "list.push" => self.called(format!("{ty}_push({slot}, {})", texts[0]), e.ty, fx),
+            // Not a function of the library: see `appended`.
+            "list.append" => {
+                let text = format!("{at} = {ty}_concat({at}, {})", texts[0]);
+                self.called(text, e.ty, fx)
+            }
             "list.insert" => self.called(
                 format!("{ty}_insert({slot}, {}, {}, {line})", texts[0], texts[1]),
                 e.ty,

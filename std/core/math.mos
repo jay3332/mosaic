@@ -334,6 +334,10 @@ func far_product_plus(a: float, b: float, c: float) -> float {
 
 /// 2 to the power `k`, for `k` from -1022 to 1023.
 func power_of_two(k: int) -> float {
+  // A `float32` has the exponent in its upper bits.
+  if k > -127 && k < 128 {
+    return float(float32.from_bits(uint32(uint8.clamped(k + 127)) * 8388608))
+  }
   var result = 1.0
   var base = if k < 0 { 0.5 } else { 2.0 }
   var left = k.abs()
@@ -358,22 +362,28 @@ func scaled(x: float, k: int) -> float {
 func split_exponent(x: float) -> (float, int) {
   var m = x
   var k = 0
-  if m < 2.2250738585072014e-308 {
-    m *= 18014398509481984.0
-    k = -54
-  }
-  var step = 512
-  var size = 1.3407807929942597e154
-  while step > 0 {
-    if m >= size {
-      m /= size
-      k += step
-    } else if m * size < 2.0 {
-      m *= size
-      k -= step
+  if x > 1e-30 && x < 1e30 {
+    // The exponent of the nearest `float32`. If that is the next power of 2, `m` is a little below 1.
+    k = float(x.to_float32().to_bits() / 8388608).truncate() - 127
+    m = x * power_of_two(-k)
+  } else {
+    if m < 2.2250738585072014e-308 {
+      m *= 18014398509481984.0
+      k = -54
     }
-    step /= 2
-    size = size.sqrt()
+    var step = 512
+    var size = 1.3407807929942597e154
+    while step > 0 {
+      if m >= size {
+        m /= size
+        k += step
+      } else if m * size < 2.0 {
+        m *= size
+        k -= step
+      }
+      step /= 2
+      size = size.sqrt()
+    }
   }
   if m > 1.4142135623730951 { return (m / 2.0, k + 1) }
   if m < 0.7071067811865476 { return (m * 2.0, k - 1) }
@@ -515,7 +525,7 @@ func ln_tail(s: float) -> float {
     z * (0.6666666666666735 + w * (0.2857142874366239 + w * (0.1818357216161805 + w * 0.14798198605116586)))
   return odd + even
 }
-/// Natural logarithm of `x` as a pair, precise to about 100 bits after the point.
+/// Natural logarithm of `x` as a pair, precise to 66 bits. `pow` multiplies it by up to 2^10 and needs 53 of them.
 func ln_pair(x: float) -> (float, float) {
   let (m, k) = split_exponent(x)
   let n = float(k)
@@ -526,19 +536,15 @@ func ln_pair(x: float) -> (float, float) {
   let (p, e) = times(s1, below.0)
   let s = plus(s1, (((above - p) - e) - s1 * below.1) / below.0)
   let z = pairs_times(s, s)
-  // 1/3 + z/5 + z²/7 + z³/9 + …, with the first terms as pairs.
+  // 1/3 + z/5 + z²/7 + z³/9 + …, with the first term as a pair. `z` is below 0.03.
   let c = z.0
   let tail =
-    0.1111111111111111
-    + c * (0.09090909090909091 + c * (0.07692307692307693 + c * (0.06666666666666667
-      + c * (0.058823529411764705 + c * (0.05263157894736842 + c * (0.047619047619047616
-      + c * (0.043478260869565216 + c * (0.04 + c * (0.037037037037037035 + c * 0.034482758620689655)))))))))
-  let r7 = pairs_plus((0.14285714285714285, 7.93016446160826e-18), times(c, tail))
-  let r5 = pairs_plus((0.2, -1.1102230246251566e-17), pairs_times(z, r7))
-  let r3 = pairs_plus((0.3333333333333333, 1.850371707708594e-17), pairs_times(z, r5))
-  let cubic = pairs_times(pairs_times(s, z), r3)
-  let half = pairs_plus(s, cubic)
-  let whole = pairs_plus((n * 0.6931471803691238, 0.0), times(n, 1.9082149292705877e-10))
+    c * (0.2 + c * (0.14285714285714285 + c * (0.1111111111111111 + c * (0.09090909090909091
+      + c * (0.07692307692307693 + c * (0.06666666666666667 + c * (0.058823529411764705
+      + c * (0.05263157894736842 + c * (0.047619047619047616 + c * 0.043478260869565216)))))))))
+  let r3 = plus(0.3333333333333333, 1.850371707708594e-17 + tail)
+  let half = pairs_plus(s, pairs_times(pairs_times(s, z), r3))
+  let whole = plus(n * 0.6931471803691238, n * 1.9082149292705877e-10)
   return pairs_plus(whole, (2.0 * half.0, 2.0 * half.1))
 }
 /// e to the power `x + y`, where `y` is tiny.
@@ -574,32 +580,7 @@ func exp_narrow(x: float) -> float {
 }
 /// Natural logarithm of a `float32` above 0 that isn't infinite.
 func ln_narrow(x: float) -> float {
-  var m = x
-  var k = 0
-  if m < 5.421010862427522e-20 {
-    m *= 7.922816251426434e28
-    k = -96
-  }
-  var step = 64
-  var size = 18446744073709551616.0
-  while step > 0 {
-    if m >= size {
-      m /= size
-      k += step
-    } else if m * size < 2.0 {
-      m *= size
-      k -= step
-    }
-    step /= 2
-    size = size.sqrt()
-  }
-  if m > 1.4142135623730951 {
-    m /= 2.0
-    k += 1
-  } else if m < 0.7071067811865476 {
-    m *= 2.0
-    k -= 1
-  }
+  let (m, k) = split_exponent(x)
   let n = float(k)
   let f = m - 1.0
   let s = f / (2.0 + f)
