@@ -24,7 +24,7 @@ async func send(name: string, body: Body, headers: Map<string, string> = [:]) ne
 
 async func ask(path: string) needs { http } {
   print(match await http.get("$server/$path") {
-    case ok(answer) => "$path: ${kind(answer.body)}, ${answer.bytes}, ${json.encode(answer.text)}"
+    case ok(answer) => "$path: ${kind(answer.body)}, ${answer.bytes.hex()}, ${json.encode(answer.text)}"
     case error(.status(code, text)) =>
       "$path: $code, ${text.count} characters, ${json.encode(text.slice(0, 3))}, ${text.ends_with("ä")}"
     case error(e) => "$path: ${e.message}"
