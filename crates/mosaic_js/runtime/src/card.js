@@ -24,10 +24,14 @@ export const onCard = (kernel, args, count, one) => {
   let i = 0;
   if (n === gpu._made.length) {
     if (cutting._n >= gpu._after && gpu._items + count < 3e7) {
+      let each = kernel._each;
       for (let step = 64; !CUT_ALL && !kernel._each && i < count && performance.now() - start < 4; step *= 2) {
+        const from = i, before = performance.now();
         for (const end = Math.min(i + step, count); i < end; i++) made.push(one(i));
+        // Those before are slower, because the browser has just begun to translate the code.
+        each = (performance.now() - before) / (i - from);
       }
-      const each = kernel._each ||= (performance.now() - start) / i || 1e-6;
+      kernel._each = each ||= 1e-6;
       // What it takes to open the card, to send the lists and bring one back, and to do everything before this again.
       const price = (gpu._device ? 3 : 150) + count * (kernel._price ?? 1e-4) + performance.now() - cutting._start;
       if (CUT_ALL ? kernel._price !== Infinity : (count - i) * each > price) {
@@ -39,7 +43,6 @@ export const onCard = (kernel, args, count, one) => {
     gpu._made.push(0);
   }
   for (; i < count; i++) made.push(one(i));
-  // The first ones are slow, because the browser has just begun to translate the code.
   if (n === gpu._made.length - 1) kernel._each = Math.min(kernel._each ?? 1, (performance.now() - start) / count);
   return made;
 };
@@ -68,7 +71,10 @@ export const askCard = async () => {
   gpu._made.push(list);
 };
 export const openCard = async () => {
-  const adapter = await navigator.gpu.requestAdapter(), { maxBufferSize, maxStorageBufferBindingSize } = adapter.limits;
+  const adapter = await navigator.gpu.requestAdapter();
+  // One that is only software is slower than the code of the page.
+  if (!CUT_ALL && (adapter.isFallbackAdapter || adapter.info?.isFallbackAdapter || adapter.info?.architecture === 'swiftshader')) throw 0;
+  const { maxBufferSize, maxStorageBufferBindingSize } = adapter.limits;
   const device = await adapter.requestDevice({ requiredLimits: { maxBufferSize, maxStorageBufferBindingSize } });
   device.lost.then(() => { gpu._off = true });
   return device;

@@ -382,7 +382,7 @@ serveWorks([work]);
 - A work can't wait for the card in the middle, so it does what it does for pieces of loops: it is left, and runs once more when the card has made the list. `_made` has all lists so far, and it gets the very same ones, which nobody owns, so nothing is copied. A kernel in a lambda works in the same way.
 - The first items run here, for 4 ms at most, to see how long one takes. The card gets the list if the others would take longer than it does with everything: 150 ms to open it, what the kernel took there the last time (0.1 µs for each item before that is known), and all that the work has done so far, which runs again. So a work with much between its kernels stays here.
 - The card keeps the lists it has sent and got until the work ends, up to 256 MB. All lists of `_made` together have at most 30 million items; what comes after that stays here.
-- An item that stops, no memory, a lost card, no WebGPU: the processor does it. After a card has done something, the loops of that work aren't cut into pieces any more, because other workers would need the same lists.
+- An item that stops, no memory, a lost card, no WebGPU or one that is only software: the processor does it. After a card has done something, the loops of that work aren't cut into pieces any more, because other workers would need the same lists.
 
 **Pieces.** Several workers do one long loop together if it only makes a list. The generator writes both ways:
 

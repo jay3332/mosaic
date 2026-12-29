@@ -276,7 +276,13 @@ fn kernels_on_a_card() {
                     what(right),
                     "case{i}, card: {how}, dev: {is_dev}, {workers:?}"
                 );
-                if how == "right" && workers == Workers::Cut && has_card {
+                if workers == Workers::Long {
+                    assert_eq!(
+                        ran.count("submits"),
+                        0,
+                        "a page doesn't use one that is only software"
+                    );
+                } else if how == "right" && has_card {
                     assert!(ran.count("submits") > 0, "case{i} never used the card");
                 }
             }
