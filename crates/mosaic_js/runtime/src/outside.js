@@ -115,6 +115,10 @@ export function* testChoose() { return yield later([]) }
 export function* testRefuse() { return yield later(false) }
 /** Nobody else is there who could change something. */
 export function* testNever() { yield wait(() => {}) }
+export function* testNextTurn() { yield later() }
+/** `window.closing()`: tasks that keep the window of a test open. */
+export const closing = new Set;
+export function* testClosing() { yield t => (closing.add(t), () => closing.delete(t)) }
 export function* testShare() { return yield later(2) }
 export function* testPaste() { return yield later(inside._copied) }
 export function* testCopy(text) {

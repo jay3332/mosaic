@@ -303,6 +303,14 @@ impl Person {
                 self.rt.set_look(self.look);
                 self.settle();
             }
+            "close" => {
+                if let Some(window) = self.window()
+                    && self.rt.may_close(window, false)
+                {
+                    self.rt.close(window);
+                }
+                self.settle();
+            }
             "finish" => {}
             _ => panic!("{line}: nobody here can do that"),
         }

@@ -173,6 +173,9 @@ pub(super) fn step(step: &Step) -> Json {
         Step::Act(window, action) => obj! { "act" => self::action(action), "window" => *window },
         Step::Look(look) => obj! { "look" => self::look(*look) },
         Step::Travelled => obj! { "travelled" => true },
+        Step::Close(window, by_program) => {
+            obj! { "close" => *by_program, "window" => *window }
+        }
         Step::Open(address) => obj! { "open" => address.as_str() },
         Step::Size(size) => obj! { "size" => self::size(*size) },
         Step::Restore(state) => obj! { "restore" => snapshot(state) },
@@ -191,6 +194,7 @@ pub(super) fn read_step(json: &Json) -> Option<Step> {
         "act" => Step::Act(window()?, read_action(value)?),
         "look" => Step::Look(read_look(value)?),
         "travelled" => Step::Travelled,
+        "close" => Step::Close(window()?, value.as_bool()?),
         "open" => Step::Open(string(value)?),
         "size" => Step::Size(read_size(value)?),
         "restore" => Step::Restore(Box::new(read_snapshot(value)?)),

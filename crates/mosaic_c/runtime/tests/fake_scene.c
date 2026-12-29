@@ -827,6 +827,7 @@ void mos_clipboard_write_text(mos_op *op, mos_str text) {
 }
 void mos_window_set_title(mos_node inside, mos_str title) { MOS_UNUSED(inside), printf("  title: %.*s\n", FAKE_TEXT(title)); }
 void mos_window_close(mos_node inside) { MOS_UNUSED(inside), printf("  the window closes\n"); }
+void mos_window_closing(mos_op *op, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(inside); } // nobody wants to close it
 void mos_window_open_url(mos_str url) { printf("  opens %.*s\n", FAKE_TEXT(url)); }
 void mos_node_named(mos_node n, const void *instance) { MOS_UNUSED(n), MOS_UNUSED(instance); }
 void mos_focus_to(mos_node inside, const void *instance, mos_str id) {
@@ -894,6 +895,7 @@ void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data, bool overwr
 }
 void mos_files_remove(mos_op *op, mos_str path) { later(op, FILE_REMOVE, path, NULL); }
 void mos_files_changed(mos_op *op, mos_str path) { MOS_UNUSED(path), later(op, CHANGED, NULL, NULL); }
+void mos_next_turn(mos_op *op) { later(op, CHANGED, NULL, NULL); }
 void mos_storage_changed(mos_op *op, mos_str key) { MOS_UNUSED(key), later(op, CHANGED, NULL, NULL); }
 void mos_files_list(mos_op *op, mos_str folder) { later(op, FILE_LIST, folder, NULL); }
 void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types), MOS_UNUSED(many), later(op, FILE_CHOOSE, NULL, NULL); }

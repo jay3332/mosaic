@@ -177,6 +177,7 @@ The value `v` that `render` gives has these members:
   [`v.type(s)`], [Each grapheme cluster of `s` is typed, one after the other, as with a keyboard. `"\n"` is Enter],
   [`v.resize(w, h)`], [The window gets this size],
   [`v.hide()`, `v.show()`], [`window.visible` and `window.active` become `false`, or `true` again, in one turn (#sec("apps-windows")). Then `hide` lets go of the keys that are held. If it is so already, nothing happens. A hidden window can still be used and looked at],
+  [`v.close()`], [Whether the window would close if the user closed it. It is `false` if a call of `window.closing()` waits in it, and all of these end then (#sec("async-builtin")). The window stays in both cases, and so do those of other values],
   [`v.restart()`], [Closes the program and opens it again, as below],
   [`v.settle()`], [Time passes until nothing moves, as in #sec("tests-moments")],
   [`v.spoken`], [What a screen reader says, as below],

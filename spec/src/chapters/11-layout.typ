@@ -426,7 +426,7 @@ A `Scroll` lays its children out like a `Row` or a `Column` with unlimited space
 The position along an axis goes from 0 to the size of the content less the visible part. When the content becomes smaller, the position is limited again. When it becomes larger, the position stays, with one exception: with `stick_to_end`, a scroll that was within 1px of the end is at the end afterwards. With `.both` that is the end at the bottom, however far the scroll is sideways.
 A scroll that a `layout` leaves out keeps its position, and it is limited when the scroll is placed again.
 
-*Where the program wants it.* With `position`, the program says where a scroll is. A value does something when it is new: the first one, and each that differs from the one before. A value with the goal `.nowhere` is what a scroll has told. If its `offset` is within 1px of the one that this scroll told last, it does nothing. Otherwise the scroll goes to this offset, and `change` isn't called for that.
+*Where the program wants it.* With `position`, the program says where a scroll is. A value does something when it is new: the first one, and each that differs from the one before. A value with the goal `.nowhere` is what a scroll has told. If its `offset` is within 1px of the one that this scroll told last, it does nothing. Otherwise the scroll goes to this offset, and `change` isn't called for the new offset alone.
 A new value leads the scroll somewhere, after layout and before painting, in the first frame too:
 
 - `.start` and `.end` are the ends along the axis; with `.both`, at the top and at the bottom.

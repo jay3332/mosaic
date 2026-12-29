@@ -108,7 +108,7 @@ const OPEN: [&str; 3] = [
 ];
 
 /// Components of the library with a view that sticks out on purpose, and why.
-const STICKS_OUT: [&str; 14] = [
+const STICKS_OUT: [&str; 22] = [
     // The line under the tabs begins a bit further left, so that the words begin where the content does.
     "Tabs",
     // The next photo waits beside the stage, which cuts it off.
@@ -122,6 +122,19 @@ const STICKS_OUT: [&str; 14] = [
     "DetailPanel",
     // It has a `DetailPanel`.
     "DetailLayout",
+    // Tests of `SidebarLayout`.
+    "Places",
+    "ManyPlaces",
+    // Its number is never longer than "99+", which only its user knows.
+    "BottomItem",
+    // The ring of what is in it needs room outside of what scrolls.
+    "Carousel",
+    // Tests of `Carousel`.
+    "Doors",
+    "Rooms",
+    // Tests of `SwipeRow`: the row goes to the side and shows what is behind it. The line above the first one of a `RowGroup` is cut off.
+    "OneMail",
+    "ThreeActions",
     // The background under the pointer is wider than the line, as in `DisclosureLine`.
     "Disclosure",
     // The line between the panes can be taken a bit beside it too, also where it is at the edge.

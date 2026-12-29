@@ -265,7 +265,7 @@ impl Program {
             }
             Wish::Close(place) => {
                 if let Some(window) = self.window_at(place) {
-                    self.close(cx, window);
+                    self.ask_to_close(cx, window, true);
                 }
             }
             Wish::OpenUrl(url) => {
@@ -401,6 +401,27 @@ impl Program {
             && let (.., Waiting::Notification(ticket)) = self.waiting.swap_remove(at)
         {
             finish(ticket, Answer::Done(shown));
+        }
+    }
+
+    /// Closes a window, unless something in the program wants to ask before that: `window.closing()`.
+    fn ask_to_close(&mut self, cx: &mut Shell, window: WindowId, by_program: bool) {
+        let place = self.view(window).and_then(|view| view.place);
+        #[cfg(feature = "embed")]
+        let is_library = self.is_library;
+        #[cfg(not(feature = "embed"))]
+        let is_library = false;
+        let may = place.is_none_or(|place| match is_library {
+            // Each window is there for itself.
+            true => by_program || turns::tell_closing(|of| of == place),
+            false => turns::may_close(place, by_program),
+        });
+        if may {
+            return self.close(cx, window);
+        }
+        // The question may be in any window.
+        for view in &self.views {
+            cx.request_frame(view.window);
         }
     }
 
@@ -567,7 +588,7 @@ impl App for Program {
                 }
             }
             Event::CloseRequested => {
-                self.close(cx, window);
+                self.ask_to_close(cx, window, false);
                 if !self.is_open {
                     return;
                 }
@@ -591,7 +612,10 @@ impl App for Program {
                         && key.named == mosaic_shell::NamedKey::Back
                         && cfg!(target_os = "android")
                     {
-                        return self.close(cx, window);
+                        self.ask_to_close(cx, window, false);
+                        if !self.is_open {
+                            return;
+                        }
                     }
                 }
             }

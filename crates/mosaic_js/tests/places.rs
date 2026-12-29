@@ -48,6 +48,75 @@ app Routes {
 }
 "#;
 
+/// A page that asks before it is left, until its button is pressed.
+const ASKS: &str = r#"
+component Home { Column { Text("home"); Text("write", role: .link, href: "/write") } }
+component Write {
+  consume router
+  state changed = false
+  state way: Leaving? = none
+  Column {
+    Text("writing ${router.history.count} to ${way?.path ?? "nowhere"}")
+    Button("change", on click => changed = !changed)
+    Button("sort", on click => router.push("?by=name"))
+    Button("other", on click => router.push("/other"))
+    Button("save", on click { router.push("/other"); changed = false })
+    Button("discard", on click { if let to = way { router.leave(to) } })
+    if changed { Hold(on asked(to) => way = to) }
+  }
+}
+component Hold {
+  event asked(to: Leaving)
+  consume router, window
+  mount { while true { asked(await router.leaving()) } }
+  mount { while true { await window.closing(); print("never") } }
+  Text("unsaved")
+}
+component Other { Text("other") }
+
+app Asks {
+  title = "Asks"
+  route "/" => Home()
+  route "/write" => Write()
+  route "/other" => Other()
+}
+"#;
+
+/// Two lists below each other, each with a head that stays.
+const HEADS: &str = r#"
+component Part {
+  property name: string
+  state clicks = 0
+  Column(id: "list_$name") {
+    Text("$name $clicks", id: "head_$name", sticky: .top, height: 60px, background: color.surface)
+    for i in 0..<12 { Button(height: 40px, on click => clicks += 1) { "$name $i" } }
+  }
+}
+
+component Main {
+  Scroll(id: "box", height: 100%) { Column { Part(name: "a"); Part(name: "b") } }
+}
+
+app Heads {
+  title = "Heads"
+  window Main(width: 400px, height: 300px) { Main() }
+}
+"#;
+
+const LONG: &str = r#"
+component Main {
+  state clicks = 0
+  Scroll(id: "box", height: 100%) {
+    Column(lazy: true) { for i in 0..<500 { Button(height: 40px, on click => clicks += i) { "item $i" } } }
+  }
+}
+
+app Long {
+  title = "Long"
+  window Main(width: 400px, height: 300px) { Main() }
+}
+"#;
+
 /// Only its links do something, so browsers can do all of it by themselves.
 const STILL: &str = r#"
 component Around {
@@ -146,6 +215,17 @@ fn links_find_a_router_that_nothing_else_uses() {
 }
 
 #[test]
+fn a_page_can_ask_before_it_is_left() {
+    if !common::has_browser() {
+        return;
+    }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/asks.js");
+    for is_dev in [true, false] {
+        common::node(&page(ASKS, "asks", "/", is_dev), script, &[]);
+    }
+}
+
+#[test]
 fn a_site_works_without_a_script() {
     if !common::has_browser() {
         return;
@@ -155,5 +235,27 @@ fn a_site_works_without_a_script() {
         let folder = page(STILL, "still", "/", is_dev);
         assert_eq!(folder.join("app.js").exists(), is_dev);
         common::node(&folder, script, &[&is_dev.to_string()]);
+    }
+}
+
+#[test]
+fn the_focus_is_never_behind_a_head_that_stays() {
+    if !common::has_browser() {
+        return;
+    }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/heads.js");
+    for is_dev in [true, false] {
+        common::node(&page(HEADS, "heads", "/", is_dev), script, &[]);
+    }
+}
+
+#[test]
+fn tab_goes_on_in_a_long_list() {
+    if !common::has_browser() {
+        return;
+    }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/long.js");
+    for is_dev in [true, false] {
+        common::node(&page(LONG, "long", "/", is_dev), script, &[]);
     }
 }

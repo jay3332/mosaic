@@ -58,6 +58,8 @@ pub(super) struct Views<'p> {
     pub(super) ends: HashMap<usize, values::End>,
     /// What the page has to listen to.
     listeners: BTreeSet<events::Listener>,
+    /// Something can stay at the upper end of a scroll.
+    has_heads: bool,
     /// The view whose code is being generated.
     at: Option<Span>,
     /// Something has an address, or can have one.

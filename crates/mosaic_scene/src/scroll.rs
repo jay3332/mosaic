@@ -25,7 +25,7 @@ pub(crate) struct ScrollNode {
     pub sticks: bool,
     /// It showed the end when its content was last laid out, or it is new.
     pub at_end: bool,
-    /// What the program last heard. After the first layout it is told only if the offset isn't 0.
+    /// What the program last heard. Before that, it takes all of it for 0.
     pub told: Option<(Point, Size, Size)>,
     /// The position that the program has given last.
     pub given: Option<Wish>,
@@ -43,6 +43,11 @@ impl ScrollNode {
             self.grid.round_x((self.offset.x + self.pull.x) * scale),
             self.grid.round_y((self.offset.y + self.pull.y) * scale),
         )
+    }
+
+    /// Whether something is different from what the program knows.
+    fn has_news(&self) -> bool {
+        self.told.unwrap_or_default() != (self.offset, self.viewport, self.content)
     }
 
     /// The offset within what there is to see.
@@ -239,18 +244,29 @@ impl Scene {
             let Some(scroll) = self.nodes[ix].scroll_mut() else {
                 continue;
             };
-            let now = (scroll.offset, scroll.viewport, scroll.content);
-            let before = scroll.told.replace(now);
-            if before.map_or(now.0 != Point::default(), |before| before != now) {
-                let data = EventData::Scroll {
-                    // The program counts from the start side.
-                    offset: Point::new(now.0.x.abs(), now.0.y),
-                    viewport: now.1,
-                    content: now.2,
-                };
-                self.raise(ix, EventId::Scroll, data);
+            if !scroll.has_news() {
+                continue;
             }
+            let now = (scroll.offset, scroll.viewport, scroll.content);
+            scroll.told = Some(now);
+            let data = EventData::Scroll {
+                // The program counts from the start side.
+                offset: Point::new(now.0.x.abs(), now.0.y),
+                viewport: now.1,
+                content: now.2,
+            };
+            self.raise(ix, EventId::Scroll, data);
         }
+    }
+
+    /// Whether a scroll has something to tell that has to wait for the next frame, because it has told something in this one.
+    pub(crate) fn has_scroll_news(&self) -> bool {
+        self.scrolls.iter().any(|&ix| {
+            let node = &self.nodes[ix];
+            node.listens(EventId::Scroll)
+                && !node.has(Flags::SCROLL_CHECK)
+                && node.scroll().is_some_and(ScrollNode::has_news)
+        })
     }
 
     /// Moves views with `sticky` to where they are now.

@@ -300,6 +300,7 @@ impl Session {
             }
             Step::Look(look) => self.set_look(*look),
             Step::Travelled => self.travelled(),
+            Step::Close(window, by_program) => drop(self.may_close(*window, *by_program)),
             Step::Open(address) => drop(self.open_place(address)),
             Step::Size(size) => self.resize(*size),
             Step::Restore(snapshot) => drop(self.restore(snapshot)?),
@@ -399,6 +400,14 @@ impl Session {
         self.note(|| Step::Travelled);
         self.runtime.travelled();
         let _ = self.runtime.settle_now();
+    }
+
+    /// Somebody wants to close a window: see [`Runtime::may_close`].
+    pub fn may_close(&mut self, window: u32, by_program: bool) -> bool {
+        self.note(|| Step::Close(window, by_program));
+        let may = self.runtime.may_close(window, by_program);
+        let _ = self.runtime.settle_now();
+        may
     }
 
     /// Follows a link from outside to a place in the program. False if it leads nowhere.

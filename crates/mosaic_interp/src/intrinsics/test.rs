@@ -88,6 +88,10 @@ pub(super) const TABLE: &Table = &[
     ),
     ("testrandom.float", Now(random)),
     ("testview.by_id", Now(by_id)),
+    (
+        "testview.close",
+        Now(|cx, a| cx.close(window(&a[0])).map(Value::from)),
+    ),
     ("testview.events", Now(|cx, a| cx.events(window(&a[0])))),
     ("testview.find", Now(find)),
     ("testview.find_all", Now(find_all)),

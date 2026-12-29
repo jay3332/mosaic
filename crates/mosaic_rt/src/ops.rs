@@ -275,6 +275,8 @@ pub(crate) struct Ops {
     waiting: HashMap<Ticket, *mut Op>,
     /// The calls of `clock.frame()`.
     pub frames: Vec<FrameWait>,
+    /// The calls of `window.closing()` with the place of their window, the oldest first.
+    closing: Vec<(Ticket, usize)>,
     /// Work that is given up when nobody waits for it.
     costly: HashMap<Ticket, Dropped>,
 }
@@ -291,7 +293,35 @@ impl Ops {
     /// Whether the program waits for something that needs no time of the clock, and that comes to an end.
     #[cfg(feature = "headless")]
     pub fn work_goes_on(&self) -> bool {
-        self.waiting.len() > self.frames.len() + crate::services::watch::waiting()
+        let without_end = self.closing.len() + crate::services::watch::waiting();
+        self.waiting.len() > self.frames.len() + without_end
+    }
+
+    /// The program waits until somebody wants to close this window.
+    pub fn add_closing(&mut self, op: *mut Op, window: usize) {
+        let ticket = self.add(op);
+        self.closing.push((ticket, window));
+    }
+
+    /// Whether something waits until somebody wants to close a window.
+    #[cfg(target_family = "wasm")]
+    pub fn is_kept_open(&self) -> bool {
+        !self.closing.is_empty()
+    }
+
+    /// Takes the calls of `window.closing()` in some of the windows, to answer them.
+    #[cfg(any(
+        feature = "desktop",
+        feature = "terminal",
+        feature = "headless",
+        feature = "test"
+    ))]
+    pub fn take_closing(&mut self, is_meant: impl Fn(usize) -> bool) -> Vec<Ticket> {
+        let all = std::mem::take(&mut self.closing);
+        let (told, others): (Vec<_>, Vec<_>) =
+            all.into_iter().partition(|(_, window)| is_meant(*window));
+        self.closing = others;
+        told.into_iter().map(|(ticket, _)| ticket).collect()
     }
 
     /// The tickets of everything that the program waits for, in no order.
@@ -359,6 +389,7 @@ pub extern "C" fn mos_op_dropped(op: *mut Op) {
         let ticket = rt.ops.tickets.remove(&op)?;
         rt.ops.waiting.remove(&ticket);
         rt.ops.frames.retain(|wait| wait.ticket != ticket);
+        rt.ops.closing.retain(|(other, _)| *other != ticket);
         if let Some(dropped) = rt.ops.costly.remove(&ticket) {
             dropped.0.store(true, Ordering::Relaxed);
         }

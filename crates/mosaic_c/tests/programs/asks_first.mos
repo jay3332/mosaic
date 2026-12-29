@@ -1,0 +1,27 @@
+//! What waits with `window.closing()` keeps the window open when somebody closes it. `asks_first.txt` is what the person does.
+
+component Form {
+  consume window
+  state asks = 0
+  mount {
+    while true {
+      await window.closing()
+      asks += 1
+      print("asked $asks")
+    }
+  }
+  Column {
+    Text("The form isn't saved")
+    if asks > 0 { Text("Close it all the same? $asks") }
+  }
+}
+
+component Main {
+  state is_open = true
+  Column(gap: 0px) {
+    Box(width: 100px, height: 50px, background: #336699, label: "open", on click => is_open = !is_open)
+    if is_open { Form() }
+  }
+}
+
+app Asks { window First { Main() } }

@@ -167,7 +167,11 @@ impl App for Program {
                 used
             }
             Event::CloseRequested => {
-                self.close(cx);
+                if !self.is_open || turns::may_close(0, false) {
+                    self.close(cx);
+                } else {
+                    cx.request_frame();
+                }
                 true
             }
         };
