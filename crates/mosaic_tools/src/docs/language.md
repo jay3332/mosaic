@@ -844,8 +844,10 @@ A text that people read, in every language of the program and with its plural fo
 component Folder {
   property title: Words
   property count: int
-  Heading(title)
-  Text("$count files")
+  Column {
+    Heading(title)
+    Text("$count files")
+  }
 }
 ```
 
