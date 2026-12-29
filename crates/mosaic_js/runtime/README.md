@@ -192,7 +192,8 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 | `enum` without payloads | number of the case |
 | other enums | `{ _tag, _0, _1, … }`. `Result` has the cases 0 `ok` and 1 `err`; `Load` 0 `loading`, 1 `failed`, 2 `ready` |
 | tuple | array |
-| `List`, `Map`, `Set` | `Array`, `Map`, `Set`. Keys that aren't primitive: `getBy setBy removeBy keysBy valuesBy insertBy setFrom` with a function that makes a text of a key, the same for equal ones. |
+| `Bytes`, which is `List<uint8>` | `Uint8Array`, see [Bytes](#bytes) |
+| other `List`, `Map`, `Set` | `Array`, `Map`, `Set`. Keys that aren't primitive: `getBy setBy removeBy keysBy valuesBy insertBy setFrom` with a function that makes a text of a key, the same for equal ones. |
 | `Color` | number `0xrrggbbaa`; `hex mix covered contrast oklch …` |
 | functions, events | functions |
 
@@ -215,6 +216,25 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 | enum | the name, or `'{"name":' + … + '}'` | `readCase(v, path, names)`; `readVariant(v, path, names, [, readSecond])` with a function for each case that has parts |
 
 A refinement type reads its base and then checks: `bad(path, message)` gives up. `encode` with `pretty` is `pretty(text)`. For a type that can contain itself it is `limited(text)`, which stops the program at more than 1,000 levels.
+
+### Bytes
+
+A `Uint8Array` takes a tenth of the memory of an array, is copied ten times faster, and goes to a worker, a file or `fetch` as it is. It can't grow, so `src/bytes.js` has two ways to make one longer. The generator chooses (`code/bytes.rs`):
+
+```js
+let out = noBytes, n = 0;                          // var out: Bytes = [], if a loop pushes to it and nothing else changes it in place
+out = room(out, n), out[n++] = b;                  // out.push(b)
+return cut(out, n);                                // return out. `out.count` is `n`, `out[i]` is `itemBefore(out, n, i)`
+
+data = pushByte(data, 1, b);                       // data.push(b) everywhere else: cells, fields, parameters
+data = insertByte(data, 1, b, i);                  // data.insert(b, at: i)
+data = dropByte(ownList(data, 1), i);              // data.remove(at: i)
+```
+
+- In the first way the variable is the whole buffer, and `n` says how much of it counts. What `cut` gave stays as it is, because nothing before the end is written again. So such a variable must not be changed by index.
+- In the second way the list is a view into a longer buffer, and each change of its length makes a new view, which takes the place of the old one. This takes about 50 ns, and an array about 10.
+- A view may be shorter than its buffer. Whoever gives one to somebody who looks at `buffer`, or who may keep it, copies it first: foreign functions get `slice()`.
+- **Lists of other numbers are arrays.** Reading them isn't faster as `Int32Array` or `Float64Array`, and making short ones takes several times longer: 20 numbers are copied in 31 ns as an array, and in about 280 as a typed one. Most lists of programs are short.
 
 ## 6. Ownership
 
@@ -340,7 +360,9 @@ serveWorks([work]);
 - `src/apart.js` is both sides. The generator says which works can leave (`code/apart.rs`): only data goes in and comes out, nothing of the page is reached, and there is something in it that can take a while. All others are `work(…)`. `app.js` has the functions too, because they run there if there can't be a worker.
 - `work.js` is a classic script beside `app.js`, and is loaded when the first work begins. Its address ends with a number for what is in it. Both scripts have the same short names for properties, so a page must never work with the script of another version: the worker compares the number with its own and ends if it is another one.
 - What goes in is made nobody's with `share`, as for all that keeps a value. Neither side changes it after that, so a copy can't be told from the original. `loosen` takes the owners out of values first, because the browser would copy them too.
-- Lists with more than 1,000 items go in pieces of about 1 ms, and the page does other things after 4 ms. A worker keeps these lists, and gets a number instead the next time. `crew._gone` tells it which ones it can forget.
+- Lists with more than 1,000 items go in pieces of about 1 ms, also those in fields of structs and in tuples (`takeLong`), and the page does other things after 4 ms. A worker keeps these lists, and gets a number instead the next time. `crew._gone` tells it which ones it can forget.
+- Pieces of lists of numbers are packed into an `Int32Array` or a `Float64Array`, which is handed over, and are arrays again on the other side. For floats the page needs a tenth of the time.
+- `Bytes` go as one block: a copy is made and handed over, as somebody in the page may still have the original. The way back is the same.
 - There are as many workers as processors but one, at least 2 and at most 8. They begin with the first work that finds none free, and end after 30 s without one.
 - A worker that can't do something says `0`, whatever the reason. Then the work runs in the page, once more, and stops there with the right words at the right place. If a worker never begins (a policy, an old browser, no file), there are none from then on. Nobody is told.
 - A cancelled work that runs may go on for a second, because another worker would need the lists again. Then its worker is ended.

@@ -94,6 +94,7 @@ impl<'a> Browser<'a> {
                     None => false,
                     Some(Kind::Error(own)) => *own == class || class == "Error",
                     Some(Kind::List(_)) => class == "Array",
+                    Some(Kind::Bytes(..)) => class == "Uint8Array",
                     Some(Kind::Map(_)) => class == "Map",
                     Some(Kind::Set(_)) => class == "Set",
                     Some(Kind::Plain) => false,
@@ -155,7 +156,7 @@ impl<'a> Browser<'a> {
             V::Big(n) => n.to_string().into(),
             V::Str(text) => text.clone(),
             V::Obj(o) => match &o.kind {
-                Kind::List(_) => self.join(v, ",")?.into(),
+                Kind::List(_) | Kind::Bytes(..) => self.join(v, ",")?.into(),
                 Kind::Regex(text) => text.as_str().into(),
                 Kind::Either(..) | Kind::Secret(_) => return self.text(&self.seen(v)?),
                 _ => return asks("an object as text"),
