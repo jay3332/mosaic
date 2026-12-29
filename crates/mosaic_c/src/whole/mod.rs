@@ -2,6 +2,7 @@
 //! windows, texts and pictures.
 
 mod card;
+mod device;
 mod library;
 
 use std::path::Path;
@@ -12,6 +13,7 @@ use mosaic_base::{Diagnostic, SourceMap, Span, Symbol};
 use mosaic_ir::{App, CompId, Fidelity, Optimize, Program, Window, intrinsics, mono, opt};
 
 pub use card::Card;
+pub use device::{ForDevice, translate_for_device};
 pub use library::{Front, Library};
 
 use crate::context::{Linked, Options, Renderer};

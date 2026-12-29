@@ -1,4 +1,9 @@
 // What a board brings. Everything else is the same on every chip.
+//
+// `mosaic build --target device` writes a folder with all of the C. The project of a board compiles every .c file in `program`, `device` and
+// `core/src`, as GNU C11 with -Idevice -Icore/include -ffp-contract=off -DMOS_CHUNK=1024. With -ffunction-sections and the linker's
+// --gc-sections, only what the program uses gets into the flash, and without them the linker asks for functions that nobody needs.
+// The project writes the functions `board_…` below, and calls `mcu_run`. `device/computer/board.c` is an example, for a computer.
 #ifndef MCU_BOARD_H
 #define MCU_BOARD_H
 

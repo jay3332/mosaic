@@ -171,7 +171,7 @@ static void text(const look *l, const char *p, const char *end, fx pen, int base
     if (left >= clip.x1) return;
     int from = clip.y0 > top ? clip.y0 - top : 0, to = clip.y1 - top < g->height ? clip.y1 - top : g->height;
     int x0 = clip.x0 > left ? clip.x0 - left : 0, x1 = clip.x1 - left < g->width ? clip.x1 - left : g->width;
-    const uint8_t *row = l->font->bits + g->at + from * ((g->width + 1) / 2);
+    const uint8_t *row = l->font->bits + g->at * 4 + from * ((g->width + 1) / 2);
     for (int y = from; y < to; y++, row += (g->width + 1) / 2) {
       uint16_t *at = pixels + (top + y - band.y0) * (band.x1 - band.x0) + (left - band.x0);
       for (int x = x0; x < x1; x++) {

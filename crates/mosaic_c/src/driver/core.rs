@@ -72,6 +72,11 @@ const WEB: &[(&str, &str)] = &[
     ),
 ];
 
+/// All files of the core, by their paths.
+pub(super) fn files() -> impl Iterator<Item = (&'static str, &'static str)> {
+    FILES.iter().copied()
+}
+
 /// The C files of the core.
 pub(super) fn sources() -> impl Iterator<Item = &'static str> {
     FILES
