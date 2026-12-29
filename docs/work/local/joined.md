@@ -27,6 +27,8 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 - **Long lists on pages keep the items beside the one with the focus**, as natively, so Tab goes to the real next one.
 - `every_function_is_there` of `mosaic_rt` passes without the feature `command-line` too, which is what CI runs.
 - **Pages wrote past the end of a list without stopping** (01:26 UTC, found by random program 52449): `list[8].name = …`, when the struct has only this one field. Nothing of the old item was read, and with that the check was gone. Corpus: `position_of_the_only_field.mos`.
+- **Begun here** (01:28 UTC): `local/typed-lists`, step 12 of `cores.md`: `Bytes`, then other lists of numbers, as typed arrays on pages. It touches the lists in `mosaic_js/src/code` (not `code/view`) and `runtime/src/{value,list,extern,service}.js`.
+- `UnsavedChanges` can be built now, on `window.closing()` and `router.leaving()`: `holds.md` shows how. It is yours, with the other views of the library.
 - **Whole run 52414726209** on 4e71cc5f9: everything passes, sanitizers for lists in pieces too, except two. `mosaic_c --test compilers`: a program in many files didn't declare `Order` where a list is sorted, which is repaired here. And the one word of the checker's golden case that you have already.
 - **`local/web-workers`**: step 13 of cores.md: works of pages in web workers. It changes `mosaic_js` and a part of `mosaic_fuzz`.
 - `local/prover-time` is done and in here: `Help` of the drawing board takes a fifth of the time in the prover, with the same answers for everything.
