@@ -64,8 +64,11 @@ pub(crate) fn words() -> Vec<String> {
 /// Who waits for something to be shown below the prompt, until it has its answer.
 static ASKED: Main<Cell<Option<Ticket>>> = Main::new(Cell::new(None));
 
-/// What was written while something is shown there, and whether it is a complaint. It comes after it.
-static HELD: Main<RefCell<Option<Vec<(String, bool)>>>> = Main::new(RefCell::new(None));
+/// Texts that were written, and whether each is a complaint.
+type Held = Vec<(String, bool)>;
+
+/// What was written while something is shown there. It comes after it.
+static HELD: Main<RefCell<Option<Held>>> = Main::new(RefCell::new(None));
 
 /// Whether something can be shown to somebody who can answer. The program was made with what that needs if it asks for it.
 pub(crate) fn can_show() -> bool {

@@ -11,7 +11,7 @@ Paths: crates/mosaic_scene/src/input, crates/mosaic_rt/src/{runtime.rs,services}
 - This branch has `local/service-generics` in it.
 
 - `blur` of what is around (76): if the view with the focus goes away, the views around it get no `blur` before the focus goes somewhere else. `focused` holds for none of them meanwhile, as in browsers.
-- `focus.is_typing` (169): whether a `TextInput` has the focus, a value that views can read. The scene tells its host (`Host::typing_changed`), before `focus` and `blur`. With several windows it is about the one that has the keyboard.
+- `focus.is_typing` (169): whether a `TextInput` has the focus, a value that views can read. The scene tells its host (`Host::typing_changed`), before `focus` and `blur`. With several windows it is about the one that has the keyboard. In C, `focus` is an instance since then, and `focus.to` looked for views in it, so it did nothing there (Try 52411557751). It asks the component that calls again.
 
 - `focus.back()` (43): to what had the focus last outside of the component that calls, also if that goes away in this turn. The scene and the runtime of pages remember the last 32 views.
 - After `focus.to`, native programs and the interpreter showed the ring also when a pointer was used last. Now it is as the specification says.
