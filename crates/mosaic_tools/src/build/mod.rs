@@ -432,8 +432,7 @@ fn targets(
         let found = found.ok_or_else(|| {
             Failure::usage(format!("programs can't be built for `{wanted}` here"))
         })?;
-        // The checker doesn't know this name yet, so no app can have it among its `targets`.
-        if !has(found) && found != "device" {
+        if !has(found) {
             return Err(
                 Failure::usage(format!("the app isn't made for `{found}`")).hint(format!(
                     "Its `targets` are {}. Add `{found}` if it should run there.",
@@ -444,7 +443,9 @@ fn targets(
         return Ok((vec![found], Vec::new()));
     }
     let is_built = |target: &&str| {
-        has(target) && (is_usual(target) || named.contains(target) && has_tools(target))
+        has(target)
+            && (is_usual(target)
+                || named.contains(target) && (**target == "device" || has_tools(target)))
     };
     let found: Vec<&'static str> = can.filter(is_built).collect();
     if found.is_empty() {
@@ -674,5 +675,7 @@ mod tests {
         );
         let other = targets(&["terminal"], Some("web"), yes).expect_err("not for the web");
         assert_eq!(other.message, "the app isn't made for `web`");
+        let (chip, rest) = targets(&["web", "device"], None, no).expect("both");
+        assert_eq!((chip, rest), (vec!["web", "device"], Vec::new()));
     }
 }
