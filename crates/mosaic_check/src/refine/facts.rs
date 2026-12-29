@@ -47,15 +47,6 @@ pub struct NewCount {
     moved: Moved,
 }
 
-/// Why a fact from before some code doesn't hold there.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Ended {
-    /// The code runs again after what it changes itself.
-    InLoop,
-    /// Something was checked later that runs before the code.
-    Before,
-}
-
 /// The facts at a place in the program, which is the environment of the rules in chapter 4 of the specification.
 ///
 /// Cloning is cheap: a fact is a few numbers.
@@ -256,7 +247,6 @@ impl Facts {
         old: &Facts,
         changed: &[Part],
         states: bool,
-        why: Ended,
     ) -> Option<Term> {
         let mut gone = None;
         let changed_in = |known: Known| match known {
@@ -283,10 +273,7 @@ impl Facts {
                         }
                         from = terms.origin(number);
                     };
-                    let ended = from.and_then(|from| changed_in(from.known));
-                    // A loop changes the list like this each time. In front of the code, nobody knows which of two changes comes first.
-                    let is_open = why == Ended::Before;
-                    ended.or_else(|| is_open.then(|| changed_in(fact.known)).flatten())
+                    from.and_then(|from| changed_in(from.known))
                 }
             };
             gone = gone.or(ended);

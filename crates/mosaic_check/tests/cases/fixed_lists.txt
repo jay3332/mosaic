@@ -307,3 +307,37 @@ func wrong(xs: int[2], n: int) -> int {
   }
   return sum
 }
+
+## what an argument has shown, and one that is checked later changes
+type One = int where self == 1
+type Filled = List<int> where self.count > 0
+func is_one(n: One) -> int = n
+func same(n: int) -> int = n
+func size(xs: List<int>) -> int = xs.count
+func three(xs: int[3]) -> int = xs.count
+func filled(xs: Filled) -> int = xs.count
+func last<T>(a: T, b: T) -> T = b
+func last_of<T>(a: T, b: T, c: T) -> T = c
+func less(mutating n: int) { n = 7 }
+func numbers(start: int, b: bool) -> int {
+  var n = start
+  return last_of(if n == 1 { same(n) } else { return 0 }, if b { less(&n); 1 } else { 2 }, is_one(n))
+}
+func lists(start: List<int>, b: bool) -> int {
+  var ys = start
+  return last_of(if ys.count == 3 { same(5) } else { return 0 }, if b { ys.pop(); 1 } else { 2 }, three(ys))
+}
+func two_lists(mutating zs: List<int>, second: List<int>, b: bool) -> int {
+  var ws = second
+  return last_of(
+    if zs.count > 0 { size(zs) } else { return 0 },
+    if b { zs.pop(); 1 } else { 2 },
+    if b { ws.append(zs); zs.push(1); filled(ws) } else { size(ws) },
+  )
+}
+func right(start: int, first: List<int>, b: bool) -> int {
+  var n = start
+  var ys = first
+  let one = last(if b { less(&n); 1 } else { 2 }, if n == 1 { is_one(n) } else { 0 + same(n) })
+  return one + last(if b { ys.pop(); 1 } else { 2 }, if b { ys.push(1); filled(ys) } else { size(ys) })
+}
