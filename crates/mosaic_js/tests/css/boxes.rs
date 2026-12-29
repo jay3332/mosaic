@@ -70,6 +70,13 @@ fn tree(seed: u64) -> Arena {
     arena
 }
 
+/// The views as they are in the document.
+fn in_order(arena: &Arena, id: u32) -> Vec<u32> {
+    let children = arena.nodes[id as usize].children.iter();
+    let inside = children.flat_map(|&child| in_order(arena, child));
+    std::iter::once(id).chain(inside).collect()
+}
+
 /// How high a line of a field is.
 const LINE: f32 = 20.0;
 
@@ -139,7 +146,7 @@ fn boxes_are_where_the_engine_puts_them() {
             gaps.push(around);
         }
         let options = Options {
-            is_readable: start % 100 == 0,
+            is_readable: true,
             can_mirror: true,
             ..Options::default()
         };
@@ -161,7 +168,14 @@ fn boxes_are_where_the_engine_puts_them() {
                 )
             });
             let windows = expected::windows(arena, &sizes, gaps[i], rtl, rng);
-            all.push(format!("{{\"seed\":{seed},\"windows\":{windows}}}"));
+            let said: Vec<String> = in_order(arena, 0)
+                .iter()
+                .map(|id| format!("\"{}\"", style::said(&arena.nodes[*id as usize])))
+                .collect();
+            let said = said.join(",");
+            all.push(format!(
+                "{{\"seed\":{seed},\"windows\":{windows},\"said\":[{said}]}}"
+            ));
         }
         let all = all.join(",");
         html += &format!("<script type=\"application/json\" id=\"expected\">[{all}]</script>\n");

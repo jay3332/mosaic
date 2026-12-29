@@ -40,9 +40,39 @@ env:
   RUST_MIN_STACK: 16777216
 
 jobs:
+  # Temporary: the two tests that this branch repairs.
+  trial:
+    if: ${{ inputs.crates == 'trial' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: try
+          save-if: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld libegl1 libgl1-mesa-dri
+          npm install --no-save --prefix crates/mosaic_js playwright
+          npx --prefix crates/mosaic_js playwright install --with-deps chromium firefox webkit
+          echo "MOSAIC_BROWSER=1" >> "$GITHUB_ENV"
+      - run: node crates/mosaic_js/tests/trial/spaces.mjs
+      - if: always()
+        run: MOSAIC_SHOW=400 cargo test -p mosaic_js --test css boxes
+      - if: always()
+        run: cargo test -p mosaic_js --test looks marks
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pictures
+          path: target/tmp/app_dev/marks/**/*.png
+          retention-days: 3
   test:
     name: Test what was asked for
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test ') }}
+    if: ${{ inputs.crates != 'trial' && github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test ') }}
     runs-on: ${{ inputs.system || 'ubuntu-latest' }}
     # For the job, so that a push that asks for nothing doesn't end a run of the one before. Runs for other crates go on beside it.
     concurrency:
