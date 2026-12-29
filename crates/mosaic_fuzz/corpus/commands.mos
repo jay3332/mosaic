@@ -1,0 +1,58 @@
+// Chapter 13, "Commands": which command a key belongs to, while views and commands come and go, and what runs once.
+
+component App {
+  state on = true
+  state row = 0
+  state off = false
+  state count = 0
+  computed add =
+    Command("Add", keys: Shortcut("j"), more_keys: [Shortcut.key(.f8)], disabled: off, run: () => count += 1)
+  Column(commands: [add, Command("Last", keys: Shortcut("l"), run: () => print("last"))]) {
+    if on { Box(commands: [named("first", "l")]) }
+    for n in [1, 2, 3] key n {
+      Row(label: "row $n", on click => row = n) {
+        Text("$n")
+        Button(command: named("take $n", "l")) { "take $n" }
+      }
+    }
+    Button(command: add, on click => print("clicked"))
+    Button(command: if on { named("maybe", "m") } else { none }) { "maybe" }
+    Button(on click => on = !on) { "switch" }
+    Button(on click => off = !off) { "off" }
+    Text("$count $row", id: "said")
+  }
+
+  func named(title: string, letter: string) -> Command =
+    Command(title, keys: Shortcut(letter), run: () => print(title))
+}
+
+test "script" {
+  let view = render App()
+  let said = view.by_id("said")
+  view.shortcut("l")
+  view.find(.button, "row 2").focus()
+  view.shortcut("l")
+  view.find(.button, "switch").click()
+  view.shortcut("l")
+  view.shortcut("m")
+  print("${view.find(.button, "maybe").disabled}")
+  view.find(.button, "row 3").focus()
+  view.shortcut("l")
+  view.shortcut("j")
+  view.press(.f8)
+  view.find(.button, "Add").click()
+  print(said.text)
+  view.find(.button, "off").click()
+  view.shortcut("j")
+  print(said.text)
+}
+
+// prints "first"
+// prints "take 2"
+// prints "last"
+// prints "true"
+// prints "take 3"
+// prints "clicked"
+// prints "3 0"
+// prints "3 0"
+// ends

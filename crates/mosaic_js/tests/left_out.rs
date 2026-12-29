@@ -663,3 +663,30 @@ fn only_what_carries_has_the_code_for_it() {
     }
     assert!(has(&tree("on move(id, _, _) => names = [id]"), "carrying"));
 }
+
+/// A program without commands doesn't look at keys for them, and one whose command is always `none` is such a program.
+#[test]
+fn only_commands_have_the_code_for_them() {
+    let shown = |views: &str| {
+        let output = build(&format!(
+            "component Main {{\n state count = 0\n computed add = Command(\"Add\", keys: Shortcut(\"j\"), run: () => count += 1)\n {views}\n}}"
+        ));
+        ["hearKeys", "onCommandKey", "onCommandPress"].map(|name| has(&output, name))
+    };
+    for (views, there) in [
+        ("Button(on click => add.run()) { \"$count\" }", false),
+        (
+            "Button(command: none, on click => count += 1) { \"$count\" }",
+            false,
+        ),
+        (
+            "Row(command: none, on click => count += 1) { \"$count\" }",
+            false,
+        ),
+        ("Row(on key(k) => k.shortcut(\"j\")) { \"$count\" }", false),
+        ("Button(command: add) { \"$count\" }", true),
+        ("Row(commands: [add]) { \"$count\" }", true),
+    ] {
+        assert_eq!(shown(views), [there; 3], "{views}");
+    }
+}

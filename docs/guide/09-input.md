@@ -254,6 +254,29 @@ export component App {
 
 ![Three titles below each other, the first one on a blue ground, and a small gray line about keys](book-keys.png)
 
+Something that has a name, a button and a shortcut is a **command**. Write it once, and give it to the button. The button then has its text, runs it, hears its keys, and can't be pressed while the command is `disabled`:
+
+```mosaic
+export component Note {
+  state text = ""
+  state saved = ""
+  computed save = Command("Save", keys: Shortcut("s"), disabled: text == saved, run: () => saved = text)
+  computed clear = Command("Clear", keys: Shortcut.key(.f8), run: () => text = "")
+
+  Column(gap: space.md, commands: [clear]) {
+    TextField(text, label: "Note", on change(new) => text = new)
+    Button(command: save)
+    Text("Saved: $saved")
+  }
+}
+```
+
+Ctrl+S now works wherever the focus is, also while somebody types in the field. A click on the button leaves the focus there, so one can go on typing. `clear` has no button. `commands: [clear]` lets its keys be heard as long as the view is there.
+
+A button in a list has the same shortcut in each row. So if the row itself can have the focus, for example because it has an `on click`, only the row with the focus hears the keys. That is how `Shortcut.types("e")` archives the mail that somebody has gone to with the arrows.
+
+`IconButton` and `MenuItem` take a `command` too, and `CommandPalette` a list of them. The entries of a menu are only there while it is open. So give their commands to `commands` as well.
+
 - `k.types("b")` asks for a letter alone, without Command or Control. A handler around a field gets a letter before it is typed. If it answers `true` to `k.types("b")`, nobody can write a "b" in that field. Use a `k.shortcut(…)` there.
 - A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there.
 - `focus_group: .vertical` on a container makes a list one stop for Tab, and the arrow keys go through what is inside. Menus and tabs of the library do that. For tiles in rows and columns, take `.both`: then each arrow goes where it points.

@@ -58,7 +58,7 @@ export const listen = () => {
   }).forEach(([type, f]) => on(type, f));
   document.addEventListener('click', m.onClickOutside, true);
   document.addEventListener('pointerdown', m.onPointed, true);
-  on('keydown', m.onScrollKey), on('mousedown', m.onPressed);
+  on('keydown', m.onScrollKey), on('mousedown', m.onPressed), on('keydown', m.onCommandKey), on('mousedown', m.onCommandPress);
   on('keyup', m.onKeyUp), on('focusin', m.onKeysMoved), on('focusout', m.onKeysMoved), on('focusin', m.onGroupFocus);
   addEventListener('resize', m.placeLayers), addEventListener('blur', m.onWindowLeft);
 };

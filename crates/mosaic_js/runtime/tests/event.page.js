@@ -563,3 +563,32 @@ test('live texts are announced', async () => {
   page(`<p>Saved</p>`, o => m.announce(o._n, false));
   await pause(100), same([document.querySelector('#say-polite').textContent, document.querySelector('#say-polite').ariaLive], ['Saved', 'polite']);
 });
+test('commands: the nearest to the focus, then the order of the page', async () => {
+  listen();
+  const fits = (word, key) => k => (log.push(word), k.$base === key);
+  let field, row;
+  const stage = page(`<div id=a><input id=f><div id=r tabindex=0 ${size}><i id=b>b</i></div><i id=c>c</i><i id=d>d</i></div>`, (o, find) => {
+    field = find('#f'), row = find('#r');
+    m.hearKeys(find('#a'), fits('a', 'q')), m.hearKeys(find('#b'), fits('b', 'k')), m.hearKeys(find('#c'), fits('c', 'k')), m.hearKeys(find('#d'), fits('d', 'x'));
+  });
+  await input('press', 'Control+k'), same(taken(), ['a', 'c']);
+  row.focus(), await input('press', 'Control+k'), same(taken(), ['b']);
+  await input('press', 'Control+q'), same(taken(), ['b', 'a']);
+  field.focus(), await input('press', 'k'), same([taken(), field.value], [[], 'k']);
+  await input('press', 'Control+k'), same(taken(), ['a', 'c']);
+  // The field cuts what is chosen.
+  await input('press', 'Control+x'), same(taken(), []);
+  stage.querySelector('#a').ariaDisabled = 'true', row.focus(), await input('press', 'Control+k'), same(taken(), []);
+});
+test('a press on a view with a command leaves the focus in a field', async () => {
+  listen();
+  let field, save, other;
+  page(`<div><input id=f><button id=s>Save</button><button id=o>Other</button></div>`, (o, find) => {
+    field = find('#f'), save = find('#s'), other = find('#o'), save._click = say('save'), other._click = say('other'), field._blur = say('blur');
+    m.setKeys(save, 'Mod+Alt+S');
+  });
+  same(['Control+Alt+S', 'Meta+Alt+S'].includes(save.getAttribute('aria-keyshortcuts')), true);
+  field.focus(), await click(save), same([taken(), document.activeElement === field], [['save'], true]);
+  m.setKeys(save, undefined), same(save.hasAttribute('aria-keyshortcuts'), false);
+  await click(other), same([taken(), document.activeElement === other], [['blur', 'other'], true]);
+});

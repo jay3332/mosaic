@@ -1,0 +1,157 @@
+## commands of views
+component Editor {
+  property more: List<Command> = []
+  state text = ""
+  state is_off = false
+  state is_open = false
+  state found: Command? = none
+  computed save = Command("Save", icon: .check, keys: Shortcut("s"), disabled: text == "", run: () => text = "")
+  let find = Command("Find", keys: Shortcut.types("/"), run: () => print("find"))
+  Column(commands: [find, save]) {
+    TextInput(text, label: "Text", on change(new) => text = new)
+    Button(command: save)
+    Button("Save it", command: save, disabled: is_off, on click => print("saved"))
+    Button(command: found) { "Found" }
+    IconButton(command: save)
+    Row(command: save, commands: more) { "a row" }
+    Box(command: if is_off { none } else { save }, label: "box", size: 40px)
+    Own(command: save, commands: [find])
+    Button(on click => is_open = true) {
+      "Edit"
+      if is_open {
+        Menu(on close => is_open = false) {
+          MenuItem(command: save)
+          MenuItem("Find it", command: find, on click => print("found"))
+        }
+      }
+    }
+  }
+}
+component Own { Box(size: 40px, label: "own") }
+
+## what isn't a command
+component Main {
+  state count = 0
+  let add = Command("Add", keys: Shortcut("j"), run: () => count += 1)
+  Column {
+    Button("a", command: "add")
+    Button("b", command: () => count += 1)
+    Row(commands: add) { "c" }
+    Row(commands: ["d"]) { "$count" }
+    Row(command: Shortcut("j")) { "e" }
+    Row(command: add, command: add) { "f" }
+  }
+}
+
+## names from a command, which has to be there
+component Main {
+  state add: Command? = none
+  Column {
+    Button()
+    Button(command: add)
+    IconButton()
+    IconButton(icon: .plus)
+    MenuItem()
+    MenuItem(command: add)
+  }
+}
+
+## an event for a shortcut
+component Main {
+  state count = 0
+  Column(on shortcut(k) => count += 1) { "$count" }
+}
+component Other {
+  state count = 0
+  Column(shortcut: "j", hotkey: "j") { "$count" }
+}
+
+## handlers that only run a command
+struct Tools { save: Command; find: Command }
+let quit = Command("Quit", run: () => print("quit"))
+component Main {
+  property tools: Tools
+  property all: List<Command> = []
+  state count = 0
+  computed add = Command("Add", run: () => count += 1)
+  Column {
+    Button("a", on click => add.run())
+    Button("b", on click { add.run() })
+    Button("c", on click => tools.save.run())
+    Button("d", on click => quit.run())
+    Button("e", on click => all[0].run())
+    Row(on click => add.run()) { "$count" }
+    Button("f", on click { add.run(); print("more") })
+    Button("g", command: tools.find, on click => add.run())
+    Row(command: tools.find, on click => add.run()) { "h" }
+    for tool in all key tool.title { Button(tool.title, on click => tool.run()) }
+  }
+}
+
+## commands that are only in a menu
+component Main {
+  state is_open = false
+  state count = 0
+  computed add = Command("Add", keys: Shortcut("j"), run: () => count += 1)
+  computed clear = Command("Clear", keys: Shortcut("l"), run: () => count = 0)
+  computed plain = Command("Plain", run: () => count = 0)
+  let also = Command("Also", keys: Shortcut("i"), run: () => print("also"))
+  Column {
+    Button(command: clear)
+    Button(on click => is_open = true) {
+      "Edit $count"
+      if is_open {
+        Menu(on close => is_open = false) {
+          MenuItem(command: add)
+          MenuItem(command: clear)
+          MenuItem(command: plain)
+          MenuItem(command: also)
+        }
+      }
+    }
+  }
+}
+
+## the same keys in one list
+let first = Command("First", keys: Shortcut("j"), run: () => print("1"))
+let second = Command("Second", keys: Shortcut("k"), more_keys: [Shortcut("j")], run: () => print("2"))
+let third = Command("Third", keys: Shortcut("j", shift: true), run: () => print("3"))
+component Main {
+  property is_mac: bool = false
+  Column(commands: [first, second, third]) {
+    Row(commands: [second]) { "a" }
+    Row(commands: [Command("In place", keys: Shortcut.key(.f5), run: () => print("4")), Command("Too", keys: Shortcut.key(.f5), run: () => print("5"))]) { "b" }
+    Row(commands: [Command("Unknown", keys: if is_mac { Shortcut("j") } else { Shortcut("k") }, run: () => print("6")), first]) { "c" }
+  }
+}
+
+## keys that a browser has
+component Main {
+  state count = 0
+  computed add = Command("New", keys: Shortcut("n"), run: () => count += 1)
+  computed quit = Command("Quit", keys: Shortcut("q"), more_keys: [Shortcut("w")], run: () => count = 0)
+  computed other = Command("Other", keys: Shortcut("n", shift: true), more_keys: [Shortcut.types("n")], run: () => count = 0)
+  Column(commands: [add, quit, other]) {
+    Button(command: add)
+    "$count"
+  }
+}
+app Counter {
+  targets { web }
+  window Main(title: "Counter") { Main() }
+}
+
+## keys that no browser has where the app names none
+component Main {
+  state count = 0
+  computed add = Command("New", keys: Shortcut("n"), run: () => count += 1)
+  Button(command: add) { "$count" }
+}
+app Counter { window Main(title: "Counter") { Main() } }
+
+## a command beside something that is dragged
+component Main {
+  state at = 0px
+  computed on = Command("On", keys: Shortcut.key(.f6), run: () => at += 8px)
+  Box(size: 40px, offset_x: at, focusable: true, commands: [on], on drag(d) => at += d.delta.x)
+}
