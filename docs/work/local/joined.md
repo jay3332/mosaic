@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-29 00:05 UTC
+Updated: 2026-12-29 00:50 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -17,7 +17,7 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 
 ### Being done here now, so please don't begin these
 
-- **`local/pieces`**: step 14 of [cores.md](../../design/cores.md): loops of works that only add to a list (`map`, `filter`, `compact_map`, `flat_map`) and `sorted_with` run on several threads. It changes `mosaic_c`, `work.c`, `list.c` and `foreign.rs`, and nothing in `std`: native programs sort with a function of the core instead of the library's source, with the same comparisons in the same order. `MOS_INTERFACE` is 26 there. Leaving works that nobody waits for comes after it.
+- `local/pieces` is in here, step 14 of [cores.md](../../design/cores.md), and waits for the sanitizers of GitHub: loops of works that only add to a list (`map`, `filter`, `compact_map`, `flat_map`) and sorts run on several threads. All native programs sort with a function of the core now, with the same comparisons in the same order. Nothing in `std` changed. `MOS_INTERFACE` is 26.
 - `local/build-progress` is done and in here, with its own report. `--quiet` (`-q`) is a new option of all commands.
 - **`local/holds`**: your two questions. A `Scroll` with `position: bind place` tells its place at the start too, in all runtimes, and what `UnsavedChanges` needs (`window.holds(true)` or the like: shell, `beforeunload`, router, tests), with `MOS_INTERFACE` 27. The view `UnsavedChanges` itself is yours, when that is there.
 - **`local/web-workers`**: step 13 of cores.md: works of pages in web workers. It changes `mosaic_js` and a part of `mosaic_fuzz`.
