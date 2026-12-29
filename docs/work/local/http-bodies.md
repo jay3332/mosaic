@@ -57,7 +57,7 @@ Before the review:
 
 ## Questions
 
-For the owner to see. These requests worked before, and are an `HttpError.failed` now:
+For the owner to see. These requests worked before on at least one target, and are an `HttpError.failed` now:
 
 - An answer of more than 100 MB after unpacking. `Request(max_size: 500mb)` allows more; `http.get` and `http.post` have no such parameter.
 - A request with one of the headers of number 3, such as `Host` or `Content-Length`, or with one header in two spellings.
