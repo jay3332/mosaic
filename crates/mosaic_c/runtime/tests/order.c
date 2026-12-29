@@ -754,7 +754,7 @@ typedef struct I_undo_fn { struct Fn_void_data fn; I_Editor *self; } I_undo_fn;
 static void I_undo_call(const struct Fn_void_data *fn) { I_Editor_undo(((const I_undo_fn *)fn)->self); }
 static void I_undo_drop(void *fn) { mos_frame_drop(&((I_undo_fn *)fn)->self->inst.frame); }
 static void I_undo_visit(const void *fn, mos_visitor *v) { mos_see(v, ((const I_undo_fn *)fn)->self, mos_frame_visit); }
-static const mos_fn_kind I_undo_kind = {sizeof(I_undo_fn), I_undo_drop, I_undo_visit};
+static const mos_fn_kind I_undo_kind = {sizeof(I_undo_fn), I_undo_drop, I_undo_visit MOS_FN_MARK(NULL)};
 static bool I_Editor_watch(mos_inst *i) {
   I_Editor *self = (I_Editor *)i;
   if (self->undone == self->undone_seen) return false;

@@ -89,7 +89,7 @@ What is largest in it
   src/main.mos                     215 B
 ```
 
-With a size such as `--max-script 12.5kB`, a script may be there, but not a larger one. `max_script = "12.5 kB"` in `mosaic.toml` does the same for every build, so you notice the day on which a script grows. `--explain-size` says what the script consists of, and what in your program or in the library asks for each part.
+With a size such as `--max-script 12.5kB`, a script may be there, but not a larger one. `max_script = "12.5 kB"` in `mosaic.toml` does the same for every build, so you notice the day on which a script grows. `--explain-size` says what the script consists of, and what in your program or in the library asks for each part. `work.js`, which programs with `in_background` have, doesn't count: a page loads it only when the first such work begins.
 
 Programs are fast without much thought, because only what depends on a change is done again. If something is slow anyway:
 

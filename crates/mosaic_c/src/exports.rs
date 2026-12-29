@@ -144,7 +144,16 @@ impl Exports {
     pub(crate) fn reserved(&self, program: &Program) -> Vec<String> {
         let names = self.names(program).into_iter().map(|(name, _)| name);
         let structs = program.structs.iter().map(|of| self.name_of(of.name));
-        names.chain(structs).collect()
+        let enums = program.enums.iter().flat_map(|of| {
+            let name = self.name_of(of.name);
+            let cases = of.cases.iter();
+            let mut all: Vec<String> = cases
+                .map(|case| format!("{name}_{}", snake(case.name.as_str())).to_uppercase())
+                .collect();
+            all.push(name);
+            all
+        });
+        names.chain(structs).chain(enums).collect()
     }
 
     /// Two exports with one name.

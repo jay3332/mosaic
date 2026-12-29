@@ -338,6 +338,10 @@ impl Layouts {
     pub fn enum_name(&self, of: EnumId) -> &str {
         &self.enums[of].0
     }
+    /// Whether its values are functions.
+    pub fn is_function(&self, ty: TyId) -> bool {
+        matches!(self.get(ty).repr, Repr::Fn { .. })
+    }
     /// The constant for a case, as in `SHAPE_CIRCLE`.
     pub fn case_name(&self, of: EnumId, case: u32) -> &str {
         &self.enums[of].1[case as usize]

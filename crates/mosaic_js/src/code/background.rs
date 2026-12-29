@@ -1,4 +1,4 @@
-//! Work in the background, in place: `runtime/src/work.js` runs it in a turn of its own.
+//! Work in the background: `runtime/src/work.js` runs it in a turn of its own, and [`super::apart`] says which works run in a worker.
 
 use mosaic_ir::{CellId, CompId, Expr, FuncId, LoadText, OUTDATED_FOR, Program, ServiceId};
 
@@ -29,6 +29,9 @@ pub(super) fn cells_of_test_clock(program: &Program) -> Vec<(CompId, CellId)> {
 impl<'p> Gen<'p> {
     /// The steps of a work, which hasn't begun: `work(() => …)`.
     pub(super) fn work(&mut self, id: FuncId, captures: &'p [Expr]) -> js::Expr {
+        if let Some(steps) = self.work_apart(id, captures) {
+            return steps;
+        }
         let func = self.kept_function(id, captures);
         if self.options.entry == Entry::Tests {
             let clock = self.clock_of_test();

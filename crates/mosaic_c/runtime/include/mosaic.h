@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 25 // changes whenever something here changes
+#define MOS_INTERFACE 26 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -470,6 +470,16 @@ typedef struct mos_work {
 void mos_work_start(mos_op *op, mos_work *work);
 void mos_background_start(mos_op *op, mos_work *work); // for work of the program itself: as many at once as there are processors but one, in their order
 void mos_work_wait(uint64_t line); // until none of those that were started has this number, or any number for 0
+
+// Something that several threads do together, in pieces. It is over when the thread that began it says so.
+typedef struct mos_help {
+  bool (*run)(struct mos_help *help); // on each thread that comes: does pieces. True when none are left, false when it goes because a work needs the thread
+} mos_help;
+void mos_help_start(mos_help *help, uint32_t most); // lets up to so many come, now or as soon as they have nothing else to do
+void mos_help_end(mos_help *help);                  // nobody comes any more: waits for those that are there
+bool mos_help_stays(void);                          // no work waits for a thread
+uint64_t mos_help_time(void);                       // in ns, from any start
+
 void mos_work_post(mos_work *work); // from every thread: only calls `done` here later, with null for `op`
 
 // Unicode, for text that isn't ASCII ------------------------------------------------------------------------------------

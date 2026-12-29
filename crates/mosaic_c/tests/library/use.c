@@ -1,6 +1,7 @@
 // A program in C with a library that is written in Mosaic. What it prints is compared with music.txt.
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "music.h"
@@ -95,6 +96,152 @@ static void instance(void) {
   CHECK(second == NULL && times == 3);
 }
 
+static void looked(void *context, const char *text) {
+  // The program is in the middle of something, so nothing can be asked of the scene, and nothing breaks.
+  mosaic_view *view = *(mosaic_view **)context;
+  mosaic_tree tree;
+  float width = 1, height = 1;
+  mosaic_natural(view, &width, &height);
+  CHECK(width == 0 && height == 0 && !mosaic_access(view, &tree) && tree.count >= 4);
+  CHECK(mosaic_text_field(view, NULL) && !mosaic_key(view, "tab"));
+  printf("looks for %s\n", text);
+}
+
+static const mosaic_item *item_with(const mosaic_tree *tree, const char *role) {
+  for (size_t i = 0; i < tree->count; i++)
+    if (!strcmp(tree->items[i].role, role)) return &tree->items[i];
+  printf("there is no %s\n", role);
+  exit(1);
+}
+
+// The keyboard goes in and out, an input method writes, and assistive technology reads and presses.
+static void finding(void) {
+  finder *it = finder_new();
+  mosaic_view *view = finder_view(it);
+  finder_on_look(it, looked, &view);
+  float width = 1, height = 1;
+  mosaic_natural(view, &width, &height);
+  CHECK(width == 0 && height == 0);
+  mosaic_resize(view, 400, 300, 1);
+  CHECK(mosaic_frame(view));
+  mosaic_natural(view, &width, &height);
+  CHECK(width == 216 && height > 60 && height < 300);
+
+  // Only the field can have the focus.
+  mosaic_focus(view, true);
+  mosaic_field field;
+  CHECK(!mosaic_text_field(view, &field));
+  CHECK(mosaic_key(view, "tab") && mosaic_frame(view));
+  CHECK(mosaic_text_field(view, &field) && mosaic_text_field(view, NULL));
+  CHECK(!mosaic_key(view, "tab") && mosaic_frame(view) && !mosaic_text_field(view, NULL));
+  CHECK(mosaic_key(view, "shift+tab") && mosaic_frame(view) && mosaic_text_field(view, &field));
+  CHECK(!strcmp(field.kind, "search") && !*field.text && !field.multiline);
+
+  mosaic_compose(view, "n", 1, 1);
+  mosaic_frame(view);
+  CHECK(mosaic_text_field(view, &field) && !*field.text);
+  mosaic_type(view, "na\xC3\xAFve");
+  mosaic_frame(view);
+  CHECK(mosaic_text_field(view, &field) && !strcmp(field.text, "na\xC3\xAFve") && field.from == 5 && field.to == 5);
+  CHECK(field.height > 5 && field.x > 10);
+  mosaic_replace(view, 2, 3, "i");
+  mosaic_select(view, 0, 2);
+  mosaic_frame(view);
+  CHECK(mosaic_text_field(view, &field) && !strcmp(field.text, "naive") && field.from == 0 && field.to == 2);
+
+  mosaic_tree tree;
+  CHECK(mosaic_access(view, &tree) && tree.count >= 4 && !tree.items[0].parent);
+  CHECK(!mosaic_access(view, &tree) && tree.count >= 4 && !tree.said);
+  const mosaic_item *text = item_with(&tree, "search_field"), *loud = item_with(&tree, "slider");
+  CHECK(!strcmp(text->label, "Song") && !strcmp(text->value, "naive") && !strcmp(text->kind, "search"));
+  CHECK(tree.focus == text->id && text->from == 0 && text->to == 2 && !text->has_range);
+  CHECK(loud->has_range && loud->now == 3 && loud->max == 10 && loud->width == 200 && loud->checked == -1);
+  uint64_t button = item_with(&tree, "button")->id, song = text->id;
+  CHECK(item_with(&tree, "button")->actions & MOSAIC_PRESS);
+  CHECK(mosaic_assist(view, button, MOSAIC_PRESS, NULL));
+  CHECK(!mosaic_assist(view, song, MOSAIC_SET_TEXT, NULL) && !mosaic_assist(view, 0, MOSAIC_PRESS, NULL));
+  CHECK(!mosaic_assist(view, button, 3, NULL));
+  CHECK(mosaic_assist(view, song, MOSAIC_SET_TEXT, ""));
+  mosaic_frame(view);
+  CHECK(mosaic_access(view, &tree) && item_with(&tree, "button")->disabled && !*item_with(&tree, "search_field")->value);
+  CHECK(!mosaic_access(view, NULL));
+  CHECK(mosaic_access(view, &tree));
+
+  CHECK(!strcmp(mosaic_cursor(view), "arrow"));
+  mosaic_pointer(view, MOSAIC_MOVE, 60, field.y + field.height / 2, MOSAIC_MOUSE, 0, MOSAIC_PRIMARY, 0);
+  CHECK(!strcmp(mosaic_cursor(view), "text"));
+  finder *late = finder_new();
+  view = finder_view(late);
+  CHECK(!mosaic_text_field(view, NULL) && !strcmp(mosaic_cursor(view), "arrow"));
+  mosaic_frame(view);
+  CHECK(mosaic_access(view, &tree) && tree.count >= 4);
+  mosaic_end();
+  mosaic_natural(view, &width, &height);
+  CHECK(width == 0 && !mosaic_access(view, &tree) && !tree.count && !tree.said);
+  CHECK(!mosaic_assist(view, button, MOSAIC_PRESS, NULL));
+  finder_free(late);
+  finder_free(it);
+}
+
+static void chosen(void *context, const char *const *names, size_t names_count, const music_place *places, size_t places_count, music_kind kind,
+                   const music_kind *maybe, const int32_t *limit, const music_place *at, music_entry first) {
+  (void)context;
+  for (size_t i = 0; i < names_count; i++) printf("[%s]", names[i]);
+  for (size_t i = 0; i < places_count; i++) printf("(%s %g %g)", places[i].name, places[i].x, places[i].y);
+  printf(" %d %d %d %s %s %d %d\n", kind, maybe ? (int)*maybe : -1, limit ? *limit : -1, at ? at->name : "nowhere", first.name, first.kind,
+         first.stars ? *first.stars : -1);
+}
+
+static void values(void) {
+  CHECK(music_next(MUSIC_KIND_LIVE_SET) == MUSIC_KIND_TALK && music_next(MUSIC_KIND_TALK) == MUSIC_KIND_SONG);
+  int32_t many = 40, too_many = 101;
+  music_entry entries[] = {{"one", MUSIC_KIND_SONG, &many}, {"two", MUSIC_KIND_LIVE_SET, NULL}, {"three", MUSIC_KIND_TALK, &many}};
+  CHECK(music_sum(entries, 3, &many) == 120 && music_sum(NULL, 0, NULL) == 0);
+  const char *names[] = {"b", "a", "c"};
+  CHECK(!strcmp(music_best(names, 3), "a") && !music_best(NULL, 0));
+
+  shelf *it = shelf_new();
+  mosaic_view *view = shelf_view(it);
+  shelf_on_chosen(it, chosen, NULL);
+  const char *wrong_names[] = {"b", NULL}, *broken[] = {"b", "\xFF"};
+  CHECK(!shelf_set_names(it, wrong_names, 2) && !shelf_set_names(it, broken, 2) && !shelf_set_names(it, NULL, 1));
+  CHECK(shelf_set_names(it, names, 3) && shelf_set_names(it, names, 2));
+  mosaic_update();
+  CHECK(mosaic_frame(view));
+  mosaic_focus(view, true);
+  CHECK(mosaic_key(view, "tab"));
+  press(view);
+
+  music_kind talk = MUSIC_KIND_TALK, none = (music_kind)3, kinds[] = {MUSIC_KIND_SONG, MUSIC_KIND_TALK};
+  bool yes = true;
+  music_place rome = {1.5, -2, "Rome"}, unknown = {0, 0, NULL};
+  CHECK(!shelf_set_kind(it, none) && !shelf_set_maybe(it, &none) && !shelf_set_limit(it, &too_many) && !shelf_set_at(it, &unknown));
+  kinds[0] = none;
+  CHECK(!shelf_set_kinds(it, kinds, 2));
+  kinds[0] = MUSIC_KIND_SONG;
+  CHECK(!shelf_set_first(it, (music_entry){"x", MUSIC_KIND_SONG, &too_many}));
+  music_entry late[] = {entries[0], {"x", MUSIC_KIND_SONG, &too_many}};
+  CHECK(!shelf_set_entries(it, late, 2));
+  CHECK(shelf_set_entries(it, entries, 3) && shelf_set_kinds(it, kinds, 2) && shelf_set_kind(it, talk) && shelf_set_maybe(it, &talk));
+  CHECK(shelf_set_loud(it, &yes) && shelf_set_limit(it, &many) && shelf_set_at(it, &rome) && shelf_set_first(it, entries[0]));
+  mosaic_update();
+  press(view);
+  CHECK(shelf_set_names(it, NULL, 0) && shelf_set_entries(it, NULL, 0) && shelf_set_maybe(it, NULL) && shelf_set_loud(it, NULL));
+  CHECK(shelf_set_limit(it, NULL) && shelf_set_at(it, NULL) && shelf_set_first(it, entries[1]));
+  mosaic_update();
+  press(view);
+  CHECK(shelf_set_names(it, names, 3) && shelf_set_entries(it, entries, 2) && shelf_set_at(it, &rome)); // nobody takes them
+  shelf_free(it);
+  mosaic_update();
+}
+
+// The process would end with the code 70 after this.
+static void stopped(void *context, const char *code, const char *message) {
+  CHECK(context == &wrong && !strcmp(code, "extern.argument") && strstr(message, "half"));
+  puts("heard it");
+  exit(wrong != 0);
+}
+
 static void several(void) {
   track_row *rows[3];
   for (int i = 0; i < 3; i++) {
@@ -124,7 +271,11 @@ int main(void) {
   mosaic_set_time(0);
   functions();
   instance();
+  finding();
+  values();
   for (int i = 0; i < 2; i++) several();
   if (!wrong) puts("done");
-  return wrong != 0;
+  mosaic_on_stop(stopped, &wrong);
+  music_half(101);
+  return 1;
 }

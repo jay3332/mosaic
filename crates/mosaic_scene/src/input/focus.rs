@@ -40,6 +40,8 @@ pub(super) struct Focus {
     pub(super) away: bool,
     /// What the program knows of [`Scene::is_typing`].
     told_typing: bool,
+    /// Tab goes out at the end, to what is around the scene.
+    pub(super) leaves: bool,
 }
 
 /// A layer that the focus has gone into.
@@ -95,6 +97,12 @@ impl Scene {
         if let Some(ix) = before {
             self.focus(Some(self.nodes.id(ix)), false);
         }
+    }
+
+    /// Whether Tab goes out behind the last stop, and before the first one, instead of beginning again at the other end. Then nothing has the
+    /// focus, and the key wasn't used. That is for a scene that is a part of a window of another program. A modal layer keeps the focus.
+    pub fn set_tab_leaves(&mut self, leaves: bool) {
+        self.input.focus.leaves = leaves;
     }
 
     /// The node that has the keyboard focus.

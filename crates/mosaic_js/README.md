@@ -38,6 +38,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `ops.rs`, `intrinsics.rs` | Operators and conversions, functions of the library that the runtime has |
 | `equal.rs`, `json.rs`, `externs.rs` | Functions that are made for a type: equality, order, keys, texts for tests, JSON, foreign values |
 | `tasks.rs` | Async functions, tasks, and who gets the hidden parameter `o` |
+| `background.rs`, `apart.rs` | Works in the background: in the page, and in web workers, with the script `work.js` and what decides whether a work can leave |
 | `testing.rs` | The list of the tests, with what each has after `with` |
 | `members.rs` | Cells, functions and effects of components and services |
 | `members/cells.rs`, `members/services.rs` | What the code of an instance knows about its cells; whole services, and calls of them |
@@ -164,6 +165,7 @@ Not there yet:
 | `tests/random.rs` | Random programs of `mosaic_ir`'s tests against its reference machine: values, output, places of stops |
 | `tests/fuzz.rs` | Random programs of `mosaic_fuzz` as text, against what it expects and what the interpreter does |
 | `tests/library.rs` | All pure functions of the library and the examples with many inputs, against the interpreter |
+| `tests/workers.rs` | Works in web workers do the same as in the page: in Node with threads that stand in for workers (`tests/workers/`), also cancelled, without workers and with random values of all types, and as a whole page in a browser |
 | `tests/tests.rs` | Test blocks that show nothing (tasks, services, `with`, the library), against the interpreter. What the services do there is `runtime/src/outside.js` |
 | `tests/foreign.rs` | Functions, values, callbacks and objects of a library in JavaScript (`extern js`) |
 | `tests/golden.rs` | Small programs and their JavaScript in `tests/golden`: functions, and `list.mos` with views. `UPDATE=1` writes the files. Also that no rule looks for views that are never there together |

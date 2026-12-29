@@ -13,7 +13,6 @@ use super::flag_of;
 use super::plan::{How, Plan, Source};
 use super::site::Site;
 use super::text::Text;
-use crate::code::externs::c::Wire;
 use crate::context::Param;
 use crate::exports::{Exports, last, part};
 use crate::file::Pieces;
@@ -92,17 +91,22 @@ impl<'c, 'p> Views<'c, 'p> {
     ) {
         let (cx, name, mut needs) = (self.cx, &comp.name, Needs::default());
         let (mut params, mut args) = (String::new(), String::new());
-        for (i, (_, ty, wire)) in event.params.iter().enumerate() {
+        let (mut make, mut free) = (String::new(), String::new());
+        for (i, (_, ty, way)) in event.params.iter().enumerate() {
             _ = write!(params, ", {}p{i}", cx.param_ty(&mut needs, *ty));
             let value = if cx.layouts.get(*ty).by_pointer() {
                 format!("(*p{i})")
             } else {
                 format!("p{i}")
             };
-            _ = write!(args, ", {}", border.give(wire, &value, "mos_foreign_text"));
+            _ = write!(args, ", {}", border.give(way, &value, "mos_foreign_text"));
+            if let Some((made, freed)) = border.items(way, &value, "mos_foreign_text") {
+                make += &made;
+                free += &freed;
+            }
         }
         let of = &cx.program.comps[comp.id];
-        let place = if args.contains(", at)") {
+        let place = if args.contains(", at)") || make.contains(", at)") {
             format!("  mos_at at = {};\n", cx.at(of.span))
         } else {
             String::new()
@@ -114,10 +118,10 @@ impl<'c, 'p> Views<'c, 'p> {
             "static void {name}_hears_{event}(void *cx{params}) {{
   {name} *view = cx;
   if (!view->on_{event}) return;
-{place}  mos_guest_calls++;
+{place}{make}  mos_guest_calls++;
   view->on_{event}(view->context_{event}{args});
   mos_guest_calls--;
-}}\n"
+{free}}}\n"
         ));
     }
 
@@ -286,11 +290,11 @@ mosaic_view *{name}_view({name} *view) {{ return (mosaic_view *)view; }}\n"
             let mut needs = Needs::default();
             let param = prop.param();
             let mut taken = Taken::default();
-            border.take(&mut needs, prop.ty, &prop.wire, &param, "made", &mut taken);
+            border.take(&mut needs, prop.ty, &prop.way, &param, "made", &mut taken);
             let ty = cx.ty(&mut needs, prop.ty).to_owned();
             let drop = cx.drop(&mut needs, prop.ty, "made");
-            let is_struct = matches!(prop.wire, Wire::Struct(_));
-            let declare = super::declared(&ty, if is_struct { "made = {0}" } else { "made" });
+            let is_empty = border.begins_empty(&prop.way);
+            let declare = super::declared(&ty, if is_empty { "made = {0}" } else { "made" });
             let mut body = taken.text(&declare, drop.as_deref(), &|_| "return false;".into());
             let place = format!("view->prop_{}", prop.field);
             let bit = number(prop.bit);
@@ -301,7 +305,7 @@ mosaic_view *{name}_view({name} *view) {{ return (mosaic_view *)view; }}\n"
             out.push_function(&format!(
                 "bool {name}_set_{}({name} *view, {}) {{\n{body}  {place} = made;\n  mos_guest_set(&view->guest, {bit});\n  return true;\n}}\n",
                 prop.name,
-                border.param(&param, &prop.wire)
+                border.param(&param, &prop.way)
             ));
         }
     }
@@ -315,12 +319,12 @@ mosaic_view *{name}_view({name} *view) {{ return (mosaic_view *)view; }}\n"
         let (mut body, mut args, mut after) = (String::new(), Vec::new(), String::new());
         for (p, how) in (0..of.params).zip(cx.params(func)) {
             let local = &of.locals[LocalId(p)];
-            let Some(wire) = cx.wire(local.ty) else {
+            let Some(way) = border.way(local.ty) else {
                 continue;
             };
             let (value, made) = (part(local.name.as_str()), format!("made_{p}"));
             let mut taken = Taken::default();
-            border.take(&mut needs, local.ty, &wire, &value, &made, &mut taken);
+            border.take(&mut needs, local.ty, &way, &value, &made, &mut taken);
             let ty = cx.ty(&mut needs, local.ty).to_owned();
             let stop = |what: &str| {
                 let quote = crate::code::quoted;
@@ -331,10 +335,10 @@ mosaic_view *{name}_view({name} *view) {{ return (mosaic_view *)view; }}\n"
                     quote(local.name.as_str())
                 )
             };
-            let is_struct = matches!(wire, Wire::Struct(_));
+            let is_empty = border.begins_empty(&way);
             let declare = super::declared(
                 &ty,
-                &format!("{made}{}", if is_struct { " = {0}" } else { "" }),
+                &format!("{made}{}", if is_empty { " = {0}" } else { "" }),
             );
             body += &taken.text(&declare, None, &stop);
             if *how == Param::Lent {
@@ -348,14 +352,14 @@ mosaic_view *{name}_view({name} *view) {{ return (mosaic_view *)view; }}\n"
             }
         }
         let call = format!("{}({})", cx.funcs[func], args.join(", "));
-        let ret = cx
-            .wire(of.ret)
+        let ret = border
+            .way(of.ret)
             .filter(|_| !cx.is_unit(of.ret) && !cx.is_never(of.ret));
         match ret {
-            Some(wire) => {
+            Some(way) => {
                 let ty = cx.result_ty(&mut needs, of.ret);
                 _ = writeln!(body, "  {ty}result = {call};\n{after}  mos_call_end();");
-                let given = border.give(&wire, "result", "mos_call_gives");
+                let given = border.give(&way, "result", "mos_call_gives");
                 _ = writeln!(body, "  return {given};");
             }
             None => _ = writeln!(body, "  {call};\n{after}  mos_call_end();"),
