@@ -289,7 +289,7 @@ pub(crate) fn generated<T>(
     match &options.entry {
         Entry::App => g.app(),
         Entry::Tests => g.tests(),
-        Entry::Parts(parts) => g.parts(parts),
+        Entry::Parts(parts) => g.elements(parts),
         Entry::Functions(wanted) => {
             for (id, name) in wanted {
                 let var = g.func_var(*id);

@@ -67,7 +67,7 @@ pub(crate) const LATER: &[(&str, &[&str])] = &[
 
 impl Gen<'_> {
     /// Generates elements for pages of others.
-    pub fn parts(&mut self, parts: &Parts) {
+    pub fn elements(&mut self, parts: &Parts) {
         let comps = outermost(self.program, &self.options.entry);
         let mut defines = Vec::with_capacity(comps.len());
         for (comp, element) in comps.into_iter().zip(&parts.all) {
