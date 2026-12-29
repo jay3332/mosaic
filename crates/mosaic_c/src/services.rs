@@ -225,6 +225,7 @@ const OF_INSTANCES: &[&str] = &[
     "claim",
     "focus.back",
     "focus.to",
+    "window.announce",
     "window.close",
     "window.closing",
 ];

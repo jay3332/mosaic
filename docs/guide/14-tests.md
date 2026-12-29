@@ -55,7 +55,7 @@ Since a test looks for things by their role and name, it goes on working when yo
 | `text`, everything that can be read | `text`, `value`, `label` |
 | `press(.enter)`, `hold(.right)`, `release(.right)`, `type("…")`, `shortcut("s")`, `press_text("t", Modifiers(alt: true))` | `checked`, `selected`, `disabled`, `focused` |
 | `spoken`, what is read aloud, and `title`, what `page(title: …)` says | `bounds`, where it is without motion |
-| `announced`, what was read aloud while keys moved something | |
+| `announced`, what was read aloud with `window.announce`, or while keys moved something | |
 | `events`, what it told its parent | `shown`, how it is painted at this moment |
 | `settle()`, until nothing moves | `find(role, name)`, `find_all(role)`: what is in it, such as a button of a dialog |
 

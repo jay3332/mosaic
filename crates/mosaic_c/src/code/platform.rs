@@ -342,6 +342,12 @@ impl<'p> Fun<'_, 'p> {
         if name == "focus.back" {
             return self.called("mos_focus_back(0)".to_owned(), e.ty, ACTS);
         }
+        if name == "window.announce" {
+            let vals = self.operands(&[(&args[0], Want::Lent), (&args[1], Want::Lent)]);
+            let fx = vals.iter().fold(ACTS, |fx, v| v.fx.and(fx));
+            let call = format!("mos_window_announce(0, {}, {})", vals[0].text, vals[1].text);
+            return self.called(call, e.ty, fx);
+        }
         if name == "window.close" {
             return self.called("mos_window_close(0)".into(), e.ty, ACTS);
         }

@@ -125,6 +125,15 @@ pub(super) const TABLE: &Table = &[
         Now(|cx, _| Ok(cx.platform().name().into())),
     ),
     (
+        "window.announce",
+        Now(|cx, a| {
+            let window = cx.window();
+            let can_be_heard = cx.platform().name() != "terminal";
+            cx.scene(window)?.say(a[0].as_str().clone(), a[1].as_bool());
+            Ok(can_be_heard.into())
+        }),
+    ),
+    (
         "window.close",
         act!(|cx, _a| {
             let window = cx.window();

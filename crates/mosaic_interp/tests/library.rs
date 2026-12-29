@@ -1580,6 +1580,11 @@ fn scrolls_that_are_pulled() {
 }
 
 #[test]
+fn texts_that_are_only_said() {
+    check("said.mos", include_str!("library/said.mos"), "");
+}
+
+#[test]
 fn keys_that_are_let_go() {
     check("key_up.mos", include_str!("library/key_up.mos"), "");
 }

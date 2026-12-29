@@ -563,3 +563,32 @@ test('live texts are announced', async () => {
   page(`<p>Saved</p>`, o => m.announce(o._n, false));
   await pause(100), same([document.querySelector('#say-polite').textContent, document.querySelector('#say-polite').ariaLive], ['Saved', 'polite']);
 });
+test('texts that are only said', async () => {
+  // What assistive technology would hear: the text of a line that is new in a live element that was there before, and only from inside of a modal view that has the focus.
+  const heard = [], known = new Set, watcher = new MutationObserver(changes => {
+    for (const { target, addedNodes } of changes) {
+      const voice = target.localName === 'p' && target.closest('[aria-live]'), modal = document.activeElement?.closest('[aria-modal]');
+      if (voice && known.has(voice) && target.textContent && !voice.closest('[inert]') && (!modal || modal.contains(voice))) heard.push(`${voice.ariaLive}: ${target.textContent}`);
+      addedNodes.forEach(n => n.ariaLive && setTimeout(() => known.add(n), 20));
+    }
+  });
+  const next = async () => { await pause(150); return heard.splice(0) };
+  const stage = page('<p>Mail</p><button id=b>Send</button>', () => {}), button = stage.querySelector('#b');
+  watcher.observe(document.body, { childList: true, subtree: true });
+  same(m.sayText('3 results', false), true), same(await next(), ['polite: 3 results']);
+  // The same text again, also twice in one round.
+  m.sayText('3 results', false), same(await next(), ['polite: 3 results']);
+  m.sayText('Saved', false), m.sayText('Saved', false), same(await next(), ['polite: Saved', 'polite: Saved']);
+  m.sayText('Offline', true), same(await next(), ['assertive: Offline']);
+  // In the round in which a view goes away.
+  m.sayText('Sent', false), button.remove(), same(await next(), ['polite: Sent']);
+  // In the round in which a modal view comes, and in the one in which it goes away.
+  const modal = document.createElement('dialog');
+  modal.setAttribute('aria-modal', true), modal.innerHTML = '<button>Close</button>', modal.style.display = 'block';
+  m.sayText('Delete it?', true), stage.append(modal), modal.firstChild.focus(), same(await next(), ['assertive: Delete it?']);
+  m.sayText('Deleted', false), modal.remove(), same(await next(), ['polite: Deleted']);
+  // It goes away after the place for the text was chosen, at once or with a motion.
+  stage.append(modal), modal.firstChild.focus(), m.sayText('Gone', false), await pause(20), modal.remove(), same(await next(), ['polite: Gone']);
+  stage.append(modal), modal.firstChild.focus(), m.sayText('Fades', false), await pause(20), modal.inert = true, same(await next(), ['polite: Fades']);
+  watcher.disconnect(), modal.remove();
+});

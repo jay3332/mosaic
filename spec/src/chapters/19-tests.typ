@@ -46,7 +46,7 @@ A stop of the program (#sec("execution-stopping")) fails the test too, with its 
   [`storage`, `files`, `clipboard`], [work in memory, and are empty at the start of the test. `choose` gives an empty list and `save_as` gives `false`],
   [`notifications`, `share`], [nothing happens. The functions of `notifications` give `false`, and `share.send` gives `.cancelled`],
   [`http`], [none: a call is the failure #code-ref("test.outside"). The message suggests a fake],
-  [`window`], [nothing happens. A window is visible and active until the test hides it, and others that are rendered don't change that],
+  [`window`], [nothing happens. `announce` gives `true`, and `v.announced` has its texts. A window is visible and active until the test hides it, and others that are rendered don't change that],
   [`system`], [`platform()` is `"web"`, `language()` is `"en-US"`],
   [`router`, `focus`, `log`], [as in a program. The router starts at `"/"`. Lines of `log` and `print` are shown if the test fails],
 )
@@ -179,7 +179,7 @@ The value `v` that `render` gives has these members:
   [`v.restart()`], [Closes the program and opens it again, as below],
   [`v.settle()`], [Time passes until nothing moves, as in #sec("tests-moments")],
   [`v.spoken`], [What a screen reader says, as below],
-  [`v.announced`], [A list of what a screen reader was told while something was carried without a button (#sec("input-carry")), the last at the end. It has at most the last hundred],
+  [`v.announced`], [A list of what a screen reader was told with `window.announce` (#sec("async-builtin")), and while something was carried without a button (#sec("input-carry")), the last at the end. It has at most the last hundred],
   [`v.title`], [What components say with `page(title: …)`, by the rule in #sec("components-page"), or `""` if none says a title],
   [`v.matches_picture(s)`], [Compares pixels, as in #sec("tests-expect")],
 )

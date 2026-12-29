@@ -4,7 +4,7 @@ Status: working
 Updated: 2026-12-29 07:00 UTC
 Paths: `std/core/services.mos` (`window`, `notifications`), `std/core/test.mos`, `crates/mosaic_shell`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_interp`, `crates/mosaic_preview`, `crates/mosaic_js`, `crates/mosaic_scene/src/access`, `crates/mosaic_bundle` (Android), chapters 15, 19 and 20
 
-Numbers 16, 17 and 5 of [*What is still missing*](../../design/additions.md#what-is-still-missing). `MOS_INTERFACE` is 37 here. **Nothing is built yet: this is the plan.**
+Numbers 16, 17 and 5 of [*What is still missing*](../../design/additions.md#what-is-still-missing). `MOS_INTERFACE` is 37 here. This is the plan, and *Done* says what is built.
 
 ## What a program writes
 
@@ -14,12 +14,20 @@ export service window {
   intrinsic func announce(text: Words, urgent: bool = false) -> bool
   /// Fills the screen with the window, or gives it its place back. Says whether the window is as asked now.
   async intrinsic func set_full_screen(on: bool) -> bool
-  /// Keeps the screen on as long as this waits. It only ends when the system refuses.
-  async intrinsic func keep_awake()
+  /// Keeps the screen on as long as this waits. It only ends when that doesn't work, and says why.
+  async intrinsic func keep_awake() -> NotAwake
+}
+
+/// Why the screen can't be kept on.
+export enum NotAwake {
+  /// This system has nothing for it, such as a terminal.
+  case unsupported
+  /// The system has said no, or does so from now on, such as when the battery is low.
+  case refused
 }
 
 /// Who shows a message at its time.
-export enum Planned {
+export enum Scheduled {
   /// The system, also if the program has ended by then.
   case by_system
   /// The program, so only if it still runs.
@@ -29,7 +37,7 @@ export enum Planned {
 }
 
 export service notifications {
-  async intrinsic func plan(title: Words, text: Words = "", at: Instant, id: string) -> Planned
+  async intrinsic func schedule(title: Words, text: Words = "", at: Instant, id: string) -> Scheduled
   intrinsic func withdraw(id: string)
 }
 ```
@@ -56,7 +64,7 @@ export service notifications {
 **`keep_awake`**
 
 - A call that waits, as `window.closing()` is one, and for the same reason: it belongs to its instance, ends with it, and as many can wait as there are. The screen may sleep again when the last one is gone.
-- It never gives a value. That it ends at all says that the system can't do it or doesn't any more: `mount { await window.keep_awake(); warns = true }`. While a video plays: `if is_playing { Awake() }`.
+- That it ends at all says that the screen may go dark, and its result says why: `mount { note = match await window.keep_awake() { case unsupported => …; case refused => … } }`. Its documentation has an example that shows a message. While a video plays: `if is_playing { Awake() }`.
 - It only counts while the window can be seen. Browsers let go when a page is hidden, and the runtime asks again when it is back.
 
 | | How |
@@ -68,7 +76,7 @@ export service notifications {
 | Pages | `navigator.wakeLock`; without it the call ends |
 | Terminal | the call ends |
 
-**`plan` and `withdraw`**
+**`schedule` and `withdraw`**
 
 - A function of its own and not `show(at: …)`: the answer has three cases, and `show` has a `bool`. The program has to know whether a timer still rings after it has ended.
 - The answer comes at once, and doesn't wait for the time. The same `id` takes the place of what was planned with it. A time that has passed shows it now.
@@ -83,7 +91,7 @@ export service notifications {
 | Linux, macOS outside of a bundle, a terminal | the program, while it runs |
 | Pages | the page, while it is open |
 
-`TestNotifications` gets `planned` and shows a message when `TestClock` has come to its time.
+`TestNotifications` gets `scheduled` and shows a message when `TestClock` has come to its time.
 
 ## Steps
 
@@ -92,15 +100,32 @@ Each is complete before the next: library, checker, interpreter, pages, C, `mosa
 1. `announce`. No new code in the shell.
 2. `set_full_screen` and `window.full_screen`. A new cell, so it goes the way of `window.active`, also in the prover.
 3. `keep_awake`. New in the shell on all systems.
-4. `plan` and `withdraw`. New in the shell on Windows, Apple systems and Android.
+4. `schedule` and `withdraw`. `mosaic docs` finds it under *plan*, *later*, *reminder* and *alarm* too. New in the shell on Windows, Apple systems and Android.
 
 A program that uses none of this must not get larger. `hello` has the same operations as before.
 
+## Done
+
+**`window.announce`** is written in all layers, and nothing of it has been compiled or run yet.
+
+- `Scene::say(words, urgent)` is public now. What carrying says goes the same way, and is urgent. `AccessUpdate` has `aside` beside `said`, and `mosaic_tree` in `mosaic/view.h` too.
+- For AccessKit there are two elements, one for each kind. The same text again ends with a no-break space every second time, because systems only notice a change. What waits isn't lost when the whole tree is given again, as with another title of the window.
+- On pages `sayText` in `env.js` makes an element for each text, so the same text is a new one. Where it stands is chosen when the round is over: in the modal view that has the focus, or else in the page. If that place goes away before the text is in it, it is said again elsewhere.
+- `false` in a terminal, in a program for the command line, and in a native program that runs in a page (`mosaic_rt/web`), which has no tree for assistive technology at all.
+- `stack` uses it in place of its line of 0px.
+
+## How it was tested
+
+Written, and not run yet: `what_is_only_said` in `mosaic_scene/src/tests/kit.rs`, "texts that are only said" in `event.page.js`, and `library/said.mos` in all runtimes.
+
+## Not confirmed
+
+- What NVDA, Narrator, VoiceOver, TalkBack and Orca really say, also of two equal texts and beside a modal view.
+
 ## Questions
 
-1. Is `plan` with three answers right, in place of `at:` on `show`?
-2. `announce` is in `window` because native systems tell a screen reader about a window. A service gets the first window, as for `close`. Is that right, or should it be a service of its own?
+None. Answered: `schedule` is a function of its own beside `show`, and `announce` is in `window`.
 
 ## For others
 
-Nothing yet.
+- In a test with several windows on a page, an announcement belongs to the window that was used last. The other runtimes take that of the component that calls.

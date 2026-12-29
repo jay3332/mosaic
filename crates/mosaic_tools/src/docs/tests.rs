@@ -194,6 +194,7 @@ fn questions_find_what_they_mean() {
         ("go back", "router.back"),
         ("redirect", "router.replace"),
         ("open a link in a new tab", "window.open_url"),
+        ("aria-live", "window.announce"),
         ("unit test", "test"),
         ("mock fetch", "test"),
         ("snapshot test", "TestView.matches_picture"),

@@ -202,3 +202,24 @@ export const announce = (el, urgent) => {
   setTimeout(() => line.textContent = el.textContent, 50);
   setTimeout(() => line.remove(), 5000);
 };
+/**
+ * `window.announce`: says something that isn't on the screen. Each text is an element of its own, so the same one is said again. It is chosen after the round where
+ * it stands: assistive technology hears nothing from outside of a modal view, and views come and go in the round that says something about them.
+ */
+export const sayText = (words, urgent) => {
+  setTimeout(() => {
+    const how = urgent ? 'assertive' : 'polite', place = document.activeElement?.closest('[aria-modal]:not([inert])') ?? document.body;
+    let voice = [...place.children].find(el => el._says === how);
+    if (!voice) {
+      voice = document.createElement('div');
+      voice._says = voice.ariaLive = how;
+      voice.style.cssText = 'position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)';
+      place.append(voice);
+    }
+    const line = voice.appendChild(document.createElement('p'));
+    // Its place may have gone away meanwhile.
+    setTimeout(() => line.isConnected && !line.closest('[inert]') ? line.textContent = words : sayText(words, urgent), 50);
+    setTimeout(() => line.remove(), 5000);
+  });
+  return true;
+};

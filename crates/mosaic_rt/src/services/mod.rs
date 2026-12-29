@@ -242,6 +242,25 @@ pub unsafe extern "C" fn mos_window_set_title(inside: Number, title: TextRef) {
     ));
 }
 
+/// `window.announce`
+///
+/// # Safety
+/// `text` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_window_announce(inside: Number, text: TextRef, urgent: bool) -> bool {
+    let window = window_of(inside);
+    // SAFETY: the caller promises it.
+    let text = unsafe { borrow(text) };
+    with(|rt| {
+        let scene = rt.windows.get_mut(window).and_then(Window::scene);
+        if let Some(scene) = scene {
+            scene.say(text.into(), urgent);
+        }
+    });
+    // A page has only a picture of this program, and a terminal only its letters.
+    !crate::front::has_cells() && !cfg!(target_family = "wasm")
+}
+
 /// `window.close`
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_window_close(inside: Number) {

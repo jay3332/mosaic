@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 32 // changes whenever something here changes
+#define MOS_INTERFACE 37 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -399,6 +399,7 @@ void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
 void mos_clipboard_write_text(mos_op *op, mos_str text); // bool
 // These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
 void mos_window_set_title(mos_node inside, mos_str title);
+bool mos_window_announce(mos_node inside, mos_str text, bool urgent); // whether a screen reader can be told here
 void mos_window_close(mos_node inside);
 void mos_window_closing(mos_op *op, mos_node inside); // nothing: somebody wants to close it, and it stays open. Then mos_window_close closes it
 void mos_window_open_url(mos_str url);

@@ -839,6 +839,10 @@ void mos_clipboard_write_text(mos_op *op, mos_str text) {
   printf("  clipboard: %.*s\n", FAKE_TEXT(text)), later(op, YES, NULL, NULL);
 }
 void mos_window_set_title(mos_node inside, mos_str title) { MOS_UNUSED(inside), printf("  title: %.*s\n", FAKE_TEXT(title)); }
+bool mos_window_announce(mos_node inside, mos_str text, bool urgent) {
+  MOS_UNUSED(inside), printf("  says %.*s%s\n", FAKE_TEXT(text), urgent ? " at once" : "");
+  return true;
+}
 void mos_window_close(mos_node inside) { MOS_UNUSED(inside), printf("  the window closes\n"); }
 void mos_window_closing(mos_op *op, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(inside); } // nobody wants to close it
 void mos_window_open_url(mos_str url) { printf("  opens %.*s\n", FAKE_TEXT(url)); }

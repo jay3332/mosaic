@@ -109,6 +109,7 @@ export component Main {
   consume focus
   consume random
   consume storage
+  consume window
 
   state game: Game = new_game()
   state phase: Phase = .ready
@@ -118,6 +119,13 @@ export component Main {
     160px * max(1, ((self.height - 64px) / 320px).floor()) + 16px
   } else {
     min((self.height - 120px) * 0.5, self.width - 160px)
+  }
+
+  /// What is falling now, for somebody who doesn't see it.
+  computed falling: string =
+    if phase is .playing { "${name(game.piece.shape)}, next ${name(game.next)}" } else { "" }
+  watch falling {
+    if falling != "" { window.announce(falling) }
   }
 
   /// Falls for as long as it is played. The pace is another one after each level.
@@ -240,13 +248,6 @@ export component Main {
         }
       }
     }
-    Text(
-      if phase is .playing { "${name(game.piece.shape)}, next ${name(game.next)}" } else { "" },
-      live: .polite,
-      height: 0px,
-      clip: true,
-      align_self: .bottom,
-    )
   }
 
   // Nobody gets stuck: from every phase, one can play.
@@ -296,6 +297,7 @@ test "falls with time, and rests while paused" {
   let clock = TestClock()
   let view = render Main() with { clock, random: TestRandom(seed: 3) } at (560px, 780px)
   view.find(.button, "Play").click()
+  expect view.announced.count == 1
   clock.advance(20s)
   expect !view.text.contains("The well is full")
   view.press(.escape)

@@ -447,5 +447,9 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "window",
         "background foreground lifecycle minimized pagevisibility suspend visibility",
     ),
+    (
+        "window.announce",
+        "screen reader say speak aria-live live region accessibility announcement voiceover talkback",
+    ),
     ("window.open_url", "tab browser external link"),
 ];

@@ -140,6 +140,7 @@ typedef struct {
   size_t count;
   uint64_t focus;   // the item with the focus, or the first one
   const char *said; // something to read out now, or null
+  const char *aside; // something to read out as soon as there is time, or null
 } mosaic_tree;
 // Gives the tree as of the last mosaic_frame, and says whether something in it is different from the last call. It is there until the next call for
 // this instance. The first call makes the instance note what changes, which costs a little, until `tree` is null.

@@ -430,7 +430,9 @@ export const textOf = view => linesOf([...using(view).children], behind());
 // A view that was found is looked at even if something is in front of it.
 export const textIn = el => isPiece(viewOf(el)) ? el.textContent : linesOf([viewOf(el)], () => false);
 export const titleBy = view => titleIn(view._up) ?? '';
-/** What was read out while something was carried with keys. */
+/** `window.announce` in a test. It belongs to the window that is used now. */
+export const testSay = words => (carrying._said.push([placing._window, words]), true);
+/** What was read out with `window.announce`, and while something was carried with keys. */
 export const announcedBy = view => {
   using(view);
   return carrying._said.filter(([el]) => el === view._el).slice(-100).map(said => said[1]);

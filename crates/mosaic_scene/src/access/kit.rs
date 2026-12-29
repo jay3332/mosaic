@@ -13,8 +13,8 @@ use crate::{AssistAction, Input, NodeId, Rect, Scene, Value};
 /// Numbers of runs of text have this bit. Those of nodes don't: they would have to be used two billion times.
 const RUN: u64 = 1 << 63;
 
-/// The number of what is only read out. No run has it.
-const VOICE: KitId = KitId(u64::MAX);
+/// The numbers of what is only read out: when there is time, and at once. No run has them.
+const VOICES: [KitId; 2] = [KitId(u64::MAX - 1), KitId(u64::MAX)];
 
 fn id(node: NodeId) -> KitId {
     KitId(node.to_u64())
@@ -122,8 +122,9 @@ fn add(scene: &Scene, item: &AccessNode, out: &mut Vec<(KitId, Node)>) {
     let runs = item.text.as_ref().map_or(0, |text| text.runs.len());
     let runs = (0..runs).map(|run| run_id(item.node, run));
     let mut children: Vec<KitId> = runs.chain(item.children.iter().map(|&c| id(c))).collect();
-    if item.parent.is_none() && scene.access.voice.is_some() {
-        children.push(VOICE);
+    if item.parent.is_none() {
+        let voices = VOICES.iter().zip(&scene.access.voices);
+        children.extend(voices.filter_map(|(id, words)| words.as_ref().map(|_| *id)));
     }
     if !children.is_empty() {
         node.set_children(children);
@@ -240,10 +241,10 @@ fn add(scene: &Scene, item: &AccessNode, out: &mut Vec<(KitId, Node)>) {
 }
 
 /// An element that nobody can go to. Systems read out what it says when that changes.
-fn voice(words: &str) -> Node {
+fn voice(words: &str, live: KitLive) -> Node {
     let mut node = Node::new(KitRole::Label);
     node.set_value(words);
-    node.set_live(KitLive::Assertive);
+    node.set_live(live);
     node
 }
 
@@ -340,13 +341,19 @@ impl Scene {
     ///
     /// [`accesskit_update`]: Self::accesskit_update
     pub fn accesskit_tree(&mut self) -> TreeUpdate {
-        self.end_access();
+        // It may take the place of one that is there, such as when the window gets another title. What has to be read out stays.
+        let old = std::mem::take(&mut self.access);
+        self.access.said = old.said;
+        self.access.now = old.now;
+        self.access.later = old.later;
+        self.access.voices = old.voices;
         let root = self.root();
         let update = self.access_update().unwrap_or(AccessUpdate {
             changed: Vec::new(),
             removed: Vec::new(),
             focus: root,
             said: None,
+            aside: None,
         });
         self.kit(&update, true)
     }
@@ -369,6 +376,7 @@ impl Scene {
             removed: Vec::new(),
             focus: last.focus,
             said: None,
+            aside: None,
         });
         if update.changed.first().map(|item| item.node) != Some(outermost.node) {
             update.changed.insert(0, outermost);
@@ -379,15 +387,32 @@ impl Scene {
     fn kit(&mut self, update: &AccessUpdate, is_first: bool) -> TreeUpdate {
         self.access.scale = self.scale();
         let mut nodes = Vec::with_capacity(update.changed.len());
-        let is_new = self.access.voice.is_none();
-        if let Some(words) = &update.said {
-            self.access.voice = Some(words.clone());
-            nodes.push((VOICE, voice(words)));
-            // It is in the outermost item from now on.
+        let (mut is_new, mut has_words) = (false, [false; 2]);
+        let lives = [KitLive::Polite, KitLive::Assertive];
+        for (at, words) in [&update.aside, &update.said].into_iter().enumerate() {
+            let Some(words) = words else { continue };
+            let old = &mut self.access.voices[at];
+            is_new |= old.is_none();
+            // The same text again is a change only if something that nobody hears is different.
+            let words = if old.as_ref() == Some(words) {
+                format!("{words}\u{a0}").into()
+            } else {
+                words.clone()
+            };
+            *old = Some(words);
+            has_words[at] = true;
+        }
+        for (at, words) in self.access.voices.iter().enumerate() {
+            if let Some(words) = words.as_ref().filter(|_| has_words[at] || is_first) {
+                nodes.push((VOICES[at], voice(words, lives[at])));
+            }
+        }
+        if is_new {
+            // They are in the outermost item from now on.
             let outermost = (self.access.last.as_ref()).and_then(|tree| tree.items.first());
             let is_known = (outermost.zip(update.changed.first()))
                 .is_some_and(|(outermost, first)| outermost.node == first.node);
-            if let Some(item) = outermost.filter(|_| is_new && !is_known) {
+            if let Some(item) = outermost.filter(|_| !is_known) {
                 add(self, item, &mut nodes);
             }
         }

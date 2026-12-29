@@ -608,6 +608,15 @@ async intrinsic func next_turn() needs {}
 /// while it is minimized, or in a tab or a program in the background, and true behind another window. `window.active` is true while it also has
 /// the keyboard. Services know these two as well: there they are true if they are for any window.
 export service window {
+  /// Has a screen reader say something that isn't on the screen, such as what a filter has found. It says it when it has finished what it is
+  /// saying, or with `urgent` at once, in the middle of that: only for what can't wait. What is on the screen doesn't need this: a text that
+  /// changes by itself has `live: .polite`.
+  /// ```
+  /// watch found.count { window.announce("${found.count} results") }
+  /// ```
+  /// `false` where no screen reader can be told, which is in a terminal: show the text there. `true` doesn't mean that somebody has heard it,
+  /// because no program may know that. In a test, `view.announced` has all of them.
+  intrinsic func announce(text: Words, urgent: bool = false) -> bool
   /// Closes the window at once, also when something in it waits for `closing`. A browser may ignore it for a page that the person has opened.
   intrinsic func close()
   /// Waits until somebody wants to close the window that this component is in, and keeps it open until then. Ask the person, and close it with
