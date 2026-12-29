@@ -1,6 +1,6 @@
 # Parts of a page: web components and React components
 
-**A design of December 2026. Nothing is built.** The specification says in [Exporting](../../spec/src/chapters/18-interop.typ) that a component of Mosaic can be a web component and a React component. `mosaic build --lib --target web` refuses that today, and a program shows [a small page in a frame](../guide/into-react.md) instead. This document says how to build it. It was worked out from the code, the specification and the sources at the end, without a trial in a browser.
+**A design of December 2026. [Step 1](#8-steps) is built, the others aren't.** The specification says in [Exporting](../../spec/src/chapters/18-interop.typ) that a component of Mosaic can be a web component and a React component. `mosaic build --lib --target web` makes elements for any page, and refuses what comes with later steps, for which a program shows [a small page in a frame](../guide/into-react.md) instead. This document says how the rest is to be built. It was worked out from the code, the specification and the sources at the end. Where step 1 has shown something else, it is corrected.
 
 A *part* here is one instance of an exported component inside of a page that somebody else has made. The *page* is everything around it. A *bundle* is what one build makes: all exported components of one package, with one runtime.
 
@@ -72,7 +72,7 @@ React 19 can use the element without this file: it sets fields that the element 
 |---|---|
 | Names | Those of the specification: `TrackRow` is `<track-row>`, `is_new` is the field `isNew` and the attribute `is-new`, `play_all` is the event `play-all` and `onPlayAll`. A name with one word gets that of the package: `<books-review>` |
 | First values | Attributes, fields that were set before the script was there, and `props` of React. The instance is made when all properties without a default have a value. Until then the element is empty; with `--develop` the console says what is missing |
-| `undefined`, `null` | `undefined` is "not given", so the default holds. `null` is `none` for a property `T?`, and wrong for others |
+| `undefined`, `null` | `undefined` is "not given", so the default holds. A property without a default keeps its value while the part is shown, and a `bool` without one is `false`, because an attribute that isn't there says no. `null` is `none` for a property `T?`, and wrong for others. A default that the component works out itself, such as `books.count + 1`, reads as `undefined` |
 | Children | A property `children: View` or `View?` is the default slot. The children stay nodes of the page: React goes on with them, and their events and styles are those of the page. A property `footer: View` is the slot `footer`, and in React a property that takes nodes |
 | `ref` | Gives the element: its fields, its events, and `focus()`, which goes to the first view inside that takes it |
 | `className`, `style`, `slot` | Belong to the element: they say where it is and how wide. They can't reach inside |
@@ -87,7 +87,8 @@ React 19 can use the element without this file: it sets fields that the element 
 | `export.name` | ``two exports are called `<track-row>` `` |
 | `export.name` | ``the property `id` of `Review` can't have this name in a web component: every element has an `id`. `` with the hint to call it, for example, `review_id` |
 | `program.unsupported` | ``parts of other pages can't have this yet: a `Dialog` ``, for what a later step brings |
-| usage | ``nothing in `books` is exported``, and `--target web` together with `--max-script` until that counts bundles |
+| `export.name` | ``the property `title` of `Review` has to be a `string` in a web component`` |
+| usage | `` `books` exports no component that a page can use``, fonts of the package until step 4, and `--target web` together with `--max-script` until that counts bundles |
 
 Names that are refused are those of `Element`, `Node` and `EventTarget`, and of `HTMLElement` except `title`. In `examples` and the controls of the library, 16 properties are called `id`, 6 `style`, 5 `part` and 1 `hidden`, but 42 `title`, so `title` has to work. Its field replaces the one of the browser. Written as an attribute, it also makes the tooltip of the browser, which the guide has to say. In React this can't happen, because the values are never attributes. An event `error` is refused too: [section 6](#6-the-life-of-an-instance) needs it.
 
@@ -178,20 +179,22 @@ The state of the runtime is in objects of its modules: `top`, `now`, `focusing`,
 | Scrolling | `scrollerOf`, `scrollingElement`, `turned` | Go on through the edge of the root, so that a lazy list finds the box of the page that scrolls |
 | Shortcuts and keys | `onKeyDown`, `onScrollKey` | **Per instance**, only while the focus is inside. A key that types into a field doesn't leave the root: shortcuts of pages look at `e.target`, and would run while somebody writes |
 | `shared` | `shareView` in `motion.js` | **Per instance**: two instances have the same names and would fly into each other |
-| Kept values | `localStorage`, private files, `BroadcastChannel('files')` | **Shared**, with the name of the package in front of each key |
+| Kept values | `localStorage`, private files, `BroadcastChannel('files')` | **Shared**, with the name of the package in front of each key. `files` is refused until it has one |
 | Canvases | `document.querySelectorAll('canvas')` | All roots of the bundle |
 | `pixel` over what is behind | `effect.js` walks over the document | **Refused.** It would have to paint a page that it doesn't know |
 | A stop | `now._busy`, `atStop` | **Shared**: see [section 6](#6-the-life-of-an-instance) |
 
-**How this is written without a cost for pages.** Of the 64 bits for parts of the runtime in `runtime.rs`, 61 are used, so there is one new one, `GUEST`. Lines that only a part needs end in `//?GUEST` and are in a new module `part.js` or beside the others. For words in the middle of lines, `with_parts` gets a short table, and applies it only with `GUEST`:
+**How this is written without a cost for pages.** The parts of the runtime have bits of a `u128` in `runtime.rs`, and `GUEST` is one of them. Lines that only a part needs end in `//?GUEST` and are in a new module `part.js` or beside the others. For words in the middle of lines, `with_parts` gets a short table, and applies it only with `GUEST`:
 
 | In the sources | In a part |
 |---|---|
 | `document.activeElement` | `activeHere()` |
 | `document.querySelectorAll(` | `everywhere(` |
-| `document.elementFromPoint` | `atPoint` |
-| `document.body.append(` | `append(homeOf(el), ` |
+| `document.addEventListener(type, ` | `hear(type, `, which listens on each root |
+| `e.relatedTarget` | `goesTo(e)`: nothing, if the pointer or the focus leaves the root |
 | `p._from.target` | `p._target` |
+| `document.dir ===`, `_dark: isDark()` | what the bundle knows about its language and the page |
+| `document.elementFromPoint`, `document.body.append(` | `atPoint`, `append(homeOf(el), `, with step 3 |
 
 `names.js` and `build.mjs` need the same table for the tests of the runtime, as they have the same list of parts today.
 
@@ -240,7 +243,8 @@ The services of a bundle are made once, when the first part needs them, and belo
 |---|---|
 | `clock`, `random`, `clipboard`, `share`, `notifications`, `system`, `log`, `toasts` | work as in a page |
 | `http` | works. An address that begins with `/` is one of the page. Routes of the `app` that are files aren't there |
-| `storage`, `files` | work, with the name of the package before each key |
+| `storage` | works, with the name of the package before each key |
+| `files` | refused in step 1. It needs the same name in front of each path |
 | `focus`, `window` | work. `window.close()` does nothing |
 | `router` | not without one from outside: ``export.service`: `Shelf` uses `router`, and a part has no address of its own`` |
 
@@ -266,7 +270,7 @@ Lines are estimates from the size of similar code, with tests apart.
 
 | Step | What somebody has then | Code | Tests |
 |---|---|---:|---:|
-| 1 | An element with values and events in any page, also in React 19, Vue and Svelte | 900 lines Rust, 220 JavaScript | 500 |
+| 1, built | An element with values and events in any page, also in React 19, Vue and Svelte | 1,250 lines Rust, 225 JavaScript | 900 |
 | 2 | `books/react` with types, children and slots | 450 Rust, 60 JavaScript | 300 |
 | 3 | Dialogs, menus, tooltips, `focus.back`, messages, `Font.measure`, lazy lists | 100 Rust, 150 JavaScript | 400 |
 | 4 | Dark and light, themes, direction and language of each part; pictures and fonts | 350 Rust, 120 JavaScript | 300 |
@@ -276,11 +280,12 @@ Lines are estimates from the size of similar code, with tests apart.
 
 **Step 1, the element.**
 
-- `output.rs`: `Entry::Parts(Vec<CompId>)`, `Options::release` without `prerender` for it. `generated` calls a new `Gen::parts` in `code/view/start.rs` beside `Gen::app`: for each component a `define(tag, maker, properties, events)`, with the defaults by `props_outside`. `outermost` in `plan/search.rs` gives the exported components.
-- `code/externs.rs`: `taker` for the properties and `give` for events, which are private today. No proof may trust a property that comes from outside. `keep` in `mosaic_c/src/exports.rs` does this for functions; for components, `Proofs` and `opt` have to be asked with `MonoOptions { exported: true, … }`.
-- `runtime/src/part.js`, `GUEST`, the table of words, and `css/finish.rs`, `css/selector.rs` for `m-body` and `.root`.
-- `mosaic_tools`: `build/web_library.rs` beside `library.rs`, called by `as_library` for `web`. `exports` of `mosaic_check` finds the components, as for C. Names are checked there.
-- Dark follows `color-scheme` of `<html>`, once for the bundle. Everything of steps 3 to 6 is refused.
+- `src/parts.rs`: `Parts::of` takes the program after `mono` and the paths of the exported components. It finds all names, says what can't cross, and writes `index.d.ts`. `Entry::Parts(Parts)` makes `index.js` without a page.
+- `code/view/guest.rs`: `Gen::elements` writes `startParts({ … })` and for each component a `define(tag, make, usual, properties, events)`. `taker` and `give` of `externs.rs` make the code for the values, `props_outside` that for the defaults.
+- **No proof trusts a property.** `MonoOptions::roots` marks the components as exported, which `opt` and `proofs` take for "any value of its type". In the generator, `Entry::open` names them: their properties can change at any time (`Facts`), and a default that reads others is always computed (`follow_defaults`), because a page can give a property and take it back.
+- `runtime/src/part.js`, `GUEST`, the table of words, and `Options::is_part` in `css/mod.rs` for `m-body` and `.root`.
+- `mosaic_tools`: `build/web_library.rs` beside `library.rs`, called by `as_library` for `web`.
+- Dark follows `color-scheme` of `<html>`, once for the bundle. Everything of steps 3 to 6 is refused: `LATER` in `guest.rs` has a line for each thing, with the functions of the runtime that programs only ask for because of it. Its test reads the runtime and asks about each function that touches the page and isn't known yet.
 - *Tests:* `runtime/tests/part.page.js` for the life of an element: values before the class, moved, taken out, a wrong value, two instances, a press that ends outside, a page with hostile styles (`* { all: unset }`, `button { color: red }`, `--n: 7`). Golden files for the script and the sheet in `mosaic_js/tests/golden`. `tests/browser/run.mjs` opens a page with parts in Chromium, Firefox and WebKit, whose names `pages.yml` has already. `leak.page.js` puts in and takes out a thousand times.
 
 **Step 2, React.** `react.js` and both `.d.ts` files are texts from one list of properties and events. `<slot>` is a new form of the view `children` of an outermost component in `code/view/plan`. If the program shows `children` in a `for`, the build refuses it, because a slot shows its nodes only once. Exported functions become typed exports of `index.js` through `Entry::Functions`, nearly for free. *Tests:* `embedded.py react` builds the guide with Vite today; it gets the same component as a part, in strict mode, with children that change, a list in a new order and `tsc --noEmit` over a file with right and wrong uses. The guide then begins with the part and keeps the frame as the second way.
