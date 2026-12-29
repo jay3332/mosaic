@@ -36,6 +36,9 @@ Settings have the form `name = e`, with a constant expression:
   [`terminal_dark_theme`], [`Theme`], [made from `terminal_theme`], [The same for terminals that say that their background is dark. `dark` says there what the terminal says, and is true if it says nothing],
   [`fidelity`], [`Fidelity`], [`.balanced`], [See #sec("apps-fidelity")],
   [`optimize`], [`Optimize`], [`.balanced`], [See #sec("apps-optimize")],
+  [`schemes`], [`List<string>`], [`[]`], [How the app's own addresses begin: with `["todo"]`, the system opens `todo:/lists/7` with it. See #sec("apps-arrivals")],
+  [`file_types`], [`List<FileType>`], [`[]`], [The kinds of files that the system opens with it. See #sec("apps-arrivals")],
+  [`once`], [`bool`], [whether there are `schemes`], [Starting the app again gives the one that runs what the second was started for. See #sec("apps-arrivals")],
   [`run`], [a function], [windows], [The program is this function, for the command line: see #sec("apps-run")],
 )
 
@@ -61,7 +64,7 @@ The place is a text like `/notes/17?sort=date#end`: `router.path`. `router.push`
 A text for them that doesn't begin with `/` is relative to the current place, as the address of a link is on a page of a browser (RFC 3986). At this place, `?sort=name` means `/notes/17?sort=name`, `#top` means `/notes/17?sort=date#top`, `18` means `/notes/18`, and `../` means `/`. So the current place always begins with `/`.
 `push(p)` does nothing if `p` is the current place. `back()` goes to the place before, if there is one. `back(to: p)` goes to the last time that `p` was shown and forgets what came after it, and if `p` isn't in the history, it is the only place in it afterwards.
 These three are wishes: a watch of the service carries them out, in the order of the calls. So it happens in the turn of the call and after the code that called them, and this code still reads the old place.
-A link whose `href` begins with `/` or `#` (#sec("input-controls")) and an address of this kind that the platform hands to the program go to `router.push`, on every target. So `href: "/notes"` is all that a link needs.
+A link whose `href` begins with `/` or `#` (#sec("input-controls")) goes to `router.push`, on every target. For addresses that the system opens with the program, see #sec("apps-arrivals"). So `href: "/notes"` is all that a link needs.
 A pattern starts with `/`. Between its `/`s, each part is either a fixed text or `:` and a name. The last part can also be `*` and a name.
 
 #algorithm("Match a route", takes: [a pattern and a place], gives: [the values of the names, or no match])[
@@ -117,7 +120,7 @@ The built-in component `Router` shows the view of the current route. It has no r
 A build for release on the web looks at every address on the pages that it writes, `404.html` among them, and at those that a `Redirect` leads to, also if the program puts them together or writes them with the `site` in front. One that isn't there is an error of the build, with the same code. So is an address with a `#` and a name behind it if no view on that page has this `id`, as long as the page needs no script.
 
 *On the web* the place is the part of the address after the host. The program starts at the place that was opened. Each entry of `router.history` is one in the history of the browser. If the user goes back or forward there, this is a cause that sets `router.history`.
-*Elsewhere* the program starts at `/`, or at the place that a link to the app gives it.
+*Elsewhere* the program starts at `/`. If it was started for an address of its own, that arrives as soon as the first window is open (#sec("apps-arrivals")).
 
 #example[`/files` and `/files/a/b.txt` show `Folder`, with the paths `""` and `"a/b.txt"`. Every place that nothing else matches shows `NotFound`.
 ```mosaic-part
@@ -168,6 +171,25 @@ The other functions of `std.facts` give `Json` in the words of schema.org, for `
 $z$ is a name of the time zone database, such as `Europe/Vienna`, and the system says how far its clocks are from UTC at $t$. If it doesn't know the name, the result is `false`. #choice[Systems have different versions of that database, so the result can differ for a time zone whose rules have changed.]
 
 #error-rule("zone.unknown", severity: "warning")[The argument `zone` of `facts.is_open` is a literal that is no name of the time zone database.]
+
+== What the system opens <apps-arrivals>
+
+Outside of the web, the system can open an address or files with the program, while it runs or to start it. The packages register the `schemes` and `file_types` of the `app` for that.
+
+A _scheme_ is a small letter and then at least one more small letter, digit, `+`, `-` or `.`. An #term[address of the app] is a text of at most 65536 bytes without control characters that has, after spaces at both ends are taken away, one of the `schemes`, whose letters may be large there, and a colon. What follows the colon, without the slashes that it begins with, is a place in the app when one `/` is put before it, unless it begins with `\\`. So `todo:/lists/7`, `todo://lists/7` and `TODO:lists/7` all lead to `/lists/7`. Any other address does nothing.
+
+When the system opens an address of the app, `arrivals.arrive(p)` is called with the place $p$, in a turn of its own. A program that doesn't use the service `arrivals` gets `router.push(p)`, and one that uses neither gets nothing. By default, `arrive` does this:
+
+- If calls of `arrivals.place(q)` wait, and the parts of $p$ and $q$ before the first `?` or `#` are the same, the one of them that has waited longest ends with $p$, and nothing else happens. The next address goes to the next one.
+- Otherwise it calls `router.push(p)`, so a call of `router.leaving()` can keep the page.
+
+`FileType(name, endings, mime, is_own)` is a kind of file, with at least one ending of letters and digits. `is_own` says that the program has invented it. When the system opens files with the program, `arrivals.arrive_files(paths)` is called once for those that were opened together. `arrivals.opened()` waits for such a group and gives its files, as `files.entry` gives them, without those that aren't there. If none of them is, it waits for the next group. Groups wait until somebody asks, in their order.
+
+With `once`, whoever starts the program on `linux` or `windows` while it runs already for the same user gets the one that runs, with the addresses and files that the second start was for, and the second one ends before it has done anything. #choice[If the one that runs doesn't answer soon, the second one goes on as if it were alone.] The other systems start a program only once anyway.
+
+Anybody can have the system open an address, whatever is in it. #note[So an app must not change, send or buy anything only because it was opened at a place.]
+
+#error-rule("app.files_unasked", severity: "warning")[The app has `file_types`, and nothing in the package mentions `arrivals.opened`.]
 
 == Windows <apps-windows>
 

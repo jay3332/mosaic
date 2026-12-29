@@ -69,19 +69,16 @@ fn wrong_file_type(kind: &FileType) -> Option<String> {
             kind.name
         ));
     }
-    let is_ending = |e: &String| {
-        !e.is_empty()
-            && e.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "+-_".contains(c))
-    };
+    let is_ending =
+        |e: &String| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric());
     if let Some(wrong) = kind.endings.iter().find(|e| !is_ending(e)) {
         return Some(match wrong.strip_prefix('.') {
             Some(_) => format!("an ending is written without the dot, unlike {wrong:?}"),
-            None => format!("an ending has letters, digits, `+`, `-` and `_`, unlike {wrong:?}"),
+            None => format!("an ending has letters and digits, unlike {wrong:?}"),
         });
     }
     let is_part = |p: &str| {
-        !p.is_empty()
+        p.starts_with(|c: char| c.is_ascii_alphanumeric())
             && p.chars()
                 .all(|c| c.is_ascii_alphanumeric() || "!#$&-^_.+".contains(c))
     };

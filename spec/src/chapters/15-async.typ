@@ -544,6 +544,7 @@ These services are part of every target. Their functions without a body are call
   [], [`choose(types, many)`: the user chooses files with one of these endings, or with any if the list is empty. `choose_folder()`: a folder. `choose_place(name)`: where a file is to be written. These give `File`s, and nothing is read. `save_as(name, data)`: the user chooses where to save, or on the web the data is downloaded], [An empty list, `none` or `false`, if the user doesn't choose or the target can't ask. `choose_place` is also `none` where a program can't write to a chosen place],
   [`clipboard`], [`read_text()`, `write_text(s)`], [`none` without text or permission. `write_text` gives `false` if the text isn't in the clipboard afterwards],
   [`router`], [The place in the app and its history (#sec("apps-routes")). It has a default implementation in Mosaic], [],
+  [`arrivals`], [Addresses and files that the system opens with the program (#sec("apps-arrivals")). It has a default implementation in Mosaic], [],
   [`window`], [`close`: the window in which the instance is that calls, or the first one if a service calls it by itself. `open_url`], [No result. `open_url` ignores what isn't an `https`, `http`, `mailto` or `tel` address],
   [], [`announce(text, urgent)`: assistive technology says the text, which isn't on the screen (see below)], [`false` where it can't be told, such as in a terminal],
   [], [`set_full_screen(on)`: the window fills the screen, or gets its place back (see below)], [Whether it is as asked now],

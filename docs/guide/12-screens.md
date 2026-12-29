@@ -270,6 +270,136 @@ export component App {
 
 "Undo" puts back this one book, at its old place. Don't keep the whole list from before for that: the message stays for some seconds, and whoever adds a book meanwhile would lose it. The `min` is for books that were removed since.
 
+## Opened from outside
+
+A program that is installed can have addresses of its own, so that a mail, a page or another program can open a place in it. Say how they begin:
+
+```mosaic
+app Shelf {
+  id = "com.example.shelf"
+  schemes = ["com.example.shelf"]
+  route "/" => Text("All books")
+  route "/books/:title" => Text(route.title)
+  window Main(title: "Shelf") { Router() }
+}
+
+test "a link opens the book" {
+  let view = render Router()
+  expect view.open("com.example.shelf:/books/Emma")
+  expect view.text == "Emma"
+}
+```
+
+The packages that `mosaic build` makes tell the system about it. From then on, `com.example.shelf:/books/Emma` opens the program at the route `/books/Emma`, and starts it first if it isn't running. `mosaic run` doesn't tell the system anything, so there you try it with `view.open` in a test.
+
+A short name such as `shelf` works too, and reads better in a mail. But nobody makes sure that only one program has it. If there are two, the system chooses one, or asks. The web address that you have turned around for the `id` is yours, so take that one for everything that matters.
+
+Anybody can open such an address: a page can do it as soon as somebody looks at it. So a page of your program must not do anything just because it was opened. `/books/Emma/remove` can ask whether the book should go, but not remove it.
+
+### Signing in
+
+Many services let people sign in on a page of theirs, and then open an address of your program with the answer. The answer is for whoever has asked, and not a place to show, so wait for it:
+
+```mosaic
+app Shelf {
+  id = "com.example.shelf"
+  schemes = ["com.example.shelf"]
+  window Main(title: "Shelf") { SignIn() }
+}
+
+const back_here = "com.example.shelf:/signed-in"
+
+component SignIn {
+  consume arrivals, http, random, window
+  state status = "Not signed in"
+
+  async func sign_in() {
+    let state = random.id()
+    let secret = (1..4).map(_ => random.id()).join("")
+    let asked = UrlQuery.from([
+      ("response_type", "code"),
+      ("client_id", "shelf"),
+      ("redirect_uri", back_here),
+      ("state", state),
+      ("code_challenge", for_address(sha256(secret.to_bytes()))),
+      ("code_challenge_method", "S256"),
+    ])
+    window.open_url("https://books.example/authorize?${asked.text}")
+    status = "Go on in the browser"
+
+    var code: string? = none
+    while code == none {
+      let answer = UrlQuery((await arrivals.place("/signed-in")).split("?").get(1) ?? "")
+      // Anybody can open this address. Only the page that we have opened knows the state.
+      if answer.get("state") == state { code = answer.get("code") ?? "" }
+    }
+
+    let sent = await http.post("https://books.example/token", .form([
+      ("grant_type", .text("authorization_code")),
+      ("client_id", .text("shelf")),
+      ("redirect_uri", .text(back_here)),
+      ("code", .text(code ?? "")),
+      ("code_verifier", .text(secret)),
+    ]))
+    status = match sent {
+      case ok(_) => "Signed in"
+      case error(e) => "That didn't work: ${e.message}"
+    }
+  }
+
+  Column(gap: space.md) {
+    Button(use Primary, on click => sign_in()) { "Sign in" }
+    Text(status)
+  }
+}
+
+/// Base64 without the signs that mean something in an address.
+func for_address(data: Bytes) -> string =
+  data.base64().replace("+", with: "-").replace("/", with: "_").replace("=", with: "")
+```
+
+Two things in it look as if they could be left out, and must not be:
+
+- **`state`** is a word that nobody can guess. An answer without it isn't one to our question: somebody else has opened the address, perhaps to sign you in as themselves. The loop goes on waiting then.
+- **`code_challenge`** is for the case that another program gets the answer. It is made of a secret that stays here, and the service gives the key only to whoever shows the secret. This is called PKCE, and good services insist on it.
+
+`arrivals.place` waits as long as the component is there. A phone can end a program while its user is in the browser. Then nobody waits any more, and the answer goes to the route `/signed-in`. Have one that says so, with a button to begin again.
+
+### Files
+
+`file_types` says which files the program opens. The system then offers it for them, and gives the files to whoever asks:
+
+```mosaic
+app Shelf {
+  id = "com.example.shelf"
+  file_types = [FileType("Book list", endings: ["books"], mime: "application/x-books", is_own: true)]
+  window Main(title: "Shelf") { Lists() }
+}
+
+component Lists {
+  consume arrivals, files
+  state names: List<string> = []
+
+  mount {
+    while true {
+      for file in await arrivals.opened() { names.push(file.name) }
+    }
+  }
+
+  Column { for name in names key name { Text(name) } }
+}
+
+test "shows the lists that are opened" {
+  let view = render Lists() with { files: TestFiles(["/summer.books": "Emma".to_bytes()]) }
+  view.open_files(["/summer.books"])
+  expect view.text == "summer.books"
+}
+```
+
+`is_own` is for a kind of file that you have invented. Leave it out for others, such as `txt`.
+
+A program with `schemes` is there only once: starting it again brings the one that runs to the front, with the address. Without them, each file opens a program of its own on Windows and Linux. `once = true` or `once = false` in the `app` says it the other way round. Leave it alone if people sign in as above, or the answer reaches a second program that has never asked.
+
 ## Attached to something
 
 Menus, tooltips and popovers belong to the view that they are written in, and appear beside it:
