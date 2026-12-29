@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 27 // changes whenever something here changes
+#define MOS_INTERFACE 30 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -152,9 +152,10 @@ enum {
   MOS_KEY_OTHER = MOS_KEY_F1 + 12,
 };
 typedef struct mos_scroll_position { mos_point offset; mos_size viewport, content; uint8_t goal; mos_str name; uint8_t align; } mos_scroll_position;
+typedef struct mos_file { mos_str path, name; int64_t size; mos_opt_f64 changed; bool is_folder; } mos_file; // `changed` is in ms since 1970
 typedef struct mos_drop_item {
   uint8_t tag; // MOS_DROP_…
-  union { mos_str text; struct { mos_str name; mos_bytes data; } file; } as;
+  union { mos_str text; mos_file file; } as;
 } mos_drop_item;
 enum { MOS_DROP_TEXT, MOS_DROP_FILE };
 
@@ -255,6 +256,7 @@ typedef struct mos_handler {
   bool (*call)(void *cx, const void *data);
 } mos_handler;
 typedef struct mos_drop_items_data *mos_drop_items; // MOS_LIST(mos_drop_items, mos_drop_item, …)
+typedef struct mos_files_data *mos_files; // MOS_LIST(mos_files, mos_file, …)
 void mos_node_on(mos_node node, const mos_handler *handlers, uint32_t count, void *cx); // can be called several times
 // The same for a gesture, whose handlers hear every event before those that mos_node_on adds. Several gestures hear it in the order in which they came.
 void mos_node_gesture(mos_node node, const mos_handler *handlers, uint32_t count, void *gesture);
@@ -446,16 +448,24 @@ void mos_http_send(mos_op *op, const mos_request *request); // result: mos_http_
 typedef struct mos_file_error { uint8_t tag; mos_str failed; } mos_file_error; // not_found, denied, failed, already_exists
 typedef struct mos_file_text { uint8_t tag; union { mos_str ok; mos_file_error error; } as; } mos_file_text;
 typedef struct mos_file_bytes { uint8_t tag; union { mos_bytes ok; mos_file_error error; } as; } mos_file_bytes;
-typedef struct mos_file_names { uint8_t tag; union { mos_strs ok; mos_file_error error; } as; } mos_file_names;
+typedef struct mos_file_entry { uint8_t tag; union { mos_file ok; mos_file_error error; } as; } mos_file_entry;
+typedef struct mos_file_entries { uint8_t tag; union { mos_files ok; mos_file_error error; } as; } mos_file_entries;
 typedef struct mos_file_done { uint8_t tag; union { mos_file_error error; } as; } mos_file_done;
 void mos_files_read(mos_op *op, mos_str path);        // mos_file_text
 void mos_files_read_bytes(mos_op *op, mos_str path);  // mos_file_bytes
 void mos_files_write(mos_op *op, mos_str path, mos_str text, bool overwrite);        // mos_file_done
 void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data, bool overwrite); // mos_file_done
 void mos_files_remove(mos_op *op, mos_str path);
-void mos_files_list(mos_op *op, mos_str folder);      // mos_file_names
-void mos_files_changed(mos_op *op, mos_str path);     // nothing: by somebody else, since the program last read or wrote it
-void mos_files_choose(mos_op *op, mos_strs types, bool many); // mos_drop_items
+void mos_files_part(mos_op *op, mos_str path, int64_t from, int64_t to, bool whole_lines); // mos_file_bytes
+void mos_files_append(mos_op *op, mos_str path, mos_bytes data);          // mos_file_done
+void mos_files_entry(mos_op *op, mos_str path);       // mos_file_entry
+void mos_files_entries(mos_op *op, mos_str folder);   // mos_file_entries
+void mos_files_change(mos_op *op, int32_t what, mos_str from, mos_str to); // mos_file_done. Makes the folder `from`, moves, copies
+// Nothing, once the file has another size or time than these, or -INFINITY for a time that nobody knows. Unless `is_known`: by somebody else, since the
+// program last read or wrote it.
+void mos_files_changed(mos_op *op, mos_str path, bool is_known, int64_t size, double time);
+void mos_files_choose(mos_op *op, mos_strs types, bool many);     // mos_files
+void mos_files_pick(mos_op *op, mos_str name, bool is_folder);    // mos_files: a folder, or a place for a file with this name. One or none
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data); // bool
 void mos_notifications_ask(mos_op *op); // bool
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text); // bool

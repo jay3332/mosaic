@@ -120,7 +120,9 @@ pub(super) fn fulfill(cx: &mut Shell, pastes: &mut Pastes, wish: Wish) {
             ops::finish(ticket, Answer::Shared(Sharing::Copied));
         }
         // Nobody can be asked for a file here.
-        wish @ (Wish::Choose { .. } | Wish::SaveAs { .. }) => services::refuse(&wish),
+        wish @ (Wish::Choose { .. } | Wish::Pick { .. } | Wish::SaveAs { .. }) => {
+            services::refuse(&wish);
+        }
     }
 }
 

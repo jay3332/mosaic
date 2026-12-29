@@ -292,13 +292,23 @@ pub enum NamedKey {
 pub enum DropItem {
     /// Text.
     Text(Str),
-    /// A file.
-    File {
-        /// Its name.
-        name: Str,
-        /// Its content.
-        data: std::rc::Rc<[u8]>,
-    },
+    /// A file or a folder. Nobody has looked into it.
+    File(FileEntry),
+}
+
+/// A `File` of the library.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileEntry {
+    /// Where it is, for whoever reads it.
+    pub path: Str,
+    /// The last part of the path.
+    pub name: Str,
+    /// How many bytes are in it.
+    pub size: u64,
+    /// When it was changed last, in ms since 1970.
+    pub changed: Option<f64>,
+    /// Whether it is a folder.
+    pub is_folder: bool,
 }
 
 /// What assistive technology can do to a node.

@@ -1,6 +1,7 @@
 //! Plays a user who does what a script says, one command in each line, and writes what comes of it to the standard output.
 
 use std::io::BufRead;
+use std::path::PathBuf;
 
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_scene::{
@@ -124,10 +125,9 @@ fn step(window: &mut Headless, line: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn file(path: &str) -> Result<(String, Vec<u8>), String> {
-    let data = std::fs::read(path).map_err(|why| format!("{path}: {why}"))?;
-    let name = std::path::Path::new(path).file_name().unwrap_or_default();
-    Ok((name.to_string_lossy().into_owned(), data))
+/// The whole path, because a program doesn't know from where its files are chosen.
+fn file(path: &str) -> Result<PathBuf, String> {
+    std::path::absolute(path).map_err(|why| format!("{path}: {why}"))
 }
 
 fn unquoted(text: &str) -> &str {

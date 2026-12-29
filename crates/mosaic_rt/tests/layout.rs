@@ -226,13 +226,15 @@ fn structs_are_the_same_in_c() {
     );
     same!(
         out,
-        abi::DropItem,
-        "mos_drop_item",
-        tag,
-        text = "as.file.name",
-        data = "as.file.data"
+        abi::File,
+        "mos_file",
+        path,
+        name,
+        size,
+        changed,
+        is_folder
     );
-    same!(out, abi::DropItem, "mos_drop_item", text = "as.text");
+    same!(out, abi::DropItem, "mos_drop_item", tag, value = "as");
     same!(out, abi::Prop, "mos_prop", prop, from, tag, bits = "as");
     same!(out, abi::Cond, "mos_cond", what, which, from, below);
     same!(out, abi::Rule, "mos_rule", cond, props, count);
@@ -317,11 +319,12 @@ fn structs_are_the_same_in_c() {
     );
     same!(
         out,
-        abi::FileResult<abi::List<abi::TextRef>>,
-        "mos_file_names",
+        abi::FileResult<abi::List<abi::File>>,
+        "mos_file_entries",
         tag,
         value = "as"
     );
+    same!(out, abi::FileEntry, "mos_file_entry", tag, value = "as");
     same!(out, abi::FileDone, "mos_file_done", tag, error = "as.error");
     same!(out, abi::Theme, "mos_theme", name, dark, tokens);
     same!(

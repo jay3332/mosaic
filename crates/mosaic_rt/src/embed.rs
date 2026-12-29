@@ -388,7 +388,9 @@ fn fulfill(wish: Wish) {
             answer(ticket, Answer::Text(text));
         }
         // Nobody can choose anything here.
-        Wish::Choose { ticket, .. } => answer(ticket, Answer::Files(Vec::new())),
+        Wish::Choose { ticket, .. } | Wish::Pick { ticket, .. } => {
+            answer(ticket, Answer::Files(Vec::new()));
+        }
         Wish::SaveAs { ticket, .. } => answer(ticket, Answer::Done(false)),
         Wish::AskToNotify(ticket) => answer(ticket, Answer::Done(true)),
         Wish::Notify {

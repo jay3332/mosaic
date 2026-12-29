@@ -64,7 +64,7 @@ pub(super) struct Headless {
     /// What the front did for the program, as lines.
     pub done: Vec<String>,
     /// What the user chooses the next time that the program asks for files.
-    pub files: Vec<(String, Vec<u8>)>,
+    pub files: Vec<PathBuf>,
     /// When the window wants its next frame.
     next: Option<f64>,
     is_closed: bool,
@@ -301,6 +301,23 @@ impl Headless {
                     done(format!("asks for files: {}", types.join(" ")));
                     let mut files = std::mem::take(&mut self.files);
                     files.truncate(if many { usize::MAX } else { 1 });
+                    answer(ticket, Answer::Files(services::files::chosen(&files)));
+                }
+                Wish::Pick {
+                    ticket,
+                    name,
+                    is_folder,
+                } => {
+                    let what = if is_folder { "a folder" } else { "a place for" };
+                    done(format!("asks for {what} {name}").trim_end().to_owned());
+                    let mut files = std::mem::take(&mut self.files);
+                    files.truncate(1);
+                    let files = if is_folder {
+                        services::files::chosen(&files)
+                    } else {
+                        let places = files.iter().map(|path| services::files::chosen_place(path));
+                        places.collect()
+                    };
                     answer(ticket, Answer::Files(files));
                 }
                 Wish::SaveAs { ticket, name, data } => {
