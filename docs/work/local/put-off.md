@@ -1,7 +1,7 @@
 # What can't be worked out waits until the views are updated
 
 Status: working
-Updated: 2026-12-29 22:14 UTC
+Updated: 2026-12-29 22:16 UTC
 Paths: `spec/src/chapters/{14,15}-*.typ`, `spec/model`, `crates/mosaic_ir/src/{text,stops}.rs`, `crates/mosaic_interp/src/runtime`, `crates/mosaic_js`, `crates/mosaic_c`, `crates/mosaic_fuzz/src/machine`, `crates/mosaic_prove/src/states/due.rs`
 
 `items[3]` with two items left, in the same turn in which the view that shows it goes away. This is question 7 of [`for-jay.md`](../for-jay.md), and `put-off.patch` taken up again after [`after-pass.md`](after-pass.md) and [`view-names.md`](view-names.md).
@@ -34,4 +34,8 @@ Paths: `spec/src/chapters/{14,15}-*.typ`, `spec/model`, `crates/mosaic_ir/src/{t
 ## How it was tested
 
 - `python3 spec/model/check_turns.py`: 46 scenarios, 60 random programs. In 20 of these, watches were put off 1944 times and `async computed` 4056 times.
-- Nothing in Rust has been compiled yet.
+- Nothing in Rust, C or JavaScript has been compiled or run yet. Two runs wait in the queue.
+
+## For others
+
+- `MOS_INTERFACE` is 36 on this branch, and gets 39 when it is merged: `local/four-together` has 37, and 38 is promised. That waits until `local/four-together` compiles. Then its state comes in here, 39 goes into `mosaic.h` and `crates/mosaic_rt/src/abi.rs`, and `crates/mosaic_js/src/runtime.rs` has a conflict, because both sides add a part of the runtime.
