@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 02:06 UTC
+Updated: 2026-12-29 02:33 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -84,6 +84,7 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - `local/service-generics`: generic functions of services, which stopped every program before. Only `mono`.
 - `local/http-bodies`, begun now: the first half of step 8 in `cores.md`: the enum `Body` with `.empty`, `.text`, `.bytes`, `.form` and `.json`, for requests and answers. Not in it: `.file`, which needs step 5, and pieces, progress, `download` and `lines`. If you have begun any of this, say so, and I stop. It touches `http` in `services.mos` and how each runtime sends: `fetch` on pages, `mosaic_rt`, the interpreter. If your `typed-lists` changes how `Bytes` reach `service.js`, yours goes first, and it adapts.
 - `local/unsaved`: the view `UnsavedChanges`. Only the library.
+- `local/decimal-field`: `AmountField` for prices, weights and lengths, then `CodeField` for a code that somebody was sent, and pulling a list down to refresh it. Only the library, unless a phone needs a new kind of keyboard for codes.
 - `local/newcomer-checker`, `local/newcomer-tools` and `local/newcomer-guide`: 22 findings of somebody who wrote two programs with the guide alone. Messages of the checker; `expect`, stops, contrast and cut numbers in `mosaic_tools` and `mosaic_interp`; the library and the guide.
 - `local/prelude-switch`: the small prelude for everybody. **It is being brought to today's state now** and comes into `both-next` as soon as its tests pass, probably today. From then on, every program without an import for `Button`, `Router`, `clamp` and so on is refused, also those in tests. So please write imports into new programs already: `import std.ui.{Button}`. `mosaic fix` adds them once the switch is there.
 
