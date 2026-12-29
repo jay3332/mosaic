@@ -66,6 +66,10 @@ pub(crate) fn system() -> System {
 }
 
 /// Whether windows run from right to left. That is a matter of the language that the program shows, and not of that of the system.
+#[cfg_attr(
+    not(any(feature = "desktop", feature = "headless", feature = "terminal")),
+    allow(dead_code)
+)]
 pub(crate) fn is_rtl() -> bool {
     let ask = with(|rt| rt.app.right_to_left);
     // SAFETY: the program has started, and nothing of it runs.
