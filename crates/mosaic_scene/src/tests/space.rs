@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use mosaic_abi::{Around, EventId, NodeKind, PropId, Role, Shot, Space};
+use mosaic_abi::{Around, Between, EventId, NodeKind, PropId, Role, Shot, Space};
 
 use super::{Call, Spec, World, column, row, string, view};
 use crate::{EventData, NodeId, Seen, Size, Value};
@@ -52,6 +52,28 @@ impl Space for Toy {
     fn describe(&mut self, number: u32, values: &[(PropId, &[f32])]) {
         let values = values.iter().map(|(p, v)| format!(" {} {v:?}", p.name()));
         self.note(format!("{number}:{}", values.collect::<String>()));
+    }
+
+    fn between(
+        &self,
+        _: NodeKind,
+        prop: PropId,
+        from: &[f32],
+        to: &[f32],
+        add: &mut dyn FnMut(Between),
+    ) {
+        // Only places move here.
+        for (at, (from, to)) in (0..)
+            .zip(from.iter().zip(to))
+            .filter(|_| prop == PropId::At)
+        {
+            add(Between {
+                at,
+                kept: mosaic_abi::Kept::Plain,
+                from: *from,
+                to: *to,
+            });
+        }
     }
 
     fn around(&mut self, scene: u32) -> Around {
@@ -124,11 +146,11 @@ fn things_are_told_once_and_in_order() {
     assert_eq!(asked(), made);
     world.check();
     let told = [
-        "1: scale [1.0]",
-        "2: scale [1.0]",
-        "3: at [1.0, 0.0, 0.0] scale [1.0]",
-        "4: at [2.0, 0.0, 0.0] scale [1.0]",
-        "5: at [3.0, 0.0, 0.0] scale [1.0]",
+        "1: scale [1.0] opacity [1.0]",
+        "2: scale [1.0] opacity [1.0]",
+        "3: at [1.0, 0.0, 0.0] scale [1.0] opacity [1.0]",
+        "4: at [2.0, 0.0, 0.0] scale [1.0] opacity [1.0]",
+        "5: at [3.0, 0.0, 0.0] scale [1.0] opacity [1.0]",
     ];
     let mut all = asked();
     assert_eq!(all.pop().unwrap(), "1 as 100 by 60, 100 by 60 at 0, 0");
@@ -156,7 +178,7 @@ fn things_are_told_once_and_in_order() {
             "2 is gone",
             "4 is gone",
             "3 is gone",
-            "6: at [4.0, 0.0, 0.0] scale [1.0]",
+            "6: at [4.0, 0.0, 0.0] scale [1.0] opacity [1.0]",
             "in 1: [6, 5]",
             "1 as 100 by 60, 100 by 60 at 0, 0",
         ]
@@ -179,13 +201,22 @@ fn a_new_value_is_told_and_painted() {
     world.set(mesh, 0, numbers(&[7.0, 0.0, 0.0]));
     world.check();
     let picture = "1 as 100 by 60, 100 by 60 at 0, 0";
-    assert_eq!(asked(), ["2: at [7.0, 0.0, 0.0] scale [1.0]", picture]);
+    assert_eq!(
+        asked(),
+        ["2: at [7.0, 0.0, 0.0] scale [1.0] opacity [1.0]", picture]
+    );
     world.set(mesh, 1, Value::F32(2.0));
     world.check();
-    assert_eq!(asked(), ["2: at [7.0, 0.0, 0.0] scale [2.0]", picture]);
+    assert_eq!(
+        asked(),
+        ["2: at [7.0, 0.0, 0.0] scale [2.0] opacity [1.0]", picture]
+    );
     world.set(scene, 0, numbers(&[30.0]));
     world.check();
-    assert_eq!(asked(), ["1: turn [30.0] scale [1.0]", picture]);
+    assert_eq!(
+        asked(),
+        ["1: turn [30.0] scale [1.0] opacity [1.0]", picture]
+    );
     // The same again.
     world.set(scene, 0, numbers(&[30.0]));
     world.check();
@@ -277,7 +308,7 @@ fn the_program_hears_how_much_room_there_is() {
     asked();
     world.check();
     let all = asked();
-    assert_eq!(all[1], "1: distance [9.0] scale [1.0]");
+    assert_eq!(all[1], "1: distance [9.0] scale [1.0] opacity [1.0]");
     assert_eq!(all.len(), 3);
 }
 

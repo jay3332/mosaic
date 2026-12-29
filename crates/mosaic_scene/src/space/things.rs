@@ -136,7 +136,7 @@ fn made(scene: &mut Scene, ix: u32) -> Option<()> {
             told: None,
         }));
     } else {
-        node.content = Content::Thing(thing);
+        node.content = Content::Thing(Box::new(thing));
     }
     Some(())
 }
@@ -194,15 +194,16 @@ fn tell_keeper(scene: &mut Scene, ix: u32) -> Option<()> {
         [node.look.opacity * extra.opacity],
     );
     let thing = node.thing()?;
-    let own = thing.shown.iter().find(|(prop, _)| *prop == PropId::Turn);
-    let turn = [own.map_or(0.0, |(_, numbers)| numbers[0]) + extra.rotate];
     let all = thing.shown.iter().map(|(prop, v)| (*prop, &**v));
-    let mut all: Vec<(PropId, &[f32])> = all.filter(|(prop, _)| *prop != PropId::Turn).collect();
-    all.extend([
-        (PropId::Turn, &turn[..]),
-        (PropId::Scale, &scale),
-        (PropId::Opacity, &opacity),
-    ]);
+    let mut all: Vec<(PropId, &[f32])> = all.collect();
+    let mut turn = [extra.rotate];
+    if extra.rotate != 0.0 {
+        if let Some(at) = all.iter().position(|(prop, _)| *prop == PropId::Turn) {
+            turn[0] += all.remove(at).1[0];
+        }
+        all.push((PropId::Turn, &turn));
+    }
+    all.extend([(PropId::Scale, &scale[..]), (PropId::Opacity, &opacity)]);
     let keeper = &mut scene.spaces.as_mut()?.keeper;
     keeper.describe(thing.number, &all);
     mark(scene, ix);
