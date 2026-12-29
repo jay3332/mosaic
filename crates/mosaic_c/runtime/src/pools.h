@@ -47,10 +47,16 @@ static void give_batch(batch **to, size_t of, spare *all) {
   b->other = to[of];
   __atomic_store_n(&to[of], b, __ATOMIC_RELAXED); // others look at it without the store
 }
-static void give_rest(rest **to, char *from, char *end) {
-  if (from == end) return;
-  rest *r = (rest *)(void *)from;
-  r->other = *to, r->end = end, *to = r;
+static void give_rest(rest **to, batch **small_to, char *from, char *end) {
+  size_t size = (size_t)(end - from);
+  if (size > LARGEST) {
+    rest *r = (rest *)(void *)from;
+    r->other = *to, r->end = end, *to = r;
+  } else if (size) { // it would stand in the way of larger ones
+    spare *s = (spare *)(void *)from;
+    s->next = NULL;
+    give_batch(small_to, size / STEP, s);
+  }
 }
 static batch **work_store(void);
 static rest **work_rests(void);
@@ -92,7 +98,7 @@ static void give_pool(batch **to, rest **rests_to) {
     give_batch(to, of, spares[of]), give_batch(to, of, full[of]);
     spares[of] = full[of] = NULL, spare_count[of] = 0;
   }
-  give_rest(rests_to, chunk, chunk_end);
+  give_rest(rests_to, to, chunk, chunk_end);
   chunk = chunk_end = NULL;
   leave_store();
 }
@@ -110,8 +116,11 @@ static void put_back(const pool *p) {
   chunk = p->chunk, chunk_end = p->end;
 }
 
+// A work waits for the store: otherwise there would be a new chunk each time that another one has it. The window never does.
 static bool take_rest(rest **from, size_t size) {
-  if (!try_store()) return false;
+  while (!try_store()) {
+    if (!mos_mine) return false;
+  }
   rest *r = *from;
   bool fits = r && (size_t)(r->end - (char *)r) >= size;
   if (fits) *from = r->other, chunk = (char *)r, chunk_end = r->end;

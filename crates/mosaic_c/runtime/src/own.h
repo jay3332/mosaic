@@ -262,26 +262,15 @@ void mos_own_keep(mos_own *own) {
 void mos_own_drop(mos_own *own) {
   for (size_t i = 0; i < own->large.count; i++) free_head((head *)own->large.at[i]);
 #if defined(HAS_POOLS)
+  words *all = &own->batches;
+  for (size_t i = 0; i < all->count;) { // before anybody has to wait for the store
+    size_t count = all->at[i + 1];
+    for (size_t n = 1; n <= count; n++) ((spare *)all->at[i + 1 + n])->next = n < count ? (spare *)all->at[i + 2 + n] : NULL;
+    i += 2 + count;
+  }
   while (!try_store()) {}
-  for (size_t i = 0; i < own->batches.count;) {
-    size_t of = own->batches.at[i++], count = own->batches.at[i++];
-    spare *all = NULL;
-    while (count--) {
-      spare *s = (spare *)own->batches.at[i++];
-      s->next = all, all = s;
-    }
-    give_batch(store, of, all);
-  }
-  for (size_t i = 0; i < own->chunks.count; i += 2) {
-    char *from = (char *)own->chunks.at[i], *end = (char *)own->chunks.at[i + 1];
-    size_t size = (size_t)(end - from);
-    if (size > LARGEST) {
-      give_rest(&rests, from, end);
-    } else { // a small one could stand in the way of larger ones
-      ((spare *)(void *)from)->next = NULL;
-      give_batch(store, size / STEP, (spare *)(void *)from);
-    }
-  }
+  for (size_t i = 0; i < all->count; i += 2 + all->at[i + 1]) give_batch(store, all->at[i], (spare *)all->at[i + 2]);
+  for (size_t i = 0; i < own->chunks.count; i += 2) give_rest(&rests, store, (char *)own->chunks.at[i], (char *)own->chunks.at[i + 1]);
   leave_store();
 #endif
   free_own(own);
