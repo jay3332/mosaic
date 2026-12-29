@@ -345,13 +345,15 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
     }
 
-    /// For each context that the instance provides, the function that gives its value, which it computes when it has to.
+    /// For each context whose value the instance computes when it has to, the function that gives it.
     pub(super) fn given_functions(&mut self) {
         let (views, plan) = (self.views, self.plan);
         let site = Site::new(views, plan, 0);
         let mut all = Vec::new();
         provides(&self.frame().views, &mut |piece| {
-            if let Provides::Context(context, code) = piece.what {
+            if let Provides::Context(context, code) = piece.what
+                && plan.gives.contains_key(&piece.pos)
+            {
                 all.push((context, code, piece.pos, piece.name.clone()));
             }
         });

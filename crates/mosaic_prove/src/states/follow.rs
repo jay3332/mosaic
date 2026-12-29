@@ -10,7 +10,7 @@ use mosaic_ir::{
 use mosaic_solver::Formula;
 
 use super::ends::endless;
-use crate::exec::{Effects, Issue, IssueKind, Machine, Moment, Started, Waits};
+use crate::exec::{Effects, Issue, IssueKind, Machine, Moment, Started, Updated, Waits};
 use crate::math::is_false;
 use crate::scope::Scope;
 use crate::value::Value;
@@ -122,6 +122,8 @@ pub(super) struct Log {
     /// The code that runs now.
     root: Option<RootId>,
     phase: Option<Phase>,
+    /// What functions read that name a `let` of a view, once the task has come to the point.
+    updated: Updated,
     /// When the task had come to the point, and how much had gone wrong until then.
     arrived: Option<(Formula, usize)>,
     /// A task goes on that has waited.
@@ -237,6 +239,8 @@ impl Follow {
             log.arrived = None;
         }
         m.path = Formula::TRUE;
+        let updated = std::mem::replace(&mut m.updated, Updated::Sometime);
+        self.0.borrow_mut().updated = updated.clone();
         self.time_passes(m);
         let (captures, args) = match code {
             RootCode::Func(func) => {
@@ -259,6 +263,7 @@ impl Follow {
             log.phase = Some(Phase::Now);
             log.arrived.take()
         };
+        m.updated = updated;
         let Some((mut arrived, wrong)) = arrived else {
             m.path = path;
             m.go_to(&now);
@@ -593,6 +598,7 @@ impl Effects for Follow {
                 ..issue
             }));
             m.arrive(&now);
+            m.updated = self.0.borrow().updated.clone();
             return match waits {
                 Waits::Tasks => m.any("what a task gives", ret),
                 // What it was given can't have changed since.

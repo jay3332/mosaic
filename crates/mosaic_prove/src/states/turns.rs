@@ -14,7 +14,7 @@ use super::follow::{
     Code as Any, Done, Follow, Given, Log, PointId, RootCode, can_matter, cells_of, is_quiet,
 };
 use crate::boxes::NodeId;
-use crate::exec::{Issue, IssueKind, Machine, Moment, Waits};
+use crate::exec::{Issue, IssueKind, Machine, Moment, Updated, Waits};
 use crate::math::is_false;
 use crate::prove::Case;
 use crate::scope::Scope;
@@ -139,6 +139,8 @@ impl<'p> Turns<'p> {
         m.forget_written();
         m.path = Formula::TRUE;
         m.issues.clear();
+        m.never.clear();
+        m.updated = Updated::Before;
         m.g.cx.at = span;
         if cause == Cause::Start {
             // Its cells have to be set before anything can be due.
@@ -155,6 +157,10 @@ impl<'p> Turns<'p> {
             f(self);
             self.settle(&mut due);
         }
+        let m = self.m();
+        m.updated = Updated::Now;
+        let never = Formula::or(std::mem::take(&mut m.never));
+        self.given = self.given.clone() & !never;
         let m = self.m();
         let after = m.moment();
         let mut issues = std::mem::take(&mut m.issues);

@@ -112,8 +112,11 @@ impl Facts {
 
     /// Whether the value of a cell is simply there, and nothing has to be done to read it.
     pub(crate) fn is_plain(&self, program: &Program, comp: CompId, cell: CellId) -> bool {
-        match &program.comps[comp].cells[cell].kind {
+        let comps = &program.comps;
+        match &comps[comp].cells[cell].kind {
             CellKind::Prop => self.changing_default(program, comp, cell).is_none(),
+            // The walk over the views sets one that functions name.
+            CellKind::Let(_) => comps[comp].kept.contains(cell.index()),
             CellKind::State(_)
             | CellKind::Async { .. }
             | CellKind::LastValue(_)
@@ -121,7 +124,6 @@ impl Facts {
             | CellKind::Bound
             | CellKind::SlotParam => true,
             CellKind::Computed(_)
-            | CellKind::Let(_)
             | CellKind::Context(_)
             | CellKind::Service(..)
             | CellKind::SelfWidth

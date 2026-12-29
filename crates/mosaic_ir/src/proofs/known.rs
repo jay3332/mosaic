@@ -181,8 +181,10 @@ impl Walker<'_> {
         }
         let cell = &self.program().comps[comp].cells[id];
         let value = match &cell.kind {
+            // A kept `let` has the value from when the views were updated, and what its code reads may have changed since then.
             CellKind::Computed(code) | CellKind::Let(code)
-                if self.has_room(self.whole.cell_size(comp, id)) =>
+                if !self.program().comps[comp].kept.contains(id.index())
+                    && self.has_room(self.whole.cell_size(comp, id)) =>
             {
                 self.budget -= self.whole.cell_size(comp, id);
                 self.look_into_code(code)

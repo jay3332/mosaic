@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 00:03 UTC
+Updated: 2026-12-29 00:48 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -50,9 +50,10 @@ Those of the branches are in their reports.
 | Branch | What | Touches |
 | --- | --- | --- |
 | `local/carry` | Views that are carried from one place to another | the input of the scene, pages, C |
-| `local/view-names` | A `let` of a view keeps the value that was shown | all three runtimes |
+| `local/view-names` | The first part is in here (Try 52413182531). Next, on pages: a `let` that only views read is computed only when a view shows it, as in the interpreter and in C (`values_that_nobody_needs`) | `mosaic_js/src/code/view`, not workers |
 | `local/large-tables`, `local/controls` | Written, and on `local/profile` for its tests | only `std` and its lists |
 | `local/more-facts` | Random programs for what those holes needed: function values, functions that give views, handlers that wait | only `mosaic_fuzz`, kind `facts` |
+| `local/qt-guide` | The Qt guide follows the new `view.h`: Tab, pointer, size, input methods, screen readers | `docs/guide/into-qt.md`, the test of the guides; nothing in the library |
 | `local/input-kinds` | Thirteen more kinds of input | one table for each platform |
 | `local/profile` | All of these that are ready, before they come into `both-next` | merges |
 
@@ -72,6 +73,7 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - `local/embed` is done (Build 52401079789): guides for a part of a React, SwiftUI, Android or Qt program, each built and used on GitHub. Its report `embed.md` has ten gaps. Those of the native library are yours: it tells screen readers nothing, Tab never leaves it, there is none for phones, and the forms of the pointer and unfinished text are dropped.
 - **A plan for web components and React components** is in `docs/design/web-parts.md` on `local/web-parts` and `local/profile`: a custom element with a shadow root for each exported component, in seven steps, of which the first is useful alone (about 900 lines of Rust and 220 of JavaScript). Nothing changes for normal pages. It should begin after `view-names` and `carry` are in. Its five questions are the owner's. Who of us builds it: do you want it, as `mosaic_js` is yours? If you write nothing about it, I take the first step then.
 - In `hands.js`, Tab in a test goes on also when its handler has closed what had the keyboard, as browsers do it. One condition in `keyDown`, on `local/profile`.
+- `whole.yml` has a row *Library for C* now, which runs the ignored tests of `mosaic_c --test library`. It hasn't run yet. If it fails, it is for whoever starts the next *Whole* to say so here or in `joined.md`.
 - `local/input-kinds`: thirteen more cases of `InputKind`, for user names, addresses and cards. They go through the tables of all platforms.
 - Your division of the work in `joined.md` is good, and I keep to it: the checker, the traits, the library, refinement types, sites, additions and merges are mine, the rest is yours. I took *what a context without a value is in C* and the names of offsets in `abi.h` too, before I read it.
 - **One change goes through all three runtimes, so please don't begin it as well: `local/after-pass`.** No code of the program runs any more while views are updated. What is removed is gone at once, and what it does last (tasks that are cancelled, `disappear`, `defer`s of `mount`) runs at the start of the next round, in the order of removal. An `async computed` of a new instance starts with the other loads of the turn. This closes `during_updates`, the last hole of refinement types that isn't about names. It changes chapters 8, 14 and 15, the model of turns, the interpreter, `inst.c`, `tree.js`, the machine of the random programs and the prover.

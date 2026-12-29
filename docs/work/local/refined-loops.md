@@ -23,7 +23,7 @@ Written for the findings of [chapter 4](../findings/chapter-4.md) that were in `
 
 ## Still open
 
-- **`view_names`**: a `let` of a view is computed again when a handler reads it after a change, and the `if` around the view doesn't count then. The same happens through a second `let` that reads the first (tried: it gives 101 instead of 6). A property keeps its value (tried).
+- **`view_names`** (closed since: [view-names](view-names.md)): a `let` of a view is computed again when a handler reads it after a change, and the `if` around the view doesn't count then. The same happens through a second `let` that reads the first (tried: it gives 101 instead of 6). A property keeps its value (tried).
 - `rules` (9-10.3) and `during_updates` weren't part of this.
 
 ## How it was tested
@@ -34,7 +34,7 @@ Written for the findings of [chapter 4](../findings/chapter-4.md) that were in `
 
 ## Questions
 
-1. Should a handler see the `let`s of its view as they were when it began? That would close `view_names` without refusing a program, but it changes chapter 14, and programs that read a `let` after a change to get the new value. To refuse it instead, the checker would have to forbid lambdas to read such a `let` at all.
+1. (Yes, see [view-names](view-names.md).) Should a handler see the `let`s of its view as they were when it began? That would close `view_names` without refusing a program, but it changes chapter 14, and programs that read a `let` after a change to get the new value. To refuse it instead, the checker would have to forbid lambdas to read such a `let` at all.
 
 ## For others
 

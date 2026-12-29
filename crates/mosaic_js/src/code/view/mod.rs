@@ -140,8 +140,8 @@ pub(super) struct Frame {
     knows_size: bool,
     /// Variables that stand for the node behind a component, until that is known.
     holes: Vec<(Var, Hole)>,
-    /// `let`s with functions that compute them at any time.
-    lets: Vec<(CellId, Var, Rc<std::cell::Cell<bool>>)>,
+    /// `let`s that a piece sets.
+    lets: Vec<CellId>,
     /// Views that are values and were made already, by the address of their expression. The same block can be generated again for another place, which
     /// doesn't see these.
     made: HashMap<usize, js::Expr>,
@@ -280,7 +280,6 @@ impl<'p> Gen<'p> {
             made: HashMap::new(),
         });
         let result = f(self);
-        self.declare_lets();
         let frame = self.views.frames.pop().expect("it was put there");
         (frame, result)
     }
