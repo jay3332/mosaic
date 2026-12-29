@@ -542,7 +542,8 @@ pub(crate) fn given(trap: &Trap, sources: &SourceMap) -> Vec<(String, String)> {
         !given.is_constant && given.span.file == place.file && given.span.start < given.span.end
     });
     let given = given.map(|given| {
-        let words = sources.slice(given.span).split_whitespace();
+        let words = sources.slice(with_owner(given.span, sources));
+        let words = words.split_whitespace();
         let mut what = words.collect::<Vec<_>>().join(" ");
         if let Some((end, _)) = what.char_indices().nth(NAME) {
             what.truncate(end);
@@ -551,6 +552,19 @@ pub(crate) fn given(trap: &Trap, sources: &SourceMap) -> Vec<(String, String)> {
         (what, around(asked, &given.value))
     });
     given.filter(|(what, value)| what != value).collect()
+}
+
+/// What a service has is known by the place of its own name: this adds the `cli.` of `cli.complaints`.
+fn with_owner(span: Span, sources: &SourceMap) -> Span {
+    let before = &sources.file(span.file).text[..span.start as usize];
+    let Some(before) = before.strip_suffix('.') else {
+        return span;
+    };
+    let owner = before.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_');
+    Span {
+        start: owner.len() as u32,
+        ..span
+    }
 }
 
 /// A value that a call was given. Of a long one only the part that the call is about.
