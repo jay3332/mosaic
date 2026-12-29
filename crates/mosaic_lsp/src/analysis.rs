@@ -18,7 +18,7 @@ use mosaic_ir::{TyId, print};
 pub struct Analysis {
     /// The files as they were then.
     pub project: Arc<Project>,
-    /// What checking them gave.
+    /// What checking them gave. Of the library it has only the code that the package uses, or that of the files that were asked for.
     pub checked: Arc<Checked>,
 }
 
@@ -47,6 +47,7 @@ impl Analysis {
                 code,
                 at: None,
                 stop: Some(stop),
+                ..Look::default()
             },
         )?;
         Some(Self {
@@ -64,6 +65,7 @@ impl Analysis {
                 code: Some(at),
                 at: Some(at),
                 stop: Some(stop),
+                ..Look::default()
             },
         )?;
         let analysis = Self {
@@ -156,8 +158,10 @@ impl Background {
                     let Task::Check(job) = task else {
                         continue;
                     };
+                    // The library has no mistakes, and whoever opens a file of it looks at that by itself.
                     let look_at = Look {
                         stop: Some(&job.stop),
+                        only_used: true,
                         ..Look::default()
                     };
                     let is_stopped = job.stop.load(Ordering::Relaxed);

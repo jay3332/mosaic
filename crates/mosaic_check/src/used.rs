@@ -38,6 +38,13 @@ pub(crate) struct Used<'a> {
     pub lacks_icons: bool,
 }
 
+impl Used<'_> {
+    /// Lets the code of the library wait until something uses it.
+    pub fn turn_on(&mut self) {
+        self.is_on = true;
+    }
+}
+
 /// Finds everything that is wrong, like [`crate::check`], in a fraction of the time for small programs: of the library, only
 /// the code that the program uses is checked.
 ///
@@ -109,7 +116,7 @@ pub(crate) fn check_with(
     icons: &[(FileId, Parsed)],
 ) -> Option<Checked> {
     let mut checker = Checker::new(project, Look::default());
-    checker.used.is_on = true;
+    checker.used.turn_on();
     checker.used.shown = shown;
     checker.used.wanted = library.iter().map(|name| Symbol::new(name)).collect();
     checker.used.icons = icons;

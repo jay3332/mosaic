@@ -49,8 +49,8 @@ are three kinds of checks, all made by `mosaic_check::look`:
   outside, and the checker finds that out only for names that are used. Completion keeps the result while more letters of the same word are typed, and
   the others keep it until something changes.
 - Other requests about a document, such as colors and hints, check all code of that document.
-- 25 ms after the last change, the whole package is checked on another thread. This gives the diagnostics of all files. A check that is out
-  of date is stopped, unless the last complete one is older than 1.5 s. When it is there, requests use it as well.
+- After each change, the whole package is checked on another thread, with the code of the library that it uses. This gives the diagnostics of all
+  files. A check that is out of date is stopped, unless the last complete one is older than 1.5 s. When it is there, requests use it as well.
 
 References and renaming need every file with the name in it, and check just those if the whole package isn't checked yet.
 

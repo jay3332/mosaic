@@ -132,9 +132,10 @@ impl Package {
         old.map(|(_, old)| old)
     }
 
-    /// What is known about a file as it is now: everything, or at least what the file needs. This checks if it has to.
+    /// What is known about a file as it is now: everything, or at least what the file needs. This checks if it has to. A check of
+    /// everything has only a part of the library's code.
     pub fn near(&mut self, file: FileId, stop: &AtomicBool) -> Result<Arc<Analysis>, Problem> {
-        if let Some(full) = self.full() {
+        if let Some(full) = self.full().filter(|_| !self.project().is_std(file)) {
             return Ok(full.clone());
         }
         if let Some((_, near)) = self.near.iter().find(|(of, _)| *of == file) {

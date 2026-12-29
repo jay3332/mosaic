@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -23,9 +23,6 @@ use crate::library::Library;
 use crate::packages::Package;
 use crate::protocol::{Client, Problem, Reply, uri as uri_of};
 use crate::{capabilities, transport, uri};
-
-/// How long nothing has to change before a package is checked.
-const PAUSE: Duration = Duration::from_millis(25);
 
 /// When somebody types without a pause, a check that is out of date is finished after all if the last one is older.
 const OLD: Duration = Duration::from_millis(1500);
@@ -181,8 +178,8 @@ enum State {
 struct Check {
     /// The number of changes in the package that this is about.
     changes: u64,
-    /// When there was the last of them, if it hasn't been checked since then.
-    due: Option<Instant>,
+    /// There was one since the last check began.
+    is_due: bool,
     /// The check that is running, and what ends it.
     running: Option<(u64, Arc<AtomicBool>)>,
     /// When the last one was finished, or the package was opened.
@@ -218,19 +215,9 @@ impl<W: Write> Server<W> {
                 None => {
                     self.start_checks();
                     self.answers.packages.iter_mut().for_each(Package::clean);
-                    match self.next_check() {
-                        None => match incoming.recv() {
-                            Ok(event) => event,
-                            Err(_) => return Ok(false),
-                        },
-                        Some(time) => {
-                            let left = time.saturating_duration_since(Instant::now());
-                            match incoming.recv_timeout(left) {
-                                Ok(event) => event,
-                                Err(RecvTimeoutError::Timeout) => continue,
-                                Err(RecvTimeoutError::Disconnected) => return Ok(false),
-                            }
-                        }
+                    match incoming.recv() {
+                        Ok(event) => event,
+                        Err(_) => return Ok(false),
                     }
                 }
             };
@@ -610,35 +597,26 @@ impl<W: Write> Server<W> {
         for package in self.answers.packages.iter() {
             let new = || Check {
                 changes: package.changes,
-                due: Some(Instant::now()),
+                is_due: true,
                 running: None,
                 fresh: Instant::now(),
             };
             let check = self.checks.entry(package.number).or_insert_with(new);
             if check.changes != package.changes {
                 check.changes = package.changes;
-                check.due = Some(Instant::now());
+                check.is_due = true;
             }
         }
     }
 
-    /// When the next check is due.
-    fn next_check(&self) -> Option<Instant> {
-        let checks = self.checks.values();
-        // One that waits for the end of another check is started when that is done.
-        let checks = checks.filter(|c| c.running.is_none() || c.fresh.elapsed() <= OLD);
-        checks.filter_map(|c| Some(c.due? + PAUSE)).min()
-    }
-
     /// Starts the checks that are due.
     fn start_checks(&mut self) {
-        let now = Instant::now();
         let mut missing = Vec::new();
         for package in self.answers.packages.iter_mut() {
             let Some(check) = self.checks.get_mut(&package.number) else {
                 continue;
             };
-            if check.due.is_none_or(|due| due + PAUSE > now) {
+            if !check.is_due {
                 continue;
             }
             if let Some((_, stop)) = &check.running {
@@ -648,7 +626,7 @@ impl<W: Write> Server<W> {
                 }
                 stop.store(true, Ordering::Relaxed);
             }
-            check.due = None;
+            check.is_due = false;
             let stop = Arc::new(AtomicBool::new(false));
             check.running = Some((package.changes, stop.clone()));
             self.background.check(Job {
