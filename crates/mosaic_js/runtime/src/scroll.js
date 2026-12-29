@@ -40,26 +40,33 @@ export const onScroll = (el, f) => {
  */
 export const onPull = (el, f) => {
   // `start` is where the finger was when there was nothing left to scroll. Without one, this isn't about pulling.
-  let start, from, ours, pointer, by = 0, moves = [];
+  let start, from, ours, pointer, by = 0, moves = new Map, back;
   const say = (distance, letGo) => turn(f, { $distance: distance, $let_go: letGo });
   const show = to => {
     by = to;
-    if (!moves.length) moves = [...el.children].map(n => {
+    // Also what has come since, such as a word that says what happens.
+    for (const n of el.children) if (!moves.has(n)) {
       const move = n.animate({ transform: ['none', 'translateY(9999px)'] }, { duration: 9999, fill: 'both', composite: 'add' });
       move.pause();
-      return move;
-    });
+      moves.set(n, move);
+    }
     moves.forEach(move => { move.currentTime = to });
   };
   const end = counts => {
-    const was = by;
-    moves.forEach(move => {
-      const n = move.effect.target;
+    const was = by, backs = [];
+    moves.forEach((move, n) => {
       move.cancel();
-      if (was && !lessMotion()) n.animate({ transform: [`translateY(${was}px)`, 'none'] }, { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)', composite: 'add' });
+      if (was && !lessMotion()) backs.push(n.animate({ transform: [`translateY(${was}px)`, 'none'] }, { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)', composite: 'add' }));
     });
-    moves = [], by = 0, start = ours = undefined;
+    if (was) back = { _by: was, _all: backs };
+    moves = new Map, by = 0, start = ours = undefined;
     if (was) say(counts ? was : 0, true);
+  };
+  // Whoever pulls while the content still goes back catches it where it is: how far the finger would have gone to get it there.
+  const caught = () => {
+    const at = back?._all[0]?.effect.getComputedTiming().progress ?? 1, left = back ? back._by * (1 - at) : 0, view = el.clientHeight;
+    back?._all.forEach(a => a.cancel()), back = undefined;
+    return left > 0 && left < view ? (1 / (1 - left / view) - 1) * view / GIVES : 0;
   };
   const isFree = target => {
     for (let n = target; n !== el; n = n.parentElement) if (!n || n.scrollTop > 0 || n.hasAttribute('data-held')) return false;
@@ -79,13 +86,14 @@ export const onPull = (el, f) => {
     if (!from || e.defaultPrevented && !ours || !ours && !isFree(e.target)) return;
     if (!ours && el.scrollTop > 0) return start = undefined;
     start ??= y;
-    const beyond = y - start;
+    let beyond = y - start;
     if (!by && !ours && (beyond <= 0 || Math.abs(x - from[0]) > y - from[1])) return;
     if (e.cancelable) {
       e.preventDefault();
       // What was pressed isn't any more, as when the browser scrolls.
-      if (!ours) ours = true, e.target.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, composed: true, pointerId: pointer, pointerType: 'touch' }));
+      if (!ours) ours = true, start -= caught(), e.target.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, composed: true, pointerId: pointer, pointerType: 'touch' }));
     }
+    beyond = y - start;
     // Once the browser has left it to this, it doesn't scroll any more.
     if (ours && beyond < 0) el.scrollTop = -beyond;
     const view = el.clientHeight, to = beyond > 0 ? view * (1 - 1 / (beyond * GIVES / view + 1)) : 0;

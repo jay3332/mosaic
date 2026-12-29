@@ -36,8 +36,11 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING BACK TITLE STATE LATE RELEASE CARRY DEV
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING BACK TITLE STATE CUT LATE RELEASE CARRY DEV
 }
+
+// Each has a bit in `Parts`.
+const _: () = assert!(Part::ALL.len() <= u128::BITS as usize);
 
 /// Parts that follow from others.
 const FOLLOW: &[(Part, &[Part])] = {
@@ -132,9 +135,9 @@ const NEEDS: &[(&str, Part)] = {
 /// A set of [`Part`]s.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Parts {
-    all: u64,
+    all: u128,
     /// Those that don't only follow from others.
-    asked: u64,
+    asked: u128,
 }
 
 impl Parts {
@@ -151,7 +154,7 @@ impl Parts {
 
     /// Adds one and those that follow from it.
     pub fn add(&mut self, part: Part) {
-        self.asked |= 1 << part as u64;
+        self.asked |= 1 << part as u32;
         self.follow(part);
     }
 
@@ -159,7 +162,7 @@ impl Parts {
         if self.has(part) {
             return;
         }
-        self.all |= 1 << part as u64;
+        self.all |= 1 << part as u32;
         for (from, to) in FOLLOW {
             if *from == part {
                 for part in *to {
@@ -171,14 +174,14 @@ impl Parts {
 
     /// Whether it is one of them.
     pub const fn has(self, part: Part) -> bool {
-        self.all & 1 << part as u64 != 0
+        self.all & 1 << part as u32 != 0
     }
 
     /// Those that are still there when nobody asks for some of them.
     fn without(self, is_out: &dyn Fn(&str) -> bool) -> Self {
         let mut parts = Self::default();
         for part in Part::ALL {
-            if self.asked & 1 << *part as u64 != 0 && !is_out(part.name()) {
+            if self.asked & 1 << *part as u32 != 0 && !is_out(part.name()) {
                 parts.add(*part);
             }
         }
@@ -197,6 +200,8 @@ pub struct Runtime {
     vars: HashMap<&'static str, Var>,
     /// Besides those that follow from the functions that are used.
     pub parts: Parts,
+    /// For tests: works do every loop in pieces that can be cut.
+    pub(crate) cuts_all: bool,
 }
 
 impl Runtime {
@@ -214,6 +219,11 @@ impl Runtime {
             .vars
             .entry(name)
             .or_insert_with(|| vars.add(Symbol::new(name)))
+    }
+
+    /// The variable of a function that the program asks for.
+    pub(crate) fn known(&self, name: &str) -> Option<Var> {
+        self.vars.get(name).copied()
     }
 
     /// Whether the program asks for one of these parts and functions.
@@ -285,6 +295,8 @@ impl Runtime {
                 item.value = Expr::Num(f64::from(flags));
             } else if script.vars.name(item.var).as_str() == "WORKS_AT" {
                 item.value = crate::code::apart::address();
+            } else if self.cuts_all && script.vars.name(item.var).as_str() == "CUT_ALL" {
+                item.value = Expr::Bool(true);
             } else {
                 scope::resolve(&mut item.value, &top, &script.vars);
             }

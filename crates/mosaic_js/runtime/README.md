@@ -378,6 +378,23 @@ serveWorks([work]);
 - A worker that can't do something says `0`, whatever the reason. Then the work runs in the page, once more, and stops there with the right words at the right place. If a worker never begins (a policy, an old browser, no file), there are none from then on. Nobody is told.
 - A cancelled work that runs may go on for a second, because another worker would need the lists again. Then its worker is ended.
 
+**Pieces.** Several workers do one long loop together if it only makes a list. The generator writes both ways:
+
+```js
+// work.js
+if (mayCut(7, rows.length)) out = out.concat(inPieces(7, flags, 0, rows.length, [rows], piece));
+else for (const row of rows) out.push(…);
+```
+
+- `inPieces` does the first items at once, for up to 4 ms. That says how long the others will take. If sending them would save time, it throws `cutting`, and the worker tells the page what the loop needs. The page makes up to four pieces for each worker (`splitWork`).
+- When all pieces are there, the page joins them if the loop is the whole work. If not, the work runs once more, and `mayCut` and `inPieces` count the loops: those that are done give their list at once. So what stands before a loop runs again, and `inPieces` takes that time into account.
+- A worker remembers how long an item of a loop took. One that takes less than 10 ms altogether isn't tried again.
+- If a piece stops or can't run, all others are dropped, and the work runs in the page. So the first stop counts, and the lines before it come first.
+- Of a list that the loop goes through, each worker gets only its parts, and `crew._cuts` keeps these, so that they are the same lists the next time. Whatever else the loop reads goes to each worker once.
+- `app.js` has the loops only as they were (`uncut`). Lines with `//?CUT` are only there if a work of the program has such a loop.
+- Only finished pages have pieces. In development `map` is a call with a function, and a function can't go to a worker.
+- With `Workers::Cut`, tests cut every loop that can be cut, however short it is.
+
 ## 8. Contexts, services, surroundings, sizes
 
 An owner that *follows* something has a bit of its own for it.

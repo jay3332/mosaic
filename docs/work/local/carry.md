@@ -1,10 +1,10 @@
 # Carrying views
 
-Status: working
-Updated: 2026-12-28 23:50 UTC
+Status: ready
+Updated: 2026-12-29 06:40 UTC
 Paths: `docs/design/additions.md` (section 12), `std/core/{views,collections,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_abi`, `crates/mosaic_syntax`, `crates/mosaic_check`, `crates/mosaic_ir/src/carry.rs`, `crates/mosaic_scene/src/input/carry.rs`, `crates/mosaic_interp/src/runtime/carry.rs`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_js`, `crates/mosaic_fuzz`, and the specification
 
-The work has four steps. Built and tested are the checker, the scene, the interpreter and pages. C and step 4 are written, but have not been compiled or tested as a whole.
+The work has four steps, and all are written: the checker, the scene and the interpreter; carrying without a button; pages, C and the terminal; `move` of `Table` and `Tree` with the board, the guide and the skill.
 
 ## Done
 
@@ -56,7 +56,6 @@ The work has four steps. Built and tested are the checker, the scene, the interp
 
 - The hidden button "Move" for assistive technology on pages, which the design has beside a view without a `Grip`. A `Grip` does the same.
 - `AssistAction::Move` isn't offered to the assistive technology of the systems: its name there would need a word in the language of the program. Pressing a grip does the same everywhere. A view with `carry` that has neither a role nor a label isn't an item for assistive technology.
-- A terminal has the same scene, so the interpreter should carry there already. A test in `mosaic_scene/src/tests/cells.rs` is written, and has not run.
 - The rows of a `Table` that is shown as a list, where there is little room, can't be carried.
 
 ## How it was tested
@@ -69,9 +68,12 @@ The work has four steps. Built and tested are the checker, the scene, the interp
 - The fifth (Try 52383615551: `mosaic_scene`, `mosaic_js` in the browser, `mosaic_c`, `mosaic_fuzz`, `mosaic_ir`, `mosaic_rt`, `mosaic_tui`): all right but `mosaic_fuzz`. So `click(at:)`, `context_menu` and `press_text` do the same in all three. Random programs still used `List.move`, and mistakes about carrying had a second one in their text; both are corrected. One of them has shown a gap in the checker: a target whose items were a `Box("text")` wasn't told that it has no places. `random_programs_have_no_wrong_value` has 2 findings about refinement types, which carrying has nothing to do with.
 - The sixth (Try 52394358764: `mosaic_fuzz`, `mosaic_check`, `mosaic_scene`, `mosaic_prove`, `mosaic_tools`) had two failures: what can't be carried was also said to have no target, and `Grip` had no example in `mosaic docs`. Both are corrected.
 - The seventh (Try 52402737386: `mosaic_check`, `mosaic_fuzz`, `mosaic_tools`, `mosaic_js`, `mosaic_c`, `mosaic_rt`, `mosaic_interp`, `mosaic_scene`) passed as a whole, with the format and Clippy. It ran with `UPDATE=1`, and one text came out differently: a note in `refine.txt` writes ``m[`b`()]`` for `m["b"]`. That comes from both-next.
+- Pages (Try 52420427892: `mosaic_js` with the browser): one failure, a mistake in a test program. `carrying.mos` does the same in the browser as in the interpreter.
+- C and step 4 (Try 52447828147: `mosaic_c`, `mosaic_rt`, `mosaic_ir`, `mosaic_scene`, `mosaic_interp`, `mosaic_fuzz`): two failures in the comparison of native programs with the interpreter, from one mistake. A native view that takes what is carried told the scene that it listens to `drop`, which only one that takes files should. That is corrected.
+- `mosaic_tools`, `mosaic_cli` and `mosaic_mcp` passed in Try 52447922856. `mosaic_js` had one failure there, a count in `workers.rs` that depends on the time; both-next has the repair.
+- The last code, 097b35061, with both-next up to a1152595c: Try 52453584543 (`mosaic_c`, `mosaic_rt`, `mosaic_ir`, `mosaic_scene`, `mosaic_interp`, `mosaic_fuzz`) and Try 52456636678 (`mosaic_js` with the browser, `mosaic_interp`) passed as a whole, with the format and Clippy, and no expected text changed.
+- Not run again since both-next was taken in: `mosaic_check`, `mosaic_prove` and `mosaic_tui`.
 - `spec/check_grammar.py` finds no problems.
-
-To run: nothing for steps 1 and 2. `mosaic_ir` got one small function after its last run, `mosaic_prove` and `mosaic_tui` only what came from both-next.
 
 ## Questions
 
@@ -79,6 +81,7 @@ None.
 
 ## For others
 
+- `MOS_INTERFACE` is 32: 28 was meant for this, but both-next has 31 already, and 29 and 30 are for the bodies of HTTP and for files.
 - Everything that matches on `EventData` has a case `Carried` now. `state` of a node in the scene has 16 bits.
 - `List.move` is gone: `list.place(item, before: …, by: x => x.id)`.
 - A handler for `drop` always says its type. `on drop(items)` is `drop.type`, with the fix.

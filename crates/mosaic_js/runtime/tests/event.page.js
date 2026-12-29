@@ -410,7 +410,7 @@ test('focus and blur, for things inside too', async () => {
   page(`<div id=a><button id=b>B</button><button id=c>C</button><button id=d>D</button></div>`, (o, find) => { a = find('#a'), b = find('#b'), c = find('#c'); for (const n of [a, b, c]) n._focus = say('+' + n.id), n._blur = say('-' + n.id) });
   b.focus(), same(taken(), ['+b', '+a']), c.focus(), same(taken(), ['-b', '+c']), await input('press', 'Tab'), same(taken(), ['-c']), document.activeElement.blur(), same(taken(), ['-a']);
 });
-test('a focused view that is removed gets blur', async () => {
+test('a focused view that is removed gets no blur, nor does what is around it, until the focus goes elsewhere', async () => {
   listen();
   let b, shown = true, o;
   page(`<div id=a></div>`, (p, find) => {
@@ -419,7 +419,7 @@ test('a focused view that is removed gets blur', async () => {
     a._blur = say('blur a'), a._focus = say('focus a'), m.choose(r, 0, 0), o._u = d => m.choose(r, shown ? 0 : 1, d);
   });
   b.focus(), taken(), turn(() => { shown = false, mark(o, 1) });
-  same(taken(), ['blur a']);
+  same(taken(), []);
 });
 test('focus.to, focus.clear, autofocus', async () => {
   listen();
@@ -516,7 +516,7 @@ test('drop', async () => {
   data.items.add(new File(['hi'], 'a.txt')), data.setData('text/plain', 'some');
   const go = (type, el) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
   go('dragenter', a), go('dragenter', a.firstChild), go('dragleave', a), same([a.hasAttribute('data-targeted'), go('dragover', a.firstChild)], [true, false]);
-  go('drop', a.firstChild), await pause(50), same([taken(), a.hasAttribute('data-targeted')], [[[[0, 'some', undefined], [1, 'a.txt', [104, 105]]]], false]);
+  go('drop', a.firstChild), await pause(50), same([taken(), a.hasAttribute('data-targeted')], [[[[0, 'some', undefined], [1, 'a.txt', new Uint8Array([104, 105])]]], false]);
 });
 test('surroundings', async () => {
   let o;

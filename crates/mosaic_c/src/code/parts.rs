@@ -10,19 +10,22 @@
 //! list. For a `let`, [`Fun::lends`] says when.
 
 use mosaic_base::Idx;
-use mosaic_ir::{Expr, ExprKind, FuncBody, LocalId, Program, TyId, intrinsics};
+use mosaic_ir::{Expr, ExprKind, FuncBody, LocalId, Place, Program, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
+use super::call::want;
 use super::held::plain;
 use super::opened::{Opened, Spot};
 use super::place::part_of_list;
 use super::value::{Fx, Own, Val, bit, prec};
+use crate::context::Param;
 use crate::types::layout::Repr;
 
 /// What only looks at the items of its first argument.
-const LOOKS: [&str; 4] = [
+const LOOKS: [&str; 5] = [
     "list.at",
+    "list.get",
     "list.count",
     "string.from_chars",
     "string.from_bytes",
@@ -33,15 +36,23 @@ pub(super) fn looked_at(program: &Program, e: &Expr) -> Option<LocalId> {
     let ExprKind::Call(func, _, args) = &e.kind else {
         return None;
     };
-    let ExprKind::Local(id) = plain(args.first()?).kind else {
-        return None;
-    };
     let FuncBody::Intrinsic(name) = &program.funcs[*func].body else {
         return None;
     };
-    LOOKS
-        .contains(&&*intrinsics::normalized(name.as_str()))
-        .then_some(id)
+    let name = &*intrinsics::normalized(name.as_str());
+    if !LOOKS.contains(&name) {
+        return None;
+    }
+    let mut of = args.first()?;
+    if name.starts_with("string.")
+        && let Some(cut) = crate::lent::cut(program, of)
+    {
+        of = cut[0];
+    }
+    match plain(of).kind {
+        ExprKind::Local(id) => Some(id),
+        _ => None,
+    }
 }
 
 /// The items of a part in C, and who owns them.
@@ -56,19 +67,17 @@ pub(super) struct Part {
 impl<'p> Fun<'_, 'p> {
     /// The list, the start and the end of `xs.slice(start, end)`. In `xs.slice(a, b).slice(c, d)` they are `xs`, `a`, `b`, `c` and `d`.
     pub(super) fn cut(&self, e: &'p Expr) -> Option<Vec<&'p Expr>> {
-        match &e.kind {
-            ExprKind::Call(func, _, args) if self.cx.is_intrinsic(*func, "list.slice") => {
-                let mut all = self.cut(&args[0]).unwrap_or_else(|| vec![&args[0]]);
-                all.extend(&args[1..]);
-                Some(all)
-            }
-            _ => None,
-        }
+        crate::lent::cut(self.cx.program, e)
     }
 
     /// Evaluates what [`Self::cut`] gives.
     pub(super) fn cut_values(&mut self, cut: &[&'p Expr]) -> Vec<Val> {
         let mut wants: Vec<_> = cut.iter().map(|e| (*e, Want::Lent)).collect();
+        if let Some(part) = self.lent_part(cut[0]) {
+            let mut vals = self.operands(&wants[1..]);
+            vals.insert(0, part.from);
+            return vals;
+        }
         if let Some(ty) = self.held_flat(cut[0]) {
             wants[0].1 = Want::Held(ty);
         }
@@ -96,14 +105,16 @@ impl<'p> Fun<'_, 'p> {
         })
     }
 
+    /// Whether a local is a list of which nobody here needs more than the items.
+    fn only_looks(&self, id: LocalId) -> bool {
+        let is_part = |func, p: u32| self.cx.params(func).get(p as usize) == Some(&Param::Part);
+        self.flow.uses.only_looks(id, &is_part)
+    }
+
     /// Whether `let id = list.slice(…)` can be lent: only its items are read, and `list` is there and stays as it is until the function ends.
     fn lends(&self, id: LocalId, list: &Expr) -> bool {
         let flow = &self.flow;
-        if self.task.is_some()
-            || self.has_defer
-            || flow.is_changed(id)
-            || flow.reads(id) != flow.looks(id)
-        {
+        if self.task.is_some() || self.has_defer || !self.only_looks(id) {
             return false;
         }
         let Some(spot) = Spot::of(list) else {
@@ -113,29 +124,27 @@ impl<'p> Fun<'_, 'p> {
         let Some(from) = spot.local() else {
             return false;
         };
-        let Some(var) = &self.vars[from] else {
-            return false;
-        };
         if flow.is_changed(from) {
             return false;
         }
+        if spot.fields.is_empty() && self.opened_part(&spot).is_some() {
+            return true;
+        }
+        let Some(var) = &self.vars[from] else {
+            return false;
+        };
         if var.slot.is_none() {
             // Whoever calls the function keeps what it lends to it. Other locals without an owner stand for a place that can change.
             from.index() < self.given
         } else {
-            // It ends with its block, unless something takes it. Whatever only looks at it doesn't, and this part is the one other reader.
-            spot.fields.is_empty() && flow.reads(from) == flow.looks(from) + 1
+            // It ends with its block, unless something takes it. Whatever only looks at it or at its parts doesn't.
+            spot.fields.is_empty() && self.only_looks(from)
         }
     }
 
     /// Writes `let id = s.m`, where the list lies in `s` and only the items of `id` are looked at. When the struct can change, this is a copy.
     fn lend_held(&mut self, id: LocalId, e: &'p Expr, ty: TyId) -> bool {
-        let flow = &self.flow;
-        if self.task.is_some()
-            || self.has_defer
-            || flow.is_changed(id)
-            || flow.reads(id) != flow.looks(id)
-        {
+        if self.task.is_some() || self.has_defer || !self.only_looks(id) {
             return false;
         }
         let Some((item, _)) = self.held_items(ty) else {
@@ -203,22 +212,11 @@ impl<'p> Fun<'_, 'p> {
         let mut vals = vals.into_iter();
         let from = vals.next().expect("the list");
         let ends: Vec<Val> = vals.collect();
-        let held = self
-            .held_flat(list)
-            .map(|ty| self.held_part(from.clone(), ty, keeps));
-        let (from, first, whole) = match held {
-            Some(part) => (part.from, part.first, part.count),
-            None => {
-                let from = match from.own {
-                    // It is in a variable of its own already.
-                    Own::Slot(_) => from,
-                    _ => self.source(from, list.ty, keeps, false),
-                };
-                let text = from.at(prec::ONE);
-                let count = part_of_list(&text, "head.count");
-                (from, part_of_list(&text, "at"), count)
-            }
-        };
+        let Part {
+            from,
+            first,
+            count: whole,
+        } = self.whole_part(from, list, keeps);
         let mut cut = String::new();
         for (i, pair) in ends.chunks(2).enumerate() {
             let (start, end) = (&pair[0].text, &pair[1].text);
@@ -235,6 +233,126 @@ impl<'p> Fun<'_, 'p> {
             count: format!("{name}.count"),
             from,
         }
+    }
+
+    /// All items of a list, given its value.
+    fn whole_part(&mut self, from: Val, list: &Expr, keeps: bool) -> Part {
+        if let Some(part) = self.lent_part(list) {
+            return part;
+        }
+        if let Some(ty) = self.held_flat(list) {
+            return self.held_part(from, ty, keeps);
+        }
+        let from = match from.own {
+            // It is in a variable of its own already.
+            Own::Slot(_) => from,
+            _ => self.source(from, list.ty, keeps, false),
+        };
+        let text = from.at(prec::ONE);
+        Part {
+            first: part_of_list(&text, "at"),
+            count: part_of_list(&text, "head.count"),
+            from,
+        }
+    }
+
+    /// How to ask for the arguments of a call. What goes to a [`Param::Part`] is asked for in pieces, which [`Self::put_together`] needs.
+    pub(super) fn asked(&self, args: &'p [Expr], params: &[Param]) -> Vec<(&'p Expr, Want)> {
+        let mut wants = Vec::with_capacity(args.len());
+        for (arg, param) in args.iter().zip(params) {
+            if *param != Param::Part {
+                wants.push((arg, want(*param)));
+                continue;
+            }
+            let cut = self.cut(arg).unwrap_or_else(|| vec![arg]);
+            if self.lent_part(cut[0]).is_none() {
+                let how = self.held_flat(cut[0]).map_or(Want::Lent, Want::Held);
+                wants.push((cut[0], how));
+            }
+            wants.extend(cut[1..].iter().map(|e| (*e, Want::Lent)));
+        }
+        wants
+    }
+
+    /// One value for each argument again. That of a part has two parameters in it. `later` is what happens while the function has them, and `changed` what it
+    /// surely changes.
+    pub(super) fn put_together(
+        &mut self,
+        vals: Vec<Val>,
+        args: &'p [Expr],
+        params: &[Param],
+        later: Fx,
+        changed: Option<&Place>,
+    ) -> Vec<Val> {
+        if self.is_dead || !params.contains(&Param::Part) {
+            return vals;
+        }
+        let mut vals = vals.into_iter();
+        let mut out = Vec::with_capacity(args.len());
+        for (arg, param) in args.iter().zip(params) {
+            if *param != Param::Part {
+                out.extend(vals.next());
+                continue;
+            }
+            let cut = self.cut(arg).unwrap_or_else(|| vec![arg]);
+            let from = match self.lent_part(cut[0]) {
+                Some(part) => part.from,
+                None => vals.next().expect("the list"),
+            };
+            // With a second owner of the list, the function would copy all of it to change it. The part is shorter.
+            let is_shared = cut.len() > 1
+                && changed
+                    .and_then(Spot::of_place)
+                    .zip(Spot::of(cut[0]))
+                    .is_some_and(|((place, _), of)| place.holds(&of) || of.holds(&place));
+            let keeps = later.moves(from.fx) && !is_shared;
+            let mut part = if cut.len() == 1 {
+                self.whole_part(from, cut[0], keeps)
+            } else {
+                let mut all = vec![from];
+                all.extend(vals.by_ref().take(cut.len() - 1));
+                let name = self.temp().0;
+                self.make_part(all, cut[0], keeps, &name)
+            };
+            if is_shared && let Some(own) = self.list_of(&part.first, &part.count, arg.ty) {
+                let own = self.hold(own, arg.ty, false);
+                part.first = part_of_list(&own.at(prec::ONE), "at");
+                part.from = own;
+            }
+            let text = format!("{}, {}", part.first, part.count);
+            out.push(Val::new(text, prec::ONE, part.from.fx));
+        }
+        out
+    }
+
+    /// A list with the items of a lent part, for whoever needs one after all.
+    pub(super) fn part_as_list(&mut self, id: LocalId, ty: TyId) -> Option<Val> {
+        let (first, count) = self.opened_part(&Spot::from(id))?;
+        let (first, count) = (first.to_owned(), count.to_owned());
+        self.list_of(&first, &count, ty)
+    }
+
+    /// A new list with these items.
+    fn list_of(&mut self, first: &str, count: &str, ty: TyId) -> Option<Val> {
+        let Repr::List(item) = self.cx.layouts.get(ty).repr else {
+            return None;
+        };
+        let list = self.cx.ty(&mut self.needs, ty).to_owned();
+        let first = if first.contains(' ') {
+            format!("({first})")
+        } else {
+            first.to_owned()
+        };
+        let copy = (self.cx).copy(&mut self.needs, item, &format!("{first}[i]"));
+        let (name, _) = self.temp();
+        self.declared += 1;
+        self.line(&format!("{list} {name} = {list}_new({count});"));
+        self.line(&format!(
+            "for (uint32_t i = 0; i < {count}; i++) {name}->at[i] = {copy};"
+        ));
+        // Empty lists are all the same one, which isn't written to.
+        self.line(&format!("if ({count} > 0) {name}->head.count = {count};"));
+        Some(Val::given(name, Fx::NONE))
     }
 
     /// `string.from_chars(xs)` and `string.from_bytes(xs)` for a part.

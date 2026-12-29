@@ -42,6 +42,7 @@ pub mod mono;
 pub mod offsets;
 pub mod opt;
 pub mod outside;
+pub mod pieces;
 pub mod print;
 pub mod proofs;
 pub mod shape;

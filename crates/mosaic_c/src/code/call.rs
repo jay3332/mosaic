@@ -17,7 +17,7 @@ use crate::types::owners::address;
 pub(crate) const fn want(param: Param) -> Want {
     match param {
         Param::Given => Want::Own,
-        Param::Lent | Param::Changed => Want::Pass,
+        Param::Lent | Param::Changed | Param::Part => Want::Pass,
     }
 }
 
@@ -39,13 +39,9 @@ impl<'p> Fun<'_, 'p> {
         }
         let callee = target(self.cx.program, func);
         let params = self.cx.params(callee);
-        let wants: Vec<_> = args
-            .iter()
-            .zip(params)
-            .map(|(a, p)| (a, want(*p)))
-            .collect();
-        let vals = self.operands(&wants);
+        let vals = self.operands(&self.asked(args, params));
         let fx = self.fx_of(callee);
+        let vals = self.put_together(vals, args, params, fx, None);
         self.finish_call(callee, params, vals, args, fx, e.ty)
     }
 
@@ -138,7 +134,7 @@ impl<'p> Fun<'_, 'p> {
                 val
             };
             fx = fx.and(val.fx);
-            texts.push(if *param == Param::Given {
+            texts.push(if matches!(param, Param::Given | Param::Part) {
                 val.text
             } else {
                 self.passed(&val, arg.ty)
@@ -195,12 +191,7 @@ impl<'p> Fun<'_, 'p> {
         }
         let callee = target(self.cx.program, func);
         let params = &self.cx.params(callee)[1..];
-        let wants: Vec<_> = args
-            .iter()
-            .zip(params)
-            .map(|(a, p)| (a, want(*p)))
-            .collect();
-        let (mut to, vals) = self.target(place, &wants);
+        let (mut to, vals) = self.target(place, &self.asked(args, params));
         if self.is_dead {
             return Val::constant("0", Own::Plain);
         }
@@ -211,6 +202,7 @@ impl<'p> Fun<'_, 'p> {
         let fx = self.fx_of(callee);
         let root = Self::root_fx(place.root);
         let (at, way) = self.follow(&to, true);
+        let vals = self.put_together(vals, args, params, root.and(fx).and(way), Some(place));
         // The function changes the place while it borrows these.
         let mut ready = Vec::new();
         for ((val, arg), param) in vals.into_iter().zip(args).zip(params) {
@@ -219,7 +211,10 @@ impl<'p> Fun<'_, 'p> {
             } else {
                 val
             };
-            ready.push(self.before_way(val, arg.ty, &to, way));
+            ready.push(match param {
+                Param::Part => val,
+                _ => self.before_way(val, arg.ty, &to, way),
+            });
         }
         let is_cell = matches!(place.root, PlaceRoot::Cell(_));
         let held = self.cx.layouts.is_held(to.ty).then_some(to.ty);

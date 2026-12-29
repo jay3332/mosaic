@@ -73,6 +73,7 @@ export const parts = {
   BACK: '`focus.back()`',
   TITLE: '`page` with a `title` (`titled`)',
   STATE: '`self.hovered`, `self.pressed`, `self.focused` (`statesOf`)',
+  CUT: 'loops in works that several workers can do together (`mayCut`)',
   LATE: 'an `async computed` that only computes, and so may arrive when it is outdated',
   RELEASE: '`key_up`',
   CARRY: '`carry`, `grip`, or a `drop` of what is carried',
