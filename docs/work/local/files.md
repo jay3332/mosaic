@@ -2,7 +2,7 @@
 
 Status: working
 
-Updated: 2026-12-29 19:35 UTC
+Updated: 2026-12-29 19:49 UTC
 
 Paths: `std/core/{services,input,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_rt/src/services/{disk,files,watch}.rs`, `crates/mosaic_js/runtime/src/files.js`, `crates/mosaic_interp/src/platform`, `crates/mosaic_tools/src/run/system`, and all who use `DropItem.file`
 
@@ -75,4 +75,3 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 - **For the other machine:** `6190f1404` has brought a folder `size/` at the top of the repository, a page that was built, with a map of 1.2 MB. It looks as if nobody wanted it there. I have left it.
 - `local/http-bodies`: the length of `ELSEWHERE` in `mosaic_check/src/library.rs` has to count the names of both branches.
 - `docs/guide/check.py` finds something in three places that this part hasn't touched: chapters 8 (line 137) and 16 (line 94) have a program that isn't formatted, and the package in chapter 21 (line 121) has no `mosaic.toml`.
-- `crates/mosaic_js/runtime/tests/order.json` has 51 random programs and not 100 since `2d01a5090`: `order.py` seems to have been stopped on the way, and one of its programs takes very long. I have only closed the list.
