@@ -694,10 +694,10 @@ impl Gen {
         let items = vec![format!(
             "component {name} {{\n  state {count} = {}\n  state {far} = 0px\n  Column {{\n    \
              Scroll(id: \"{id}\", width: 200px, height: {height}, on pull(p) {{\n      \
-             if p.let_go {{ print(\"{id} ${{p.distance.rounded}}\") }}\n      \
+             if p.let_go {{ print(\"{id} ${{p.distance.rounded()}}\") }}\n      \
              if p.let_go && p.distance >= {least}px {{ {count} {more} }}\n      \
              {far} = if p.let_go {{ 0px }} else {{ p.distance }}\n    }}) {{\n      \
-             if {far} >= {least}px {{ Text(\"{id} is ${{{far}.rounded}}\") }}\n      \
+             if {far} >= {least}px {{ Text(\"{id} is ${{{far}.rounded()}}\") }}\n      \
              Box(id: \"{id}_box\", height: 40px, on pointer_down(_) => print(\"{id} down\"), on pointer_cancel(_) => print(\"{id} cancel\"))\n      \
              for {item} in 0..<{count} key {item} {{ Box(height: 40px) }}\n    }}\n    \
              Text(\"{id} has ${count}\")\n  }}\n}}",
