@@ -234,6 +234,26 @@ func range(n: int) -> int[3] = 0..<n
 func backwards() -> int[3] = 3..<0
 func large(n: int64) -> int64[3] = n..<n + 3
 func kept(b: bool, xs: int[3]) -> int[3] { let ys = if b { xs } else { xs.take(2) }; return ys }
+>> refine.unproved 1:43 `xs.take(n)`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = xs.take(n)`, and then `if list.count == 3 { … }`
+>> refine.unproved 2:35 `xs.drop(2)`: this is never an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = xs.drop(2)`, and then `if list.count == 3 { … }`
+>> refine.unproved 3:38 `xs.take(-3)`: this is never an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = xs.take(-3)`, and then `if list.count == 3 { … }`
+>> refine.unproved 4:43 `xs[n..3]`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = xs[n..3]`, and then `if list.count == 3 { … }`
+>> refine.unproved 5:52 `xs.concat(ys)`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = xs.concat(ys)`, and then `if list.count == 3 { … }`
+>> refine.unproved 6:49 `xs.zip(ys).map((x, y) => x + y)`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = xs.zip(ys).map((x, y) => x + y)`, and then `if list.count == 3 { … }`
+>> refine.unproved 7:32 `0..<n`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = 0..<n`, and then `if list.count == 3 { … }`
+>> refine.unproved 8:30 `3..<0`: this is never an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = 3..<0`, and then `if list.count == 3 { … }`
+>> refine.unproved 9:36 `n..<n + 3`: nothing here shows that this is an `int64[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `let list = n..<n + 3`, and then `if list.count == 3 { … }`
+>> refine.unproved 10:93 `ys`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `if ys.count == 3 { … }`
 
 ## a list that changes keeps its count, or gets another one
 struct Row { cells: List<int>, name: string }
@@ -258,6 +278,20 @@ func on_one_way(xs: int[3], b: bool) -> int[4] { var ys: List<int> = xs; if b { 
 func other(xs: int[3], more: List<int>) -> int[4] { var ys: List<int> = xs; ys.append(more); return ys }
 func some(xs: int[3]) -> int[3] { var ys: List<int> = xs; ys.remove_where(y => y > 2); return ys }
 func field(row: Row) -> int[2] { var r = row; if r.cells.count != 2 { return [1, 2] }; r.cells.push(3); return r.cells }
+>> refine.unproved 3:79 `ys`: this is never an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `if ys.count == 3 { … }`
+>> refine.unproved 4:104 `ys`: nothing here shows that this is a `Filled`, which is only for `self.count > 0`
+>>   note: an `if` with the condition shows it, and `Filled.from(ys)` gives a `Filled?`, which is `none` for other values
+>> refine.unproved 5:110 `ys`: nothing here shows that this is an `int[4]`, which is only for `self.count == 4`
+>>   note: an `if` with the condition shows it: `if ys.count == 4 { … }`
+>> refine.unproved 6:102 `ys`: nothing here shows that this is an `int[4]`, which is only for `self.count == 4`
+>>   note: an `if` with the condition shows it: `if ys.count == 4 { … }`
+>> refine.unproved 7:101 `ys`: nothing here shows that this is an `int[4]`, which is only for `self.count == 4`
+>>   note: an `if` with the condition shows it: `if ys.count == 4 { … }`
+>> refine.unproved 8:95 `ys`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `if ys.count == 3 { … }`
+>> refine.unproved 9:112 `r.cells`: this is never an `int[2]`, which is only for `self.count == 2`
+>>   note: an `if` with the condition shows it: `let list = r.cells`, and then `if list.count == 2 { … }`
 
 ## a change that is checked later and comes first
 type Below = int where self < 3
@@ -279,6 +313,15 @@ func positions(xs: int[3]) -> List<Below> {
   for (i, _) in ys.concat([ys.remove(at: 0)]).enumerated() { out.push(i) }
   return out
 }
+>> refine.unproved 8:72 `ys`: nothing here shows that this is an `int[2]`, which is only for `self.count == 2`
+>>   note: an `if` with the condition shows it: `if ys.count == 2 { … }`
+>>   note: what stands in front of this can change `ys`, so what was known about it before doesn't hold here
+>> refine.unproved 12:73 `ys`: nothing here shows that this is an `int[2]`, which is only for `self.count == 2`
+>>   note: an `if` with the condition shows it: `if ys.count == 2 { … }`
+>>   note: what stands in front of this can change `ys`, so what was known about it before doesn't hold here
+>> refine.unproved 17:71 `i`: this can be above 2, and `Below` is only for `self < 3`
+>>   note: for example, 3 doesn't fit
+>>   note: an `if` with the condition shows it, and `Below.from(i)` gives a `Below?`, which is `none` for other values
 
 ## counts in a loop that changes the list
 type Filled = List<int> where self.count > 0
@@ -307,6 +350,11 @@ func wrong(xs: int[2], n: int) -> int {
   }
   return sum
 }
+>> refine.unproved 18:16 `ys`: nothing here shows that this is an `int[2]`, which is only for `self.count == 2`
+>>   note: an `if` with the condition shows it: `if ys.count == 2 { … }`
+>>   note: the loop can change `ys`, so what was known before the loop holds only in its first round
+>> refine.unproved 23:17 `ys`: nothing here shows that this is a `Filled`, which is only for `self.count > 0`
+>>   note: an `if` with the condition shows it, and `Filled.from(ys)` gives a `Filled?`, which is `none` for other values
 
 ## what an argument has shown, and one that is checked later changes
 type One = int where self == 1
@@ -341,3 +389,13 @@ func right(start: int, first: List<int>, b: bool) -> int {
   let one = last(if b { less(&n); 1 } else { 2 }, if n == 1 { is_one(n) } else { 0 + same(n) })
   return one + last(if b { ys.pop(); 1 } else { 2 }, if b { ys.push(1); filled(ys) } else { size(ys) })
 }
+>> refine.unproved 13:99 `n`: nothing here shows that this is an `One`, which is only for `self == 1`
+>>   note: for example, 2 doesn't fit
+>>   note: an `if` with the condition shows it, and `One.from(n)` gives an `One?`, which is `none` for other values
+>>   note: what stands in front of this can change `n`, so what was known about it before doesn't hold here
+>> refine.unproved 17:105 `ys`: nothing here shows that this is an `int[3]`, which is only for `self.count == 3`
+>>   note: an `if` with the condition shows it: `if ys.count == 3 { … }`
+>>   note: what stands in front of this can change `ys`, so what was known about it before doesn't hold here
+>> refine.unproved 24:46 `ws`: nothing here shows that this is a `Filled`, which is only for `self.count > 0`
+>>   note: an `if` with the condition shows it, and `Filled.from(ws)` gives a `Filled?`, which is `none` for other values
+>>   note: what stands in front of this can change `zs`, so what was known about it before doesn't hold here

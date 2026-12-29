@@ -479,6 +479,9 @@ impl<'a> Body<'_, 'a> {
         if let Some(same) = facts.resize(terms, list, &part, grows, grow) {
             facts.assume_count(terms, same);
         }
+        if more == 1 {
+            facts.has_an_item(terms, list);
+        }
     }
 
     /// After `x.part = e`: the same as [`Self::assigned`], with the expression that reads the place.

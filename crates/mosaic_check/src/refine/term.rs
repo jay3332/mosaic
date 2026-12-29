@@ -305,8 +305,8 @@ pub struct Terms {
     results: HashSet<Term>,
     /// The counts of lists that were asked for.
     counts: HashMap<Term, Term>,
-    /// For the numbers of facts about counts, that of the fact each was worked out from.
-    origins: HashMap<u32, u32>,
+    /// For the numbers of facts about counts, those of the facts that each was worked out from.
+    origins: HashMap<u32, [Option<u32>; 2]>,
     facts: u32,
 }
 
@@ -882,14 +882,15 @@ impl Terms {
         roots.iter().map(|root| done[root]).collect()
     }
 
-    /// The fact with the number `fact` was worked out from another one.
-    pub(super) fn comes_from(&mut self, fact: u32, from: u32) {
+    /// The fact with the number `fact` was worked out from others.
+    pub(super) fn comes_from(&mut self, fact: u32, from: [Option<u32>; 2]) {
         self.origins.insert(fact, from);
     }
 
-    /// The number of the fact that another one was worked out from.
-    pub(super) fn origin(&self, fact: u32) -> Option<u32> {
-        self.origins.get(&fact).copied()
+    /// The numbers of the facts that another one was worked out from.
+    pub(super) fn origins(&self, fact: u32) -> impl Iterator<Item = u32> {
+        let from = self.origins.get(&fact).copied();
+        from.unwrap_or_default().into_iter().flatten()
     }
 
     /// A number for a new fact.

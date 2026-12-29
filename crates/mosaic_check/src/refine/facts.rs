@@ -1,6 +1,6 @@
 //! What is known at a place in the program.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::answer::fits;
 use super::part::Part;
@@ -34,10 +34,10 @@ struct Fact {
 }
 
 /// A fact says what the count of a list is after a change, or was before it, and not what a condition or an assignment says.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 struct Moved {
-    /// The number of the fact that it was worked out from. If that doesn't hold, neither does this one.
-    from: Option<u32>,
+    /// The numbers of the facts that it was worked out from. If one of them doesn't hold, neither does this one.
+    from: [Option<u32>; 2],
 }
 
 /// What the count of a list is after a change, for [`Facts::assume_count`].
@@ -146,53 +146,64 @@ impl Facts {
         }
     }
 
+    /// The list at the path `list` has just got an item, whatever was in it before.
+    pub fn has_an_item(&mut self, terms: &mut Terms, list: Term) {
+        let (count, none) = (terms.count(list), terms.int(0));
+        let condition = terms.compare(Compare::Gt, count, none);
+        if !matches!(terms.node(condition), Node::Bool(true)) {
+            self.add_moved(terms, Known::True(condition), Some(Moved::default()));
+        }
+    }
+
     /// What the count of a list is that is about to change, written without the list. What is known about it goes on with that.
     /// Says too whether something is, and what that comes from.
     fn count_before(&mut self, terms: &mut Terms, list: Term, part: &Part) -> (Term, bool, Moved) {
-        let origin = |fact: &Fact| Moved {
-            from: Some(fact.number),
-        };
         // So many conditions about the count of one list aren't worth it.
         const MOST: usize = 16;
         let part = std::slice::from_ref(part);
         let own = terms.count(list);
-        for fact in self.list.iter().rev() {
+        let known = self.list.iter().rev().find_map(|fact| {
             let count = match fact.known {
                 Known::Same(place, value) if place == list => value,
                 Known::True(condition) => match *terms.node(condition) {
                     Node::Compare(Compare::Eq, [count, other]) if count == own => other,
                     Node::Compare(Compare::Eq, [other, count]) if count == own => other,
-                    _ => continue,
+                    _ => return None,
                 },
-                Known::Same(..) => continue,
+                Known::Same(..) => return None,
             };
-            if terms.is_about(count, part, false) {
-                continue;
+            let is_own = terms.is_about(count, part, false);
+            (!is_own).then_some((count, fact.known, fact.number))
+        });
+        let mut is_known = known.is_some();
+        let equal = known.map(|(.., number)| number);
+        let was = match known {
+            Some((list, Known::Same(..), _)) => terms.count(list),
+            Some((count, Known::True(_), _)) => count,
+            None => {
+                // Another list, which has as many items as this one had.
+                let old = terms.fresh(Kind::Other, None);
+                terms.count(old)
             }
-            return match fact.known {
-                Known::Same(..) => (terms.count(count), true, origin(fact)),
-                Known::True(_) => (count, true, origin(fact)),
-            };
-        }
-        // Another list, which has as many items as this one had.
-        let old = terms.fresh(Kind::Other, None);
-        let was = terms.count(old);
+        };
         let conditions = self.list.iter().rev().filter_map(|fact| match fact.known {
             Known::True(condition) if terms.within([condition]).contains(&own) => {
-                Some((condition, origin(fact)))
+                Some((condition, fact.number))
             }
             _ => None,
         });
-        let conditions: Vec<(Term, Moved)> = conditions.take(MOST).collect();
-        let mut is_known = false;
-        for (condition, moved) in conditions {
+        let conditions: Vec<(Term, u32)> = conditions.take(MOST).collect();
+        for (condition, number) in conditions {
             let about_old = terms.replace(&[condition], &HashMap::from([(own, was)]))[0];
-            if !terms.is_about(about_old, part, false) {
-                self.add_moved(terms, Known::True(about_old), Some(moved));
+            let says_nothing = matches!(terms.node(about_old), Node::Bool(true));
+            if !says_nothing && !terms.is_about(about_old, part, false) {
+                let from = [Some(number), equal];
+                self.add_moved(terms, Known::True(about_old), Some(Moved { from }));
                 is_known = true;
             }
         }
-        (was, is_known, Moved { from: None })
+        let from = [equal, None];
+        (was, is_known, Moved { from })
     }
 
     /// Two names stand for the same value, and what is known about each of them stays. `value` is a variable of function number `function`. If
@@ -264,16 +275,26 @@ impl Facts {
                 (Some(_), _) => changed_in(fact.known),
                 (None, None) => None,
                 (None, Some(moved)) => {
-                    // Several changes one after the other each come from the one before.
-                    let mut from = moved.from;
-                    let from = loop {
-                        let Some(number) = from else { break None };
-                        if let Some(fact) = find_old(number) {
-                            break Some(fact);
+                    // Several changes one after the other each come from the ones before.
+                    let mut left: Vec<u32> = moved.from.into_iter().flatten().collect();
+                    let mut seen = HashSet::new();
+                    let mut ended = None;
+                    while let Some(number) = left.pop() {
+                        if !seen.insert(number) {
+                            continue;
                         }
-                        from = terms.origin(number);
-                    };
-                    from.and_then(|from| changed_in(from.known))
+                        ended = match find_old(number) {
+                            Some(fact) => changed_in(fact.known),
+                            None => {
+                                left.extend(terms.origins(number));
+                                None
+                            }
+                        };
+                        if ended.is_some() {
+                            break;
+                        }
+                    }
+                    ended
                 }
             };
             gone = gone.or(ended);
@@ -425,8 +446,8 @@ impl Facts {
 
     fn add_moved(&mut self, terms: &mut Terms, known: Known, moved: Option<Moved>) {
         let number = terms.next_fact();
-        if let Some(from) = moved.and_then(|moved| moved.from) {
-            terms.comes_from(number, from);
+        if let Some(moved) = moved {
+            terms.comes_from(number, moved.from);
         }
         self.list.push(Fact {
             number,
