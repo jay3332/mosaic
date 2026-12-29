@@ -44,7 +44,16 @@ component Holder {
 
 ## How it was tested
 
-TESTS
+On Linux, without the sanitizers, which can't allocate there.
+
+- `mosaic-fuzz corpus`: all 111 programs are right in the interpreter, with the optimizer and as pages; those about scrolls, `router.leaving` and `window.closing` also as native programs with GCC.
+- `mosaic-fuzz run ui`: 60 programs with the interpreter, the optimizer and pages, 10 with native ones. One is wrong, and was before (see below).
+- `cargo test`: SUITES
+- In Chrome: going back and forward with the buttons of the browser while a page is kept, `leave`, saving in the turn of the wish, and `beforeunload` (`crates/mosaic_js/tests/places/asks.js`).
+- `crates/mosaic_c/tests/programs/asks_first.mos`: a hidden native window and one of the interpreter do the same when somebody closes them.
+- By hand: a native program in a terminal goes on after Ctrl+C twice, and ends with its button.
+
+Not tried: a real window on a display on any system, the back key of Android, and `beforeunload` of a native program in a page (`web/mosaic.js`), which only compiles.
 
 ## Questions
 
@@ -54,4 +63,6 @@ TESTS
 ## For others
 
 - The size that a page tells for a scroll is in whole px (`clientHeight`), and a native one isn't.
+- `mosaic-fuzz run ui --from 90030 --count 1 --parts interp,page`: a page in the Node document misses `umber6 hover false` when a button disables the view around. It does so without this branch, too.
+- `platform.page.js`, "a picture covers its rectangle": fails in the Chrome of the machine here, without this branch, too. The corners are a little off in color.
 - `embed.rs`: whoever embeds a program could be asked, too. Nothing there was changed.
