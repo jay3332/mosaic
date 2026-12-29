@@ -57,8 +57,14 @@ impl Look<'_> {
         self.runs_command(&usage.outer_handlers, HandlerEvent::Scene(EventId::Click));
         let comp = &self.program.comps[usage.comp];
         let click = comp.events.iter().position(|event| event.name == "click");
+        // What isn't given has its default here.
+        let has_none = |cell: CellId| {
+            let mut props = usage.props.iter();
+            let given = props.find(|(prop, _)| *prop == cell);
+            given.is_none_or(|(_, code)| matches!(code.expr.kind, ExprKind::None))
+        };
         if let (Some(cell), Some(click)) = (self.command_of(usage.comp), click)
-            && !usage.props.iter().any(|(prop, _)| *prop == cell)
+            && has_none(cell)
         {
             self.runs_command(&usage.handlers, HandlerEvent::Comp(click as u32));
         }
