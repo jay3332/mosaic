@@ -16,6 +16,7 @@ mod pacing;
 mod picture;
 mod session;
 mod settings;
+mod single;
 mod surface;
 #[cfg(test)]
 mod tests;
@@ -207,6 +208,9 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
         // SAFETY: a string that ends with zero.
         unsafe { SetCurrentProcessExplicitAppUserModelID(wide(&options.id).as_ptr()) };
     }
+    if single::is_elsewhere(&options) {
+        return Ok(());
+    }
     window::register()?;
     let helper = create_helper()?;
     let state = Rc::new(State {
@@ -228,7 +232,9 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
     });
     STATE.set(Some(state.clone()));
     reactor::start(app, Shell::new(Box::new(Native(state.clone()))));
+    single::listen(&state.options);
     turn_until_done(&state);
+    single::end();
     reactor::end();
     if let Some(finish) = state.finish.take() {
         finish();

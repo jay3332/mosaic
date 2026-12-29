@@ -14,6 +14,7 @@ mod notes;
 mod portal;
 mod session;
 mod settings;
+mod single;
 mod uri;
 mod wake;
 #[cfg(feature = "wayland")]
@@ -46,6 +47,7 @@ use notes::Notes;
 use portal::Portal;
 use session::Session;
 use settings::Settings;
+use single::{Single, Start};
 pub(crate) use wake::Wake;
 
 /// X11 or Wayland, chosen when the program starts.
@@ -182,6 +184,8 @@ pub(crate) struct Common {
     notes: Option<Box<dyn Showing>>,
     /// Keeps the screen on, from the first time on that the program wants it.
     awake: Option<Box<dyn Staying>>,
+    /// Hears of other starts, if the program is there only once.
+    single: Option<Single>,
     /// Lets one of our windows have the focus, because the user has clicked something of ours that isn't a window.
     token: Option<String>,
     #[cfg(feature = "accessibility")]
@@ -261,6 +265,7 @@ impl Common {
             session: None,
             notes: None,
             awake: None,
+            single: None,
             token: None,
             options,
             queue: VecDeque::new(),
@@ -314,6 +319,12 @@ impl Common {
         if let Some(awake) = &mut self.awake {
             awake.pump(&mut self.queue);
         }
+        if let Some(single) = &mut self.single {
+            single.pump(&mut self.queue);
+            if let Some(token) = single.take_token() {
+                self.token = Some(token);
+            }
+        }
     }
 
     /// What listens to more than the portal does.
@@ -323,6 +334,7 @@ impl Common {
             .into_iter()
             .chain(self.notes.as_deref().map(|n| n as &dyn Service))
             .chain(self.awake.as_deref().map(|a| a as &dyn Service))
+            .chain(self.single.as_ref().map(|s| s as &dyn Service))
     }
 
     /// Gets files that came as keys.
@@ -442,7 +454,12 @@ pub(crate) trait Desktop: Backend {
 
 /// Runs the program until its last window is closed.
 pub(crate) fn run(options: Options, mut app: Box<dyn App>) -> Result<(), Error> {
+    let single = match single::begin(&options) {
+        Start::IsElsewhere => return Ok(()),
+        Start::Goes(single) => single,
+    };
     let mut shell = Shell::new(connect(options)?);
+    shell.backend.common().single = single;
     app.start(&mut shell);
     let result = turn_until_done(&mut shell, &mut *app);
     // The display server has ended, and with it the session.
@@ -515,6 +532,9 @@ fn turn_until_done(shell: &mut Shell, app: &mut dyn App) -> Result<(), Error> {
         let (quit, keep) = (common.quit, common.options.keep_running);
         if quit || (!keep && shell.backend.windows().is_empty()) {
             return Ok(());
+        }
+        if let Some(single) = &mut shell.backend.common().single {
+            single.goes_on();
         }
         wait(&mut *shell.backend)?;
     }

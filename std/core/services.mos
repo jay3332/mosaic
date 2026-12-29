@@ -1019,6 +1019,112 @@ export service router {
 /// Goes on in a turn after this one, as soon as possible.
 async intrinsic func next_turn() needs {}
 
+/// A kind of file that a program opens, for `file_types` in the `app`. The packages for all systems register it.
+///
+/// ```
+/// app Todo {
+///   file_types = [FileType("To-do list", endings: ["todo"], mime: "application/x-todo", is_own: true)]
+///   window Main { Editor() }
+/// }
+/// ```
+export struct FileType {
+  /// What people call it: `To-do list`.
+  name: string
+  /// The endings of its names, without the dot.
+  endings: List<string>
+  /// Its MIME type, such as `application/x-todo`.
+  mime: string
+  /// The program has invented it. Then the systems learn from the program that there is such a kind, and such files get its icon. Never say this
+  /// of a kind that others use too, such as `txt`: it would be taken away from them.
+  is_own: bool = false
+}
+
+/// What the system opens with this program, while it runs or to start it: addresses that begin with one of its `schemes`, and files of its
+/// `file_types`. Both are settings of the `app`.
+///
+/// An address such as `todo:/lists/7` needs no code: it goes to the route `/lists/7`, as a link does. This service is for the rest.
+///
+/// Anybody can open such an address, also a page in the browser. So nothing may be deleted, sent or bought just because a place was opened.
+export service arrivals {
+  consume router
+
+  /// Waits until the system opens files with this program, and gives all that were opened together:
+  /// ```
+  /// mount {
+  ///   while true {
+  ///     for file in await arrivals.opened() { open(file) }
+  ///   }
+  /// }
+  /// ```
+  /// Files wait too, until somebody asks: also those that the program was started with. If several wait here, each group goes to the one that has
+  /// waited longest. What can't be read any more is left out.
+  ///
+  /// At most 100 groups wait. When another one comes, the oldest is forgotten, because people look for what they have opened last.
+  async func opened() -> List<File> needs { files } {
+    while true {
+      await until(() => !groups.is_empty)
+      let paths = groups[0]
+      groups = groups.slice(1)
+      var found: List<File> = []
+      for path in paths {
+        if let .ok(file) = await files.entry(path) { found.push(file) }
+      }
+      if !found.is_empty { return found }
+    }
+  }
+
+  /// Waits until the system opens an address of this program with this path, and gives the whole place, with what stands behind the `?`. The router
+  /// stays where it is, and nobody is asked. This is how the answer comes back when somebody signs in on a page:
+  /// ```
+  /// window.open_url("https://example.com/sign-in?redirect_uri=com.example.todo:/signed-in&state=$state")
+  /// let answer = await arrivals.place("/signed-in")
+  /// ```
+  /// Anybody can open that address, so compare the `state`, and go on waiting when it is another one.
+  ///
+  /// It waits as long as the component that calls. If several wait for the same path, the one that has waited longest gets the next address, and only
+  /// that one. While nobody waits, the address goes to its route: so it does when a phone has ended the program meanwhile. With `once = false` in the
+  /// `app`, the address may start a second program, and nobody waits there.
+  async func place(at: string) -> string {
+    count += 1
+    let number = count
+    waiting.push(Waiting(number, page_of(at)))
+    defer { waiting = waiting.filter(w => w.number != number) }
+    await until(() => waiting.any(w => w.number == number && w.answer != none))
+    return waiting.find(w => w.number == number)?.answer ?? at
+  }
+
+  /// The system has opened a place in the program. Whoever runs the program calls it.
+  func arrive(path: string) {
+    for (i, w) in waiting.enumerated() {
+      if w.answer == none && w.page == page_of(path) {
+        waiting[i].answer = path
+        return
+      }
+    }
+    router.push(path)
+  }
+  /// The system has opened these files together. Whoever runs the program calls it.
+  func arrive_files(paths: List<string>) {
+    if paths.is_empty { return }
+    if groups.count >= most_groups { groups.remove(at: 0) }
+    groups.push(paths)
+  }
+
+  private state groups: List<List<string>> = []
+  private state waiting: List<Waiting> = []
+  private state count = 0
+}
+
+/// How many groups of files wait for somebody who asks.
+const most_groups: int = 100
+
+/// Who waits in `arrivals.place`, for which page, and what has come.
+struct Waiting {
+  number: int
+  page: string
+  answer: string? = none
+}
+
 /// Who shows a message at its time: see `notifications.schedule`.
 export enum Scheduled {
   /// The system, also when the program has ended by then: on phones, on Windows, and for installed programs on macOS.

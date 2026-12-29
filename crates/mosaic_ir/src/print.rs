@@ -607,6 +607,27 @@ impl<'a> Printer<'a> {
             self.line();
             put!(self, "site = {site:?}");
         }
+        if !app.schemes.is_empty() {
+            self.line();
+            put!(self, "schemes = {:?}", app.schemes);
+        }
+        for kind in &app.file_types {
+            self.line();
+            put!(
+                self,
+                "file type {:?} {:?} {:?}",
+                kind.name,
+                kind.endings,
+                kind.mime
+            );
+            if kind.is_own {
+                self.out.push_str(" own");
+            }
+        }
+        if let Some(once) = app.once {
+            self.line();
+            put!(self, "once = {once}");
+        }
         for route in &app.routes {
             self.line();
             let comp = &program.comps[route.comp].path;

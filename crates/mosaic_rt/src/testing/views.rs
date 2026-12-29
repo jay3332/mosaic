@@ -547,6 +547,48 @@ pub(crate) extern "C" fn mos_test_close(view: u32, at: At) -> bool {
     ask().unwrap_or_else(|trap: Trap| trap.stop(at))
 }
 
+/// `view.open(…)`
+///
+/// # Safety
+/// `address` is a string of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_open(view: u32, address: TextRef, at: At) -> bool {
+    // SAFETY: the caller promises it.
+    let address = unsafe { borrow(address) };
+    from_outside(view, at, |window| turns::arrive_by_scheme(window, address))
+}
+
+/// `view.open_files(…)`
+///
+/// # Safety
+/// `paths` is a list of strings of the program.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mos_test_open_files(
+    view: u32,
+    paths: *const List<TextRef>,
+    at: At,
+) {
+    // SAFETY: the caller promises it. The program only borrows the list.
+    from_outside(view, at, |window| unsafe {
+        turns::arrive_files(window, paths.cast_mut())
+    });
+}
+
+/// The system does something with the program that a window shows.
+fn from_outside(view: u32, at: At, tell: impl FnOnce(usize) -> bool) -> bool {
+    let window = window_of(view);
+    let tell = || {
+        leave_test()?;
+        do_what_is_left()?;
+        let mut is_told = false;
+        busy(|| is_told = tell(window));
+        state(|state| state.windows[window].is_stale = true);
+        do_what_is_left()?;
+        Ok(is_told)
+    };
+    tell().unwrap_or_else(|trap: Trap| trap.stop(at))
+}
+
 /// `view.shortcut(…)`
 ///
 /// # Safety

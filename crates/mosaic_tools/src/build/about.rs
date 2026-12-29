@@ -42,6 +42,15 @@ pub fn about(
             .map(|tag| tag.as_str().to_owned())
             .collect();
     }
+    about.url_schemes.clone_from(&app.schemes);
+    let kinds = app.file_types.iter().map(|kind| mosaic_bundle::FileType {
+        name: kind.name.clone(),
+        extensions: kind.endings.clone(),
+        mime: kind.mime.clone(),
+        is_own: kind.is_own,
+        identifier: String::new(),
+    });
+    about.file_types = kinds.collect();
     let said = &package.publish;
     let text = |text: &Option<String>| text.clone().unwrap_or_default();
     about.publisher = text(&said.publisher);

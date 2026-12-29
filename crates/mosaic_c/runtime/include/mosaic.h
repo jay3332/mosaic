@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 37 // changes whenever something here changes
+#define MOS_INTERFACE 41 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -600,6 +600,11 @@ typedef struct mos_app {
   // Whether the language of the program that is shown is written from right to left, which is the direction of every window. Null if none is.
   // It is called when a window opens, after mos_start.
   bool (*right_to_left)(void);
+  // Also what the library calls in services by itself. Both are lent.
+  void (*arrive)(struct mos_frame *window, mos_str path);           // `arrivals.arrive`: the system has opened an address of the program. Null: `push`
+  void (*arrive_files)(struct mos_frame *window, mos_list *paths);  // `arrivals.arrive_files`: it has opened these files
+  const char *const *schemes; // how the addresses of the program begin, and a null behind them. Null if there are none
+  bool once;                  // whoever starts the program again gets the one that runs
 } mos_app;
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.

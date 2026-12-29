@@ -241,6 +241,8 @@ A build for the web writes `404.html` (the view of `/*rest`), and with `site` al
 
 `Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once. All three come true when the handler has ended, so `router.path` is still the old place in the next line.
 
+With `schemes = ["com.example.shelf"]` in the `app`, the system opens `com.example.shelf:/books/7` with the program, at its route. Anybody can open such an address, so a page must not change, send or buy anything just because it is shown. For an answer, as after signing in, `await arrivals.place("/signed-in")` gives the whole place, and the router stays: compare the `state` in it with the one that you have sent, and go on waiting when it is another one. Files of the `file_types` of the `app` come from `await arrivals.opened()`, in a loop in `mount`.
+
 A `Scroll` with `Router()` in its block begins at the top for each new page, and is at the old place after going back or forward. `SidebarLayout` does the same. If your own component gets the page as `children`, write `PageScroll(fill: true) { children }` for it. `Link("Prices", href: "#prices")` and `router.push("/tea#prices")` lead to the view with `id: "prices"`.
 
 ## What stays after closing

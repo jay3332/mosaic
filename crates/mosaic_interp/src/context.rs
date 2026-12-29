@@ -276,6 +276,16 @@ impl Cx<'_> {
         self.runtime.close_test(window)
     }
 
+    /// The system opens an address with the program that is in the window of a test. False if it isn't one of the program's.
+    pub fn open(&mut self, window: u32, address: &str) -> Result<bool, Trap> {
+        self.runtime.open_in_test(window, address)
+    }
+
+    /// The system opens files with the program that is in the window of a test. `paths` is a list of texts.
+    pub fn open_files(&mut self, window: u32, paths: Value) -> Result<(), Trap> {
+        self.runtime.open_files_in_test(window, paths)
+    }
+
     /// The title that the components of a window say with `page`, or an empty text.
     pub fn title(&mut self, window: u32) -> Result<Value, Trap> {
         self.runtime.title(window)
