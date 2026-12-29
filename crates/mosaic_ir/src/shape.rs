@@ -188,7 +188,7 @@ impl<'a> Shapes<'a> {
                 JsonForm::Instant => "moment",
                 JsonForm::Date => "date",
                 JsonForm::Time => "time",
-                JsonForm::Parts | JsonForm::Any => "",
+                JsonForm::Parts | JsonForm::Any | JsonForm::Rest => "",
             },
         };
         let (mut choices, mut commands) = ("[]".to_owned(), "[]".to_owned());
