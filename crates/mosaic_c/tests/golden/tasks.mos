@@ -1,13 +1,13 @@
 struct Page { title: string, size: int }
 
-async func load(url: string) -> Result<Page, string> needs { http } {
-  let answer = await http.send(Request(url))
+async func load(path: string) -> Result<Page, string> needs { files } {
+  let answer = await files.read(path)
   return match answer {
-    case ok(r) => .ok(Page(url, r.text.count))
-    case error(_) => .error("no $url")
+    case ok(text) => .ok(Page(path, text.count))
+    case error(_) => .error("no $path")
   }
 }
-async func both(a: string, b: string) -> int needs { http, clock } {
+async func both(a: string, b: string) -> int needs { files, clock } {
   defer { print("done") }
   let (x, y) = await (load(a), load(b))
   await clock.sleep(10ms)

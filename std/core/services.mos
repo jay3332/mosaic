@@ -337,8 +337,10 @@ func problem_of(request: Request, body: Bytes) -> string? {
     return "a request with the method `.get` or `.head` can't have a body"
   }
   let names = request.headers.keys.map(name => name.lower())
-  if let own = names.find(name => own_headers.contains(name)) {
-    return "a program can't set the header `$own`, because it comes from the request itself"
+  for name in names {
+    if own_headers.contains(name) {
+      return "a program can't set the header `$name`, because it comes from the request itself"
+    }
   }
   if Set.from(names).count < names.count {
     return "a header is there twice, in upper and in lower case"
