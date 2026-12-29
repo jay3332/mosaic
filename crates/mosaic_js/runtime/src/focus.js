@@ -1,15 +1,31 @@
 // The keyboard: which view has it, and what keys do that no handler used.
 import { now, top, turn } from './tree.js';
+import { setContext } from './env.js';
 import { chain, nearest, outOf, reached, tell, isHere, isLink, isApple, isDisabled, keyData, keyNumber, isMirrored, noteKey } from './event.js';
 import { frontLayer, dismissTop, isBehind, layerOf, placing, tabAround } from './layer.js';
 
-/** `_nodes`: the element that has the focus and those around it. `_asked`: what the program gave the focus to since a pointer went down, or `null` for nothing. */
-export const focusing = { _nodes: [], _asked: undefined };
-/** Sends `blur` to views that the focus has left, then `focus` to those that it has entered, from the inside out. */
-export const setFocused = target => {
-  const old = focusing._nodes, nodes = focusing._nodes = chain(target);
+/**
+ * `_nodes`: the element that has the focus and those around it. `_around`: those that were around one that has lost it because it went away. `_asked`: what the program gave the focus to since a pointer went down, or `null`
+ * for nothing. `_past`: what had it lately, the last one at the end.
+ */
+export const focusing = { _nodes: [], _around: [], _asked: undefined, _past: [] };
+/** The cell of `focus.is_typing`. */
+export const typingNow = { _v: false, _subs: undefined };
+export const typingHere = () => typingNow;
+/**
+ * Sends `blur` to views that the focus has left, then `focus` to those that it has entered, from the inside out. If it `isGone` with its view, the place stays,
+ * so what was around that hears nothing before the focus goes somewhere else.
+ */
+export const setFocused = (target, isGone) => {
+  const { _nodes: was, _around: around } = focusing;
+  if (!target && !was[0]) return;
+  const old = was[0] ? was : around, nodes = focusing._nodes = chain(target);
+  focusing._around = isGone ? was.slice(1) : [];
+  if (target) focusing._past = [...focusing._past.slice(-31), target];                                                 //?BACK
+  const types = !!target?.matches('input,textarea');                                                                  //?TYPING
+  if (types !== typingNow._v) turn(() => setContext(typingNow, types));                                                       //?TYPING
   heldKeys._waits = true;                                                                                             //?RELEASE
-  tell(old.filter(n => !nodes.includes(n)), n => n._blur);
+  tell(old.filter(n => !nodes.includes(n) && !focusing._around.includes(n)), n => n._blur);
   tell(nodes.filter(n => !old.includes(n)), n => n._focus);
   heldKeys._waits = false, checkKeys();                                                                               //?RELEASE
 };
@@ -21,14 +37,15 @@ export const onFocusIn = e => {
 /** When the window loses the keyboard, the view keeps it. */
 export const onFocusOut = e => {
   if (placing._moves) return;                                                                                       //?LAYER
-  if (!e.relatedTarget && document.activeElement !== e.target) setFocused();
+  // In a turn, it is because the view was removed.
+  if (!e.relatedTarget && document.activeElement !== e.target) setFocused(undefined, now._busy);
 };
 /** At the end of a turn: a view that is gone or disabled has no focus, though not every browser tells. */
 export const checkFocus = () => {
   const [el] = focusing._nodes;
   if (el && (!isHere(el) || isDisabled(el)
     || isBehind(el)                                                                                                 //?LAYER
-  )) el.blur(), setFocused();
+  )) setFocused(undefined, true), el.blur();
 };
 
 export const FOCUSABLE = 'button,input,textarea,a[href],[tabindex]';
@@ -56,21 +73,43 @@ export const giveFocus = el => {
 };
 /** The component `o` uses another one, which has `n` as its root. */
 export const rootOf = (n, o) => { (n._of ||= []).push(o) };
-/** `focus.to(id)` in the component `o`, once the turn has updated the views. The nodes with an `id` that it makes have `o` as `_by`, and roots of components that it uses have it in `_of`. */
+/**
+ * `focus.to(id)` in the component `o`, once the turn has updated the views. The nodes with an `id` that it makes have `o` as `_by`, and roots of components
+ * that it uses have it in `_of`. If it has none, those around it are asked, one after the other: `_for` is the one that uses it.
+ */
 export const focusTo = (o, id) => {
   now._focus = () => {
-    const el = Array.from(document.querySelectorAll('#' + CSS.escape(id))).find(el => (el._by === o || el._of?.includes(o)) && isHere(el));
+    const all = Array.from(document.querySelectorAll('#' + CSS.escape(id))).filter(isHere);
+    let el;
+    for (; o && !el; o = o._for) el = all.find(el => el._by === o || el._of?.includes(o));
     if (el) giveFocus(el);
-    if (!el) console.warn(`focus.no_view: \`focus.to("${id}")\` finds nothing: no view that this component writes has the \`id\``);   //?DEV
+    if (!el) console.warn(`focus.no_view: \`focus.to("${id}")\` finds nothing: no view that this component or one around it writes has the \`id\``);   //?DEV
     return el;
   };
 };
 /** The same where the generator can see which node it is. */
 export const focusOn = el => { now._focus = () => (giveFocus(el), true) };
+/** `focus.back()` in the component `o`: to what had it last outside of its root, if something in there has it, or nothing does. */
+export const focusBack = o => {
+  now._focus = () => {
+    const isInside = el => {
+      for (let n = o._n; n; n = n === o._e ? null : n.nextSibling) {
+        if (n.contains(el)) return true;
+        if (!o._e) break;
+      }
+    };
+    if (focusing._nodes[0] && !isInside(focusing._nodes[0])) return true;
+    const el = focusing._past.findLast(el => isHere(el) && !isInside(el) && focusables([el])[0] === el);
+    el?.focus();
+    if (el) focusing._asked = el;
+    return !!el;
+  };
+};
 /** `focus.clear()` */
 export const clearFocus = () => {
   now._focus = () => {
     focusing._asked = null;
+    setFocused();
     document.activeElement.blur();
     return true;
   };
@@ -163,6 +202,20 @@ export const defaultKey = e => {
 // Focus groups: `_group` is 0 for up and down, 1 for left and right, 2 for all four.
 export const groupOf = el => nearest(outOf(el), n => n._group !== undefined);
 export const itemsOf = group => focusables([...group.children]).filter(el => (el._tab ??= el.tabIndex) >= 0 && groupOf(el) === group && el.checkVisibility({ visibilityProperty: true }));
+const overlap = (a, b, c, d) => (Math.min(b, d) - Math.max(a, c)) * 2 >= Math.min(b - a, d - c);
+const sameLine = (a, b) => overlap(a.top, a.bottom, b.top, b.bottom);
+/** What an arrow leads to in a group for all four, by where the items are: `next_by_place` in the scene. */
+const nextByPlace = (items, el, key) => {
+  const placeOf = el => el.getBoundingClientRect(), from = placeOf(el), sign = key % 2 ? -1 : 1, places = new Map(items.map(el => [el, placeOf(el)]));
+  const beside = r => (r.left + r.right - from.left - from.right) * sign, aside = r => Math.round(Math.abs(beside(r)) / 2);
+  const far = r => Math.round(sign < 0 ? -r.bottom : r.top), where = (list, test) => list.filter(el => test(places.get(el)));
+  const first = (list, a, b = a) => [...list].sort((x, y) => a(places.get(x)) - a(places.get(y)) || b(places.get(x)) - b(places.get(y)))[0];
+  if (key > 8) return first(where(items, r => sameLine(r, from) && beside(r) > 0), aside);
+  const others = where(items, r => !sameLine(r, from)), ahead = where(others, r => (r.top + r.bottom - from.top - from.bottom) * sign > 0);
+  const list = ahead.length ? ahead : others, near = first(list, far, aside);
+  return first(where(list, r => overlap(r.left, r.right, from.left, from.right)), far, aside)
+    ?? first(where(list, r => sameLine(r, places.get(near))), aside);
+};
 export const moveInGroup = (el, key) => {
   const group = groupOf(el), axis = group?._group;
   // 7 and 8 are up and down, 9 and 10 left and right, 11 and 12 the first and the last. In a field the last four move the caret.
@@ -170,7 +223,7 @@ export const moveInGroup = (el, key) => {
     || (key < 9 ? axis === 1 : key < 11 && !axis || el.localName === 'input' && el.type !== 'checkbox' && el.type !== 'radio')) return false;
   const items = itemsOf(group), to = key > 10 ? 11 - key : items.indexOf(el) + (key % 2 ^ (key > 8 && isMirrored(group)) ? -1 : 1);
   if (!items.length) return false;
-  giveFocus(items.at(to % items.length));
+  giveFocus(axis === 2 && key < 11 && nextByPlace(items, el, key) || items.at(to % items.length));
   return true;
 };
 /** The one that Tab goes to, in a list, and then all of the group: the one that has the focus, is chosen, had it, or is the first. */

@@ -446,7 +446,7 @@ mayClaim(n0);                                      // if one of them calls `clai
 
 ## 10. Focus, keys, text fields
 
-- `focus.to("id")`: `focusTo(o, 'id')`, or `focusOn(n1)` if the generator knows the node. `focus.clear()`: `clearFocus()`. `autofocus`: `autofocus(n1)` when the node is made. All act at the end of the turn. `focusTo` finds only nodes that belong to the instance, so a component that calls it sets `n1._by = o` on its nodes that have an `id`, and calls `rootOf(c1._n, o)` for the roots of components that it uses, if those can have one.
+- `focus.to("id")`: `focusTo(o, 'id')`, or `focusOn(n1)` if the generator knows the node. `focus.back()`: `focusBack(o)`. `focus.clear()`: `clearFocus()`. `autofocus`: `autofocus(n1)` when the node is made. All act at the end of the turn. `focusTo` finds only nodes that belong to the instance, so a component that calls it sets `n1._by = o` on its nodes that have an `id`, and calls `rootOf(c1._n, o)` for the roots of components that it uses, if those can have one.
 - `n0._group = 0`, `1`, `2`: `focus_group` with `.vertical`, `.horizontal`, `.both`.
 - Handlers for `key` get keys from the view that has the focus outwards. Without a focus the layer in front gets them, of those that are modal or have a handler for `dismiss`, or else the root view of the program. A tooltip never does.
 - Enter and Space click, but only Enter follows a link, as the browser does it with an `<a>`. Escape dismisses, arrows move in groups and call `_more` and `_less`, unless a handler has used the key.

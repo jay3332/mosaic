@@ -200,7 +200,8 @@ impl Services {
         }
         let func = of(default)?.methods.get(method as usize).copied()?;
         let is_foreign = match &program.funcs[func].body {
-            FuncBody::Intrinsic(name) => !works_on_instance(name.as_str()),
+            // `focus.to` works on the component that calls it, also where the service has an instance for its values.
+            FuncBody::Intrinsic(name) => !is_test_service(name.as_str()),
             FuncBody::Extern(..) => true,
             _ => false,
         };
@@ -220,7 +221,13 @@ fn keeps_nothing(program: &Program, comp: &Component, tests: bool) -> bool {
 }
 
 /// Library functions that work on the component that calls them.
-const OF_INSTANCES: &[&str] = &["claim", "focus.to", "window.close", "window.closing"];
+const OF_INSTANCES: &[&str] = &[
+    "claim",
+    "focus.back",
+    "focus.to",
+    "window.close",
+    "window.closing",
+];
 
 fn works_on_instance(name: &str) -> bool {
     OF_INSTANCES.contains(&&*mosaic_ir::intrinsics::normalized(name)) || is_test_service(name)

@@ -672,7 +672,7 @@ In this order, each after two real programs have used what comes before it.
 
 ## 17 What five translated programs asked for
 
-*Missing* of the small additions: `focus.back()` (43). `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. Lambdas that take a tuple apart (32), `{ … }` for any `View` (68), tokens of libraries (27), the two corners of `Anchor` (50), `click(at:)`, `context_menu(at:)` and `press_text` in tests (40), `Motions` (28) and `watch` of a part of a struct (60) are built.
+Of the small additions, all are built. `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. Lambdas that take a tuple apart (32), `{ … }` for any `View` (68), tokens of libraries (27), the two corners of `Anchor` (50), `focus.back()` (43), `click(at:)`, `context_menu(at:)` and `press_text` in tests (40), `Motions` (28) and `watch` of a part of a struct (60) are built.
 
 Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`local/ports.md`](../work/local/ports.md), entries 1 to 71 with the smallest example of each). What is a plain mistake is on the board. These are the decisions about the language. A number in brackets is the entry there.
 
@@ -776,7 +776,7 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 
 ## 19 What the web site and a second look at the library asked for
 
-*Missing* of the rules: `blur` of what is around (76), `focusable: false` in a `focus_group` (L 8), `focus.to` in the components around (66), `drag_axis` (35), `#part` in a scene (39), `min_height` in a `Scroll` (60), weights in a row as wide as its content (L 12), and `gap` below 0 (44). Of the language: `system.platform()` in a constant (69). Of the designs: 12 and 13. Not shown by a program: 37, 38, 58, 21, L 2, L 6, L 17, L 20, 15, 40, 41, 43 and 46.
+*Missing* of the rules: `drag_axis` (35), `#part` in a scene (39), `min_height` in a `Scroll` (60), weights in a row as wide as its content (L 12), and `gap` below 0 (44). Of the language: `system.platform()` in a constant (69). Of the designs: 12 and 13. Not shown by a program: 37, 38, 58, 21, L 2, L 6, L 17, L 20, 15, 40, 41 and 46.
 
 One program is now the web site of Mosaic itself, with 77 previews and five tutorials ([`local/site.md`](../work/local/site.md), entries 1 to 79, here with their number alone). And all 75 components were redrawn by somebody who looked at each of them as a designer ([`local/look.md`](../work/local/look.md), entries L 1 to L 27). What is a plain mistake is on the board. Entries that 17 and 18 have decided aren't repeated.
 
@@ -853,7 +853,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 
 ## 20 What four more programs asked for
 
-*Missing* of the rules: what can be hit (146), and `blur` before the view with the focus goes and `focus.is_typing` (169). Of the events: everything for `Wheel` but `modifiers` (170), all for `Drag`, and the `Pointer` of a `Button` (171). Of the library: `sounds.play` (166), `rest` (167). Not shown by a program: the speed (178, 179) and what `mosaic docs` says (177, 180).
+*Missing* of the rules: what can be hit (146), and `blur` before the view with the focus goes (169). Of the events: everything for `Wheel` but `modifiers` (170), all for `Drag`, and the `Pointer` of a `Button` (171). Of the library: `sounds.play` (166), `rest` (167). Not shown by a program: the speed (178, 179) and what `mosaic docs` says (177, 180).
 
 A simulation of smoke, an editor for music, a drawing board and a program that watches servers ([`local/ports-4.md`](../work/local/ports-4.md), entries 146 to 180). They are larger than the programs before them, and three of them are editors, so most of this is about surfaces that one works on.
 
@@ -942,7 +942,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 **Next**
 
 1. **HTTP bodies** (small): `text`, `bytes` and `form` in both directions. Today a program can't send a picture.
-2. **Large tables** (medium): `Table` makes all rows. Lazy rows, a head that stays, arrow keys. No new syntax.
+2. **Large tables** (medium): built in the library, for a `Table` with more than 200 rows ([report](../work/local/large-tables.md)). Only the rows near the visible part exist, the head stays in sight, and the arrow keys, Home, End, Page Up and Page Down go to all rows. Missing in the runtimes: a row that gets the focus is scrolled to the edge of the visible part, and so behind the head, and nothing tells assistive technology how many rows there are.
 3. **`UnsavedChanges(when: changed, on save => …)`** (small): asks before a window closes or a route changes. Browsers show only their own question. What it needs is there: [`window.closing()` and `router.leaving()`](asks-the-system.md#before-a-window-closes).
 4. **Real files** (medium): `files.entries(folder)` with name, size, date and whether it is a folder; make, move, copy; choose a folder; the path of a chosen file, so that "Save" writes to it.
 5. **Notifications** (small): `at:` a time. A timer on a phone needs it. Buttons, answers and `to:` a route are designed in [`asks-the-system.md`](asks-the-system.md).
@@ -956,7 +956,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 10. **Several windows** (medium): first a level for each window in chapter 15, with `router`, `window` and `focus` in it; then the windows of chapter 20; then `window.open("/notes/7")`.
 11. **Choosing several rows of a `Tree`** (small), as `RowList`, `Table` and `TileList` do it ([21](#21-what-the-third-round-of-the-look-asked-for)). To assistive technology, a property that says that several can be chosen.
 12. **HTTP that lasts** (medium): `await http.send(request, part: bytes => …)`. A socket is an instance of a service, `provide socket = Socket(url) { … }`, with `send`, `next` and `connected`. No handles in states.
-13. **`InputKind`** (small): user name, street, postal code, city, country, card. Without `username`, password managers guess.
+13. **`InputKind`** (small): built. `username`, `given_name`, `family_name`, `organization`, `street`, `city`, `region`, `postal_code`, `country`, and `card_name`, `card_number`, `card_expiry` and `card_code`.
 14. **Addresses that arrive while a program runs** (small): links and files opened by the system. `desktop.rs` drops them. Signing in needs this first.
 15. **Shortcuts that are written once** (medium): `Keys("n")` as a value that shows itself for the system, and one `Command` for menu, palette, tooltip and key. The menu bar of macOS later.
 16. **Saying something that isn't on the screen** (small): one function that reads a text to a screen reader. `stack` has a line of 0px height for it.
@@ -964,7 +964,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 18. **Marks in text** (medium): `background` for a `Span`, and colored parts in a `TextInput` that don't change widths, for code, links and spelling. A colored copy behind a `<textarea>` breaks lines elsewhere (tried).
 19. **High contrast** (small): the shell knows it, the `Base` theme should follow.
 20. **Programs for the command line** (small): arguments, input from a pipe, an exit code, and a window below the prompt. [reach.md 2](reach.md#2-the-command-line) says how.
-21. **More controls** (large, one at a time): menu at the pointer and submenus, field with chips, date range, bar at the bottom for phones, code field, row actions by swiping, color, carousel, pull to refresh.
+21. **More controls** (large, one at a time): code field, pull to refresh. Built: menus at the pointer (`Menu(at_pointer: true)`), `Submenu`, `ChipField`, `DateRangeField`, `ColorField`, `Carousel`, `SwipeRow`, and `main_places` of a `SidebarLayout`, a bar at the bottom for phones.
 
 **Can wait**
 
@@ -984,8 +984,8 @@ Ten more screens and all pictures of the site, painted with the new library ([`l
 | Limits in percent (L 30) | `min_width`, `max_width`, `min_height` and `max_height` take what `width` and `height` take: `max_width: 50%` | It was refused for no reason |
 | `max_lines: 0` (L 29) | Means "as many as needed", also with `overflow: .ellipsis` | It says so |
 | Where a layer stands (L 30) | `Layer(gap: -8px)` lays it 8px over its view, in all runtimes. The `gap` of what lays out children can't be negative | The web did it, the scene took it as 0 |
-| Arrow keys in a grid (L 32) | `focus_group: .both` goes to what is next in the direction of the arrow, by where things are on the screen, and not by their order | A calendar, a plan of seats, a grid of tiles |
-| Who has the last word about the focus (L 54) | A layer that closes gives the focus back, unless the program has moved it since the layer began to close: then `focus.to` counts | It worked only from a `watch` |
+| Arrow keys in a grid (L 32) | `focus_group: .both` goes to what is next in the direction of the arrow, by where things are on the screen, and not by their order. Built | A calendar, a plan of seats, a grid of tiles |
+| Who has the last word about the focus (L 54) | A layer that closes gives the focus back, unless the program has moved it since the layer began to close: then `focus.to` counts. So it is, and tested | It worked only from a `watch` |
 | `href: "#part"` (L 45) | Goes to the view with `id: "part"` in the same page and scrolls to it, as on the web. `scroll.to("part")` does it from code (L 41). A name that no view has is an error where the checker sees all of them, as for routes | Lists of contents are in every long page |
 
 **Added:**

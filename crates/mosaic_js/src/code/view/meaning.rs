@@ -91,6 +91,7 @@ impl<'p> Gen<'p> {
         }
         // Whether it can have the focus, if that changes and it has a `tab_index`, which comes last.
         let mut focusable = None;
+        let mut is_left_out = false;
         for prop in [
             P::Id,
             P::Role,
@@ -120,9 +121,16 @@ impl<'p> Gen<'p> {
             };
             // Both are one attribute, so what changes whether it can have the focus also says where it comes.
             if prop == P::Focusable && element::has(style, P::TabIndex) {
-                if matches!(found, Found::Computed { .. }) {
-                    focusable = Some(found);
+                match found {
+                    Found::Computed { .. } => {
+                        focusable = Some(found);
+                        continue;
+                    }
+                    Found::Constant(js::Expr::Bool(false)) => is_left_out = true,
+                    Found::Constant(_) => continue,
                 }
+            }
+            if prop == P::TabIndex && is_left_out {
                 continue;
             }
             if let Some(Found::Computed {
@@ -232,7 +240,7 @@ impl<'p> Gen<'p> {
                     }
                     match &mut html {
                         // Its element has it by itself.
-                        Some(_) if prop == P::Focusable || prop == P::Level => {}
+                        Some(_) if prop == P::Focusable && text == "0" || prop == P::Level => {}
                         Some(html) if prop == P::Hidden || prop == P::Label && text == "\0" => {
                             html.set("aria-hidden", "true");
                         }
@@ -415,7 +423,9 @@ impl<'p> Gen<'p> {
                 2 => Some("assertive".to_owned()),
                 _ => None,
             },
-            P::Focusable => yes.then(|| "0".to_owned()),
+            P::Focusable if yes => Some("0".to_owned()),
+            // A control isn't a stop then.
+            P::Focusable => element.can_have_focus().then(|| "-1".to_owned()),
             _ => match value {
                 js::Expr::Str(text) if text.as_str().is_empty() => None,
                 js::Expr::Str(text) => Some(text.as_str().to_owned()),

@@ -12,7 +12,14 @@ const SIGNS = {
 };
 const ACTIONS = { pointerdown: 0, pointermove: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
 const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
-const MODES = { email: "email", url: "url", phone: "tel", number: "numeric", decimal: "decimal", search: "search", one_time_code: "numeric" };
+const MODES = { email: "email", url: "url", phone: "tel", number: "numeric", decimal: "decimal", search: "search", one_time_code: "numeric",
+  card_number: "numeric", card_code: "numeric" };
+const FILLS = {
+  email: "email", url: "url", phone: "tel", password: "current-password", new_password: "new-password", one_time_code: "one-time-code", name: "name",
+  username: "username", given_name: "given-name", family_name: "family-name", organization: "organization", street: "address-line1", city: "address-level2",
+  region: "address-level1", postal_code: "postal-code", country: "country-name",
+  card_name: "cc-name", card_number: "cc-number", card_expiry: "cc-exp", card_code: "cc-csc",
+};
 const CURSORS = {
   auto: "default", arrow: "default", grab: "grab", grabbing: "grabbing", resize_horizontal: "ew-resize", resize_vertical: "ns-resize",
   resize_diagonal_up: "nesw-resize", resize_diagonal_down: "nwse-resize", not_allowed: "not-allowed", hidden: "none",
@@ -236,7 +243,7 @@ export async function start(canvas, source) {
       Object.assign(field.style, { left: `${box.left + x}px`, top: `${box.top + y}px`, width: `${Math.max(width, 1)}px`, height: `${height}px` });
       const name = text(kind, kindLength);
       field.inputMode = MODES[name] ?? "text";
-      field.autocomplete = { password: "current-password", new_password: "new-password", one_time_code: "one-time-code" }[name] ?? "off";
+      field.autocomplete = FILLS[name] ?? "off";
       field.enterKeyHint = multiline ? "enter" : "done";
       if (!composing) {
         const content = text(at, length);

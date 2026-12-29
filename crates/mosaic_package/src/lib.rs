@@ -15,7 +15,8 @@
 //! - `git`: getting them from repositories,
 //! - `process`: running `git` with limits,
 //! - `tree`: which files a version has, and which repositories can't be used,
-//! - `lock`: `mosaic.lock`.
+//! - `lock`: `mosaic.lock`,
+//! - `list`: the list where packages are found by name.
 //!
 //! Nothing is fetched while everything that is needed is in the store and `mosaic.lock` agrees.
 #![forbid(unsafe_code)]
@@ -28,6 +29,7 @@ mod graph;
 #[cfg(test)]
 #[path = "../../../ci/left_out.rs"]
 mod left_out;
+mod list;
 mod lock;
 mod manifest;
 mod names;
@@ -46,6 +48,7 @@ mod version;
 pub use change::{Change, Changed, NotChanged, Place};
 pub use git::Moved;
 pub use graph::{Here, Origin, Package, Packages, Resolver, Sources, canonical};
+pub use list::{List, Listed, default_list};
 pub use lock::{Lock, LockedVersion};
 pub use manifest::{
     AssetFolder, CATEGORIES, Dependency, Link, LinkSettings, Manifest, PERMISSIONS, Publish,

@@ -417,6 +417,10 @@ impl Host for Runtime {
         });
     }
 
+    fn typing_changed(&mut self, scene: &mut Scene, is_typing: bool) {
+        self.with_scene(scene, |rt, window| rt.window_typing(window, is_typing));
+    }
+
     fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[std::ops::Range<u32>]) {
         self.with_scene(scene, |rt, window| {
             let Some(view) = rt.view_of(window, node) else {

@@ -400,7 +400,7 @@ def programs():
     found = {"std": [ROOT / "std"]}
     for path in sorted((ROOT / "examples").glob("*.mos")):
         found[f"examples/{path.name}"] = [path]
-    for manifest in sorted(path for folder in ("examples", "site", "bench") for path in (ROOT / folder).rglob("mosaic.toml")):
+    for manifest in sorted(path for folder in ("examples", "site", "bench", "packages") for path in (ROOT / folder).rglob("mosaic.toml")):
         if "node_modules" not in manifest.parts and ".mosaic" not in manifest.parts:
             found[manifest.parent.relative_to(ROOT).as_posix()] = [manifest.parent]
     return found

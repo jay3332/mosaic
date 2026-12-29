@@ -1648,6 +1648,11 @@ fn private_members() {
 }
 
 #[test]
+fn focus_rules() {
+    check("focus.mos", include_str!("library/focus.mos"), "");
+}
+
+#[test]
 fn views() {
     check("views.mos", include_str!("library/views.mos"), VIEWS);
 }
@@ -1671,6 +1676,22 @@ fn moments() {
 #[test]
 fn rest() {
     check("rest.mos", include_str!("library/rest.mos"), "");
+}
+
+#[test]
+fn views_below_the_prompt() {
+    check("ask.mos", include_str!("library/ask.mos"), "");
+}
+
+#[test]
+fn a_program_that_is_no_app_asks() {
+    check("ask_alone.mos", include_str!("library/ask_alone.mos"), "");
+}
+
+#[test]
+fn generic_functions_of_services() {
+    let source = include_str!("library/service_generics.mos");
+    check("service_generics.mos", source, "");
 }
 
 #[test]

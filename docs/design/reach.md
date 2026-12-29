@@ -95,7 +95,7 @@ async func pick(names: List<string>) -> string? needs { cli } =
   await cli.show<string>(answer => Picker(names, on choose(name) => answer(name)))
 ```
 
-`mosaic_tui` paints whole windows today. It needs a second way that keeps its lines at the cursor, grows, and leaves its last picture behind. If the output isn't a terminal, or somebody presses Escape, `show` gives `none`, so a tool has to say what happens in a script. A view in this place has tests like any other.
+*Being built on `local/cli-show`.* `mosaic_tui` could already keep its lines at the cursor, grow, and leave its last picture behind. With the output in a pipe, the view is drawn where complaints go, as `fzf` does, so `cd "$(pick)"` works. If neither is a terminal, or somebody presses Escape, `show` gives `none`, so a tool has to say what happens in a script. The type of the answer has to be `Codable`. A view in this place has tests like any other: `render cli.Shown()`.
 
 **Proof:** a rewrite of three known tools in examples: one that filters lines from a pipe, one with subcommands, one that picks from a list as `fzf` does. Each starts in under 10 ms and is smaller than 1 MB (goals).
 
@@ -323,13 +323,13 @@ A list that Jay found good, with what is there today and what it takes. It is ne
 | 5 | Proofs with useful examples | Works, but [refutes right claims about maps, and proves something wrong](../work/next.md) | Those two before anything else here. A proof that is wrong once isn't believed again |
 | 6 | Tools for agents | MCP, skills, `tree`, `render`, `try`, `fix` | `forall` (3). `mosaic fix` must not hide mistakes |
 | 6b | Standards on request: WCAG 2.2 AA, search and answer engines, Lighthouse | 96 to 100 for accessibility in three examples, 99 to 100 for speed, 90 for search | [standards.md](standards.md): ten findings, `page(…)`, and `mosaic audit` |
-| 7 | Finding packages | Packages come from Git | No server: a list in a repository, changed by pull request, that the site and `mosaic add` search. A server when there are 200 |
+| 7 | Finding packages | `mosaic search charts` and `mosaic add charts` read a list in a repository, with a small file for each package that somebody proposes by pull request | The repository `mosaic-packages` itself, with a check for proposals. The same search on the site. A server when there are 200 |
 | 8 | Official packages for what programs need | Few | Database, sign-in, camera, payments (6) |
 | 9 | Promises about versions | None | From 1.0 on: what compiles today compiles tomorrow. `language = "2027"` in `mosaic.toml`, and `mosaic fix` moves a program on |
 | 10 | Playground | On the site | Links to what somebody wrote |
-| 11 | Templates | Six: program, phone with sign-in, dashboard, terminal, library, site | A command-line tool, a game |
-| 12 | A part of an existing program | `mosaic build --lib`, components for the web | A guide for each: React, SwiftUI, Android, Qt |
-| 13 | Profiler | Measurements in [bench](../../bench) only | A command. What each frame spent, and which state caused it. The compiler knows both |
+| 11 | Templates | Eight: program, phone with sign-in, dashboard, terminal, command line, game, library, site | |
+| 12 | A part of an existing program | `mosaic build --lib` for C on Linux, macOS and Windows. A guide for each, whose programs were built and used on GitHub: [React](../guide/into-react.md), [SwiftUI](../guide/into-swiftui.md) and [Android](../guide/into-android.md) with a page inside, [Qt](../guide/into-qt.md) with the library | Web and React components: nothing makes them yet, and [web-parts.md](web-parts.md) is the plan. A library for iOS and Android. For the library: screen readers, Tab that leaves again, the natural size, the pointer's form and unfinished input. Lists of texts and structs across the border to C |
+| 13 | Profiler | `mosaic profile` counts the steps of each action by line and function, and `mosaic why --updates` says which state caused an update | What layout and painting take, apart from each other. The same for a program that is built |
 | 14–19 | 3D, compute, sound, pads, physics, games | Renderer and compute exist | Section 5. Not needed for a first release |
 
 ## 8 Order

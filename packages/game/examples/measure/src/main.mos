@@ -1,0 +1,107 @@
+//! How long a step takes. Each test does the same work a number of times, and `mosaic test . "name of it"` says how long that was. The tests
+//! that begin with "nothing" make the same world and no steps, so that this can be taken away.
+
+import game.{Game, Input, Playable, play}
+import game.shapes.{Circle, touches}
+
+enum Move { case left }
+
+struct Thing {
+  at: Point
+  speed: Point
+}
+
+struct World {
+  things: List<Thing>
+  player: Rect = Rect(150px, 90px, 20px, 20px)
+  hits: int = 0
+  /// Whether each thing is compared with the player.
+  compares: bool = false
+
+  static func new(count: int, compares: bool = false) -> World {
+    var random = Random(seed: 1)
+    var things: List<Thing> = []
+    for _ in 1..count {
+      things.push(Thing(
+        at: Point(1px * random.int(0, 320), 1px * random.int(0, 180)),
+        speed: Point(0.1px * random.int(-20, 20), 0.1px * random.int(-20, 20)),
+      ))
+    }
+    return World(things: things, compares: compares)
+  }
+}
+
+extend World: Playable {
+  type Action = Move
+
+  mutating func step(input: Input<Move>) {
+    for i in things.indices {
+      let thing = things[i]
+      let at = thing.at + thing.speed
+      var speed = thing.speed
+      if at.x < 0px || at.x > 320px { speed = Point(-speed.x, speed.y) }
+      if at.y < 0px || at.y > 180px { speed = Point(speed.x, -speed.y) }
+      things[i] = Thing(at: at, speed: speed)
+    }
+    if compares {
+      for thing in things {
+        if touches(Circle(center: thing.at, radius: 2px), player) { hits += 1 }
+      }
+    }
+  }
+  func draw(canvas: Canvas, before: World, part: float) {
+    for thing in things {
+      canvas.fill_circle(thing.at - thing.speed * (1.0 - part), radius: 2px, paint: color.accent)
+    }
+  }
+}
+
+func after(count: int, steps: int, compares: bool = false) -> int =
+  play(World.new(count, compares: compares), List.filled(steps, Input<Move>())).things.count
+
+test "nothing with 1,000" { expect after(1000, steps: 0) == 1000 }
+test "nothing with 5,000" { expect after(5000, steps: 0) == 5000 }
+test "600 steps of 1,000 that only move" { expect after(1000, steps: 600) == 1000 }
+test "120 steps of 5,000 that only move" { expect after(5000, steps: 120) == 5000 }
+test "600 steps of 1,000 that move and are compared" {
+  expect after(1000, steps: 600, compares: true) == 1000
+}
+test "120 steps of 5,000 that move and are compared" {
+  expect after(5000, steps: 120, compares: true) == 5000
+}
+
+component Many {
+  property count: int
+  state world: World = World.new(count)
+  Game(world: bind world, area: Size(320px, 180px))
+}
+
+// Pictures in a window that nobody sees and that has no pixels: a step, the way of the world through `Game` and back, and `draw`.
+
+test "no pictures of 1,000" {
+  let clock = TestClock()
+  let view = render Many(count: 1000) with { clock }
+  clock.advance(0s)
+  expect view.has(.group, "Game")
+}
+
+test "120 pictures of 1,000" {
+  let clock = TestClock()
+  let view = render Many(count: 1000) with { clock }
+  clock.advance(1.92s)
+  expect view.has(.group, "Game")
+}
+
+test "no pictures of 5,000" {
+  let clock = TestClock()
+  let view = render Many(count: 5000) with { clock }
+  clock.advance(0s)
+  expect view.has(.group, "Game")
+}
+
+test "120 pictures of 5,000" {
+  let clock = TestClock()
+  let view = render Many(count: 5000) with { clock }
+  clock.advance(1.92s)
+  expect view.has(.group, "Game")
+}

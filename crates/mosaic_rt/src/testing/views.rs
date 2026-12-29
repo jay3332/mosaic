@@ -239,6 +239,7 @@ pub(crate) unsafe extern "C" fn mos_test_render(
             storage_problem: rt.storage_problem as u8,
             visible: true,
             active: true,
+            typing: false,
         }
     });
     let view = state(|state| {
@@ -289,6 +290,7 @@ pub(crate) extern "C" fn mos_test_restart(view: u32, at: At) {
         let around = Surroundings {
             visible: true,
             active: true,
+            typing: false,
             ..with(|rt| rt.windows[window].around)
         };
         let is_moving = state(|state| state.windows[window].is_moving);

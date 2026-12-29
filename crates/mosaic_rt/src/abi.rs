@@ -920,6 +920,7 @@ pub struct Surroundings {
     pub storage_problem: u8,
     pub visible: bool,
     pub active: bool,
+    pub typing: bool,
 }
 
 /// A slice for a pointer and a count, where null is fine without items.
