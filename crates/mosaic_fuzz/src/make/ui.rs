@@ -546,6 +546,9 @@ impl Gen {
         }
         let name = self.p.add_name("App");
         let app = self.add_component(name, true);
+        if self.has.services && self.chance(25) {
+            self.add_going(app);
+        }
         let items = &mut self.p.items;
         self.rng.shuffle(items);
         let mut script = self.script(app);
@@ -678,7 +681,7 @@ impl Gen {
 }
 
 /// The views of the column that everything else is in.
-fn innermost(views: &mut Vec<View>) -> &mut Vec<View> {
+pub(super) fn innermost(views: &mut Vec<View>) -> &mut Vec<View> {
     let goes_on = |view: &View| matches!(view, View::Node(Node { name: "Scroll" | "Column", children: Some(inside), .. }) if !inside.is_empty());
     if !views.first().is_some_and(goes_on) {
         return views;
