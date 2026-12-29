@@ -636,39 +636,102 @@ fn way_from<'a>(
 /// After so many steps, a search gives up.
 const MOST_STEPS: usize = 2000;
 
+thread_local! {
+    /// How often a search gave up, or used the answer of one that did.
+    static UNSURE: Cell<u64> = const { Cell::new(0) };
+}
+
+/// What `find` gives, and whether no search gave up meanwhile.
+fn is_sure<T>(find: impl FnOnce() -> T) -> (T, bool) {
+    let before = UNSURE.get();
+    let found = find();
+    (found, UNSURE.get() == before)
+}
+
 /// One way in which all of these are true at once, together with what is known already: facts that make each of them true. If it takes too long to find out,
 /// this is what was found until then. Whoever asks then looks at a state that there may never be, which costs a rule and breaks nothing.
 fn way<'a>(known: All, whens: impl IntoIterator<Item = &'a When>) -> Option<All> {
-    let left: Vec<Vec<&All>> = whens.into_iter().map(|w| w.0.iter().collect()).collect();
-    meet(known, left, &mut { MOST_STEPS })
+    let left = whens.into_iter().filter(|when| !when.is_always());
+    let left = left.map(|when| {
+        let ways = when.0.iter().map(|all| (all, topics(all)));
+        Rc::new(ways.collect())
+    });
+    meet(known, left.collect(), !0, &mut { MOST_STEPS })
 }
 
-/// A way in which one of the lists in each of `left` is true together with `all`.
-fn meet(mut all: All, mut left: Vec<Vec<&All>>, steps: &mut usize) -> Option<All> {
+/// What facts are about, each thing as one of the bits. Facts only cover or exclude each other if they are about the same thing. Two things can have the
+/// same bit, so a common one says nothing.
+type Topics = u128;
+
+fn topics(all: &All) -> Topics {
+    all.iter().fold(0, |all, term| all | topic(term))
+}
+
+fn topic(term: &Term) -> Topics {
+    let (kind, id): (u32, Marker) = match &term.fact {
+        Fact::Window(_) => (0, 0),
+        // A view is in one other only.
+        Fact::Parent(..) => (1, 0),
+        Fact::Container(id, _) => (2, *id),
+        Fact::Content(id, ..) => (3, *id),
+        Fact::CanHover => (4, 0),
+        Fact::DarkDevice => (5, 0),
+        Fact::ReducedMotion => (6, 0),
+        Fact::Page(_) => (7, 0),
+        Fact::Around(_) => (8, 0),
+        Fact::State(_) => (9, 0),
+        Fact::Attribute(_) => (10, 0),
+        Fact::Switch(Switch { owner, what }) => match what {
+            What::SelfWidth(_) => (11, *owner),
+            What::Slot(slot, _) => (12 + u32::from(*slot), *owner),
+        },
+    };
+    // Numbers that are close to each other get different bits.
+    1 << (kind.wrapping_mul(37).wrapping_add(id) % Topics::BITS)
+}
+
+/// The alternatives of a condition with what each is about. Most searches that go on from the same place leave most of them as they are.
+type Ways<'a> = Rc<Vec<(&'a All, Topics)>>;
+
+/// A way in which one of the lists in each of `left` is true together with `all`. `new` is what was said since these were looked at: whether the others fit
+/// can't have changed.
+fn meet(mut all: All, mut left: Vec<Ways<'_>>, mut new: Topics, steps: &mut usize) -> Option<All> {
     loop {
         // What is true already asks for nothing more. What can't be true any more isn't tried again further down.
-        left.retain(|ways| {
-            let is_true = |way: &&All| way.iter().all(|term| says(&all, term));
-            !ways.iter().any(is_true)
+        left.retain_mut(|ways| {
+            let is_true = |way: &All| way.iter().all(|term| says(&all, term));
+            if (ways.iter()).any(|(way, about)| about & new != 0 && is_true(way)) {
+                return false;
+            }
+            let is_left =
+                |(way, about): &(&All, Topics)| about & new == 0 || fits(&all, way, *about);
+            let count = ways.iter().take_while(|way| is_left(way)).count();
+            if count < ways.len() {
+                let (fit, rest) = ways.split_at(count);
+                let rest = rest[1..].iter().filter(|way| is_left(way));
+                *ways = Rc::new(fit.iter().chain(rest).copied().collect());
+            }
+            true
         });
-        for ways in &mut left {
-            ways.retain(|way| fits(&all, way));
-        }
         // Where only one way is left there is nothing to try.
         let (sure, open): (Vec<_>, Vec<_>) = left.into_iter().partition(|ways| ways.len() < 2);
         left = open;
         if sure.is_empty() {
             break;
         }
+        new = 0;
         let mut lists = vec![all];
         for ways in sure {
-            let way = ways.first()?;
-            lists = lists.iter().flat_map(|all| with_all(all, way)).collect();
+            let (way, about) = *ways.first()?;
+            new |= about;
+            lists = (lists.into_iter())
+                .flat_map(|all| with_all(all, way))
+                .collect();
         }
         if lists.len() > 1 {
             return lists
                 .into_iter()
-                .find_map(|all| meet(all, left.clone(), steps));
+                .find_map(|all| meet(all, left.clone(), new, steps));
         }
         all = lists.pop()?;
     }
@@ -677,13 +740,14 @@ fn meet(mut all: All, mut left: Vec<Vec<&All>>, steps: &mut usize) -> Option<All
         return Some(all);
     };
     let ways = left.swap_remove(at);
-    for way in ways {
+    for (way, about) in ways.iter() {
         let Some(rest) = steps.checked_sub(1) else {
+            UNSURE.set(UNSURE.get() + 1);
             return Some(all);
         };
         *steps = rest;
-        for more in with_all(&all, way) {
-            if let Some(found) = meet(more, left.clone(), steps) {
+        for more in with_all(all.clone(), way) {
+            if let Some(found) = meet(more, left.clone(), *about, steps) {
                 return Some(found);
             }
         }
@@ -691,18 +755,22 @@ fn meet(mut all: All, mut left: Vec<Vec<&All>>, steps: &mut usize) -> Option<All
     None
 }
 
-/// Whether these can be true together with those.
-fn fits(all: &All, more: &All) -> bool {
+/// Whether these can be true together with those, which are about these topics.
+fn fits(all: &All, more: &All, about: Topics) -> bool {
     match more.as_slice() {
         [] => true,
         [term] if is_plain(term) => !is_against(all, term),
-        _ => !with_all(all, more).is_empty(),
+        _ => {
+            let is_near = |term: &&Term| topic(term) & about != 0;
+            let near = all.iter().filter(is_near).cloned().collect();
+            !with_all(near, more).is_empty()
+        }
     }
 }
 
 /// All of these and all of those, which is several lists for a range of widths that isn't so, and none if they contradict each other.
-fn with_all(all: &All, more: &All) -> Vec<All> {
-    let mut lists = vec![all.clone()];
+fn with_all(all: All, more: &All) -> Vec<All> {
+    let mut lists = vec![all];
     for term in more {
         if is_plain(term) {
             lists.retain(|all| !is_against(all, term));
@@ -733,38 +801,83 @@ const fn is_plain(term: &Term) -> bool {
     }
 }
 
+/// What is said about one view: that all of a list is true, or that it isn't.
+type Said = Vec<(bool, Nested)>;
+
+/// Whether something can be true of one view.
+#[derive(Clone)]
+struct Answer {
+    can_be: bool,
+    /// A way, if there surely is one.
+    way: Option<Rc<All>>,
+    /// Whether no search gave up.
+    is_sure: bool,
+}
+
 thread_local! {
     /// What [`can_be_one`] has found out.
-    static KNOWN: RefCell<HashMap<Vec<(bool, Nested)>, bool>> = RefCell::default();
+    static KNOWN: RefCell<HashMap<Said, Answer>> = RefCell::default();
 }
 
 /// More answers than this aren't kept.
 const MOST_KNOWN: usize = 20_000;
 
-/// Whether all of this can be true of one view: the facts of some lists, and not all of those of others.
+/// Whether all of this can be true of one view: the facts of some lists, and not all of those of others. `more` is one of them that is new.
 ///
 /// The answer is kept. The same few lists are compared again and again, each time with everything inside of them, so without that the time grows with a power
-/// of how deep the views are in each other.
-fn can_be_one(mut said: Vec<(bool, Nested)>) -> bool {
-    said.sort_unstable_by_key(|(holds, inside)| (*holds, inside.0.0));
+/// of how deep the views are in each other. And mostly the others were asked about before, one after the other: then the way in which they can be true is
+/// tried first, since with a hundred of them it takes long to find one again.
+fn can_be_one(mut said: Said, more: (bool, Nested)) -> bool {
+    let order = |(holds, inside): &(bool, Nested)| (*holds, inside.0.0);
+    said.sort_unstable_by_key(order);
     said.dedup();
-    if let Some(known) = KNOWN.with_borrow(|known| known.get(&said).copied()) {
-        return known;
+    let at = said.partition_point(|one| order(one) < order(&more));
+    let is_new = said.get(at) != Some(&more);
+    if is_new {
+        said.insert(at, more);
     }
-    let one = |(holds, inside): &(bool, Nested)| {
+    let known = |said: &Said| KNOWN.with_borrow(|known| known.get(said).cloned());
+    if let Some(answer) = known(&said) {
+        if !answer.is_sure {
+            UNSURE.set(UNSURE.get() + 1);
+        }
+        return answer.can_be;
+    }
+    let when = |(holds, inside): &(bool, Nested)| {
         if *holds {
             When(vec![inside.to_vec()])
         } else {
             When(inside.iter().map(|term| vec![term.not()]).collect())
         }
     };
-    let whens: Vec<When> = said.iter().map(one).collect();
-    let can_be = can_meet(&whens);
+    let further = || {
+        if !is_new || said.len() < 3 {
+            return None;
+        }
+        let mut before = said.clone();
+        let more = when(&before.remove(at));
+        let start = known(&before)?.way?;
+        let (found, is_sure) = is_sure(|| way(start.to_vec(), [&more]));
+        found.filter(|_| is_sure)
+    };
+    let (found, is_sure) = match further() {
+        Some(found) => (Some(found), true),
+        None => {
+            let whens: Vec<When> = said.iter().map(when).collect();
+            is_sure(|| way(All::new(), &whens))
+        }
+    };
+    let can_be = found.is_some();
+    let answer = Answer {
+        can_be,
+        way: found.filter(|_| is_sure).map(Rc::new),
+        is_sure,
+    };
     KNOWN.with_borrow_mut(|known| {
         if known.len() == MOST_KNOWN {
             known.clear();
         }
-        known.insert(said, can_be);
+        known.insert(said, answer);
     });
     can_be
 }
@@ -782,9 +895,9 @@ fn is_against(all: &All, term: &Term) -> bool {
             }
             _ => None,
         };
-        let mut said: Vec<(bool, Nested)> = all.iter().filter_map(about).collect();
-        said.push((term.holds, inside.clone()));
-        return said.iter().any(|(holds, _)| *holds) && !can_be_one(said);
+        let said: Said = all.iter().filter_map(about).collect();
+        let is_there = term.holds || said.iter().any(|(holds, _)| *holds);
+        return is_there && !can_be_one(said, (term.holds, inside.clone()));
     }
     let is_not = |t: &Term| t.holds != term.holds && t.fact == term.fact;
     all.iter().any(is_not) || excluded(all, term)
