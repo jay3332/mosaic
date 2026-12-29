@@ -498,7 +498,8 @@ fn builds_no_page_with_a_larger_script() {
 fn makes_a_script_for_workers() {
     let main = |work: &str| {
         format!(
-            "app Small {{\n  window Main {{ Sums() }}\n}}\ncomponent Sums {{\n  state n = 0\n  \
+            "import std.threads.{{in_background}}\nimport std.ui.{{Button}}\n\n\
+             app Small {{\n  window Main {{ Sums() }}\n}}\ncomponent Sums {{\n  state n = 0\n  \
              Button(on click => n = await in_background(() => {work})) {{ \"Sum $n\" }}\n}}\n"
         )
     };

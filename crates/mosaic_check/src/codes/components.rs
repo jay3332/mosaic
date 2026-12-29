@@ -982,6 +982,8 @@ component Files {
 }
 "#,
         r#"
+import std.input.{DropItem}
+
 component Files {
   state count = 0
   Box(on drop(items: List<DropItem>) => count += items.count) { "$count files" }
