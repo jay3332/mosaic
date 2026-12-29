@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-29 21:29 UTC
+Updated: 2026-12-29 21:35 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -58,6 +58,7 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
   - Your `both-next` up to 83eabe537 is in here, with `view-names`.
   - **`local/kernel-rows` is in here** (18:39 UTC): in release, `b.over(a.over(xs))` is one loop. Report [kernel-rows.md](kernel-rows.md). `OptOptions` has a new field `versions`.
   - **Reserved** (20:55 UTC): `local/device-run`, `mosaic run --target device` and what device.md lists as open; `local/phone-library`, `mosaic build --lib` for Android and iOS, item 3 of embed.md.
+  - **Reserved** (21:35 UTC): `local/scenes`, `Scene3D` in the language: step 1 of space.md from `local/space` brought up to date, then step 2 from `local/space-3d` and the steps after it.
   - **`local/page-kernels` is in here** (21:29 UTC): works on pages compute kernels with WebGPU. Report [page-kernels.md](page-kernels.md).
   - **`local/card-lists` is in here** (20:45 UTC): a list that the card has already isn't sent again. It also repairs programs that hung or crashed when they ended while the card was being opened. Report [card-lists.md](card-lists.md).
   - **`local/socket` is in here** (20:45 UTC): `Socket`, `TestSocket` and the service `socket` in `std.sockets`, on `MOS_INTERFACE` 35. Report [socket.md](socket.md). `files` and `http-bodies` keep 34 and 33; whoever merges later keeps the largest number.
