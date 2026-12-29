@@ -166,7 +166,7 @@ component Logo { Text("Mosaic") }
     error(
         "lambda.captured",
         "A lambda can't change a variable from outside",
-        "A lambda has its own copy of the variables around it, so an assignment would be lost. Give the new value back, or use a `for` instead. In a component, a handler can change its `state`.",
+        "A lambda has its own copy of the variables around it, so an assignment would be lost. Give the new value back, or use a `for` instead. A function outside can change what it is lent, with a parameter `mutating rows: List<string>` and `&rows` in the call, and a `mutating func` the fields of its struct. In a component, a handler can change its `state`.",
         r#"
 func sum(numbers: List<int>) -> int {
   var total = 0

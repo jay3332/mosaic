@@ -394,7 +394,55 @@ fn divide_magnitudes(a: &[u32], b: &[u32]) -> (Vec<u32>, Vec<u32>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Random;
+    use crate::testing::{Paper, Random};
+
+    /// All of it on numbers with 32, 64, 96 and 128 bits, one more and one less, against digits on paper.
+    #[test]
+    fn agrees_with_paper() {
+        let mut random = Random::new(11);
+        let written = |number: &BigInt| Paper::read(&number.to_string());
+        for _ in 0..6_000 {
+            let [p, q] = [0; 2].map(|_| Paper::near_a_border(&mut random));
+            let [a, b] = [&p, &q].map(|number| {
+                let digits = number.to_string();
+                let size = digits.trim_start_matches('-').bytes();
+                let size = size.fold(BigInt::from(0), |value, digit| {
+                    let digit = BigInt::from(i128::from(digit - b'0'));
+                    value.mul(&BigInt::from(10)).add(&digit)
+                });
+                if digits.starts_with('-') {
+                    size.negated()
+                } else {
+                    size
+                }
+            });
+            assert_eq!((written(&a), written(&b)), (p.clone(), q.clone()));
+            assert_eq!(a.to_i64(), p.to_string().parse().ok());
+            if let Ok(value) = p.to_string().parse::<i128>() {
+                assert!(BigInt::from(value) == a);
+            }
+            assert_eq!(written(&a.negated()), p.negated());
+            assert_eq!(written(&a.add(&b)), p.plus(&q), "{p} + {q}");
+            assert_eq!(written(&a.add(&b.negated())), p.plus(&q.negated()));
+            let product = a.mul(&b);
+            assert_eq!(written(&product), p.times(&q), "{p} * {q}");
+            assert_eq!(a.cmp(&b), p.cmp(&q), "{p} {q}");
+            assert_eq!(a == b, p == q);
+            let by = b.abs();
+            if !by.is_zero() {
+                for dividend in [&a, &product, &product.add(&BigInt::from(-1))] {
+                    let (quotient, rest) = dividend.div_floor(&by);
+                    let (quotient, rest) = (written(&quotient), written(&rest));
+                    let by = written(&by);
+                    assert!(rest >= Paper::read("0") && rest < by);
+                    assert_eq!(quotient.times(&by).plus(&rest), written(dividend));
+                }
+            }
+            let bits = [0, 1, 31, 32, 33, 64][random.below(6) as usize];
+            let shifted = (0..bits).fold(p, |value, _| value.plus(&value));
+            assert_eq!(written(&a.shifted_left(bits)), shifted);
+        }
+    }
 
     fn random_big(random: &mut Random, digits: usize) -> BigInt {
         let digits = (0..digits)

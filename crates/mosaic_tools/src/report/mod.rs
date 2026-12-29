@@ -11,10 +11,31 @@ use std::fmt::Write;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, FileId, Fix, FixStatus, Severity, SourceMap, Span, obj};
+use mosaic_interp::Trap;
 
 use crate::answer::{Answer, Exit};
 use crate::position::line_col;
 use crate::style::Style;
+
+/// Where the program has stopped: in its own code if that has called the library, with what to say about the place in the library then.
+pub fn stop_place(
+    sources: &SourceMap,
+    trap: &Trap,
+    is_own: impl Fn(Span) -> bool,
+) -> Option<(Span, Option<String>)> {
+    let (span, inside) = trap.places(is_own)?;
+    let inside = inside.filter(|inside| !is_of_program(sources, *inside));
+    let inside = inside.map(|inside| {
+        let place = sources.locate(inside);
+        format!("this leads to {place} in the library, which stopped")
+    });
+    Some((span, inside))
+}
+
+/// Whether a place isn't in the library.
+pub fn is_of_program(sources: &SourceMap, span: Span) -> bool {
+    !sources.file(span.file).path.starts_with("std/")
+}
 
 /// As many problems as anybody reads at once.
 pub const LIMIT: usize = 50;

@@ -236,7 +236,7 @@ impl Look {
     }
 
     /// The box of a text field, with a much lower input inside.
-    fn input(&self, label: &str, value: &str, placeholder: &str) -> Spec {
+    pub(super) fn input(&self, label: &str, value: &str, placeholder: &str) -> Spec {
         row()
             .high(36.0)
             .pads(10.0, 0.0)

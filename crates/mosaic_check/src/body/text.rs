@@ -29,7 +29,10 @@ impl<'a> Body<'_, 'a> {
                 StrPart::Text(text) => constant(text),
                 StrPart::Expr(e) => {
                     let value = self.value(e, None);
-                    let text = self.text_of(value, e.span);
+                    let text = match self.after_name(value.ty, e, span) {
+                        Some(after) => self.only_the_name(value, e, &after),
+                        None => self.text_of(value, e.span),
+                    };
                     is_wrong |= matches!(text.kind, ExprKind::Error);
                     text
                 }

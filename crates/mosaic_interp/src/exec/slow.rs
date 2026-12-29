@@ -14,7 +14,7 @@ use crate::intrinsics::{Intrinsic, Wait};
 use crate::proofs;
 use crate::stack::Frame;
 use crate::task::{Body, Pending, State, Task, Told};
-use crate::trap::{Item, Items};
+use crate::trap::{Asked, Given, Item, Items};
 use crate::value::{Block, Callee, Closure, View};
 use crate::views::Made;
 use crate::{Code, Fields, Trap, Value};
@@ -44,6 +44,19 @@ impl Runtime {
         let mut trap = Trap::new(Code::TestExpect, "this isn't true");
         if let Some(sides) = &expect.sides {
             trap = trap.with_sides(sides.map(|(register, ty)| written(register, ty)));
+        }
+        if let Some(asked) = &expect.asked {
+            let func = self.program.funcs[asked.func].name.as_str();
+            let func = func.split('<').next().unwrap_or(func);
+            let given = asked.given.iter().map(|given| Given {
+                span: given.span,
+                value: written(given.value, given.ty),
+                is_constant: given.is_constant,
+            });
+            trap = trap.with_asked(Asked {
+                func: func.rsplit('.').next().unwrap_or(func).to_owned(),
+                given: given.collect(),
+            });
         }
         if let Some((list, ty)) = expect.tried {
             let list = &self.stack.values[vb + list as usize];

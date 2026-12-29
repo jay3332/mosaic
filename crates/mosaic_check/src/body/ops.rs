@@ -119,6 +119,10 @@ impl<'a> Body<'_, 'a> {
                     format!("a `{shown}` has no negative, so `-` doesn't work on it"),
                 );
                 diagnostic = self.with_signs_of(diagnostic, ty);
+                let comparable = self.c.lang.comparable;
+                if comparable.is_some_and(|of| self.c.implements(ty, of, &[], &self.env)) {
+                    diagnostic = self.sorted_by_negative(diagnostic, operand.span, span);
+                }
                 self.report(diagnostic);
                 self.error(span)
             }

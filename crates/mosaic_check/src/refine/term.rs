@@ -15,15 +15,31 @@ pub(crate) const ITEMS: &str = "[,]";
 /// What stands behind it in the name of an operation isn't written in messages.
 pub(crate) const HIDDEN: char = '\0';
 
-/// Functions of the library that give a list with as many items as the one they get.
-pub(crate) const KEEP_COUNT: [&str; 6] = [
+/// The operations of `a..<b` and `a..b`, lists of all numbers from the first one on.
+pub(crate) const RANGE: &str = "[..<]";
+pub(crate) const RANGE_WITH_END: &str = "[..]";
+
+/// Functions of the library that give a list whose count follows from what they get: [`Terms::count`] knows how.
+pub(crate) const COUNTED: [&str; 12] = [
+    "List.concat",
+    "List.drop",
     "List.enumerated",
     "List.filled",
     "List.map",
+    "List.part",
     "List.reversed",
+    "List.slice",
     "List.sorted",
     "List.sorted_with",
+    "List.take",
+    "List.zip",
 ];
+
+/// Counts are added and subtracted in this kind, which holds every result. A result that may not fit into its kind proves nothing.
+pub(super) const LONG: Kind = Kind::Int(IntTy::I64);
+
+/// How many operations [`Terms::count`] looks into, one inside of the other.
+const DEEPEST_COUNT: usize = 200;
 
 /// An expression. Equal expressions of one [`Terms`] are the same `Term`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -287,6 +303,10 @@ pub struct Terms {
     pub(super) refinements: Vec<RefinementInfo>,
     pub(super) states: Option<Term>,
     results: HashSet<Term>,
+    /// The counts of lists that were asked for.
+    counts: HashMap<Term, Term>,
+    /// For the numbers of facts about counts, those of the facts that each was worked out from.
+    origins: HashMap<u32, [Option<u32>; 2]>,
     facts: u32,
 }
 
@@ -397,26 +417,126 @@ impl Terms {
 
     /// The number of items of a collection, or of characters of a text.
     pub fn count(&mut self, of: Term) -> Term {
-        if let Node::Unknown(operation, operands) = self.node(of) {
-            match (operation.as_str(), &operands[..]) {
-                (ITEMS, items) => {
-                    let count = items.len() as i32;
-                    return self.int(count.into());
-                }
-                // It gives an empty list for a number below 0.
-                ("List.filled", [count, ..]) => {
-                    let count = *count;
-                    let none = self.int(0);
-                    return self.max(count, none);
-                }
-                (name, [list, ..]) if KEEP_COUNT.contains(&name) => {
-                    let list = *list;
-                    return self.count(list);
-                }
-                _ => {}
-            }
+        self.count_within(of, 0)
+    }
+
+    fn count_within(&mut self, of: Term, depth: usize) -> Term {
+        let Node::Unknown(operation, operands) = self.node(of) else {
+            return self.count_as_it_is(of);
+        };
+        if let Some(count) = self.counts.get(&of) {
+            return *count;
         }
+        if depth == DEEPEST_COUNT {
+            return self.count_as_it_is(of);
+        }
+        let (operation, operands) = (*operation, operands.clone());
+        let inside = |terms: &mut Self, list: Term| {
+            let count = terms.count_within(list, depth + 1);
+            terms.convert(count, LONG)
+        };
+        let count = match (operation.as_str(), &operands[..]) {
+            (ITEMS, items) => self.int(items.len() as i128),
+            // It gives an empty list for a number below 0.
+            ("List.filled", [count, ..]) => {
+                let none = self.int(0);
+                self.max(*count, none)
+            }
+            ("if", [condition, then, other]) => {
+                let (then, other) = (inside(self, *then), inside(self, *other));
+                self.choose(*condition, then, other)
+            }
+            ("List.concat", [a, b]) => {
+                let (a, b) = (inside(self, *a), inside(self, *b));
+                self.plus(a, b, LONG)
+            }
+            ("List.zip", [a, b]) => {
+                let (a, b) = (inside(self, *a), inside(self, *b));
+                self.min(a, b)
+            }
+            ("List.take", [list, to]) => {
+                let (count, start) = (inside(self, *list), self.int(0));
+                self.count_between(count, start, Some(*to))
+            }
+            ("List.drop" | "List.slice", [list, from]) => {
+                let count = inside(self, *list);
+                self.count_between(count, *from, None)
+            }
+            ("List.slice", [list, from, to]) => {
+                let count = inside(self, *list);
+                self.count_between(count, *from, Some(*to))
+            }
+            // Unlike `slice`, it stops if the list doesn't have all of them.
+            ("List.part", [_, from, to]) => self.distance(*from, *to),
+            (RANGE | RANGE_WITH_END, [from, to]) => {
+                let (none, one) = (self.whole(0, LONG), self.whole(1, LONG));
+                let mut count = self.distance(*from, *to);
+                if operation.as_str() == RANGE_WITH_END {
+                    count = self.plus(count, one, LONG);
+                }
+                self.max(count, none)
+            }
+            (name, [list, ..]) if COUNTED.contains(&name) => self.count_within(*list, depth + 1),
+            _ => self.count_as_it_is(of),
+        };
+        let count = match self.number(count) {
+            Some(Number::Whole(count)) => self.int(count),
+            _ => count,
+        };
+        self.counts.insert(of, count);
+        count
+    }
+
+    fn count_as_it_is(&mut self, of: Term) -> Term {
         self.add(Node::Count(of), Kind::Int(IntTy::I32), None)
+    }
+
+    /// How many positions there are from `from` up to but not including `to`, which isn't below it.
+    fn distance(&mut self, from: Term, to: Term) -> Term {
+        let (from, to) = (self.convert(from, LONG), self.convert(to, LONG));
+        self.minus(to, from, LONG)
+    }
+
+    /// How many of `count` items there are from `from` up to but not including `to`, after both are moved into 0 to `count`.
+    fn count_between(&mut self, count: Term, from: Term, to: Option<Term>) -> Term {
+        let none = self.whole(0, LONG);
+        let mut inside = |position: Term| {
+            let position = self.convert(position, LONG);
+            let position = self.max(position, none);
+            // A count is never below 0.
+            if position == none {
+                return none;
+            }
+            self.min(position, count)
+        };
+        let from = inside(from);
+        let to = to.map_or(count, inside);
+        if from == none {
+            return to;
+        }
+        let left = self.minus(to, from, LONG);
+        self.max(left, none)
+    }
+
+    /// The count of a list with `count` items and those of another one.
+    pub(crate) fn count_with(&mut self, count: Term, items: Term) -> Term {
+        let more = self.count(items);
+        let (count, more) = (self.convert(count, LONG), self.convert(more, LONG));
+        self.plus(count, more, LONG)
+    }
+
+    /// `count + more`, without a sum in the sum for each number that is added.
+    pub(crate) fn count_and(&mut self, count: Term, more: i128) -> Term {
+        let count = self.convert(count, LONG);
+        let (count, more) = match *self.node(count) {
+            Node::Arith(Arith::Add, [rest, last]) => match self.number(last) {
+                Some(Number::Whole(last)) => (rest, last + more),
+                _ => (count, more),
+            },
+            _ => (count, more),
+        };
+        let more = self.whole(more, LONG);
+        self.plus(count, more, LONG)
     }
 
     /// The same number as a value of another type, by a conversion that is written or not. If the types say that it
@@ -760,6 +880,17 @@ impl Terms {
             open.pop();
         }
         roots.iter().map(|root| done[root]).collect()
+    }
+
+    /// The fact with the number `fact` was worked out from others.
+    pub(super) fn comes_from(&mut self, fact: u32, from: [Option<u32>; 2]) {
+        self.origins.insert(fact, from);
+    }
+
+    /// The numbers of the facts that another one was worked out from.
+    pub(super) fn origins(&self, fact: u32) -> impl Iterator<Item = u32> {
+        let from = self.origins.get(&fact).copied();
+        from.unwrap_or_default().into_iter().flatten()
     }
 
     /// A number for a new fact.

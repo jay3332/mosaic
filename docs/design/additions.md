@@ -964,7 +964,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 18. **Marks in text** (medium): `background` for a `Span`, and colored parts in a `TextInput` that don't change widths, for code, links and spelling. A colored copy behind a `<textarea>` breaks lines elsewhere (tried).
 19. **High contrast** (small): the shell knows it, the `Base` theme should follow.
 20. **Programs for the command line** (small): arguments, input from a pipe, an exit code, and a window below the prompt. [reach.md 2](reach.md#2-the-command-line) says how.
-21. **More controls** (large, one at a time): a field for an amount of money or another number that isn't whole, code field, pull to refresh. Built: menus at the pointer (`Menu(at_pointer: true)`), `Submenu`, `ChipField`, `DateRangeField`, `ColorField`, `Carousel`, `SwipeRow`, and `main_places` of a `SidebarLayout`, a bar at the bottom for phones.
+21. **More controls** (large, one at a time): all of them are built, `PullToRefresh`, `AmountField`, `CodeField`, menus at the pointer (`Menu(at_pointer: true)`), `Submenu`, `ChipField`, `DateRangeField`, `ColorField`, `Carousel`, `SwipeRow`, and `main_places` of a `SidebarLayout`, a bar at the bottom for phones.
 
 **Can wait**
 

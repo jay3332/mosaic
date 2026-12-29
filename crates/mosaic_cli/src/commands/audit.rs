@@ -28,7 +28,7 @@ pub fn audit(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         let message = "`audit.md` is there already, and `mosaic audit` hasn't written it";
         return Err(Failure::usage(message).hint("Give that file another name."));
     }
-    let known = match look(&workspace, &given, call.has("complete")) {
+    let mut known = match look(&workspace, &given, call.has("complete")) {
         Ok(known) => known,
         Err(refusal) => return refused(refusal, &workspace, output),
     };
@@ -45,6 +45,7 @@ pub fn audit(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
             false => fs::write(&place, text),
         };
         written.map_err(|error| failed("written", &place, &error))?;
+        known.written.push(name);
     }
     output.answer(&known)
 }

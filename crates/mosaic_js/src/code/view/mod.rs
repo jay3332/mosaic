@@ -12,6 +12,7 @@ pub(super) mod element;
 mod events;
 pub(super) mod facts;
 pub(crate) mod html;
+mod lets;
 mod meaning;
 mod motions;
 mod parts;
@@ -141,7 +142,7 @@ pub(super) struct Frame {
     knows_size: bool,
     /// Variables that stand for the node behind a component, until that is known.
     holes: Vec<(Var, Hole)>,
-    /// `let`s that a piece sets.
+    /// `let`s that a piece sets, or that may need one of those.
     lets: Vec<CellId>,
     /// Views that are values and were made already, by the address of their expression. The same block can be generated again for another place, which
     /// doesn't see these.

@@ -8,6 +8,7 @@
 //! is a [`mosaic_ir::Code`] with locals of its own, and names that views introduce are cells of the component.
 
 mod address;
+mod after_name;
 mod arguments;
 mod asset;
 mod assigned;
@@ -76,6 +77,7 @@ mod raw;
 mod shortcuts;
 mod signs;
 mod simple;
+mod sorting;
 mod spec;
 mod stmt;
 mod sums;

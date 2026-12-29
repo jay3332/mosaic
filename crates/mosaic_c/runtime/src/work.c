@@ -361,7 +361,7 @@ static MOS_COLD void stop_as(split *s) {
     if (n != s->stopped) free(p->message);
   }
   mos_free(s->parts, s->count * sizeof *s->parts);
-  if (mos_left(s->fn)) mos_fn_free(s->fn);
+  if (s->fn && mos_left(s->fn)) mos_fn_free(s->fn);
   if (!mos_trying && mos_stop_keeps) {
     mos_stop_kept *kept = mos_stop_keeps;
     kept->code = stop.code, kept->message = stop.message, kept->bytes = stop.bytes, kept->at = stop.at;
@@ -420,6 +420,57 @@ mos_list *mos_in_pieces(mos_pieces *p, int64_t first, int64_t last, mos_fn *give
   mos_free(lists, (s.count + 1) * sizeof *lists);
   mos_free(s.parts, s.count * sizeof *s.parts);
   return all;
+}
+
+// Kernels: what they make is in its place already, so nothing has to be put together. Pieces begin where a line of the memory does, more or less, and
+// have whole lanes.
+#if defined(MOS_CUT_ALL)
+enum { FEWEST = 1 };
+#else
+enum { FEWEST = 64 };
+#endif
+typedef struct run {
+  split all;
+  mos_run_part *part;
+  const void *cx;
+} run;
+static void run_piece(split *of, uint32_t n) {
+  run *r = (run *)(void *)of;
+  uint32_t from = (uint32_t)of->first + n * of->size, left = (uint32_t)of->last - from + 1;
+  MOS_LOOK();
+  r->part(r->cx, from, left < of->size ? left : of->size);
+}
+void mos_run_apart(mos_pieces *p, mos_run_part *part, const void *cx, uint32_t count) {
+  if (!prints || count <= FEWEST) {
+    part(cx, 0, count);
+    return;
+  }
+  uint32_t from = 0, step = FEWEST;
+  uint64_t each = __atomic_load_n(&p->each, __ATOMIC_RELAXED);
+  // As in `mos_in_pieces`.
+  if (!each || (each - 1) * count <= 4 * (uint64_t)PIECE) {
+    uint64_t start = mos_help_time(), time = 0;
+    while (from < count && (!from || time < PIECE)) {
+      MOS_LOOK();
+      uint32_t now = count - from < step ? count - from : step;
+      part(cx, from, now);
+      from += now, step *= 2;
+      time = mos_help_time() - start;
+    }
+    learn(p, time, from);
+    each = time / from + 1;
+    if (from == count) return;
+  }
+  uint32_t left = count - from;
+  uint64_t size = PIECE / each / FEWEST, least = left / MOST_PIECES / FEWEST;
+  size = ((size > least ? size : least) + 1) * FEWEST;
+  run r = {.all = {.work = run_piece, .of = p, .first = from, .last = (int64_t)count - 1}, .part = part, .cx = cx};
+  r.all.size = size < left ? (uint32_t)size : left;
+  run_split(&r.all, (left - 1) / r.all.size + 1);
+  mos_own_unmark();
+  if (r.all.stopped < r.all.count) stop_as(&r.all);
+  learn(p, r.all.time, left);
+  mos_free(r.all.parts, r.all.count * sizeof *r.all.parts);
 }
 
 // Sorting: first blocks of items by themselves, and then level after level, a merge of two runs being a piece. The last levels have few pieces.

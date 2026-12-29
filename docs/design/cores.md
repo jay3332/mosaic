@@ -418,7 +418,7 @@ There is no word for it.
 let rows = await in_background(() => lines.map(line => parse(line)))
 ```
 
-**In a work, `map`, `filter`, `compact_map`, `flat_map`, `sorted`, `sorted_with` and kernels with `over` use all cores that are free.** In a turn they use one, as today. *Built* for native programs, except for kernels: see [pieces.md](../work/local/pieces.md) for what is cut and what isn't.
+**In a work, `map`, `filter`, `compact_map`, `flat_map`, `sorted`, `sorted_with` and kernels with `over` use all cores that are free.** In a turn they use one, as today. *Built* for native programs: see [pieces.md](../work/local/pieces.md) and, for kernels, [kernel-pieces.md](../work/local/kernel-pieces.md) for what is cut and what isn't.
 
 1. *The result is the same*, in every detail: the order, the first stop (that of the least index), and the lines of `print`. This is possible because a function value that gives a value is always pure. In other languages the caller has to promise it, so they have a second word (`par_iter`, `parallelStream`).
 2. *When.* The first items are run on one core for up to 1 ms. If the rest would take longer than that and a core is free, it is cut into pieces of about 1 ms. So a short list costs nothing, and nobody chooses a size.
@@ -1102,7 +1102,7 @@ Those that would find real mistakes, not those that show that it works.
 | 11 | **Threads natively.** First on paper and measured: the notes of the way back, the table `mos_core`, C in the middle. Then the second version of code and core, arenas, `longjmp` | `mosaic_c` with its runtime, `mosaic_rt` (`look.rs`, `locale.rs`, `images.rs`), `mosaic_fuzz` | 2 | large |
 | 12 | Lists of numbers as typed arrays. *Built for `Bytes`*; the others stay arrays, because short lists would get slower | `mosaic_js` with its runtime | | large |
 | 13 | **Workers**, with pieces where the work is one `map`. *Built, with pieces of loops anywhere in a work* | `mosaic_js` with its runtime, `mosaic_cli` | 2, 12 | large |
-| 14 | `mos_split`: `map` and its relatives, then `sorted`. *Built*, but for kernels | `mosaic_c` with its runtime, `mosaic_ir` (`SPLITS`), `mosaic_compute` | 11 | medium |
+| 14 | `mos_split`: `map` and its relatives, then `sorted`. *Built* | `mosaic_c` with its runtime, `mosaic_ir` (`SPLITS`), `mosaic_compute` | 11 | medium |
 | 15 | C on the web | `mosaic_package`, `mosaic_cli`, `mosaic_js` | 4, 13 | large |
 | 16 | `isolated`, `SharedArrayBuffer`, pieces everywhere on the web | `mosaic_package`, `mosaic_cli`, `mosaic_js` | 13 | medium |
 
