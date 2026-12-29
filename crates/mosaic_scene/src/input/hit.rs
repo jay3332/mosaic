@@ -62,6 +62,15 @@ impl Scene {
         !self.points_of(view).any(|point| self.is_seen_at(ix, point))
     }
 
+    /// Whether a pointer comes to a view anywhere, looked for at the same points.
+    pub fn is_hit(&self, view: NodeId) -> bool {
+        let ix = self.there(view);
+        let hits = |point| self.hit(point).zip(ix);
+        self.points_of(view)
+            .filter_map(hits)
+            .any(|(hit, ix)| self.is_in(hit, ix))
+    }
+
     /// What lies in front of a view wherever that can be seen, so that no pointer comes to it, though nobody sees anything there: a
     /// box that only holds others together, for example. Nothing if somebody listens to pointers there, which may be meant, or if the
     /// view does nothing with a pointer.

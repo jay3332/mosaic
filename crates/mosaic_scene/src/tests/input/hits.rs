@@ -213,7 +213,11 @@ fn what_is_in_front_can_be_seen_through() {
         let (button, front) = (stage.node("b"), stage.node("c"));
         let taken = stage.scene.unseen_in_front(button);
         assert!(taken.is_none_or(|taken| taken == front));
-        (stage.scene.is_covered(button), taken.is_some())
+        let is_seen = !stage.scene.is_covered(button);
+        // Whatever is covered isn't hit either.
+        assert!(is_seen || !stage.scene.is_hit(button));
+        assert!(taken.is_none() || !stage.scene.is_hit(button));
+        (!is_seen, taken.is_some())
     };
     let front = || view(NodeKind::Box).size(20.0, 20.0);
     assert_eq!(both(front()), (false, true));
@@ -227,6 +231,8 @@ fn what_is_in_front_can_be_seen_through() {
     // Where a part of the button isn't behind it, a press comes to that.
     let half = view(NodeKind::Box).size(10.0, 20.0);
     assert_eq!(both(half), (false, false));
+    let stage = Stage::new(block(20.0, 20.0, RED));
+    assert!(stage.scene.is_hit(stage.node("a")));
 }
 
 /// A drawing hides what is behind it only where it fills it.

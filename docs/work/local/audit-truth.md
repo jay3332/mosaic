@@ -1,7 +1,7 @@
 # False alarms of `mosaic audit`
 
 Status: working
-Updated: 2026-12-29 22:09 UTC
+Updated: 2026-12-29 22:23 UTC
 Paths: `crates/mosaic_scene/src/{canvas.rs,dump,input/hit.rs,tests}`, `crates/mosaic_interp/src/runtime/frames.rs`, `crates/mosaic_interp/tests/library/own_sizes.mos`, `crates/mosaic_tools/src/audit`, `docs/design/tools.md`
 
 The seven kinds are those in `docs/work/local/examples-audit.md`. Most of these checks are in `mosaic_scene`, so `mosaic render`, `mosaic tree` and the warnings of `mosaic test` change with the audit.
@@ -21,10 +21,22 @@ For each kind there are tests for both: the false alarm, and the nearest real pr
 
 `local/shortcuts` changes `audit/running.rs` in the last arm of `criterion_of`, `questions.rs` at 2.1.4, and adds to `audit/tests.rs`, `dump/problems.rs`, `dump/controls.rs` and `tests/problems.rs`. This branch doesn't touch those lines, but both add near each other in the last four.
 
+## What it finds in the examples
+
+All programs of `local/examples-audit` but `ports/fluid`, with the commands from before and after: **84 findings before, 55 after.**
+
+- Gone: 36 of what that report calls false alarms, or shows a program that only runs in terminals: `kilo` (11), `glow` (7), `drawing_board` (5 rings), `jetsnack`, `jless`, `orca` (2 each), `sonner` (3), `calendar`, `sketch`, `sqlime`, `seven_guis` (1 each). The drags of `calendar` and `sketch` are questions now.
+- One of the three in `sonner` was a button behind a toast. After a second, 15px of it can be seen below the toast.
+- The two buttons of `drawing_board` have the other message, see 7.
+- **New: 7 in `glow`.** They are true. Its texts were hidden by the false alarm about the box around them: what is outside of a box isn't looked at more closely. 6 are pale colors of the original, one is a `✓` that is wider than its cell.
+- `compass` has no test any more that stops. One of `uptime` stops for another reason now: its wide layout isn't there at 200 %.
+- **What this doesn't say any more**: that lines are missing which a `clip` cuts off below, such as the end of the help of `glow` in a low window. It didn't say so for other boxes with a `clip` either.
+
 ## How it was tested
 
-- Nothing has been built or run yet with the new code. A Tool build and a Try of `mosaic_scene mosaic_interp mosaic_tools mosaic_js` wait in line. The Try has more than `mosaic_tools` because the code is in these crates.
-- With the command from before, the programs in the new tests of the audit show the false alarms, and the new test in `own_sizes.mos` stops with the message of 6.
+- Tool run 52624216487 passed for `3f2cd0a7c`. The numbers above are from that command, and so are these: each program of the new tests of the audit has the finding or doesn't, as the test says, `own_sizes.mos` passes, and small programs like the new tests of `mosaic_scene` say the same as these.
+- Try 52624476673 for the same commit failed because of a missing import in a test, so no test ran. That is repaired, and the next Try waits in line.
+- After that command was built, two things changed: the message about a small target without a height says how high it is seen, and what fades in over a control is looked at once it is there. Neither has been run yet.
 
 ## Questions
 

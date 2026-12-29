@@ -324,18 +324,14 @@ fn walk(
             return;
         }
         met.push(node);
-        let is_covered = |stage: &mut Stage| stage.session().scene().is_covered(node);
-        let in_front = |stage: &mut Stage| stage.session().scene().unseen_in_front(node);
-        if is_covered(stage) {
-            if comes_to_rest(stage, node) && is_covered(stage) {
-                let at = place(stage, now);
-                let message = "nothing can be seen of this while it has the focus";
-                found.push(("2.4.11", message.to_owned(), at));
-            }
-        } else if in_front(stage).is_some()
-            && comes_to_rest(stage, node)
-            && let Some(front) = in_front(stage)
-        {
+        // What is in front may still be coming, so that something is seen through it.
+        if stage.session().scene().is_hit(node) || !comes_to_rest(stage, node) {
+            continue;
+        }
+        if stage.session().scene().is_covered(node) {
+            let message = "nothing can be seen of this while it has the focus";
+            found.push(("2.4.11", message.to_owned(), place(stage, now)));
+        } else if let Some(front) = stage.session().scene().unseen_in_front(node) {
             let what = place(stage, Some(front)).map(|span| {
                 let file = workspace.sources().file(span.file);
                 let name = file.path.rsplit(['/', '\\']).next().unwrap_or_default();
