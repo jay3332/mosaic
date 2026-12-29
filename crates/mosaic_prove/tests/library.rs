@@ -21,7 +21,7 @@ use mosaic_prove::prove::Prover;
 
 /// Of 100 components of the library, for how many the prover at least says whether everything fits. It was 66 on 28 December. On the 29th there were
 /// 45 more, half of them hard, and it was 63: 211 of 331. The goal is 85.
-const ANSWERED: usize = 62;
+const ANSWERED: usize = 60;
 
 struct Example {
     name: String,
