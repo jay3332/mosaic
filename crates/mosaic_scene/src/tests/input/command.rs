@@ -49,6 +49,8 @@ fn save() -> Key {
 fn focus(stage: &mut Stage, name: &str) {
     let node = stage.node(name);
     stage.scene.focus(Some(node), false);
+    // The program hears of it in the next frame.
+    stage.check();
     stage.host.take();
 }
 

@@ -376,7 +376,7 @@ impl Look<'_> {
             {
                 let new = format!("{before}commands: [{name}]{after}");
                 found = found.fix(
-                    FixStatus::Certain,
+                    FixStatus::Likely,
                     "let its keys be heard at any time",
                     at,
                     new,
@@ -480,7 +480,7 @@ impl Look<'_> {
             && !text.contains('\n')
         {
             found = found.fix(
-                FixStatus::Certain,
+                FixStatus::Likely,
                 "give the view the command",
                 handler.span,
                 format!("command: {text}"),

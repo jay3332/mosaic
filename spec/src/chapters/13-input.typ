@@ -454,6 +454,7 @@ If no command has the key any more, nothing happens, and neither the field nor t
 #note[So "Save" by Ctrl+S saves the time that somebody has just typed, as it does when they leave the field first. Only in this case does `blur` come while `self.focused` is `true`. A handler that must know whether the focus is really gone can ask that.]
 
 ```mosaic
+struct Mail { id: int; subject: string }
 component Inbox {
   property mails: List<Mail>
   event archive(mail: Mail)

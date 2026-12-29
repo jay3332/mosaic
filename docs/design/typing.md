@@ -996,13 +996,13 @@ Errors, unless it says warning. `mosaic fix` makes those marked *certain*.
 | `selection.nothing` | "Nothing in here can be selected. Say which texts: `Text(line, selectable: true)`." | *certain*, if there is one `Text` in the block |
 | `selection.from` | "A `lazy` column has only the texts that are near, so each has to say where it begins: `from: line.start`." | |
 | `selection.copy` (warning) | "Only the lines that are near can be copied. Say what is copied: `copy: …`." For `lazy` without `copy` | `copy: code.selected`, for an `EditedText` |
-| `command.run` (warning) | "Give the view the command itself. Then it hears the keys, is `disabled` with it, and leaves the focus in the text that somebody writes." For `on click => bold.run()` | *certain*: `command: bold` |
+| `command.run` (warning) | "Give the view the command itself. Then it hears the keys, is `disabled` with it, and leaves the focus in the text that somebody writes." For `on click => bold.run()` | *likely*: `command: bold` |
 | `caret.text` (warning) | "Nothing around this takes text, so nobody asks for the caret." If the component isn't exported | |
 | `caret.selection` | "The caret stands in the texts here, where `selection` says." | leave out `caret` |
 | `shortcut.text` | "A shortcut has one small letter, digit or sign: `Shortcut("s")`." For constants like `"⌘S"`, `"Ctrl+S"`, `"F5"`, `"S"` | *certain*: what it says, `Shortcut("s")`, `Shortcut.key(.f5)` |
 | `shortcut.twice` | "“Save” has these keys already, and comes first." In one list | |
 | `shortcut.browser` (warning) | "In a browser, Ctrl+W closes the tab before the program hears it." For the `keys` that browsers keep, such as W, T and N with the shortcut key, if the program has the target `web`. On a Mac Q, H and M are said in the same way. Those in `more_keys` don't count, so the keys of another system can be there | |
-| `command.unheard` (warning) | "“Find” is only in a menu, so its keys do nothing while that is closed. Add `commands: [find]` to the view around." | *certain*, on the root view of the component |
+| `command.unheard` (warning) | "“Find” is only in a menu, so its keys do nothing while that is closed. Add `commands: [find]` to the view around." | *likely*, on the root view of the component |
 | `type.mismatch` | for `keys: "⌘S"`: "`Shortcut("s")` is shown as ⌘S or Ctrl+S, …". For a text that is none, such as `"Ctrl+Click"`: "other texts at the end of a `MenuItem` are its `detail`" | *certain*: `Shortcut("s")` |
 | `event.guard` | its text gets `paste` as the third event | |
 

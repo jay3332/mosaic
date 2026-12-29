@@ -47,6 +47,8 @@ A constant `none` leaves nothing of this behind. Without such a handler, the sce
 - *`shortcut.browser`* knows what Chromium (`kReservedCommandIds`) and Firefox (`reserved` in `browser-sets.inc.xhtml`) keep: the shortcut key with N, T, W, Tab, Page Up, Page Down and F4, with Shift also N, T, W, Tab, P (Firefox) and Q (Firefox), and Alt+F4. It looks at `keys`, not at `more_keys`, so that its advice silences it. It is only said if the app names `web` (or `macos`) in `targets`. Without `targets` it would be said in every program.
 - *Letters that a `Select`, a `Menu` or the years of a calendar search with* are only typed ones now. They took Ctrl+S for an S before, and no command would have heard it.
 - *An `IconButton` whose command has no icon* shows an empty one of the usual size. An `if` around the icon would cost every page with an icon button about 150 bytes.
+- *The fixes of `command.run` and `command.unheard`* are only proposed. A certain one must leave the program as it is (`tests/certain.rs`), and these give it keys.
+- *What was set since the last frame* counts for `disabled` and `inert`, also through a `when` of a style (`value_now` in `restyle.rs`), for clicks as well as keys. Before, such a rule only counted after the next frame.
 - *New messages*: `command.run`, `command.unheard`, `shortcut.twice`, `shortcut.browser`, and the problem `Shortcut` of the scene for two views with the same keys of which only the place in the tree says which one counts. That one compares the commands, which the interpreter tells the scene, and not their labels.
 
 ## Done

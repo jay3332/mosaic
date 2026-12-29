@@ -308,7 +308,7 @@ impl Scene {
             node.has(Flags::OWN_DISABLED)
         } else {
             // It may have changed since styles were computed.
-            yes(&self.value(ix, PropId::Disabled))
+            yes(&self.value_now(ix, PropId::Disabled))
         }
     }
 
@@ -318,7 +318,7 @@ impl Scene {
         if node.dirty & (dirty::MEANING | dirty::RULES) == 0 {
             node.is_inert()
         } else {
-            yes(&self.value(ix, PropId::Inert))
+            yes(&self.value_now(ix, PropId::Inert))
         }
     }
 

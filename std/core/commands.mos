@@ -148,7 +148,7 @@ func spoken(command: Command) -> string {
     case .page_down => "PageDown"
     case .insert => "Insert"
     case .menu => "ContextMenu"
-    case _ => name_of(keys.named, false)
+    case _ => name_of(keys.named, is_apple: false)
   }
   let held = [(keys.command, "Mod"), (keys.alt, "Alt"), (keys.shift, "Shift")]
   return held.filter(h => h.0).map(h => h.1).concat([key]).join("+")

@@ -163,7 +163,7 @@ impl Scene {
     /// The part of this that isn't about the focus.
     fn are_there_for_keys(&self, ix: u32, modal: Option<usize>) -> bool {
         // A view is disabled while its command is. That one still keeps the key from others.
-        let is_off = match yes(&self.value(ix, PropId::CommandOff)) {
+        let is_off = match yes(&self.value_now(ix, PropId::CommandOff)) {
             true => {
                 let around = self.nodes.parent(ix);
                 around.is_some_and(|around| self.is_off(around))
