@@ -1473,6 +1473,49 @@ component App {
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(n)` gives a `Pos?`, which is `none` for other values
 
+## a function value that gives views knows its own parameters
+type Small = int where self < 10
+func need(it: Small) -> int = it
+component Few {
+  property left: Small
+  Text("$left")
+}
+component Rows {
+  property row: (int) -> View
+  Column { row(5) }
+}
+func outer(n: int) -> View = if n >= 10 { Text("many") } else { Rows(row: _ => Few(left: n)) }
+component App {
+  state left = 5
+  Column {
+    Rows(row: n => if n < 10 { Few(left: n) } else { Text("many") })
+    Rows(row: n => if n < 10 { Column { Text("${need(n)}"); Few(left: n) } } else { Text("many") })
+    Rows(row: n => if n < 10 { Button("more", on click => print("${need(n)}")) } else { Text("many") })
+    Rows(row: n => if n < 10 { Text("few", on disappear => print("${need(n)}")) } else { Text("many") })
+    outer(left)
+  }
+}
+
+## a handler asks again
+type Small = int where self < 10
+func need(it: Small) -> int = it
+component Part {
+  property n: int
+  state left = 5
+  var act: () -> void = () => {}
+  func keep(sure: Small) {
+    if left < 10 { act = () => print("${need(left)}") }
+    act = () => print("${need(sure)}")
+  }
+  Column {
+    if left < 10 && n < 10 {
+      Button("a", on click { left += 1; print("${need(left)}") })
+      Button("b", on click => print("${need(left)} ${need(n)}"))
+      Button("c", on click { if left < 10 { print("${need(left)}") } })
+    }
+  }
+}
+
 ## lists of functions and of type parameters still have a count
 struct Tab { name: string, act: () -> void }
 type Few = List<Tab> where self.count < 4

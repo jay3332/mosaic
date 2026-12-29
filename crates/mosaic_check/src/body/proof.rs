@@ -184,7 +184,9 @@ impl<'a> Body<'_, 'a> {
                 shown
             }
         };
-        self.flow.facts.same(&mut self.c.terms, shown, around);
+        let function = self.vars[var].frame;
+        let facts = &mut self.flow.facts;
+        facts.same(&mut self.c.terms, shown, around, function);
     }
 
     /// What a value stands for in facts, for as long as its locals are there.
@@ -407,6 +409,15 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// The code of a handler or lambda begins, in a function that was just entered. It runs later, when states can have other values.
+    /// Variables keep theirs.
+    pub(super) fn begins_later(&mut self) {
+        if self.flow.on {
+            let function = self.frames.len() - 1;
+            self.flow.facts.begin(&self.c.terms, function);
+        }
+    }
+
     /// Only what is known about names that never get another value stays.
     pub(super) fn only_fixed(&mut self) {
         if self.flow.on {
@@ -590,6 +601,16 @@ impl<'a> Body<'_, 'a> {
             && let Some(about) = facts.changed_by_loops(&mut self.c.terms, term, refinement)
         {
             diagnostic = diagnostic.note(only_in_first_round(&about));
+        } else if misfit.verdict == Verdict::Sometimes
+            && facts.fits_before(&mut self.c.terms, term, refinement)
+        {
+            // That says to ask in an `if`, and there is one already.
+            if misfit.can_fit {
+                diagnostic.notes.pop();
+            }
+            diagnostic = diagnostic.note(
+                "a condition around this code shows it, but the code runs later, when that may no longer be so: ask once more in it, as in `if … { … }`",
+            );
         }
         if is_constant(value) {
             let mut conditions = Vec::new();
