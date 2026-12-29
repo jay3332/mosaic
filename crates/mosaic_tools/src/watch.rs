@@ -791,7 +791,8 @@ mod tests {
         }
     }
 
-    /// Only Linux and macOS say that somebody has it open.
+    /// Only Linux and macOS say that somebody has it open. macOS puts what has happened to a file into one message, also what was before. So a
+    /// file that was closed a moment ago and is open again can seem to be closed. It is told too early then, and once more later.
     #[test]
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn a_file_is_told_when_it_is_closed() {
@@ -814,12 +815,13 @@ mod tests {
                 let found = fs::read(folder.join("a.mos")).unwrap();
                 let is_in_time = writer.join().unwrap();
                 assert_eq!(names(&folder, &changed), ["a.mos"]);
-                assert!(!is_in_time || found == b"onetwo");
+                let is_whole = found == b"onetwo";
+                assert!(!is_in_time || is_whole || cfg!(target_os = "macos"));
                 thread::sleep(PAUSE);
                 watcher.changes();
                 folder.write("a.mos", "0");
                 watcher.changes();
-                is_in_time
+                is_in_time && is_whole
             })
         });
         assert!(is_shown);

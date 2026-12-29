@@ -1,6 +1,6 @@
 # The system tells when a file changes
 Status: working
-Updated: 2026-12-29 22:17 UTC
+Updated: 2026-12-29 22:34 UTC
 Paths: `crates/mosaic_watch` (new), `crates/mosaic_tools/src/watch.rs`, `Orders` in `crates/mosaic_preview/src/source.rs`, one line in `docs/design/architecture.md`
 
 Point 2 of [the report of `race`](https://github.com/jay3332/mosaic/blob/local/race/docs/work/local/race.md#for-others): `mosaic run` and `mosaic check --watch` looked at all files again and again, with a pause that is 50 times as long as a look. So they began up to a second and a half after a file was saved with 1,000 files, up to 7 seconds with 5,000, and they used the processor while nothing happened.
@@ -27,7 +27,9 @@ Point 2 of [the report of `race`](https://github.com/jay3332/mosaic/blob/local/r
 ## How it was tested
 On Linux, on the state of 29 December: all 28 tests of `mosaic_watch`, those of `watch` and `workspace` in `mosaic_tools` (34, one of them new: names in a folder), and those of the preview about files that are watched.
 
-Before that, on the state of 25 December, one of 20 failed on macOS (run 51830873492): `another_folder_takes_the_name_of_a_place`. The code for macOS was changed after that, and hasn't been tried since.
+On macOS (run 52625784887): all 27 of `mosaic_watch` pass, also `another_folder_takes_the_name_of_a_place`, which failed on 25 December. Of `mosaic_tools` 350 pass and `a_file_is_told_when_it_is_closed` failed. That test asked for more than macOS gives, see below. It is corrected and being tried again.
+
+**A limit of macOS.** It puts what has happened to a file into one message, also what was a moment before. So a file that was closed and is open again can seem to be closed, and a program that writes it in pieces with pauses of more than 30 ms is then built once too early, and once more when the file is complete.
 
 ## Questions
 None yet.
