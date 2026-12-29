@@ -63,7 +63,7 @@ pub(crate) fn shape(mut n: Numbers) -> Mesh {
         "cone" => Mesh::cone(0.0, a, b),
         "capsule" => Mesh::capsule(a, b),
         "panel" => Mesh::panel(a, b),
-        "disc" => Mesh::disc(a),
+        "disc" => Mesh::disc(a, 0.0),
         "ring" => Mesh::torus(a, b * 0.5),
         _ => Mesh::plane(a, b),
     }

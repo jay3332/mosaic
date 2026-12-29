@@ -82,8 +82,12 @@ FILES = [
         [
             Module("scene.vert", short="normal tangent color"),
             Module(SURFACE),
-            Module(SURFACE, "HOLES"),
+            Module(SURFACE, "SOLID"),
+            Module(SURFACE, "HOLES SOLID"),
             Module(SURFACE, "TINT"),
+            Module(SURFACE, "SHADOW"),
+            Module(SURFACE, "FADING"),
+            Module(SURFACE, "HOLES FADING"),
             # Without a fragment shader. What casts shadows and has no holes only needs its depths.
             Module("caster.vert", short="color", unread=True),
             Module("caster.vert", short="color"),
@@ -148,7 +152,7 @@ def compiled(tools, folder, modules):
         text = "".join((ROOT / folder / name).read_text(encoding="utf-8") for name in module.texts)
         if part == "vert":
             places = {}
-        defined = f"#define {module.defined}\n" if module.defined else ""
+        defined = "".join(f"#define {name}\n" for name in module.defined.split())
         text = BOTH + HELP[part] + defined + with_places(text, part, places, module)
         with tempfile.TemporaryDirectory() as place:
             source, made, small = (Path(place) / name for name in (f"it.{part}", "made.spv", "small.spv"))

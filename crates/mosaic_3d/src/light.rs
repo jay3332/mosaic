@@ -49,6 +49,8 @@ pub struct Light {
     pub strength: f32,
     /// How far it reaches, or 0 for any distance. Setting this saves time where there are many lights.
     pub reach: f32,
+    /// Whether points and spots are weaker farther away. If not, they are as strong everywhere as at a distance of 1.
+    pub fades: bool,
     /// Whether things cast shadows in it.
     pub shadows: bool,
 }
@@ -61,6 +63,7 @@ impl Light {
             color: Vec3::ONE,
             strength,
             reach: 0.0,
+            fades: true,
             shadows: true,
         }
     }
@@ -105,6 +108,15 @@ impl Light {
         Self { color, ..self }
     }
 
+    /// The same, but as strong everywhere as at a distance of 1, if it is a point or a spot.
+    #[must_use]
+    pub const fn without_fading(self) -> Self {
+        Self {
+            fades: false,
+            ..self
+        }
+    }
+
     /// The same, but nothing casts shadows in it.
     #[must_use]
     pub const fn without_shadows(self) -> Self {
@@ -134,7 +146,7 @@ impl Light {
             at: m.at.with(reach),
             light: light.with(0.0),
             to: to.with(1.0),
-            right: [0.0; 4],
+            right: [f32::from(!self.fades), 0.0, 0.0, 0.0],
         };
         Some(match self.shape {
             Shape::Sun { size } => {
@@ -206,6 +218,45 @@ mod tests {
         let right = vec3(window.right[0], window.right[1], window.right[2]);
         assert!((right - vec3(0.0, 0.0, -1.0)).length() < 1e-5, "{right:?}");
         assert!((window.right[3] - 3.0).abs() < 1e-5);
+    }
+
+    /// A white thing has the same light from a point at every distance, if that doesn't fade.
+    #[test]
+    fn fading() {
+        use crate::shade::{Shader, Surface};
+        let white = |away: f32, light: Light| {
+            let lamp = light.lamp(&Matrix::IDENTITY).unwrap();
+            let paper = Surface {
+                at: vec3(0.0, -away, 0.0),
+                normal: Vec3::Y,
+                smooth_normal: Vec3::Y,
+                view: Vec3::Y,
+                color: Vec3::ONE,
+                roughness: 1.0,
+                metal: 0.0,
+                reflection: 0.0,
+                coat: 0.0,
+                coat_roughness: 0.0,
+                open: 1.0,
+            };
+            Shader::new(paper).lamp(&lamp).diffuse.x
+        };
+        let point = Light::point(std::f32::consts::PI);
+        let spot = Light::spot(-Vec3::Y, 30.0, std::f32::consts::PI);
+        for light in [point, spot] {
+            for away in [0.5, 1.0, 3.0, 40.0] {
+                let faded = white(away, light) * away * away;
+                assert!((faded - 1.0).abs() < 1e-3, "{away} {faded}");
+                let same = white(away, light.without_fading());
+                assert!((same - 1.0).abs() < 1e-3, "{away} {same}");
+            }
+            // It still ends where it reaches.
+            let near = Light {
+                reach: 2.0,
+                ..light.without_fading()
+            };
+            assert_eq!(white(3.0, near), 0.0);
+        }
     }
 
     #[test]
