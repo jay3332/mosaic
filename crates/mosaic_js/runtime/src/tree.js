@@ -144,7 +144,7 @@ export const memo = (o, bits, f) => {
  * A `let` in views that nobody may need, and that could stop the program: gives a function for its value, which runs `f` when somebody asks for the first time,
  * and again after it was called with `true`.
  */
-export const lazy = f => {
+export const whenAsked = f => {
   let v, ok = false;
   return isOld => {
     if (isOld) ok = false;

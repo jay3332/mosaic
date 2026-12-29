@@ -41,7 +41,7 @@ pub(crate) enum How {
     Let,
     /// In a field that the views compute at the start of its block, whether they look at it or not. Functions read what is there.
     Kept,
-    /// Only what the function gives: there are too many to remember them all.
+    /// Only what the function gives: there are too many to remember them all, or it is a `let` that could stop the program although no view asks for it.
     Fresh,
     /// In what the window knows: the way to it, and its number.
     Around(&'static str, u32),

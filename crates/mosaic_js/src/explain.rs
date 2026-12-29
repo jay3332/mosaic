@@ -236,7 +236,7 @@ const USES: &[Use] = {
             name: "remembered values",
             word: "`computed` or `let`",
             parts: &[MEMO],
-            functions: &["memo", "lazy"],
+            functions: &["memo", "whenAsked"],
             ..NO_USE
         },
         Use {

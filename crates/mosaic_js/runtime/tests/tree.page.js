@@ -344,7 +344,7 @@ test('computed cells run again only when what they read has changed', () => {
 
 test('a value that nobody asks for is not computed', () => {
   let n = 1;
-  const share = m.lazy(() => { log.push('share'); return m.div(10, n - 3) });
+  const share = m.whenAsked(() => { log.push('share'); return m.div(10, n - 3) });
   same([taken(), share(), share(), taken()], [[], -5, -5, ['share']]);
   n = 3, share(true), same(taken(), []), n = 5, share(true);
   same([share(), share(), taken()], [5, 5, ['share']]);
