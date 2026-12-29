@@ -263,12 +263,7 @@ impl<'c, 'p> Views<'c, 'p> {
         e: &'q Expr,
     ) -> Option<Val> {
         if let Some(site) = site {
-            // A gesture has no views itself.
-            let of = match site.plan.comp.kind {
-                CompKind::Gesture { .. } => "mos_user(&self->inst)",
-                _ => "&self->inst",
-            };
-            if let Some(done) = of_instance(of, fun, name, args, e) {
+            if let Some(done) = of_instance(site.user(), fun, name, args, e) {
                 return Some(done);
             }
         }
@@ -396,10 +391,10 @@ pub(super) fn of_instance<'p>(
         ("focus.to", [id]) => format!("mos_focus_in({of}, {})", id.text),
         ("focus.back", _) => format!("mos_focus_back(mos_window_in({of}))"),
         ("window.announce", [text, urgent]) => format!(
-            "mos_window_announce(mos_window_in({of}), {}, {})",
+            "mos_window_announce(mos_window_asked({of}), {}, {})",
             text.text, urgent.text
         ),
-        ("window.close", _) => format!("mos_window_close(mos_window_in({of}))"),
+        ("window.close", _) => format!("mos_window_close(mos_window_asked({of}))"),
         _ => return None,
     };
     let fx = Fx {

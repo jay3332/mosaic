@@ -124,11 +124,11 @@ export component Main {
   computed side: px =
     if in_cells() { 112px } else { min(font.small.line * 5.6, max(self.width * 0.42, 112px)) }
 
-  /// What is falling now, for somebody who doesn't see it.
-  computed falling: string =
-    if phase is .playing { "${name(game.piece.shape)}, next ${name(game.next)}" } else { "" }
-  watch falling {
-    if falling != "" { window.announce(falling) }
+  /// Says what is falling now, for somebody who doesn't see it.
+  watch (phase is .playing, game.piece.shape, game.next) {
+    if phase is .playing {
+      window.announce("${name(game.piece.shape)}, next ${name(game.next)}")
+    }
   }
 
   /// Falls for as long as it is played. The pace is another one after each level.

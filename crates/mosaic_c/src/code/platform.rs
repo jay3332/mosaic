@@ -634,7 +634,7 @@ impl<'p> Fun<'_, 'p> {
             // Without a component around it, this is about the first window, as `window.close`.
             let host = self.host;
             let of = host.task_owner(self, e);
-            texts.push(of.map_or("0".into(), |of| format!("mos_window_in({of})")));
+            texts.push(of.map_or("0".into(), |of| format!("mos_window_asked({of})")));
         }
         let ty = match self.cx.program.types.get(self.cx.layouts.base(e.ty)) {
             mosaic_ir::Ty::Task(of) => *of,

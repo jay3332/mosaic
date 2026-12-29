@@ -57,8 +57,10 @@ struct View {
     name: Named,
 }
 
+type Keeper = fn(&mut Shell, bool);
+
 /// Keeps the screen on. Only programs that can ask for it have the code.
-static KEEPER: Main<Cell<Option<fn(&mut Shell, bool)>>> = Main::new(Cell::new(None));
+static KEEPER: Main<Cell<Option<Keeper>>> = Main::new(Cell::new(None));
 
 /// The program has `window.keep_awake`.
 pub(crate) fn may_keep_awake() {

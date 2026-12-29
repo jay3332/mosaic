@@ -492,7 +492,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     (
         "window.announce",
-        "screen reader say speak aria-live live region accessibility announcement voiceover talkback",
+        "screen reader say speak aria arialive live region accessibility announcement voiceover talkback",
     ),
     (
         "window.keep_awake",

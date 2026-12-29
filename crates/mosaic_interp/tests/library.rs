@@ -1619,6 +1619,7 @@ answer: false, full screen: false";
 #[test]
 fn windows_that_fill_the_screen() {
     check("full.mos", include_str!("library/full.mos"), FULL);
+    check("full_each.mos", include_str!("library/full_each.mos"), "");
 }
 
 #[test]
