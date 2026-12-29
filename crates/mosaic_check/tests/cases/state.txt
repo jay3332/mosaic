@@ -349,7 +349,7 @@ component A {
 }
 >> load.call 4:22 `now()`: an `async computed` calls an `async` function, and this isn't such a call
 >>   note: a `computed` value without `async` has it at once
->>   fix (likely): run it beside the window: 4:22 `` -> `in_background(() => `, 4:27 `` -> `)`
+>>   fix (likely): run it beside the window: 4:22 `` -> `in_background(() => `, 4:27 `` -> `)`, 1:1 `` -> `import std.threads.{in_background}\n\n`
 >> load.call 5:22 `3`: an `async computed` calls an `async` function, and this isn't such a call
 >>   note: a `computed` value without `async` has it at once
 >> load.call 6:22 `await`: an `async computed` starts the call itself, and starts it again when something that it uses has changed
@@ -547,8 +547,6 @@ component A {
   consume store, size, clock, nothing, int, store
   Text("${store.name} $size")
 }
->> warning needs.unused 4:24 `clock`: the component `A` doesn't use `clock`
->>   fix (certain): remove `clock`: 4:24 `clock, ` -> ``
 >> name.unknown 4:31 `nothing`: there is no service or context `nothing` here
 >> name.unknown 4:40 `int`: `int` is a type, not a service or context
 >> name.duplicate 4:45 `store`: `store` is needed twice

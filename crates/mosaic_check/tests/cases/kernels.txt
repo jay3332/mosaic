@@ -484,13 +484,13 @@ kernel a8(a: int) -> int { reference = a >> 2; impl simd = a >> 2; verify solver
 kernel a9(a: int) -> int { reference = a & 2; impl simd = a & 2; verify solver }
 >> type.mismatch 1:116 `a <= b && a >= 0.5`: a condition is a `bool`, and this is a `Lanes<bool>`
 >>   note: `c.select(a, b)` has the value of `a` in each lane where `c` holds, and that of `b` in the others
->>   fix (likely): use `select`: 1:113 `if a <= b && a >= 0.5 { a } else { -b }` -> `a.is_less(b).or(a.equals(b)).and(Lanes.all(float32(0.5)).is_less(a).or(a.equals(.all(0.5)))).select(a, -b)`
+>>   fix (likely): use `select`: 1:113 `if a <= b && a >= 0.5 { a } else { -b }` -> `a.is_less(b).or(a.equals(b)).and(Lanes.all(float32(0.5)).is_less(a).or(a.equals(.all(0.5)))).select(a, -b)`, 1:1 `` -> `import std.num.{Lanes}\n\n`
 >> type.operator 1:148 `-b`: `-` doesn't work on a `Lanes<float32>`
 >>   note: lanes have functions, and no operators
 >>   fix (likely): write `b.mul(.all(-1.0))`: 1:148 `-b` -> `b.mul(.all(-1.0))`
 >> type.operator 2:88 `3 < a`: `<` doesn't work on a `Lanes<int>`
 >>   note: lanes have functions, and no operators
->>   fix (likely): write `Lanes.all(3).is_less(a)`: 2:88 `3 < a` -> `Lanes.all(3).is_less(a)`
+>>   fix (likely): write `Lanes.all(3).is_less(a)`: 2:88 `3 < a` -> `Lanes.all(3).is_less(a)`, 1:1 `` -> `import std.num.{Lanes}\n\n`
 >> type.operator 3:69 `a != b`: `!=` doesn't work on a `Lanes<int>`
 >>   note: lanes have functions, and no operators
 >>   fix (likely): write `a.equals(b).not()`: 3:69 `a != b` -> `a.equals(b).not()`

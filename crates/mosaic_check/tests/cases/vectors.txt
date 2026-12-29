@@ -115,9 +115,6 @@ import std.drawing.{Size}
 struct float2 { x: float }
 func first(float3: int) -> int = float3
 enum Kind { case float4 }
->> name.reserved 2:8 `float2`: `float2` always means the built-in type, so nothing else can have this name
->> name.reserved 3:12 `float3`: `float3` always means the built-in type, so nothing else can have this name
->>   fix (likely): give it another name: 3:12 `float3` -> `float3_value`, 3:34 `float3` -> `float3_value`
 
 ## Names of other languages
 

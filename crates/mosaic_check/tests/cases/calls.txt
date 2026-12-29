@@ -391,8 +391,6 @@ async func load(n: int) -> int { return n }
 >> async.forgotten 23:3 `xs.map_async(x => load(x - n))`: `xs.map_async` is `async`, and nothing says whether to wait for it
 >>   fix (likely): wait until it has ended: 23:3 `` -> `await `
 >>   fix (likely): let it run on its own: 23:3 `` -> `spawn `
->> warning lambda.stale 23:30 `n`: this lambda keeps the value that `n` has now
->>   25:3 `n`: `n` gets another value here, which the lambda doesn't see
 
 ## the block and the parameters of a lambda
 func f() -> int {

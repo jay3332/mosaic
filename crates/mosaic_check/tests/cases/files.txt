@@ -150,7 +150,7 @@ template Hidden for Text { set color = color.accent }
 import std.ui.{Button}
 >> template.unknown 1:41 `Loud`: there is no template `Loud` for `Text`
 >>   note: the module `looks` exports it
->>   fix (certain): import it from `looks`: 1:1 `` -> `import looks.{Loud}\n\n`
+>>   fix (certain): import it from `looks`: 2:23 `` -> `\nimport looks.{Loud}`
 >> template.unknown 1:102 `Hidden`: there is no template `Hidden` for `Text`
 >>   looks.mos:3:10 `Hidden`: declared here
 >>   note: the module `looks` has it, but doesn't `export` it
@@ -174,7 +174,7 @@ export service FixedRates for rates { func now() -> float = 1.0 }
 >> service.missing 2:5 `Main`: `Home` needs the service `rates`, and nothing provides it
 >>   4:11 `rates`: it is needed here
 >>   rates.mos:1:16 `rates`: it has functions without a body, so it needs an implementation
->>   fix (likely): provide `FixedRates` in the app: 1:21 `` -> `\nimport fixed.{FixedRates}`, 2:11 `` -> `\n  provide rates = FixedRates()\n `
+>>   fix (likely): provide `FixedRates` in the app: 7:23 `` -> `\nimport fixed.{FixedRates}`, 2:11 `` -> `\n  provide rates = FixedRates()\n `
 
 ## a service whose implementation keeps to its module
 // file: main.mos
@@ -215,7 +215,7 @@ component Home { Box(width: tide.height) { "a" } }
 
 // file: tide.mos
 export theme Tide { tide { height = 3px } }
->> theme.missing_token 1:5 `Main`: the app has the theme `Base`, which has no value for `tide.height`
+>> theme.missing_token 1:5 `Main`: the app has the theme `Plain`, which has no value for `tide.height`
 >>   2:34 `height`: it is used here
 >>   note: the theme `Tide` has a value
 >>   fix (likely): use the theme `Tide` for the app: 1:1 `` -> `import tide.{Tide}\n\n`, 1:11 `` -> ` theme = Tide;`
@@ -227,7 +227,7 @@ component Home { Box(width: tide.height) { "a" } }
 
 // file: tide.mos
 theme Tide { tide { height = 3px } }
->> theme.missing_token 1:5 `Main`: the app has the theme `Base`, which has no value for `tide.height`
+>> theme.missing_token 1:5 `Main`: the app has the theme `Plain`, which has no value for `tide.height`
 >>   2:34 `height`: it is used here
 >>   note: the theme `Tide` has a value
 

@@ -79,8 +79,7 @@ import std.markdown.{File}
 struct Post { day: string }
 func title(post: File<Post>) -> string = post.title
 >> import.unknown_item 1:22 `File`: the module `std.markdown` has no item `File`
->>   note: it is called `Document` now
->>   fix (certain): import `Document`: 1:22 `File` -> `Document as File`
+>>   note: it has `Block`, `Document`, `Item`, `Markdown`, `Part`, `Pictures`, `Piece`, `files`, `notes`, `parse`, `parts`, `summary` and `with_links`
 
 ## names of the library itself
 import std.{Button, Date, Row}

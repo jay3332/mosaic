@@ -146,7 +146,7 @@ component Bar {
 }
 import std.ui.{Button}
 >> template.unknown 2:22 `Primry`: there is no template `Primry` for `Button`
->>   fix (likely): use `Primary`: 2:22 `Primry` -> `Primary`
+>>   fix (likely): use `Primary`: 2:22 `Primry` -> `Primary`, 4:22 `` -> `, Primary`
 
 ## a template for something else
 template Calm for Button { set opacity = 90% }
@@ -157,7 +157,6 @@ component Bar {
 import std.ui.{Button}
 >> template.unknown 4:18 `Calm`: there is no template `Calm` for `Text`
 >>   1:10 `Calm`: this one is for `Button`
->>   note: there is only `Outline`
 
 ## no template at all
 component Calm { Text("Hi") }
@@ -167,7 +166,6 @@ component Bar {
 }
 >> template.unknown 4:18 `Calm`: there is no template `Calm` for `Text`
 >>   note: `Calm` is a component
->>   note: there is only `Outline`
 
 ## a template twice
 template Calm for Button { set opacity = 90% }

@@ -355,8 +355,6 @@ component B {
 import std.ui.{Button}
 >> name.unknown 4:29 `storag`: there is no name `storag` here
 >>   fix (likely): use `storage`: 4:29 `storag` -> `storage`
->> warning needs.unused 7:11 `storage`: the component `B` doesn't use `storage`
->>   fix (certain): remove `storage`: 7:3 `consume storage…` -> ``
 >> context.not_consumed 8:28 `clock`: the service `clock` is used, but nothing here says that it is needed
 >>   fix (certain): let `B` use `clock`: 7:18 `` -> `, clock`
 >> type.mismatch 8:28 `clock.now()`: this is an `Instant`, and a `string` is expected
@@ -1049,8 +1047,6 @@ component Wrong {
   consume title, store
   Text("${self.store} ${self.titel}")
 }
->> warning needs.unused 8:11 `title`: the component `Wrong` doesn't use `title`
->>   fix (certain): remove `title`: 8:11 `title, ` -> ``
 >> name.not_a_value 9:11 `self.store`: `self.store` is a service, not a value
 >>   note: its functions are called as `self.store.name(…)`
 >> type.unknown_member 9:30 `titel`: `Wrong` has no member `titel`

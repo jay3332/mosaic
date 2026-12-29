@@ -34,11 +34,11 @@ async func load(id: int) -> string needs { clock } {
 async func a() -> string? needs { clock } = await within(5s, () => load(1))
 async func b() -> string needs { clock } = await first(() => load(1), () => load(2))
 >> name.unknown 5:51 `within`: there is no name `within` here
->>   note: the module `std.tasks` of the library exports it
->>   fix (likely): import it from `std.tasks`: 1:1 `` -> `import std.tasks.{within}\n\n`
+>>   note: the module `std.tasks` exports it
+>>   fix (certain): import it from `std.tasks`: 1:1 `` -> `import std.tasks.{within}\n\n`
 >> name.unknown 6:50 `first`: there is no name `first` here
->>   note: the module `std.tasks` of the library exports it
->>   fix (likely): import it from `std.tasks`: 1:1 `` -> `import std.tasks.{first}\n\n`
+>>   note: the module `std.tasks` exports it
+>>   fix (certain): import it from `std.tasks`: 1:1 `` -> `import std.tasks.{first}\n\n`
 
 ## names from other languages
 async func load(id: int) -> string needs { clock } {
@@ -151,5 +151,5 @@ component Waits {
 }
 import std.ui.{Button}
 >> name.unknown 4:11 `until`: there is no name `until` here
->>   note: the module `std.tasks` of the library exports it
->>   fix (likely): import it from `std.tasks`: 1:1 `` -> `import std.tasks.{until}\n\n`
+>>   note: the module `std.tasks` exports it
+>>   fix (certain): import it from `std.tasks`: 8:23 `` -> `\nimport std.tasks.{until}`

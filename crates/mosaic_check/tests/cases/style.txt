@@ -1055,8 +1055,8 @@ import std.ui.{Base}
 >>   note: `Motions` has one for each: `Motions(motion.settle, color: motion.quick)`
 >>   fix (certain): use `Motions`: 8:18 `Motion` -> `Motions`
 >> type.mismatch 9:18 `200ms`: this is a `Duration`, and a `Motions` is expected
->>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
->>   fix (likely): write `raw ease(200ms)`: 9:18 `200ms` -> `raw ease(200ms)`
+>>   note: how something moves comes from the theme: `motion.settle`, `motion.enter`, `motion.exit`, `motion.quick`, `motion.page`
+>>   fix (likely): write `raw ease(200ms)`: 9:18 `200ms` -> `raw ease(200ms)`, 13:34 `` -> `, ease`
 
 ## shortcuts that are texts
 component Page {
@@ -1111,7 +1111,7 @@ export component Page { Box(background: color.sea, width: 10px, height: 10px) }
 import std.ui.{Base}
 >> warning name.unused 2:7 `Loose`: nothing in this module uses the theme `Loose`
 >>   note: without `export`, others can't use it either
->>   fix (likely): remove it: 2:1 `theme Loose { color { accent = #0000ff } }…` -> ``
+>>   fix (likely): remove it: 2:1 `theme Loose: Base { color { accent = #0000ff } }…` -> ``
 >>   fix (likely): export it: 2:1 `` -> `export `
 
 ## a theme that brings tokens for a program
@@ -1121,7 +1121,7 @@ component Page { Box(background: color.sea, width: 10px, height: 10px) }
 app Main { theme = Base; window Main { Page() } }
 import std.ui.{Base}
 >> warning name.unused 2:7 `Loose`: nothing in this program uses the theme `Loose`
->>   fix (likely): remove it: 2:1 `theme Loose { color { accent = #0000ff } }…` -> ``
+>>   fix (likely): remove it: 2:1 `theme Loose: Base { color { accent = #0000ff } }…` -> ``
 
 ## percentages beside lengths
 component Card {
@@ -1169,6 +1169,7 @@ theme A: Base { color { accent = accent; line = color.lin; danger = color.danger
 theme B { color { accent: Color = if look.dark { accent } else { #112233 } } }
 import std.ui.{Base}
 >> name.unknown 1:34 `accent`: there is no name `accent` here
+>>   fix (certain): use `color.accent`: 1:34 `accent` -> `color.accent`
 >> token.unknown 1:55 `lin`: there is no token `lin` in the group `color`
 >>   fix (likely): use `link`: 1:55 `lin` -> `link`
 >> theme.cycle 1:75 `danger`: the token `color.danger` can't be made from itself
@@ -1197,7 +1198,7 @@ import std.ui.{Base}
 >> type.mismatch 3:38 `"50%"`: this is a `string`, and an `Extent` is expected
 >>   fix (certain): write it without quotes: 3:38 `"50%"` -> `50%`
 >> type.mismatch 3:50 `"8px 16px"`: this is a `string`, and an `Insets` is expected
->>   fix (likely): write `Insets.xy(x: 16px, y: 8px)`: 3:50 `"8px 16px"` -> `Insets.xy(x: 16px, y: 8px)`
+>>   fix (likely): write `Insets.xy(x: 16px, y: 8px)`: 3:50 `"8px 16px"` -> `Insets.xy(x: 16px, y: 8px)`, 17:21 `` -> `\nimport std.style.{Insets}`
 >> type.mismatch 3:70 `"50%"`: this is a `string`, and a `Corners` is expected
 >>   fix (likely): write `radius.full`: 3:70 `"50%"` -> `radius.full`
 >> type.mismatch 4:22 `"auto"`: this is a `string`, and an `Extent` is expected
@@ -1209,7 +1210,7 @@ import std.ui.{Base}
 >> type.mismatch 4:64 `"8px"`: this is a `string`, and a `Corners` is expected
 >>   fix (certain): write it without quotes: 4:64 `"8px"` -> `8px`
 >> type.mismatch 5:20 `"1px 2px 3px 4px"`: this is a `string`, and an `Insets` is expected
->>   fix (likely): write `Insets(top: 1px, end: 2px, bottom: 3px, start: 4px)`: 5:20 `"1px 2px 3px 4px"` -> `Insets(top: 1px, end: 2px, bottom: 3px, start: 4px)`
+>>   fix (likely): write `Insets(top: 1px, end: 2px, bottom: 3px, start: 4px)`: 5:20 `"1px 2px 3px 4px"` -> `Insets(top: 1px, end: 2px, bottom: 3px, start: 4px)`, 17:21 `` -> `\nimport std.style.{Insets}`
 >> type.mismatch 5:47 `"1px solid red"`: this is a `string`, and a `Border` is expected
 >>   fix (likely): write `color.line`: 5:47 `"1px solid red"` -> `color.line`
 >> type.mismatch 5:72 `"none"`: this is a `string`, and a `Shadow` is expected
@@ -1261,14 +1262,14 @@ import std.ui.{Base}
 >>   fix (likely): give it the unit `px`: 12:35 `` -> `px`
 >> type.mismatch 13:20 `(8px, 16px)`: this is a `(px, px)`, and an `Insets` is expected
 >>   note: `Insets.xy(x: …, y: …)` has one distance for the start and end, and one for the top and bottom
->>   fix (likely): write `Insets.xy(x: 16px, y: 8px)`: 13:20 `(8px, 16px)` -> `Insets.xy(x: 16px, y: 8px)`
+>>   fix (likely): write `Insets.xy(x: 16px, y: 8px)`: 13:20 `(8px, 16px)` -> `Insets.xy(x: 16px, y: 8px)`, 17:21 `` -> `\nimport std.style.{Insets}`
 >> type.unknown_member 13:51 `hsl`: `Color` has no member `hsl`
 >>   note: `oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue. `rgb(204, 40, 39)` takes the usual channels.
 >> name.unknown 13:77 `hsl`: there is no name `hsl` here
 >>   note: `oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue. `rgb(204, 40, 39)` takes the usual channels.
 >> type.mismatch 14:20 `[8px, 16px]`: this is a `List<px>`, and an `Insets` is expected
 >>   note: `Insets.xy(x: …, y: …)` has one distance for the start and end, and one for the top and bottom
->>   fix (likely): write `Insets.xy(x: 16px, y: 8px)`: 14:20 `[8px, 16px]` -> `Insets.xy(x: 16px, y: 8px)`
+>>   fix (likely): write `Insets.xy(x: 16px, y: 8px)`: 14:20 `[8px, 16px]` -> `Insets.xy(x: 16px, y: 8px)`, 17:21 `` -> `\nimport std.style.{Insets}`
 >> component.unknown_argument 14:33 `margin_top`: `Text` has no property `margin_top`
 >>   note: There are no margins. Space between children is the `gap` of their container, and space around the content `pad`.
 >> type.mismatch 14:58 `"45deg"`: this is a `string`, and a `deg` is expected
@@ -1309,7 +1310,7 @@ import std.ui.{Base}
 >> type.mismatch 7:20 `"var(--space-md)"`: this is a `string`, and an `Insets` is expected
 >>   fix (likely): write `space.md`: 7:20 `"var(--space-md)"` -> `space.md`
 >> type.mismatch 7:47 `"1px 2px 3px 4px"`: this is a `string`, and a `Corners` is expected
->>   fix (likely): write `Corners(1px, 2px, 3px, 4px)`: 7:47 `"1px 2px 3px 4px"` -> `Corners(1px, 2px, 3px, 4px)`
+>>   fix (likely): write `Corners(1px, 2px, 3px, 4px)`: 7:47 `"1px 2px 3px 4px"` -> `Corners(1px, 2px, 3px, 4px)`, 11:21 `` -> `\nimport std.style.{Corners}`
 >> type.mismatch 7:74 `"1px dashed red"`: this is a `string`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >> type.mismatch 8:20 `"3px\n"`: this is a `string`, and an `Insets` is expected

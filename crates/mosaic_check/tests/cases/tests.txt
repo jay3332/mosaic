@@ -194,7 +194,7 @@ test "greets" {
   expect a.text == b.text
 }
 >> test.with 4:33 `clock`: `clock` alone is short for `clock: clock`, and nothing here has this name
->>   fix (likely): give the one for tests: 4:38 `` -> `: TestClock()`
+>>   fix (likely): give the one for tests: 4:38 `` -> `: TestClock()`, 1:1 `` -> `import std.test.{TestClock}\n\n`
 >> test.with 5:33 `depth`: `depth` alone is short for `depth: depth`, and nothing here has this name
 >>   note: make a value before, as in `let depth = …`, or give it here: `depth: …`
 

@@ -326,7 +326,7 @@ const g = [1].map(_ => markdown.files)
 >>   note: read it as a struct, with a field for each name
 >> asset.type 5:20 `files<List<int>>("posts")`: the head of a text is a group of names, and never a `List<int>`
 >>   note: read it as a struct, with a field for each name
->> const.type 6:7 `c`: a constant can't have the type `List<File<Post>>`: it holds a `() -> void`, which can have effects
+>> const.type 6:7 `c`: a constant can't have the type `List<Document<Post>>`: it holds a `() -> void`, which can have effects
 >> generic.bound 6:20 `files<Post>("posts")`: a `Post` can't be read from a file, because it isn't `Codable`
 >>   note: it holds a `() -> void`
 >> asset.type 7:20 `files`: nothing says what the heads of these texts are read as

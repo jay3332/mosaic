@@ -221,7 +221,7 @@ component Logo { Text("Mosaic", color: color.brand) }
 app Mosaic {
   window Main(title: "Mosaic") { Logo() }
 }
->> theme.missing_token 7:5 `Mosaic`: the app has the theme `Base`, which has no value for `color.brand`
+>> theme.missing_token 7:5 `Mosaic`: the app has the theme `Plain`, which has no value for `color.brand`
 >>   5:46 `brand`: it is used here
 >>   note: the theme `Sea` has a value
 >>   fix (likely): use the theme `Sea` for the app: 7:13 `` -> `\n  theme = Sea`
@@ -376,7 +376,7 @@ app Mosaic {
   theme = Seo
   window Main(title: "Mosaic") { Text("Hi") }
 }
->> name.unknown 2:11 `Seo`: there is no name `Seo` here
+>> name.unknown 2:11 `Seo`: there is no theme `Seo` here
 
 ## a group in a component
 theme Sea {
@@ -486,8 +486,8 @@ import std.ui.{Base}
 >>   fix (likely): use `color.text`: 3:24 `#222222` -> `color.text`
 >>   fix (likely): say that it is meant to be the same in every theme: 3:24 `` -> `raw `
 >> warning style.literal 3:39 `Font(size: 15px, line: 20px)`: this font is written out, so no theme can change it
->>   note: the nearest token is `font.small`
->>   fix (likely): use `font.small`: 3:39 `Font(size: 15px, line: 20px)` -> `font.small`
+>>   note: the nearest token is `font.body`
+>>   fix (likely): use `font.body`: 3:39 `Font(size: 15px, line: 20px)` -> `font.body`
 >>   fix (likely): say that it is meant to be the same in every theme: 3:39 `` -> `raw `
 >> warning style.literal 4:34 `#dddddd`: this color is written out, so no theme can change it
 >>   note: the nearest token is `color.on_accent`, which is `#ffffff`
@@ -497,8 +497,8 @@ import std.ui.{Base}
 >>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 4:70 `` -> `raw `
 >> warning style.literal 5:28 `ease_out(130ms)`: this motion is written out, so no theme can change it
->>   note: the nearest token is `motion.quick`
->>   fix (likely): use `motion.quick`: 5:28 `ease_out(130ms)` -> `motion.quick`
+>>   note: the nearest token is `motion.exit`
+>>   fix (likely): use `motion.exit`: 5:28 `ease_out(130ms)` -> `motion.exit`
 >>   fix (likely): say that it is meant to be the same in every theme: 5:28 `` -> `raw `
 >> warning style.literal 5:53 `7px`: this radius is written out, so no theme can change it
 >>   note: the nearest token is `radius.sm`, which is `6px`

@@ -235,5 +235,5 @@ import std.binary.{Bytes}
 >>   fix (likely): take its bytes: 3:34 `"abc"` -> `"abc".to_bytes()`
 >> type.mismatch 4:41 `text`: this is a `string`, and a `List<uint8>` is expected
 >>   fix (likely): take its bytes: 4:41 `text` -> `text.to_bytes()`
->> import.unknown_item 5:38 `md5`: the module `hash` has no item `md5`
+>> import.unknown_item 5:38 `md5`: the module `std.hash` has no item `md5`
 >>   fix (likely): use `sha256`: 5:38 `md5` -> `sha256`

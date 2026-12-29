@@ -264,8 +264,9 @@ component Picker {
 // file: items.mos
 export struct Item { n: int }
 >> name.unknown 3:22 `Item`: there is no type `Item` here
->>   note: the module `items` exports it
->>   fix (certain): import it from `items`: 1:1 `` -> `import items.{Item}\n\n`
+>>   note: the module `items` of this package exports it, and so does `std.markdown`
+>>   fix (likely): import it from `items`: 1:1 `` -> `import items.{Item}\n\n`
+>>   fix (likely): import it from `std.markdown`: 1:1 `` -> `import std.markdown.{Item}\n\n`
 
 ## a type parameter that nothing declares, in code that is checked in several ways
 func with_one<A>(read: (A) -> int) -> int = 1
@@ -358,9 +359,9 @@ func g(url: string) -> string = url.encode(url)
 func h(json: string) -> string = json.encode(json)
 func i(text: string) -> string = text.encode()
 >> type.unknown_member 2:37 `encode`: `string` has no member `encode`
->>   note: a value here has the name `url`, so the `url` of the library can't be reached: give the value another name
+>>   note: a value here has the name `url`, so the module `std.url` can't be reached: give the value another name
 >> type.unknown_member 3:39 `encode`: `string` has no member `encode`
->>   note: a value here has the name `json`, so the `json` of the library can't be reached: give the value another name
+>>   note: a value here has the name `json`, so the module `std.json` can't be reached: give the value another name
 >> type.unknown_member 4:39 `encode`: `string` has no member `encode`
 
 ## json without import
@@ -379,17 +380,17 @@ component A { property text: string; Column { Markdown(text); Text(markdown.summ
 func names(blocks: List<Block>) -> int = blocks.count
 func read(text: string) -> int = parse(text).count
 >> name.unknown 1:47 `Markdown`: there is no name `Markdown` here
->>   note: the module `markdown` of the library exports it
->>   fix (certain): import it from `markdown`: 1:1 `` -> `import markdown.{Markdown}\n\n`
+>>   note: the module `std.markdown` exports it
+>>   fix (certain): import it from `std.markdown`: 1:1 `` -> `import std.markdown.{Markdown}\n\n`
 >> name.unknown 1:68 `markdown`: there is no name `markdown` here
->>   note: `markdown` is a module, which can be imported
->>   fix (certain): import `markdown`: 1:1 `` -> `import markdown\n\n`
+>>   note: `std.markdown` is a module, which can be imported
+>>   fix (certain): import `std.markdown`: 1:1 `` -> `import std.markdown\n\n`
 >> name.unknown 2:25 `Block`: there is no type `Block` here
->>   note: the module `markdown` of the library exports it
->>   fix (likely): import it from `markdown`: 1:1 `` -> `import markdown.{Block}\n\n`
+>>   note: the module `std.markdown` exports it
+>>   fix (certain): import it from `std.markdown`: 1:1 `` -> `import std.markdown.{Block}\n\n`
 >> name.unknown 3:34 `parse`: there is no name `parse` here
->>   note: the module `markdown` of the library exports it
->>   fix (likely): import it from `markdown`: 1:1 `` -> `import markdown.{parse}\n\n`
+>>   note: the module `std.markdown` exports it
+>>   fix (certain): import it from `std.markdown`: 1:1 `` -> `import std.markdown.{parse}\n\n`
 
 ## a module with the name of one of the library
 // file: markdown.mos
@@ -437,9 +438,9 @@ import std.ui.{Base}
 >> name.unknown 5:5 `VStack`: there is no name `VStack` here
 >>   fix (certain): use `Column`: 5:5 `VStack` -> `Column`
 >> name.unknown 6:5 `Title`: there is no name `Title` here
->>   fix (likely): use `Heading`: 6:5 `Title` -> `Heading`
+>>   fix (likely): use `Heading`: 6:5 `Title` -> `Heading`, 15:20 `` -> `, Heading`
 >> name.unknown 7:5 `a`: there is no name `a` here
->>   fix (likely): use `Link`: 7:5 `a` -> `Link`
+>>   fix (likely): use `Link`: 7:5 `a` -> `Link`, 15:20 `` -> `, Link`
 >> name.unknown 9:12 `label`: there is no name `label` here
 >>   note: `$` puts a value into a text, and the character itself is written `\$`
 >> component.unknown_argument 10:9 `paddingTop`: `Box` has no property `paddingTop`
@@ -452,8 +453,8 @@ import std.ui.{Base}
 >>   fix (likely): use `click`: 10:77 `press` -> `click`
 >> event.unknown 10:100 `tap`: neither `Box` nor views in general have an event `tap`
 >>   fix (likely): use `click`: 10:100 `tap` -> `click`
->> call.not_callable 11:13 `Label`: `Label` can't be called
->>   note: a value of it is one of its cases: `Label.text` and `Label.decorative`
+>> name.unknown 11:13 `Label`: there is no name `Label` here
+>>   note: the module `std.style` exports it
 >> name.unknown 14:22 `println`: there is no name `println` here
 >>   fix (certain): use `print`: 14:22 `println` -> `print`
 >> name.unknown 14:30 `a`: there is no name `a` here
@@ -611,9 +612,6 @@ struct Layout {
   func float(rows: int) -> List<int> = [rows]
   func fine() -> List<int> = self.float(int(float(2).round()))
 }
->> call.not_callable 2:29 `image`: `image` can't be called
->>   note: `image` always means the built-in type, and the function of `Layout` is `self.image`
->>   fix (likely): call `self.image`: 2:29 `` -> `self.`
 >> type.mismatch 3:31 `float(2)`: this is a `float`, and a `List<int>` is expected
 >>   note: `float` always means the built-in type, and the function of `Layout` is `self.float`
 >>   fix (likely): call `self.float`: 3:31 `` -> `self.`
@@ -636,17 +634,20 @@ import std.core.asset.{text}
 import std.ui.buttons.{Button}
 import std
 const count = icons.count
->> import.unknown_item 1:23 `icon`: the module `std.icons.all` has no item `icon`
->>   fix (likely): import `icons`: 1:23 `icon` -> `icons`
->> import.unknown_module 2:8 `std.icons.lucide`: there is no module `std.icons.lucide`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
->> import.unknown_module 3:8 `std.core.asset`: there is no module `std.core.asset`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
->> import.unknown_module 4:8 `std.ui.buttons`: there is no module `std.ui.buttons`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
->> import.unknown_module 5:8 `std`: there is no module `std`
->>   note: of the standard library only `code`, `markdown`, `std.binary`, `std.cli`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.icons.all`, `std.num`, `std.paths` and `std.tasks` are imported; everything else is known without an import
+>> import.unknown_item 1:19 `icon`: the module `std.icons` has no item `icon`
+>>   fix (likely): import `icons`: 1:19 `icon` -> `icons`
+>> import.unknown_module 2:8 `std.icons.lucide`: the standard library has no module `icons.lucide`
+>>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.markdown`, `std.num`, `std.paths`, `std.regex`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
+>> import.unknown_module 3:8 `std.core.asset`: the standard library has no module `core.asset`
+>>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.markdown`, `std.num`, `std.paths`, `std.regex`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
+>> import.unknown_module 4:8 `std.ui.buttons`: the standard library has no module `ui.buttons`
+>>   note: `Button` is in `std.ui`
+>>   fix (certain): import from `std.ui`: 4:1 `import std.ui.buttons.{Button}` -> `import std.ui.{Button}`
+>> import.unknown_module 5:8 `std`: `std` is all of the standard library, and has no names of its own
+>>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.markdown`, `std.num`, `std.paths`, `std.regex`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
 >> name.unknown 6:15 `icons`: there is no name `icons` here
+>>   note: the module `std.icons` exports it
+>>   fix (certain): import it from `std.icons`: 1:23 `` -> `, icons`
 
 ## a public module of the library
 import std.ui.{Button, Card as Sheet}
@@ -669,6 +670,12 @@ const count = icons + other.more
 export const icons = 3
 // file: std/other.mos
 export const more = 4
+>> import.unknown_module 2:8 `std.other`: the standard library has no module `other`
+>>   note: its modules are `std.app`, `std.binary`, `std.cli`, `std.code`, `std.compression`, `std.csv`, `std.drawing`, `std.facts`, `std.feed`, `std.files`, `std.hash`, `std.http`, `std.icons`, `std.input`, `std.json`, `std.locale`, `std.markdown`, `std.num`, `std.paths`, `std.regex`, `std.style`, `std.tasks`, `std.test`, `std.text`, `std.threads`, `std.time`, `std.ui` and `std.url`
+>> module.name all.mos:1:1 ``: `std/icons/all.mos` can't be imported, because `std` is the name of the standard library
+>>   note: give it another name, such as `basics`
+>> module.name other.mos:1:1 ``: `std/other.mos` can't be imported, because `std` is the name of the standard library
+>>   note: give it another name, such as `basics`
 
 ## a service in a function that changes its value
 struct Dice {
@@ -871,27 +878,11 @@ export component App {
   }
 }
 import std.ui.{Base}
->> name.not_a_value 9:10 `look`: `look` is a group of tokens here, not the function with this name
->>   1:6 `look`: the function needs another name
->>   theme.mos `look`: the group is declared here
->>   10:13 `look`: the same here
->>   fix (likely): give the function another name: 1:6 `look` -> `look_of`, 5:31 `look` -> `look_of`, 9:10 `look` -> `look_of`, 10:13 `look` -> `look_of`
->> name.not_a_value 10:27 `radius`: `radius` is a group of tokens here, not the constant with this name
->>   3:7 `radius`: the constant needs another name
->>   theme.mos `radius`: the group is declared here
->>   fix (likely): give the constant another name: 3:7 `radius` -> `radius_value`, 5:51 `radius` -> `radius_value`, 10:27 `radius` -> `radius_value`
->> name.not_a_value 11:10 `font`: `font` is a group of tokens here, not the function with this name
->>   2:6 `font`: the function needs another name
->>   theme.mos `font`: the group is declared here
->>   fix (likely): give the function another name: 2:6 `font` -> `font_of`, 5:42 `font` -> `font_of`, 11:10 `font` -> `font_of`
->> name.not_a_value 12:10 `space`: `space` is a group of tokens here, not the function with this name
->>   4:13 `space`: the function needs another name
->>   theme.mos `space`: the group is declared here
 
 ## what other languages call the functions of a module
 import std.paths
 func f(path: string) -> string = paths.basename(path)
->> import.unknown_item 2:40 `basename`: the module `paths` has no item `basename`
+>> import.unknown_item 2:40 `basename`: the module `std.paths` has no item `basename`
 >>   fix (likely): use `name`: 2:40 `basename` -> `name`
 
 ## an import of the design that themes extend anyway

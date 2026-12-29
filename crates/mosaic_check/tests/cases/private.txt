@@ -89,7 +89,7 @@ export struct Box<T> {
 }
 >> export.private_member 3:21 `Token`: only the module `a` can make a `Token`, because the field `secret` is private and has no default
 >>   a.mos:3:11 `secret`: declared here
->>   note: a function of `a` can make it for others
+>>   note: a function of the module `a` can make it for others
 >> type.mismatch 5:30 `3`: this is an `int`, and a `bool` is expected
 >> export.private_member 6:30 `seen`: `seen` of `Page` is private, so only the module `a` knows it
 >>   a.mos:7:11 `seen`: declared here
@@ -316,4 +316,4 @@ export service door {
 >>   a.mos:2:16 `fetch`: declared here
 >> export.private_member 8:11 `Red`: only the module `a` can make a `Red`, because the property `key` is private and has no default
 >>   a.mos:9:20 `key`: declared here
->>   note: a function of `a` can make it for others
+>>   note: a function of the module `a` can make it for others

@@ -603,7 +603,7 @@ component Page {
 >> type.unknown 7:18 `warm`: nothing here says which type `.warm` belongs to
 >>   fix (likely): write `Signal.warm`: 7:17 `` -> `Signal`
 >> type.unknown 9:28 `wifi`: nothing here says which type `.wifi` belongs to
->>   fix (likely): write `IconData.wifi`: 9:27 `` -> `IconData`
+>>   fix (likely): write `IconData.wifi`: 9:27 `` -> `IconData`, 1:1 `` -> `import std.style.{IconData}\n\n`
 >> type.unknown 10:28 `nothing_like_it`: nothing here says which type `.nothing_like_it` belongs to
 >>   note: no type here has a `.nothing_like_it`
 

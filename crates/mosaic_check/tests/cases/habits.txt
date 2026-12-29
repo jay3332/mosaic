@@ -158,13 +158,13 @@ component Page {
 import std.style.{ease, ease_out}
 import std.ui.{Button}
 >> type.mismatch 5:18 `200ms`: this is a `Duration`, and a `Motions` is expected
->>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
+>>   note: how something moves comes from the theme: `motion.settle`, `motion.enter`, `motion.exit`, `motion.quick`, `motion.page`
 >>   fix (likely): write `raw ease(200ms)`: 5:18 `200ms` -> `raw ease(200ms)`
 >> type.mismatch 6:18 `true`: this is a `bool`, and a `Motions` is expected
->>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
+>>   note: how something moves comes from the theme: `motion.settle`, `motion.enter`, `motion.exit`, `motion.quick`, `motion.page`
 >>   fix (likely): write `motion.quick`: 6:18 `true` -> `motion.quick`
 >> type.mismatch 7:18 `"ease-in-out 0.2s"`: this is a `string`, and a `Motions` is expected
->>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
+>>   note: how something moves comes from the theme: `motion.settle`, `motion.enter`, `motion.exit`, `motion.quick`, `motion.page`
 >> warning style.literal 8:18 `ease(200ms)`: this motion is written out, so no theme can change it
 >>   note: the nearest token is `motion.enter`
 >>   fix (likely): use `motion.enter`: 8:18 `ease(200ms)` -> `motion.enter`
@@ -240,14 +240,14 @@ import std.ui.{Base}
 theme Mine: Base { color { acent = #aa0000; brand = #aa0000 }; space { medium = 12px } }
 app A { theme = Mine; window Main { Box(background: color.brand) } }
 import std.ui.{Base}
->> warning name.unused 1:22 `acent`: this is a new token, and nothing uses `color.acent`
+>> warning name.unused 1:28 `acent`: this is a new token, and nothing uses `color.acent`
 >>   note: `color.accent` is another one
->>   fix (likely): use `accent`: 1:22 `acent` -> `accent`
->> warning name.unused 1:22 `acent`: nothing in this program uses the token `color.acent`
->> warning name.unused 1:66 `medium`: this is a new token, and nothing uses `space.medium`
+>>   fix (likely): use `accent`: 1:28 `acent` -> `accent`
+>> warning name.unused 1:28 `acent`: nothing in this program uses the token `color.acent`
+>> warning name.unused 1:72 `medium`: this is a new token, and nothing uses `space.medium`
 >>   note: `space.md` is another one
->>   fix (likely): use `md`: 1:66 `medium` -> `md`
->> warning name.unused 1:66 `medium`: nothing in this program uses the token `space.medium`
+>>   fix (likely): use `md`: 1:72 `medium` -> `md`
+>> warning name.unused 1:72 `medium`: nothing in this program uses the token `space.medium`
 
 ## a link with href
 component Page { Column { Link("a", href: "/x"); Link("a", to: "/x"); Link("a", url: "/x") } }
@@ -461,8 +461,8 @@ import std.ui.{Base}
 >> type.mismatch 1:105 `"4px"`: this is a `string`, and a `px` is expected
 >>   fix (certain): write it without quotes: 1:105 `"4px"` -> `4px`
 >> type.mismatch 1:130 `100ms`: this is a `Duration`, and a `Motion` is expected
->>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
->>   fix (likely): write `ease(100ms)`: 1:130 `100ms` -> `ease(100ms)`
+>>   note: how something moves comes from the theme: `motion.settle`, `motion.enter`, `motion.exit`, `motion.quick`, `motion.page`
+>>   fix (likely): write `ease(100ms)`: 1:130 `100ms` -> `ease(100ms)`, 3:24 `` -> `, ease`
 >> type.mismatch 1:152 `none`: a `Shadow` is always there, so it can't be `none`
 >>   fix (certain): use `.off`: 1:152 `none` -> `.off`
 
@@ -500,7 +500,7 @@ component Page { Dot(tint: color.accent) }
 import std.drawing.{Canvas, Point}
 import std.ui.{Base}
 >> layout.function 1:30 `paint`: `Dot` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
->>   fix (likely): give it these parameters: 1:50 `` -> `, size: Size`
+>>   fix (likely): give it these parameters: 1:50 `` -> `, size: Size`, 3:34 `` -> `, Size`
 
 ## a draw with a wrong parameter
 draw Dot(tint: Color) { func paint(canvas: Canvas, size: px) { canvas.fill_circle(Point(1px, 1px), 1px, tint) } }
@@ -738,7 +738,7 @@ theme Sea: Base { color { line = .accent; mine = accent; other: Color = "accent"
 component Page { Box(background: f()) { "a" } }
 import std.ui.{Base}
 >> type.unknown 1:15 `accent`: nothing here says which type `.accent` belongs to
->>   fix (likely): write `Tone.accent`: 1:14 `` -> `Tone`
+>>   fix (likely): write `Tone.accent`: 1:14 `` -> `Tone`, 8:20 `` -> `, Tone`
 >> type.unknown_implied 2:22 `accent`: `Color` has nothing named `.accent`
 >>   note: it has `.black`, `.clear`, `.from_channels`, `.parse` and `.white`
 >> type.unknown_implied 3:27 `accent`: `Color` has nothing named `.accent`
