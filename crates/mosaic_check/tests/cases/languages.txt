@@ -349,4 +349,4 @@ app Demo { window Main { Page() } }
 >>   note: `mosaic languages de` shows them all, for translating them
 >> warning language.pieces 7:10 `"Total: " + "$count"`: this text is made of pieces, and other languages order them differently
 >>   7:10 `"Total: "`: a piece
->>   note: write one text with holes: `"Delete $name"`
+>>   note: write one text with holes: `"Total: $count"`

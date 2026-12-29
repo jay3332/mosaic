@@ -208,11 +208,13 @@ impl<'c, 'a> Flow<'c, 'a> {
                 warning = warning.label(*literal, "a piece");
             }
             let note = if self.pieces.contains_key(&at) {
-                "write one text with holes: `\"Delete $name\"`"
+                let one = with_holes(self.c.text(at));
+                let one = one.unwrap_or_else(|| "\"Delete $name\"".to_owned());
+                format!("write one text with holes: `{one}`")
             } else if self.changing.contains_key(&at) {
-                "write a whole `Text` for each case, whose parts are always there"
+                "write a whole `Text` for each case, whose parts are always there".to_owned()
             } else {
-                "write each text in one piece, and choose between them outside of it"
+                "write each text in one piece, and choose between them outside of it".to_owned()
             };
             warnings.push(warning.note(note));
         }
@@ -337,4 +339,32 @@ impl Checker<'_> {
         let flow = Flow::of(self, &no_locals);
         (flow.texts(), flow.warnings())
     }
+}
+
+/// `"Delete " + name` as one text, `"Delete $name"`, if it is as simple as that.
+fn with_holes(code: &str) -> Option<String> {
+    let mut one = String::from("\"");
+    let mut after_name = false;
+    for piece in code.split(" + ") {
+        let piece = piece.trim();
+        let is_name = piece.starts_with(|c: char| c.is_ascii_alphabetic())
+            && (piece.chars()).all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if let Some(text) = piece.strip_prefix('"').and_then(|p| p.strip_suffix('"')) {
+            // A quote in it can belong to code in a hole, in which the ` + ` stood.
+            if text.contains('"') {
+                return None;
+            }
+            // It would go on with the name, or ask for a member of it.
+            if after_name && text.starts_with(|c: char| c.is_alphanumeric() || "_.([".contains(c)) {
+                return None;
+            }
+            one += text;
+        } else if is_name {
+            one += &format!("${piece}");
+        } else {
+            return None;
+        }
+        after_name = is_name;
+    }
+    Some(one + "\"")
 }
