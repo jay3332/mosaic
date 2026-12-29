@@ -324,15 +324,14 @@ export service TestNotifications for notifications {
 
   async func ask() -> bool = allowed
   async func show(title: Words, text: Words = "") -> bool {
-    if allowed {
-      shown.push(as_line(title, text))
-    }
+    if allowed { shown.push(as_line(title, text)) }
     return allowed
   }
   async func schedule(title: Words, text: Words = "", at: Instant, id: string) -> Scheduled {
     if !allowed { return .refused }
     let others = scheduled.filter(m => m.id != id)
-    scheduled = others.concat([PlannedMessage(id: id, at: at, text: as_line(title, text))]).sorted(by: m => m.at.ms)
+    scheduled =
+      others.concat([PlannedMessage(id: id, at: at, text: as_line(title, text))]).sorted(by: m => m.at.ms)
     return .while_running
   }
   func withdraw(id: string) { scheduled = scheduled.filter(m => m.id != id) }

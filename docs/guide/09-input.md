@@ -218,7 +218,9 @@ export component Film {
   consume window
   state is_playing = false
   Column(gap: space.md) {
-    Button(on click => is_playing = !is_playing) { if is_playing { "Pause" } else { "Play" } }
+    Button(on click => is_playing = !is_playing) {
+      if is_playing { "Pause" } else { "Play" }
+    }
     Button(on click => window.set_full_screen(!window.full_screen)) {
       if window.full_screen { "Leave full screen" } else { "Full screen" }
     }

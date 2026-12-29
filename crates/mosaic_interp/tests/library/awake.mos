@@ -40,10 +40,11 @@ test "it waits, and other things go on" {
 /// Counts who wants the screen to stay on.
 service Counted for window {
   state awake = 0
+  state is_dark = false
   async func keep_awake() -> NotAwake {
     awake += 1
     defer { awake -= 1 }
-    await until(() => false)
+    await until(() => is_dark)
     return .refused
   }
 }

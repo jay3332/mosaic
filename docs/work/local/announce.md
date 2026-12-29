@@ -137,10 +137,10 @@ All four are written in all layers. *How it was tested* says what of it has run.
 
 ## How it was tested
 
-- `window.announce` was compiled once, and its tests passed in the interpreter. What came later, for calls from the turn of a timer, has not run.
-- A build with full screen and `keep_awake` failed on three missing names in the interpreter. They are there now, and no build has run since. `schedule` has never been compiled.
+- The command is built for Linux with all four. The tests `said.mos`, `full.mos`, `awake.mos` and `later.mos` in `crates/mosaic_interp/tests/library` pass with it, and so do those of `examples/apps/stack`, which failed before because it calls `announce` from the turn of a timer.
+- The programs in chapters 9, 10 and 14 of the guide pass `docs/guide/check.py`, and `mosaic docs` finds `schedule` for *plan*, *later*, *reminder* and *alarm*.
 - The C headers and the stand-in scene pass `gcc -fsyntax-only` without a warning.
-- The page tests, the tests of the shell and the programs in the guide have not run.
+- The page tests, those of the shell, and those of the generated JavaScript and C have not run. The desktop runtime has not been compiled.
 
 ## Not confirmed
 
