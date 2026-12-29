@@ -24,6 +24,7 @@ Paths: `spec/src/chapters/14-execution.typ`, `spec/src/chapters/15-async.typ`, `
 
 ## What isn't here
 - **Pages and native programs don't follow the rule of 1, 2, 3, 8, 9, 11 and 18 yet**, so for once they differ from the interpreter: they stop where they stopped before. Four scenarios of `spec/model/scenarios` show it, and `stops.mos` of the interpreter's tests. The tests of `mosaic_js` (`tests/views.rs`) and `mosaic_c` (`tests/programs/blocks.rs`) leave these out by name; take a name out of the list to see what is missing. This is for the cloud, see *To go on*.
+- **Since 29 December pages follow the rule of 1 for `let`s and computed values** (`view-names.md`), so `values_that_nobody_needs` and `stops.mos` run there. In native programs, `let`s wait until a view asks, and computed values still stop when something only asks whether they have changed.
 - 5, 7, 10, 12, 15, 16, 17, 20, 27 (the message), 28 (the check), 29 to 34 and 36: nobody has begun them. 5 and 7 are serious. They are all in `mosaic_check`, except for 10 and 29.
 
 ## To go on

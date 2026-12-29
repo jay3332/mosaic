@@ -155,7 +155,10 @@ pub(crate) fn plan<'p>(
             _ => How::Stored,
         };
         let field = cells[cell].field.clone();
-        if matches!(cells[cell].how, How::Computed | How::Given(_) | How::Let) {
+        if matches!(
+            cells[cell].how,
+            How::Computed | How::Given(_) | How::Let | How::Fresh
+        ) {
             let start = &frames[cells[cell].frame].name;
             cells[cell].get = names.unique(format!("{start}_{field}"));
         }

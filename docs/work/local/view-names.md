@@ -10,13 +10,23 @@ By the ninth machine, on top of [after-pass](after-pass.md) and then of `local/b
 
 - **The text decides which `let`s are set with the views**: those that a function of the component names (a handler, a lambda, the condition of a handler, an index behind `bind`). They are in `Component::kept`, written down once before anything is optimized. The specification calls them _steady_.
 - They run at the start of their block, in their order, before its views, when the block is made and when views are updated. Functions read the value that is there. A `let` that only another `let` names isn't in it: the code of the other one computes it in the update.
-- Every other `let` is only read by views and stays lazy, so `values_that_nobody_needs` keeps its meaning. Pages have always computed those with every update, and this branch leaves that as it was.
+- Every other `let` is only read by views and stays lazy, so `values_that_nobody_needs` keeps its meaning. The second part, below, says how pages do that.
 - **Needing the size**: such a `let` doesn't wait. It is set with the size of the window at first and again as soon as the size is known, like an argument of a built-in view. Functions can read it from the beginning, so it has to have a value.
 - The optimizer keeps such a `let` if its code can stop the program or print, also when nothing reads it any more, and doesn't dissolve its block. Proofs don't look into its code.
 - In C, a context that an instance provides and whose value depends on such a `let` is computed by the views, not when somebody asks for it.
 - The prover evaluates it with the cells of the last update. Before an `await` that lies in the past, in handlers of `disappear`, and after something outside may have changed in the same turn, it can be anything.
 - The checker of refinement types needed no change: what a function knows about states and `let`s ends where the function begins, except their types.
 - In the reference machine of random programs, a lambda in a view captured the names of its blocks. Now it reads their cells, as chapter 5 says.
+
+## The second part: a `let` that nobody asks for
+
+`let share = 10 / (n - 3)` in front of `if n != 3 { Text("$share") }` stopped a page when `n` was 3, because pages computed every `let` with every update. The interpreter computes one when a view reads it.
+
+- **Which ones wait** is decided by `mosaic_ir::lets::lazy` from two facts. The code could stop the program (`stops::value_can_stop`, which also looks into called functions and computed cells, and takes what the proofs know in a release build). And no view of the block is certain to read it. Certain is what stands first in a condition, in the items of a `for`, in an argument, or in a text without a condition around it. All others write the same code as before.
+- **On pages** such a `let` is a function: `const share = () => div(10, sub(n, 3))` if that is as cheap as remembering it, otherwise `whenAsked(() => …)`, which computes once until the update says that something behind it has changed.
+- **Native programs had the same mistake in the items of a `for` and in views that a component is given**, but not in the views of the component itself. The new test found it. There, such a `let` is computed each time that it is read, without a place for it.
+- **Looked at nearby, by reading what a build writes and by tests, and right already:** `computed` values of components, defaults of properties, conditions in an `if`, guards of a `match`, `when` rules, and arguments of components in an `if`. Contents that a component shows behind a condition of its own are updated after that condition.
+- `watch` and `async computed` with a value that stops still aren't put off (`gone_in_the_same_turn`, `inputs_that_are_computed`).
 
 ## How it was tested
 
@@ -52,5 +62,4 @@ None.
 
 ## For others
 
-- Pages compute a `let` that only views read with every update, also when no view looks at it, so its code can stop a right program there: `let share = 10 / (n - 3)` with `if n != 3 { Text("$share") }`. `unread_lets.mos` belongs into `TESTED` once that is repaired.
 - No program in `std`, `examples` or the tests was found that changes something in a handler and then reads a `let` of its view for the new value. This was searched by a script for handlers and lambdas with braces, and what it found was read. It doesn't see a change that one function value makes and another one reads.
