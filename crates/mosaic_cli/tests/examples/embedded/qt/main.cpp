@@ -251,6 +251,15 @@ static void tab() {
   CHECK(place(widgets) == "1 First");
   press(Qt::Key_Backtab);
   CHECK(place(widgets) == "0 ");
+  // Where somebody was in it before doesn't matter when Tab comes in from outside.
+  click(*left, middle(*left, item(*left, QAccessible::EditableText, "Second")));
+  wait(60);
+  CHECK(place(widgets) == "1 Second");
+  before->setFocus();
+  press(Qt::Key_Tab);
+  CHECK(place(widgets) == "1 First");
+  press(Qt::Key_Backtab);
+  CHECK(place(widgets) == "0 ");
 
   // Nothing else in the window can have the focus, so Tab goes round.
   left->setFocus();

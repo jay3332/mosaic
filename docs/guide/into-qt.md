@@ -388,8 +388,9 @@ void MosaicView::focusInEvent(QFocusEvent *event) {
   mosaic_focus(view, true);
   if (event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason) {
     const char *key = event->reason() == Qt::TabFocusReason ? "tab" : "shift+tab";
-    // After a click somewhere else, the last view with the focus still has it. If Tab goes out from there, it comes in again.
-    if (!mosaic_key(view, key)) mosaic_key(view, key);
+    // After a click somewhere else, the last view with the focus still has it. Tab comes in at an end all the same.
+    mosaic_blur(view);
+    mosaic_key(view, key);
   }
   follow();
   soon();

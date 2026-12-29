@@ -36,6 +36,7 @@ pub mod expr;
 mod guards;
 pub mod intrinsics;
 pub mod json;
+pub mod lets;
 pub mod locale;
 pub mod math;
 pub mod mono;
