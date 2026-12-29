@@ -213,6 +213,8 @@ impl CompPlan {
         for (id, cell) in decl.cells.iter_enumerated() {
             let block = place(id).block.unwrap_or(root);
             let code = match &cell.kind {
+                // Its block runs it: see [`views::BlockPlan::kept`].
+                CellKind::Let(_) if decl.kept.contains(id.index()) => None,
                 CellKind::Computed(code) | CellKind::Let(code) => Some(code),
                 CellKind::Prop => source.facts.changing_default(program, comp, id),
                 _ => None,

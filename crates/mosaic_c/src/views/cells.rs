@@ -42,7 +42,7 @@ impl<'c, 'p> Views<'c, 'p> {
     pub(super) fn can_be_missing(&self, plan: &Plan<'p>, cell: CellId) -> bool {
         matches!(
             plan.cells[cell].how,
-            How::Computed | How::Given(_) | How::Let
+            How::Computed | How::Given(_) | How::Let | How::Kept
         ) || matches!(plan.comp.cells[cell].kind, CellKind::Bound)
     }
 

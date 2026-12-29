@@ -45,10 +45,11 @@ pub fn validate(program: &Program, stage: Stage) -> Vec<String> {
     for id in program.funcs.indices() {
         v.func(id);
     }
+    let named_lets = crate::text::kept(program);
     for id in program.comps.indices() {
         v.component(id);
         if stage == Stage::Mono {
-            v.text(id);
+            v.text(id, &named_lets[id]);
         }
     }
     v.effects();

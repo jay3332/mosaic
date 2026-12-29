@@ -473,6 +473,7 @@ impl Maker<'_> {
             specs: Vec::new(),
             pixel: None,
             uses_size: None,
+            kept: BitSet::new(),
             span: new.span,
         });
         self.tests.levels.insert(id, new.level);

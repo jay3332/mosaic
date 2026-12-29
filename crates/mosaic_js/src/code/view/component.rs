@@ -517,7 +517,8 @@ impl<'p> Gen<'p> {
         }
     }
 
-    /// Declares the variables that `let`s of a block have in its views.
+    /// Declares the variables that `let`s of a block have. They are set with the views, and functions read them as they are, also when something behind
+    /// them has changed since.
     fn start_lets(&mut self, id: BlockId) {
         let comp = self.current_comp();
         let program = self.program;
@@ -528,40 +529,23 @@ impl<'p> Gen<'p> {
             };
             let bits = self.bits_of(code);
             let var = self.changing_var(of.name.as_str());
-            let fresh = self.var(of.name.as_str());
-            let is_used = std::rc::Rc::new(std::cell::Cell::new(false));
-            let (mut stmts, value) = self.apart(|g| g.code(Some(comp), code, Want::Read));
+            // A function can read it after a collection that it came from has been changed in its place.
+            let want = if program.comps[comp].kept.contains(cell.index()) {
+                Want::Keep
+            } else {
+                Want::Read
+            };
+            let (mut stmts, value) = self.apart(|g| g.code(Some(comp), code, want));
+            self.body.cells.bind(*cell, var.into());
             if bits == 0 {
                 self.frame().make.extend(stmts);
                 self.make(Stmt::constant(var, value));
-                self.body.cells.bind(*cell, var.into());
                 continue;
             }
             self.make(Stmt::variable(var, None));
             stmts.push(Stmt::expr(js::Expr::assign(var.into(), value)));
             self.piece(bits, stmts);
-            self.body.cells.bind(*cell, var.into());
-            let call = js::Expr::call(fresh.into(), Vec::new(), Span::default());
-            self.body.cells.bind_later(*cell, call, is_used.clone());
-            self.frame().lets.push((*cell, fresh, is_used));
-        }
-    }
-
-    /// Declares functions for `let`s that code reads at any time.
-    pub(super) fn declare_lets(&mut self) {
-        let program = self.program;
-        while let Some(at) = self.frame().lets.iter().position(|(_, _, used)| used.get()) {
-            let (cell, fresh, _) = self.frame().lets.remove(at);
-            let comp = self.current_comp();
-            let CellKind::Let(code) = &program.comps[comp].cells[cell].kind else {
-                continue;
-            };
-            let outer = std::mem::replace(&mut self.body.is_later, true);
-            let (mut stmts, value) = self.apart(|g| g.code(Some(comp), code, Want::Read));
-            self.body.is_later = outer;
-            stmts.push(Stmt::new(Js::Return(Some(value))));
-            let func = js::Func::arrow(Vec::new(), stmts);
-            self.frame().first.push(Stmt::constant(fresh, func.into()));
+            self.frame().lets.push(*cell);
         }
     }
 

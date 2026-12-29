@@ -203,6 +203,7 @@ impl World {
             implements: Some(implements),
             specs: Vec::new(),
             uses_size: None,
+            kept: BitSet::new(),
             span: Span::default(),
         });
         self.program.services[id].default = Some(comp);

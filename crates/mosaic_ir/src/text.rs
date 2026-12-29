@@ -1,16 +1,17 @@
 //! What the text of a program decides, whatever runs.
 //!
-//! Three rules of the language look at names in the source and not at what happens: which code needs the size of its instance and so waits for
-//! the first layout, which sides of its size an instance is told about, and what the inputs of an `async computed` are, whose changes start it
-//! again. An optimizer that takes out a branch that never runs would change all of them.
+//! Four rules of the language look at names in the source and not at what happens: which code needs the size of its instance and so waits for
+//! the first layout, which sides of its size an instance is told about, what the inputs of an `async computed` are, whose changes start it
+//! again, and which `let`s of views are named by functions, so that they are computed even if nothing needs them. An optimizer that takes out a
+//! branch that never runs would change all of them.
 //!
-//! So [`crate::mono`] writes the answers into the program before anything is optimized: [`Code::needs_size`], [`Component::uses_size`] and
-//! [`LoadText`]. Everything after that reads them there. [`crate::opt`] leaves them as they are, and [`crate::validate`] checks that they cover
-//! what is still there.
+//! So [`crate::mono`] writes the answers into the program before anything is optimized: [`Code::needs_size`], [`Component::uses_size`],
+//! [`LoadText`] and [`Component::kept`]. Everything after that reads them there. [`crate::opt`] leaves them as they are, and
+//! [`crate::validate`] checks that they cover what is still there.
 
 use std::collections::HashSet;
 
-use mosaic_base::{BitSet, Idx};
+use mosaic_base::{BitSet, Idx, IndexVec};
 
 use crate::{
     CellId, CellKind, Code, CompId, Component, Expr, ExprKind, FuncBody, FuncId, LoadText, Place,
@@ -158,9 +159,42 @@ pub(crate) fn uses_size(comp: &Component) -> Sides {
     }
 }
 
+/// For each component, the `let`s of its blocks that functions name: handlers, function values, and whatever else runs when something calls it.
+/// Only those of the component itself can, and a `let` that is only named by another one isn't one of them.
+pub(crate) fn kept(program: &Program) -> IndexVec<CompId, BitSet> {
+    struct Find<'p> {
+        cells: &'p IndexVec<CellId, crate::Cell>,
+        found: &'p mut BitSet,
+    }
+    impl Visitor for Find<'_> {
+        fn cell(&mut self, id: &CellId) {
+            let cell = self.cells.get(*id);
+            if cell.is_some_and(|cell| matches!(cell.kind, CellKind::Let(_))) {
+                self.found.insert(id.index());
+            }
+        }
+    }
+    let mut found: IndexVec<CompId, BitSet> = program.comps.iter().map(|_| BitSet::new()).collect();
+    for func in &program.funcs {
+        let Some((comp, _)) = func.owner else {
+            continue;
+        };
+        let mut find = Find {
+            cells: &program.comps[comp].cells,
+            found: &mut found[comp],
+        };
+        read::walk_func(&mut find, func);
+    }
+    found
+}
+
 /// Writes down what the text says about each component, where that isn't done yet. For programs that don't come from [`crate::mono`], which does
 /// it for others.
 pub fn record(program: &mut Program) {
+    if program.comps.iter().all(|comp| comp.uses_size.is_some()) {
+        return;
+    }
+    let mut kept = kept(program);
     for id in program.comps.indices() {
         let comp = &program.comps[id];
         if comp.uses_size.is_some() {
@@ -181,6 +215,7 @@ pub fn record(program: &mut Program) {
         };
         let comp = &mut program.comps[id];
         comp.uses_size = Some(uses);
+        comp.kept = std::mem::take(&mut kept[id]);
         note.component(comp);
     }
 }
