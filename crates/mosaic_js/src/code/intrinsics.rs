@@ -432,7 +432,7 @@ impl<'p> Gen<'p> {
                     }
                 }
             }
-            "testsocket.settle" => self.call("testSettle", Vec::new(), at),
+            "testhttp.settle" | "testsocket.settle" => self.call("testSettle", Vec::new(), at),
             // The last argument only says that the size depends on the fonts.
             "text_size" => {
                 let args = vec![next(), next(), next(), next()];
@@ -583,6 +583,9 @@ pub(super) fn big(value: i128) -> js::Expr {
 fn in_test(name: &str) -> Option<&'static str> {
     Some(match name {
         "http.exchange" => "testSend",
+        "http.open" => "testOpen",
+        "http.hear" => "testNever",
+        "http.hang_up" => "idle",
         "storage.get" => "testGet",
         "storage.set" => "testSet",
         "storage.remove" => "testRemove",
@@ -681,6 +684,11 @@ fn direct(name: &str) -> Option<&'static str> {
         "clock.frame" => "frame",
         "random.float" => "randomFloat",
         "http.exchange" => "send",
+        "http.new_line" => "newAnswer",
+        "http.open" => "openAnswer",
+        "http.is_there" => "hasAnswer",
+        "http.hear" => "hearAnswer",
+        "http.hang_up" => "closeAnswer",
         "storage.get" => "getKept",
         "storage.set" => "setKept",
         "storage.remove" => "removeKept",

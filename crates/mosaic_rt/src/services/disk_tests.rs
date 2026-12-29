@@ -49,6 +49,10 @@ impl Folder {
         rename(&self.at(from), &self.at(to), make)
     }
 
+    fn move_over(&self, from: &str, to: &str) -> Result<(), Problem> {
+        move_over(&self.at(from), &self.at(to), make)
+    }
+
     fn copy(&self, from: &str, to: &str) -> Result<(), Problem> {
         copy(&self.at(from), &self.at(to), make)
     }
@@ -272,6 +276,31 @@ fn moving() {
     folder.rename("newer/four", "newer/Four").unwrap();
     let names: Vec<_> = entries(&folder.at("newer"), "newer").unwrap();
     assert!(names.iter().any(|entry| entry.name == "Four") && names.len() == 2);
+}
+
+#[test]
+fn moving_over_a_file() {
+    let folder = Folder::new("over");
+    folder.write("old", "1");
+    folder.write("new", "2");
+    folder.move_over("new", "old").unwrap();
+    assert_eq!(folder.all(), "old=2");
+    // Where nothing is, it is as without it.
+    folder.move_over("old", "a/b").unwrap();
+    assert_eq!(folder.all(), "a/ a/b=2");
+    folder.move_over("a/b", "a/b").unwrap();
+    let exists = Err(Problem::AlreadyExists);
+    folder.write("c", "3");
+    assert_eq!(folder.move_over("c", "a"), exists);
+    assert_eq!(folder.move_over("a", "c"), exists);
+    assert_eq!(folder.move_over("nothing", "c"), Err(Problem::NotFound));
+    assert_eq!(folder.all(), "a/ a/b=2 c=3");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(folder.at("a/b"), folder.at("link")).unwrap();
+        folder.move_over("c", "link").unwrap();
+        assert_eq!(folder.all(), "a/ a/b=3 link=3");
+    }
 }
 
 #[test]

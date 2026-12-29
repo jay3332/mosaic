@@ -90,6 +90,7 @@ pub(crate) enum Answer {
     /// Text of the clipboard.
     Text(Option<String>),
     Http(Result<Answered, HttpProblem>),
+    HttpPart(Result<Vec<u8>, HttpProblem>),
     FileText(Result<Content<String>, FileProblem>),
     FileBytes(Result<Content<Vec<u8>>, FileProblem>),
     FileEntry(Result<Entry, FileProblem>),
@@ -491,16 +492,22 @@ fn file_result<T, U>(
     }
 }
 
-fn http_result(result: &Result<Answered, HttpProblem>) -> abi::HttpResult {
-    let error = |tag, value| abi::HttpResult {
-        tag: 1,
-        value: abi::HttpValue {
-            error: abi::HttpError { tag, value },
-        },
-    };
+fn http_error(problem: &HttpProblem) -> abi::HttpError {
     let nothing = abi::HttpErrorValue {
         failed: ptr::null_mut(),
     };
+    let (tag, value) = match problem {
+        HttpProblem::Offline => (0, nothing),
+        HttpProblem::Timeout => (1, nothing),
+        HttpProblem::Failed(why) => {
+            let failed = give_new(why);
+            (3, abi::HttpErrorValue { failed })
+        }
+    };
+    abi::HttpError { tag, value }
+}
+
+fn http_result(result: &Result<Answered, HttpProblem>) -> abi::HttpResult {
     match result {
         Ok(answer) => abi::HttpResult {
             tag: 0,
@@ -514,12 +521,29 @@ fn http_result(result: &Result<Answered, HttpProblem>) -> abi::HttpResult {
                 },
             },
         },
-        Err(HttpProblem::Offline) => error(0, nothing),
-        Err(HttpProblem::Timeout) => error(1, nothing),
-        Err(HttpProblem::Failed(why)) => {
-            let failed = give_new(why);
-            error(3, abi::HttpErrorValue { failed })
-        }
+        Err(problem) => abi::HttpResult {
+            tag: 1,
+            value: abi::HttpValue {
+                error: http_error(problem),
+            },
+        },
+    }
+}
+
+fn http_part(result: &Result<Vec<u8>, HttpProblem>) -> abi::HttpPart {
+    match result {
+        Ok(bytes) => abi::HttpPart {
+            tag: 0,
+            value: abi::HttpPartValue {
+                ok: give_bytes(bytes),
+            },
+        },
+        Err(problem) => abi::HttpPart {
+            tag: 1,
+            value: abi::HttpPartValue {
+                error: http_error(problem),
+            },
+        },
     }
 }
 
@@ -575,6 +599,7 @@ pub(crate) fn finish(ticket: Ticket, answer: Answer) {
             done(op, text);
         }
         Answer::Http(result) => done(op, http_result(&result)),
+        Answer::HttpPart(result) => done(op, http_part(&result)),
         Answer::FileText(result) => {
             done(
                 op,

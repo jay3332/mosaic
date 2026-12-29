@@ -11,6 +11,8 @@ const SIGNS = {
   Comma: ",", Period: ".", Slash: "/", IntlBackslash: "<",
 };
 const ACTIONS = { pointerdown: 0, pointermove: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
+/** Why there is no answer: 0 no connection, 1 too slow, 2 something else. */
+const whyNot = (isLate, error) => isLate ? 1 : error instanceof TypeError ? 0 : 2;
 /** The first bytes of an answer, as many as are wanted. The rest isn't loaded. */
 const firstBytes = async (answer, most) => {
   const reader = answer.body?.getReader(), parts = [];
@@ -43,6 +45,8 @@ export async function start(canvas, source) {
   let wasm, kept = new Uint8Array();
   let asked = 0, timer = 0, hasField = false, composing = false, isOver = false;
   const cleanups = [];
+  // Answers that come in parts, by their numbers.
+  const answers = new Map();
 
   // Texts and bytes from one side to the other.
   const bytes = (at, length) => new Uint8Array(wasm.memory.buffer, at, length);
@@ -282,26 +286,47 @@ export async function start(canvas, source) {
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
     },
-    send: async (request, at, length, body, bodyLength, timeout, redirects, most) => {
+    send: async (request, line, at, length, body, bodyLength, timeout, redirects, most) => {
       const [method, url, ...rest] = words(at, length);
       const headers = [];
       // A page can't choose its own name.
       for (let i = 0; i < rest.length; i += 2) if (rest[i].toLowerCase() !== "user-agent") headers.push([rest[i], rest[i + 1]]);
       const data = bodyLength ? bytes(body, bodyLength).slice() : undefined;
       const stop = new AbortController();
-      const clock = timeout < 2 ** 31 ? setTimeout(() => stop.abort(), timeout) : 0;
+      let isLate = false;
+      const clock = timeout < 2 ** 31 ? setTimeout(() => { isLate = true, stop.abort(); }, timeout) : 0;
+      if (line) answers.set(line, { stop });
       try {
         // A page isn't told where an answer leads that it doesn't follow.
         const answer = await fetch(url, { method, headers, body: data, signal: stop.signal, redirect: redirects ? "follow" : "manual" });
-        const all = await firstBytes(answer, most);
+        if (line && answers.has(line)) answers.get(line).reader = answer.body?.getReader();
+        const all = line ? "" : await firstBytes(answer, most);
         const said = [answer.url, ...[...answer.headers].flat()].map((word) => `${word}\0`).join("");
         wasm.mos_page_reply(request, answer.status, ...give(said), ...give(all));
       } catch (error) {
-        const kind = stop.signal.aborted ? 1 : error instanceof TypeError ? 0 : 2;
-        wasm.mos_page_no_reply(request, kind, ...give(String(error?.message ?? error)));
+        wasm.mos_page_no_reply(request, whyNot(isLate, error), ...give(String(error?.message ?? error)));
       } finally {
         clearTimeout(clock);
       }
+    },
+    next_part: async (request, line, timeout) => {
+      const { stop, reader } = answers.get(line);
+      let isLate = false;
+      const clock = timeout < 2 ** 31 ? setTimeout(() => { isLate = true, stop.abort(); }, timeout) : 0;
+      try {
+        let part;
+        do part = (await reader?.read())?.value; while (part?.length === 0);
+        wasm.mos_page_part(request, ...give(part ?? ""));
+      } catch {
+        // It broke in the middle.
+        wasm.mos_page_no_reply(request, +isLate, ...give(""));
+      } finally {
+        clearTimeout(clock);
+      }
+    },
+    close_answer: (line) => {
+      answers.get(line)?.stop.abort();
+      answers.delete(line);
     },
     fetch_picture: async (number, at, length) => {
       const answer = await fetch(text(at, length)).catch(() => null);

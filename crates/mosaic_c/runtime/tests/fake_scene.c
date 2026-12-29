@@ -914,6 +914,11 @@ void mos_http_send(mos_op *op, const mos_request *r) {
   printf("  http: %s %.*s %.*s\n", methods[r->method], FAKE_TEXT(r->url), (int)r->body->head.count, (const char *)r->body->at);
   later(op, HTTP, NULL, NULL);
 }
+int32_t mos_http_line(void) { return 1; }
+void mos_http_open(mos_op *op, int32_t line, const mos_request *r) { MOS_UNUSED(line), mos_http_send(op, r); }
+bool mos_http_is_there(int32_t line) { MOS_UNUSED(line); return false; }
+void mos_http_hear(mos_op *op, int32_t line, double timeout) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(timeout); }
+void mos_http_close(int32_t line) { MOS_UNUSED(line); }
 void mos_socket_open(mos_op *op, int32_t line, mos_str url, mos_strs protocols) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(protocols), printf("  socket: %.*s\n", FAKE_TEXT(url)); }
 void mos_socket_receive(mos_op *op, int32_t line) { MOS_UNUSED(op), MOS_UNUSED(line); }
 void mos_socket_send(mos_op *op, int32_t line, mos_str text) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(text); }

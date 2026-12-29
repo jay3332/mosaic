@@ -317,6 +317,37 @@ test('http: cancelling aborts', async () => {
   program(up => { o = child(up), o._n = document.createElement('div'); return o });
   turn(() => start(o, function* () { yield* m.send(request('slow')) }())), m.kill(o), m.endRemoved(), globalThis.fetch = real, same(taken(), ['aborted']);
 });
+/** The parts of an answer up to its end, and how it ended. */
+const heard = (path, timeout = 3000) => result(function* () {
+  const id = m.newAnswer(), all = [], head = yield* m.openAnswer(id, request('', { $url: `${location.origin}/parts/${path}`, $timeout: 3000 }));
+  if (head._tag) return head._0._tag;
+  for (;;) {
+    const { _tag, _0: part } = yield* m.hearAnswer(id, timeout);
+    if (_tag || !part.length) return m.closeAnswer(id), [head._0.$status, head._0.$body.length, all.join(' '), _tag ? part._tag : 'end'];
+    all.push(new TextDecoder().decode(part));
+  }
+});
+test('http: parts', async () => {
+  same(await heard('all'), [200, 0, 'one two', 'end']), same(await heard('missing'), [404, 0, 'one two', 'end']);
+  // It breaks in the middle, and says nothing for too long.
+  same(await heard('short'), [200, 0, 'one two', 0]), same(await heard('on', 300), [200, 0, 'one two', 1]);
+  same(await result(function* () { return (yield* m.openAnswer(m.newAnswer(), request('slow', { $timeout: 50 })))._0._tag }), 1);
+  same(await result(function* () { return (yield* m.openAnswer(m.newAnswer(), request('', { $url: 'http://127.0.0.1:1/' })))._0._tag }), 3);
+  same(m.hasAnswer(1000), false), m.closeAnswer(1000);
+});
+test('http: closing an answer closes its connection', async () => {
+  let o, id = m.newAnswer(), parts = 0;
+  program(up => { o = child(up), o._n = document.createElement('div'); return o });
+  turn(() => start(o, function* () {
+    yield* m.openAnswer(id, request('', { $url: location.origin + '/parts/on' }));
+    for (;;) yield* m.hearAnswer(id, 60000), parts++;
+  }()));
+  const last = async () => (await fetch('/parts/closed')).text();
+  await until(() => parts === 2), same([m.hasAnswer(id), await last()], [true, 'open']);
+  turn(m.kill, o), m.closeAnswer(id), same(m.hasAnswer(id), false);
+  for (let i = 0; i < 100 && await last() === 'open'; i++) await pause(20);
+  same([await last(), parts], ['closed', 2]);
+});
 test('storage', async () => {
   m.setKept('k', 'v'), same([m.getKept('k'), m.getKept('nothing'), localStorage.getItem('k')], ['v', undefined, 'v']), m.removeKept('k'), same(m.getKept('k'), undefined);
   // Many changes are written once: soon, when something is read, or when the page is left.
@@ -386,7 +417,13 @@ test('folders, moving and copying', async () => {
   same([await names('f'), await names('f/a')], [['a', 'b'], ['one']]);
   same([await alter(2, 'f/a', 'f/new/copy'), await alter(1, 'f/a', 'f/moved'), await alter(1, 'f/moved/one', 'f/two')], ['ok', 'ok', 'ok']);
   same([await names('f'), await names('f/moved'), await text('f/new/copy/one'), await text('f/two')], [['b', 'moved', 'new', 'two'], [], '12', '12']);
-  await clean('f');
+  // Over a file.
+  await append('f/three', '3'), same([await alter(3, 'f/none', 'f/two'), await alter(3, 'f/three', 'f/b'), await alter(3, 'f/b', 'f/three'), await alter(3, 'f/three', 'f/a/../three')], [0, 3, 3, 'ok']);
+  same([await alter(3, 'f/three', 'f/two'), await alter(3, 'f/two', 'f/new/two'), await text('f/new/two')], ['ok', 'ok', '3']);
+  same(await names('f'), ['b', 'moved', 'new']), await clean('f');
+  // What is still written to a file comes before it is removed.
+  const last = append('f/end', '1');
+  await result(() => m.removeFile('f/end')), await last, same(await tagOf(() => m.fileEntry('f/end')), 0);
 });
 test('a file that is different', async () => {
   let o;

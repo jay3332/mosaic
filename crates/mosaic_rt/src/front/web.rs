@@ -80,9 +80,10 @@ unsafe extern "C" {
     fn share(request: u32, parts: *const u8, length: usize);
     fn choose(request: u32, types: *const u8, length: usize, many: bool);
     fn save(name: *const u8, name_length: usize, data: *const u8, length: usize);
-    /// Method, address, and names and values of headers, with a 0 behind each.
+    /// Method, address, and names and values of headers, with a 0 behind each. With a `line`, the body comes with `next_part`. Otherwise it is 0.
     fn send(
         request: u32,
+        line: i32,
         words: *const u8,
         words_length: usize,
         body: *const u8,
@@ -91,6 +92,8 @@ unsafe extern "C" {
         redirects: bool,
         most: usize,
     );
+    fn next_part(request: u32, line: i32, timeout: f64);
+    fn close_answer(line: i32);
     fn fetch_picture(number: u32, url: *const u8, length: usize);
     /// Shows or hides the keyboard, and tells it about the field.
     fn set_field(
@@ -125,6 +128,7 @@ enum Waiting {
     Planned(Ticket),
     Changed(Ticket),
     Http(Ticket),
+    HttpPart(Ticket),
 }
 
 #[derive(Default)]
@@ -138,6 +142,8 @@ struct Page {
     requests: Cell<u32>,
     /// When the scene wants its next frame.
     next: Cell<Option<f64>>,
+    /// The numbers of answers that come in parts.
+    lines: RefCell<Vec<i32>>,
     /// Files that are on their way, for the call that comes after them.
     files: RefCell<Vec<Entry>>,
 }
@@ -228,7 +234,8 @@ fn words<'a>(words: impl IntoIterator<Item = &'a str>) -> Vec<u8> {
     all
 }
 
-pub(crate) fn http_send(op: *mut Op, call: &Call) {
+/// With a `line`, the answer comes in parts. Otherwise it is 0.
+pub(crate) fn http_send(op: *mut Op, line: i32, call: &Call) {
     let ticket = with(|rt| rt.ops.add(op));
     let request = wait_for(Waiting::Http(ticket));
     let headers = call.headers.iter().flat_map(|(name, value)| [name, value]);
@@ -237,6 +244,7 @@ pub(crate) fn http_send(op: *mut Op, call: &Call) {
     let body = &call.body;
     page!(send(
         request,
+        line,
         words.as_ptr(),
         words.len(),
         body.as_ptr(),
@@ -245,6 +253,36 @@ pub(crate) fn http_send(op: *mut Op, call: &Call) {
         call.redirects,
         call.most
     ));
+}
+
+/// Answers that come in parts.
+pub(crate) mod flow {
+    use super::{Call, Op, PAGE, Waiting, close_answer, http_send, next_part, wait_for, with};
+
+    pub(crate) fn open(op: *mut Op, line: i32, call: Call) {
+        close(line);
+        PAGE.lines.borrow_mut().push(line);
+        http_send(op, line, &call);
+    }
+
+    pub(crate) fn is_there(line: i32) -> bool {
+        PAGE.lines.borrow().contains(&line)
+    }
+
+    pub(crate) fn hear(op: *mut Op, line: i32, timeout: f64) {
+        let request = wait_for(Waiting::HttpPart(with(|rt| rt.ops.add(op))));
+        // Without the connection, nobody waits for the answer.
+        if is_there(line) {
+            page!(next_part(request, line, timeout));
+        }
+    }
+
+    pub(crate) fn close(line: i32) {
+        if is_there(line) {
+            PAGE.lines.borrow_mut().retain(|other| *other != line);
+            page!(close_answer(line));
+        }
+    }
 }
 
 /// Loads a picture. It comes back through [`mos_page_picture`].
@@ -884,13 +922,27 @@ extern "C" fn mos_page_reply(
 extern "C" fn mos_page_no_reply(request: u32, kind: u32, text: *mut u8, length: usize) {
     let text = taken_text(text, length);
     event(|| {
-        if let Some(Waiting::Http(ticket)) = answered(request) {
-            let problem = match kind {
-                0 => HttpProblem::Offline,
-                1 => HttpProblem::Timeout,
-                _ => HttpProblem::Failed(text),
-            };
-            finish(ticket, Answer::Http(Err(problem)));
+        let problem = match kind {
+            0 => HttpProblem::Offline,
+            1 => HttpProblem::Timeout,
+            _ => HttpProblem::Failed(text),
+        };
+        match answered(request) {
+            Some(Waiting::Http(ticket)) => finish(ticket, Answer::Http(Err(problem))),
+            Some(Waiting::HttpPart(ticket)) => finish(ticket, Answer::HttpPart(Err(problem))),
+            _ => {}
+        }
+        true
+    });
+}
+
+/// Some of an answer that comes in parts, or nothing at its end.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_part(request: u32, bytes: *mut u8, length: usize) {
+    let bytes = taken(bytes, length);
+    event(|| {
+        if let Some(Waiting::HttpPart(ticket)) = answered(request) {
+            finish(ticket, Answer::HttpPart(Ok(bytes)));
         }
         true
     });

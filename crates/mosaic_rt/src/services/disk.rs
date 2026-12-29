@@ -585,6 +585,35 @@ pub(crate) fn rename(from: &Path, to: &Path, make: Make) -> Result<(), Problem> 
     }
 }
 
+/// `files.move` with `overwrite`: a file takes the place of another one in one step. A link to a file stays one.
+pub(crate) fn move_over(from: &Path, to: &Path, make: Make) -> Result<(), Problem> {
+    let is_folder = fs::symlink_metadata(from)?.is_dir();
+    let Ok(there) = fs::metadata(to) else {
+        return rename(from, to, make);
+    };
+    if is_folder || !there.is_file() {
+        return Err(Problem::AlreadyExists);
+    }
+    if is_same_name(from, to) {
+        return Ok(fs::rename(from, to)?);
+    }
+    let to = &fs::canonicalize(to)?;
+    if fs::canonicalize(from).is_ok_and(|from| from == *to) {
+        return Ok(());
+    }
+    match fs::rename(from, to) {
+        // From another disk, it comes beside its place first.
+        Err(why) if why.kind() == ErrorKind::CrossesDevices => {
+            let new = beside(to);
+            move_by_copy(from, &new, false)?;
+            Ok(fs::rename(&new, to).inspect_err(|_| {
+                let _ = fs::remove_file(&new);
+            })?)
+        }
+        other => Ok(other?),
+    }
+}
+
 /// The old one goes only when the new one is complete.
 pub(super) fn move_by_copy(from: &Path, to: &Path, is_folder: bool) -> Result<(), Problem> {
     copy_to(from, to, true)?;

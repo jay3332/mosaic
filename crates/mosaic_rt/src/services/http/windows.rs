@@ -1,14 +1,15 @@
-//! HTTP on Windows, with WinHTTP.
+//! HTTP on Windows, with WinHTTP. It tells on a thread of its own what has happened, so a request can be given up at any moment.
 
 use std::ffi::c_void;
 use std::ptr;
-use std::time::Instant;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::Networking::WinHttp::*;
 
-use super::{Call, Reply};
-use crate::ops::{Dropped, HttpProblem};
+use super::{Call, Reply, Taker};
+use crate::ops::HttpProblem;
 
 /// A handle that is closed when nothing needs it any more.
 struct Handle(*mut c_void);
@@ -32,7 +33,11 @@ impl Drop for Handle {
 
 fn problem() -> HttpProblem {
     // SAFETY: always possible.
-    match unsafe { GetLastError() } {
+    problem_of(unsafe { GetLastError() })
+}
+
+fn problem_of(code: u32) -> HttpProblem {
+    match code {
         ERROR_WINHTTP_TIMEOUT => HttpProblem::Timeout,
         ERROR_WINHTTP_NAME_NOT_RESOLVED
         | ERROR_WINHTTP_CANNOT_CONNECT
@@ -64,18 +69,104 @@ fn set_option(handle: &Handle, option: u32, value: u32) {
     }
 }
 
-/// How long each step may take from now on.
-fn limit(handle: &Handle, start: Instant, timeout: f64) -> Result<(), HttpProblem> {
-    let left = timeout - start.elapsed().as_secs_f64() * 1000.0;
-    if left <= 0.0 {
-        return Err(HttpProblem::Timeout);
+/// What the calls of [`told`] get for this handle.
+fn set_context(handle: &Handle, context: usize) {
+    // SAFETY: the option has the type of a pointer.
+    unsafe {
+        WinHttpSetOption(
+            handle.0,
+            WINHTTP_OPTION_CONTEXT_VALUE,
+            (&raw const context).cast(),
+            size_of::<usize>() as u32,
+        );
     }
-    // 0 is no limit.
-    let ms = left.clamp(1.0, f64::from(i32::MAX)) as i32;
-    // The time until the answer begins has a limit of its own, which is usually 90 s.
-    set_option(handle, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, ms as u32);
-    // SAFETY: the handle is open.
-    check(unsafe { WinHttpSetTimeouts(handle.0, ms, ms, ms, ms) })
+}
+
+/// What WinHTTP tells.
+enum News {
+    Sent,
+    Head,
+    /// So many bytes are where they were wanted.
+    Read(usize),
+    Failed(u32),
+    /// The request is closed, and nothing is told any more.
+    Closed,
+}
+
+/// Calls this on some thread. `to` is what `WinHttpSendRequest` got.
+unsafe extern "system" fn told(
+    _: *mut c_void,
+    to: usize,
+    what: u32,
+    about: *mut c_void,
+    length: u32,
+) {
+    let to = to as *mut Sender<News>;
+    if to.is_null() {
+        return;
+    }
+    let news = match what {
+        WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE => News::Sent,
+        WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE => News::Head,
+        WINHTTP_CALLBACK_STATUS_READ_COMPLETE => News::Read(length as usize),
+        // SAFETY: that is what comes with this.
+        WINHTTP_CALLBACK_STATUS_REQUEST_ERROR => {
+            News::Failed(unsafe { (*about.cast::<WINHTTP_ASYNC_RESULT>()).dwError })
+        }
+        WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING => {
+            // SAFETY: this is the last call, and the only one that frees it.
+            let _ = unsafe { Box::from_raw(to) }.send(News::Closed);
+            return;
+        }
+        _ => return,
+    };
+    // SAFETY: it is there until the last call.
+    let _ = unsafe { &*to }.send(news);
+}
+
+/// A request that is under way. Once it is dropped, nothing of it is used any more.
+struct Request {
+    handle: Option<Handle>,
+    /// Where bytes are written while something is read.
+    room: Vec<u8>,
+    news: Receiver<News>,
+    /// What [`told`] gets, and frees at the end. Nobody has got it yet when this is something.
+    to: Option<Box<Sender<News>>>,
+    until: Option<Instant>,
+}
+
+impl Request {
+    fn handle(&self) -> &Handle {
+        self.handle
+            .as_ref()
+            .expect("it is only taken when this is dropped")
+    }
+
+    /// Waits for what the last call has begun. Nothing if nobody waits for the answer any more.
+    fn wait(&self, taker: &mut dyn Taker) -> Result<Option<News>, HttpProblem> {
+        loop {
+            if taker.is_over() {
+                return Ok(None);
+            }
+            if self.until.is_some_and(|until| Instant::now() >= until) {
+                return Err(HttpProblem::Timeout);
+            }
+            match self.news.recv_timeout(Duration::from_millis(50)) {
+                Ok(News::Failed(code)) => return Err(problem_of(code)),
+                Ok(news) => return Ok(Some(news)),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Ok(None),
+            }
+        }
+    }
+}
+
+impl Drop for Request {
+    fn drop(&mut self) {
+        drop(self.handle.take());
+        // What is under way still writes into `room`, and tells of it.
+        while self.to.is_none() && !matches!(self.news.recv(), Ok(News::Closed) | Err(_)) {}
+    }
 }
 
 /// The name of the server, its port, and what comes after.
@@ -116,10 +207,11 @@ fn parts(url: &str) -> Result<(Vec<u16>, u16, Vec<u16>, bool), HttpProblem> {
     }
 }
 
-pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem> {
-    let start = Instant::now();
+pub(super) fn send(call: &Call, taker: &mut dyn Taker) -> Result<(), HttpProblem> {
     let (host, port, path, is_secure) = parts(&call.url)?;
     let method = wide(call.method);
+    let time = Duration::try_from_secs_f64(call.timeout.max(0.0) / 1000.0).ok();
+    let until = time.filter(|_| !call.in_parts);
     // SAFETY: handles are open until the end of the function, and texts end with 0 or have the length that is given.
     unsafe {
         let session = Handle::new(WinHttpOpen(
@@ -127,9 +219,12 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
             WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
             ptr::null(),
             ptr::null(),
-            0,
+            WINHTTP_FLAG_ASYNC,
         ))?;
-        limit(&session, start, call.timeout)?;
+        // Time is only counted here.
+        check(WinHttpSetTimeouts(session.0, 0, 0, 0, 0))?;
+        let most = u32::MAX;
+        set_option(&session, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, most);
         let all = WINHTTP_DECOMPRESSION_FLAG_GZIP | WINHTTP_DECOMPRESSION_FLAG_DEFLATE;
         set_option(&session, WINHTTP_OPTION_DECOMPRESSION, all);
         set_option(
@@ -138,7 +233,7 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
             WINHTTP_PROTOCOL_FLAG_HTTP2,
         );
         let server = Handle::new(WinHttpConnect(session.0, host.as_ptr(), port, 0))?;
-        let request = Handle::new(WinHttpOpenRequest(
+        let handle = Handle::new(WinHttpOpenRequest(
             server.0,
             method.as_ptr(),
             path.as_ptr(),
@@ -152,14 +247,14 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
         if !call.redirects {
             without |= WINHTTP_DISABLE_REDIRECTS;
         }
-        set_option(&request, WINHTTP_OPTION_DISABLE_FEATURE, without);
+        set_option(&handle, WINHTTP_OPTION_DISABLE_FEATURE, without);
         // As many as the other systems follow, and not 10.
-        set_option(&request, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, 20);
+        set_option(&handle, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, 20);
         for (name, value) in &call.headers {
             let line = wide(&format!("{name}: {value}"));
             let how = WINHTTP_ADDREQ_FLAG_ADD;
             check(WinHttpAddRequestHeaders(
-                request.0,
+                handle.0,
                 line.as_ptr(),
                 u32::MAX,
                 how,
@@ -167,38 +262,63 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
         }
         let length = u32::try_from(call.body.len())
             .map_err(|_| HttpProblem::Failed("The body is too large".to_owned()))?;
+        let (to, news) = mpsc::channel();
+        let mut request = Request {
+            handle: Some(handle),
+            room: vec![0; 64 << 10],
+            news,
+            to: Some(Box::new(to)),
+            until: until.and_then(|time| Instant::now().checked_add(time)),
+        };
+        // From here on, closing the handle is told, too.
+        let context = request.to.take().map_or(ptr::null_mut(), Box::into_raw) as usize;
+        set_context(request.handle(), context);
+        WinHttpSetStatusCallback(
+            request.handle().0,
+            Some(told),
+            WINHTTP_CALLBACK_FLAG_SENDREQUEST_COMPLETE
+                | WINHTTP_CALLBACK_FLAG_HEADERS_AVAILABLE
+                | WINHTTP_CALLBACK_FLAG_READ_COMPLETE
+                | WINHTTP_CALLBACK_FLAG_REQUEST_ERROR
+                // The bits are the same, and this one has no other name here.
+                | WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING,
+            0,
+        );
         check(WinHttpSendRequest(
-            request.0,
+            request.handle().0,
             ptr::null(),
             0,
             call.body.as_ptr().cast(),
             length,
             length,
-            0,
+            context,
         ))?;
-        limit(&request, start, call.timeout)?;
-        check(WinHttpReceiveResponse(request.0, ptr::null_mut()))?;
-        let mut reply = Reply {
-            status: status(&request)?,
-            headers: headers(&request)?,
+        if request.wait(taker)?.is_none() {
+            return Ok(());
+        }
+        check(WinHttpReceiveResponse(request.handle().0, ptr::null_mut()))?;
+        if request.wait(taker)?.is_none() {
+            return Ok(());
+        }
+        taker.head(Reply {
+            status: status(request.handle())?,
+            headers: headers(request.handle())?,
             body: Vec::new(),
-            url: address(&request)?,
-        };
+            url: address(request.handle())?,
+        });
         loop {
-            limit(&request, start, call.timeout)?;
-            if dropped.is() {
-                return Err(HttpProblem::Failed("not needed any more".to_owned()));
-            }
-            const MOST: usize = 64 << 10;
-            let before = reply.body.len();
-            reply.body.reserve(MOST);
-            let mut count = 0;
-            let to = reply.body.as_mut_ptr().add(before).cast();
-            check(WinHttpReadData(request.0, to, MOST as u32, &raw mut count))?;
-            reply.body.set_len(before + count as usize);
-            if count == 0 || reply.body.len() >= call.most {
-                reply.body.truncate(call.most);
-                return Ok(reply);
+            let (room, most) = (request.room.as_mut_ptr(), request.room.len() as u32);
+            check(WinHttpReadData(
+                request.handle().0,
+                room.cast(),
+                most,
+                ptr::null_mut(),
+            ))?;
+            let Some(News::Read(count)) = request.wait(taker)? else {
+                return Ok(());
+            };
+            if count == 0 || !taker.part(&request.room[..count]) {
+                return Ok(());
             }
         }
     }

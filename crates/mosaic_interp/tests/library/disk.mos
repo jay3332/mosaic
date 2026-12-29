@@ -104,6 +104,15 @@ component Uses {
       "both",
       (await files.read("x/copy/b/one.txt")).or("?") + (await files.read("x/moved/one.txt")).or("?"),
     )
+    say("nothing over something", done(await files.move("nothing", "other.txt", overwrite: true)))
+    say("over a folder", done(await files.move("other.txt", "x", overwrite: true)))
+    say("a folder over a file", done(await files.move("x", "other.txt", overwrite: true)))
+    say("over itself", done(await files.move("other.txt", "other.txt", overwrite: true)))
+    let _ = await files.write("newer.txt", "3")
+    say("over a file", done(await files.move("newer.txt", "other.txt", overwrite: true)))
+    say("then", (await files.read("other.txt")).or("?"))
+    say("over nothing", done(await files.move("other.txt", "newer.txt", overwrite: true)))
+    say("both", inside(await files.entries(".")))
     say("a similar name", done(await files.copy("x/moved", "x/moved2")))
     say("remove", done(await files.remove("x/moved/one.txt")))
     say("its folder", inside(await files.entries("x/moved")))

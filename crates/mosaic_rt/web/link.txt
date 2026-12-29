@@ -29,4 +29,5 @@ stack-size=1048576
 --export=mos_page_drop
 --export=mos_page_reply
 --export=mos_page_no_reply
+--export=mos_page_part
 --export=mos_page_picture

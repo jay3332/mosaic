@@ -43,26 +43,29 @@ const firstBytes = async (answer, most) => {
   for (const part of parts) all.set(part.subarray(0, most - at), at), at += part.length;
   return all;
 };
-/** `http.exchange`: bytes for bytes, with any status. Cases of the std's `HttpError`: 0 offline, 1 timeout, 3 failed */
+/** Sends a request of `http`, bytes for bytes. */
+export const askServer = async (request, signal) => fetch(request.$url, {
+  method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method],
+  headers: [...request.$headers],
+  body: request.$body.length ? request.$body : undefined,
+  redirect: request.$redirects ? 'follow' : 'manual',
+  signal,
+});
+/** An answer with any status. Of one that leads elsewhere and isn't followed, a page is told nothing: its status is 0. */
+export const received = (answer, body) => ({ $status: answer.status, $headers: new Map(answer.headers), $body: body, $url: answer.url, $took: 0 });
+/** Cases of the std's `HttpError`: 0 offline, 1 timeout, 3 failed */
+export const whyNoAnswer = error => error.name === 'TimeoutError' ? { _tag: 1 } : navigator.onLine ? { _tag: 3, _0: error.message } : { _tag: 0 };
+/** `http.exchange` */
 export function* send(request) {
   const abort = new AbortController, read = async () => {
-    const answer = await fetch(request.$url, {
-      method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method],
-      headers: [...request.$headers],
-      body: request.$body.length ? request.$body : undefined,
-      redirect: request.$redirects ? 'follow' : 'manual',
-      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(Math.min(Math.max(request.$timeout, 0), 4294967295))]),
-    });
-    return [answer, await firstBytes(answer, request.$most)];
+    const answer = await askServer(request, AbortSignal.any([abort.signal, AbortSignal.timeout(Math.min(Math.max(request.$timeout, 0), 4294967295))]));
+    return received(answer, await firstBytes(answer, request.$most));
   };
-  const { _tag: failed, _0: value } = yield wait(done => {
+  const { _tag, _0: value } = yield wait(done => {
     read().then(value => done({ _tag: 0, _0: value }), error => done({ _tag: 1, _0: error }));
     return () => abort.abort();
   });
-  if (failed) return { _tag: 1, _0: value.name === 'TimeoutError' ? { _tag: 1 } : navigator.onLine ? { _tag: 3, _0: value.message } : { _tag: 0 } };
-  const [answer, body] = value;
-  // Of an answer that leads elsewhere and isn't followed, a page is told nothing: its status is 0.
-  return { _tag: 0, _0: { $status: answer.status, $headers: new Map(answer.headers), $body: body, $url: answer.url, $took: 0 } };
+  return { _tag, _0: _tag ? whyNoAnswer(value) : value };
 }
 
 // `storage`. What is written goes to the browser once for many changes in a row: after the event, when something is read, or when the page is left. Nobody can
@@ -225,12 +228,12 @@ export function* writeFile(path, data, overwrite) {
     });
   });
 }
-export const removeFile = path => withFile(path, false, async (folder, name) => {
-  // Not a whole folder: that could be one that the person has chosen.
+export const removeFile = path => withFile(path, false, (folder, name) => navigator.locks.request('new files', async () => {
+  // Not a whole folder: that could be one that the person has chosen. What is still written to this file comes first.
   await folder.getFileHandle(name);
   await folder.removeEntry(name);
   wroteFile(path);
-});
+}));
 /** Hands a file to the user, who gets it in the folder for downloads or is asked where to put it. The page isn't told. */
 export const saveFile = (name, data, type = 'application/octet-stream') => {
   const link = document.createElement('a');
