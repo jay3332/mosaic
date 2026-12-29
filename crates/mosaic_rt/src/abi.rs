@@ -509,6 +509,14 @@ pub struct ScrollPosition {
     pub align: u8,
 }
 
+/// `mos_pull`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Pull {
+    pub distance: f64,
+    pub let_go: bool,
+}
+
 /// `mos_drop_item`: a text, or a file with name and data.
 #[repr(C)]
 pub struct DropItem {

@@ -362,6 +362,10 @@ export intrinsic component Scroll {
   property position: ScrollPosition = .start
   /// It has moved, whoever did that, or what is visible or inside has another size. `position.at_end` and `position.progress` say how far it is.
   event change?(position: ScrollPosition)
+  /// A finger pulls it down beyond its start, as people do to get what is new, or lets go of it there. If the finger is taken away, as by a call, that is a
+  /// `let_go` with a `distance` of `0px`. With this, a content that is shorter than
+  /// the `Scroll` can be pulled too. A mouse, a wheel and keys can't do it, so what it starts needs another way as well, such as a button.
+  event pull?(pull: Pull)
 }
 
 /// Text. Strings in a children block become this.

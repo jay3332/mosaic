@@ -750,6 +750,10 @@ fn describe(data: &EventData) -> String {
         EventData::Key(key) if key.text.is_empty() => format!("{:?}", key.named),
         EventData::Key(key) => format!("{:?}", key.text),
         EventData::Size(size) => format!("{} x {}", size.width, size.height),
+        EventData::Pull { distance, let_go } => {
+            let end = if *let_go { " and let go" } else { "" };
+            format!("by {distance}{end}")
+        }
         EventData::Scroll { offset, .. } => format!("to {}, {}", offset.x, offset.y),
         EventData::Drop(items) => format!("{} items", items.len()),
         EventData::Carried(_) => "what a view carries".to_owned(),

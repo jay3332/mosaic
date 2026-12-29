@@ -5,6 +5,9 @@ import { canScroll, chain, isHere, isMirrored, press } from './event.js';
 import { frontLayer, layerOf } from './layer.js';
 import { elementsOf, entering, lessMotion, seen } from './motion.js';
 
+/** How much of a pull beyond the start can be seen at first. The further, the less. The same as in the scene. */
+const GIVES = 0.55;
+
 /** The std's `ScrollPosition` */
 export const scrollPosition = el => ({
   $offset: { $x: Math.abs(el.scrollLeft), $y: el.scrollTop },
@@ -29,6 +32,61 @@ export const onScroll = (el, f) => {
     tell((f, place) => f(place));
   }]);
   onGrowth(el, () => tell(turnInFrame));
+};
+/**
+ * `pull`: a finger pulls `el` down beyond its start. What is inside goes along with some of that, as in `pull_for` of the scene. Browsers do this in different
+ * ways or not at all, so theirs is off here.
+ */
+export const onPull = (el, f) => {
+  // `start` is where the finger was when there was nothing left to scroll. Without one, this isn't about pulling.
+  let start, from, ours, by = 0, moves = [];
+  const say = (distance, letGo) => turn(f, { $distance: distance, $let_go: letGo });
+  const show = to => {
+    by = to;
+    if (!moves.length) moves = [...el.children].map(n => {
+      const move = n.animate({ transform: ['none', 'translateY(9999px)'] }, { duration: 9999, fill: 'both', composite: 'add' });
+      move.pause();
+      return move;
+    });
+    moves.forEach(move => { move.currentTime = to });
+  };
+  const end = counts => {
+    const was = by;
+    moves.forEach(move => {
+      const n = move.effect.target;
+      move.cancel();
+      if (was && !lessMotion()) n.animate({ transform: [`translateY(${was}px)`, 'none'] }, { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)', composite: 'add' });
+    });
+    moves = [], by = 0, start = ours = undefined;
+    if (was) say(counts ? was : 0, true);
+  };
+  const isFree = target => {
+    for (let n = target; n !== el; n = n.parentElement) if (!n || n.scrollTop > 0 || n.hasAttribute('data-held')) return false;
+    return !el.hasAttribute('data-held');
+  };
+  el.style.overscrollBehaviorY = 'none';
+  el.addEventListener('touchstart', e => {
+    const { clientX: x, clientY: y } = e.touches[0];
+    if (e.touches.length > 1) return;
+    from = [x, y];
+    // A finger is never quite still.
+    start = el.scrollTop > 0 ? undefined : y + 10;
+  }, { passive: true });
+  el.addEventListener('touchmove', e => {
+    const { clientX: x, clientY: y } = e.touches[0];
+    if (!from || e.defaultPrevented && !ours || !ours && !isFree(e.target)) return;
+    if (!ours && el.scrollTop > 0) return start = undefined;
+    start ??= y;
+    const beyond = y - start;
+    if (!by && !ours && (beyond <= 0 || Math.abs(x - from[0]) > y - from[1])) return;
+    if (e.cancelable) e.preventDefault(), ours = true;
+    // Once the browser has left it to this, it doesn't scroll any more.
+    if (ours && beyond < 0) el.scrollTop = -beyond;
+    const view = el.clientHeight, to = beyond > 0 ? view * (1 - 1 / (beyond * GIVES / view + 1)) : 0;
+    if (to !== by) show(to), say(to, false);
+  }, { passive: false });
+  el.addEventListener('touchend', e => { if (!e.touches.length) end(true) });
+  el.addEventListener('touchcancel', () => end(false));
 };
 /** Calls `f` when an element that scrolls, or something directly in it, has another size. Where the content scrolls itself, there can be new children. Gives a function that ends it. */
 export const onGrowth = (el, f) => {
