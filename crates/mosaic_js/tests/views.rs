@@ -229,11 +229,11 @@ const EXACT: &[&str] = &[
     "padding counts, and the columns of a grid don't",
     "what is as high as its content gets nothing from what goes by its height",
     "a link with the focus is scrolled into sight",
-    "limits of a child count more than the height that a layout gives",
     "moves a card with the keyboard, and takes it back",
     "drags a card between two others in another column",
     "a card goes to the end when it is let go below the others",
     "taking back that a card was moved keeps what came after it",
+    "limits of a child count more than the height that a layout gives",
 ];
 
 /// The same without a browser, where nothing has an exact place and nothing moves.

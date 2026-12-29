@@ -39,6 +39,9 @@ parts! {
     LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING BACK TITLE STATE CUT LATE RELEASE CARRY DEV
 }
 
+// Each has a bit in `Parts`.
+const _: () = assert!(Part::ALL.len() <= u128::BITS as usize);
+
 /// Parts that follow from others.
 const FOLLOW: &[(Part, &[Part])] = {
     use Part::*;
@@ -132,9 +135,9 @@ const NEEDS: &[(&str, Part)] = {
 /// A set of [`Part`]s.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Parts {
-    all: u64,
+    all: u128,
     /// Those that don't only follow from others.
-    asked: u64,
+    asked: u128,
 }
 
 impl Parts {
@@ -151,7 +154,7 @@ impl Parts {
 
     /// Adds one and those that follow from it.
     pub fn add(&mut self, part: Part) {
-        self.asked |= 1 << part as u64;
+        self.asked |= 1 << part as u32;
         self.follow(part);
     }
 
@@ -159,7 +162,7 @@ impl Parts {
         if self.has(part) {
             return;
         }
-        self.all |= 1 << part as u64;
+        self.all |= 1 << part as u32;
         for (from, to) in FOLLOW {
             if *from == part {
                 for part in *to {
@@ -171,14 +174,14 @@ impl Parts {
 
     /// Whether it is one of them.
     pub const fn has(self, part: Part) -> bool {
-        self.all & 1 << part as u64 != 0
+        self.all & 1 << part as u32 != 0
     }
 
     /// Those that are still there when nobody asks for some of them.
     fn without(self, is_out: &dyn Fn(&str) -> bool) -> Self {
         let mut parts = Self::default();
         for part in Part::ALL {
-            if self.asked & 1 << *part as u64 != 0 && !is_out(part.name()) {
+            if self.asked & 1 << *part as u32 != 0 && !is_out(part.name()) {
                 parts.add(*part);
             }
         }
