@@ -302,7 +302,7 @@ static int32_t f_steps_2_call(const struct Fn_int_int_data *fn, int32_t x) {
   return mos_rem_i32(mos_add_i32(mos_mul_i32(x, 31, MOS_AT(0, 116)), self->i, MOS_AT(0, 116)), 1000003, MOS_AT(0, 116));
 }
 #line 305 "compute.c"
-static const mos_fn_kind f_steps_2_kind = {sizeof(f_steps_2), NULL, NULL};
+static const mos_fn_kind f_steps_2_kind = {sizeof(f_steps_2), NULL, NULL MOS_FN_MARK(NULL)};
 static List_Fn_int_int f_steps(int32_t count) {
 #line 116 "examples/compute.mos"
   List_Fn_int_int out = List_Fn_int_int_new(count > 0 ? (uint32_t)count : 0);
