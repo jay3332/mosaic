@@ -1,7 +1,7 @@
 # Bodies of requests and answers
 
 Status: working
-Updated: 2026-12-29 18:48 UTC
+Updated: 2026-12-29 19:31 UTC
 Paths: std/core/services.mos (`Body`, `Request`, `Response`, `http`), `http.exchange` in mosaic_interp, mosaic_tools, mosaic_c, mosaic_rt and mosaic_js, `body/sent.rs` in mosaic_check, docs/design/cores.md section 10, chapter 15 of `spec`
 
 The first half of step 8 of [cores.md](../../design/cores.md#10-http).
@@ -48,6 +48,8 @@ The state after the review, with the command of Tool run 52483932391 (`5f61307da
 - `bodies.mos` and `elsewhere.mos` give all of their 48 and 15 lines.
 - The reviewer's 28 requests, and an answer of 58 kB that is 60 MB: numbers 2, 3, 4, 5, 6, 8 and 10 are gone, by what the program prints and what the server has seen.
 - With an older command, numbers 2, 3, 4, 5, 6 and 10 each give other lines than the two programs want, so the tests fail without the repairs.
+
+Try 52594448742 (`aba85618c`, `mosaic_check mosaic_bind`): passed, without writing expected texts anew.
 
 Try 52588437632 (`c263bf6fd`, `mosaic_rt` on macOS): passed.
 
