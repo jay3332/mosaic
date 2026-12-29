@@ -1,7 +1,7 @@
 # Saying something without showing it, full screen, and messages at a time
 
 Status: working
-Updated: 2026-12-29 22:20 UTC
+Updated: 2026-12-29 22:05 UTC
 Paths: `std/core/services.mos` (`window`, `notifications`), `std/core/test.mos`, `crates/mosaic_shell`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_interp`, `crates/mosaic_preview`, `crates/mosaic_js`, `crates/mosaic_scene/src/access`, `crates/mosaic_bundle` (Android), chapters 15, 19 and 20
 
 Numbers 16, 17 and 5 of [*What is still missing*](../../design/additions.md#what-is-still-missing). `MOS_INTERFACE` is 37 here. This is the plan, and *Done* says what is built.
@@ -143,6 +143,8 @@ At 3381e01c3:
 - *Try* 52612496423 (`mosaic_js`, `mosaic_tools`, `mosaic_cli`, `mosaic_mcp`, `mosaic_check`, `mosaic_bind`, `mosaic_lsp`, `mosaic_play`, `mosaic_preview`): everything passed but two tests about the words of `mosaic docs`. Clippy found nothing.
 - *Try* 52608143496 (`mosaic_c`, `mosaic_interp`, `mosaic_ir`, `mosaic_bundle`, `mosaic_fuzz`, `mosaic_prove` and more) was cancelled after 60 minutes. `mosaic_interp`, `mosaic_ir` and `mosaic_bundle` passed. In `mosaic_c`, `full.mos` failed with two windows. The test of the examples in `mosaic_prove` didn't end, because of `stack`. `mosaic_rt`, `mosaic_scene` and `mosaic_shell` were compiled, and their tests didn't run.
 - The programs in chapters 9, 10 and 14 of the guide pass `docs/guide/check.py`, and the examples for agents pass `skills/check.py`.
+
+The page tests (`crates/mosaic_js/runtime/tests/*.page.js`) have not run in a browser.
 
 Repaired in 81e04cdb9, which no run has compiled yet:
 
