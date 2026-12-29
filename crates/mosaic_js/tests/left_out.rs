@@ -630,7 +630,7 @@ fn only_what_carries_has_the_code_for_it() {
         build(&source)
     };
     let files = shown(
-        "Column(on drop(files: List<DropItem>) => open = files.length > 0) {\n for name in names { Row(focusable: true, on click => open = !open) { name } }\n }",
+        "Column(on drop(files: List<DropItem>) => open = !files.is_empty) {\n for name in names { Row(focusable: true, on click => open = !open) { name } }\n }",
     );
     for name in ["carrying", "takes", "noteItems", "carries"] {
         assert!(!has(&files, name), "{name}");

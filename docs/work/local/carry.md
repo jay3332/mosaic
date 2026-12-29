@@ -4,7 +4,7 @@ Status: working
 Updated: 2026-12-28 23:50 UTC
 Paths: `docs/design/additions.md` (section 12), `std/core/{views,collections,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_abi`, `crates/mosaic_syntax`, `crates/mosaic_check`, `crates/mosaic_ir/src/carry.rs`, `crates/mosaic_scene/src/input/carry.rs`, `crates/mosaic_interp/src/runtime/carry.rs`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_js`, `crates/mosaic_fuzz`, and the specification
 
-The work has four steps. The first two are built: the checker, the scene and the interpreter are complete. JavaScript, C and the terminal come next.
+The work has four steps. Built are the checker, the scene, the interpreter and pages. C comes next, then step 4.
 
 ## Done
 
@@ -12,7 +12,7 @@ The work has four steps. The first two are built: the checker, the scene and the
 - **`List.place`** in place of `List.move`.
 - **The scene**, with mouse, pen and finger: rules 1 to 16.
 - **The interpreter**: values, items, keys, conditions, and the view that takes over.
-- **Tests of programs**: `found.drag(to: other)` and `found.drop(items)`. JavaScript has `to`, and not `drop` yet.
+- **Tests of programs**: `found.drag(to: other)` and `found.drop(items)`.
 - Files over a view make it `targeted`, no longer `hovered`.
 - **Without a button** (step 2): Alt with an arrow, Enter, Space or a click on a grip, and `AssistAction::Move`. Keys go through the places and targets, a mouse moves it too, a press or a tap puts it down. `carry/kept.rs`
 - **The focus** of a view with `carry`, or of its grip.
@@ -22,6 +22,7 @@ The work has four steps. The first two are built: the checker, the scene and the
 - **What is said** on the way: `Scene::announced`, `AccessUpdate::said`, a live element for AccessKit, and `view.announced` in tests.
 - **`Grip`** in `std/ui/buttons.mos`.
 - **Tests press at a place** (additions, 40): `found.click(at:)`, `found.context_menu(at:)` and `view.press_text("t", Modifiers(alt: true))`, in the interpreter, in JavaScript and in C. In a view that runs from right to left, `x: 0px` is its right edge, which is already outside of it.
+- **Pages**: `runtime/src/carry.js` does there what the scene does, with the same rules. A page has it only if one of its views carries something, and one that only takes files has nothing of it either.
 
 **Where the design doesn't fit what is built, and what was decided**
 
@@ -41,12 +42,15 @@ The work has four steps. The first two are built: the checker, the scene and the
 - *Lists are never carried*, until several things can be.
 - *One thing at a time.* A second finger, or a key while the mouse carries something, picks nothing up. What it presses doesn't get the focus either: by rule 16 that would end carrying, which is meant for the program.
 - While something is carried, scrolls are painted anew and don't move their pixels.
+- *On pages*, a target that is turned or scaled counts with the box around it.
+- *On pages*, a view on its way is a popover, so no container cuts it. It stays in its place in the document, as the same element with its state and its focus.
 
 ## Missing
 
+- The hidden button "Move" for assistive technology on pages, which the design has beside a view without a `Grip`. A `Grip` does the same.
 - `AssistAction::Move` isn't offered to the assistive technology of the systems: its name there would need a word in the language of the program. Pressing a grip does the same everywhere. A view with `carry` that has neither a role nor a label isn't an item for assistive technology.
-- Step 3: JavaScript, C, terminal. Until then, their programs compile, and nothing is picked up.
-- Step 4: `move` of `Table` and `Tree`, the board, guide and skill. The skill still shows `on drop(items)` without a type.
+- Step 3: C. Until then, its programs compile, and nothing is picked up. A terminal has the same scene, so the interpreter should carry there already. Nothing has tested that yet.
+- Step 4: `move` of `Table` and `Tree`, the board, guide and skill.
 
 ## How it was tested
 
