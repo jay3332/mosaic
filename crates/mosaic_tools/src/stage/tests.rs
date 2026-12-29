@@ -292,6 +292,26 @@ component Wrong {
     assert_eq!(stop.place.unwrap().from.0, 3);
 }
 
+#[test]
+fn one_of_several_views_has_a_number() {
+    let small = workspace(&[(
+        "main.mos",
+        "\
+component Twice {
+  state n = 0
+  Button(\"Save\", on click => n = 1)
+  Button(\"Save\", on click => n = 2)
+  Text(\"$n\")
+}
+",
+    )]);
+    let text = refused(&small, "Twice", &[("after", "click button \"Save\"")]);
+    assert!(text.contains("there are 2 views where one"), "{text}");
+    assert!(text.contains("`button \"Save\" 2`"), "{text}");
+    let mut stage = open_one(&small, "Twice", &[("after", "click button \"Save\" 2")]);
+    assert!(words(&mut stage).contains("\"2\""), "{}", words(&mut stage));
+}
+
 const PEOPLE: &str = "\
 export struct Person { name: string, age: int }
 export component Row1 {
