@@ -68,12 +68,13 @@ const checks = {
   },
   /** Moved, taken out, and put in again. */
   async life(open) {
-    const p = await open('<div id=other></div><book-list id=list></book-list>'), clicks = () => p.evaluate(() => list.shadowRoot.getElementById('clicks')?.textContent);
-    await p.evaluate(() => { list.books = [{ name: 'Emma' }] });
+    const p = await open('<div id=other></div><book-list id=list></book-list>'), clicks = () => p.evaluate(() => kept.shadowRoot.getElementById('clicks')?.textContent);
+    // An element that is taken out is no name of the window anymore.
+    await p.evaluate(() => { globalThis.kept = list; list.books = [{ name: 'Emma' }] });
     await p.locator('#list button').first().click();
-    await p.evaluate(() => other.append(list)), same(await clicks(), 'clicks 1');
-    await p.evaluate(() => { list.remove(), document.body.append(list) }), same(await clicks(), 'clicks 1');
-    same(await p.evaluate(async () => { globalThis.kept = list; list.remove(); await null; await null; return kept.shadowRoot.querySelector('m-body').childNodes.length }), 0);
+    await p.evaluate(() => other.append(kept)), same(await clicks(), 'clicks 1');
+    await p.evaluate(() => { kept.remove(), document.body.append(kept) }), same(await clicks(), 'clicks 1');
+    same(await p.evaluate(async () => { kept.remove(); await null; await null; return kept.shadowRoot.querySelector('m-body').childNodes.length }), 0);
     await p.evaluate(() => { document.body.append(kept) }), same([await clicks(), await p.locator('#list button').first().textContent()], ['clicks 0', 'Emma 0']);
   },
   /** A press that ends outside is no click, and leaves nothing pressed. */
@@ -121,6 +122,13 @@ const checks = {
     await p.evaluate(() => { document.documentElement.style.colorScheme = 'light dark' });
     await p.waitForFunction(() => one.shadowRoot.querySelector('m-body').dataset.dark === '1');
     assert.notStrictEqual((await ground(p))[1], color), assert.notStrictEqual((await ground(p))[1], light);
+    // A tag in the page says it too.
+    await p.evaluate(() => { document.documentElement.style.colorScheme = '', document.head.insertAdjacentHTML('beforeend', '<meta name=color-scheme content=dark>') });
+    same((await ground(p))[0], '1');
+    await p.evaluate(() => { document.querySelector('meta[name=color-scheme]').content = 'light' });
+    await p.waitForFunction(() => one.shadowRoot.querySelector('m-body').dataset.dark === '0');
+    await p.evaluate(() => { document.querySelector('meta[name=color-scheme]').content = 'light dark' });
+    await p.waitForFunction(() => one.shadowRoot.querySelector('m-body').dataset.dark === '1');
     await p.emulateMedia({ colorScheme: 'light' }), await p.waitForFunction(() => one.shadowRoot.querySelector('m-body').dataset.dark === '0');
     same(await ground(p), ['0', color]);
   },

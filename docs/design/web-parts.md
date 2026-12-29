@@ -147,7 +147,7 @@ Values cross as for `extern js`: the table in [Values across the border](../../s
 - **Slots.** Children of the page inherit from the slot, so they would get `white-space: pre-wrap` of Mosaic. The slot sets `white-space`, `text-align`, `overflow-wrap`, `cursor` and `user-select` back to what the browser has. Font and color stay those of Mosaic: a text on a dark card has to be light.
 - **One sheet for all.** `new CSSStyleSheet()` is made once and put into `adoptedStyleSheets` of each root ([Chrome 73, Firefox 101, Safari 16.4](https://web.dev/articles/constructable-stylesheets)). The styles are a text in `index.js`.
 - **Fonts.** `@font-face` in shadow roots is not reliable ([interop](https://wiki.csswg.org/spec/css-scoping)). The bundle adds its fonts with `document.fonts.add(new FontFace(…))`, under names that begin with that of the package.
-- **Dark mode.** Dark text on a dark page is the worst that can happen here. A part doesn't ask the system, as a window does, but the page: `color-scheme` as it is computed for the element. `dark` is dark, `light dark` follows the system, everything else is light. The runtime sets `data-dark` on `m-body`, for which `sets_dark` in `css/theme.rs` writes the rules already. Attributes `theme="dark"` and `theme="light"` win, for pages that don't use `color-scheme`. The ground of a part is transparent, unlike that of a window.
+- **Dark mode.** Dark text on a dark page is the worst that can happen here. A part doesn't ask the system, as a window does, but the page: `color-scheme` as it is computed for the element. `dark` is dark, `light dark` follows the system, everything else is light. A page can also say it with `<meta name="color-scheme">`. Then the computed value is `normal` in all engines, so the runtime reads the tag as well. The runtime sets `data-dark` on `m-body`, for which `sets_dark` in `css/theme.rs` writes the rules already. Attributes `theme="dark"` and `theme="light"` win, for pages that don't use `color-scheme`. The ground of a part is transparent, unlike that of a window.
 - **Focus.** `document.activeElement` is the element, and the view inside is `shadowRoot.activeElement`. `delegatesFocus` isn't used: a click on any text would give the focus to the first field. The class has its own `focus()`.
 - **Labels.** A `<label for>` or `aria-labelledby` of the page can't reach a view inside. A field in Mosaic has a `label` of its own. [Reference targets](https://groups.google.com/a/chromium.org/g/blink-dev/c/eBx3sXIfJnw) are meant for this. Chromium intended to ship them in 2026, and I found no proof that any browser has.
 - **Forms.** `FormData` and `form.submit()` don't see fields in a shadow root. A component with a property `value` and an event `change` becomes a field itself: `static formAssociated = true` and `setFormValue`, in [all browsers since March 2023](https://developer.mozilla.org/docs/Web/API/ElementInternals/setFormValue). It has a `name`, takes part in `reset` and is disabled by a `<fieldset>`. That is step 5.
@@ -316,9 +316,19 @@ Lines are estimates from the size of similar code, with tests apart.
 
 ## 10 Not known
 
-- Nothing here ran in a browser. Step 1 should begin by trying three things in all engines: listeners on the root with a captured pointer, `popover` in a root with a wall, and `all: initial` with the generated sheet.
+**Tried before step 1**, with a page by hand in Chromium 161, Firefox 162 and WebKit 27.2. All three do the same, and what this document says holds:
+
+- Without a captured pointer, a press that begins in a part and ends outside gives the root no `pointerup`, only the document hears it. With one, the root hears everything until the end.
+- When the pointer or the focus goes from one view to another in the same root, `relatedTarget` is that view. When it leaves, it is the element of the page.
+- `popover` in a root is above a page that clips, moves and contains the element, and a wall under it takes the presses of the whole page.
+- A `Content-Security-Policy` of `style-src 'self'` leaves the sheet of a root alone.
+- A part in an element with a height gets it, and one without is as high as its content.
+- The tag `<meta name="color-scheme">` doesn't show in the computed value of `<html>`. This document didn't know that.
+
+**Still not known:**
+
 - Whether screen readers say what appears in a live region inside of a shadow root. I found no test of it, neither for nor against.
-- Whether a strict `Content-Security-Policy` leaves sheets alone that a script makes. Only a guide by third parties says so. With `require-trusted-types-for`, `innerHTML` in `template` needs a policy of its own.
+- With `require-trusted-types-for`, `innerHTML` in `template` needs a policy of its own.
 - How long a page needs for a thousand instances, and how much memory.
 - How a part does in Svelte if its script comes after Svelte has made the element. Svelte sets fields that the element has, and otherwise [attributes](https://github.com/sveltejs/svelte/blob/main/packages/svelte/src/internal/client/dom/elements/attributes.js), which can't hold lists.
 

@@ -62,11 +62,19 @@ export const listenToPage = how => {
   globalThis[how]('load', lookAtPage);
   (guests._system ||= matchMedia('(prefers-color-scheme:dark)'))[how]('change', lookAtPage);
   if (how === 'removeEventListener') guests._looks.disconnect();
-  else (guests._looks ||= new MutationObserver(lookAtPage)).observe(document.documentElement, { attributes: true });
+  else {
+    guests._looks ||= new MutationObserver(lookAtPage);
+    guests._looks.observe(document.documentElement, { attributes: true });
+    guests._looks.observe(document.head, { childList: true, subtree: true, attributeFilter: ['content'] });
+  }
 };
-/** Whether the page is dark, by its `color-scheme`. One that says nothing is light, whatever somebody has chosen for the system: that is how browsers show it. */
+/**
+ * Whether the page is dark, by its `color-scheme`, or by its `<meta name="color-scheme">`, of which `<html>` knows nothing. One that says nothing is light, whatever
+ * somebody has chosen for the system: that is how browsers show it.
+ */
 export const isPageDark = () => {
-  const scheme = getComputedStyle(document.documentElement).colorScheme;
+  let scheme = getComputedStyle(document.documentElement).colorScheme;
+  if (scheme === 'normal') scheme = document.querySelector('meta[name="color-scheme" i]')?.content ?? '';
   return /dark/.test(scheme) && (!/light/.test(scheme) || matchMedia('(prefers-color-scheme:dark)').matches);
 };
 export const lookAtPage = () => {

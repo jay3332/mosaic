@@ -140,7 +140,7 @@ Instead of opening a window, a program can send input itself and take the pictur
 - **Names.** `TrackRow` is `<track-row>`. A name with one word gets that of the package in front, because elements need a `-`. The property `is_new` is the field `isNew` and the attribute `is-new`, and the event `play_all` is `play-all`.
 - **Values.** Attributes say texts, numbers, `bool` and names of cases. Lists, structs and everything else go into the fields: `review.books = [{ name: "Emma" }]`. A wrong value in a field is a `TypeError`, and the old value stays; one in an attribute is an error in the console. The element is empty until each property without a default has a value.
 - **Events.** `e.detail` is the value of the event, `null` if it has none, and an object with the names if it has several. They don't bubble.
-- **Look.** Styles of the page don't get in, and yours don't get out. The page says where the element is and how wide, as for a `<div>`. It is dark if the page is, by `color-scheme` of `<html>`.
+- **Look.** Styles of the page don't get in, and yours don't get out. The page says where the element is and how wide, as for a `<div>`. It is dark if the page is, by `color-scheme` of `<html>` or by `<meta name="color-scheme">`.
 - **`title`** as an attribute also makes the small text of the browser under the pointer. Set the field if you don't want it: `review.title = "Emma"`.
 - **Taken out** of the page, the component ends, and its tasks with it. Put in again, it begins anew with the same values. Moved to another place, it goes on.
 - **If the program stops**, every element of the package gets an event `error` with `code` and `message` in its `detail`. The rest of the page goes on.

@@ -104,7 +104,7 @@ for (const engine of process.argv.slice(2)) {
     return taken(p);
   });
   await attempt('put elsewhere', async () => {
-    await p.evaluate(() => { document.body.prepend(two); heard.push('after prepend'); two.remove(); heard.push('after remove'); document.body.append(two) });
+    await p.evaluate(() => { globalThis.kept = two; document.body.prepend(kept); heard.push('after prepend'); kept.remove(); heard.push('after remove'); document.body.append(kept) });
     const moved = await p.evaluate(() => { if (!document.body.moveBefore) return ' no moveBefore'; heard.push('moveBefore'); document.body.moveBefore(two, one); return ' moveBefore' });
     return moved + await taken(p);
   });
@@ -112,7 +112,7 @@ for (const engine of process.argv.slice(2)) {
     await p.evaluate(() => { one.shadowRoot.getElementById('star1').focus(); heard.length = 0; one.shadowRoot.getElementById('star1').disabled = true });
     await p.waitForTimeout(100);
     const disabled = await taken(p);
-    await p.evaluate(() => { one.shadowRoot.getElementById('star2').focus(); heard.length = 0; one.remove(); document.body.prepend(one) });
+    await p.evaluate(() => { one.shadowRoot.getElementById('star2').focus(); heard.length = 0; const kept = one; kept.remove(); document.body.prepend(kept) });
     await p.waitForTimeout(100);
     return '\n  disabled' + disabled + '\n  removed' + await taken(p);
   });
