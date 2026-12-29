@@ -231,10 +231,7 @@ impl Read<'_> {
         // A layout or a drawing shows what it is given.
         let mut props = usage.props.iter();
         props.try_for_each(|(cell, value)| {
-            let is_view = matches!(
-                self.program.types.get(comp.cells[*cell].ty),
-                mosaic_ir::Ty::View
-            );
+            let is_view = self.program.types.get(comp.cells[*cell].ty).is_view();
             if is_view {
                 self.shown(scope, &value.expr)
             } else {

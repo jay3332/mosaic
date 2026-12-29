@@ -3,7 +3,7 @@
 //! For each node: a blur of what is behind it, shadows, background, shadows inside, border, content, children by `z`.
 //! The focus ring comes after the siblings. Layers come after everything else, each with its scrim.
 
-use mosaic_abi::{Blend, NodeKind, Overflow};
+use mosaic_abi::{Blend, Fit, NodeKind, Overflow};
 use mosaic_paint::{Affine, Border, Color, IRect, Layer, LineStyle, Painter, PlacedGlyph, RRect};
 use mosaic_text::{FontDb, Paragraph};
 
@@ -17,7 +17,7 @@ use crate::picture::{IconNode, ImageNode};
 use crate::place::{Place, overlap, thickness, to_px};
 use crate::present::RING;
 use crate::text::{Block, Ink, TextNode, TextPainter};
-use crate::{Scene, edit, input};
+use crate::{Picture, Scene, edit, input};
 
 /// Something left to do. The last one is next.
 enum Step {
@@ -366,7 +366,8 @@ impl Walk<'_> {
     /// Paints what only some kinds of nodes have.
     fn content(&mut self, node: &Node, place: Place, shape: &RRect, edges: IRect) {
         match &node.content {
-            Content::Input(_) | Content::Image(_) if !overlap(&edges, &self.clip) => {}
+            Content::Input(_) | Content::Image(_) | Content::Space(_)
+                if !overlap(&edges, &self.clip) => {}
             Content::Text(text) => self.text(node, text, place),
             Content::Input(input) => edit::paint(self, node, input, place, edges),
             Content::Image(image) => self.image(node, *image, shape),
@@ -382,6 +383,11 @@ impl Walk<'_> {
                     letters: None,
                 };
                 replay.draw(drawing, at);
+            }
+            Content::Space(space) => {
+                if let Some(picture) = space.picture() {
+                    self.space(node, picture, shape);
+                }
             }
             _ => {}
         }
@@ -489,6 +495,24 @@ impl Walk<'_> {
             self.filler
                 .picture(self.painter, picture, &inner, &area, image.fit, at);
         }
+    }
+
+    /// The picture of a scene in space covers the box inside of the border.
+    fn space(&mut self, node: &Node, picture: &Picture, shape: &RRect) {
+        let [top, right, bottom, left] = self.geometry.borders(node);
+        let inner = shape.inset(top, right, bottom, left);
+        let mut area = inner.rect;
+        // Where a view begins at a part of a pixel, its box can have one more or one less than the picture. That stays
+        // sharp then.
+        let (width, height) = (
+            area.left + picture.size.width,
+            area.top + picture.size.height,
+        );
+        if (area.right - width).abs() <= 1.0 && (area.bottom - height).abs() <= 1.0 {
+            (area.right, area.bottom) = (width, height);
+        }
+        self.filler
+            .picture(self.painter, picture, &inner, &area, Fit::Fill, (0.5, 0.5));
     }
 
     fn icon(&mut self, node: &Node, icon: &IconNode, place: Place) {
@@ -685,7 +709,7 @@ fn paints_once(node: &Node) -> bool {
     let border = look.has_border([b.top, b.end, b.bottom, b.start]);
     let content = match &node.content {
         Content::None | Content::Span(_) | Content::Lazy(_) => 0,
-        Content::Image(_) | Content::Icon(_) => 1,
+        Content::Image(_) | Content::Icon(_) | Content::Space(_) => 1,
         Content::Canvas(drawing) if drawing.is_only_pixels() => 1,
         Content::Text(text)
             if text.underline || text.strikethrough || text.selected.0 < text.selected.1 =>
@@ -695,7 +719,9 @@ fn paints_once(node: &Node) -> bool {
         Content::Text(_) if node.children.as_slice().is_empty() => 1,
         _ => 2,
     };
-    let children = !node.children.as_slice().is_empty() && node.kind != NodeKind::Text;
+    // Those of texts are parts of the text, and those of scenes in space are in the picture.
+    let children = !node.children.as_slice().is_empty()
+        && !matches!(node.kind, NodeKind::Text | NodeKind::SceneView);
     let background = match &look.background {
         crate::Fill::Color(c) => u32::from(c & 0xff != 0),
         crate::Fill::Paint(paint) => match &**paint {

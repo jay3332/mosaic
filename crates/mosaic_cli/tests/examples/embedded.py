@@ -37,8 +37,9 @@ def program(guide, system, out):
     folder = out / f"{system}-shop"
     shutil.rmtree(folder, ignore_errors=True)
     shutil.copytree(HERE / "embedded" / guide, folder)
-    for name, text in BLOCK.findall((ROOT / f"docs/guide/into-{'swiftui' if guide == 'swift' else guide}.md").read_text(encoding="utf-8")):
-        path = {"react/": "", "qt/": "", "swift/": "", "android/": "app/src/main/java/com/example/shop/"}
+    page = "swiftui" if guide in ("swift", "uikit") else guide
+    for name, text in BLOCK.findall((ROOT / f"docs/guide/into-{page}.md").read_text(encoding="utf-8")):
+        path = {"react/": "", "qt/": "", "swift/": "", "uikit/": "", "android/": "app/src/main/java/com/example/shop/"}
         prefix = next((prefix for prefix in path if name.startswith(prefix)), None)
         file = folder / (path[prefix] + name.removeprefix(prefix) if prefix else f"mosaic/{name}")
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -77,21 +78,56 @@ def swift(system, out):
     said = run("xcrun", "-sdk", sdk, "swiftc", "-parse-as-library", "-target", target, *sources, "-o", inside / "Shop")
     print(said, end="")
     if is_mac:
-        said = run(inside / "Shop", timeout=120)
+        look(system, run(inside / "Shop", timeout=120))
     else:
-        devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
-        phones = [phone["udid"] for name, all in sorted(devices.items(), reverse=True) if "iOS" in name for phone in all if "iPhone" in phone["name"]]
-        run("xcrun", "simctl", "bootstatus", phones[0], "-b")
-        run("xcrun", "simctl", "install", phones[0], app)
-        # It ends by itself, but its code isn't told.
-        said = run("xcrun", "simctl", "launch", "--console-pty", phones[0], "com.example.shop", timeout=180)
+        simulated(app, system)
+        uikit(out)
+
+
+def uikit(out):
+    """The same component without a page, in the view that is beside the library."""
+    folder = program("uikit", "uikit", out)
+    run("rustup", "target", "add", "aarch64-apple-ios", "aarch64-apple-ios-sim")
+    print(run(MOSAIC, "build", "mosaic", "--lib", "--target", "ios", "--out", "books", cwd=folder), end="")
+    framework = folder / "books/books.xcframework"
+    app = folder / "Shop.app"
+    app.mkdir()
+    shutil.copy(folder / "Info.plist", app)
+    sources = [folder / "books/MosaicView.swift", folder / "ReviewView.swift", folder / "Shop.swift"]
+    for sdk, target, place in (
+        ("iphoneos", "arm64-apple-ios15.0", "ios-arm64"),
+        ("iphonesimulator", "arm64-apple-ios15.0-simulator", "ios-arm64-simulator"),
+    ):
+        where = framework / place
+        command = ["xcrun", "-sdk", sdk, "swiftc", "-parse-as-library", "-target", target, "-I", where / "Headers", "-L", where, "-lbooks"]
+        print(run(*command, *sources, "-o", app / "Shop"), end="")
+    simulated(app, "uikit", out / "uikit.png")
+
+
+def simulated(app, name, picture=None):
+    """Runs an app in the simulator of a phone."""
+    devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
+    phones = [phone["udid"] for system, all in sorted(devices.items(), reverse=True) if "iOS" in system for phone in all if "iPhone" in phone["name"]]
+    run("xcrun", "simctl", "bootstatus", phones[0], "-b")
+    run("xcrun", "simctl", "install", phones[0], app)
+    # It ends by itself, but its code isn't told.
+    said = run("xcrun", "simctl", "launch", "--console-pty", phones[0], "com.example.shop", timeout=180)
+    if picture:
+        # The app has written it, because nothing is on the screen any more.
+        data = run("xcrun", "simctl", "get_app_container", phones[0], "com.example.shop", "data").strip()
+        shutil.copy(Path(data) / "Documents/shop.png", picture)
+    look(name, said)
+
+
+def look(name, said):
     print(said, end="")
     if "wrong" in said or "done" not in said:
-        sys.exit(f"the program on {system} doesn't do what it should")
+        sys.exit(f"the program for {name} doesn't do what it should")
 
 
 def android(out):
     folder = program("android", "android", out)
+    run("rustup", "target", "add", "aarch64-linux-android", "x86_64-linux-android")
     adb = Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb"
     # A version that the plugin for Android knows, whichever is installed.
     start = out / "gradle-start"

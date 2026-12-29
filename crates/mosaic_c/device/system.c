@@ -7,6 +7,18 @@
 
 double mos_time(void) { return board_ms(); }
 double mos_clock_now(void) { return board_ms(); } // no clock on the wall
+
+// SplitMix64. Without a seed of the board, only the time at which a number is asked for makes it another one after each start.
+static uint64_t chance;
+void mcu_random(uint32_t seed) { chance = (chance ^ seed) * UINT64_C(0xD1342543DE82EF95) + 1; }
+double mos_random_float(void) {
+  chance += UINT64_C(0x9E3779B97F4A7C15) + board_ms();
+  uint64_t z = chance;
+  z = (z ^ z >> 30) * UINT64_C(0xBF58476D1CE4E5B9);
+  z = (z ^ z >> 27) * UINT64_C(0x94D049BB133111EB);
+  return (double)((z ^ z >> 31) >> 11) / 9007199254740992.0;
+}
+
 void mos_window_set_title(mos_node inside, mos_str title) { MOS_UNUSED(inside), MOS_UNUSED(title); }
 mos_str mos_system_platform(void) { return mos_str_ascii("device", 6); }
 mos_str mos_system_language(void) { return mos_str_ascii("en", 2); }

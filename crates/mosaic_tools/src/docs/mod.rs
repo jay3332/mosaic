@@ -11,7 +11,7 @@ mod words;
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{FileId, SourceMap};
-use mosaic_check::{Project, Reach};
+use mosaic_check::{Project, Reach, reach};
 
 use crate::answer::Failure;
 use crate::declarations::{Declaration, Kind, Part, PartKind, declarations, first_sentence};
@@ -42,6 +42,8 @@ pub struct Page {
     pub name: String,
     /// The package that it is from. `None` is the standard library.
     pub package: Option<String>,
+    /// The module of the library that has to be imported for it: `scene3d`.
+    pub import: Option<&'static str>,
     /// Whether each target implements it: `Row`, `Text`, `Layer`, and `View` for what all views take.
     pub is_built_in: bool,
     /// What has this name.
@@ -157,11 +159,13 @@ impl<'a> Library<'a> {
                 Some(_) => "",
             };
             let name_in_std = name_in_std.replace('/', ".");
-            let reach = mosaic_check::reach(&name_in_std);
-            // The members of `asset` have pages, though they are in a module that nobody can import.
-            if reach == Reach::Inside && prefix(path).is_none() {
-                continue;
-            }
+            let import = match reach(&name_in_std) {
+                Reach::Everywhere => None,
+                Reach::Import(name) => Some(name),
+                // The members of `asset` have pages, though they are in a module that nobody can import.
+                Reach::Inside if prefix(path).is_some() => None,
+                Reach::Inside => continue,
+            };
             let is_open = package.as_ref().is_some_and(|(is_open, _)| *is_open);
             let module = &project.parsed(file).module;
             let all = declarations(project.sources(), file, module);
@@ -212,11 +216,7 @@ impl<'a> Library<'a> {
                     {
                         found.docs = docs.trim_end().to_owned();
                     }
-                    let before = match reach {
-                        Reach::Import(name) => Some(name),
-                        _ => prefix(path),
-                    };
-                    if let Some(before) = before
+                    if let Some(before) = import.or(prefix(path))
                         && found.kind == Kind::Func
                     {
                         let name = format!("{before}.{}", found.name);
@@ -226,7 +226,7 @@ impl<'a> Library<'a> {
                 }
                 let is_built_in = package.is_none() && path == "std/ui/views.mos";
                 let package = package.as_ref().map(|(_, name)| name.as_str());
-                library.add(found, package, is_built_in);
+                library.add(found, package, import, is_built_in);
             }
         }
         library.describe();
@@ -258,16 +258,22 @@ impl<'a> Library<'a> {
         );
     }
 
-    fn add(&mut self, found: Declaration, package: Option<&str>, is_built_in: bool) {
-        let same = self
-            .pages
-            .iter_mut()
-            .find(|page| page.name == found.name && page.package.as_deref() == package);
+    fn add(
+        &mut self,
+        found: Declaration,
+        package: Option<&str>,
+        import: Option<&'static str>,
+        is_built_in: bool,
+    ) {
+        let same = self.pages.iter_mut().find(|page| {
+            page.name == found.name && page.package.as_deref() == package && page.import == import
+        });
         match same {
             Some(page) => page.declarations.push(found),
             None => self.pages.push(Page {
                 name: found.name.clone(),
                 package: package.map(str::to_owned),
+                import,
                 is_built_in,
                 declarations: vec![found],
             }),
@@ -588,8 +594,13 @@ impl<'a> Library<'a> {
             }
         }
         let mut known = self.known_elsewhere(question);
-        // `Toggle` is a component elsewhere, and only looks like the function `Set.toggle`.
-        if !known.is_empty() && !named.iter().any(|topic| *topic == topic.whole()) {
+        // `Toggle` is a component elsewhere, and only looks like the function `Set.toggle`. `@State` is the word of the
+        // language, but `@Environment` has nothing to do with the type.
+        let is_ours = |topic: &Topic| match question.starts_with('@') {
+            true => matches!(topic, Topic::Language(_)),
+            false => *topic == topic.whole(),
+        };
+        if !known.is_empty() && !named.iter().any(is_ours) {
             // `justify-content` is the `justify` of several containers.
             if known.len() == 1 || known.iter().all(|topic| self.is_built_in(*topic)) {
                 return Ok(Docs::found(self, question, known, named));
@@ -628,6 +639,11 @@ fn prefix(path: &str) -> Option<&'static str> {
 }
 
 impl Page {
+    /// What has to be imported for it.
+    fn origin(&self) -> Option<&str> {
+        self.package.as_deref().or(self.import)
+    }
+
     /// Whether it has the arguments and events of every view.
     fn is_view(&self) -> bool {
         self.is_built_in && self.name == "View"

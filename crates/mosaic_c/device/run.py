@@ -22,7 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 CORE = HERE.parent / "runtime"
-OURS = ["scene.c", "layout.c", "paint.c", "heap.c", "system.c"]
+OURS = ["scene.c", "layout.c", "paint.c", "heap.c", "system.c", "texts.c"]
 CHIPS = {  # the machine of QEMU, and what the code is made for. Code for M0+ also runs on M3, and QEMU has no large M0+
     "m4f": ("mps2-an386", ["-mcpu=cortex-m4", "-mfloat-abi=hard", "-mfpu=fpv4-sp-d16"]),
     "m7": ("mps2-an500", ["-mcpu=cortex-m7", "-mfloat-abi=hard", "-mfpu=fpv5-sp-d16"]),
@@ -82,7 +82,7 @@ def built(name, chip, out, options):
     gcc = tool("arm-none-eabi-gcc", "ARM_GCC")
     folder = out / f"{name}-{chip}"
     folder.mkdir(exist_ok=True)
-    steps = ",".join('{%s,{%d,%d,%d}}' % (f'"{n}"' if n else 0, x, y, what) for n, what, x, y in program["steps"])
+    steps = ",".join('{%s,{%d,%d,%d,0}}' % (f'"{n}"' if n else 0, x, y, what) for n, what, x, y in program["steps"])
     flags = [*CHIPS[chip][1], "-mthumb", options.level, "-std=gnu11", "-ffunction-sections", "-fdata-sections", "-ffp-contract=off", "-fno-builtin-malloc",
              "-fno-tree-loop-distribute-patterns",  # `memset` isn't a call of itself
              "-DMCU_ALONE", "-DMOS_CHUNK=1024", f"-I{CORE}/include", f"-I{HERE}", f"-DMCU_LINES={options.lines}", *options.define]

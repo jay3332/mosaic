@@ -1,8 +1,11 @@
 // The color of a pixel: the same as ../surface.rs. Whoever changes one changes the other.
 // u[4] is the direction in which the viewer looks, and 0 if rays are parallel. u[5] is the light from all around: its
-// strength, sine and cosine of its turn, and the exposure. u[6] is the number of samples of shadows, the number of lamps, and
-// 1 if there is light from all around. u[7] to u[12] say where three textures lie, in two rows each, and use the second
-// places if the fourth number of the first row is 1.
+// strength, sine and cosine of its turn, and the exposure. u[6] is the number of samples of shadows, the number of lamps, and 1
+// if there is light from all around. u[7] to u[12] say where three textures lie, in two rows each, and use the second places
+// if the fourth number of the first row is 1.
+// SOLID is for what covers everything behind it. SHADOW is for what shows only shadows. FADING is for surfaces that are
+// painted twice, because they belong to something that isn't there completely: first only their distances, with less than 0
+// samples of shadows, and then those that are nearest.
 //
 // Values come from a place inside the triangle, which at its edges isn't the middle of the pixel. So those whose changes from
 // pixel to pixel are needed come from the middles too.
@@ -65,6 +68,12 @@ void main() {
         discard;
     }
 #endif
+#ifdef FADING
+    if (u[6].x < 0.0) {
+        result = vec4(0.0);
+        return;
+    }
+#endif
     float opacity = has(WHOLE) || has(CUT) ? 1.0 : clamp(color.a, 0.0, 1.0);
     vec4 glow = vec4(1.0);
     if (has(GLOW)) {
@@ -120,6 +129,16 @@ void main() {
         s_coat_roughness = rough.y;
         float open = has(GLOW) ? glow.a : has(OPEN) ? texel.a : 1.0;
         s_open = 1.0 + (open - 1.0) * v_glow.w;
+#ifdef SHADOW
+        // White paper.
+        s_normal = s_smooth;
+        s_color = vec3(1.0);
+        s_roughness = 1.0;
+        s_metal = 0.0;
+        s_reflection = 0.0;
+        s_coat = 0.0;
+        s_open = 1.0;
+#endif
         begin_surface();
         Shine sum;
         sum.diffuse = vec3(0.0);
@@ -127,6 +146,8 @@ void main() {
         if (u[6].z != 0.0) {
             sum = around(u[5].x, u[5].yz);
         }
+        // Without shadows.
+        vec3 whole = sum.diffuse;
         vec2 p = floor(pixel());
         float noise = fract(52.982918 * fract(0.06711056 * p.x + 0.00583715 * p.y));
         int count = int(u[6].y);
@@ -143,19 +164,30 @@ void main() {
             Shine own = lamp_light(lamp);
             if (largest(own.diffuse + own.mirrored) > 0.0) {
                 float k = reaching(lamp, v_at, flat_normal, noise);
+                whole += own.diffuse;
                 sum.diffuse += own.diffuse * k;
                 sum.mirrored += own.mirrored * k;
             }
         }
+#ifdef SHADOW
+        const vec3 BRIGHT = vec3(0.2126, 0.7152, 0.0722);
+        float all = dot(whole, BRIGHT);
+        float dark = all > 0.0 ? 1.0 - to_srgb(dot(sum.diffuse, BRIGHT) / all) : 0.0;
+        result = vec4(0.0, 0.0, 0.0, dark * opacity);
+#else
         sum.diffuse *= u[5].w;
         sum.mirrored *= u[5].w;
         result = pixel_of(sum, light * u[5].w, opacity, false, has(GLASS));
+#endif
     }
     if (has(ADD)) {
         result.a = 0.0;
     }
     if (has(GLASS)) {
         vec3 rest = screen(min(color.rgb, 1.0), true) * ((1.0 - result.a) * (has(PLAIN) ? 1.0 : 1.0 - s_metal));
+#ifdef TINT
+        rest = 1.0 - (1.0 - rest) * v_coat.w;
+#endif
         float most = largest(rest);
 #ifdef TINT
         // What is behind gets only the color, because the opacity below says how much of it is left.
@@ -164,4 +196,8 @@ void main() {
         result.a = 1.0 - most;
 #endif
     }
+#if !defined(TINT) && !defined(SOLID)
+    // How much of it is there.
+    result *= v_coat.w;
+#endif
 }

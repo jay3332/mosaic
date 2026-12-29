@@ -10,6 +10,7 @@ use crate::look::{Inherited, Look, case, set_layout, yes};
 use crate::node::{Content, Flags, NIL, Node, bit, dirty};
 use crate::picture::{Shows, pictures_of};
 use crate::sheet::{Group, Holding, Rule, Stack};
+use crate::space::Step;
 use crate::{Facts, Fill, Motion, Motions, Scene, Value, access, edit, motion};
 
 /// How often rules that change what they depend on are looked at again.
@@ -224,6 +225,10 @@ impl Scene {
         }
         if what & dirty::LOOK != 0 {
             self.update_look(ix);
+            if self.nodes[ix].is_thing() {
+                // How large it is, is a part of its place.
+                what |= dirty::CONTENT;
+            }
         }
         if what & dirty::INHERITED != 0 {
             self.update_inherited(ix);
@@ -695,7 +700,9 @@ impl Scene {
             NodeKind::Scroll => self.update_scroll_style(ix),
             NodeKind::Layer => self.update_layer_style(ix),
             NodeKind::Column => self.update_lazy_style(ix),
-            _ => {}
+            _ => {
+                self.in_space(Step::Describe(ix));
+            }
         }
     }
 

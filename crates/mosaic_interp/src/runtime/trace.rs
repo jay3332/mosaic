@@ -758,6 +758,7 @@ fn describe(data: &EventData) -> String {
         EventData::Drop(items) => format!("{} items", items.len()),
         EventData::Carried(_) => "what a view carries".to_owned(),
         EventData::Text(text) => format!("{text:?}"),
+        EventData::Seen(seen) => format!("{} x {}", seen.size.width, seen.size.height),
     }
 }
 
