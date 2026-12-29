@@ -42,7 +42,7 @@ unsafe extern "C" {
     fn offset(at: f64) -> f64;
     /// The same for the clocks of a place, or NaN.
     fn offset_in(zone: *const u8, length: usize, at: f64) -> f64;
-    /// Width, height, pixels per px, dark, less motion.
+    /// Width, height, pixels per px, dark, less motion, and whether the pointer can hover.
     fn surroundings(to: *mut f64);
     fn ask_frame();
     /// Infinity is never.

@@ -162,4 +162,4 @@ None. Answered: `schedule` is a function of its own beside `show`, and `announce
 ## For others
 
 - In a test with several windows on a page, an announcement belongs to the window that was used last. The other runtimes take that of the component that calls.
-- `surroundings` in `mosaic_rt/web/mosaic.js` seems to write into an array of 5 while `web.rs` reads 6 values, the last of them `can_hover`. Only read, not tried, and not changed here.
+- `surroundings` in `mosaic_rt/web/mosaic.js` wrote 6 values into an array of 5, which always throws. That came with `can_hover`, so since then no native program can have started in a page. It has 6 now. Found by reading, and not tried in a browser.
