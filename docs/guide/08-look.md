@@ -134,7 +134,7 @@ component Cover {
     when hovered { set shadow = shadow.md },
     when pressed { set scale = 0.97 },
     when selected { set border = Border(color.accent, 2px) },
-    on click => click(),
+    on click,
   ) { Text(title, font: font.label, color: color.on_accent_soft) }
 }
 
