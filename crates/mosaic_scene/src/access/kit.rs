@@ -142,6 +142,9 @@ fn add(scene: &Scene, item: &AccessNode, out: &mut Vec<(KitId, Node)>) {
     if !item.hint.is_empty() {
         node.set_description(&*item.hint);
     }
+    if !item.keys.is_empty() {
+        node.set_keyboard_shortcut(&*item.keys);
+    }
     if !item.placeholder.is_empty() {
         node.set_placeholder(&*item.placeholder);
     }

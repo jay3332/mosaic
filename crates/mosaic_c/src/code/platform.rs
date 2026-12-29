@@ -33,6 +33,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("cli.put", "mos_cli_put", ACTS),
     ("clock.now", "mos_clock_now", SEES),
     ("focus.clear", "mos_focus_clear", ACTS),
+    ("page_is_on_apple", "mos_page_is_on_apple", Fx::NONE),
     ("random.float", "mos_random_float", ACTS),
     ("storage.get", "mos_storage_get", SEES),
     ("storage.remove", "mos_storage_remove", ACTS),

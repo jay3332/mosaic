@@ -225,7 +225,7 @@ impl Runtime {
             }
             for (func, scope) in view.handlers(event) {
                 is_used = is_used
-                    || self.call_handler(func, scope.as_ref(), args)? && event == EventId::Key;
+                    || self.call_handler(func, scope.as_ref(), args)? && event.is_answered();
             }
         }
         // One that is claimed as it ends is still needed when the others hear of that.
@@ -264,7 +264,7 @@ impl Runtime {
             .flatten()
             .filter(|(e, _)| *e == event)
         {
-            is_used |= self.call_handler(*func, Some(gesture), args)? && event == EventId::Key;
+            is_used |= self.call_handler(*func, Some(gesture), args)? && event.is_answered();
             if is_used {
                 break;
             }

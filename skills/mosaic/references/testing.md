@@ -106,7 +106,7 @@ Test what a component shows for each state (loading, failed, empty, many), what 
 | You have to make it before, to look into it later | Let it need no service. What it waits for can be a function: `property wait: async () -> void = async () => {}`, and in the test `Fake(wait: async () => await clock.sleep(1s))` |
 | `view.type("…")` changes nothing | A click has moved the focus to a button. Type into the field: `view.find(.text_field, "Name").type("…")` |
 | A click at the bottom does nothing | A message from `toasts` lies there. `clock.advance(10s)` first |
-| A shortcut does nothing | It belongs to a frame around the screens: `render Frame { Home() } with { … }` |
+| A shortcut does nothing | It belongs to a frame around the screens: `render Frame { Home() } with { … }`. Or its command stands in a row, and the focus isn't there: `view.find(.button, "Mail").focus()` |
 | `view.text.contains("…")` is false, though the words are on the screen | They are painted by a `draw` (give it `role: .text` and a `label`), or have no-break spaces (`==` shows them) |
 | A stand-in that sleeps for `0s` never answers | That ends with `clock.advance(0s)`, too. Write `if delay > 0s { await clock.sleep(delay) }` in it |
 | Nothing in `view.text` says that a button is busy | It keeps its name, and "Loading" is said beside it: `view.spoken.contains("Save, button, Loading")` |

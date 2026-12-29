@@ -105,6 +105,9 @@ Button(label: «"‹alpha¦charlie›"», on click => {}) { "alpha" }
 component Alpha { state a = 0px; Box(width: 40px, height: 40px, offset_x: a, «on drag(d) => a += d.‹position¦delta›.x») }
 === focus.no_view warning
 component Alpha { consume focus; Column { Box(id: "‹bravo¦charlie›", focusable: true) { "a" }; Button(on click => focus.to(«"bravo"»)) { "b" } } }
+=== shortcut.browser warning
+component Alpha { state n = 0; Button("$n", command: Command("a", keys: «Shortcut("‹k¦n›")», run: () => n += 1)) }
+app Bravo { targets { web }; window Main(title: "a") { Alpha() } }
 === key_up.unused warning view
 Box(focusable: true, ‹on key(k) => k.is(.up), ¦›«on key_up(k) => print(k.text)»)
 === access.heading_jump warning view

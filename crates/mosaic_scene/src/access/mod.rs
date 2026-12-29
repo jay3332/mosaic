@@ -137,6 +137,8 @@ pub struct AccessNode {
     pub value: Str,
     /// More about it.
     pub hint: Str,
+    /// The keys that do the same as a press on it, such as `Ctrl+S`.
+    pub keys: Str,
     /// What an empty text field shows.
     pub placeholder: Str,
     /// Its `id`, for tests and tools.

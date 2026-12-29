@@ -10,6 +10,7 @@ use super::super::infer::{Callee, Defaults, Given};
 use super::super::unnamed::Matched;
 use super::super::{Body, Direct, Ret};
 use super::args::Use;
+use super::command::Commanded;
 use super::fit::Fitter;
 use super::sheet::{Styling, alone};
 use crate::checker::Checker;
@@ -94,6 +95,7 @@ impl<'a> Checker<'a> {
             own: Vec::new(),
             universal: Vec::new(),
             guarded: Vec::new(),
+            commands: Commanded::default(),
             handlers: Vec::new(),
             templates: Vec::new(),
             rules: Vec::new(),

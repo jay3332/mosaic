@@ -958,7 +958,8 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 12. **HTTP that lasts** (medium): a `Socket` is built (`std.sockets`). Missing is an answer that comes in parts: `await http.send(request, part: bytes => …)`.
 13. **`InputKind`** (small): built. `username`, `given_name`, `family_name`, `organization`, `street`, `city`, `region`, `postal_code`, `country`, and `card_name`, `card_number`, `card_expiry` and `card_code`.
 14. **Addresses that arrive while a program runs** (small): links and files opened by the system. `desktop.rs` drops them. Signing in needs this first.
-15. **Shortcuts that are written once** (medium): `Keys("n")` as a value that shows itself for the system is built, and one `command` for menu, palette, tooltip and key is written on `local/shortcuts`, being tested. The menu bar of macOS later.
+15. **Shortcuts that are written once** (medium): built, as [`Shortcut` and `Command`](typing.md#6-commands-and-shortcuts). The menu bar of macOS later.
+    **Keys without a focus that begin where it was last** ([19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for)) (small): missing in the scene and on pages. A command in a row isn't heard any more once the thing with the focus in that row is gone, until somebody goes into a row again.
 16. **Saying something that isn't on the screen** (small): `window.announce`, written on `local/announce`, being tested.
 17. **Full screen, and keeping the screen awake** (small): written on `local/announce`, being tested.
 18. **Marks in text** (medium): `background` for a `Span`, and colored parts in a `TextInput` that don't change widths, for code, links and spelling. A colored copy behind a `<textarea>` breaks lines elsewhere (tried).

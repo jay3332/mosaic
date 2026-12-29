@@ -214,7 +214,7 @@ pub(crate) fn offer(node: Number, event: EventId, data: &EventData) -> bool {
             for listener in &listeners {
                 used = used || call(listener, event, data);
             }
-            used && event == EventId::Key
+            used && event.is_answered()
         });
     };
     let plan = with(|rt| {
@@ -258,7 +258,7 @@ fn call(listener: &Listener, event: EventId, data: *const c_void) -> bool {
         // SAFETY: it only remembers that a handler comes.
         unsafe { mos_handles() };
         // SAFETY: the program gave these together, and `data` is what this event has.
-        used = used || unsafe { (handler.call)(listener.cx, data) } && event == EventId::Key;
+        used = used || unsafe { (handler.call)(listener.cx, data) } && event.is_answered();
     }
     used
 }

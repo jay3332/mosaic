@@ -6,7 +6,7 @@
 //! the present begins ([`Machine::arrive`]).
 
 use mosaic_base::Span;
-use mosaic_ir::{Code, Expr, ExprKind, FuncBody, FuncId, ServiceId, Ty, TyId, visit};
+use mosaic_ir::{Code, Expr, ExprKind, FuncBody, FuncId, Program, ServiceId, Ty, TyId, visit};
 use mosaic_solver::Formula;
 
 use super::{Cells, Frame, Machine};
@@ -58,6 +58,16 @@ pub(crate) struct Cut {
 pub struct Moment {
     cells: Cells,
     services: u32,
+}
+
+impl Moment {
+    /// Whether nothing but names in blocks has a value of its own.
+    pub fn is_untouched(&self, program: &Program) -> bool {
+        self.cells.iter().all(|((_, id), (scope, _))| {
+            let comp = &program.comps[scope.instance().comp];
+            comp.cells[*id].block.is_some()
+        })
+    }
 }
 
 /// What functions read that name a `let` of a view: such a cell is set when views are made and updated.

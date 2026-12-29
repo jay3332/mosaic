@@ -320,7 +320,7 @@ component MonthView {
               } else if k.is(.enter) || k.is(.space) {
                 choose_year(year_at)
                 focus.to("month ${cursor.month}")
-              } else if k.is(.character) {
+              } else if k.is(.character) && k.types(k.text) {
                 type_year(k.text)
               } else {
                 // Without a year there are no months to go to.

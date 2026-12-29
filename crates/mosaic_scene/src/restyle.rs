@@ -184,6 +184,24 @@ impl Scene {
         }
     }
 
+    /// The same with what was set since styles were computed, which can make other rules hold.
+    pub(crate) fn value_now(&self, ix: u32, prop: PropId) -> Value {
+        let node = &self.nodes[ix];
+        if node.dirty & dirty::RULES == 0 {
+            return self.value(ix, prop);
+        }
+        let mut found = Value::Unset;
+        self.each_value_in(ix, node.theme, Group::of(prop), |other, value| {
+            if other == prop {
+                found = value.clone();
+            }
+        });
+        match found {
+            Value::Unset => Value::default_of(prop),
+            found => found,
+        }
+    }
+
     fn update_style(&mut self, ix: u32, mut what: u8) {
         if self.update_theme(ix) {
             what = dirty::ALL;

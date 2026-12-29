@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 35 // changes whenever something here changes
+#define MOS_INTERFACE 36 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -415,6 +415,7 @@ void mos_focus_back(mos_node inside);
 void mos_focus_clear(void);
 mos_str mos_system_platform(void);
 mos_str mos_system_language(void);
+bool mos_page_is_on_apple(void);
 void mos_print(mos_str line);
 
 // The command line: the intrinsics of std/core/cli.mos. Only programs of mos_main_line have one. For others there are no arguments and no input, and

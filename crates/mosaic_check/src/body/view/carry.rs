@@ -130,6 +130,7 @@ impl<'a> Body<'_, 'a> {
                     guarded: &guarded,
                     last: None,
                     is_asked: true,
+                    command: None,
                 }
             }
             None => Handling {

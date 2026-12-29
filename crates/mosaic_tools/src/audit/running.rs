@@ -251,7 +251,7 @@ fn criterion_of(kind: ProblemKind, around: &Around) -> Option<&'static str> {
             (_, true) => "1.4.4",
             _ => return None,
         },
-        ProblemKind::Empty | ProblemKind::Link => return None,
+        ProblemKind::Empty | ProblemKind::Link | ProblemKind::Shortcut => return None,
     })
 }
 

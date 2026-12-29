@@ -40,6 +40,8 @@ SEVERAL = {
     "border_y": [f"border_{e}_{part}" for part in BORDER for e in ["top", "bottom"]],
     **{f"border_{e}": [f"border_{e}_{part}" for part in BORDER] for e in EDGES},
     "radius": [f"radius_{c}" for c in CORNERS],
+    # What else they do is handlers for `shortcut` and `has_shortcut`, which nobody writes.
+    "command": ["command_keys", "command_off"], "commands": ["command_keys", "command_off"],
     "position": ["scroll_goal", "scroll_x", "scroll_y", "scroll_name", "scroll_align"],
 }
 
@@ -284,8 +286,8 @@ def generate():
             if name not in events:
                 order.append(name)
             events.setdefault(name, []).append((owner, optional, params, docs))
-    # To the scene, a `Scroll` has an event of its own.
-    if missing := sorted(set(documented) - set(events) - {"scroll"}):
+    # To the scene, a `Scroll` has an event of its own, and so have commands.
+    if missing := sorted(set(documented) - set(events) - {"scroll", "shortcut", "has_shortcut"}):
         fail(f"events in mosaic_abi that no view has: {', '.join(missing)}")
     out += [
         "#let events = {",

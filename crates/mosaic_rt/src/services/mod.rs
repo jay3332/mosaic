@@ -343,6 +343,12 @@ pub extern "C" fn mos_system_platform() -> TextRef {
     })
 }
 
+/// `page_is_on_apple`. A page that is painted by this doesn't ask its browser yet.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_page_is_on_apple() -> bool {
+    false
+}
+
 /// `system.language`
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_system_language() -> TextRef {

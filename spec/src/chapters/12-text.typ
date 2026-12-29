@@ -224,7 +224,7 @@ A `TextInput` shows its `value`, and tells the program what the user wants it to
 The caret is then as far from the end of the text as it was in $t$, but not before the start. So a handler that writes `value = v.upper()` or puts spaces into a number leaves it where the user expects it.
 `value` can be changed at any time, also to more than `max_length`. This runs no `change`.
 
-*Composing.* An input method can show text that isn't final yet. While it does, `change` runs for every step with the text as it is on the screen, but what is on the screen stays, whatever `value` is. `max_length` and `value` are applied when composing ends.
+*Composing.* An input method can show text that isn't final yet. While it does, `change` runs for every step with the text as it is on the screen, but what is on the screen stays, whatever `value` is. `max_length` and `value` are applied when composing ends. It ends too when the focus leaves the field, and when a view with a `command` is pressed, which leaves the focus there (#sec("input-commands")).
 An input method can also compose a word again that is in the text already. The word stays until something else is composed in its place, and if nothing is, nothing has changed. Undo brings back the word as it was.
 Keys that the input method uses reach no handler.
 

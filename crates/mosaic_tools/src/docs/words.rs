@@ -255,6 +255,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("View.clip", "overflow hidden"),
     ("View.column_span", "gridcolumn colspan"),
     (
+        "View.disabled",
+        "disable button enabled deactivate inactive",
+    ),
+    (
         "View.enter",
         "animation keyframes animatepresence animatedvisibility animatedswitcher transitiongroup",
     ),

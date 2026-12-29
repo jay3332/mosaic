@@ -10,6 +10,7 @@ use mosaic_syntax::ast::{self, Ident, StyleKind};
 
 use super::super::Body;
 use super::args::Use;
+use super::command::{COMMAND, COMMANDS};
 use super::dead::Before;
 use super::sheet::{Own, Sheet, Styling, moved, part};
 use crate::comps::{InstanceKind, ViewTarget};
@@ -432,7 +433,7 @@ impl<'a> Body<'_, 'a> {
         self.c.index.refer(name.span, of.every.prop_defs[prop]);
         let ty = of.every.sig.params[prop].ty;
         let value = self.styled(name.name, raw, value, ty);
-        if ["theme", "direction", "carry"].contains(&name.name.as_str()) {
+        if ["theme", "direction", "carry", COMMAND, COMMANDS].contains(&name.name.as_str()) {
             self.only_for_the_whole(name);
             return;
         }
@@ -469,6 +470,9 @@ impl<'a> Body<'_, 'a> {
                     "a template can't set the theme, which decides what tokens and templates mean"
                 }
                 "carry" => "a template is about the look, and what a view carries is no part of it",
+                COMMAND | COMMANDS => {
+                    "a template is about the look, and what a view does is no part of it"
+                }
                 _ => "a template can't set the direction, which all code in the view reads",
             };
             self.report(

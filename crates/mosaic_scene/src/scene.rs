@@ -346,6 +346,9 @@ impl Scene {
     /// Sends an event to the program from now on when it happens to this node.
     pub fn listen(&mut self, node: NodeId, event: EventId) {
         if let Some(ix) = self.nodes.find(node) {
+            if event == EventId::Shortcut && !self.nodes[ix].listens(event) {
+                self.note_commands(node);
+            }
             self.nodes[ix].events |= 1 << event as u32;
             access::changed(self, ix);
         }

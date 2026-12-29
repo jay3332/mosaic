@@ -457,6 +457,11 @@ props! {
     Carry = "carry": I32, Meaning;
     /// A press on it picks up the innermost view around it that carries something.
     Grip = "grip": Bool, Meaning;
+    /// The keys of its command for assistive technology, as `Mod+Shift+S`: `Mod` is the shortcut key, Command on Apple's systems and Control
+    /// elsewhere. `""` is a command without keys. Unset, the view has no command.
+    CommandKeys = "command_keys": Str, Meaning;
+    /// Its command can't be done now, which also makes the view `disabled`. The keys of the command do nothing then, and nobody else gets them.
+    CommandOff = "command_off": Bool, Meaning;
 }
 
 impl PropId {
@@ -557,6 +562,17 @@ named_enum! {
         KeyUp = "key_up",
         /// A finger pulls a scroll beyond its start, or lets go of it there.
         Pull = "pull",
+        /// A key that nothing else has used, for the commands of the view. Programs write `command` and `commands` for it.
+        Shortcut = "shortcut",
+        /// Asks whether [`Self::Shortcut`] would find a command for a key, and does nothing. A text field commits what was typed in between.
+        HasShortcut = "has_shortcut",
+    }
+}
+
+impl EventId {
+    /// Whether handlers answer if they have used it, and the others only get it if they haven't.
+    pub const fn is_answered(self) -> bool {
+        matches!(self, Self::Key | Self::Shortcut | Self::HasShortcut)
     }
 }
 

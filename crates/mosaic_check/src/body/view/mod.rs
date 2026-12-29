@@ -14,6 +14,7 @@ mod bind;
 mod block;
 mod call;
 mod carry;
+mod command;
 mod conditions;
 mod dead;
 mod fit;

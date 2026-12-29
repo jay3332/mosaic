@@ -105,6 +105,7 @@ pub(super) const TABLE: &Table = &[
     ),
     ("notifications.show", Later(notify)),
     ("next_turn", Later(|_, _| Ok(Wait::Done(Value::Void)))),
+    ("page_is_on_apple", Now(|_, _| Ok(false.into()))),
     (
         "random.float",
         Now(|cx, _| Ok(cx.platform().random().into())),
