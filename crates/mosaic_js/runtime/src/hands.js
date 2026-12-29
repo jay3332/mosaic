@@ -620,19 +620,35 @@ export const scrollBy = (el, by) => {
   }
   rest();
 };
-/** Pulls with a finger. A browser says so with events of its own for pointers and for touches, and not every one has a `TouchEvent` to make. */
+/**
+ * Pulls with a finger. A browser says so with events of its own for pointers and for touches, and not every one has a `TouchEvent` to make. If nobody holds
+ * the finger back and there is something to scroll, the browser scrolls, and from then on the pointer is gone.
+ */
 export const pullBy = (el, by) => {
-  const [x, y, target] = reach(el);
+  const [x, y, target] = reach(el), step = by / 10;
   const point = (type, y, more) => mouse(type, [x, y, target], { pointerId: 2, pointerType: 'touch', ...more });
+  let scrolls;
   const touch = (type, ...at) => {
-    const e = new Event(type, { bubbles: true, cancelable: true, composed: true });
+    const e = new Event(type, { bubbles: true, cancelable: !scrolls, composed: true });
     e.touches = at.map(y => ({ identifier: 0, target, clientX: x, clientY: y }));
-    target.dispatchEvent(e);
+    const isFree = target.dispatchEvent(e);
     rest();
+    return isFree;
   };
   point('pointerdown', y, { buttons: 1, pressure: .5 }), touch('touchstart', y);
-  for (let i = 1; i <= 10; i++) point('pointermove', y + by * i / 10, { button: -1, buttons: 1 }), touch('touchmove', y + by * i / 10);
-  point('pointerup', y + by), touch('touchend');
+  for (let i = 1; i <= 10; i++) {
+    const at = y + step * i;
+    if (!scrolls) point('pointermove', at, { button: -1, buttons: 1 });
+    if (!touch('touchmove', at)) continue;
+    const scroll = scrolls || nearest(target, n => n === document || canScroll(n, 0, -step));
+    if (!scroll || scroll === document) continue;
+    if (!scrolls) scrolls = scroll, point('pointercancel', at);
+    scroll.scrollBy({ left: 0, top: -step, behavior: 'instant' });
+    scroll.dispatchEvent(new Event('scroll'));
+    rest();
+  }
+  if (!scrolls) point('pointerup', y + by);
+  touch('touchend');
 };
 export const focusHere = el => {
   viewOf(el);
