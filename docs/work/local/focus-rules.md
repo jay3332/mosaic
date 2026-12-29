@@ -23,4 +23,4 @@ Still to do: `blur` of a field that is removed with the focus while the componen
 
 ## How it was tested
 
-Nothing has run yet. `crates/mosaic_interp/tests/library/focus.mos` fails with the command from before, in all tests.
+On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). `crates/mosaic_interp/tests/library/focus.mos` runs in all three. In C it is still to run.

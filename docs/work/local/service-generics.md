@@ -1,7 +1,7 @@
 # Generic functions of services
 
 Status: working
-Updated: 2026-12-28 19:26 UTC
+Updated: 2026-12-29 00:43 UTC
 Paths: crates/mosaic_ir/src/mono.rs, crates/mosaic_ir/src/mono/{service,rewrite}.rs
 
 ## Done
@@ -11,7 +11,7 @@ Paths: crates/mosaic_ir/src/mono.rs, crates/mosaic_ir/src/mono/{service,rewrite}
 
 ## How it was tested
 
-Not compiled yet. `crates/mosaic_interp/tests/library/service_generics.mos` is the test, and runs in C too.
+On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). `crates/mosaic_interp/tests/library/service_generics.mos` is the test. In C it is still to run.
 
 ## Questions
 

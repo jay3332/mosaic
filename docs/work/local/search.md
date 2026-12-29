@@ -1,7 +1,7 @@
 # Finding packages by name
 
 Status: working
-Updated: 2026-12-28 21:22 UTC
+Updated: 2026-12-29 00:43 UTC
 Paths: crates/mosaic_package/src/list.rs, crates/mosaic_tools/src/{packages,dependencies}.rs, crates/mosaic_cli/src/commands/dependencies.rs
 
 By the ninth machine: row 7 of [reach.md, section 7](../../design/reach.md#7-what-a-first-release-needs).
@@ -13,6 +13,8 @@ By the ninth machine: row 7 of [reach.md, section 7](../../design/reach.md#7-wha
 - `mosaic search` was another name for `mosaic docs` before. `mosaic find` still is.
 
 ## How it was tested
+
+On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). In C it is still to run.
 
 - By hand on Linux, with the command of Tool 52386407382 and a list in a folder: by name, by another word, by two words, a name with a letter missing, no match, `--json`, two files with mistakes, a folder that is not there. Adding a package that the list does not have names the nearest one. Not tried: a list in a repository on the internet, because there is none yet.
 

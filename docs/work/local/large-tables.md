@@ -1,7 +1,7 @@
 # Large tables
 
 Status: working
-Updated: 2026-12-28 22:50 UTC
+Updated: 2026-12-29 00:43 UTC
 Paths: `std/ui/lists.mos`, `docs/design/additions.md`, `docs/design/cores.md`, `docs/guide/06-lists.md`, `skills/mosaic/references/components.md` and its copy in `editors/agents`
 
 Entry 2 of [what is still missing](../../design/additions.md#what-is-still-missing). Written and tried in the interpreter. Nothing was compiled, and no browser has shown it.
@@ -21,6 +21,8 @@ A component in a cell loses its state when its row is scrolled far away, as in e
 
 ## How it was tested
 
+On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). In C it is still to run.
+
 On the small machine (2 cores, Debian 12), with a finished command `mosaic` and `std/ui/lists.mos` as a module of a program. It needed nothing newer than that build.
 
 - `mosaic check`, `mosaic fmt --check`, and `mosaic test`: the 29 tests of the file and 5 new ones pass.
@@ -39,9 +41,7 @@ Three runs each, but one for 10,000 before. What is left of a sort is the sortin
 
 **It costs size on the web.** The `app.js` of a program with a `Table` of changing rows grows from 39.9 to 58.3 kB, packed with gzip from 16.1 to 21.1 kB, whether the table is long or not. A program with a `RowList` and no `Table` grows by 0.1 kB packed.
 
-Not tried: browsers, C, terminals, screen readers. The code that is made for the web was only read: it uses `eachLazy`.
-
-To run: `mosaic test std`, `mosaic_interp --test library`, `mosaic_js`, `mosaic_c`.
+Not tried: terminals, screen readers.
 
 ## Questions
 

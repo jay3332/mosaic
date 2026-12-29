@@ -1,7 +1,7 @@
 # More kinds of input
 
 Status: working
-Updated: 2026-12-28 22:10 UTC
+Updated: 2026-12-29 00:43 UTC
 Paths: std/core/style.mos, crates/mosaic_abi/src/lib.rs, and the tables of each platform
 
 By the ninth machine: entry 13 in [additions.md](../../design/additions.md#what-is-still-missing).
@@ -13,7 +13,7 @@ By the ninth machine: entry 13 in [additions.md](../../design/additions.md#what-
 
 ## How it was tested
 
-- Not yet.
+On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). In C it is still to run.
 
 ## Questions
 

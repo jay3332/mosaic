@@ -1,7 +1,7 @@
 # More controls
 
 Status: working
-Updated: 2026-12-28 21:56 UTC
+Updated: 2026-12-29 00:43 UTC
 Paths: std/ui/{pickers,dates,overlays,navigation}.mos, std/core/dates.mos, site/previews/src/{chip_field,date_range_field}.mos
 
 By the ninth machine: a part of entry 21 in [additions.md](../../design/additions.md#what-is-still-missing).
@@ -18,8 +18,10 @@ By the ninth machine: a part of entry 21 in [additions.md](../../design/addition
 
 ## How it was tested
 
+On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). In C it is still to run.
+
 - Each with tests in its file of the library, run as a program with the command of Tool 52386407382. Pictures in light and dark were looked at, the menus also in a window 330px wide.
-- Not tried: a browser, a phone, native programs, a screen reader.
+- Not tried: a phone, a screen reader.
 
 ## Questions
 
