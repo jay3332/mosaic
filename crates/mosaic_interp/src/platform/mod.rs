@@ -8,6 +8,7 @@ mod pictures;
 
 use std::any::Any;
 use std::fmt;
+use std::time::Duration;
 
 use mosaic_base::FileId;
 use mosaic_paint::Pixmap;
@@ -313,6 +314,8 @@ pub struct HttpResponse {
     pub body: Vec<u8>,
     /// The address that answered, which is another one after redirects.
     pub url: Str,
+    /// How long it was under way. Where the time stands still, it is nothing.
+    pub took: Duration,
 }
 
 /// Why there is no answer to an HTTP request.

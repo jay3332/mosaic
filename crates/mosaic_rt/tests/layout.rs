@@ -304,7 +304,8 @@ fn structs_are_the_same_in_c() {
         status,
         headers,
         body,
-        url
+        url,
+        took
     );
     same!(out, abi::HttpError, "mos_http_error", tag, value = "as");
     same!(

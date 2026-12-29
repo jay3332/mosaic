@@ -299,7 +299,7 @@ test('http: answers that lead elsewhere', async () => {
   const { _0: there } = await result(() => m.send(request('moved#a')));
   same([there.$status, there.$url], [200, location.origin + '/echo/200?moved']);
   // Without following, a page isn't told more than that there is one.
-  same(await result(() => m.send(request('moved#a', { $redirects: false }))), { _tag: 0, _0: { $status: 0, $headers: new Map, $body: m.noBytes, $url: location.origin + '/echo/moved' } });
+  same(await result(() => m.send(request('moved#a', { $redirects: false }))), { _tag: 0, _0: { $status: 0, $headers: new Map, $body: m.noBytes, $url: location.origin + '/echo/moved', $took: 0 } });
   same((await result(() => m.send(request('404', { $redirects: false }))))._0.$status, 404);
 });
 test('http: as many bytes as are wanted', async () => {

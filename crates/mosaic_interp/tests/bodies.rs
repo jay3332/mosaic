@@ -4,6 +4,7 @@ mod common;
 
 use std::collections::VecDeque;
 use std::rc::Rc;
+use std::time::Duration;
 
 use mosaic_check::Project;
 use mosaic_interp::platform::{Answer, HttpResponse, Memory, OperationId, Platform, Request};
@@ -16,8 +17,7 @@ use mosaic_ir::opt::OptLevel;
 #[derive(Debug, Default)]
 struct World {
     rest: Memory,
-    /// How often the session asks until each has come.
-    answers: VecDeque<(u32, OperationId, Answer)>,
+    answers: VecDeque<(OperationId, Answer)>,
 }
 
 /// What the server sees of a request besides its content.
@@ -66,6 +66,7 @@ fn answer(asked: &Asked<'_>, body: Vec<u8>) -> HttpResponse {
                 .map(|(name, value)| (Str::new(name), Str::new(value)))
                 .collect(),
             url: Str::new(asked.url),
+            took: Duration::from_millis(if path == "slowly-round" { 100 } else { 0 }),
         };
     }
     let of = |status, body: &[u8]| (status, "text/plain", body.to_vec());
@@ -88,6 +89,7 @@ fn answer(asked: &Asked<'_>, body: Vec<u8>) -> HttpResponse {
         headers,
         body,
         url: Str::new(asked.url),
+        took: Duration::ZERO,
     }
 }
 
@@ -124,20 +126,11 @@ impl Platform for World {
             secrets: secrets.into_iter().filter(came).collect(),
         };
         let answer = answer(&asked, body);
-        let wait = if path == "slowly-round" { 8 } else { 0 };
-        self.answers.push_back((wait, id, Answer::Http(Ok(answer))));
+        self.answers.push_back((id, Answer::Http(Ok(answer))));
         Ok(())
     }
     fn finished(&mut self) -> Option<(OperationId, Answer)> {
-        match self.answers.front_mut() {
-            Some((wait @ 1.., ..)) => *wait -= 1,
-            Some(_) => {
-                let (_, id, answer) = self.answers.pop_front()?;
-                return Some((id, answer));
-            }
-            None => {}
-        }
-        self.rest.finished()
+        self.answers.pop_front().or_else(|| self.rest.finished())
     }
     fn stored(&mut self, key: &str) -> Option<Str> {
         self.rest.stored(key)

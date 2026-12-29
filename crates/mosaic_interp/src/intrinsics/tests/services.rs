@@ -1,4 +1,5 @@
 use std::slice::from_ref;
+use std::time::Duration;
 
 use mosaic_scene::Str;
 
@@ -168,6 +169,7 @@ fn http() {
             headers: headers.to_vec(),
             body: body.to_vec(),
             url: Str::default(),
+            took: Duration::from_millis(5),
         })
     };
     let mut world = library(|memory| {
@@ -194,7 +196,8 @@ fn http() {
                 Value::Int(status),
                 headers.clone().into(),
                 Value::bytes(body),
-                url.into()
+                url.into(),
+                5.0.into(),
             ])))
         );
     }

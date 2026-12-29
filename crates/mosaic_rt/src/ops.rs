@@ -5,6 +5,7 @@ use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use crate::abi::{self, FileDone, FileError, FileResult, FileValue, Op, TextRef};
 use crate::core::{Aside, give_bytes, give_list, give_new, mos_finished};
@@ -54,6 +55,7 @@ pub(crate) struct Answered {
     pub body: Vec<u8>,
     /// The address that answered.
     pub url: String,
+    pub took: Duration,
 }
 
 /// Why there is no answer.
@@ -432,6 +434,7 @@ fn http_result(result: &Result<Answered, HttpProblem>) -> abi::HttpResult {
                     headers: crate::core::give_dict(&answer.headers),
                     body: give_bytes(&answer.body),
                     url: give_new(&answer.url),
+                    took: answer.took.as_secs_f64() * 1000.0,
                 },
             },
         },

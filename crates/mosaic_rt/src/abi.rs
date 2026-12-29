@@ -825,6 +825,8 @@ pub struct Response {
     pub body: *mut List<u8>,
     /// The address that answered.
     pub url: TextRef,
+    /// How long it was under way, in ms. In a browser it is 0.
+    pub took: f64,
 }
 
 /// `mos_http_error`

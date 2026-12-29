@@ -6,6 +6,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use mosaic_interp::platform::HttpFailure;
 
@@ -35,6 +36,8 @@ pub(super) struct Reply {
     pub body: Vec<u8>,
     /// The address that has answered, without what stood behind its `#`, which was never sent.
     pub url: String,
+    /// How long all of it was under way.
+    pub took: Duration,
 }
 
 /// A call that is under way, which can be given up.
@@ -167,6 +170,7 @@ pub(super) fn send(call: &Call, under_way: &UnderWay) -> Result<Reply, HttpFailu
     if let Some(problem) = call.problem() {
         return Err(HttpFailure::Other(problem.to_owned()));
     }
+    let start = Instant::now();
     let Done {
         head,
         body,
@@ -193,6 +197,7 @@ pub(super) fn send(call: &Call, under_way: &UnderWay) -> Result<Reply, HttpFailu
     let url = url.unwrap_or(&call.url);
     let mut reply = read(&head);
     reply.body = body;
+    reply.took = start.elapsed();
     reply.url = url.split('#').next().unwrap_or_default().to_owned();
     Ok(reply)
 }
@@ -307,7 +312,6 @@ fn read(heads: &str) -> Reply {
 mod tests {
     use std::net::{TcpListener, TcpStream};
     use std::thread;
-    use std::time::Duration;
 
     use super::*;
 

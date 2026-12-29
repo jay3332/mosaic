@@ -280,6 +280,7 @@ fn read_answer(json: &Json) -> Option<Answer> {
                     },
                     // What was recorded before answers had one.
                     url: json.get("url").and_then(text).unwrap_or_default(),
+                    took: std::time::Duration::ZERO,
                 })
             };
             Answer::Http(read_result(value, response, read_http_failure)?)

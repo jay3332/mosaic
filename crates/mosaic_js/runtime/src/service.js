@@ -62,7 +62,7 @@ export function* send(request) {
   if (failed) return { _tag: 1, _0: value.name === 'TimeoutError' ? { _tag: 1 } : navigator.onLine ? { _tag: 3, _0: value.message } : { _tag: 0 } };
   const [answer, body] = value;
   // Of an answer that leads elsewhere and isn't followed, a page is told nothing: its status is 0.
-  return { _tag: 0, _0: { $status: answer.status, $headers: new Map(answer.headers), $body: body, $url: answer.url } };
+  return { _tag: 0, _0: { $status: answer.status, $headers: new Map(answer.headers), $body: body, $url: answer.url, $took: 0 } };
 }
 
 // `storage`. What is written goes to the browser once for many changes in a row: after the event, when something is read, or when the page is left. Nobody can

@@ -129,6 +129,7 @@ fn answers_can_be_read_again() {
         headers: vec![(text("a"), text("b"))],
         body: body.to_vec(),
         url: text("https://a.example/b"),
+        took: std::time::Duration::ZERO,
     };
     let stop = Trap::new(Code::ExternFailed, "why");
     let answers = [

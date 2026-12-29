@@ -503,6 +503,8 @@ impl Files {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -673,6 +675,7 @@ mod tests {
                 headers: vec![],
                 body: body.into(),
                 url: Str::new("https://a.example/"),
+                took: Duration::ZERO,
             })
         };
         memory.answer_http("GET", "https://a.example/", page("one"));
@@ -697,6 +700,7 @@ mod tests {
                 headers: vec![],
                 body: Vec::new(),
                 url: Str::new(url),
+                took: Duration::ZERO,
             })
         };
         memory.answer_http("GET", "https://a.example/?b=1#c", answer(""));

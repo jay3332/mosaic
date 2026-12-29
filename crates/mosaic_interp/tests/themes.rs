@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Duration;
 
 use mosaic_check::{Project, load};
 use mosaic_interp::platform::{HttpResponse, Memory};
@@ -48,6 +49,7 @@ fn start(program: &Rc<Program>, is_dark: bool) -> Session {
             headers: Vec::new(),
             body: Vec::new(),
             url: Str::default(),
+            took: Duration::ZERO,
         };
         let url = format!("https://jay3332.github.io/mosaic/data/{name}.json");
         platform.answer_http("GET", &url, Ok(answer));

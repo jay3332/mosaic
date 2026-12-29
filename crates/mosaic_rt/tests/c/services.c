@@ -87,7 +87,7 @@ static void drop_names(void *at) {
 }
 static void drop_http(void *at) {
   mos_http_result *r = at;
-  if (r->tag == 0) mos_dict_drop(r->as.ok.headers), mos_str_drop(r->as.ok.body), mos_str_drop(r->as.ok.url);
+  if (r->tag == 0) mos_dict_drop(r->as.ok.headers), mos_bytes_drop(r->as.ok.body), mos_str_drop(r->as.ok.url);
   else if (r->as.error.tag == 2) mos_str_drop(r->as.error.as.status.body);
   else if (r->as.error.tag == 3) mos_str_drop(r->as.error.as.failed);
 }

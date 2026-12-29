@@ -228,7 +228,7 @@ impl Made {
         let mut command = self.command();
         command
             .env("MOSAIC_SCRIPT", &path)
-            .env("NO_PROXY", "127.0.0.1");
+            .env("NO_PROXY", "127.0.0.1,localhost");
         let done = Self::output(&mut command)?;
         let errors = String::from_utf8_lossy(&done.stderr);
         if !done.status.success() || !errors.is_empty() {

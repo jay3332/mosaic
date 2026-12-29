@@ -434,6 +434,7 @@ impl Platform for System {
                         headers: headers.map(|(n, v)| (Str::new(n), Str::new(v))).collect(),
                         body: reply.body,
                         url: Str::new(&reply.url),
+                        took: reply.took,
                     }
                 })),
                 Found::File(Done::Bytes(bytes)) => Answer::Bytes(bytes),

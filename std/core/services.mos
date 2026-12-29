@@ -204,11 +204,13 @@ struct Received {
   headers: Map<string, string>
   body: Bytes
   url: string
+  /// From the start of the request to the last byte.
+  took: Duration
 }
 
 /// HTTP requests.
 export service http {
-  consume system, clock
+  consume system
   /// Sends a request. The header `Content-Type` comes from its [Body], if the program doesn't set it. Statuses outside 200 to 299 give
   /// `.error(.status(…))`.
   async func send(request: Request) -> Result<Response, HttpError> {
@@ -245,12 +247,11 @@ export service http {
   }
   /// Asks, and asks again where the answer leads: fetch.spec.whatwg.org, "HTTP-redirect fetch". Browsers do it by themselves.
   private async func follow(first: Sent) -> Result<Received, HttpError> {
-    let began = clock.now()
     var sent = first.with(redirects: false)
     for _ in 0..20 {
       let answer = await exchange(sent)?
       if !first.redirects || !leads_on(answer) { return .ok(answer) }
-      let left = first.timeout - max(clock.now() - began, 0ms)
+      let left = sent.timeout - answer.took
       if left <= 0ms { return .error(.timeout) }
       sent = led_on(sent, answer).map_error(why => HttpError.failed(why))?
       sent.timeout = left

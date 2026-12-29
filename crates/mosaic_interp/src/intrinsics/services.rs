@@ -193,7 +193,7 @@ fn exchange(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
     wait(request, received)
 }
 
-/// `Received` is `status`, `headers`, `body` and `url`.
+/// `Received` is `status`, `headers`, `body`, `url` and `took`.
 fn received(_: &mut Cx<'_>, answer: Answer) -> Result {
     let Answer::Http(answer) = answer else {
         wrong(&answer)
@@ -217,6 +217,7 @@ fn received(_: &mut Cx<'_>, answer: Answer) -> Result {
                 map.into(),
                 Value::bytes(answer.body),
                 answer.url.into(),
+                (answer.took.as_secs_f64() * 1000.0).into(),
             ]))
         }
         Err(HttpFailure::Offline) => Value::error(Value::case(0, [])),

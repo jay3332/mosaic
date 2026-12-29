@@ -101,6 +101,7 @@ impl From<Reply> for Answered {
             headers,
             body: reply.body,
             url,
+            took: std::time::Duration::ZERO,
         }
     }
 }
@@ -146,7 +147,11 @@ pub unsafe extern "C" fn mos_http_send(op: *mut Op, request: *const Request) {
     }
     #[cfg(not(target_family = "wasm"))]
     start(op, "http", move |dropped| {
-        Answer::Http(system::send(&call, dropped).map(Answered::from))
+        let start = std::time::Instant::now();
+        Answer::Http(system::send(&call, dropped).map(|reply| Answered {
+            took: start.elapsed(),
+            ..reply.into()
+        }))
     });
     #[cfg(target_family = "wasm")]
     crate::front::web::http_send(op, &call);
