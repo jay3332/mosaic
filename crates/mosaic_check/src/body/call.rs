@@ -735,7 +735,8 @@ impl<'a> Body<'_, 'a> {
         if let (Some(behind), Some(read)) = (behind, read) {
             return self.call_behind(place, read, &behind, func, called, given.span);
         }
-        self.changed(&place, given.name);
+        self.wrote(&place, given.name);
+        self.mutated(&place, func, &called.values);
         let expr = Expr::new(
             ExprKind::CallMut(func, called.type_args, Box::new(place), called.values),
             called.ret,

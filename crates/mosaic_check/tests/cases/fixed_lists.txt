@@ -205,3 +205,57 @@ func e(xs: int[1.5]) -> int = 1
 >>   fix (certain): write `float32[4][3]`: 4:12 `[` -> ``, 4:13 `[` -> ``, 4:21 `; ` -> `[`, 4:25 `; ` -> `[`
 >> type.fixed 5:16 `1.5`: the number of items is a whole number from 0 to 2147483647
 >>   note: `float32[16]` is a list of 16 numbers, and `List<float32>` one of any length
+
+## counts follow from how a list is made
+func take(xs: int[4]) -> int[3] = xs.take(3)
+func drop(xs: int[4]) -> int[3] = xs.drop(1)
+func part(xs: int[4]) -> int[3] = xs[1..<4]
+func part_to_the_end(xs: int[4]) -> int[3] = xs[1..]
+func slice(xs: int[4]) -> int[2] = xs.slice(1, 3)
+func concat(xs: int[2]) -> int[3] = xs.concat([4])
+func zip(xs: int[3], ys: List<int>) -> int[3] = if ys.count > 5 { xs.zip(ys).map((x, y) => x + y) } else { xs }
+func range() -> int[3] = 0..<3
+func range_with_end() -> int[3] = (1..3).map(x => x * 2)
+func letters() -> char[3] = 'a'..'c'
+func kept(b: bool, xs: int[3]) -> int[3] { let ys = if b { xs } else { xs.reversed() }; return ys }
+func first_of(n: int, xs: int[3]) -> int[3] { let ys = match n { case 0 => xs, case _ => List.filled(3, n) }; return ys }
+func any(xs: List<int>, n: int) -> int[3] {
+  if xs.count < 5 || n < 0 || n > 2 { return [1, 2, 3] }
+  return xs[n..<n + 3]
+}
+
+## counts that are others
+func take(xs: int[4], n: int) -> int[3] = xs.take(n)
+func drop(xs: int[4]) -> int[3] = xs.drop(2)
+func below_0(xs: int[4]) -> int[3] = xs.take(-3)
+func part(xs: int[4], n: int) -> int[3] = xs[n..]
+func concat(xs: int[2], ys: List<int>) -> int[3] = xs.concat(ys)
+func zip(xs: int[3], ys: List<int>) -> int[3] = xs.zip(ys).map((x, y) => x + y)
+func range(n: int) -> int[3] = 0..<n
+func backwards() -> int[3] = 3..<0
+func large(n: int64) -> int64[3] = n..<n + 3
+func kept(b: bool, xs: int[3]) -> int[3] { let ys = if b { xs } else { xs.take(2) }; return ys }
+
+## a list that changes keeps its count, or gets another one
+struct Row { cells: List<int>, name: string }
+type Filled = List<int> where self.count > 0
+func item(xs: int[3]) -> int[3] { var ys: List<int> = xs; ys[0] = 4; ys[1] += 1; ys.swap(0, 2); return ys }
+func grown(xs: int[3]) -> int[4] { var ys: List<int> = xs; ys.push(1); return ys }
+func placed(xs: int[3]) -> int[4] { var ys: List<int> = xs; ys.insert(1, at: 0); return ys }
+func shorter(xs: int[3]) -> int[1] { var ys: List<int> = xs; ys.pop(); ys.remove(at: 0); return ys }
+func more(xs: int[3], other: int[2]) -> int[5] { var ys: List<int> = xs; ys.append(other); return ys }
+func twice(xs: int[3]) -> int[6] { var ys: List<int> = xs; ys.append(ys); return ys }
+func filled(xs: List<int>) -> Filled { var ys = xs; ys.push(1); return ys }
+func still(xs: List<int>) -> Filled { var ys = xs; if ys.count < 2 { return [1] }; ys[0] = 2; ys.pop(); return ys }
+func field(row: Row) -> int[2] { var r = row; if r.cells.count != 2 { return [1, 2] }; r.cells[0] = 3; r.name = "a"; return r.cells }
+
+## a list that changes to another count
+struct Row { cells: List<int>, name: string }
+type Filled = List<int> where self.count > 0
+func grown(xs: int[3]) -> int[3] { var ys: List<int> = xs; ys.push(1); return ys }
+func emptied(xs: List<int>) -> Filled { var ys = xs; if ys.count == 0 { return [1] }; ys.pop(); return ys }
+func in_a_loop(xs: int[3], n: int) -> int[4] { var ys: List<int> = xs; for i in 0..<n { ys.push(i) }; return ys }
+func on_one_way(xs: int[3], b: bool) -> int[4] { var ys: List<int> = xs; if b { ys.push(1) }; return ys }
+func other(xs: int[3], more: List<int>) -> int[4] { var ys: List<int> = xs; ys.append(more); return ys }
+func some(xs: int[3]) -> int[3] { var ys: List<int> = xs; ys.remove_where(y => y > 2); return ys }
+func field(row: Row) -> int[2] { var r = row; if r.cells.count != 2 { return [1, 2] }; r.cells.push(3); return r.cells }

@@ -82,5 +82,5 @@ pub use constant::Number;
 pub use facts::{Around, Facts};
 pub use obligation::Obligation;
 pub use part::Part;
+pub(crate) use term::{COUNTED, HIDDEN, ITEMS, RANGE, RANGE_WITH_END};
 pub use term::{Compare, Kind, Refinement, Stability, Term, Terms};
-pub(crate) use term::{HIDDEN, ITEMS, KEEP_COUNT};

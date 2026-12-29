@@ -5,8 +5,8 @@
 
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{
-    CellId, CellKind, Const, Conversion, Expr, ExprKind, Iter, LocalId, Pattern, PatternVar, Place,
-    PlaceRoot, PlaceStep, RefinedId, StmtKind, Ty, TyId, TypeTable, UnaryOp,
+    CellId, CellKind, Const, Conversion, Expr, ExprKind, FuncId, Iter, LocalId, Pattern,
+    PatternVar, Place, PlaceRoot, PlaceStep, RefinedId, StmtKind, Ty, TyId, TypeTable, UnaryOp,
 };
 
 use super::assigned::Assigned;
@@ -375,10 +375,108 @@ impl<'a> Body<'_, 'a> {
                 self.flow.facts.set(&mut self.c.terms, root, value);
             }
             _ => {
-                if let Some(part) = self.part_at(place) {
-                    self.flow.facts.forget(&self.c.terms, &part);
+                if let Some(same) = self.item_changes(place) {
+                    self.flow.facts.assume(&mut self.c.terms, same);
                 }
             }
+        }
+    }
+
+    /// A place that isn't a whole variable gets a value that nothing is known about. If it is in an item of a list, that list keeps its count:
+    /// gives the condition that says so.
+    fn item_changes(&mut self, place: &Place) -> Option<Term> {
+        let part = self.part_at(place)?;
+        let fields = place.path.iter();
+        let fields = fields.take_while(|step| matches!(step, PlaceStep::Field(_)));
+        let fields = fields.count();
+        if matches!(place.path.get(fields), Some(PlaceStep::Index(_)))
+            && let Some(list) = self.list_at(place.root, &place.path[..fields])
+        {
+            let (terms, grows) = (&mut self.c.terms, false);
+            let facts = &mut self.flow.facts;
+            return facts.resize(terms, list, &part, grows, |_, count| Some(count));
+        }
+        self.flow.facts.forget(&self.c.terms, &part);
+        None
+    }
+
+    /// The list that some fields of a variable lead to, as the reading of it is written in facts.
+    fn list_at(&mut self, root: PlaceRoot, fields: &[PlaceStep]) -> Option<Term> {
+        let (mut term, mut ty) = match root {
+            PlaceRoot::Local(local) => {
+                let frame = self.frames.last()?;
+                (*frame.terms.get(&local)?, frame.locals[local].ty)
+            }
+            PlaceRoot::Cell(cell) => {
+                let comp = self.comp()?;
+                (
+                    self.flow.cell(cell)?,
+                    self.c.program.comps[comp].cells[cell].ty,
+                )
+            }
+        };
+        for step in fields {
+            let PlaceStep::Field(i) = step else {
+                return None;
+            };
+            let (name, of) = self.c.field_at(ty, *i)?;
+            let (kind, refinement) = (self.c.kind_of(of), self.c.refinement_of(of));
+            term = self.c.terms.unknown(name, &[term], kind, refinement);
+            ty = of;
+        }
+        matches!(self.c.kind(self.c.underlying(ty)), Ty::List(_)).then_some(term)
+    }
+
+    /// A mutating function was called on a place. Of a list, the count is known afterwards if it was before, for the functions of the library
+    /// that add or take out as many items as their arguments say.
+    pub(super) fn mutated(&mut self, place: &Place, func: FuncId, values: &[Expr]) {
+        if !self.flow.on {
+            return;
+        }
+        let name = self.c.func_name(func);
+        let list = match self.c.is_std_func(func) {
+            true => self.list_at(place.root, &place.path),
+            false => None,
+        };
+        let (Some(list), Some(part)) = (list, self.part_at(place)) else {
+            self.assigned(place, None);
+            return;
+        };
+        let (more, added) = match (name.as_str(), values) {
+            ("List.swap" | "List.set_part", _) => (0, None),
+            ("List.push", [_]) | ("List.insert", [_, _]) => (1, None),
+            ("List.remove", [_]) | ("List.pop", []) => (-1, None),
+            ("List.append", [items]) | ("List.insert_all", [items, _]) => {
+                let term = self.value_term(items);
+                let last = values.last().expect("there is an argument");
+                let changes = self.changes_of(last);
+                let is_known = !self.rests_on(term, &changes);
+                (0, is_known.then_some(term))
+            }
+            _ => {
+                self.flow.facts.forget(&self.c.terms, &part);
+                return;
+            }
+        };
+        let is_added = matches!(name.as_str(), "List.append" | "List.insert_all");
+        let is_empty_too = name.as_str() == "List.pop";
+        let grow = |terms: &mut Terms, count: Term| match added {
+            Some(items) => Some(terms.count_with(count, items)),
+            None if is_added => None,
+            None => {
+                let count = terms.count_and(count, more);
+                let none = terms.int(0);
+                Some(if is_empty_too {
+                    terms.max(count, none)
+                } else {
+                    count
+                })
+            }
+        };
+        let (terms, grows) = (&mut self.c.terms, more != 0 || is_added);
+        let facts = &mut self.flow.facts;
+        if let Some(same) = facts.resize(terms, list, &part, grows, grow) {
+            facts.assume(terms, same);
         }
     }
 
@@ -399,7 +497,11 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let value = self.value_term(value);
+        let same = self.item_changes(place);
         self.flow.facts.set(&mut self.c.terms, target, value);
+        if let Some(same) = same {
+            self.flow.facts.assume(&mut self.c.terms, same);
+        }
     }
 
     /// Every state may have changed.

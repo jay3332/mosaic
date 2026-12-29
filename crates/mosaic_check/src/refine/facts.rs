@@ -1,8 +1,10 @@
 //! What is known at a place in the program.
 
+use std::collections::HashMap;
+
 use super::answer::fits;
 use super::part::Part;
-use super::term::{Node, Refinement, Stability, Term, Terms};
+use super::term::{Compare, Kind, Node, Refinement, Stability, Term, Terms};
 
 /// Something that holds whenever a place is reached.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,6 +95,75 @@ impl Facts {
         if place != value && !terms.is_about(value, &[part], false) {
             self.add(terms, Known::Same(place, value));
         }
+    }
+
+    /// The list at `part` changes, so everything about it ends, but not what its count is after that: `grow` gives the new one for the old one,
+    /// or nothing if nobody knows. `list` is the path to it. Gives the condition that says so, for [`Facts::assume`] when the change is
+    /// done. If the list only keeps its count, which `grows` says, there is one only if something is known about it.
+    pub fn resize(
+        &mut self,
+        terms: &mut Terms,
+        list: Term,
+        part: &Part,
+        grows: bool,
+        grow: impl FnOnce(&mut Terms, Term) -> Option<Term>,
+    ) -> Option<Term> {
+        let (was, is_known) = self.count_before(terms, list, part);
+        if !is_known && !grows {
+            self.forget(terms, part);
+            return None;
+        }
+        let own = terms.count(list);
+        let grown = grow(terms, was);
+        // What it was changed with can be about the list itself, as in `xs.append(xs)`.
+        let grown = grown.map(|count| terms.replace(&[count], &HashMap::from([(own, was)]))[0]);
+        self.forget(terms, part);
+        let count = grown.filter(|c| !terms.is_about(*c, std::slice::from_ref(part), false))?;
+        Some(terms.compare(Compare::Eq, own, count))
+    }
+
+    /// What the count of a list is that is about to change, written without the list. What is known about it goes on with that.
+    /// Says too whether something is.
+    fn count_before(&mut self, terms: &mut Terms, list: Term, part: &Part) -> (Term, bool) {
+        // So many conditions about the count of one list aren't worth it.
+        const MOST: usize = 16;
+        let part = std::slice::from_ref(part);
+        let own = terms.count(list);
+        for fact in self.list.iter().rev() {
+            let count = match fact.known {
+                Known::Same(place, value) if place == list => value,
+                Known::True(condition) => match *terms.node(condition) {
+                    Node::Compare(Compare::Eq, [count, other]) if count == own => other,
+                    Node::Compare(Compare::Eq, [other, count]) if count == own => other,
+                    _ => continue,
+                },
+                Known::Same(..) => continue,
+            };
+            if terms.is_about(count, part, false) {
+                continue;
+            }
+            return match fact.known {
+                Known::Same(..) => (terms.count(count), true),
+                Known::True(_) => (count, true),
+            };
+        }
+        // Another list, which has as many items as this one had.
+        let old = terms.fresh(Kind::Other, None);
+        let was = terms.count(old);
+        let conditions = self.list.iter().rev().filter_map(|fact| match fact.known {
+            Known::True(condition) if terms.within([condition]).contains(&own) => Some(condition),
+            _ => None,
+        });
+        let conditions: Vec<Term> = conditions.take(MOST).collect();
+        let mut is_known = false;
+        for condition in conditions {
+            let about_old = terms.replace(&[condition], &HashMap::from([(own, was)]))[0];
+            if !terms.is_about(about_old, part, false) {
+                self.assume(terms, about_old);
+                is_known = true;
+            }
+        }
+        (was, is_known)
     }
 
     /// Two names stand for the same value, and what is known about each of them stays. `value` is a variable of function number `function`. If
