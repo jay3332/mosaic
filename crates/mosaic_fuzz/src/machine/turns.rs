@@ -211,9 +211,14 @@ impl<'p> Eval<'p> {
     /// "Start an async computed", in place of the run before.
     pub(super) fn start_load(&mut self, inst: PlaceId, load: usize) -> Result<(), Exit> {
         let this = &mut self.instance(inst).loads[load];
-        this.is_asked = false;
+        let is_asked = std::mem::take(&mut this.is_asked);
         let (run, cell, call) = (this.run.take(), this.cell, this.call);
         if let Some(run) = run {
+            // A run that only computes may still arrive, for 250 ms ("If it only computes", chapter 15). Which runs those are, this interpreter doesn't
+            // find out, so it doesn't know what happens then.
+            if !is_asked && self.may_arrive(run) {
+                return Err(Exit::Fuel);
+            }
             self.cancel(run)?;
         }
         self.set_cell(cell, Self::loading());

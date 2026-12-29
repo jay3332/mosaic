@@ -673,7 +673,7 @@ export const pullBy = (el, by) => {
   // After a finger that has hardly moved, a browser does what a mouse would.
   if (touch('touchend') && !scrolls && Math.abs(by) <= 10 && target.isConnected) {
     const at = [x, y, target];
-    moveTo(at), focusBy(at, { button: 0, buttons: 1, detail: 1 }), mouse('mouseup', at, { detail: 1 }), mouse('click', at, { detail: 1 }), rest();
+    focusBy(at, { button: 0, buttons: 1, detail: 1 }), mouse('mouseup', at, { detail: 1 }), mouse('click', at, { detail: 1 }), rest();
   }
 };
 export const focusHere = el => {
