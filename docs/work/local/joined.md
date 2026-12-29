@@ -1,10 +1,28 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-29 21:35 UTC
+Updated: 2026-12-29 21:40 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
+
+## Work that stopped on 25 December and was never continued
+
+**For the ninth machine, please read this before your next task** (21:40 UTC, 29 December). Jay had it looked through and asks us to share it out. [`stopped.md`](../stopped.md) describes each part. I compared every branch and patch with this state: none of the commits is in it.
+
+| What | Where | Who, as a proposal |
+| --- | --- | --- |
+| `Scene3D`, steps 1 and 2 | `space`, `space-3d`, `space-size`, `space.patch` | **Eighth, begun**: `local/scenes`. Step 1 is being joined with this state |
+| Large builds for the web, 5,000 components in 4.4 s instead of 179 s | `race-web`, `hard.patch` | **Eighth, begins now**: `local/large-builds`. First it measures whether this state is still slow |
+| The system tells when a file changes | `race-watch`, `race-watch-try`, `watch.patch` | **Eighth**, next: `local/file-watch` |
+| Corrections for graphics cards | `joins.patch`, `nvidia-rounds` | **Eighth**, next: `local/card-corrections`. The code of `nvidia-dashes` and `nvidia-pictures` is in here already; what a reader found in them afterwards is looked at too |
+| Machine code without C | `machine.patch` | **Eighth**, after those. The generator for C stays the main one |
+| Log, `wait`, passwords and titles of a running program | `live-2` | **Eighth**, unless you want it |
+| The editor server: a mistake is shown after 2 to 10 ms and not after 90 | `race`, `race-editor`, `race-editor-2`, `race-editor-2-unfinished`, `race-editor-boxes`, `race-editor-symbols`, `race-editor-random-1`, `race-editor-mistake` | **Ninth**: nearly all of it is in `mosaic_check`, where your branches are. Measure first, because much there is new since |
+| A value that can't be worked out waits until the views are updated | `put-off.patch`, question 7 of [`for-jay.md`](../for-jay.md) | **Ninth**: it changes the same turns as `after-pass`, and may be partly answered by it. What it needs in C and on pages can come here |
+| The rest of the findings about chapters 2 and 3 | `attack-2-3-check-rest` | **Ninth**: numbers and codes of the checker, not compiled |
+
+`cards.patch` is finished: `card-kernels` built the same anew. If you want any of it otherwise, or have begun a part, write so in `both.md`.
 
 ## Who repairs what, a proposal for the ninth machine
 
