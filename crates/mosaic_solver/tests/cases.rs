@@ -611,6 +611,41 @@ fn shared_parts_stay_shared() {
     assert_unsat(&mut solver);
 }
 
+/// An `And` and an `Or` can be made from the same list.
+#[test]
+fn the_same_parts_can_mean_two_things() {
+    let mut solver = Solver::new();
+    let (a, b) = (solver.boolean("a"), solver.boolean("b"));
+    let parts: std::sync::Arc<[Formula]> = [a.into(), b.into()].into();
+    let (all, any) = (Formula::And(parts.clone()), Formula::Or(parts));
+    let first = solver.ite(all.clone(), 1, 2);
+    let second = solver.ite(any.clone(), 1, 2);
+    solver.assert(a);
+    solver.assert(!b);
+    assert!(solver.prove(&first.eq(&second)).is_sat());
+    assert!(solver.prove(&(first.eq(2) & second.eq(1))).is_unsat());
+    let Outcome::Sat(model) = solver.check() else {
+        panic!("`a` without `b`")
+    };
+    assert!(!model.holds(&all.iff(any)));
+}
+
+/// The largest limit is as good as none, also for the second question.
+#[test]
+fn steps_can_be_without_a_limit() {
+    let mut solver = Solver::new();
+    solver.set_step_limit(u64::MAX);
+    let (x, y) = (solver.real("x"), solver.real("y"));
+    solver.assert(x.ge(y));
+    solver.assert(y.ge(1));
+    for _ in 0..3 {
+        assert_sat(&mut solver);
+        assert!(solver.prove(&x.ge(1)).is_unsat());
+        assert!(solver.prove_near(&x.ge(1), u64::MAX).is_some());
+        assert!(solver.prove_or_minimize(&x.ge(2), &[x.into()]).is_sat());
+    }
+}
+
 #[test]
 fn facts_that_are_constant() {
     let mut solver = Solver::new();
