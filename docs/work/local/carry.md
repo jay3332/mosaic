@@ -4,7 +4,7 @@ Status: working
 Updated: 2026-12-28 23:50 UTC
 Paths: `docs/design/additions.md` (section 12), `std/core/{views,collections,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_abi`, `crates/mosaic_syntax`, `crates/mosaic_check`, `crates/mosaic_ir/src/carry.rs`, `crates/mosaic_scene/src/input/carry.rs`, `crates/mosaic_interp/src/runtime/carry.rs`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_js`, `crates/mosaic_fuzz`, and the specification
 
-The work has four steps. Built are the checker, the scene, the interpreter and pages. C comes next, then step 4.
+The work has four steps. Built and tested are the checker, the scene, the interpreter and pages. C and step 4 are written, but have not been compiled or tested as a whole.
 
 ## Done
 
@@ -23,6 +23,11 @@ The work has four steps. Built are the checker, the scene, the interpreter and p
 - **`Grip`** in `std/ui/buttons.mos`.
 - **Tests press at a place** (additions, 40): `found.click(at:)`, `found.context_menu(at:)` and `view.press_text("t", Modifiers(alt: true))`, in the interpreter, in JavaScript and in C. In a view that runs from right to left, `x: 0px` is its right edge, which is already outside of it.
 - **Pages**: `runtime/src/carry.js` does there what the scene does, with the same rules. A page has it only if one of its views carries something, and one that only takes files has nothing of it either.
+
+- **C**: `mosaic_rt/src/carry.rs` finds targets, items and the view that takes over, as the interpreter does. The generator (`mosaic_c/src/views/carry.rs`) writes a function that gives the value of `carry`, one for each `on drop`, and a table for each `for` whose items may be carried.
+- **`Tree`** has `on move(id, into, before)`: between two items, or onto the name of a folder. Never into itself, nor into another tree.
+- **What nobody carries costs nothing.** For a release, `carry: none` and handlers for a type that no view carries are left out (`mosaic_ir/src/opt/views.rs`). So a `Tree` without `on move` has nothing of it.
+- **The board** uses `carry` in place of its own sums, and its columns scroll. The guide (chapter 9) and the skill show it.
 
 **Where the design doesn't fit what is built, and what was decided**
 
@@ -49,8 +54,8 @@ The work has four steps. Built are the checker, the scene, the interpreter and p
 
 - The hidden button "Move" for assistive technology on pages, which the design has beside a view without a `Grip`. A `Grip` does the same.
 - `AssistAction::Move` isn't offered to the assistive technology of the systems: its name there would need a word in the language of the program. Pressing a grip does the same everywhere. A view with `carry` that has neither a role nor a label isn't an item for assistive technology.
-- Step 3: C. Until then, its programs compile, and nothing is picked up. A terminal has the same scene, so the interpreter should carry there already. Nothing has tested that yet.
-- Step 4: `move` of `Table` and `Tree`, the board, guide and skill.
+- A terminal has the same scene, so the interpreter should carry there already. A test in `mosaic_scene/src/tests/cells.rs` is written, and has not run.
+- `move` of `Table`. It waits for the long tables of `local/profile`.
 
 ## How it was tested
 
