@@ -496,7 +496,7 @@ export component TileList<T> {
   state by_one = false
   computed opens = selectable ?? (select != none)
   computed pressable = opens || chosen != none
-  computed narrowest = max(least, if chosen == none { 1px } else { 44px })
+  computed narrowest = max(least, if chosen == none { 1px } else { max(space.sm + control.target, 44px) })
   computed columns = if width > 0px { max(((width + gap) / (narrowest + gap)).floor(), 1) } else { 1 }
   computed some = if let keys_of = chosen { items.any(item => keys_of.contains(key(item))) } else { false }
   computed shown = some || touched || system.platform() is "ios" | "android"
@@ -664,7 +664,8 @@ component Tile {
       touch(p.kind is .touch)
       shift = p.modifiers.shift
       unseen = !seen
-      at_box = seen && p.position.x < 44px && p.position.y < 44px
+      let corner = max(space.sm + control.target, 44px)
+      at_box = seen && p.position.x < corner && p.position.y < corner
     },
     on click(p) {
       if opens && !at_box { open() } else { turn(p.modifiers.shift) }

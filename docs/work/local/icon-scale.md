@@ -1,7 +1,7 @@
 # Icons and marks grow with the text
 
 Status: working
-Updated: 2026-12-29 21:41 UTC
+Updated: 2026-12-29 22:04 UTC
 Paths: std/ui, crates/mosaic_tools/src/stage/tests.rs
 
 On top of `local/both-next`. It answers the first point under *The library* in `examples-audit.md`.
@@ -15,7 +15,7 @@ Larger text multiplies the tokens `font.*` and `control.*`, and nothing that is 
 | `buttons` | Icons of `IconButton` in its three sizes, and of small and large `Button` and `MenuButton` |
 | `basics` | `Avatar` with its letters, if nobody gives it a `diameter`. The icons of `Badge`, `Callout` and `EmptyState`, `Dot`, `Spinner`, the least width of `Keys` and `Badge`, and the lines of a `Skeleton` |
 | `fields` | The box and the check of a `Checkbox`, the circle and the dot of a `RadioGroup`, the way of a `Switch`, the icon of an error, the rows and the edge of a `TextArea`, the places of a `CodeField` |
-| `lists` | The marks of a `Timeline`, the arrow in the head of a `Table`, the arrows and the levels of a `Tree` |
+| `lists` | The marks of a `Timeline`, the arrow in the head of a `Table`, the arrows and the levels of a `Tree`, the corner of a tile in a `TileList` where a press chooses it |
 | `panes` | The stars of a `Rating`, the checks of `Steps`, the dots between the numbers of a `Pagination`, the icon of a `DropZone` |
 | `pickers`, `dates`, `navigation`, `overlays`, `markdown_look` | The cross of a chip, the check on a color, the arrow and the dots of a `Calendar`, the arrows of `Breadcrumbs`, the icon of a `MenuButton` without words, the box of a task in a text |
 | `charts` | The marks in a legend, and the room for the numbers and the names beside a `Chart` |
@@ -39,7 +39,8 @@ Not only icons were wrong at 200 %:
 
 - **At the usual size nothing changes.** All files of `std/ui` but `views`, `theme` and the Markdown ones were copied into one module, once as before and once as now. Thirteen pages with nearly every component were drawn with both. The PNG files are the same byte for byte at 960px, at 320px, with the theme of the terminal, and dark from right to left at two pixels for each px.
 - **At 200 %** the same pages were drawn at 960 and at 320px and looked at. `render` finds nothing new there, and the number below a `Chart` doesn't stick out any more.
-- The 189 tests of the copied files pass.
+- The 189 tests of the copied files pass at the usual size.
+- `mosaic audit` on those files, before and after: the number below a `Chart` is gone from the list, and nothing is new. At 200 % it can't try one more test, "a press opens a tile, and one on its box chooses it": its tiles are 100px, and the larger `Checkbox` in the corner reaches their middle, where the test presses. That is right for tiles of a size in px.
 - `icons_and_marks_grow_with_the_text` in `mosaic_tools` compares each icon of 18 components at 100 and 200 %.
 
 ## Questions
