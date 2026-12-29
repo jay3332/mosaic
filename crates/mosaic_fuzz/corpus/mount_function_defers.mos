@@ -1,3 +1,5 @@
+import std.ui.{Button}
+
 // The `defer` of a function that a `mount` calls runs when the function ends, also when the optimizer has put it there. Only those of the `mount` itself wait
 // until the component goes away.
 component Item {
