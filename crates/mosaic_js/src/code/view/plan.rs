@@ -518,7 +518,7 @@ impl<'p> Plan<'p> {
                 sets_dark: wanted.sets_dark,
                 themes: wanted.themes.clone(),
                 can_claim: wanted.can_claim || picks,
-                is_part: matches!(options.entry, Entry::Parts(_)),
+                is_part: matches!(options.entry, crate::Entry::Parts(_)),
                 address: std::rc::Rc::new(crate::output::asset_address),
             },
         );
