@@ -4,11 +4,12 @@
 //! facts that matter for it are found by going back from its variables: those that say something about a variable and only mention older
 //! ones besides, and then those about the older ones. A proof that needs no others is a proof.
 
-use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+use std::hash::BuildHasherDefault;
 
 use crate::engine::{Engine, Status};
 use crate::formula::Formula;
+use crate::index::QuickHasher;
 use crate::model::Model;
 use crate::proof::{Fact, Proof};
 use crate::solver::Solver;
@@ -23,6 +24,9 @@ const FIRST_STEPS: u64 = 1_000;
 /// How often [`Solver::cases_near`] adds the facts that a case gets wrong.
 const MOST_ROUNDS: usize = 6;
 
+/// What is looked up here are short numbers, millions of times.
+type Quick = BuildHasherDefault<QuickHasher>;
+
 /// A variable of either kind.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Any {
@@ -30,12 +34,57 @@ enum Any {
     Bool(BoolVar),
 }
 
+/// Lists of variables, one after the other.
+#[derive(Default)]
+struct Lists {
+    all: Vec<Any>,
+    /// Where each one ends.
+    ends: Vec<usize>,
+}
+
+impl Lists {
+    fn len(&self) -> usize {
+        self.ends.len()
+    }
+
+    fn start(&self, index: usize) -> usize {
+        index.checked_sub(1).map_or(0, |before| self.ends[before])
+    }
+
+    fn get(&self, index: usize) -> &[Any] {
+        &self.all[self.start(index)..self.ends[index]]
+    }
+
+    fn truncate(&mut self, count: usize) {
+        if count < self.len() {
+            self.all.truncate(self.start(count));
+            self.ends.truncate(count);
+        }
+    }
+
+    /// Adds a list of what `each` sees, each variable where it comes first.
+    fn push(&mut self, seen: &mut HashSet<Any, Quick>, each: impl FnOnce(&mut dyn FnMut(Any))) {
+        seen.clear();
+        each(&mut |var| {
+            if seen.insert(var) {
+                self.all.push(var);
+            }
+        });
+        self.ends.push(self.all.len());
+    }
+}
+
 /// The facts by the newest variable in them.
 #[derive(Default)]
 pub(crate) struct ByNewest {
-    facts: HashMap<Any, Vec<u32>>,
+    facts: HashMap<Any, Vec<u32>, Quick>,
     /// The newest variable of each fact. `None` for those without any.
     newest: Vec<Option<Any>>,
+    /// The variables in each fact. Hundreds of questions about a component go through the same thousands of facts, in which the same large conditions occur
+    /// again and again.
+    inside: Lists,
+    /// The variables that each number is defined with.
+    defined: Lists,
 }
 
 impl ByNewest {
@@ -46,16 +95,32 @@ impl ByNewest {
                 facts.pop();
             }
         }
+        self.inside.truncate(count);
     }
 
     fn update(&mut self, vars: &Vars, facts: &[Formula]) {
+        let mut seen = HashSet::default();
+        for (_, info) in vars.numbers().skip(self.defined.len()) {
+            self.defined
+                .push(&mut seen, |mut need| match &info.definition {
+                    Some(Definition::Ite(when, terms)) => {
+                        each_var(when, &mut need);
+                        terms.iter().for_each(|term| each_number(term, &mut need));
+                    }
+                    Some(Definition::Max(terms) | Definition::Min(terms)) => {
+                        terms.iter().for_each(|term| each_number(term, &mut need));
+                    }
+                    None => {}
+                });
+        }
         for (index, fact) in facts.iter().enumerate().skip(self.newest.len()) {
-            let mut newest = None;
-            each_var(fact, &mut |var| {
-                if newest
-                    .is_none_or(|known| age(vars, known).cmp(&age(vars, var)) == Ordering::Less)
-                {
-                    newest = Some(var);
+            self.inside
+                .push(&mut seen, |mut see| each_var(fact, &mut see));
+            let newest = (self.inside.get(index).iter().copied()).reduce(|known, var| {
+                if age(vars, known) < age(vars, var) {
+                    var
+                } else {
+                    known
                 }
             });
             if let Some(var) = newest {
@@ -63,6 +128,11 @@ impl ByNewest {
             }
             self.newest.push(newest);
         }
+    }
+
+    /// The facts of which this is the newest variable.
+    fn facts_about(&self, var: Any) -> impl Iterator<Item = u32> {
+        self.facts.get(&var).into_iter().flatten().copied()
     }
 }
 
@@ -75,11 +145,11 @@ fn age(vars: &Vars, var: Any) -> (u32, u32) {
 }
 
 fn each_var(formula: &Formula, see: &mut impl FnMut(Any)) {
-    each_var_but(formula, &mut HashSet::new(), see);
+    each_var_but(formula, &mut HashSet::default(), see);
 }
 
 /// `done` are parts that occur more than once and were looked at.
-fn each_var_but(formula: &Formula, done: &mut HashSet<usize>, see: &mut impl FnMut(Any)) {
+fn each_var_but(formula: &Formula, done: &mut HashSet<usize, Quick>, see: &mut impl FnMut(Any)) {
     if formula.is_shared()
         && let Some(address) = formula.address()
         && !done.insert(address)
@@ -151,21 +221,14 @@ impl Needed {
     }
 
     /// Needs what a variable is defined with.
-    fn need_definition(&mut self, vars: &Vars, var: Any) {
-        let Any::Number(var) = var else {
-            return;
-        };
-        let mut need = |var| self.need(var);
-        match &vars.info(var).definition {
-            Some(Definition::Ite(when, terms)) => {
-                each_var(when, &mut need);
-                terms.iter().for_each(|term| each_number(term, &mut need));
-            }
-            Some(Definition::Max(terms) | Definition::Min(terms)) => {
-                terms.iter().for_each(|term| each_number(term, &mut need));
-            }
-            None => {}
+    fn need_definition(&mut self, near: &ByNewest, var: Any) {
+        if let Any::Number(var) = var {
+            self.need_all(near.defined.get(var.index()));
         }
+    }
+
+    fn need_all(&mut self, vars: &[Any]) {
+        vars.iter().for_each(|var| self.need(*var));
     }
 }
 
@@ -195,9 +258,9 @@ impl Solver {
         }
         let mut chosen = Vec::new();
         while let Some(var) = needed.next() {
-            needed.need_definition(&self.vars, var);
-            for &fact in self.near.facts.get(&var).into_iter().flatten() {
-                each_var(&self.facts[fact as usize], &mut |var| needed.need(var));
+            needed.need_definition(&self.near, var);
+            for fact in self.near.facts_about(var) {
+                needed.need_all(self.near.inside.get(fact as usize));
                 chosen.push(fact);
             }
             if chosen.len()
@@ -244,20 +307,20 @@ impl Solver {
     /// [`prove_near`](Self::prove_near) with one more step: also with all facts about the numbers that the goal is about and newer ones, such as that both fit into
     /// a line. Takes longer than [`prove_near`](Self::prove_near), and so is for what has no proof there.
     pub fn prove_beside(&mut self, goal: &Formula, steps: u64) -> Option<Proof> {
+        self.near.update(&self.vars, &self.facts);
         let mut about = Needed::new(&self.vars);
         each_var(goal, &mut |var| about.need(var));
         while let Some(var) = about.next() {
-            about.need_definition(&self.vars, var);
+            about.need_definition(&self.near, var);
         }
         let mut needed = Needed::new(&self.vars);
         each_var(goal, &mut |var| needed.need(var));
         let mut chosen = Vec::new();
-        for (index, fact) in self.facts.iter().enumerate() {
-            let mut is_beside = false;
-            each_var(fact, &mut |var| is_beside |= about.is_needed_number(var));
-            if is_beside {
+        for index in 0..self.facts.len() {
+            let vars = self.near.inside.get(index);
+            if vars.iter().any(|var| about.is_needed_number(*var)) {
                 chosen.push(index as u32);
-                each_var(fact, &mut |var| needed.need(var));
+                needed.need_all(vars);
             }
         }
         self.prove_with(goal, needed, chosen, steps)
@@ -272,9 +335,9 @@ impl Solver {
             if var == Any::Number(of) {
                 return true;
             }
-            needed.need_definition(&self.vars, var);
-            for &fact in self.near.facts.get(&var).into_iter().flatten() {
-                each_var(&self.facts[fact as usize], &mut |var| needed.need(var));
+            needed.need_definition(&self.near, var);
+            for fact in self.near.facts_about(var) {
+                needed.need_all(self.near.inside.get(fact as usize));
             }
             let is_it = |(link, _): &&(Var, Term)| var == Any::Number(*link);
             for (_, term) in links.iter().filter(is_it) {
@@ -309,9 +372,9 @@ impl Solver {
                 let Some(var) = needed.next() else {
                     break;
                 };
-                needed.need_definition(&self.vars, var);
-                for &fact in self.near.facts.get(&var).into_iter().flatten() {
-                    each_var(&self.facts[fact as usize], &mut |var| needed.need(var));
+                needed.need_definition(&self.near, var);
+                for fact in self.near.facts_about(var) {
+                    needed.need_all(self.near.inside.get(fact as usize));
                     if beside.binary_search(&fact).is_err() {
                         chosen.push(fact);
                         count += 1;
