@@ -724,7 +724,7 @@ fn answers_have_a_form_outside() {
         Ok(HttpResponse {
             status: 200,
             headers: Vec::new(),
-            body: Str::new("x"),
+            body: b"x".to_vec(),
             url: Str::default(),
         }),
     );

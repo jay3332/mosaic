@@ -18,7 +18,7 @@ pub(super) struct Call {
     pub method: &'static str,
     pub url: String,
     pub headers: Vec<(String, String)>,
-    pub body: String,
+    pub body: Vec<u8>,
     /// ms until the last byte.
     pub timeout: f64,
     /// Whether an answer that leads elsewhere is followed.
@@ -30,7 +30,7 @@ pub(super) struct Call {
 pub(super) struct Reply {
     pub status: u16,
     pub headers: Vec<(String, String)>,
-    pub body: String,
+    pub body: Vec<u8>,
     /// The address that has answered, without what stood behind its `#`, which was never sent.
     pub url: String,
 }
@@ -138,7 +138,7 @@ impl Call {
 struct Body(PathBuf);
 
 impl Body {
-    fn new(text: &str) -> io::Result<Self> {
+    fn new(content: &[u8]) -> io::Result<Self> {
         use std::hash::BuildHasher;
         let secret = std::hash::RandomState::new().hash_one(std::process::id());
         let path = std::env::temp_dir().join(format!("mosaic-{secret:016x}"));
@@ -148,7 +148,7 @@ impl Body {
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let mut file = options.open(&path)?;
         let body = Self(path);
-        file.write_all(text.as_bytes())?;
+        file.write_all(content)?;
         Ok(body)
     }
 }
@@ -161,19 +161,6 @@ impl Drop for Body {
 
 /// Sends it, and waits for all of the answer.
 pub(super) fn send(call: &Call, under_way: &UnderWay) -> Result<Reply, HttpFailure> {
-    let (mut reply, body) = exchange(call, under_way)?;
-    reply.body = String::from_utf8(body)
-        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
-    Ok(reply)
-}
-
-/// The status and what is at an address, which doesn't have to be text.
-pub(super) fn fetch(call: &Call) -> Result<(u16, Vec<u8>), HttpFailure> {
-    let (reply, body) = exchange(call, &UnderWay::default())?;
-    Ok((reply.status, body))
-}
-
-fn exchange(call: &Call, under_way: &UnderWay) -> Result<(Reply, Vec<u8>), HttpFailure> {
     if let Some(problem) = call.problem() {
         return Err(HttpFailure::Other(problem.to_owned()));
     }
@@ -196,10 +183,12 @@ fn exchange(call: &Call, under_way: &UnderWay) -> Result<(Reply, Vec<u8>), HttpF
     let (length, url) = heads
         .and_then(|line| line.split_once(' '))
         .unwrap_or_default();
+    // Bytes, because a server can send anything.
     let body = output.split_off(length.parse().unwrap_or(0).min(output.len()));
     let mut reply = read(&String::from_utf8_lossy(&output));
+    reply.body = body;
     reply.url = url.split('#').next().unwrap_or_default().to_owned();
-    Ok((reply, body))
+    Ok(reply)
 }
 
 /// `curl: (35) Something` as `Something`.
@@ -217,9 +206,9 @@ fn reason(told: &str) -> String {
 }
 
 fn run(call: &Call, under_way: &UnderWay) -> io::Result<(Vec<u8>, String, Option<i32>)> {
-    let body = match call.body.as_str() {
-        "" => None,
-        text => Some(Body::new(text)?),
+    let body = match &call.body[..] {
+        [] => None,
+        content => Some(Body::new(content)?),
     };
     let mut child = Command::new("curl")
         // Not what the person has set for typing it: this has to come first.
@@ -296,7 +285,7 @@ mod tests {
             method,
             url: url.to_owned(),
             headers: Vec::new(),
-            body: String::new(),
+            body: Vec::new(),
             timeout: 20_000.0,
             redirects: true,
         }
@@ -351,7 +340,7 @@ mod tests {
         );
         let reply = reply.unwrap();
         assert_eq!(reply.status, 201);
-        assert_eq!(reply.body, "HTTP/1.1 \"grüße\"\n");
+        assert_eq!(reply.body, "HTTP/1.1 \"grüße\"\n".as_bytes());
         let header = |name: &str| reply.headers.iter().find(|h| h.0 == name).map(|h| &*h.1);
         assert_eq!((header("x-a"), header("x-old")), (Some("1, 2"), None));
         assert_eq!(reply.url, format!("{address}/b"));
@@ -375,7 +364,7 @@ mod tests {
         };
         let send = |redirects| send(&post(redirects), &UnderWay::default()).unwrap();
         let stayed = send(false);
-        assert_eq!((stayed.status, &*stayed.body), (302, "moved"));
+        assert_eq!((stayed.status, &*stayed.body), (302, &b"moved"[..]));
         assert_eq!(stayed.url, format!("{address}/a?b"));
         assert_eq!(send(true).url, format!("{address}/b"));
         let asked = asked.join().unwrap();
@@ -390,7 +379,7 @@ mod tests {
         let (address, asked) = server(&[FINE, FINE, FINE]);
         let body = "{\"a\": \"\\\\ \u{1f980}\"}\n@x\n".repeat(5000);
         let mut put = Call {
-            body: body.clone(),
+            body: body.clone().into(),
             ..call("PUT", &address)
         };
         put.headers = vec![
@@ -420,6 +409,37 @@ mod tests {
         assert!(!head.to_lowercase().contains("content-type"), "{head}");
         assert!(asked[1].starts_with("DELETE / "), "{}", asked[1]);
         assert!(asked[2].starts_with("HEAD / "), "{}", asked[2]);
+    }
+
+    /// Nothing on the way takes them for text.
+    #[test]
+    fn bytes_there_and_back() {
+        let all: Vec<u8> = (0..=255).cycle().take(70_000).collect();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut post = call(
+            "POST",
+            &format!("http://{}", listener.local_addr().unwrap()),
+        );
+        post.body.clone_from(&all);
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (mut asked, mut some) = (Vec::new(), [0; 4096]);
+            let body = loop {
+                let count = stream.read(&mut some).unwrap();
+                asked.extend_from_slice(&some[..count]);
+                let end = asked.windows(4).position(|four| four == b"\r\n\r\n");
+                if let Some(end) = end.filter(|end| count == 0 || asked.len() >= end + 4 + 70_000) {
+                    break asked.split_off(end + 4);
+                }
+                assert!(count > 0, "the request ends too early");
+            };
+            let head = "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n";
+            stream.write_all(head.as_bytes()).unwrap();
+            stream.write_all(&body).unwrap();
+        });
+        let reply = send(&post, &UnderWay::default()).unwrap();
+        server.join().unwrap();
+        assert!(reply.body == all, "{} bytes came back", reply.body.len());
     }
 
     #[test]

@@ -186,7 +186,7 @@ impl StorageProblem {
 /// Something that takes time.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Request {
-    /// `http.send`. The answer is [`Answer::Http`].
+    /// `http.exchange`. The answer is [`Answer::Http`].
     Http {
         /// `GET`, `POST`, …
         method: &'static str,
@@ -194,8 +194,8 @@ pub enum Request {
         url: Str,
         /// Names and values.
         headers: Vec<(Str, Str)>,
-        /// What is sent.
-        body: Str,
+        /// What is sent. The headers say what it is.
+        body: Vec<u8>,
         /// How long to wait, in milliseconds.
         timeout: f64,
         /// Whether an answer that leads elsewhere is followed. If not, it is the answer.
@@ -308,7 +308,7 @@ pub struct HttpResponse {
     /// Names and values.
     pub headers: Vec<(Str, Str)>,
     /// The content.
-    pub body: Str,
+    pub body: Vec<u8>,
     /// The address that answered, which is another one after redirects.
     pub url: Str,
 }

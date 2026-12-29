@@ -124,15 +124,16 @@ fn input_can_be_read_again() {
 #[test]
 fn answers_can_be_read_again() {
     let text = |text: &str| Str::new(text);
-    let response = HttpResponse {
+    let response = |body: &[u8]| HttpResponse {
         status: 404,
         headers: vec![(text("a"), text("b"))],
-        body: text("no"),
+        body: body.to_vec(),
         url: text("https://a.example/b"),
     };
     let stop = Trap::new(Code::ExternFailed, "why");
     let answers = [
-        Answer::Http(Ok(response)),
+        Answer::Http(Ok(response("nö".as_bytes()))),
+        Answer::Http(Ok(response(&[0, 255]))),
         Answer::Http(Err(HttpFailure::Other("x".into()))),
         Answer::Bytes(Ok(vec![0, 200])),
         Answer::Bytes(Err(FileFailure::NotFound)),

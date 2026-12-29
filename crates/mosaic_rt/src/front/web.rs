@@ -806,11 +806,7 @@ extern "C" fn mos_page_reply(
     };
     event(|| {
         if let Some(Waiting::Http(ticket)) = answered(request) {
-            let answer = Answered {
-                takes_redirects: status == 0,
-                ..Answered::from(reply)
-            };
-            finish(ticket, Answer::Http(Ok(answer)));
+            finish(ticket, Answer::Http(Ok(Answered::from(reply))));
         }
         true
     });

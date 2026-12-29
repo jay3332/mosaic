@@ -140,9 +140,15 @@ static void say_names(const char *what, mos_file_names *r) {
 static void say_http(const char *what, mos_http_result *r, mos_str header) {
   if (r->tag == 0) {
     printf("%s: %d\n", what, r->as.ok.status);
-    const mos_str *value = mos_dict_get(r->as.ok.headers, header);
-    say("  header", value ? *value : NULL);
-    say("  body", r->as.ok.body);
+    const mos_str *value = header ? mos_dict_get(r->as.ok.headers, header) : NULL;
+    if (header) say("  header", value ? *value : NULL);
+    mos_str body = mos_str_from_bytes(r->as.ok.body);
+    if (body) say("  body", body), mos_str_drop(body);
+    else {
+      printf("  bytes:");
+      MOS_EACH(uint8_t, byte, r->as.ok.body) printf(" %02x", *byte);
+      printf("\n");
+    }
     // The port is another one each time.
     size_t server = strlen(getenv("SERVER"));
     bool here = r->as.ok.url->bytes >= server && !memcmp(r->as.ok.url->text, getenv("SERVER"), server);
@@ -150,23 +156,34 @@ static void say_http(const char *what, mos_http_result *r, mos_str header) {
     else say("  from", r->as.ok.url);
   } else {
     printf("%s: %s", what, (const char *[]){"offline", "timeout", "status", "failed"}[r->as.error.tag]);
-    if (r->as.error.tag == 2) printf(" %d: %.*s", r->as.error.as.status.code, (int)r->as.error.as.status.body->bytes, r->as.error.as.status.body->text);
     if (r->as.error.tag == 3) printf(": %.*s", (int)r->as.error.as.failed->bytes, r->as.error.as.failed->text);
     printf("\n");
   }
   drop_http(r);
 }
 
-static mos_op *send_as(uint8_t method, const char *path, mos_str body, double timeout, bool redirects) {
+// The library of a program always says of what type a body is.
+static mos_op *send_bytes(uint8_t method, const char *path, mos_bytes body, mos_str type, double timeout, bool redirects) {
   char url[200];
   snprintf(url, sizeof url, "%s%s", getenv("SERVER"), path);
   mos_dict headers = mos_dict_new(1);
   mos_dict_put(&headers, T("X-Sent"), T("b\xC3\xA4r"));
+  if (body->head.count) mos_dict_put(&headers, T("Content-Type"), type);
   mos_request request = {literal((uint32_t)strlen(url), url), method, headers, body, timeout, redirects};
   mos_op *op = http_op();
   mos_http_send(op, &request);
   mos_dict_drop(headers);
+  mos_bytes_drop(body);
   return op;
+}
+static mos_op *send_as(uint8_t method, const char *path, mos_str body, double timeout, bool redirects) {
+  return send_bytes(method, path, mos_str_to_bytes(body), T("text/plain;charset=UTF-8"), timeout, redirects);
+}
+static mos_op *send_no_text(void) {
+  static const uint8_t all[] = {0, 0xFF, 0xC3, '\r', '\n', 0x80};
+  mos_bytes body = mos_bytes_new(sizeof all);
+  memcpy(body->at, all, sizeof all), body->head.count = sizeof all;
+  return send_bytes(1, "/same", body, T("image/x-a"), 20000, true);
 }
 static mos_op *send(uint8_t method, const char *path, mos_str body, double timeout) { return send_as(method, path, body, timeout, true); }
 
@@ -309,17 +326,19 @@ static bool Mount_run(mos_task *task) {
       say_http("get", &f->got.http, T("x-answer"));
       AWAIT(18, send(1, "/echo", T("bo\xC3\xA7" "dy"), 20000))
       say_http("post", &f->got.http, T("content-type"));
+      AWAIT(37, send_no_text())
+      say_http("no text", &f->got.http, T("content-type"));
       AWAIT(19, send(0, "/missing", MOS_EMPTY, 20000))
       say_http("missing", &f->got.http, NULL);
       AWAIT(20, send(0, "/slow", MOS_EMPTY, 200))
       say_http("slow", &f->got.http, NULL);
       AWAIT(21, send(0, "/moved", MOS_EMPTY, 20000))
       say_http("moved", &f->got.http, T("x-answer"));
-      AWAIT(22, WITH(http_op, mos_http_send(op, &(mos_request){T("http://127.0.0.1:1/"), 0, (mos_dict)&mos_no_entries, MOS_EMPTY, 20000, true})))
+      AWAIT(22, WITH(http_op, mos_http_send(op, &(mos_request){T("http://127.0.0.1:1/"), 0, (mos_dict)&mos_no_entries, (mos_bytes)&mos_no_items, 20000, true})))
       say_http("nobody there", &f->got.http, NULL);
-      AWAIT(23, WITH(http_op, mos_http_send(op, &(mos_request){T("file:///etc/passwd"), 0, (mos_dict)&mos_no_entries, MOS_EMPTY, 20000, true})))
+      AWAIT(23, WITH(http_op, mos_http_send(op, &(mos_request){T("file:///etc/passwd"), 0, (mos_dict)&mos_no_entries, (mos_bytes)&mos_no_items, 20000, true})))
       say_http("no web", &f->got.http, NULL);
-      // An answer that leads elsewhere is one when the program asks for it, and an error stays one.
+      // Every status is an answer here. What leads elsewhere is only followed if the program wants it.
       AWAIT(32, send_as(0, "/moved?a=1#b", MOS_EMPTY, 20000, false))
       say_http("not followed", &f->got.http, T("location"));
       AWAIT(33, send_as(0, "/missing", MOS_EMPTY, 20000, false))

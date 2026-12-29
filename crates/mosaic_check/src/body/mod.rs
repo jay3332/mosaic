@@ -72,6 +72,7 @@ mod private;
 mod proof;
 mod range;
 mod raw;
+mod sent;
 mod shortcuts;
 mod signs;
 mod simple;

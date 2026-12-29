@@ -2,7 +2,7 @@
 
 use super::Intrinsic::{Later, Now};
 use super::{Finish, Table, Wait};
-use crate::platform::{Answer, FileFailure, HttpFailure, HttpResponse, Request};
+use crate::platform::{Answer, FileFailure, HttpFailure, Request};
 use crate::runtime::FocusWish;
 use crate::{Cx, Map, Str, Trap, Value};
 
@@ -88,7 +88,7 @@ pub(super) const TABLE: &Table = &[
         "focus.to",
         act!(|cx, a| cx.focus(FocusWish::To(a[0].as_str().clone()))),
     ),
-    ("http.send", Later(send)),
+    ("http.exchange", Later(exchange)),
     (
         "notifications.ask",
         Later(|_, _| wait(Request::AskToNotify, agreed)),
@@ -174,61 +174,34 @@ fn open_url(cx: &mut Cx<'_>, args: &mut [Value]) -> Result {
     Ok(Value::Void)
 }
 
-/// `Request` is `url`, `method`, `headers`, `body`, `timeout` and `redirects`.
-fn send(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+/// `Sent` is `url`, `method`, `headers`, `body`, `timeout` and `redirects`.
+fn exchange(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
     const METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
     let request = args[0].as_struct();
     let headers = request[2].as_map().iter();
-    let mut headers: Vec<(Str, Str)> = headers
-        .map(|(name, value)| (name.as_str().clone(), value.as_str().clone()))
-        .collect();
-    let body = request[3].as_str().clone();
-    let has_type = |h: &(Str, Str)| h.0.eq_ignore_ascii_case("content-type");
-    if !body.is_empty() && !headers.iter().any(has_type) {
-        let text = "text/plain;charset=UTF-8";
-        headers.push((Str::new("content-type"), Str::new(text)));
-    }
-    let redirects = request[5].as_bool();
     let request = Request::Http {
         method: METHODS[request[1].as_case() as usize],
         url: request[0].as_str().clone(),
-        headers,
-        body,
+        headers: headers
+            .map(|(name, value)| (name.as_str().clone(), value.as_str().clone()))
+            .collect(),
+        body: bytes(&request[3]),
         timeout: request[4].as_float(),
-        redirects,
+        redirects: request[5].as_bool(),
     };
-    // Somebody who doesn't follow redirects wants to see them.
-    let finish: Finish = if redirects {
-        |_, answer| Ok(response(answer, |_| false))
-    } else {
-        |_, answer| Ok(response(answer, leads_on))
-    };
-    wait(request, finish)
+    wait(request, received)
 }
 
-/// Whether an answer names another address, where the program should ask.
-fn leads_on(answer: &HttpResponse) -> bool {
-    let has_place = |(name, _): &(Str, Str)| name.eq_ignore_ascii_case("location");
-    matches!(answer.status, 301 | 302 | 303 | 307 | 308) && answer.headers.iter().any(has_place)
-}
-
-/// The result of `http.send`: an error for all statuses outside 200 to 299, but for answers that are `wanted` too.
-fn response(answer: Answer, wanted: fn(&HttpResponse) -> bool) -> Value {
-    let answer = match answer {
-        Answer::Http(answer) => answer,
-        other => wrong(&other),
+/// `Received` is `status`, `headers`, `body` and `url`.
+fn received(_: &mut Cx<'_>, answer: Answer) -> Result {
+    let Answer::Http(answer) = answer else {
+        wrong(&answer)
     };
     // The cases of `HttpError`.
-    match answer {
-        Ok(answer) if (200..300).contains(&answer.status) || wanted(&answer) => {
-            let HttpResponse {
-                status,
-                headers,
-                body,
-                url,
-            } = answer;
+    Ok(match answer {
+        Ok(answer) => {
             let mut map = Map::default();
-            for (name, value) in headers {
+            for (name, value) in answer.headers {
                 // Upper and lower case mean the same in HTTP, and browsers give lower case.
                 let name = Value::str(&name.to_ascii_lowercase());
                 let value = match map.get(&name) {
@@ -239,19 +212,16 @@ fn response(answer: Answer, wanted: fn(&HttpResponse) -> bool) -> Value {
                 map.insert(name, value);
             }
             Value::ok(Value::structure([
-                Value::Int(status.into()),
+                Value::Int(answer.status.into()),
                 map.into(),
-                body.into(),
-                url.into(),
+                Value::bytes(answer.body),
+                answer.url.into(),
             ]))
-        }
-        Ok(HttpResponse { status, body, .. }) => {
-            Value::error(Value::case(2, [Value::Int(status.into()), body.into()]))
         }
         Err(HttpFailure::Offline) => Value::error(Value::case(0, [])),
         Err(HttpFailure::Timeout) => Value::error(Value::case(1, [])),
         Err(HttpFailure::Other(message)) => Value::error(Value::case(3, [message.into()])),
-    }
+    })
 }
 
 /// The `Result` of something with a file. The cases of `FileError` are `not_found`, `denied`, `failed` and `already_exists`.

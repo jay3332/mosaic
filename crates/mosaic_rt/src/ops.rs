@@ -45,30 +45,15 @@ pub(crate) enum Sharing {
     Cancelled,
 }
 
-/// What a server answered.
+/// What a server answered, with any status: the library of the program decides what that means.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Answered {
     pub status: i32,
     /// In lower case, each once.
     pub headers: Vec<(String, String)>,
-    pub body: String,
+    pub body: Vec<u8>,
     /// The address that answered.
     pub url: String,
-    /// Whether the program asked for redirects themselves, and not for what is behind them.
-    pub takes_redirects: bool,
-}
-
-impl Answered {
-    /// Whether the program gets it as an answer, and not as the error of a server that refuses.
-    fn is_ok(&self) -> bool {
-        let has_place = || self.headers.iter().any(|(name, _)| name == "location");
-        let is_redirect = match self.status {
-            301 | 302 | 303 | 307 | 308 => has_place(),
-            // A browser tells a page only that there is one.
-            status => status == 0,
-        };
-        (200..300).contains(&self.status) || self.takes_redirects && is_redirect
-    }
 }
 
 /// Why there is no answer.
@@ -439,21 +424,13 @@ fn http_result(result: &Result<Answered, HttpProblem>) -> abi::HttpResult {
         failed: ptr::null_mut(),
     };
     match result {
-        // The error of the standard library for a server that refuses.
-        Ok(answer) if !answer.is_ok() => {
-            let status = abi::Status {
-                code: answer.status,
-                body: give_new(&answer.body),
-            };
-            error(2, abi::HttpErrorValue { status })
-        }
         Ok(answer) => abi::HttpResult {
             tag: 0,
             value: abi::HttpValue {
                 ok: abi::Response {
                     status: answer.status,
                     headers: crate::core::give_dict(&answer.headers),
-                    body: give_new(&answer.body),
+                    body: give_bytes(&answer.body),
                     url: give_new(&answer.url),
                 },
             },

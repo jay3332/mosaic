@@ -14,7 +14,7 @@ mod system;
 #[path = "android.rs"]
 mod system;
 
-use crate::abi::{Op, Request, c_text};
+use crate::abi::{List, Op, Request, c_text};
 use crate::core::{borrow, entries};
 use crate::ops::{Answer, Answered, HttpProblem};
 #[cfg(not(target_family = "wasm"))]
@@ -58,14 +58,6 @@ impl Call {
         self.headers.iter().any(|h| h.0.eq_ignore_ascii_case(name))
     }
 
-    /// A text that nobody has given a type is one, as browsers say. Some systems would call it a form.
-    fn say_what_it_is(&mut self) {
-        if !self.body.is_empty() && !self.has("content-type") {
-            let text = "text/plain;charset=UTF-8";
-            self.headers.push(("Content-Type".into(), text.into()));
-        }
-    }
-
     /// What is wrong with it, if something is.
     fn problem(&self) -> Option<&'static str> {
         let scheme = self.url.split_once("://").map_or("", |(scheme, _)| scheme);
@@ -100,21 +92,18 @@ impl From<Reply> for Answered {
                 None => headers.push((name, value)),
             }
         }
-        let body = String::from_utf8(reply.body)
-            .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
         // What stands behind the `#` was never sent. Only some systems leave it there.
         let url = reply.url.split('#').next().unwrap_or_default().to_owned();
         Self {
             status: reply.status,
             headers,
-            body,
+            body: reply.body,
             url,
-            takes_redirects: false,
         }
     }
 }
 
-/// `http.send`
+/// `http.exchange`
 ///
 /// # Safety
 /// `request` is one of the program.
@@ -128,7 +117,7 @@ pub unsafe extern "C" fn mos_http_send(op: *mut Op, request: *const Request) {
             url: borrow(request.url).to_owned(),
             method: METHODS[usize::from(request.method).min(METHODS.len() - 1)],
             headers: entries(request.headers),
-            body: borrow(request.body).as_bytes().to_vec(),
+            body: List::items(request.body).to_vec(),
             timeout: request.timeout,
             redirects: request.redirects,
         };
@@ -148,17 +137,13 @@ pub unsafe extern "C" fn mos_http_send(op: *mut Op, request: *const Request) {
     if !call.has("user-agent") && agent.bytes().all(|c| c.is_ascii_graphic()) {
         call.headers.push(("User-Agent".to_owned(), agent));
     }
-    call.say_what_it_is();
     if let Some(problem) = call.problem() {
         let answer = Answer::Http(Err(HttpProblem::Failed(problem.to_owned())));
         return crate::ops::answer_later(op, answer);
     }
     #[cfg(not(target_family = "wasm"))]
     start(op, "http", move |dropped| {
-        Answer::Http(system::send(&call, dropped).map(|reply| Answered {
-            takes_redirects: !call.redirects,
-            ..Answered::from(reply)
-        }))
+        Answer::Http(system::send(&call, dropped).map(Answered::from))
     });
     #[cfg(target_family = "wasm")]
     crate::front::web::http_send(op, &call);
@@ -216,21 +201,6 @@ mod tests {
     }
 
     #[test]
-    fn a_text_without_a_type_is_a_text() {
-        let types = |header, body: &str| {
-            let mut call = call("http://a", header);
-            call.body = body.into();
-            call.say_what_it_is();
-            let is_type = |h: &(String, String)| h.0.eq_ignore_ascii_case("content-type");
-            let types = call.headers.into_iter().filter(is_type).map(|h| h.1);
-            types.collect::<Vec<_>>()
-        };
-        assert_eq!(types(("X-A", "b"), "hi"), ["text/plain;charset=UTF-8"]);
-        assert_eq!(types(("content-TYPE", "a/b"), "hi"), ["a/b"]);
-        assert!(types(("X-A", "b"), "").is_empty());
-    }
-
-    #[test]
     fn answers_for_programs() {
         let header = |name: &str, value: &str| (name.to_owned(), value.to_owned());
         let reply = Reply {
@@ -246,7 +216,7 @@ mod tests {
         let answered = Answered::from(reply);
         let headers = [header("content-type", "text/plain"), header("x-a", "1, 2")];
         assert_eq!(answered.headers, headers);
-        assert_eq!(answered.body, "a\u{fffd}b");
+        assert_eq!(answered.body, b"a\xffb");
         assert_eq!(answered.url, "http://a/b?c");
     }
 }

@@ -643,7 +643,7 @@ mod tests {
             method: "GET",
             url: Str::new(url),
             headers: vec![],
-            body: Str::default(),
+            body: Vec::new(),
             timeout: 30_000.0,
             redirects: true,
         }
@@ -670,7 +670,7 @@ mod tests {
             Ok(HttpResponse {
                 status: 200,
                 headers: vec![],
-                body: Str::new(body),
+                body: body.into(),
                 url: Str::new("https://a.example/"),
             })
         };
@@ -694,7 +694,7 @@ mod tests {
             Ok(HttpResponse {
                 status: 200,
                 headers: vec![],
-                body: Str::default(),
+                body: Vec::new(),
                 url: Str::new(url),
             })
         };

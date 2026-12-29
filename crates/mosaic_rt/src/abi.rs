@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 27;
+pub const INTERFACE: u32 = 28;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -730,7 +730,7 @@ pub struct Request {
     /// Names and values.
     pub headers: Dict,
     /// What is sent.
-    pub body: TextRef,
+    pub body: *mut List<u8>,
     /// In ms.
     pub timeout: f64,
     /// Whether an answer that leads elsewhere is followed.
@@ -741,12 +741,12 @@ pub struct Request {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Response {
-    /// 200 to 299, or that of a redirect which wasn't followed.
+    /// Any, or 0 for a redirect that a page isn't told more about.
     pub status: i32,
     /// Names in lower case, and values.
     pub headers: Dict,
     /// What came back.
-    pub body: TextRef,
+    pub body: *mut List<u8>,
     /// The address that answered.
     pub url: TextRef,
 }
@@ -755,7 +755,7 @@ pub struct Response {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct HttpError {
-    /// Offline, timeout, status, failed.
+    /// Offline, timeout, status, failed. Only the program itself makes a `status`.
     pub tag: u8,
     /// The payload.
     pub value: HttpErrorValue,

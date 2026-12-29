@@ -316,15 +316,15 @@ impl System {
             method: "GET",
             url: url.to_owned(),
             headers: Vec::new(),
-            body: String::new(),
+            body: Vec::new(),
             timeout: 60_000.0,
             redirects: true,
         };
         let run = self.desk.0.borrow().run;
         self.on_thread(None, move || {
-            let file = match http::fetch(&call) {
-                Ok((200..300, bytes)) => Ok(bytes),
-                Ok((status, _)) => Err(format!("the server answered with {status}")),
+            let file = match http::send(&call, &UnderWay::default()) {
+                Ok(reply) if (200..300).contains(&reply.status) => Ok(reply.body),
+                Ok(reply) => Err(format!("the server answered with {}", reply.status)),
                 Err(HttpFailure::Offline) => Err("no connection".to_owned()),
                 Err(HttpFailure::Timeout) => Err("the server took too long to answer".to_owned()),
                 Err(HttpFailure::Other(why)) => Err(why),
@@ -369,15 +369,10 @@ impl Platform for System {
                     method,
                     url: url.to_string(),
                     headers: headers.collect(),
-                    body: body.to_string(),
+                    body,
                     timeout,
                     redirects,
                 };
-                if !call.body.is_empty() && !call.has("content-type") {
-                    // A text that nobody has given a type is one, as browsers say.
-                    let text = "text/plain;charset=UTF-8";
-                    call.headers.push(("Content-Type".into(), text.into()));
-                }
                 if !call.has("user-agent") && !self.agent.is_empty() {
                     call.headers.push(("User-Agent".into(), self.agent.clone()));
                 }
@@ -433,7 +428,7 @@ impl Platform for System {
                     HttpResponse {
                         status: reply.status,
                         headers: headers.map(|(n, v)| (Str::new(n), Str::new(v))).collect(),
-                        body: Str::new(&reply.body),
+                        body: reply.body,
                         url: Str::new(&reply.url),
                     }
                 })),

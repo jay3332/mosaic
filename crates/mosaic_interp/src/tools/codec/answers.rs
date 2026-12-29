@@ -219,10 +219,15 @@ fn answer(answer: &Answer) -> Json {
     match answer {
         Answer::Http(done) => {
             let response = |response: &HttpResponse| {
+                // Text stays one that people can read.
+                let (name, body): (&str, Json) = match std::str::from_utf8(&response.body) {
+                    Ok(text) => ("body", text.into()),
+                    Err(_) => ("bytes", hex(&response.body).into()),
+                };
                 obj! {
                     "status" => u32::from(response.status),
                     "headers" => pairs(&response.headers),
-                    "body" => &*response.body,
+                    name => body,
                     "url" => &*response.url,
                 }
             };
@@ -269,7 +274,10 @@ fn read_answer(json: &Json) -> Option<Answer> {
                 Some(HttpResponse {
                     status: json.get("status")?.as_i64()?.try_into().ok()?,
                     headers: read_pairs(json.get("headers")?)?,
-                    body: text(json.get("body")?)?,
+                    body: match json.get("bytes") {
+                        Some(bytes) => from_hex(bytes.as_str()?)?,
+                        None => json.get("body")?.as_str()?.into(),
+                    },
                     // What was recorded before answers had one.
                     url: json.get("url").and_then(text).unwrap_or_default(),
                 })

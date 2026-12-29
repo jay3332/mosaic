@@ -211,7 +211,7 @@ fn gives(name: &str) -> Option<Gives> {
         | "files.remove"
         | "files.write"
         | "files.write_bytes"
-        | "http.send"
+        | "http.exchange"
         | "json.decode"
         | "storage.get"
         | "string.from_bytes" => Gives::Any,
