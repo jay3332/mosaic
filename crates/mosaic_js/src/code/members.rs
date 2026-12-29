@@ -7,7 +7,7 @@ mod cells;
 mod services;
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
 
 use mosaic_base::{BitSet, Idx, Span, Symbol};
@@ -35,10 +35,14 @@ pub(super) struct Facts {
     called: HashSet<(ServiceId, u32)>,
     /// Cells of services that are read through the scope.
     read: HashSet<(ServiceId, u32)>,
-    /// Functions and cells of instances that code holds in its hands.
-    held_funcs: HashSet<FuncId>,
+    /// Functions and cells of instances that code holds in its hands, by component and in order.
+    held_funcs: BTreeSet<(CompId, FuncId)>,
     held_cells: HashSet<(CompId, CellId)>,
     has_works: bool,
+    /// What links call.
+    pub push: Option<(ServiceId, u32)>,
+    /// What is called when the time zone is another one.
+    travelled: Option<(ServiceId, u32)>,
 }
 
 impl Facts {
@@ -56,7 +60,7 @@ impl Facts {
             fn attr(&mut self, attr: &mosaic_ir::Attr) {
                 // Links call it, whether the program does or not.
                 if attr.prop == mosaic_abi::PropId::Href {
-                    self.1.called.extend(FromOutside::Push.find(self.0));
+                    self.1.called.extend(self.1.push);
                 }
                 self.code(&attr.value);
             }
@@ -70,7 +74,8 @@ impl Facts {
                     }
                     ExprKind::Background(..) => self.1.has_works = true,
                     ExprKind::Call(id, _, args) if is_member_call(self.0, *id, args) => {
-                        self.1.held_funcs.insert(*id);
+                        let owner = self.0.funcs[*id].owner;
+                        self.1.held_funcs.extend(owner.map(|(comp, _)| (comp, *id)));
                     }
                     ExprKind::Field(of, i) => {
                         if let Ty::Service(_, comp) = self.0.types.get(of.ty) {
@@ -85,9 +90,11 @@ impl Facts {
         let facts = Self {
             called: HashSet::new(),
             read: HashSet::new(),
-            held_funcs: HashSet::new(),
+            held_funcs: BTreeSet::new(),
             held_cells: HashSet::new(),
             has_works: false,
+            push: FromOutside::Push.find(program),
+            travelled: FromOutside::Travelled.find(program),
         };
         let mut search = Search(program, facts);
         walk::walk_program(&mut search, program);

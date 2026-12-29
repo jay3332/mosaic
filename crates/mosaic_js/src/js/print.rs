@@ -290,7 +290,9 @@ impl<'a> Printer<'a> {
 
     /// Writes an expression, in brackets if it binds less strongly than `least`.
     pub fn expr(&mut self, e: &Expr, least: u8) {
-        let mut needed = self.level(e) < least;
+        // The way to an element can have thousands of steps, of which none needs brackets around those before it.
+        let is_step = matches!(e, Expr::Member(..) | Expr::Index(..)) && least <= level::CALL;
+        let mut needed = !is_step && self.level(e) < least;
         if let Expr::Assign(_, sides) = e
             && matches!(sides.0, Expr::Object(_))
         {
