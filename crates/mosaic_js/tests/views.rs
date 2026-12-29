@@ -53,13 +53,12 @@ fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>, without: &[&str]) {
         })
         .filter(|name| name.ends_with(".mos") && !without.contains(&name.as_str()))
         .collect();
-    // On the web, asking whether a computed value has changed still stops the program if its code does, a `watch` or an `async computed`
-    // isn't put off, and view code still depends on what it has read last: `docs/work/local/attack-14-15-fixes.md`.
+    // On the web, a `watch` or an `async computed` whose value would stop the program isn't put off, and view code still depends on what it has
+    // read last: `docs/work/local/attack-14-15-fixes.md`.
     let later = [
         "a_condition_names_more_than_it_reads.mos",
         "gone_in_the_same_turn.mos",
         "inputs_that_are_computed.mos",
-        "values_that_nobody_needs.mos",
     ];
     names.retain(|name| !later.contains(&name.as_str()));
     names.sort();
@@ -140,6 +139,8 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/traits_above.mos",
     "crates/mosaic_interp/tests/library/sign_traits.mos",
     "crates/mosaic_interp/tests/library/view_lets.mos",
+    "crates/mosaic_interp/tests/library/unread_lets.mos",
+    "crates/mosaic_interp/tests/library/stops.mos",
     "crates/mosaic_c/tests/programs/blocks.mos",
 ];
 /// These ask where something is, which needs a browser.
