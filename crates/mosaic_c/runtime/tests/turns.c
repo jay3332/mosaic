@@ -666,6 +666,55 @@ static void changed_while_it_is_made(void) {
   finish();
 }
 
+// What is done in a root view --------------------------------------------------------------------------------------------
+//
+//   component Asks {
+//     state shown = true
+//     watch self.hovered { print("hovered ${self.hovered}") }
+//     watch self.focused { print("focused ${self.focused}") }
+//     if shown { Box() } else { Box() }
+//   }
+// Both change in one turn. What nobody asks for makes none. Another root begins with what the last one had, so that only a difference is told.
+
+typedef struct Asks { mos_inst inst; bool is_hovered, is_focused, hovered_seen, focused_seen; } Asks;
+static void Asks_states(mos_inst *i, uint32_t holds) {
+  Asks *self = (Asks *)i;
+  if (self->is_hovered != (holds >> MOS_IS_HOVERED & 1)) self->is_hovered = !self->is_hovered, mos_changed(i, 0, 0);
+  if (self->is_focused != (holds >> MOS_IS_FOCUSED & 1)) self->is_focused = !self->is_focused, mos_changed(i, 0, 0);
+}
+static bool Asks_watch(mos_inst *i) {
+  Asks *self = (Asks *)i;
+  bool started = false;
+  if (self->is_hovered != self->hovered_seen) self->hovered_seen = self->is_hovered, say("hovered", self->is_hovered), started = true;
+  if (self->is_focused != self->focused_seen) self->focused_seen = self->is_focused, say("focused", self->is_focused), started = true;
+  return started;
+}
+static const mos_kind Asks_kind = {.size = sizeof(Asks), .watch = Asks_watch, .states = Asks_states};
+static void Asks_root(Asks *self, mos_node parent) {
+  mos_frame *f = &self->inst.frame;
+  if (f->root) mos_node_remove(f->root);
+  f->root = box_new(parent, 0);
+  mos_node_watch_state(f->root, self, 1 << MOS_IS_HOVERED | 1 << MOS_IS_FOCUSED,
+                       (uint32_t)self->is_hovered << MOS_IS_HOVERED | (uint32_t)self->is_focused << MOS_IS_FOCUSED);
+}
+static mos_frame *Asks_open(mos_node parent) {
+  Asks *self = mos_frame_new(&Asks_kind, MOS_FRAME_INST, NULL, 0, parent);
+  Asks_root(self, parent);
+  return &self->inst.frame;
+}
+static void in_a_root_view(void) {
+  begin("what is done in a root view", Asks_open);
+  Asks *app = (Asks *)open_window();
+  uint32_t turn = mos_turn;
+  fake_states(app->inst.frame.root, 1 << MOS_IS_HOVERED | 1 << MOS_IS_FOCUSED);
+  say("turns", (int32_t)(mos_turn - turn));
+  fake_states(app->inst.frame.root, 1 << MOS_IS_HOVERED | 1 << MOS_IS_PRESSED | 1 << MOS_IS_FOCUSED);
+  say("turns", (int32_t)(mos_turn - turn));
+  Asks_root(app, app->inst.frame.parent);
+  fake_states(app->inst.frame.root, 1 << MOS_IS_FOCUSED);
+  finish();
+}
+
 int main(int argc, char **argv) {
   MOS_UNUSED(argc), MOS_UNUSED(argv);
   removed_before_the_first_layout();
@@ -678,5 +727,6 @@ int main(int argc, char **argv) {
   read_early();
   behind_the_pass();
   changed_while_it_is_made();
+  in_a_root_view();
   return 0;
 }

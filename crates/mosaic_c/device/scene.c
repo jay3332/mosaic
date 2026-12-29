@@ -126,13 +126,14 @@ static void apply_all(look *l, const layer *of, const mos_prop *p, uint32_t coun
   }
 }
 
-// Whether something has the focus, or a view in it does.
-static bool holds_focus(uint32_t n) {
-  for (uint32_t f = mcu_focus; f; f = nodes[f]->parent) {
-    if (f == n) return true;
+static bool is_within(uint32_t n, uint32_t outer) {
+  for (; n; n = nodes[n]->parent) {
+    if (n == outer) return true;
   }
   return false;
 }
+// Whether something has the focus, or a view in it does.
+static bool holds_focus(uint32_t n) { return is_within(mcu_focus, n); }
 
 // Whether a condition holds, and the place after it.
 static const mos_cond *holds(const mos_cond *c, const layer *of, const node *n, uint32_t number, const look *l, bool *is) {
@@ -299,6 +300,14 @@ typedef struct watcher {
 } watcher;
 static watcher *watchers;
 
+typedef struct asker { // for `self.pressed` and the like
+  struct asker *next;
+  uint32_t node;
+  void *cx;
+  uint32_t wants, holds;
+} asker;
+static asker *askers;
+
 // What looks otherwise with the focus: this, and everything around it.
 static void mark_focus(uint32_t n) {
   if (n) mcu_mark(n, REPAINT, 0);
@@ -319,6 +328,10 @@ static void forget(uint32_t n) {
   for (watcher **at = &watchers, *w; (w = *at);) {
     if (w->node == n) *at = w->next, mos_free(w, sizeof *w);
     else at = &w->next;
+  }
+  for (asker **at = &askers, *a; (a = *at);) {
+    if (a->node == n) *at = a->next, mos_free(a, sizeof *a);
+    else at = &a->next;
   }
   if (mcu_focus == n) {
     mark_focus(n);
@@ -395,6 +408,11 @@ void mos_node_on(mos_node n, const mos_handler *handlers, uint32_t count, void *
 }
 void mos_node_gesture(mos_node n, const mos_handler *handlers, uint32_t count, void *cx) { mos_node_on(n, handlers, count, cx); }
 void mos_node_watch_size(mos_node n, void *cx, bool width, bool height, const mos_size *knows) { MOS_UNUSED(knows), watch(n, cx, width, height); }
+void mos_node_watch_state(mos_node n, void *cx, uint32_t wants, uint32_t holds) {
+  asker *a = mos_alloc(sizeof *a), **at = &askers;
+  while (*at) at = &(*at)->next;
+  *a = (asker){NULL, n, cx, wants, holds}, *at = a;
+}
 void mos_node_arrange(mos_node n, mos_size (*arrange)(void *cx, mos_children children, mos_limits limits), void *cx) {
   if (!nodes[n]->arranger) nodes[n]->arranger = mos_alloc(sizeof(arranger));
   *nodes[n]->arranger = (arranger){arrange, cx};
@@ -424,6 +442,20 @@ static void send(uint32_t n, uint32_t event, const void *data) {
   mos_settle();
 }
 
+// Tells the components that ask for it what is done in their root views now, in one turn. Nothing hovers under a finger.
+static bool tell_states(void) {
+  bool any = false;
+  for (asker *a = askers; a; a = a->next) {
+    uint32_t holds = (uint32_t)is_within(pressed, a->node) << MOS_IS_PRESSED | (uint32_t)holds_focus(a->node) << MOS_IS_FOCUSED;
+    holds &= a->wants;
+    if (holds == a->holds) continue;
+    a->holds = holds, any = true;
+    mos_state_changed(a->cx, holds);
+  }
+  if (any) mos_settle();
+  return any;
+}
+
 static bool is_in(box b, int x, int y) { return x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1; }
 static uint32_t deepest(uint32_t n, int x, int y) {
   const node *of = nodes[n];
@@ -451,6 +483,7 @@ static void move_focus(uint32_t to) {
     if (!holds_focus(n)) left[left_count++] = n;
   }
   mark_focus(from), mark_focus(to);
+  tell_states();
   for (uint32_t i = 0; i < left_count; i++) send(left[i], MOS_ON_BLUR, NULL);
   for (uint32_t i = 0; i < entered_count && mcu_focus == to; i++) send(entered[i], MOS_ON_FOCUS, NULL);
 }
@@ -505,19 +538,21 @@ static void touched(board_touch t) {
     if (pressed) nodes[pressed]->flags |= PRESSED, mcu_mark(pressed, LOOK, LOOK_BELOW);
     if (!input) move_focus(0);
     else move_focus(input);
+    tell_states();
     for (uint32_t i = 0; i < depth; i++) send(path[i], MOS_ON_POINTER_DOWN, &pointer);
     if (dragged) drag(0, t, first, before);
   } else if (t.what == MCU_MOVE) {
     if (dragged) {
       drag(1, t, first, before);
     } else if (moved) {
-      if (!is_scrolling && abs(t.y - first.y) >= 8) is_scrolling = true, release();
+      if (!is_scrolling && abs(t.y - first.y) >= 8) is_scrolling = true, release(), tell_states();
       if (is_scrolling) scroll(moved, t.y - before.y);
     }
     before = t;
   } else {
     uint32_t n = pressed;
     release();
+    tell_states();
     if (dragged) drag(2, t, first, before), dragged = 0;
     if (n) send(n, MOS_ON_POINTER_UP, &pointer);
     if (n && nodes[n]->flags & PLACED && is_in(nodes[n]->shown, t.x, t.y)) send(n, MOS_ON_CLICK, &pointer);
@@ -716,7 +751,7 @@ static void frame(void) {
       mcu_place(root); // colors, or something that was scrolled
       for (int k = 0; k < layer_count; k++) mcu_place(layers[k]);
     }
-    if (!mos_mounted()) break;
+    if (!mos_mounted() && !tell_states()) break; // what had the focus or a press can be gone
   }
   follow_layers();
   int dims = 0;

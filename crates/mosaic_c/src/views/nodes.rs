@@ -616,10 +616,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
     }
 
-    /// Watches the size of the outermost node, when that is one which the component makes itself. The root of another component is there later.
-    pub(super) fn watch_size(&self, t: &mut Text<'v, 'c, 'p>) {
+    /// Watches the outermost node, when that is one which the component makes itself. The root of another component is there later.
+    pub(super) fn watch_node(&self, t: &mut Text<'v, 'c, 'p>) {
         if self.is_instance()
-            && self.plan.uses_size
             && matches!(self.plan.comp.kind, CompKind::View)
             && self.frame().yields == Yield::One
             && matches!(
@@ -627,10 +626,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 Some(Piece::Node(_))
             )
         {
-            let (width, height) = self.plan.sides;
-            t.line(&format!(
-                "mos_node_watch_size(f->root, self, {width}, {height}, NULL);"
-            ));
+            self.watch_root(t, "f->root", true);
         }
     }
 

@@ -1,9 +1,10 @@
 //! Bringing the views of a frame up to date: components in it, `if`, `match`, `for`, slots, and what it provides.
 
-use mosaic_ir::{BlockId, CellKind, Code, CompKind, HandlerEvent};
+use mosaic_ir::{BlockId, CellId, CellKind, Code, CompKind, HandlerEvent};
 
 use super::facts::needs_dress;
 use super::frame::Writer;
+use super::inst::interaction;
 use super::nodes::{ROOT, When, node_ref};
 use super::plan::{
     FrameKind, How, NodePiece, Piece, ProvidePiece, Provides, SlotPiece, UsePiece, Yield, yield_of,
@@ -21,9 +22,6 @@ const SHOWS: Fx = Fx {
     changes: true,
     ..Fx::NONE
 };
-
-/// What an instance whose root is made or replaced knows of its own size, for `mos_node_watch_size`.
-const KNOWN_SIZE: &str = "self->has_size ? &self->size : NULL";
 
 /// Where the views in a list go.
 #[derive(Clone, Debug)]
@@ -409,11 +407,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
         if is_root {
             body.line(&format!("{ROOT} = root;"));
-            if self.plan.uses_size && self.is_instance() {
-                let (width, height) = self.plan.sides;
-                body.line(&format!(
-                    "mos_node_watch_size(root, self, {width}, {height}, {KNOWN_SIZE});"
-                ));
+            if self.is_instance() {
+                self.watch_root(&mut body, "root", false);
             }
         }
         if self.views.named.usage(usage.usage, self.root_of(is_root)) {
@@ -460,10 +455,41 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
 
     /// After `f->root` got another node.
     pub(super) fn new_root(&mut self, t: &mut Text<'v, 'c, 'p>) {
-        if self.plan.uses_size && self.is_instance() {
-            let (width, height) = self.plan.sides;
+        if self.is_instance() {
+            self.watch_root(t, ROOT, false);
+        }
+    }
+
+    /// Asks for what the component wants to know of its root view: the size, and whether the pointer, a press or the focus is in it. If the
+    /// instance `is_new`, it knows nothing yet. Otherwise it can know that from another root.
+    pub(super) fn watch_root(&self, t: &mut Text<'v, 'c, 'p>, root: &str, is_new: bool) {
+        let plan = self.plan;
+        if plan.uses_size {
+            let (width, height) = plan.sides;
+            let knows = if is_new {
+                "NULL"
+            } else {
+                "self->has_size ? &self->size : NULL"
+            };
             t.line(&format!(
-                "mos_node_watch_size({ROOT}, self, {width}, {height}, {KNOWN_SIZE});"
+                "mos_node_watch_size({root}, self, {width}, {height}, {knows});"
+            ));
+        }
+        if !plan.states.is_empty() {
+            let all = |one: &dyn Fn(CellId, &str) -> String| {
+                let all = plan.states.iter();
+                all.map(|(cell, what)| one(*cell, &interaction(*what)))
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            };
+            let wants = all(&|_, what| format!("1 << {what}"));
+            let holds = if is_new {
+                "0".to_owned()
+            } else {
+                all(&|cell, what| format!("(uint32_t)self->{} << {what}", plan.cells[cell].field))
+            };
+            t.line(&format!(
+                "mos_node_watch_state({root}, self, {wants}, {holds});"
             ));
         }
     }

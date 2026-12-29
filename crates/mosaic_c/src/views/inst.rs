@@ -2,6 +2,7 @@
 
 use std::fmt::Write;
 
+use mosaic_abi::Interaction;
 use mosaic_ir::{CellId, CellKind, CompKind};
 
 use super::build::{BITS, FACTS, THEME};
@@ -412,6 +413,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let (params, others): (&str, &[&str]) = match part {
                 "tell" => (", uint32_t cells", &["cells"]),
                 "resized" => (", mos_size size", &["size"]),
+                "states" => (", uint32_t holds", &["holds"]),
                 _ => ("", &[]),
             };
             for name in others {
@@ -439,6 +441,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         add(self, "tell", "void", t);
         let t = self.resized();
         add(self, "resized", "void", t);
+        let t = self.states();
+        add(self, "states", "void", t);
         let t = self.title();
         add(self, "title", "mos_str", t);
         if !plan.comp.mounts.is_empty() {
@@ -619,6 +623,23 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         t
     }
 
+    /// The pointer, a press or the focus came to the root view or left it.
+    fn states(&self) -> Text<'v, 'c, 'p> {
+        let plan = self.plan;
+        let mut t = Text::new(self.views);
+        for (cell, what) in &plan.states {
+            let source = Source::Cell(*cell);
+            let place = format!("self->{}", plan.cells[*cell].field);
+            t.line(&format!(
+                "if ({place} != (holds >> {} & 1)) {place} = !{place}, mos_changed(i, {}, {});",
+                interaction(*what),
+                plan.bit_names(plan.dirty_of(source)),
+                plan.bit_names(plan.stales(source))
+            ));
+        }
+        t
+    }
+
     /// What views in this frame get for contexts and services that it provides.
     pub(super) fn provided(&mut self) -> Vec<(String, String)> {
         let (views, plan) = (self.views, self.plan);
@@ -689,6 +710,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         );
         vec![("provided".into(), name)]
     }
+}
+
+/// `MOS_IS_HOVERED`
+pub(super) fn interaction(what: Interaction) -> String {
+    format!("MOS_IS_{}", what.name().to_uppercase())
 }
 
 /// The links that some sources come through, as far as they are followed.

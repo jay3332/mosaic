@@ -519,6 +519,10 @@ void mos_resized(void *cx, mos_size size) {
   mos_inst *i = cx;
   i->frame.kind->resized(i, size);
 }
+void mos_state_changed(void *cx, uint32_t holds) {
+  mos_inst *i = cx;
+  i->frame.kind->states(i, holds);
+}
 
 // Windows -------------------------------------------------------------------------------------------------------------
 

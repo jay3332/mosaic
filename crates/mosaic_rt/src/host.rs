@@ -5,15 +5,15 @@ use std::ffi::c_void;
 use std::ops::Range;
 use std::ptr;
 
-use mosaic_abi::EventId;
+use mosaic_abi::{EventId, Interaction};
 use mosaic_scene::{ArrangeCx, Canvas, EventData, Host, ImageRef, Items, NodeId, Scene, Size};
 
 use crate::abi::{self, List};
 use crate::canvas;
 use crate::carry;
-use crate::core::{give_list, mos_free, mos_mounted, mos_resized, mos_settle};
+use crate::core::{give_list, mos_free, mos_mounted, mos_resized, mos_settle, mos_state_changed};
 use crate::events::{self, offer};
-use crate::nodes::{DRAWING, Listener, Number};
+use crate::nodes::{Asker, DRAWING, Listener, Number};
 use crate::runtime::{Main, lent, with};
 
 /// The program as the host of the scene of one window.
@@ -42,6 +42,19 @@ impl Program {
         with(|rt| rt.nodes.number(self.window as u16, node))
     }
 
+    /// Those that ask for the states of a node, and for whom something else holds now than they know.
+    fn asking(self, node: NodeId, now: u32, look: &mut dyn FnMut(&mut Asker)) {
+        with(|rt| {
+            let number = rt.nodes.number(self.window as u16, node)?;
+            let more = rt.nodes.get_mut(number)?.more.as_mut()?;
+            let askers = more.askers.iter_mut();
+            askers
+                .filter(|asker| asker.holds != now & asker.wants)
+                .for_each(look);
+            Some(())
+        });
+    }
+
     /// Ends the turn in which the program hears of new sizes, if one runs.
     fn end_sizing() {
         if with(|rt| std::mem::replace(&mut rt.is_sizing, false)) {
@@ -66,6 +79,39 @@ impl Host for Program {
         lent(self.window, scene, || {
             Self::end_sizing();
             crate::turns::typing(self.window, is_typing);
+        });
+    }
+
+    fn state_changed(&mut self, scene: &mut Scene, node: NodeId) {
+        let states = [
+            Interaction::Hovered,
+            Interaction::Pressed,
+            Interaction::Focused,
+        ];
+        let holding = states.into_iter().filter(|what| scene.is(node, *what));
+        let now = holding.fold(0, |all, what| all | 1 << what as u32);
+        let mut is_news = false;
+        self.asking(node, now, &mut |_| is_news = true);
+        if !is_news {
+            return;
+        }
+        lent(self.window, scene, || {
+            // The turn that ends here can take some of them away.
+            Self::end_sizing();
+            let mut told = Vec::new();
+            self.asking(node, now, &mut |asker| {
+                asker.holds = now & asker.wants;
+                told.push((asker.cx, asker.holds));
+            });
+            // SAFETY: the program gave these pointers for this function, and they live as long as the node. No code of the program runs before
+            // `mos_settle`, which ends the turn.
+            unsafe {
+                for (cx, holds) in told {
+                    mos_state_changed(cx, holds);
+                }
+                mos_settle();
+            }
+            turn_is_over();
         });
     }
 

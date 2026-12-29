@@ -9,7 +9,7 @@ use crate::core::take;
 use crate::events;
 use crate::host::events_of;
 use crate::images::pictures_of;
-use crate::nodes::{Cx, Listener, Number, Themed};
+use crate::nodes::{Asker, Cx, Listener, Number, Themed};
 use crate::runtime::{Runtime, with};
 use crate::styles::Use;
 
@@ -204,6 +204,20 @@ pub unsafe extern "C" fn mos_node_watch_size(
                 Some(knows) => scene.watch_size_after(id, width, height, knows, is_told),
                 None => scene.watch_size(id, width, height),
             }
+        }
+    });
+}
+
+/// When the pointer, a press or the focus comes to the node or leaves it, `mos_state_changed` is called with `cx`, if that changes one of those that
+/// it `wants`. `holds` are those that it knows from another root.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_node_watch_state(node: Number, cx: Cx, wants: u32, holds: u32) {
+    with(|rt| {
+        if let Some(more) = rt.nodes.more(node) {
+            more.askers.push(Asker { cx, wants, holds });
+        }
+        if let Some((scene, id)) = rt.at(node) {
+            scene.watch_state(id, holds != 0);
         }
     });
 }
