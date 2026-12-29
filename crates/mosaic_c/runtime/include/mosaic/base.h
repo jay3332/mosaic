@@ -90,14 +90,11 @@ void mos_free(void *block, size_t size);
 
 MOS_INLINE uint32_t mos_owners(const void *block) { return __atomic_load_n((const uint32_t *)block, __ATOMIC_RELAXED); }
 
+void mos_keep_marked(uint32_t *owners);
 MOS_INLINE void mos_keep(const void *block) {
   uint32_t *owners = (uint32_t *)block, n = mos_owners(block);
   if (MOS_LIKELY(n < MOS_MARKED)) __atomic_store_n(owners, n + 1, __ATOMIC_RELAXED);
-#if defined(MOS_WRONG_COUNTS) // for the test that has to fail
-  else if (n != MOS_STATIC) __atomic_store_n(owners, n + 1, __ATOMIC_RELAXED);
-#else
-  else if (n != MOS_STATIC) __atomic_fetch_add(owners, 1, __ATOMIC_RELAXED);
-#endif
+  else if (n != MOS_STATIC) mos_keep_marked(owners);
 }
 bool mos_left_marked(uint32_t *owners); // for a block that is marked or static
 MOS_INLINE bool mos_left(const void *block) {
@@ -109,11 +106,24 @@ MOS_INLINE bool mos_left(const void *block) {
   return n == 1 || mos_left_marked(owners);
 }
 
+// What a work has made that runs on this thread, or a thread that helps one; null for the window. See own.h.
+typedef struct mos_own mos_own;
+extern MOS_PER_THREAD mos_own *mos_mine;
+void mos_own_marked(const void *block);
+mos_own *mos_own_begin(mos_own *helps); // from now on, this thread makes blocks for a new one: of a work, or of a thread that helps one
+void mos_own_rest(void); // and now it doesn't any more
+void mos_own_helped(mos_own *own, mos_own **helped); // puts one that rests to the others, on any thread
+void mos_own_join(mos_own **helped); // this thread takes over what they have
+void mos_own_unmark(void); // nobody helps any more: what was marked for that belongs to this thread alone again
+void mos_own_keep(mos_own *own); // for a work that has run: all that it has made stays, and what it was given gets its new owners
+void mos_own_drop(mos_own *own); // or everything goes, as if it had never run
+
 // Marks a block, before another thread gets to know it. True if it wasn't marked or static, and the caller has to mark what is in it.
 MOS_INLINE bool mos_mark(const void *block) {
   uint32_t n = mos_owners(block);
   if (n >= MOS_MARKED) return false;
   __atomic_store_n((uint32_t *)block, n | MOS_MARKED, __ATOMIC_RELAXED);
+  if (MOS_UNLIKELY(mos_mine != NULL)) mos_own_marked(block);
   return true;
 }
 
@@ -267,10 +277,24 @@ MOS_NORETURN MOS_COLD void mos_stop_counts(uint32_t first, uint32_t other, mos_a
 // calls that are too deep and not checked write over the data of the program.
 extern MOS_PER_THREAD const char *mos_stack_end;
 void mos_stack_ends(const char *end); // says it for the thread that calls
+#if defined(MOS_THREADS)
+// When nobody waits for a work any more, the window says to its threads that their stacks end here. So each check of the depth fails, too.
+#define MOS_ALL_STACK ((const char *)UINTPTR_MAX)
+#define MOS_STACK_END __atomic_load_n(&mos_stack_end, __ATOMIC_RELAXED)
+MOS_NORETURN MOS_COLD void mos_leave(void); // goes back to where the work began, or the piece of one
+// In loops that works can reach: leaves a work for which nobody waits any more.
+#define MOS_LOOK() \
+  do { \
+    if (MOS_UNLIKELY(MOS_STACK_END == MOS_ALL_STACK)) mos_leave(); \
+  } while (0)
+#else
+#define MOS_STACK_END mos_stack_end
+#define MOS_LOOK() ((void)0)
+#endif
 #if defined(__GNUC__) || defined(__clang__)
 #define MOS_CHECK_DEPTH(at) \
   do { \
-    if (MOS_UNLIKELY((const char *)__builtin_frame_address(0) < mos_stack_end)) mos_stop_deep(at); \
+    if (MOS_UNLIKELY((const char *)__builtin_frame_address(0) < MOS_STACK_END)) mos_stop_deep(at); \
   } while (0)
 #elif defined(_MSC_VER)
 #define MOS_CHECK_DEPTH(at) \
@@ -296,6 +320,7 @@ typedef struct mos_stop_kept {
   char *message; // made with malloc
   size_t bytes;
   mos_at at;
+  bool is_left; // it was no stop: nobody waits any more
 } mos_stop_kept;
 extern MOS_PER_THREAD mos_stop_kept *mos_stop_keeps; // null where a stop ends the program
 #endif
