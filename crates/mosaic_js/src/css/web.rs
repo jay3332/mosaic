@@ -229,6 +229,8 @@ pub(crate) struct Web<'a, 'p> {
     pub too_much: RefCell<BTreeSet<ViewId>>,
     /// Views for which some rules are missing, because there are so many ways in which something in them can be there.
     pub lost: RefCell<BTreeSet<ViewId>>,
+    /// Views with a condition that no selector can say.
+    pub unsaid: RefCell<BTreeSet<ViewId>>,
 }
 
 /// A component whose width the browser can't be asked for.
@@ -278,12 +280,18 @@ impl<'a, 'p> Web<'a, 'p> {
             group,
             too_much: RefCell::default(),
             lost: RefCell::default(),
+            unsaid: RefCell::default(),
         }
     }
 
     /// Says that no right rules can be written for a view.
     pub fn give_up(&self, view: ViewId) {
         self.too_much.borrow_mut().insert(view);
+    }
+
+    /// Says that a view has a condition that no selector can say, so that it has no rule.
+    pub fn leave_unsaid(&self, view: ViewId) {
+        self.unsaid.borrow_mut().insert(self.node(view));
     }
 
     /// Says that a view may have fewer rules than it needs, if a condition had too many ways to hold since this was asked last.

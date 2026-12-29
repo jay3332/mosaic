@@ -348,9 +348,11 @@ impl Scene {
             width: r.right - r.left,
             height: r.bottom - r.top,
         };
+        let covered = self.covered_at_top(scroll, view);
+        let room = (state.viewport.height - covered).max(0.0);
         Some(Point {
             x: least_move(aim.x, state.viewport.width, r.x, r.width, node.is_rtl()),
-            y: least_move(aim.y, state.viewport.height, r.y, r.height, false),
+            y: least_move(aim.y + covered, room, r.y, r.height, false) - covered,
         })
     }
 }

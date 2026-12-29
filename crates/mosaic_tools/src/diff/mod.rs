@@ -33,6 +33,7 @@ mod walk;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+use mosaic_base::progress;
 use mosaic_interp::tools::Action;
 use mosaic_prove::weaken::{Approvals, How as Lack, weakened};
 
@@ -404,9 +405,12 @@ impl<'a> Comparison<'a> {
             errors: Vec::new(),
         };
         let mut shown = Vec::new();
+        let is_meant = |thing: &things::Thing| thing.is_own && self.is_asked(thing);
+        let step = progress::begin(progress::What::Comparing);
+        step.expect(self.things.0.iter().filter(|thing| is_meant(thing)).count());
         for at in 0..self.things.0.len() {
             let thing = &self.things.0[at];
-            if !thing.is_own || !self.is_asked(thing) {
+            if !is_meant(thing) {
                 continue;
             }
             let is_component = thing.declared.kind == Kind::Component;
@@ -441,6 +445,7 @@ impl<'a> Comparison<'a> {
                     }
                 }
             }
+            step.done();
         }
         self.tell_once(&mut shown);
         self.collect(shown, &mut diff);

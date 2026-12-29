@@ -181,6 +181,13 @@ impl<'p> Gen<'p> {
             what: "a style with so many conditions for the size of one view".into(),
             at: *at,
         }));
+        self.missing.extend(plan.unsaid.iter().map(|at| {
+            Missing {
+            what: "a style that depends on whether each of several views in one has something in it"
+                .into(),
+            at: *at,
+        }
+        }));
         self.views.plan = Some(plan.clone());
         plan
     }

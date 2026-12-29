@@ -6,7 +6,7 @@ use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread;
 use std::time::Duration;
 
-use mosaic_tools::build::Options;
+use mosaic_tools::build::{Ended, Options};
 use mosaic_tools::{Exit, Failure};
 
 use crate::arguments::Call;
@@ -32,8 +32,10 @@ pub fn build(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         offline: call.has("offline"),
         library: call.has("lib"),
     };
+    // Who sees each step doesn't need to be told.
+    let is_shown = output.show_progress();
     let (done, wait) = channel::<()>();
-    if !output.json {
+    if !output.json && !output.quiet && !is_shown {
         let patience = match stderr().is_terminal() {
             true => PATIENCE,
             false => LONG_PATIENCE,
@@ -48,5 +50,10 @@ pub fn build(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     }
     let ended = mosaic_tools::build::build(&call.path(), &options);
     drop(done);
-    output.answer(&ended?)
+    let ended = ended?;
+    let exit = output.answer(&ended)?;
+    if let Ended::Built(built) = &ended {
+        output.summary(&built.steps);
+    }
+    Ok(exit)
 }

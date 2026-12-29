@@ -1,6 +1,7 @@
 //! What can only be seen while a program runs: in every state that a test ends with, and as it starts.
 
 use mosaic_base::Span;
+use mosaic_base::progress::{self, What};
 use mosaic_interp::tools::{Action, Keys, Session};
 use mosaic_scene::{Modifiers, NamedKey, NodeId, ProblemKind};
 
@@ -88,7 +89,10 @@ fn all_around() -> [Around; 4] {
 /// Tries the program.
 pub(super) fn run(workspace: &Workspace) -> Result<Ran, Refusal> {
     let mut ran = Ran::default();
-    for subject in subjects(workspace)? {
+    let subjects = subjects(workspace)?;
+    let step = progress::begin(What::Trying);
+    step.expect(subjects.len());
+    for subject in subjects {
         let mut was_seen = false;
         let mut play: Option<Play> = None;
         for around in all_around() {
@@ -119,6 +123,7 @@ pub(super) fn run(workspace: &Workspace) -> Result<Ran, Refusal> {
             }
         }
         ran.states += usize::from(was_seen);
+        step.done();
     }
     if ran.states == 0 && ran.not_tried.is_empty() {
         let why = "it shows nothing: no `app`, no component and no test with a window";

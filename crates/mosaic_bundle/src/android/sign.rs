@@ -130,8 +130,8 @@ impl Signer {
         if path.as_os_str().is_empty() {
             return Err(crate::no_folder("the test key for Android"));
         }
-        eprintln!(
-            "Signs with a test key, so don't give this package to others. MOSAIC_ANDROID_KEY or MOSAIC_ANDROID_KEYSTORE names your own key"
+        mosaic_base::progress::say(
+            "Signs with a test key, so don't give this package to others. MOSAIC_ANDROID_KEY or MOSAIC_ANDROID_KEYSTORE names your own key",
         );
         match Signer::read(path) {
             Err(Error::File(_, e)) if e.kind() == ErrorKind::NotFound => {}
