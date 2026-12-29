@@ -1,8 +1,8 @@
-# Review of the solver
+# Review of the solver and of the ranges beside it
 
 Status: working
-Updated: 2026-12-29 03:00 UTC
-Paths: this report, `crates/mosaic_solver`
+Updated: 2026-12-29 03:40 UTC
+Paths: this report, `crates/mosaic_solver`, `crates/mosaic_check/src/refine/term.rs`, `crates/mosaic_check/tests/cases/refine.txt`
 
 ## Done
 
@@ -41,7 +41,7 @@ New as well: `bigint.rs` and `rational.rs` are compared with decimal digits on p
 
 ### The check of proofs in release builds
 
-`mosaic_check/src/refine/encode.rs:94` calls `set_checks_proofs(false)`. That leaves out `verify` for the proofs of refinement types. Builds with `debug_assertions` check them nevertheless, so all tests do. Models are always checked, and `mosaic_prove` always checks its proofs.
+`mosaic_check/src/refine/encode.rs` left out `verify` for the proofs of refinement types in release builds. Since `a4a04d98e` all proofs are checked, as recommended here. What that costs:
 
 Measured on GitHub in a test build, the check included in the time:
 
@@ -54,7 +54,36 @@ Measured on GitHub in a test build, the check included in the time:
 | 782 proofs of random problems of all shapes, with the four above | 31.4 ms | 1.3 ms (4 %) |
 | One fact with 500 parts, all of them needed | 13.1 ms | 4.7 ms |
 
-**Recommendation: switch it on, for all proofs**, by removing that line and its comment. It costs microseconds for each proven question, and nothing for others. If a proof is wrong, the answer becomes *unknown*, so the check at run time stays. A limit on size isn't needed: the search grows as fast as the check. What it doesn't cover: `interval::Bounds` answers many questions before the solver is asked, without a proof.
+If a proof is wrong, the answer becomes *unknown*, and the value is refused. `interval::Bounds` answers many questions before the solver is asked, without a proof. So it was read next.
+
+## The ranges (`refine/interval.rs`)
+
+Read completely: `interval`, `constant`, `term`, `facts`, `part`, `look`, `question` and `encode` in `refine`, and `terms`, `changes`, `order` and `proof` in `body`.
+
+**Nothing wrong was found in `interval.rs` itself, nor a fact that is out of date.** One mistake was beside it:
+
+| Place | Input | Wrong result |
+| --- | --- | --- |
+| `term.rs`, `abs` | `func f() -> Up = 1px / (-0px).abs()` with `type Up = float where self > 0.0` | Accepted, and `f()` is `-Infinity`. Constants were computed with 0 for `(-0px).abs()`, which only `float` and `float32` give. `px.abs()` of the library gives -0px |
+
+Repaired: which zero it is isn't said any more, as for `min` and `max` of two zeros. Case "the distance of -0 from zero" in `refine.txt`.
+
+### Found, and a question for the specification
+
+A value for which the condition *stops* isn't in the type (chapter 4), but it is accepted if the rest of the condition holds:
+
+```mosaic
+type Start = List<int> where self[0] > 0 || self.count == 0
+func start(xs: List<int>) -> Start { if xs.count == 0 { return xs }; return [1] }
+```
+
+`start([])` is a `Start`, and `Start.from([])` is `none`. It is the same with `100 / self > 5 || self == 0` for 0, and with `self * self >= 0 || self < 100000` for -100000. Stops of linear arithmetic are looked at, those of other expressions aren't: they are "an unknown value", as "What follows" says. Nothing wrong about numbers follows from it.
+
+### How it was looked for
+
+- Random functions with `if`, `for`, `while`, `match`, `break`, early `return`, fields, lambdas and arguments that change variables, for `int`, `int8`, `uint8`, `uint32`, `int64`, `float`, `float32`, `px` and `ByteSize`. An interpreter in Python ran each value that `mosaic check` accepted, on numbers at the ends of the types, both zeros, the infinities and NaN: 5,595 accepted values from 7,680 functions, none wrong. 1,308 results of the interpreter are those of `mosaic test`.
+- 432 computations with constants: no wrong value was accepted, and the few right ones that are refused have two zeros in `min`, `max` or `clamp`.
+- By hand: gaps between two floats, surrogates, bytes above 2⁵³, equal zeros as arguments, and what changes after a check in fields, lists, maps, sets, optionals, states, properties, computed values and tasks.
 
 ## How it was tested
 
@@ -62,9 +91,9 @@ Measured on GitHub in a test build, the check included in the time:
 
 ## Questions
 
-- Should the check of proofs be on in release builds (above)? I would.
+- Should a condition count as proved only if it can't stop? Then `self[0] > 0 || self.count == 0` is refused for an empty list, but so are conditions with functions of which nobody knows here whether they stop, unless they were evaluated before. Or "What follows" says that only the stops of linear arithmetic count. I would say that in the specification and leave the checker as it is.
 
 ## For others
 
-- `mosaic_check`: line 94 of `refine/encode.rs`, and the programs that double.
-- `refine/interval.rs` decides without a proof and wasn't part of this review.
+- `std/core/numbers.mos`: `px.abs()` of -0px is -0px, and `float.abs()` of -0.0 is 0.0. One of them is probably not meant.
+- `mosaic_check`: the programs that double (above).
