@@ -192,7 +192,9 @@ fn problems(session: &mut Session, origin: Origin<'_>) -> Vec<Problem> {
         // Where it is written, or used if it is of the library, says most about what is wrong.
         let places = session.sources_of(problem.node);
         let is_own = |span: &&Span| origin.is_own(**span);
-        let place = places.iter().find(is_own).or(places.last());
+        let users = session.users_of(problem.node);
+        let own = places.iter().chain(&users).find(is_own);
+        let place = own.or(places.last());
         Problem {
             kind: problem.kind.name().to_owned(),
             message: problem.message,

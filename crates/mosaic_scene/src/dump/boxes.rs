@@ -6,6 +6,7 @@ use mosaic_paint::IRect;
 
 use super::problems::{Found, ProblemKind};
 use super::sight::{Sight, union};
+use crate::access::paragraph;
 use crate::node::Content;
 
 /// So much may be beyond an edge, for rounding.
@@ -50,6 +51,46 @@ pub(super) fn cut_texts(sight: &Sight<'_>, out: &mut Vec<Found>) {
             out.push(Found::new(ProblemKind::CutText, n, by, 0.0).with(cutter));
         }
     }
+}
+
+/// Finds words that go on in the next line, because the text is too narrow for them.
+pub(super) fn broken_words(sight: &Sight<'_>, out: &mut Vec<Found>) {
+    for n in 0..sight.all.len() {
+        let seen = &sight.all[n];
+        let node = sight.node(n);
+        let Content::Text(text) = &node.content else {
+            continue;
+        };
+        if seen.lines.is_empty() || seen.is_moving {
+            continue;
+        }
+        let block = text.block.paragraph.borrow();
+        let mut broken = block.broken_words().peekable();
+        if broken.peek().is_none() {
+            continue;
+        }
+        let letters: Vec<char> = paragraph(sight.scene, node).chars().collect();
+        let word = broken.find_map(|(word, at)| {
+            let is_meant = letters.get(word.clone()).is_some_and(should_fit);
+            is_meant.then(|| [word.start..at, at..word.end])
+        });
+        if let Some(parts) = word {
+            // A word in more lines is worse.
+            let mut found =
+                Found::new(ProblemKind::BrokenWord, n, 1.0 + broken.count() as f32, 0.0);
+            found.parts = Some(parts.map(|part| letters[part].iter().collect()));
+            out.push(found);
+        }
+    }
+}
+
+/// Whether people expect to see a word in one piece. The address of a page or a key of many letters has to break
+/// somewhere, and so do languages that don't have spaces between their words.
+fn should_fit(word: &[char]) -> bool {
+    /// More than nearly every word of a language that writes long ones, and every number.
+    const LONG: usize = 24;
+    let runs_on = |c: &char| matches!(c, '\u{e00}'..='\u{109f}' | '\u{1780}'..='\u{17ff}' | '\u{1950}'..='\u{1aaf}' | '\u{a9e0}'..='\u{aadf}');
+    word.len() <= LONG && !word.iter().any(runs_on)
 }
 
 /// How much of something in a view, given in px from its corner, can never be seen because a view around it cuts it,
@@ -289,11 +330,9 @@ pub(super) fn overlaps(sight: &Sight<'_>, out: &mut Vec<Found>) {
     }
 }
 
-/// Whether something painted after a view hides a part of it, given in pixels of the window.
+/// Whether something painted after a view hides a part of it, given in pixels of the window: also a layer in front of it.
 pub(super) fn is_covered(sight: &Sight<'_>, n: usize, area: &IRect) -> bool {
-    let layer = sight.outermost(n);
-    let end = sight.all[layer].end;
-    (sight.all[n].end..end).any(|later| {
+    (sight.all[n].end..sight.all.len()).any(|later| {
         sight.covers(later) && {
             let own = sight.own_box(later);
             sight.visible_box(later, &own).contains(area)
