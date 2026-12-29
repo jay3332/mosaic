@@ -23,5 +23,5 @@ Paths: crates/mosaic_layout, crates/mosaic_scene/src/{look,restyle}.rs, crates/m
 
 ## For others
 
-- **The prover** still knows nothing about such a limit: any size is possible there. It can't say that `max_width: 100%` fits.
+- **The prover** knows such limits of widths (`local/prove-limits`). For heights, and for `.hug` of a `Layer`, any size is still possible there.
 - **Left out on pages:** a view that fills a `Box` in which others say how wide it is, with `max_width: .hug`, is as wide as the box.

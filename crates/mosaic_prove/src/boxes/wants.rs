@@ -337,7 +337,7 @@ impl Geometry<'_> {
             });
         }
         let yields = if image || icon {
-            let unlimited = !&style.max_width.set;
+            let unlimited = !style.max_width.lengths().set;
             Formula::or(x.iter().map(|(when, e)| {
                 let yields = match e {
                     Ext::Part(_) => Formula::TRUE,

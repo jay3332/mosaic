@@ -26,6 +26,7 @@ use crate::text::Text;
 use crate::value::{Fragment, List, Value};
 pub use names::Names;
 pub use style::Settings;
+use style::is_said_by_another;
 pub use text::Inherited;
 pub(crate) use text::MORE_LINES;
 
@@ -830,12 +831,16 @@ impl Machine<'_> {
         look.disabled = look.disabled | disabled;
         for layer in layers {
             for attr in layer.attrs {
-                self.set(&mut look.settings, attr, layer, &Formula::TRUE, at);
+                if !is_said_by_another(attr.prop, layer.attrs) {
+                    self.set(&mut look.settings, attr, layer, &Formula::TRUE, at);
+                }
             }
             for rule in layer.rules {
                 let when = self.rule_holds(&rule.cond, layer, &own, &mut look, path, at);
                 for attr in &rule.attrs {
-                    self.set(&mut look.settings, attr, layer, &when, at);
+                    if !is_said_by_another(attr.prop, &rule.attrs) {
+                        self.set(&mut look.settings, attr, layer, &when, at);
+                    }
                 }
             }
         }

@@ -32,6 +32,7 @@ use mosaic_solver::{Formula, Rational, Term};
 
 pub(crate) use custom::{Answer, Answers, Arrange, Arranged, Measured, Spot};
 pub(crate) use layer::gaps_around;
+pub(crate) use style::Within;
 pub use style::{Cases, Ext, Limit, Sides, Style, Tracks};
 pub use text::{Lines, TextBox};
 

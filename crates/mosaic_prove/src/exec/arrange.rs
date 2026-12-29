@@ -313,7 +313,7 @@ impl<'p> Machine<'p> {
             return [Term::zero(), Term::zero()];
         }
         let width = self.g.cx.positive(width);
-        let width = self.g.limit_width(id, width);
+        let width = self.g.limit_width(id, width, Within::Unlimited);
         self.is_from_layout(&width);
         let arranging = self.arranging.as_ref().expect("it runs");
         let mut known = arranging.measured.iter();
