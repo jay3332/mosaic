@@ -175,6 +175,14 @@ void mos_walk_item(mos_frame *f, uint32_t pos, uint32_t index); // the same for 
 void mos_due(mos_at at);
 void mos_due_load(mos_at at); // the same for an `async computed`, which says something else if it never ends
 
+// Code of a `watch` or `async computed` that could stop the program: it works a value out and stores it at `now`, if that isn't null.
+typedef void mos_look_up(mos_inst *i, void *now);
+// Whether it has a value now. If not, the program goes on, and what the code has made until then is never freed. In WebAssembly it stops all the same.
+bool mos_has_value(mos_inst *i, mos_look_up *code, void *now);
+// What is due needs a value that it doesn't have now. The views may be about to remove its instance, or a `watch` may change what is wrong. So it is
+// looked at again in the next round, and `start` is called when nothing else is left to do in the turn. For a `watch` that is the code that stops.
+void mos_put_off(mos_inst *i, mos_look_up *start);
+
 // The same as mos_changed for properties, set by the parent while it updates. After all of them, mos_frame_update brings the child up to date at once.
 void mos_props_changed(mos_inst *i, uint32_t cells, uint32_t computed);
 void mos_frame_update(mos_frame *f);

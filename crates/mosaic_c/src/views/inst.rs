@@ -529,7 +529,17 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 None => format!("f->stale & {bit}"),
                 Some(mark) => format!("(f->stale & {bit} || {mark})"),
             });
-            t.line(&format!("if ({}) {get}(i);", test.join(" && ")));
+            let can_stop = matches!(piece.what, Provides::Context(_, code) if self.views.value_can_stop(plan.id, &code.expr));
+            if can_stop {
+                let now = self.named(&format!("{}_now", piece.name));
+                test.push(format!("!mos_has_value(i, {now}, NULL)"));
+                t.line(&format!(
+                    "if ({}) mos_put_off(i, {now});",
+                    test.join(" && ")
+                ));
+            } else {
+                t.line(&format!("if ({}) {get}(i);", test.join(" && ")));
+            }
             t.line(&format!(
                 "if (f->dirty & {bit}) news |= mos_source_changed(&self->{}.source, 1);",
                 piece.name

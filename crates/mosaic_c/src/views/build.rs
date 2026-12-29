@@ -372,7 +372,9 @@ fn number(cx: &Cx, plan: &mut Plan) {
         {
             continue;
         }
-        if next >= BITS as usize && plan.cells[cell].how == How::Computed {
+        // An `async computed` compares its inputs, so somebody has to own them.
+        let is_input = plan.loads.iter().any(|load| load.inputs.contains(&cell));
+        if next >= BITS as usize && plan.cells[cell].how == How::Computed && !is_input {
             plan.cells[cell].how = How::Fresh;
             continue;
         }

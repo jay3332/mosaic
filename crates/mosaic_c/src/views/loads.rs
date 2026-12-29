@@ -1,16 +1,55 @@
 //! `watch`, `async computed` and the title of a page.
 
-use mosaic_ir::CellKind;
+use mosaic_ir::stops::{args_can_stop, before_call, cell_can_stop, value_can_stop};
+use mosaic_ir::{CellId, CellKind, CompId, Expr, ExprKind};
 
+use super::Views;
 use super::frame::Writer;
 use super::inst::{links_of, provides};
 use super::plan::{LoadPlan, Provides, Remembered};
 use super::site::Site;
 use super::text::{Text, not};
+use crate::code::args::Want;
+use crate::code::function::mentions;
 use crate::code::value::Fx;
 use crate::items::{Item, Needs, Op};
 
+impl<'c, 'p> Views<'c, 'p> {
+    /// Whether working out a value in a component could stop the program, also in a cell that it reads.
+    pub(super) fn value_can_stop(&self, comp: CompId, value: &Expr) -> bool {
+        let is_safe = |e: &Expr| self.cx.proofs.is_safe(e);
+        value_can_stop(self.cx.program, comp, value, &is_safe, &|_| false)
+    }
+
+    /// The same for the value of a cell.
+    pub(super) fn cell_can_stop(&self, comp: CompId, cell: CellId) -> bool {
+        let is_safe = |e: &Expr| self.cx.proofs.is_safe(e);
+        cell_can_stop(self.cx.program, comp, cell, &is_safe)
+    }
+}
+
 impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
+    /// Adds a function that `mos_has_value` can call. Its name.
+    fn look_up(&mut self, part: &str, mut t: Text<'v, 'c, 'p>) -> String {
+        let name = self.named(part);
+        t.needs.add(Item::Inst(self.plan.id));
+        let mut start = String::new();
+        if mentions(&t.out, "self") {
+            start = format!("  {0} *self = ({0} *)i;\n", self.plan.name);
+        } else if !mentions(&t.out, "i") && !mentions(&t.out, "f") {
+            start = "  MOS_UNUSED(i);\n".into();
+        }
+        if mentions(&t.out, "f") {
+            start.push_str("  mos_frame *f = &i->frame;\n");
+        }
+        if !mentions(&t.out, "now") {
+            start.push_str("  MOS_UNUSED(now);\n");
+        }
+        let head = format!("static void {name}(mos_inst *i, void *now)");
+        self.add(&head, &start, t);
+        name
+    }
+
     /// Gives the title that the instance says for its window.
     pub(super) fn title(&mut self) -> Text<'v, 'c, 'p> {
         let (views, plan) = (self.views, self.plan);
@@ -41,13 +80,23 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let waits = super::plan::waits(cx, plan.id, &watch.value);
             let is_async = cx.program.funcs[watch.func].is_async;
             let deeper = 1 + usize::from(waits);
+            let look = views
+                .value_can_stop(plan.id, &watch.value.expr)
+                .then(|| self.watched(i));
             let body = t.aside(deeper, |t| {
                 t.mark(watch.value.expr.span);
-                let value = t.value(&site, &watch.value, "value");
-                let ty = value.ty;
+                let ty = watch.value.expr.ty;
                 let c_type = t.ty(ty);
                 let now = "now".to_owned();
-                t.line(&format!("{c_type}{now} = {};", value.text));
+                if let Some(look) = &look {
+                    t.line(&format!("{c_type}{now};"));
+                    t.line(&format!(
+                        "if (!mos_has_value(i, {look}, &{now})) mos_put_off(i, {look});"
+                    ));
+                } else {
+                    let value = t.value(&site, &watch.value, "value");
+                    t.line(&format!("{c_type}{now} = {};", value.text));
+                }
                 let same = cx.op(&mut t.needs, Op::Same, ty, &seen, &now);
                 let drop = cx.drop(&mut t.needs, ty, &now);
                 let changed = t.aside(1, |t| {
@@ -64,7 +113,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     }
                     t.line("started = true;");
                 });
-                t.braces(&format!("if ({})", not(&same)), &changed);
+                let start = if look.is_some() { "else if" } else { "if" };
+                t.braces(&format!("{start} ({})", not(&same)), &changed);
                 if let Some(drop) = drop {
                     t.line(&format!("else {drop};"));
                 }
@@ -82,6 +132,74 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
         t.line("return started;");
         t
+    }
+
+    /// The function that works out what the `watch` at `i` looks at, which could stop the program. Its name.
+    fn watched(&mut self, i: usize) -> String {
+        let (views, plan) = (self.views, self.plan);
+        let watch = &plan.comp.watches[i];
+        let mut t = Text::new(views);
+        t.mark(watch.value.expr.span);
+        let value = t.value(&Site::new(views, plan, 0), &watch.value, "value");
+        let c_type = t.ty(value.ty);
+        t.line(&format!("{c_type}found = {};", value.text));
+        t.line(&format!("if (now) *({c_type}*)now = found;"));
+        if let Some(drop) = views.cx.drop(&mut t.needs, value.ty, "found") {
+            t.line(&format!("else {drop};"));
+        }
+        self.look_up(&format!("{}_now", plan.watches[i]), t)
+    }
+
+    /// The functions that look whether an `async computed` can start, for what could stop the program before it runs: one for the value of each such
+    /// input, and one for everything together.
+    fn looks(&mut self, load: &LoadPlan, call: &'p mosaic_ir::Code) {
+        let (views, plan, cx) = (self.views, self.plan, self.views.cx);
+        let site = Site::new(views, plan, 0);
+        let inputs = self.inputs_that_stop(load);
+        for i in &inputs {
+            let mut t = Text::new(views);
+            let now = site.read_text(&mut t, load.inputs[*i]);
+            t.line(&format!("(void)({now});"));
+            self.look_up(&format!("{}_input_{i}", load.name), t);
+        }
+        let is_safe = |e: &Expr| cx.proofs.is_safe(e);
+        let args = args_can_stop(cx.program, plan.id, &call.expr, &load.inputs, &is_safe);
+        if inputs.is_empty() && !args {
+            return;
+        }
+        let mut t = Text::new(views);
+        for i in inputs {
+            let now = site.read_text(&mut t, load.inputs[i]);
+            t.line(&format!("(void)({now});"));
+        }
+        if args {
+            t.mark(call.expr.span);
+            t.code(&site, call, &mut |f| {
+                f.enter();
+                let (before, args) = before_call(&call.expr);
+                for stmt in before {
+                    f.stmts(std::slice::from_ref(stmt));
+                }
+                for arg in args {
+                    // Making a function does nothing yet.
+                    if matches!(arg.kind, ExprKind::Closure(..)) {
+                        continue;
+                    }
+                    let val = f.wanted(arg, Want::Lent);
+                    f.stmt(&format!("(void)({})", val.text), val.fx);
+                }
+                f.leave();
+            });
+        }
+        self.look_up(&format!("{}_ready", load.name), t);
+    }
+
+    /// Which inputs may have no value, because working them out could stop the program.
+    fn inputs_that_stop(&self, load: &LoadPlan) -> Vec<usize> {
+        (load.inputs.iter().enumerate())
+            .filter(|(_, cell)| self.views.cell_can_stop(self.plan.id, **cell))
+            .map(|(i, _)| i)
+            .collect()
     }
 
     /// The call of an async function without parameters or result.
@@ -110,11 +228,23 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let cell_field = &plan.cells[load.cell].field;
             let any = self.is_due(&mut t, &site, load);
             let start = self.named(&format!("{}_start", load.name));
-            let mut body = t.aside(1, |t| {
+            let ready = self.named(&format!("{}_ready", load.name));
+            let may_stop = mentions(&self.before, &ready);
+            let mut body = t.aside(1 + usize::from(may_stop), |t| {
                 t.line(&format!("mos_due_load({});", cx.at(span)));
                 t.line(&format!("{start}(self);"));
                 t.line("started = true;");
             });
+            if may_stop {
+                let late = self.named(&format!("{}_late_start", load.name));
+                let inner = body;
+                body = t.aside(1, |t| {
+                    t.line(&format!(
+                        "if (!mos_has_value(i, {ready}, NULL)) mos_put_off(i, {late});"
+                    ));
+                    t.braces("else", &inner);
+                });
+            }
             if load.only_computes {
                 let begins = format!(
                     "if (self->reload_{cell_field} || !mos_may_go_on(&self->{0}_late, &self->inst, &self->{0}_run, {1:?}))",
@@ -152,8 +282,16 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let ty = plan.comp.cells[*cell].ty;
             let now = site.read_text(t, *cell);
             let old = format!("self->{}_for_{i}", load.name);
-            let same = cx.op(&mut t.needs, Op::Unchanged, ty, &old, &now);
-            tests.push(not(&same));
+            let differs = not(&cx.op(&mut t.needs, Op::Unchanged, ty, &old, &now));
+            tests.push(if self.views.cell_can_stop(plan.id, *cell) {
+                let look = self.named(&format!("{}_input_{i}", load.name));
+                let lacks = format!("self->lacks_{}_for_{i}", load.name);
+                format!(
+                    "(mos_has_value(&self->inst, {look}, NULL) ? {lacks} || {differs} : !{lacks})"
+                )
+            } else {
+                differs
+            });
         }
         tests.join(" || ")
     }
@@ -166,6 +304,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let CellKind::Async { call, fallible, .. } = &cell.kind else {
                 continue;
             };
+            self.looks(load, call);
             let site = Site::new(views, plan, 0);
             let place = site.place(load.cell);
             let changed = plan.changed(load.cell);
@@ -308,7 +447,17 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 let field = format!("self->{}_for_{i}", load.name);
                 let flag = format!("self->has_{}_for_{i}", load.name);
                 let set = views.set_new(&mut t.needs, ty, &field, &flag, &copy);
-                t.line(&format!("{set};"));
+                if views.cell_can_stop(plan.id, *input) {
+                    let look = self.named(&format!("{}_input_{i}", load.name));
+                    let lacks = format!("self->lacks_{}_for_{i}", load.name);
+                    t.line(&format!(
+                        "{lacks} = !mos_has_value(&self->inst, {look}, NULL);"
+                    ));
+                    let set = t.aside(1, |t| t.line(&format!("{set};")));
+                    t.braces(&format!("if (!{lacks})"), &set);
+                } else {
+                    t.line(&format!("{set};"));
+                }
             }
             if let Some(text) = &changed {
                 t.line(&format!("{text};"));
@@ -342,6 +491,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             });
             let start = self.named(&format!("{}_start", load.name));
             self.function(&format!("void {start}({} *self)", plan.name), t, &[]);
+            if mentions(&self.before, &self.named(&format!("{}_ready", load.name))) {
+                let mut t = Text::new(views);
+                t.line(&format!("mos_due_load({});", cx.at(cell.span)));
+                t.line(&format!("{start}(self);"));
+                self.look_up(&format!("{}_late_start", load.name), t);
+            }
         }
     }
 
@@ -365,18 +520,37 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let from = plan.gives_from.get(&pos).cloned().unwrap_or_default();
             let mark = plan.mark_of(Remembered::Given(pos), bit);
             let bit_name = plan.bit_names(bit);
-            let body = t.aside(1, |t| {
-                t.line(&match &mark {
-                    None => format!("f->stale &= ~(uint32_t){bit_name};"),
-                    Some(mark) => format!("{mark} = false;"),
-                });
+            let clear = match &mark {
+                None => format!("f->stale &= ~(uint32_t){bit_name};"),
+                Some(mark) => format!("{mark} = false;"),
+            };
+            let can_stop = views.value_can_stop(plan.id, &code.expr);
+            let compute = |t: &mut Text<'v, 'c, 'p>| {
+                if !can_stop {
+                    t.line(&clear);
+                }
                 for look in links_of(plan, &from) {
                     t.line(&format!("{look};"));
                 }
                 let value = t.value(&site, code, "value");
+                let value = if can_stop {
+                    t.after(value, &clear)
+                } else {
+                    value
+                };
                 let flag = format!("self->{name}.has");
                 views.store_computed(t, value, &place, &flag, Some(bit), plan);
-            });
+            };
+            let body = if can_stop {
+                // Whoever asks before the views are updated gets what was there, if there is nothing new.
+                let mut now = Text::new(views);
+                now.need(Item::Context(context));
+                compute(&mut now);
+                let look = self.look_up(&format!("{name}_now"), now);
+                t.aside(1, |t| t.line(&format!("mos_has_value(i, {look}, NULL);")))
+            } else {
+                t.aside(1, compute)
+            };
             if mark.is_some() {
                 t.line(&super::cells::mark_all("self->inst.frame", &bit_name));
             }

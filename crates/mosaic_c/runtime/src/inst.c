@@ -459,6 +459,59 @@ void mos_handles(void) {
 }
 const char *mos_begun(void) { return begun; }
 
+bool mos_has_value(mos_inst *i, mos_look_up *code, void *now) {
+  volatile bool has = false;
+  MOS_ATTEMPT_BEGIN
+  code(i, now);
+  has = true;
+  MOS_ATTEMPT_END
+  return has;
+}
+
+// What this round has put off, the first one first.
+typedef struct {
+  mos_inst *inst;
+  mos_look_up *start;
+} late;
+static late *lates;
+static uint32_t late_count, late_room;
+
+void mos_put_off(mos_inst *i, mos_look_up *start) {
+  if (late_count == late_room) {
+    uint32_t room = late_room ? late_room * 2 : 8;
+    lates = lates ? mos_realloc(lates, late_room * sizeof *lates, room * sizeof *lates) : mos_alloc(room * sizeof *lates);
+    late_room = room;
+  }
+  mos_frame_keep(&i->frame);
+  lates[late_count++] = (late){i, start};
+}
+
+static bool has_late(void) {
+  for (uint32_t i = 0; i < late_count; i++)
+    if (!removed(&lates[i].inst->frame)) return true;
+  return false;
+}
+
+// At the start of a round: all that was put off and is still there has its turn again. If nothing else is left to do, the first one starts now.
+static void look_again(bool is_rest) {
+  late first = {NULL, NULL};
+  for (uint32_t i = 0; i < late_count; i++) {
+    mos_frame *f = &lates[i].inst->frame;
+    if (!removed(f)) {
+      if (!(f->flags & MOS_FRAME_QUEUED)) mos_queue(f);
+      if (is_rest && !first.inst) {
+        first = lates[i]; // with its owner
+        continue;
+      }
+    }
+    mos_frame_drop(f);
+  }
+  late_count = 0;
+  if (!first.inst) return;
+  first.start(first.inst, NULL);
+  mos_frame_drop(&first.inst->frame);
+}
+
 static bool views_wait(void) {
   for (uint32_t i = 0; i < queue.count; i++)
     if (!removed(queue.items[i]) && queue.items[i]->dirty && queue.items[i]->kind->update) return true;
@@ -475,10 +528,11 @@ void mos_settle(void) {
   if (!handled && (ending_count || mos_tasks_ready() || queue.count || later.count)) begun = NULL;
   handled = false;
   // What a `watch` has changed last may be what somebody waits for, though nothing shows it.
-  for (rounds = 1; ending_count || mos_tasks_ready() || queue.count || later.count || mos_let_go(); rounds++) {
+  for (rounds = 1; ending_count || mos_tasks_ready() || queue.count || later.count || mos_let_go() || has_late(); rounds++) {
     // The round after the last one only looks whether something is left to do.
-    bool over = rounds > MOST_ROUNDS;
-    if (over && (ending_count || mos_tasks_ready())) endless();
+    bool over = rounds > MOST_ROUNDS, is_rest = !(ending_count || mos_tasks_ready() || queue.count || later.count);
+    if (over && (ending_count || mos_tasks_ready() || is_rest)) endless();
+    look_again(is_rest);
     mos_end_removed();
     mos_tasks_run();
     spread();
@@ -486,6 +540,7 @@ void mos_settle(void) {
     if (over && (watched || fetched || views_wait())) endless();
     if (!watched && !fetched) update_views();
   }
+  look_again(false); // all of it is gone
   say_titles();
   rounds = 0;
   mos_circles_free(false);
@@ -721,6 +776,8 @@ void mos_end(void) {
   globals = NULL, global_room = 0;
   if (endings) mos_free(endings, ending_room * sizeof *endings);
   endings = NULL, ending_room = 0;
+  if (lates) mos_free(lates, late_room * sizeof *lates);
+  lates = NULL, late_room = 0;
   row *rows[] = {&queue, &later, &unseen, &titled};
   for (int i = 0; i < 4; i++) {
     for (uint32_t j = 0; j < rows[i]->count; j++) mos_frame_drop(rows[i]->items[j]);

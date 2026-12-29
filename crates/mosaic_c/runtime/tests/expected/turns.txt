@@ -92,3 +92,7 @@ a change of something that is still being made
   update, complete 1
   mount 3
   disappear 3
+a value that is missing until the views are updated
+  item 11
+  no item 1
+  is there 0
