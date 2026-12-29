@@ -158,7 +158,7 @@ impl<'a> Body<'_, 'a> {
         let or_else = given.clone();
         self.code(|b| {
             let either = |b: &mut Self, c| {
-                let is_off = b.called(of.is_off, c, TypeTable::BOOL);
+                let is_off = b.about_command(of.is_off, c, TypeTable::BOOL);
                 let either = ExprKind::Or(Box::new(is_off), Box::new(given));
                 Expr::new(either, TypeTable::BOOL, span)
             };
@@ -168,7 +168,7 @@ impl<'a> Body<'_, 'a> {
 
     /// Whether a command can't be done now, or something else if there is none.
     fn off_or(&mut self, of: Commands, one: &Expr, or_else: Expr) -> Code {
-        let is_off = |b: &mut Self, c| b.called(of.is_off, c, TypeTable::BOOL);
+        let is_off = |b: &mut Self, c| b.about_command(of.is_off, c, TypeTable::BOOL);
         self.code(|b| b.if_command(one, is_off, or_else))
     }
 
@@ -203,7 +203,7 @@ impl<'a> Body<'_, 'a> {
         let none = Expr::new(ExprKind::None, optional, one.span);
         self.code(|b| {
             let some = |b: &mut Self, c| {
-                let value = b.called(func, c, ty);
+                let value = b.about_command(func, c, ty);
                 let span = value.span;
                 Expr::new(ExprKind::Some(Box::new(value)), optional, span)
             };
@@ -235,7 +235,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// A call of one of the functions for commands.
-    fn called(&mut self, func: FuncId, command: Expr, ty: TyId) -> Expr {
+    fn about_command(&mut self, func: FuncId, command: Expr, ty: TyId) -> Expr {
         let span = command.span;
         self.calls(func, vec![command], ty, span)
     }
@@ -251,7 +251,7 @@ impl<'a> Body<'_, 'a> {
         let of = self.c.lang.commands?;
         let span = one.span;
         let nothing = self.void(span);
-        let run = |b: &mut Self, c| b.called(of.clicked, c, TypeTable::VOID);
+        let run = |b: &mut Self, c| b.about_command(of.clicked, c, TypeTable::VOID);
         let kind = StmtKind::Expr(self.if_command(one, run, nothing));
         Some(Stmt { kind, span })
     }
@@ -290,7 +290,7 @@ impl<'a> Body<'_, 'a> {
                 // The view is `disabled` with its command, and those of such a view aren't heard.
                 let or_else = heard.clone();
                 let while_on = |b: &mut Self, c| {
-                    let off = b.called(of.is_off, c, TypeTable::BOOL);
+                    let off = b.about_command(of.is_off, c, TypeTable::BOOL);
                     let on = Expr::new(
                         ExprKind::Unary(UnaryOp::Not, Box::new(off)),
                         TypeTable::BOOL,
