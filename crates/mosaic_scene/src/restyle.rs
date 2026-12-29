@@ -880,14 +880,14 @@ mod tests {
         let a = LayoutStyle::default();
         assert!(same_layout(&a, &a.clone()));
         let b = LayoutStyle {
-            max_width: 10.0,
+            max_width: Limit::px(10.0),
             ..a.clone()
         };
         assert!(!same_layout(&a, &b));
         assert!(same_layout(&b, &b.clone()));
         // Which counts as 0.
         let c = LayoutStyle {
-            max_width: -1.0,
+            max_width: Limit::px(-1.0),
             ..a.clone()
         };
         assert!(!same_layout(&a, &c));
