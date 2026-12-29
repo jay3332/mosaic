@@ -62,8 +62,8 @@ export service socket {
   func send_bytes(data: Bytes)
   /// The next message, which is waited for if there is none. `none` when the socket is over for good, after all messages that came before.
   ///
-  /// Messages wait until they are asked for. Several callers get one each, in the order in which they have asked. If the message has bytes, they are read
-  /// as UTF-8, and what isn't that becomes U+FFFD.
+  /// Messages wait until they are asked for. Several callers get one each, in the order in which they have asked. If the message has bytes, they become a
+  /// text as UTF-8, and what isn't that becomes U+FFFD.
   async func next() -> string?
   /// The same for bytes. A message with a text gives its UTF-8.
   async func next_bytes() -> Bytes?
@@ -261,8 +261,8 @@ export service Socket for socket {
   mount { await stay(() => url, () => protocols, () => hello) }
 }
 
-/// A `socket` in a test, together with the server at its other end. It does all that `Socket` does. But after a break it waits for `accept`, and not for
-/// some seconds, so a test needs no clock for it.
+/// A `socket` in a test, together with the server at its other end. It does all that `Socket` does. But after a break it
+/// connects again at `accept`, whatever the time is, so a test needs no clock for it.
 ///
 /// ```mosaic
 /// import std.sockets.{socket}
