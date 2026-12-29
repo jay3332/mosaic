@@ -171,14 +171,14 @@ impl Gen {
             self.p.parts[line].members.push(watch);
         }
         if self.has.tasks && self.chance(60) {
-            self.look(line, shelf, at, read.clone());
+            self.add_look(line, shelf, at, read.clone());
         }
         self.p.parts[line].root = vec![View::Text(joined("item", read))];
         line
     }
 
     /// An `async computed` with the item as its argument, or one that reads it in its function.
-    fn look(&mut self, line: usize, shelf: Shelf, at: Expr, read: Expr) {
+    fn add_look(&mut self, line: usize, shelf: Shelf, at: Expr, read: Expr) {
         let (params, seen, args) = if self.chance(50) {
             let param = self.field(INT);
             let seen = Expr::var(param.name.expect("a name"), INT);

@@ -1,10 +1,10 @@
 # What can't be worked out waits until the views are updated
 
 Status: working
-Updated: 2026-12-29 21:58 UTC
+Updated: 2026-12-29 22:14 UTC
 Paths: `spec/src/chapters/{14,15}-*.typ`, `spec/model`, `crates/mosaic_ir/src/{text,stops}.rs`, `crates/mosaic_interp/src/runtime`, `crates/mosaic_js`, `crates/mosaic_c`, `crates/mosaic_fuzz/src/machine`, `crates/mosaic_prove/src/states/due.rs`
 
-`items[3]` with two items left, in the same turn in which the view that shows it goes away. This is question 7 of [`for-jay.md`](../for-jay.md), and [`put-off.patch`](../unfinished/put-off.patch) taken up again after [`after-pass.md`](after-pass.md) and [`view-names.md`](view-names.md).
+`items[3]` with two items left, in the same turn in which the view that shows it goes away. This is question 7 of [`for-jay.md`](../for-jay.md), and `put-off.patch` taken up again after [`after-pass.md`](after-pass.md) and [`view-names.md`](view-names.md).
 
 ## What the patch still had to give, before any code
 
@@ -26,6 +26,10 @@ Paths: `spec/src/chapters/{14,15}-*.typ`, `spec/model`, `crates/mosaic_ir/src/{t
 
 - Chapters 14 and 15, and the model with three new scenarios. Its random programs make components in lists whose `watch`, `async computed` and computed values name what can go away in the same turn.
 - The interpreter, the inputs in `mosaic_ir`, and the interpreter of the random programs (`mosaic_fuzz`).
+- Pages: the part `OFF` of the runtime, which only programs get that have such a value.
+- Native programs: `mos_has_value` and `mos_put_off` in the runtime (`MOS_INTERFACE` 36), and the C for watches, `async computed`, computed values and contexts that could stop the program.
+- Random programs with an interface have a list in a service whose lines go away with their items (`mosaic_fuzz/src/make/going.rs`).
+- The prover says that it can't tell what happens after a value is put off. Before, it took for granted that the program had stopped.
 
 ## How it was tested
 
