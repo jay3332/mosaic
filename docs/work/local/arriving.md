@@ -1,7 +1,7 @@
 # Addresses and files that the system opens
 
 Status: working
-Updated: 2026-12-29 23:44 UTC
+Updated: 2026-12-29 23:58 UTC
 Paths: std/core/services.mos, std/core/test.mos, crates/mosaic_abi/src/address.rs, crates/mosaic_check/src/apps/opens.rs, crates/mosaic_rt/src/front/places.rs, crates/mosaic_shell/src/{unix,windows}/single.rs, docs/design/asks-the-system.md
 
 Number 14 of "Then" in [additions.md](../../design/additions.md). The design is in [asks-the-system.md](../../design/asks-the-system.md#addresses-and-files-that-the-system-opens).
@@ -26,9 +26,9 @@ Number 14 of "Then" in [additions.md](../../design/additions.md). The design is 
 
 ## How it was tested
 
-- `tool.yml` on Linux compiled everything up to 2dce308f0, before the limit of 100 groups and before a second start on Linux waits for its answer.
-- With that command: 10 of the 11 tests in `crates/mosaic_interp/tests/library/opened.mos` pass in the interpreter. The one for the hundred groups needs the newer library. The programs of chapters 12 and 14 of the guide have no errors or warnings.
-- The tests of the crates wait for their runs.
+- `tool.yml` compiled the command for Linux at 490c20f05.
+- With that command: the 11 tests in `crates/mosaic_interp/tests/library/opened.mos` pass in the interpreter, the four new cases of the checker say what is expected, and the programs of chapters 12 and 14 of the guide have no errors or warnings.
+- The tests of the crates wait for the runs of `local/three-together`: until then, pages, native programs, packages and handing over on Linux are not tested, and nothing for Windows, macOS, iOS and Android is compiled.
 
 ## Not confirmed
 
