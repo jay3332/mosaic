@@ -66,6 +66,7 @@ Before the first one, a program with the part `ENTER` (it has `enter`, `exit` or
 | `hover` | `pointerover` `onPointerOver`, `pointerout` `onPointerOut` |
 | `focus`, `blur` | `focusin` `onFocusIn`, `focusout` `onFocusOut` |
 | `key`, `submit`, `focus_group`, layers, `increment`, a `click` on something that isn't a `<button>` | `keydown` `onKeyDown` |
+| `command`, `commands` | `keydown` `onCommandKey`, `mousedown` `onCommandPress`, after those of `key` and `focus.to` |
 | `key_up` | `keyup` `onKeyUp`, `focusin` and `focusout` `onKeysMoved`, after those of `focus`, and `addEventListener('blur', onWindowLeft)` |
 | `focus_group` | `focusin` `onGroupFocus`, after that of `focus` |
 | `focus.to`, `focus.clear` | `mousedown` `onMouseDown`, `pointerdown` `onPointerDown` |
@@ -500,6 +501,7 @@ setGrip(n2, true, 0);                              // grip: true
 - Handlers for `key` get keys from the view that has the focus outwards. Without a focus the layer in front gets them, of those that are modal or have a handler for `dismiss`, or else the root view of the program. A tooltip never does.
 - Enter and Space click, but only Enter follows a link, as the browser does it with an `<a>`. Escape dismisses, arrows move in groups and call `_more` and `_less`, unless a handler has used the key.
 - A key that nobody has used scrolls, in every program with a `Scroll`: `on('keydown', onScrollKey)`, after the other listeners, and `on('mousedown', onPressed)`. Browsers do it for what is around the focus, or around what was pressed last. `scrollFor` finds the rest: the first scroll inside of the view with the focus, in the layer in front or in the window, and pages that go sideways.
+- Commands: `hearKeys(n0, k => …)` for `commands` and `command`, where the function takes a `Key`, does the command that has it, and answers whether there is one. It adds to those that the element has. With a `command`, `setKeys(n0, 'Mod+S')` tells its keys whenever they are others, `''` for a command without keys and `undefined` for none. `command.js` asks them for keys that nothing else has used, and says in which order.
 - `TextInput`: `n1._change = v => …`, `n1._submit = () => …`, `n1._limit = max_length`. Its value is set by `setField(n1, value)` in `_u` **whenever** the cells that it depends on are marked, without comparing: that takes back what the program didn't accept. While an input method composes, the program gets each text once, and what it wants instead is shown when that is over. `growField(n1)` after that for `multiline`, where Enter begins a new line, and submits together with Ctrl, or Command on Apple's systems.
 
 ## 11. Layers

@@ -13,9 +13,9 @@ pub(super) fn is_typed(key: &Key) -> bool {
         return false;
     }
     let mods = key.modifiers;
-    if mods.control && mods.alt && !mods.meta {
-        // AltGr is both on some systems.
-        return !key.text.is_empty() && key.text != key.base;
+    if mods.alt && !mods.meta {
+        // Some systems write signs with Option, and with AltGr, which can be Control and Alt.
+        return !key.text.is_empty() && key.text.to_lowercase() != *key.base;
     }
     !(key.command || mods.control || mods.meta)
 }

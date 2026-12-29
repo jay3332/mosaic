@@ -159,6 +159,12 @@ const USES: &[Use] = {
             ..NO_USE
         },
         Use {
+            name: "commands",
+            word: "`command` or `commands`",
+            modules: &["command"],
+            ..NO_USE
+        },
+        Use {
             name: "text fields",
             word: "`TextInput`",
             parts: &[FIELD, LIMIT],
