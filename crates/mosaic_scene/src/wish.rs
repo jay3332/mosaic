@@ -111,9 +111,10 @@ impl Scene {
             self.set_offset(ix, to);
             if wish.goal == ScrollGoal::Nowhere
                 && let Some(scroll) = self.nodes[ix].scroll_mut()
+                && let Some((offset, ..)) = &mut scroll.told
             {
-                // Whoever gives it back what another scroll has told knows it already.
-                scroll.told = Some((scroll.offset, scroll.viewport, scroll.content));
+                // Whoever gives it what another scroll has told knows the place already, but not the sizes.
+                *offset = scroll.offset;
             }
         }
     }

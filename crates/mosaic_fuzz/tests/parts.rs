@@ -283,6 +283,7 @@ fn programs_do_the_same_in_javascript() {
     for is_dev in [false, true] {
         generated(move || JavaScript::new(is_dev).expect("there is room for its files"));
     }
+    generated(|| JavaScript::apart().expect("there is room for its files"));
 }
 
 #[cfg(feature = "c")]

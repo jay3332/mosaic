@@ -153,6 +153,12 @@ fn end_soon(code: u8) {
     }
 }
 
+/// Somebody has pressed Ctrl+C while the program had the keys of the terminal, so that it was no signal.
+#[allow(dead_code)] // Not every program for the command line shows something there.
+pub fn interrupt() {
+    end_soon(128 + 2);
+}
+
 /// Ends the program without anything that it would still do.
 fn end_now() {
     let code = ENDED_BY.load(Ordering::Acquire);

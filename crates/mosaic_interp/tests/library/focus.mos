@@ -1,0 +1,262 @@
+component Sender {
+  property id: string
+  consume focus
+  Button(on click => focus.to(id)) { "Go to $id" }
+}
+component Holder {
+  property children: View
+  Column {
+    TextField(label: "Private", value: "", id: "private", on change(v) => print(v))
+    children
+  }
+}
+component Own {
+  consume focus
+  Column {
+    TextField(label: "Mine", value: "", id: "both", on change(v) => print(v))
+    Button(on click => focus.to("both")) { "Own" }
+  }
+}
+func sent(id: string) -> View { Sender(id) }
+
+component Outside {
+  Column {
+    TextField(label: "Name", value: "", id: "name", on change(v) => print(v))
+    TextField(label: "Both", value: "", id: "both", on change(v) => print(v))
+    Holder {
+      Row {
+        Sender("name")
+        Sender("private")
+      }
+    }
+    Column { sent("both") }
+    Own()
+  }
+}
+
+/// It goes on in the components around the one that calls, but never inside of others.
+test "the focus of what is around" {
+  let view = render Outside()
+  let has = (label: string) => view.find(.text_field, label).focused
+  view.find(.button, "Go to name").click()
+  expect has("Name")
+  view.find(.button, "Go to both").click()
+  expect has("Both")
+  view.find(.button, "Own").click()
+  expect has("Mine")
+  view.find(.button, "Go to private").click()
+  expect !has("Private")
+}
+
+component Tiles {
+  state log = ""
+  property tiles_only: bool = false
+  Column {
+    Button(on click => log += "a") { "First" }
+    Button(focusable: false, on click => log += "b") { "Left out" }
+    Button(focusable: false, tab_index: 1, on click => log += "c") { "Left out, too" }
+    Row(focus_group: .horizontal, role: .group, label: "Group") {
+      Button(on click => log += "d") { "One" }
+      Button(focusable: tiles_only, on click => log += "e") { "Two" }
+      Button(on click => log += "f") { "Three" }
+    }
+    Text("log: $log")
+  }
+}
+
+/// A control with `focusable: false` is no stop, neither for Tab nor for the arrows of a group.
+test "controls that are no stops" {
+  let view = render Tiles()
+  let focused = () => view.find_all(.button).filter(b => b.focused).map(b => b.label).join(", ")
+  view.press(.tab)
+  expect focused() == "First"
+  view.press(.tab)
+  expect focused() == "One"
+  view.press(.right)
+  expect focused() == "Three"
+  view.find(.button, "Left out").click()
+  expect view.has(.text, "log: b")
+  let other = render Tiles(tiles_only: true)
+  other.press(.tab)
+  other.press(.tab)
+  other.press(.right)
+  expect other.find(.button, "Two").focused
+}
+
+component Game {
+  consume focus
+  state log = ""
+  state has_play = true
+  state has_field = true
+  Row {
+    Column(on focus => log += "in ", on blur => log += "out ") {
+      if has_play {
+        Button(
+          on click {
+            log += "play "
+            has_play = false
+          },
+        ) { "Play" }
+      }
+      Button(on click => log += "stop ") { "Stop" }
+      if has_field {
+        TextInput(label: "Name", value: "", on change(v) => log += "$v ", on submit => has_field = false)
+      }
+    }
+    Button(on click => log = "") { "Elsewhere" }
+    Text(if focus.is_typing { "typing" } else { "keys" })
+    Text("log: $log")
+  }
+}
+
+/// If the view with the focus goes away, those around it get no `blur` before the focus goes somewhere else.
+test "a view with the focus that goes away" {
+  let view = render Game()
+  view.find(.button, "Play").click()
+  expect view.has(.text, "log: in play ")
+  view.press(.tab)
+  expect view.find(.button, "Stop").focused
+  expect view.has(.text, "log: in play ")
+  view.find(.button, "Elsewhere").focus()
+  expect view.has(.text, "log: in play out ")
+}
+
+/// It is so while a field has the focus, and not any more when the field is gone.
+test "whether somebody types" {
+  let view = render Game()
+  expect view.has(.text, "keys")
+  let field = view.find(.text_field, "Name")
+  field.focus()
+  expect view.has(.text, "typing")
+  view.find(.button, "Stop").focus()
+  expect view.has(.text, "keys")
+  field.focus()
+  view.press(.enter)
+  expect !view.has(.text_field, "Name")
+  expect view.has(.text, "keys")
+}
+
+component Finder {
+  property closes: bool = false
+  event close()
+  consume focus
+  Row {
+    TextInput(
+      id: "wanted",
+      label: "Find",
+      value: "",
+      on change(v) => print(v),
+      on key(k) {
+        if !k.is(.escape) { return false }
+        if closes { close() }
+        focus.back()
+        return true
+      },
+    )
+    Button(on click => focus.to("wanted")) { "Again" }
+  }
+}
+
+component Library {
+  state closes = false
+  state has_finder = true
+  Column {
+    Button(on click => closes = true) { "First" }
+    Button(on click => print("second")) { "Second" }
+    if has_finder { Finder(closes: closes, on close => has_finder = false) }
+  }
+}
+
+/// It goes back to what had it outside of the component, whatever had it inside, and also if the component goes away.
+test "back to where the focus was" {
+  let view = render Library()
+  view.find(.button, "Second").focus()
+  view.find(.text_field, "Find").focus()
+  view.find(.button, "Again").click()
+  expect view.find(.text_field, "Find").focused
+  view.press(.escape)
+  expect view.find(.button, "Second").focused
+  view.find(.button, "First").click()
+  view.find(.text_field, "Find").focus()
+  view.press(.escape)
+  expect !view.has(.text_field, "Find")
+  expect view.find(.button, "First").focused
+}
+
+component Asks {
+  consume focus
+  property motion: bool = false
+  state open = false
+  Column {
+    Button(id: "a", on click => open = true) { "Open" }
+    Button(id: "b", on click {}) { "Other" }
+    if open {
+      Layer(
+        modal: true,
+        role: .dialog,
+        label: "Ask",
+        exit: if motion { .fade } else { Transition() },
+        on dismiss => open = false,
+      ) {
+        Button(
+          on click {
+            open = false
+            focus.to("b")
+          },
+        ) { "To other" }
+        Button(
+          on click {
+            focus.to("b")
+            open = false
+          },
+        ) { "To other first" }
+        Button(on click => open = false) { "Close" }
+      }
+    }
+  }
+}
+
+/// A layer that closes gives the focus back, but what the program says counts.
+test "the program has the last word" {
+  for motion in [false, true] {
+    for button in ["To other", "To other first"] {
+      let clock = TestClock()
+      let view = render Asks(motion: motion) with { clock }
+      view.find(.button, "Open").focus()
+      view.press(.enter)
+      expect view.has(.dialog, "Ask")
+      view.find(.button, button).focus()
+      view.press(.enter)
+      expect view.find(.button, "Other").focused
+      clock.advance(1s)
+      expect view.find(.button, "Other").focused
+    }
+  }
+}
+
+test "otherwise it goes back" {
+  for motion in [false, true] {
+    let clock = TestClock()
+    let view = render Asks(motion: motion) with { clock }
+    view.find(.button, "Open").focus()
+    view.press(.enter)
+    view.find(.button, "Close").focus()
+    view.press(.enter)
+    clock.advance(1s)
+    expect view.find(.button, "Open").focused
+  }
+}
+
+test "what the program does while a layer goes counts too" {
+  let clock = TestClock()
+  let view = render Asks(motion: true) with { clock }
+  view.find(.button, "Open").focus()
+  view.press(.enter)
+  view.find(.button, "Close").focus()
+  view.press(.enter)
+  expect view.find(.button, "Open").focused
+  clock.advance(20ms)
+  view.find(.button, "Other").focus()
+  clock.advance(1s)
+  expect view.find(.button, "Other").focused
+}

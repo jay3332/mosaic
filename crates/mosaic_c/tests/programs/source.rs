@@ -145,8 +145,12 @@ impl Source {
         let mut person = Person::new(&Rc::new(program), Size::new(800.0, 600.0));
         let mut monkey = Monkey::new(seed);
         // To look into something: these lines of a file in place of what is random.
+        // Some programs have lines of their own, for what nobody does by chance.
         let script = std::env::var("SCRIPT").ok();
         let script = script.map(|file| std::fs::read_to_string(file).expect("SCRIPT is a file"));
+        let own = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/programs");
+        let own = std::path::Path::new(own).join(format!("{}.txt", self.name));
+        let script = script.or_else(|| std::fs::read_to_string(own).ok());
         let mut script = script.as_ref().map(|text| text.lines());
         let mut all = Vec::new();
         let every = if PICTURES_ALWAYS.contains(&&*self.name) {

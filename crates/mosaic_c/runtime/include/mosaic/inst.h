@@ -130,14 +130,22 @@ void mos_loads_new(mos_inst *i);
 
 // Handlers and functions can run after their component was removed, when the numbers of its nodes belong to others. `focus.to(id)` in a component:
 MOS_INLINE mos_node mos_window_in(const mos_inst *i) { return i->frame.flags & MOS_FRAME_REMOVED ? 0 : i->frame.root; } // for `window.close()`
+// The instance whose code uses this one, or null.
+MOS_INLINE const mos_inst *mos_user_of(const mos_inst *i) {
+  const mos_frame *f = i->frame.flags & MOS_FRAME_REMOVED ? NULL : i->frame.up;
+  while (f && !(f->flags & MOS_FRAME_INST)) f = (const mos_frame *)((const mos_block *)f)->self;
+  return (const mos_inst *)f;
+}
 // For a gesture, the instance that attaches it, which has the views. The gesture itself when that is gone.
 MOS_INLINE const mos_inst *mos_user(const mos_inst *gesture) {
-  const mos_frame *f = gesture->frame.flags & MOS_FRAME_REMOVED ? NULL : gesture->frame.up;
-  while (f && !(f->flags & MOS_FRAME_INST)) f = (const mos_frame *)((const mos_block *)f)->self;
-  return f ? (const mos_inst *)f : gesture;
+  const mos_inst *user = mos_user_of(gesture);
+  return user ? user : gesture;
 }
+// Looks in the instance, and then in those around it, one after the other.
 MOS_INLINE void mos_focus_in(const mos_inst *i, mos_str id) {
-  if (!(i->frame.flags & MOS_FRAME_REMOVED)) mos_focus_to(i->frame.root, i, id);
+  if (i->frame.flags & MOS_FRAME_REMOVED) return;
+  mos_focus_to(i->frame.root, i, id);
+  while ((i = mos_user_of(i)) && !(i->frame.flags & MOS_FRAME_REMOVED)) mos_focus_or(i->frame.root, i);
 }
 // `claim()` in a gesture, which is an instance with its node as `parent`.
 MOS_INLINE void mos_claim(const mos_inst *gesture) {
@@ -381,7 +389,7 @@ MOS_INLINE void mos_around_leave(mos_around **a, mos_link *link) {
 }
 enum {
   MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME, MOS_AROUND_CAN_HOVER,
-  MOS_AROUND_FONTS, MOS_AROUND_STORAGE_PROBLEM, MOS_AROUND_VISIBLE, MOS_AROUND_ACTIVE
+  MOS_AROUND_FONTS, MOS_AROUND_STORAGE_PROBLEM, MOS_AROUND_VISIBLE, MOS_AROUND_ACTIVE, MOS_AROUND_TYPING
 };
 
 #endif

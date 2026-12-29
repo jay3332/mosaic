@@ -48,3 +48,34 @@ test "views get what their condition says" {
   keys.find(.button, "Clear").click()
   expect !keys.text.contains("row")
 }
+
+component Asks {
+  property change: () -> void
+  property ask: () -> void
+  Button(on click => { change(); ask() }) { "Ask" }
+}
+
+component Refill {
+  state left = 5
+  state said = 0
+  Column {
+    if left < 10 {
+      let few: Digit = left
+      let same = few
+      Button(on click => { left = 100; said = leaving_digit(few) }) { "Refill" }
+      Button(on click => { left = 200; said = leaving_digit(same) }) { "Again" }
+      Asks(change: () => { left = 300 }, ask: () => { said = leaving_digit(few) })
+    }
+    Text("left $left, said $said")
+  }
+}
+
+func leaving_digit(it: Digit) -> int = it
+
+test "a `let` of a view keeps what the condition around it said" {
+  for (name, left) in [("Refill", 100), ("Again", 200), ("Ask", 300)] {
+    let refill = render Refill()
+    refill.find(.button, name).click()
+    expect refill.text.contains("left $left, said 5")
+  }
+}

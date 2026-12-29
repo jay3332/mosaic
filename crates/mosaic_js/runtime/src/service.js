@@ -332,6 +332,23 @@ export const byPlace = (a, b) => {
 };
 /** `window` */
 export const openUrl = url => { if (isExternal(url)) open(url, '_blank', 'noopener') };
-export const closeWindow = () => close();
+/** Goes on in a turn after this one. */
+export function* nextTurn() { yield wait(queueMicrotask) }
+/** Tasks that wait with `window.closing()`. In a page they never go on: the browser asks the person, in its own words, as long as there is one. */
+export const staying = new Set;
+export const askBefore = e => { e.preventDefault(), e.returnValue = true };
+export function* stayOpen() {
+  yield t => {
+    staying.add(t);
+    addEventListener('beforeunload', askBefore);
+    return () => { staying.delete(t) && !staying.size && removeEventListener('beforeunload', askBefore) };
+  };
+}
+export const closeWindow = () => {
+  // The program has decided. If the browser doesn't let it close the page, somebody else may still want to.
+  removeEventListener('beforeunload', askBefore);
+  close();
+  setTimeout(() => staying.size && addEventListener('beforeunload', askBefore), 1000);
+};
 /** `image.bytes`: an address for a picture, the same for the same bytes, which nobody has to give back. Browsers look at the bytes to find out what it is; only SVG needs its name. */
 export const imageFrom = bytes => `data:image/${bytes[0] === 60 ? 'svg+xml' : 'png'};base64,${btoa(bytes.reduce((s, b) => s + String.fromCharCode(b), ''))}`;

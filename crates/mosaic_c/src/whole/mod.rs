@@ -122,7 +122,7 @@ impl From<driver::Error> for Error {
 pub fn build(program: Program, sources: &SourceMap, whole: &Whole) -> Result<Built, Error> {
     let system = whole.options.target.system.name();
     let platform = match whole.fronts {
-        [Front::Window | Front::Line] => Some(system),
+        [Front::Window | Front::Line | Front::Asks] => Some(system),
         [Front::Terminal] => Some("terminal"),
         // It turns out when it runs, or a test compares it with something else.
         _ => None,
@@ -426,6 +426,7 @@ fn level(options: &Options) -> opt::OptOptions {
     opt::OptOptions {
         // The program finds its pictures by their names.
         address_of: Some(str::to_owned),
+        stay: &crate::STAY,
         ..if options.develop {
             opt::OptOptions::default()
         } else {

@@ -2,8 +2,8 @@
 // `{ _el, _events }`, and a `Found` is an element. What a person would do is sent as events of the DOM, together with what a browser does by itself after them,
 // because it does that only for real ones. So the code of a program runs as it does for people.
 import { stop, stopped } from './stop.js';
-import { inside, untilIdle } from './outside.js';
-import { waits } from './task.js';
+import { closing, inside, untilIdle } from './outside.js';
+import { waits, wake } from './task.js';
 import { advance } from './test.js';
 import { child, kill, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
@@ -62,6 +62,7 @@ export const rest = () => {
       const top = el.scrollTop;
       const isMoved = el._follow?.();
       if (isMoved || el.scrollTop !== top) el.dispatchEvent(new Event('scroll'));
+      el._tell?.();
     });
     const sizes = [...measured, ...scrolls].map(el => el.clientWidth + 'x' + el.scrollHeight + ' ' + el.scrollTop).join();
     if (sizes === old && !isMoved
@@ -653,7 +654,8 @@ export const strike = (named, text, held) => {
 export const keyDown = (named, text, held = {}) => {
   const el = document.activeElement || document.body, command = held.$control || held.$meta;
   const goes = sendKey('keydown', named, text, held);
-  if (goes && el === (document.activeElement || document.body)) afterKey(el, named, text, held, command);
+  // A handler for Tab may have closed what had the focus. The browser goes on from what has it now.
+  if (goes && (named === 2 || el === (document.activeElement || document.body))) afterKey(el, named, text, held, command);
   rest();
 };
 export const keyUp = (named, text, held = {}) => {
@@ -773,6 +775,16 @@ export const resizeTo = (view, width, height) => {
   setSize(...view._size = [width, height]);
   dispatchEvent(new Event('resize'));
   rest();
+};
+/** `view.close()`: whether nothing in it keeps the window open. What does so goes on. */
+export const wantsToClose = view => {
+  using(view);
+  rest();
+  const isIn = o => o && (o === view._up || isIn(o._up)), told = [...closing].filter(t => isIn(t._owner));
+  told.forEach(t => closing.delete(t));
+  told.forEach(t => wake(t));
+  rest();
+  return !told.length;
 };
 export const hideWindow = view => {
   using(view);

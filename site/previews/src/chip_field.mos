@@ -1,0 +1,25 @@
+//! paint 354 300 --click 'text_field:Labels' --steps 'type d'
+
+struct Label { name: string, id: int }
+
+const labels = [
+  Label("Bug", 1),
+  Label("Design", 2),
+  Label("Documentation", 3),
+  Label("Good first issue", 4),
+  Label("Performance", 5),
+]
+
+export component Preview {
+  state chosen: List<Label> = [labels[0], labels[3]]
+  state people = ["ada@example.com"]
+  Column(gap: space.lg, pad_x: space.xl) {
+    ChipField(
+      label: "To",
+      name: p => p,
+      make: text => if text.contains("@") { text } else { none },
+      value: bind people,
+    )
+    ChipField(label: "Labels", options: labels, name: l => l.name, value: bind chosen)
+  }
+}

@@ -506,7 +506,7 @@ static void deep(void) {
   TangleMap map = TangleMap_new(0);
   Chain chain = {0};
   Undo undo = NULL;
-  static const mos_fn_kind undo_kind = {sizeof(undo_closure), undo_drop, NULL}, holder_fn = {sizeof(holder_closure), holder_closure_drop, NULL};
+  static const mos_fn_kind undo_kind = {sizeof(undo_closure), undo_drop, NULL MOS_FN_MARK(NULL)}, holder_fn = {sizeof(holder_closure), holder_closure_drop, NULL MOS_FN_MARK(NULL)};
   static const mos_kind holder_kind = {.name = "Holder", .size = sizeof(Holder), .drop = Holder_drop};
   static const mos_view_kind holder_view = {mos_view_free, no_show, mos_view_same, NULL};
   Holder *frame = mos_frame_new(&holder_kind, 0, NULL, 0, 0), *shown = mos_frame_new(&holder_kind, 0, NULL, 0, 0);

@@ -51,7 +51,7 @@ Kinds: pure      a function that uses all of the language without interfaces
   --only a,b --without c the features, or for facts the ways to change something
   --parts a,b            what they are compared with, instead of the first five: syntax check interp opt window;
                          opt-dev, opt-speed, opt-size, window-opt-size and so on for one level of the optimizer;
-                         js js-dev and c c-gcc c-dev c-apart, if they are built in, for programs without an interface;
+                         js js-dev js-apart and c c-gcc c-dev c-apart, if they are built in, for programs without an interface;
                          page page-dev, built in with js, for programs with one;
                          native native-dev native-gcc native-speed native-size native-memory native-arm, built in with c, for all, with the
                          real windows, texts and pictures. Give interp too: what is on the screen is compared with it
@@ -99,6 +99,10 @@ impl Options {
             allow(unused_mut, reason = "this build has no generators")
         )]
         let mut parts = Parts::new(self.parts.clone());
+        #[cfg(feature = "js")]
+        if self.parts.iter().any(|p| p == JavaScript::APART) {
+            parts = parts.with(JavaScript::apart()?);
+        }
         #[cfg(feature = "js")]
         for is_dev in [false, true] {
             if self.parts.iter().any(|p| p == JavaScript::name(is_dev)) {

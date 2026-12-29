@@ -386,6 +386,10 @@ impl<'p> Gen<'p> {
                 let value = self.storage_cell(id, name);
                 cells.bind(id, value);
             }
+            CellKind::Environment(fact) if *fact == "typing" => {
+                let value = self.typing_cell(id, name);
+                cells.bind(id, value);
+            }
             CellKind::Prop
             | CellKind::Item
             | CellKind::Bound

@@ -14,7 +14,7 @@ macro_rules! modules {
     };
 }
 modules! {
-    "stop" "number" "text" "value" "color" "json" "moment" "tree" "block" "task" "work" "watch" "env" "event" "state" "focus" "layer" "field" "scroll" "motion" "carry" "style" "router"
+    "stop" "number" "text" "value" "color" "json" "moment" "tree" "block" "task" "work" "apart" "watch" "env" "event" "state" "focus" "layer" "field" "scroll" "motion" "carry" "style" "router"
     "canvas" "shader" "effect" "ruler" "arrange" "service" "outside" "test" "hands" "extern" "locale" "again"
 }
 
@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TITLE STATE LATE RELEASE CARRY DEV
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING BACK TITLE STATE LATE RELEASE CARRY DEV
 }
 
 /// Parts that follow from others.
@@ -48,6 +48,8 @@ const FOLLOW: &[(Part, &[Part])] = {
         (DEEP, &[EXIT]),
         (THEME, &[SCOPE]),
         (PROBLEM, &[SCOPE]),
+        (TYPING, &[SCOPE, FOCUS]),
+        (BACK, &[FOCUS]),
         (PLACES, &[ENTER, AFTER, STAGE]),
         (LAYER, &[FIRST, UNDO, AFTER, SHOW]),
         (SHARED, &[UNDO, AFTER, SHOW]),
@@ -99,6 +101,8 @@ const NEEDS: &[(&str, Part)] = {
         ("localeHere", SCOPE),
         ("fontsHere", SCOPE),
         ("storageHere", PROBLEM),
+        ("typingHere", TYPING),
+        ("focusBack", BACK),
         ("pointer", KIND),
         ("startThemes", THEME),
         ("turnTime", TIME),
@@ -279,6 +283,8 @@ impl Runtime {
         for item in &mut found {
             if script.vars.name(item.var).as_str() == "ALL" {
                 item.value = Expr::Num(f64::from(flags));
+            } else if script.vars.name(item.var).as_str() == "WORKS_AT" {
+                item.value = crate::code::apart::address();
             } else {
                 scope::resolve(&mut item.value, &top, &script.vars);
             }
@@ -331,6 +337,17 @@ impl Runtime {
         script.items.splice(0..0, kept);
         script.of_runtime = script.items.len() - before;
     }
+}
+
+/// The names of everything in some modules.
+pub(crate) fn names_of(modules: &[&str]) -> std::collections::HashSet<Symbol> {
+    let of = MODULES.iter().filter(|(name, _)| modules.contains(name));
+    of.flat_map(|(name, text)| {
+        let items = read::module(text, &mut Vars::default());
+        items.unwrap_or_else(|(_, what)| panic!("{name}.js: {what}"))
+    })
+    .map(|item| item.name)
+    .collect()
 }
 
 /// Which variables something mentions.

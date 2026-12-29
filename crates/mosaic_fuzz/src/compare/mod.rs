@@ -5,6 +5,8 @@
 //! [`Outcome`].
 
 #[cfg(any(feature = "js", feature = "c"))]
+mod apart;
+#[cfg(any(feature = "js", feature = "c"))]
 mod batch;
 #[cfg(feature = "c")]
 pub mod c;

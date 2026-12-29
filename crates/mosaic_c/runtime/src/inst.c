@@ -627,6 +627,7 @@ static void around_changed(mos_around *a, mos_surroundings new) {
   if (old.storage_problem != new.storage_problem) cells |= 1 << MOS_AROUND_STORAGE_PROBLEM;
   if (old.visible != new.visible) cells |= 1 << MOS_AROUND_VISIBLE;
   if (old.active != new.active) cells |= 1 << MOS_AROUND_ACTIVE;
+  if (old.typing != new.typing) cells |= 1 << MOS_AROUND_TYPING;
   mos_source_stale(&a->source, cells);
   mos_source_changed(&a->source, cells);
   for (mos_around *inner = a->first; inner; inner = inner->next) around_changed(inner, new);
@@ -637,7 +638,13 @@ static void look_everywhere(void) {
   const window *first = opening ? opening : windows;
   if (!first) return;
   mos_surroundings now = first->around->now;
-  for (const window *w = windows; w; w = w->next) now.visible = now.visible || w->around->now.visible, now.active = now.active || w->around->now.active;
+  for (const window *w = windows; w; w = w->next) {
+    const mos_surroundings *other = &w->around->now;
+    // The one that has the keyboard says whether somebody types.
+    now.typing = now.active == other->active ? now.typing || other->typing : now.active ? now.typing : other->typing;
+    now.visible = now.visible || other->visible;
+    now.active = now.active || other->active;
+  }
   around_changed(&everywhere, now);
 }
 

@@ -20,6 +20,7 @@ const edge = (el, side) => parseFloat(valuesOf(el)[`border-${side}-width`]) || 0
 const sizes = {
   offsetWidth: el => boxOf(el).w, offsetHeight: el => boxOf(el).h,
   clientWidth: el => boxOf(el).w - edge(el, 'left') - edge(el, 'right'), clientHeight: el => boxOf(el).h - edge(el, 'top') - edge(el, 'bottom'),
+  clientLeft: el => edge(el, 'left'), clientTop: el => edge(el, 'top'),
   scrollWidth: el => Math.max(boxOf(el).w, boxOf(el).inside[0]), scrollHeight: el => Math.max(boxOf(el).h, boxOf(el).inside[1]),
 };
 for (const [name, read] of Object.entries(sizes)) Object.defineProperty(Element.prototype, name, {

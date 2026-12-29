@@ -1,5 +1,6 @@
 //! Services that come with every target. Replace any of them in tests with `render … with { … }`.
 
+import core.tasks.{until}
 import core.url.{decode}
 
 /// A moment in time: milliseconds since 1970-01-01 00:00 UTC. `began + 5min` and `began - 5min` are other moments, and
@@ -188,7 +189,7 @@ func at_site(address: string) -> string? {
 
 // What a file of the program has in it, as a server would answer. Programs for the web ask the server: there, this gives nothing.
 func own_answer(address: string) -> Response? {
-  let written = until("?", of: until("#", of: address))
+  let written = until_mark("?", of: until_mark("#", of: address))
   let path = url.decode(written) ?? written
   if let found = own_files().find(file => file.0 == path) {
     let (_, file, item, is_text) = found
@@ -379,16 +380,38 @@ export service clipboard {
 }
 
 /// What somebody has asked `router` for.
-enum Wish { case push(path: string), case replace(path: string), case back(to: string?) }
+enum Wish {
+  case push(path: string)
+  case replace(path: string)
+  case back(to: string?)
+  /// The person used the buttons of a browser, whose list this is.
+  case visit(places: List<string>)
+}
+
+/// A wish, and whether it comes true without asking those that wait for [router.leaving].
+struct Step {
+  wish: Wish
+  is_sure: bool = false
+}
+
+/// What somebody wanted while a call of `router.leaving()` waited: to go to another page. `router.leave(way)` does it.
+export struct Leaving {
+  /// The place that they wanted to go to.
+  path: string
+  private wish: Wish = .back(none)
+}
+
+/// The page of a place: what stands before the `?` and the `#`.
+func page_of(place: string) -> string = until_mark("?", of: until_mark("#", of: place))
 
 /// The place that a text means, seen from another place: what the address of a link means on a page of a browser.
 func place_of(text: string, from: string) -> string {
   if text.starts_with("/") { return text }
-  let page = until("#", of: from)
+  let page = until_mark("#", of: from)
   if text == "" || text.starts_with("#") { return "$page$text" }
-  let path = until("?", of: page)
+  let path = until_mark("?", of: page)
   if text.starts_with("?") { return "$path$text" }
-  let way = until("?", of: until("#", of: text))
+  let way = until_mark("?", of: until_mark("#", of: text))
   let before = path.split("/")
   let names = before.slice(0, before.count - 1).concat(way.split("/"))
   var parts: List<string> = []
@@ -408,17 +431,17 @@ struct Visited {
 
 /// Where the page of a new place begins: at the part that the place names, or else at its top. `before` is the place that was shown.
 func beginning(path: string, before: string) -> ScrollPosition {
-  let page = until("#", of: path)
+  let page = until_mark("#", of: path)
   let part = path.slice(min(page.count + 1, path.count))
   if part == "" { return .start }
   let name = decode(part) ?? part
   // On the page that is shown already, nothing moves if there is no such part.
-  if page == until("#", of: before) { return .item(name, align: .start) }
+  if page == until_mark("#", of: before) { return .item(name, align: .start) }
   return ScrollPosition(goal: .at, name: name, align: .start)
 }
 
 /// A text up to the first `mark`, or all of it.
-func until(mark: string, of: string) -> string = if let at = of.index_of(mark) { of.slice(0, at) } else { of }
+func until_mark(mark: string, of: string) -> string = if let at = of.index_of(mark) { of.slice(0, at) } else { of }
 
 /// Which screen of the app is shown.
 ///
@@ -436,14 +459,43 @@ export service router {
   /// True when there is somewhere to go back to.
   computed can_go_back: bool = history.count > 1
   /// Goes to a place. Nothing happens when it is the current one. A link with an `href` such as `/books/3` does this by itself.
-  func push(path: string) { wishes.push(.push(path)) }
+  func push(path: string) { wishes.push(Step(.push(path))) }
   /// Goes to a place without remembering the current one.
-  func replace(path: string) { wishes.push(.replace(path)) }
+  func replace(path: string) { wishes.push(Step(.replace(path))) }
   /// Goes back, when possible.
   ///
   /// With `to`, it goes back to the last time that place was shown, and forgets everything after it. When it wasn't shown, this is
   /// the only place there is afterwards: `router.back(to: "/")` always ends at the start, with nothing to go back to.
-  func back(to: string? = none) { wishes.push(.back(to)) }
+  func back(to: string? = none) { wishes.push(Step(.back(to))) }
+
+  /// Waits until somebody wants to go to another page, and keeps this one until then: nothing happens but that this gives where they wanted to
+  /// go. Ask the person, and carry it out with `leave`:
+  /// ```
+  /// mount {
+  ///   while true { way = await router.leaving() }
+  /// }
+  /// …
+  /// Button(on click { if let way = way { router.leave(way) } }) { "Discard changes" }
+  /// ```
+  /// It holds as long as something waits here, so in a loop also while the question is shown, and it ends with the component. What changes only
+  /// behind the `?` or the `#` stays on the page and isn't asked for. For the window itself, see `window.closing()`.
+  async func leaving() -> Leaving {
+    let before = asks
+    holders += 1
+    defer { holders -= 1 }
+    await until(() => asks != before)
+    return asked
+  }
+  /// Goes where somebody wanted to go, without asking again.
+  func leave(way: Leaving) { wishes.push(Step(way.wish, is_sure: true)) }
+  /// Shows places that a browser has shown, the current one last: the person went back or forward with its buttons. Whoever runs the program
+  /// calls it.
+  func visit(places: List<string>) { wishes.push(Step(.visit(places))) }
+
+  // How many calls of `leaving` wait, how often one was answered, and with what.
+  private state holders = 0
+  private state asks = 0
+  private state asked: Leaving = Leaving("/")
 
   /// Where the page is scrolled to: at the top of a new place, or at the view whose `id` is behind the `#`, and at the old place after going back.
   /// `PageScroll` goes by it, and so does any other `Scroll(position: router.position, on change(p) => router.scrolled(p))`.
@@ -474,44 +526,83 @@ export service router {
         last == shown
         && same == last
         && !path.contains("#")
-        && until("?", of: path) == until("?", of: until("#", of: before))
+        && until_mark("?", of: path) == until_mark("?", of: until_mark("#", of: before))
       if !stays { position = beginning(path, before: before) }
       visits = visits.slice(0, same).concat(history.slice(same).map(path => Visited(path, .start)))
     }
     shown = last
   }
 
-  private state wishes: List<Wish> = []
+  private state wishes: List<Step> = []
   watch wishes {
-    for wish in wishes {
-      match wish {
-        case push(path) {
-          let place = place_of(path, from: self.path)
-          if place != self.path {
-            // Nobody can go forward from here anymore.
-            visits = visits.slice(0, min(history.count, visits.count))
-            history.push(place)
-          } else if place.contains("#") {
-            position = beginning(place, before: place)
-          }
-        }
-        case replace(path) =>
-          history = history.slice(0, history.count - 1).concat([place_of(path, from: self.path)])
-        case back(to) {
-          if let path = to {
-            let place = place_of(path, from: self.path)
-            var i = history.count - 1
-            while i >= 0 && history[i] != place { i -= 1 }
-            history = if i >= 0 { history.slice(0, i + 1) } else { [place] }
-          } else if can_go_back {
-            history.pop()
-          }
-        }
+    for step in wishes {
+      if step.is_sure || late.is_empty && !is_held(step.wish) {
+        carry_out(step.wish)
+      } else {
+        late.push(step)
+        if late.count == 1 { decide() }
       }
     }
     wishes = []
   }
+
+  // Wishes that something may hold back. That is decided when the turn is over, so what a handler has saved just before `push` holds nothing.
+  private state late: List<Step> = []
+  private async func decide() {
+    await next_turn()
+    let steps = late
+    late = []
+    for step in steps {
+      if is_held(step.wish) {
+        asked = Leaving(goal_of(step.wish), wish: step.wish)
+        asks += 1
+      } else {
+        carry_out(step.wish)
+      }
+    }
+  }
+  private func is_held(wish: Wish) -> bool = holders > 0 && page_of(goal_of(wish)) != page_of(path)
+
+  /// The place that a wish leads to.
+  private func goal_of(wish: Wish) -> string = match wish {
+    case push(path) | replace(path) => place_of(path, from: self.path)
+    case back(to) => if let path = to {
+      place_of(path, from: self.path)
+    } else {
+      history.get(history.count - 2) ?? path
+    }
+    case visit(places) => places.last ?? "/"
+  }
+
+  private func carry_out(wish: Wish) {
+    let place = goal_of(wish)
+    match wish {
+      case push(_) {
+        if place != path {
+          // Nobody can go forward from here anymore.
+          visits = visits.slice(0, min(history.count, visits.count))
+          history.push(place)
+        } else if place.contains("#") {
+          position = beginning(place, before: place)
+        }
+      }
+      case replace(_) => history = history.slice(0, history.count - 1).concat([place])
+      case back(to) {
+        if to != none {
+          var i = history.count - 1
+          while i >= 0 && history[i] != place { i -= 1 }
+          history = if i >= 0 { history.slice(0, i + 1) } else { [place] }
+        } else if can_go_back {
+          history.pop()
+        }
+      }
+      case visit(places) => history = places
+    }
+  }
 }
+
+/// Goes on in a turn after this one, as soon as possible.
+async intrinsic func next_turn() needs {}
 
 /// The app's window.
 ///
@@ -519,19 +610,46 @@ export service router {
 /// while it is minimized, or in a tab or a program in the background, and true behind another window. `window.active` is true while it also has
 /// the keyboard. Services know these two as well: there they are true if they are for any window.
 export service window {
-  /// Closes the window. A browser may ignore it for a page that the person has opened.
+  /// Closes the window at once, also when something in it waits for `closing`. A browser may ignore it for a page that the person has opened.
   intrinsic func close()
+  /// Waits until somebody wants to close the window that this component is in, and keeps it open until then. Ask the person, and close it with
+  /// `close`:
+  /// ```
+  /// mount {
+  ///   while true {
+  ///     await window.closing()
+  ///     asks = true
+  ///   }
+  /// }
+  /// ```
+  /// It holds as long as something waits here, so in a loop also while the question is shown, and it ends with the component. In a page, the
+  /// browser asks a question of its own instead, and this goes on waiting. Phones end programs without a word, so what must not be lost is
+  /// better saved at once.
+  async intrinsic func closing()
   /// Opens a web address in the browser.
   intrinsic func open_url(url: string)
 }
 
 /// Where the keyboard is.
 export service focus {
-  /// Gives the keyboard to the first view with this `id` inside the calling component.
+  /// Gives the keyboard to the first view with this `id` that the calling component has written, or else to that of the nearest component around it that
+  /// has one. If that view can't have it, the first one inside of it that can gets it.
   intrinsic func to(id: string)
+  /// Gives the keyboard back to what had it before it came into the calling component, as Escape does in a search field above a list. If that is
+  /// gone, to what had it before that. Nothing happens if the keyboard is outside of the component.
+  intrinsic func back()
   /// Takes the keyboard away from whatever has it.
   intrinsic func clear()
+  /// Whether the keyboard is in a field, where a letter is typed and is no shortcut. It is false again when the field goes away, and a view can read it:
+  /// ```
+  /// if !focus.is_typing { Text("Space plays and stops") }
+  /// ```
+  /// With several windows, it is about the one that has the keyboard.
+  computed is_typing: bool = typing_now()
 }
+
+/// A fact about the surroundings, as [fonts_now] is one.
+intrinsic func typing_now() -> bool
 
 /// Facts about the device.
 export service system {

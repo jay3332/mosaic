@@ -14,6 +14,8 @@ mod line;
 mod places;
 #[cfg(feature = "headless")]
 mod png;
+#[cfg(all(feature = "command-line", feature = "terminal"))]
+mod prompt;
 #[cfg(feature = "headless")]
 mod script;
 #[cfg(any(feature = "headless", feature = "embed", target_family = "wasm"))]
@@ -64,6 +66,11 @@ pub(crate) fn is_terminal() -> bool {
     FRONT.get() == Front::Terminal
 }
 
+/// Whether windows are drawn in a terminal: also those of a program for the command line, which are only there now and then.
+pub(crate) fn has_cells() -> bool {
+    is_terminal() || is_line()
+}
+
 /// Whether it is a program for the command line, which has no window.
 pub(crate) fn is_line() -> bool {
     FRONT.get() == Front::Line
@@ -81,6 +88,8 @@ pub(crate) fn leave() {
     }
     #[cfg(feature = "command-line")]
     if is_line() {
+        mosaic_tui::restore();
+        line::release();
         line::flush();
     }
 }
@@ -150,7 +159,7 @@ pub(crate) fn new_scene() -> Scene {
 /// Measures texts while there is no window.
 pub(crate) fn ruler() -> mosaic_scene::Ruler {
     #[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
-    if !is_terminal() {
+    if !has_cells() {
         return new_scene().ruler();
     }
     #[cfg(feature = "terminal")]
@@ -352,7 +361,7 @@ pub unsafe extern "C" fn mos_main_line(
 
 /// The command line, for the services.
 #[cfg(feature = "command-line")]
-pub(crate) use line::{chunk, finish, put, words};
+pub(crate) use line::{can_show, chunk, finish, leave_prompt, put, screen, words};
 
 /// Runs in the first place that is there. Later ones are for machines without the earlier ones.
 fn run(app: &'static App) -> c_int {

@@ -413,10 +413,17 @@ test('a field with several lines grows with its text, also where the browser nee
   same([high('fixed'), high('content')], [[36, 76, 56], [36, 76, 56]]), CSS.supports = real;
 });
 test('Scroll: events and stick_to_end', async () => {
-  // One that is at 0 after its first layout hasn't scrolled.
-  page('<div style="height:100px;overflow:auto"><p style="height:300px"></p></div>', o => m.onScroll(o._n, p => log.push(p))), await frames(3), same(taken(), []);
+  // The first place is told before anything is painted, also when it is 0.
+  const said = p => log.push([p.$offset.$y, p.$viewport.$height, p.$content.$height].join(' '));
+  const [plain] = page('<div style="height:100px;overflow:auto"><p style="height:200px"></p><p style="height:100px"></p></div>', o => m.onScroll(o._n, said)).children;
+  same(taken(), ['0 100 300']), await frames(3), same(taken(), []);
+  // Then everything that changes: what is inside, how much of it there is, and what can be seen.
+  plain.firstChild.style.height = '250px', await frames(3), same(taken(), ['0 100 350']), plain.lastChild.remove(), await frames(3), same(taken(), ['0 100 250']);
+  plain.style.height = '80px', await frames(3), same(taken(), ['0 80 250']), plain.scrollTop = 170, await frames(3), same(taken(), ['170 80 250']);
+  // Without a box it has no place, and it isn't told of one.
+  plain.style.display = 'none', await frames(3), same(taken(), []);
   const stage = page('<div style="height:100px;width:100px;overflow:auto"><div><p style="height:300px"></p></div></div>', o => { m.onScroll(o._n, p => log.push(p)), m.stickToEnd(o._n) }), [el] = stage.children;
-  await frames(3), same(el.scrollTop, 200), same(taken().at(-1), { $offset: { $x: 0, $y: 200 }, $viewport: { $width: 100, $height: 100 }, $content: { $width: 100, $height: 300 } });
+  await frames(3), same(el.scrollTop, 200), same(log.length, 1), same(taken().at(-1), { $offset: { $x: 0, $y: 200 }, $viewport: { $width: 100, $height: 100 }, $content: { $width: 100, $height: 300 }, $goal: 0, $name: '', $align: 0 });
   el.firstChild.firstChild.style.height = '500px', await frames(4), same(el.scrollTop, 400);
   el.scrollTop = 100, await frames(3), el.firstChild.firstChild.style.height = '700px', await frames(4), same(el.scrollTop, 100), taken();
 });

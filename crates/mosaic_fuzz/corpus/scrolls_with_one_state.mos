@@ -1,0 +1,27 @@
+// Chapter 13: two `Scroll`s with one state. Each tells its own sizes, and neither goes on answering the other.
+component App {
+  state place: ScrollPosition = .start
+  state told = 0
+  Column {
+    Scroll(id: "a", height: 60px, width: 100px, position: bind place, on change => told += 1) {
+      Box(width: .fill, height: 200px)
+    }
+    Scroll(id: "b", height: 50px, width: 100px, position: bind place, on change => told += 1) {
+      Box(width: .fill, height: 100px)
+    }
+    Text("${place.offset.y} ${place.viewport.height} ${place.content.height} $told", id: "said")
+  }
+}
+test "script" {
+  let view = render App() at (200px, 200px)
+  print(view.by_id("said").text)
+  view.by_id("a").scroll(by: Point(0px, 30px))
+  print(view.by_id("said").text)
+  view.by_id("b").scroll(by: Point(0px, 10px))
+  print(view.by_id("said").text)
+}
+
+// prints "0px 50px 100px 2"
+// prints "30px 60px 200px 3"
+// prints "40px 50px 100px 4"
+// ends

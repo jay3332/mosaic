@@ -317,8 +317,12 @@ impl Scene {
 
     fn part(&self, ix: u32) -> Part {
         let mut part = Part::default();
+        let mut is_left_out = false;
         self.each_value(ix, Group::Meaning, |prop, value| match prop {
-            PropId::Focusable => part.focusable = yes(value),
+            PropId::Focusable => {
+                part.focusable = yes(value);
+                is_left_out = *value == Value::Bool(false);
+            }
             PropId::Href => part.link = matches!(value, Value::Str(to) if !to.is_empty()),
             PropId::Grip => part.grip = yes(value),
             PropId::TabIndex => part.tab_index = whole(value),
@@ -330,6 +334,10 @@ impl Scene {
             }
             _ => {}
         });
+        if is_left_out {
+            // A control can still have the focus by a press or from code.
+            part.tab_index = -1;
+        }
         part
     }
 

@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 25 // changes whenever something here changes
+#define MOS_INTERFACE 27 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -387,6 +387,7 @@ void mos_op_dropped(mos_op *op);
 double mos_time(void);                         // ms since some moment; never goes back, and stands still during a turn. For timers
 double mos_clock_now(void);                    // ms since 1970, when the turn began
 double mos_clock_utc_offset(double at);        // ms
+void mos_next_turn(mos_op *op);                // nothing: as soon as this turn is over
 void mos_clock_frame(mos_op *op);              // result: double, ms from now to that frame
 double mos_random_float(void);                 // 0 up to 1
 mos_str mos_storage_get(mos_str key);          // null is none
@@ -398,10 +399,15 @@ void mos_clipboard_write_text(mos_op *op, mos_str text); // bool
 // These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
 void mos_window_set_title(mos_node inside, mos_str title);
 void mos_window_close(mos_node inside);
+void mos_window_closing(mos_op *op, mos_node inside); // nothing: somebody wants to close it, and it stays open. Then mos_window_close closes it
 void mos_window_open_url(mos_str url);
 // Looks inside this node, the root of the calling instance, for the first one with this `id` among those given to mos_node_named with the instance. 0 is
 // the whole window, and null means every node.
 void mos_focus_to(mos_node inside, const void *instance, mos_str id);
+// If the call before finds nothing, this is asked: the component around that one.
+void mos_focus_or(mos_node inside, const void *instance);
+// Gives it back to what had it last outside of this node, the root of the calling instance, if that is still there.
+void mos_focus_back(mos_node inside);
 void mos_focus_clear(void);
 mos_str mos_system_platform(void);
 mos_str mos_system_language(void);
@@ -413,6 +419,8 @@ mos_strs mos_cli_given(void);                // the name that the program was ca
 bool mos_cli_fact(uint8_t about);
 void mos_cli_put(mos_str text, bool is_complaint);
 void mos_cli_chunk(mos_op *op);              // result: mos_str, null is the end
+void mos_cli_screen(mos_op *op);             // result: bool. Shows the second window of the app below the prompt until mos_cli_leave
+void mos_cli_leave(void);
 void mos_cli_finish(int32_t code);           // ends the program when the turn is over
 
 // Texts in the language of somebody: the intrinsics of std/core/locale.mos and dates.mos. `languages` is a text of the program with the tables
@@ -489,6 +497,16 @@ typedef struct mos_work {
 void mos_work_start(mos_op *op, mos_work *work);
 void mos_background_start(mos_op *op, mos_work *work); // for work of the program itself: as many at once as there are processors but one, in their order
 void mos_work_wait(uint64_t line); // until none of those that were started has this number, or any number for 0
+
+// Something that several threads do together, in pieces. It is over when the thread that began it says so.
+typedef struct mos_help {
+  bool (*run)(struct mos_help *help); // on each thread that comes: does pieces. True when none are left, false when it goes because a work needs the thread
+} mos_help;
+void mos_help_start(mos_help *help, uint32_t most); // lets up to so many come, now or as soon as they have nothing else to do
+void mos_help_end(mos_help *help);                  // nobody comes any more: waits for those that are there
+bool mos_help_stays(void);                          // no work waits for a thread
+uint64_t mos_help_time(void);                       // in ns, from any start
+
 void mos_work_post(mos_work *work); // from every thread: only calls `done` here later, with null for `op`
 
 // Unicode, for text that isn't ASCII ------------------------------------------------------------------------------------
@@ -576,6 +594,7 @@ typedef struct mos_surroundings {
   uint8_t storage_problem; // why the last mos_storage_set or mos_storage_remove didn't work, as `StorageProblem?`: 0 no room, 1 not allowed, or MOS_NO_CASE
   bool visible; // the window isn't minimized, and in no tab or program in the background
   bool active; // and it has the keyboard
+  bool typing; // a field in it has the focus
 } mos_surroundings;
 
 void mos_start(const mos_app *app);                    // before anything else

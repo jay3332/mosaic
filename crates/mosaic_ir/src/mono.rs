@@ -11,6 +11,12 @@
 //! arguments than it has parameters, the first ones are those of the code that mentions it. So closures and handlers, which take no
 //! arguments, always run with the types of the code around them.
 //!
+//! # Functions of services
+//!
+//! A generic function of a service has an instance for each combination of type arguments that something calls it with. In the result, these
+//! are functions of the service like any other, behind those that aren't generic, and every implementation has its own of each.
+//! [`ExprKind::CallService`] has no type arguments: they follow from the values and the result.
+//!
 //! # Traits
 //!
 //! `Comparable` for numbers, dimensions, strings, chars, bools and tuples, and `Describable` for all of those but tuples, work without an
@@ -21,6 +27,7 @@ mod binary;
 mod hash;
 mod plain;
 mod rewrite;
+mod service;
 mod target;
 mod traits;
 mod types;
@@ -200,6 +207,8 @@ struct Mono<'a> {
     named_opaques: HashMap<Symbol, OpaqueId>,
     globals: HashMap<GlobalId, GlobalId>,
     services: HashMap<ServiceId, ServiceId>,
+    /// Which instances of generic functions of services are needed, and who has them.
+    generic: service::Generic,
     contexts: HashMap<ContextId, ContextId>,
     externs: HashMap<ExternId, ExternId>,
     kernels: HashMap<KernelId, KernelId>,
@@ -271,6 +280,7 @@ impl<'a> Mono<'a> {
             named_opaques: HashMap::new(),
             globals: HashMap::new(),
             services: HashMap::new(),
+            generic: service::Generic::default(),
             contexts: HashMap::new(),
             externs: HashMap::new(),
             kernels: HashMap::new(),
@@ -673,6 +683,8 @@ impl<'a> Mono<'a> {
         while self.error.is_none() {
             if let Some(work) = self.todo.pop() {
                 self.copy(work);
+            } else if self.give_instances() {
+                // They are copied next.
             } else if (self.decodes || self.options.keep_all || self.options.defaults)
                 && !(self.defaults.is_empty() && self.part_defaults.is_empty())
             {
@@ -750,6 +762,7 @@ impl<'a> Mono<'a> {
             Work::Comp(old, new, args) => self.copy_comp(old, new, &args),
             Work::Service(old, new) => {
                 let mut service = self.old.services[old].clone();
+                self.offer_in_service(old, new, &mut service);
                 self.rewrite(&Args::default(), |r| r.service(&mut service));
                 self.new.services[new] = service;
             }
@@ -880,9 +893,13 @@ impl<'a> Mono<'a> {
                 Vec::new()
             },
             uses_size: source.uses_size,
+            kept: source.kept.clone(),
             span: source.span,
         };
         let members = source.funcs.clone();
+        if let Some(implements) = &mut c.implements {
+            self.offer_in_comp(implements, new, args);
+        }
         self.rewrite(args, |r| write::VisitorMut::component(r, &mut c));
         self.new.comps[new] = c;
         self.members.push((new, args.clone(), members));
@@ -966,6 +983,7 @@ pub(crate) fn empty_component(of: &Component) -> Component {
         implements: None,
         specs: Vec::new(),
         uses_size: of.uses_size,
+        kept: BitSet::new(),
         span: of.span,
     }
 }

@@ -144,6 +144,12 @@ impl<'p> Gen<'p> {
         self.views.listeners.insert(listener);
     }
 
+    /// The page has to know what has the focus.
+    pub(in crate::code) fn hears_of_focus(&mut self) {
+        self.uses(crate::runtime::Part::FOCUS);
+        self.hears(Listener::Focus);
+    }
+
     /// Notes that the page has to listen for an event. `is_button` if the browser clicks the element for keys.
     pub(super) fn listen(&mut self, event: EventId, is_button: bool) {
         use EventId as E;

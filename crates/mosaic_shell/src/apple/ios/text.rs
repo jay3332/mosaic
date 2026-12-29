@@ -13,11 +13,14 @@ use objc2_foundation::{
 use objc2_ui_kit::{
     NSWritingDirection, UIKeyInput, UIKeyboardType, UIPress, UIPressesEvent, UIResponder,
     UIReturnKeyType, UITextAutocapitalizationType, UITextAutocorrectionType, UITextContentType,
-    UITextContentTypeEmailAddress, UITextContentTypeName, UITextContentTypeOneTimeCode,
-    UITextContentTypePassword, UITextContentTypeTelephoneNumber, UITextContentTypeURL, UITextInput,
-    UITextInputDelegate, UITextInputStringTokenizer, UITextInputTokenizer, UITextInputTraits,
-    UITextLayoutDirection, UITextPosition, UITextRange, UITextSelectionRect,
-    UITextStorageDirection, UIView,
+    UITextContentTypeAddressCity, UITextContentTypeAddressState, UITextContentTypeCountryName,
+    UITextContentTypeCreditCardNumber, UITextContentTypeEmailAddress, UITextContentTypeFamilyName,
+    UITextContentTypeGivenName, UITextContentTypeName, UITextContentTypeOneTimeCode,
+    UITextContentTypeOrganizationName, UITextContentTypePassword, UITextContentTypePostalCode,
+    UITextContentTypeStreetAddressLine1, UITextContentTypeTelephoneNumber, UITextContentTypeURL,
+    UITextContentTypeUsername, UITextInput, UITextInputDelegate, UITextInputStringTokenizer,
+    UITextInputTokenizer, UITextInputTraits, UITextLayoutDirection, UITextPosition, UITextRange,
+    UITextSelectionRect, UITextStorageDirection, UIView,
 };
 
 use super::super::{keys, now, some_range};
@@ -191,10 +194,11 @@ declare_class!(
                 Purpose::Email => UIKeyboardType::EmailAddress,
                 Purpose::Url => UIKeyboardType::URL,
                 Purpose::Phone => UIKeyboardType::PhonePad,
-                Purpose::Number | Purpose::OneTimeCode => UIKeyboardType::NumberPad,
+                Purpose::Number | Purpose::OneTimeCode | Purpose::CardNumber | Purpose::CardCode => UIKeyboardType::NumberPad,
                 Purpose::Decimal => UIKeyboardType::DecimalPad,
                 Purpose::Search => UIKeyboardType::WebSearch,
-                Purpose::Text | Purpose::Password | Purpose::Name => UIKeyboardType::Default,
+                Purpose::CardExpiry => UIKeyboardType::NumbersAndPunctuation,
+                _ => UIKeyboardType::Default,
             }
         }
 
@@ -202,7 +206,8 @@ declare_class!(
         fn autocapitalization_type(&self) -> UITextAutocapitalizationType {
             match self.purpose() {
                 Purpose::Text => UITextAutocapitalizationType::Sentences,
-                Purpose::Name => UITextAutocapitalizationType::Words,
+                Purpose::Name | Purpose::GivenName | Purpose::FamilyName | Purpose::CardName | Purpose::Organization | Purpose::Street | Purpose::City | Purpose::Region | Purpose::Country => UITextAutocapitalizationType::Words,
+                Purpose::PostalCode => UITextAutocapitalizationType::AllCharacters,
                 _ => UITextAutocapitalizationType::None,
             }
         }
@@ -456,7 +461,19 @@ fn content_type(purpose: Purpose) -> Option<Retained<UITextContentType>> {
             Purpose::Password => UITextContentTypePassword,
             Purpose::OneTimeCode => UITextContentTypeOneTimeCode,
             Purpose::Name => UITextContentTypeName,
+            Purpose::Username => UITextContentTypeUsername,
+            Purpose::GivenName => UITextContentTypeGivenName,
+            Purpose::FamilyName => UITextContentTypeFamilyName,
+            Purpose::Organization => UITextContentTypeOrganizationName,
+            Purpose::Street => UITextContentTypeStreetAddressLine1,
+            Purpose::City => UITextContentTypeAddressCity,
+            Purpose::Region => UITextContentTypeAddressState,
+            Purpose::PostalCode => UITextContentTypePostalCode,
+            Purpose::Country => UITextContentTypeCountryName,
+            Purpose::CardNumber => UITextContentTypeCreditCardNumber,
             Purpose::Text | Purpose::Number | Purpose::Decimal | Purpose::Search => return None,
+            // The system has names for these since iOS 17 only, and wouldn't start the program before that.
+            Purpose::CardName | Purpose::CardExpiry | Purpose::CardCode => return None,
         }
     };
     Some(NSString::from_str(&name.to_string()))

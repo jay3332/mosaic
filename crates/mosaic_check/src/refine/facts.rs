@@ -29,6 +29,8 @@ pub struct Facts {
     /// What was known in front of the loops around this place, and only there, because they can change it. It proves nothing here, and is
     /// for the message that says why.
     ended: Vec<Fact>,
+    /// Something may have changed every state since this code began, or it runs later than the code around it.
+    is_later: bool,
 }
 
 /// What the loops around a loop have ended.
@@ -80,6 +82,18 @@ impl Facts {
         }
     }
 
+    /// Two names stand for the same value, and what is known about each of them stays. If every state may have changed since, they don't any
+    /// more: `place` has the newer value.
+    pub fn same(&mut self, terms: &mut Terms, place: Term, value: Term) {
+        if self.is_later {
+            return;
+        }
+        let known = Known::Same(place, value);
+        if !self.list.iter().any(|fact| fact.known == known) {
+            self.add(terms, known);
+        }
+    }
+
     /// A part of a variable got a value that nothing is known about, or may get one in the body of a loop that starts here.
     pub fn forget(&mut self, terms: &Terms, part: &Part) {
         let part = std::slice::from_ref(part);
@@ -88,6 +102,7 @@ impl Facts {
 
     /// Something with effects was called, or the code has waited: every state may have changed.
     pub fn effect(&mut self, terms: &Terms) {
+        self.is_later = true;
         self.end(|term| terms.mentions(term, |name| terms.stability(name).follows_states()));
     }
 
@@ -120,6 +135,7 @@ impl Facts {
 
     /// For code that runs later in the same function, when every variable and state may have another value.
     pub fn fixed(&mut self, terms: &Terms) {
+        self.is_later = true;
         self.end(|term| terms.mentions(term, |name| terms.stability(name) != Stability::Fixed));
     }
 
@@ -130,6 +146,7 @@ impl Facts {
 
     /// Every state may have changed, for code that runs later, when only what `keeps` names has the values from before.
     pub fn later(&mut self, terms: &Terms, keeps: &[Term]) {
+        self.is_later = true;
         let keeps: Vec<u32> = keeps.iter().filter_map(|t| terms.variable(*t)).collect();
         self.end(|term| {
             terms.mentions(term, |name| {
@@ -142,6 +159,7 @@ impl Facts {
     /// that always leave are left out; if all do, what follows is never reached, and everything is kept.
     pub fn join(self, branches: &[Facts]) -> Facts {
         let mut list = self.list;
+        let is_later = self.is_later || branches.iter().any(|branch| branch.is_later);
         for branch in branches {
             let mut theirs = branch.list.iter().peekable();
             list.retain(|fact| {
@@ -154,6 +172,7 @@ impl Facts {
         Facts {
             list,
             ended: self.ended,
+            is_later,
         }
     }
 
@@ -184,8 +203,12 @@ impl Facts {
         let mut fits_with = |ended: &[Fact]| {
             let mut list = [ended, &self.list].concat();
             list.sort_by_key(|fact| fact.number);
-            let ended = Vec::new();
-            fits(terms, &Facts { list, ended }, value, refinement).is_ok()
+            let known = Facts {
+                list,
+                ended: Vec::new(),
+                is_later: self.is_later,
+            };
+            fits(terms, &known, value, refinement).is_ok()
         };
         let alone = self.ended.iter().find(|fact| fits_with(&[**fact]));
         let needed = match alone {

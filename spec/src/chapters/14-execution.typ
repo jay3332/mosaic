@@ -111,7 +111,8 @@ A #term[cell] holds one value of an instance or a block instance. These are the 
   table.header[Cell][Its value],
   [`property`], [What the owner's code gave last. It is set when the owner's views are updated],
   [`state`], [What was assigned last],
-  [`computed`, a `let` in a view block, the default of a property], [What its expression gives now],
+  [`computed`, the default of a property], [What its expression gives now],
+  [a `let` in a view block], [For view code, what its expression gives now. For all other code, what it gave when the views were updated last],
   [`async computed`], [`loading`, `failed(…)` or `ready(…)` (#sec("async-load")), and in a cell of its own `.value`],
   [`consume` of a context], [What the provider's expression gives now],
   [names that `for`, `match`, `if let` and slots bind], [Set when the block instance is made or updated],
@@ -130,11 +131,36 @@ In words: the cell has the new value afterwards. It counts as a change only if t
 
 *Dependencies.* Code _depends_ on the cells that its text names, directly or in functions that it calls, whatever ran last. A computed value counts as one cell. The code is #term[out of date] if one of these cells has another version now than when it ran last.
 
-- A computed value, a `let` in a view block and a default are evaluated when they are read and out of date, or were never evaluated. Then their own cell is set to the result as above, and the first result isn't a change. So a computed value whose result stays the same doesn't make anything out of date.
+- A computed value, a default, and a `let` in a view block that isn't #t[steady] are evaluated when they are read and out of date, or were never evaluated. Then their own cell is set to the result as above, and the first result isn't a change. So a computed value whose result stays the same doesn't make anything out of date.
 - To find out whether such a cell has another version now, it is evaluated in the same way, but this isn't reading. If its code would stop the program, the program goes on. The cell has no value from then on, which is a change like another value, and the program stops when code reads it.
-- View code, which gives the arguments of views and the conditions, subjects and items of `if`, `match` and `for`, runs again when the views are updated.
+- View code, which gives the arguments of views, the conditions, subjects and items of `if`, `match` and `for`, and the values of steady `let`s, runs again when the views are updated.
 - Watches and `async computed` start again as #sec("execution-watches") and #sec("async-load") say.
 - Handlers, functions, tasks, `mount` and the first value of a `state` never run again because of a change.
+
+*A `let` in a view block* is #term[steady] if its name stands in code that isn't view code: in the body of a handler or a lambda, in the condition of a handler, or in an index of a place behind `bind`. The text alone decides this. Its cell is set when its block instance is made, and when the views are updated (#sec("execution-updates")), like that of a name that a `for` binds. Reading it evaluates nothing. So whatever a handler, a function value or a task has changed, a steady `let` keeps the value that the views were updated with last. If its expression stops the program, that happens when it is set, also if nothing reads it.
+A `let` that isn't steady is read only by view code.
+
+#example[The handler assigns 100 to `left`, but `few` is still 5: the button was there because `left` was less than 10. When the views are updated, the button goes.
+```mosaic
+type Small = int where self < 10
+
+component Refill {
+  state left = 5
+  state last: Small = 0
+  Column {
+    if left < 10 {
+      let few: Small = left
+      Button(
+        on click {
+          left = 100
+          last = few
+        },
+      ) { "Refill" }
+    }
+    Text("$last")
+  }
+}
+```]
 
 #choice[Pure code may run more often than this, or less often if its result can't be different. Whatever stops the program must still stop it, at the same step. `print` in pure code may therefore print more or fewer times.]
 
@@ -166,7 +192,7 @@ While the size of an instance is unknown, these wait:
 - *An `async computed`* whose call needs the size isn't started. Its value is `loading`.
 - *A `watch`* whose expression needs the size remembers no value, and isn't due.
 
-As soon as the size is known, the views count as #t[out of date], the `async computed` is due, and the `watch` remembers the value that its expression has then. Everything else, such as the argument of a built-in view, is evaluated with the size of the window, and again when the real one is known.
+As soon as the size is known, the views count as #t[out of date], the `async computed` is due, and the `watch` remembers the value that its expression has then. Everything else, such as the argument of a built-in view or a #t[steady] `let`, is evaluated with the size of the window, and again when the real one is known.
 
 So nothing is made for a wrong size, and nothing is painted with one. Only the first value of a `state` is never evaluated again: if it needs the size, it is made with that of the window.
 
@@ -219,7 +245,7 @@ A value that changes and changes back within a round starts nothing. Neither doe
 
 #Sec("components-life") says how instances are made and removed. This section adds what it says nothing about: block instances, nodes, and what is left afterwards.
 
-*Making.* A block instance is made like the root block of a component: first its cells, then its views, from first to last, each completely before the next. A `let` in it isn't evaluated before something reads it.
+*Making.* A block instance is made like the root block of a component: first its cells, then its views, from first to last, each completely before the next. The steady `let`s are set in the order in which they are written. Another `let` isn't evaluated before something reads it.
 A node is made in this order: its arguments, in the order in which they are written, then what is in it.
 Everything that is made is in the tree at once. An event that a child sends while the views of its owner are made is handled at once, as at any other time. It changes the owner's cells, and view code that ran before is then out of date.
 
@@ -239,11 +265,11 @@ If something is removed by an `if`, a `match`, a `for` or a slot, one thing come
 
 Removing runs no other code of the program. What the screen still shows of the nodes is only a picture (#sec("views-motion-enter")). A window that is closed is removed in a turn of its own.
 
-A handler that runs at the end of a block instance sees the names that it binds with the values that they had last.
+A handler that runs at the end of a block instance sees the names that it binds, and its steady `let`s, with the values that they had last.
 
 #note[If a handler of `disappear` ran while views are updated, it could change a cell that a condition around the views had tested before: the views in it would then run although the condition no longer holds. Now all of a pass sees the same values of all states.]
 
-*What is left.* Function values can refer to an instance that is removed, and tasks of services can call them. The cells of a removed instance keep their last values. Code that belongs to it reads and writes them as before, and computed values follow. A context isn't among these cells: such code gets what its `provide` gave last, also if this was after the instance was removed. But nothing reacts: no watch and no `async computed` of it starts, and none of its views are updated.
+*What is left.* Function values can refer to an instance that is removed, and tasks of services can call them. The cells of a removed instance keep their last values. Code that belongs to it reads and writes them as before, and computed values follow. The names and the steady `let`s of a removed block instance stay as they are. A context isn't among these cells: such code gets what its `provide` gave last, also if this was after the instance was removed. But nothing reacts: no watch and no `async computed` of it starts, and none of its views are updated.
 A task that such code starts is cancelled at its first wait (#rule("T-Late")).
 
 *The end of the program.* When the last window or the first one is closed, or the platform asks the program to end, the windows are removed from the last to the first, each in a turn of its own. Then the services are removed, from the last to the first in the tree, all in one turn. Each is ended before the next is removed. If the platform ends the program without asking, as when a page is closed or a process is killed, nothing runs.
@@ -252,7 +278,7 @@ A task that such code starts is cancelled at its first wait (#rule("T-Late")).
 
 To update the views means to run the view code that is out of date, once, in tree order. #Sec("views-updating") says what the results do to the tree. This section says which code runs when.
 
-A piece of view code is the code of one argument, of the condition of an `if`, the subject of a `match`, the items of a `for` with their keys, the value of a slot or a `provide`, the condition of a rule, the value of a `set`. It is evaluated, and its result applied, in one go. The value of a `set` is evaluated only while the conditions around it hold, and a condition only while those around it do. Where only the view knows whether a condition holds, as with `hovered`, the code may also run while it doesn't.
+A piece of view code is the code of one argument, of the condition of an `if`, the subject of a `match`, the items of a `for` with their keys, the value of a slot or a `provide`, the condition of a rule, the value of a `set`, or of a steady `let`. It is evaluated, and its result applied, in one go. The value of a `set` is evaluated only while the conditions around it hold, and a condition only while those around it do. Where only the view knows whether a condition holds, as with `hovered`, the code may also run while it doesn't.
 The pieces of an instance are those in its root block and in all block instances that belong to it, wherever they are shown.
 
 #algorithm("Update the views")[
@@ -263,6 +289,8 @@ The pieces of an instance are those in its root block and in all block instances
     + Run its pieces that are noted, with the values that the cells have at that moment.
     + Apply the results. An instance gets its new properties, and the walk goes on in it before it comes to what follows. An `if`, `match`, `for` or slot removes and makes block instances.
     + If names that a kept block instance binds have got other values, note the pieces that depend on them too.
+  + At a block instance, and at an instance for its root block, before what is in it:
+    + Run the pieces of its #t[steady] `let`s that are noted, in the order in which they are written, and set the cells. If one has got another value, note the pieces that depend on it too.
 ]
 
 In words: parents come before children, everything in a child comes before what follows the child, and each piece runs at most once in a pass.

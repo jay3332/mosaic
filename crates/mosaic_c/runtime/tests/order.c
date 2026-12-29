@@ -754,7 +754,7 @@ typedef struct I_undo_fn { struct Fn_void_data fn; I_Editor *self; } I_undo_fn;
 static void I_undo_call(const struct Fn_void_data *fn) { I_Editor_undo(((const I_undo_fn *)fn)->self); }
 static void I_undo_drop(void *fn) { mos_frame_drop(&((I_undo_fn *)fn)->self->inst.frame); }
 static void I_undo_visit(const void *fn, mos_visitor *v) { mos_see(v, ((const I_undo_fn *)fn)->self, mos_frame_visit); }
-static const mos_fn_kind I_undo_kind = {sizeof(I_undo_fn), I_undo_drop, I_undo_visit};
+static const mos_fn_kind I_undo_kind = {sizeof(I_undo_fn), I_undo_drop, I_undo_visit MOS_FN_MARK(NULL)};
 static bool I_Editor_watch(mos_inst *i) {
   I_Editor *self = (I_Editor *)i;
   if (self->undone == self->undone_seen) return false;
@@ -2373,7 +2373,7 @@ int main(int argc, char **argv) {
   printf("%s\n", programs[number].name);
   mos_window windows[] = {{.name = "App", .open = programs[number].open}};
   mos_app app = {.interface = MOS_INTERFACE, .windows = windows, .window_count = 1};
-  static const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true};
+  static const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true, false};
   mos_start(&app);
   main_frame = mos_window_open(0, fake_window(), &around);
   mos_settle();

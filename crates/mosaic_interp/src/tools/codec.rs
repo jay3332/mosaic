@@ -173,6 +173,9 @@ pub(super) fn step(step: &Step) -> Json {
         Step::Act(window, action) => obj! { "act" => self::action(action), "window" => *window },
         Step::Look(look) => obj! { "look" => self::look(*look) },
         Step::Travelled => obj! { "travelled" => true },
+        Step::Close(window, by_program) => {
+            obj! { "close" => *by_program, "window" => *window }
+        }
         Step::Open(address) => obj! { "open" => address.as_str() },
         Step::Size(size) => obj! { "size" => self::size(*size) },
         Step::Restore(state) => obj! { "restore" => snapshot(state) },
@@ -191,6 +194,7 @@ pub(super) fn read_step(json: &Json) -> Option<Step> {
         "act" => Step::Act(window()?, read_action(value)?),
         "look" => Step::Look(read_look(value)?),
         "travelled" => Step::Travelled,
+        "close" => Step::Close(window()?, value.as_bool()?),
         "open" => Step::Open(string(value)?),
         "size" => Step::Size(read_size(value)?),
         "restore" => Step::Restore(Box::new(read_snapshot(value)?)),
@@ -205,6 +209,7 @@ fn action(action: &Action) -> Json {
     match action {
         Action::Click(target) => on("click", target),
         Action::DoubleClick(target) => on("double_click", target),
+        Action::ContextMenu(target) => on("context_menu", target),
         Action::Hover(target) => on("hover", target),
         Action::Focus(target) => on("focus", target),
         Action::Type(target, text) => list([
@@ -240,6 +245,7 @@ fn read_action(json: &Json) -> Option<Action> {
     Some(match (kind.as_str()?, rest) {
         ("click", [target]) => Action::Click(read_target(target)?),
         ("double_click", [target]) => Action::DoubleClick(read_target(target)?),
+        ("context_menu", [target]) => Action::ContextMenu(read_target(target)?),
         ("hover", [target]) => Action::Hover(read_target(target)?),
         ("focus", [target]) => Action::Focus(read_target(target)?),
         ("type", [Json::Null, text]) => Action::Type(None, string(text)?),

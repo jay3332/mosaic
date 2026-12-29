@@ -313,7 +313,7 @@ yield* work(() => sum(rows2));                     // await in_background(() => 
 - `frame()` gives the time from the turn that called it to the next frame, never below 0. The turn after it has the time of that frame, also for `clock.now()`, and not the later one at which the browser runs it.
 - `all` cancels its parts, the last one first, when whoever waits is cancelled. Tasks with names go on.
 - `sleep` counts from the time at which the turn began, so timers of the same length that a turn starts end in the order in which they were started.
-- `work` runs the function in a turn of its own, in place, after what else is due. It has everything that it reads: the compiler has made constants of it. In tests it is `testWork(clock, f)`, which asks the `TestClock` how long works take. `once(f)` works out a value at its first call.
+- `work` runs the function in a turn of its own, in place, after what else is due. It has everything that it reads: the compiler has made constants of it. [Workers](#workers) says which works run beside the page instead. In tests it is `testWork(clock, f)`, which asks the `TestClock` how long works take. `once(f)` works out a value at its first call.
 - A new operation of the platform: `yield wait(done => { …; return () => { /* stop it */ } })` inside a `function*`. `done(value)` runs a turn. `settled(promise)` waits for a promise.
 - What can be ready at once and must not run a turn: return without `yield`.
 
@@ -328,6 +328,23 @@ startLoads(o);                                                      // right aft
 - `load(o, bit, fallible, inputs, call, same, late, wraps)`: `list._v` is the `Load`, `list._last` the last ready value, `list._bit` its cell. `fallible` if the function gives a `Result`, and `wraps` if its value can be `none` itself. `reload(o, list)` is `list.reload()`.
 - `late` is there if the call only computes: `then => after(250, then)`. Then a run that is outdated may go on for so long, and if it arrives, it sets `_last` before the next one begins.
 - If something needs `self.width` or `self.height`, see section 8.
+
+### Workers
+
+```js
+// app.js
+let sum = yield* workApart(0, work, [rows]);       // await in_background(() => rows.sum()). `true` at the end if collections can be in collections
+// work.js, a script of its own: functions that works reach, and what these need of the runtime
+serveWorks([work]);
+```
+
+- `src/apart.js` is both sides. The generator says which works can leave (`code/apart.rs`): only data goes in and comes out, nothing of the page is reached, and there is something in it that can take a while. All others are `work(…)`. `app.js` has the functions too, because they run there if there can't be a worker.
+- `work.js` is a classic script beside `app.js`, and is loaded when the first work begins. Its address ends with a number for what is in it. Both scripts have the same short names for properties, so a page must never work with the script of another version: the worker compares the number with its own and ends if it is another one.
+- What goes in is made nobody's with `share`, as for all that keeps a value. Neither side changes it after that, so a copy can't be told from the original. `loosen` takes the owners out of values first, because the browser would copy them too.
+- Lists with more than 1,000 items go in pieces of about 1 ms, and the page does other things after 4 ms. A worker keeps these lists, and gets a number instead the next time. `crew._gone` tells it which ones it can forget.
+- There are as many workers as processors but one, at least 2 and at most 8. They begin with the first work that finds none free, and end after 30 s without one.
+- A worker that can't do something says `0`, whatever the reason. Then the work runs in the page, once more, and stops there with the right words at the right place. If a worker never begins (a policy, an old browser, no file), there are none from then on. Nobody is told.
+- A cancelled work that runs may go on for a second, because another worker would need the lists again. Then its worker is ended.
 
 ## 8. Contexts, services, surroundings, sizes
 
@@ -446,7 +463,7 @@ setGrip(n2, true, 0);                              // grip: true
 
 ## 10. Focus, keys, text fields
 
-- `focus.to("id")`: `focusTo(o, 'id')`, or `focusOn(n1)` if the generator knows the node. `focus.clear()`: `clearFocus()`. `autofocus`: `autofocus(n1)` when the node is made. All act at the end of the turn. `focusTo` finds only nodes that belong to the instance, so a component that calls it sets `n1._by = o` on its nodes that have an `id`, and calls `rootOf(c1._n, o)` for the roots of components that it uses, if those can have one.
+- `focus.to("id")`: `focusTo(o, 'id')`, or `focusOn(n1)` if the generator knows the node. `focus.back()`: `focusBack(o)`. `focus.clear()`: `clearFocus()`. `autofocus`: `autofocus(n1)` when the node is made. All act at the end of the turn. `focusTo` finds only nodes that belong to the instance, so a component that calls it sets `n1._by = o` on its nodes that have an `id`, and calls `rootOf(c1._n, o)` for the roots of components that it uses, if those can have one.
 - `n0._group = 0`, `1`, `2`: `focus_group` with `.vertical`, `.horizontal`, `.both`.
 - Handlers for `key` get keys from the view that has the focus outwards. Without a focus the layer in front gets them, of those that are modal or have a handler for `dismiss`, or else the root view of the program. A tooltip never does.
 - Enter and Space click, but only Enter follows a link, as the browser does it with an `<a>`. Escape dismisses, arrows move in groups and call `_more` and `_less`, unless a handler has used the key.
@@ -497,6 +514,7 @@ n0._motion = settle;                               // animate
 ## 13. Scroll, `lazy`, `layout`, `draw`
 
 - `stickToEnd(n0)` when it is made. `n0` is the element that scrolls, the one with `Sy` or `Sx`; the same for `onScroll`. Every change of the size of something directly in it counts.
+- `onScroll(n0, f)` comes after both of these. It compares the place and the sizes with what it has told last, which is 0 at first: in a turn of its own right after the one that made the element, after each `scroll`, and when the element or something directly in it has another size.
 - `position`: `const place = placeScroll(n0)` when it is made, and `place([goal, x, y, name, align])` in `_u`, with the parts of `ScrollPosition`. Only a new value does something, and not one that the element has told. It goes there in the first phase after the views are in the page, and again whenever something in it has grown, until it is there or a `scroll` comes that it didn't make.
 - `Column(lazy: true)` with a `for`: `eachLazy(r, items, d)` instead of `eachKeyed` or `each`. The place is all of its element. Blocks are made less than one screen away, and removed with their state when they are more than two away, unless they have the focus or are held: by a press, a gesture, or as the place where a drag began. A scroll that brings or takes blocks plays no `enter` or `exit`; the program adding or removing an item does. The space for the others is a margin of the block behind them and the padding of the element, so neither can be set by the program while it runs. `b._v` is the pair of the item and its number here.
 - `layout`: `const again = arranging(n0, fixed, (children, limits) => size)`. `fixed` is 1 if nothing around it asks how wide it wants to be (the width is given, or everything up to something with a given width stretches or fills), 2 if the height is given, 3 for both. Without 1, `arrange` runs once more with all the room there is. A child has `$measure(width)`, `$place(x, y, width, height)`, `$width`, `$height`, `$natural_width`. Call `again()` in `_u` when something that it reads has changed. Changes in the children are noticed. The CSS is in CSS.md.
@@ -508,7 +526,7 @@ n0._motion = settle;                               // animate
 - `<a href>` works by itself, and would run `javascript:…` too. So an address that is known when the program is built is only written if `mosaic_abi::Address::read` accepts it, and any other is set with `setLink(n0, href)`, never by itself: programs show addresses that strangers have written. For a link that may lead into the app: `n0._go = place => router.$push(place)`, set if the program uses the service `router`. The runtime calls it if `isInternal(href)`. A click with a modifier key stays with the browser. A link with controls in it is `<div role=link tabindex=0 href>` and not `<a>`, because HTML allows no control in a link; `onClick` follows it as the browser follows an `<a>`, which is the part `OPENS`.
 - The browser follows an `<a>` without any script. `LINK` and `on('click', onClick)` are only for programs in which a script has a say in that: with `ROUTER`, `OPENS` or `PRESS`, with a view that can be `disabled`, or with listeners for `click`, `key` or layers. A link doesn't click what is around it, isn't followed after a drag, and so on.
 - A program that lives below the root of its site begins with `site._path = '/shop'`. The places that the program sees, as in `router`, are without it. Addresses in the page have it: `setLink` adds it, and the generator writes it into the HTML.
-- The service `router` is compiled from the standard library. At its end: `followHistory(o, () => history, v => { history = v, mark(o, 1) })`; the first value of `history` is `visited()`. An empty `history` stands for `/`. Only the router of the standard library follows the browser, and only in an app. One that the program has written itself hears of links.
+- The service `router` is compiled from the standard library. At its end: `followHistory(o, () => history, visit)` with its function `visit`, which may refuse; the first value of `history` is `visited()`. An empty `history` stands for `/`. Only the router of the standard library follows the browser, and only in an app. One that the program has written itself hears of links.
 - `route` blocks: `const [which, values] = route(['/', '/notes/:id', '/files/*rest'], place) || []`, then `choose(r, which ?? 9, d, values)`. The generator sorts the patterns as the specification says. Values that are the same text aren't new: compare them.
 
 ## 15. Platform services
@@ -523,7 +541,7 @@ n0._motion = settle;                               // animate
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end, which also tells of a new day. `zoneOffset(zone, ms)` is for the clocks of another place, in `std.facts` |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
 | notifications, sharing | `yield* askToNotify()`, `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
-| `window` | `openUrl closeWindow` |
+| `window` | `openUrl closeWindow`, `yield* stayOpen()`: while a task waits there, `beforeunload` has the browser ask |
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
 | `image.bytes` | `imageFrom(bytes)`, an address that begins with `data:` |

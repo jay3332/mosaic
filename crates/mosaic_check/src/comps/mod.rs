@@ -18,7 +18,7 @@ use std::sync::Arc;
 
 use gesture::Phase;
 use mosaic_abi::{Interaction, NodeKind};
-use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
+use mosaic_base::{BitSet, Diagnostic, IndexVec, Span, Symbol};
 use mosaic_ir::{
     BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, Component, Expr, ExprKind, FuncId,
     ServiceId, TyId, TypeTable,
@@ -333,6 +333,7 @@ impl<'a> Checker<'a> {
             implements: None,
             specs: Vec::new(),
             uses_size: None,
+            kept: BitSet::new(),
             span: name.span,
         });
         let same = self.comps.push(CompInfo {

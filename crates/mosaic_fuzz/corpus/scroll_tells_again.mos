@@ -1,0 +1,18 @@
+// The content goes by what the `Scroll` tells.
+component App {
+  state place: ScrollPosition = .start
+  state told = 0
+  Column {
+    Scroll(height: 60px, width: 100px, position: bind place, on change => told += 1) {
+      Box(width: .fill, height: place.viewport.height * 2 + 1px)
+    }
+    Text("${place.viewport.height} ${place.content.height}", id: "said")
+  }
+}
+test "script" {
+  let view = render App() at (200px, 200px)
+  print(view.by_id("said").text)
+}
+
+// prints "60px 121px"
+// ends

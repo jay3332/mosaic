@@ -48,6 +48,8 @@ pub(crate) struct Apps<'a> {
     routes: Vec<crate::body::Found<'a>>,
     /// Links to places in the program, until these are known.
     pub links: Vec<Link>,
+    /// Some code names `cli.show`.
+    pub shows_below: bool,
 }
 
 impl<'a> Checker<'a> {

@@ -17,6 +17,7 @@ fn help_and_version() {
         "fix",
         "fmt",
         "tree",
+        "search",
         "add",
         "remove",
         "update",

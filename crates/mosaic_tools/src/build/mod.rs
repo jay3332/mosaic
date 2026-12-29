@@ -280,13 +280,29 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
         Some("web") => {
             return Err(
                 Failure::usage("web components and React components can't be made yet").hint(
-                    "Without `--target`, `--lib` makes a library for programs that can call C.",
+                    "Until then, a page in a frame does it: the guide has \"Into a program with React\". Without `--target`, `--lib` makes a library \
+                     for programs that can call C.",
                 ),
             );
         }
         Some("terminal") => {
             return Err(Failure::usage("a library can't be made for a terminal")
                 .hint("Without `--target`, `--lib` makes one for this system."));
+        }
+        Some(other) if other != env::consts::OS => {
+            let hint = match other {
+                "android" => {
+                    "A page in a `WebView` does it on phones: the guide has \"Into a program for Android\"."
+                }
+                "ios" => {
+                    "A page in a `WKWebView` does it on phones: the guide has \"Into a program with SwiftUI\"."
+                }
+                _ => "Run the same command there, without `--target`.",
+            };
+            let message = format!(
+                "a library can only be made for the system that this runs on, and not for `{other}`"
+            );
+            return Err(Failure::usage(message).hint(hint));
         }
         _ => {}
     }

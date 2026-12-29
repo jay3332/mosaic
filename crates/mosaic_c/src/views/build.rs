@@ -137,6 +137,7 @@ pub(crate) fn plan<'p>(
         cells[cell].frame = of.block.map_or(0, |b| frame_of[b]);
         cells[cell].how = match &of.kind {
             CellKind::Computed(_) => How::Computed,
+            CellKind::Let(_) if comp.kept.contains(cell.index()) => How::Kept,
             CellKind::Let(_) if cells[cell].frame == 0 => How::Computed,
             CellKind::Let(_) => How::Let,
             CellKind::Prop
@@ -268,7 +269,7 @@ const PARTS: &[&str] = &[
 ];
 
 /// How many facts about what is around a view the library tells of: those of [`around`], and [`THEME`].
-pub(super) const FACTS: usize = 11;
+pub(super) const FACTS: usize = 12;
 
 /// The number of the theme among them.
 pub(super) const THEME: usize = 5;
@@ -285,6 +286,7 @@ fn around(name: &str) -> How {
         "storage_problem" => How::Around("storage_problem", 8),
         "window.visible" => How::Around("visible", 9),
         "window.active" => How::Around("active", 10),
+        "typing" => How::Around("typing", 11),
         "locale" => How::Locale,
         _ => How::Around("right_to_left", 4),
     }
@@ -326,6 +328,10 @@ fn number(cx: &Cx, plan: &mut Plan) {
         provided.push((pos, reads::of(program, id, &code.expr)));
     });
     for (pos, reads) in provided {
+        // Whoever asks for it could do so before the views have set the `let`.
+        if reads.cells.intersects(&plan.comp.kept) {
+            continue;
+        }
         plan.gives.insert(pos, bit(next));
         plan.gives_from.insert(pos, plan.sources(&reads));
         next += 1;

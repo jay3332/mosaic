@@ -3,6 +3,7 @@
 use super::Intrinsic::{Later, Now};
 use super::{Finish, Table, Wait};
 use crate::platform::{Answer, FileFailure, HttpFailure, HttpResponse, Request};
+use crate::runtime::FocusWish;
 use crate::{Cx, Map, Str, Trap, Value};
 
 type Result<T = Value> = std::result::Result<T, Trap>;
@@ -34,9 +35,14 @@ pub(super) const TABLE: &Table = &[
             Ok(Value::list(all.map(Value::Str).collect()))
         }),
     ),
+    ("cli.leave", act!(|cx, _a| cx.platform().leave_prompt())),
     (
         "cli.put",
         act!(|cx, a| cx.platform().write(a[0].as_str(), a[1].as_bool())),
+    ),
+    (
+        "cli.screen",
+        Later(|_, _| wait(Request::ShowAtPrompt, agreed)),
     ),
     (
         "clipboard.read_text",
@@ -76,10 +82,11 @@ pub(super) const TABLE: &Table = &[
         Later(|_, a| write(a, a[1].as_str().as_bytes().to_vec())),
     ),
     ("files.write_bytes", Later(|_, a| write(a, bytes(&a[1])))),
-    ("focus.clear", act!(|cx, _a| cx.focus(None))),
+    ("focus.back", act!(|cx, _a| cx.focus(FocusWish::Back))),
+    ("focus.clear", act!(|cx, _a| cx.focus(FocusWish::Clear))),
     (
         "focus.to",
-        act!(|cx, a| cx.focus(Some(a[0].as_str().clone()))),
+        act!(|cx, a| cx.focus(FocusWish::To(a[0].as_str().clone()))),
     ),
     ("http.send", Later(send)),
     (
@@ -87,6 +94,7 @@ pub(super) const TABLE: &Table = &[
         Later(|_, _| wait(Request::AskToNotify, agreed)),
     ),
     ("notifications.show", Later(notify)),
+    ("next_turn", Later(|_, _| Ok(Wait::Done(Value::Void)))),
     (
         "random.float",
         Now(|cx, _| Ok(cx.platform().random().into())),
@@ -123,6 +131,7 @@ pub(super) const TABLE: &Table = &[
             cx.platform().close_window(window);
         }),
     ),
+    ("window.closing", Later(|_, _| Ok(Wait::Closing))),
     ("window.open_url", Now(open_url)),
 ];
 

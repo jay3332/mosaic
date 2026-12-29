@@ -6,6 +6,15 @@
 #include "foreign.h"
 #include "inst.h"
 
+// Pieces: a loop that only adds to a list runs on several threads, if it takes long and is in a work. There is one of these for each such loop.
+typedef struct mos_pieces {
+  mos_list *(*call)(mos_fn *fn, int32_t first, int32_t last); // what a part of the loop adds
+  bool (*mark)(const void *fn);                               // marks what the function value has captured, if that can be; or null
+  const mos_type *type;                                       // of the items that it adds
+  uint32_t each; // how long an item took the last time, in ns and 1 more. 0 when nobody knows
+  uint32_t skip; // so many times it isn't worth asking, because the last time was short
+} mos_pieces;
+
 // `in_background(work)`: `kind` is that of the result, and `run` calls the function value.
 typedef struct mos_work_kind {
   mos_task_kind task;
@@ -47,7 +56,7 @@ mos_task *mos_until(const mos_work_kind *kind, mos_fn *given);
 #if defined(MOS_THREADS)
 // The same on another thread. `mark` marks what the function has captured, or is null if that is nothing. The function itself goes along. What the
 // work gives needs no marks: nobody else has it when the work has ended.
-mos_task *mos_background_apart(const mos_work_kind *kind, mos_fn *given, void (*mark)(const void *fn));
+mos_task *mos_background_apart(const mos_work_kind *kind, mos_fn *given, bool (*mark)(const void *fn));
 
 // For such functions: marks a block, if there is one, and remembers that what is in it has to be marked with `inside` too. That happens one after the
 // other and not inside of each other, so values can be as deep as they like. Null if there is nothing in it.
@@ -56,9 +65,21 @@ MOS_INLINE void mos_mark_text(mos_str s) {
   if (s) mos_str_mark(s);
 }
 
+// The same for a function value that one of them has captured. False if other threads can't call it.
+bool mos_mark_fn(const void *fn);
+
 // Also for them: this work can call foreign functions, and gets this handle, which can be null.
 void mos_mark_calls(void);
 void mos_mark_foreign(mos_foreign f);
+
+// See `mos_pieces`.
+bool mos_may_split(mos_pieces *p, int64_t count);
+// What `call` gives for all from `first` to `last`. Takes the function value over. What it prints, and how it stops, is the same as without pieces.
+mos_list *mos_in_pieces(mos_pieces *p, int64_t first, int64_t last, mos_fn *given);
+
+// `sorted_with` in a work: like `mos_list_sort`, on several threads if it takes long. `mark` marks the items, or is null if they need none. Sorting must do
+// nothing but give the order. If it stops, it does so where `mos_list_sort` would.
+mos_list *mos_sort_apart(mos_list *given, const mos_type *type, mos_sort_level *level, const void *cx, mos_fn *order, void (*mark)(const void *list));
 
 // `print`: on another thread the line is kept until the work arrives.
 void mos_say(mos_str line);
@@ -73,6 +94,19 @@ MOS_INLINE void mos_mark_text(mos_str s) { MOS_UNUSED(s); }
 MOS_INLINE void mos_mark_calls(void) {}
 MOS_INLINE void mos_mark_foreign(mos_foreign f) { MOS_UNUSED(f); }
 MOS_INLINE void mos_say(mos_str line) { mos_print(line); }
+MOS_INLINE mos_list *mos_sort_apart(mos_list *given, const mos_type *type, mos_sort_level *level, const void *cx, mos_fn *order, void (*mark)(const void *list)) {
+  MOS_UNUSED(order), MOS_UNUSED(mark);
+  return mos_list_sort(given, type, level, cx);
+}
+MOS_INLINE bool mos_may_split(mos_pieces *p, int64_t count) {
+  MOS_UNUSED(p), MOS_UNUSED(count);
+  return false;
+}
+MOS_INLINE mos_list *mos_in_pieces(mos_pieces *p, int64_t first, int64_t last, mos_fn *given) {
+  mos_list *all = p->call(given, (int32_t)first, (int32_t)last);
+  if (mos_left(given)) mos_fn_free(given);
+  return all;
+}
 #endif
 
 // An `async computed` that only computes: a run that is outdated may still arrive, but only for a while.

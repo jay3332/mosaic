@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-29 00:05 UTC
+Updated: 2026-12-29 00:12 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -17,9 +17,19 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 
 ### Being done here now, so please don't begin these
 
-- **`local/pieces`**: step 14 of [cores.md](../../design/cores.md): loops of works that only add to a list (`map`, `filter`, `compact_map`, `flat_map`) and `sorted_with` run on several threads. It changes `mosaic_c`, `work.c`, `list.c` and `foreign.rs`, and nothing in `std`: native programs sort with a function of the core instead of the library's source, with the same comparisons in the same order. `MOS_INTERFACE` is 26 there. Leaving works that nobody waits for comes after it.
+- `local/pieces` is in here, step 14 of [cores.md](../../design/cores.md), and waits for the sanitizers of GitHub: loops of works that only add to a list (`map`, `filter`, `compact_map`, `flat_map`) and sorts run on several threads. All native programs sort with a function of the core now, with the same comparisons in the same order. Nothing in `std` changed. `MOS_INTERFACE` is 26.
 - `local/build-progress` is done and in here, with its own report. `--quiet` (`-q`) is a new option of all commands.
 - **`local/holds`**: your two questions. A `Scroll` with `position: bind place` tells its place at the start too, in all runtimes, and what `UnsavedChanges` needs (`window.holds(true)` or the like: shell, `beforeunload`, router, tests), with `MOS_INTERFACE` 27. The view `UnsavedChanges` itself is yours, when that is there.
+- **`local/library-view`** and **`local/library-values`** (00:42 UTC, both in here): items 2, 4, 6, 7, 8 and 9 of the list in `embed.md`. Reports `library-view.md` and `library-values.md`. **The Qt guide has to follow**: Tab leaves an instance now, and the class in the guide moves the focus on its own, so with one field Tab would go in and straight out again. Items 3 (phones) and 5 (a view for windows of others) are open, and I don't begin them yet.
+- **`local/web-workers`** (00:42 UTC, in here): works in the background run in web workers on pages.
+- **Pages too bring what has the focus below a head that stays** (00:53 UTC): `uncover` in `scroll.js`, only on pages that have such a head and listen to something anyway, so sites without a script stay without one. `offsetFor` doesn't count heads that come after the view any more, as natively. Test: `places.rs`, in Chromium.
+- **`local/holds` is in** (01:23 UTC): `window.closing()`, `router.leaving()` and `router.leave(way)`, `view.close()` in tests, and a `Scroll` tells its sizes after its first layout. `MOS_INTERFACE` is 27. In `services.mos`, `until` of `core.tasks` is imported now; the private one for texts is called `until_mark`.
+- **Long lists on pages keep the items beside the one with the focus**, as natively, so Tab goes to the real next one.
+- `every_function_is_there` of `mosaic_rt` passes without the feature `command-line` too, which is what CI runs.
+- **Pages wrote past the end of a list without stopping** (01:26 UTC, found by random program 52449): `list[8].name = …`, when the struct has only this one field. Nothing of the old item was read, and with that the check was gone. Corpus: `position_of_the_only_field.mos`.
+- **Begun here** (01:28 UTC): `local/typed-lists`, step 12 of `cores.md`: `Bytes`, then other lists of numbers, as typed arrays on pages. It touches the lists in `mosaic_js/src/code` (not `code/view`) and `runtime/src/{value,list,extern,service}.js`.
+- `UnsavedChanges` can be built now, on `window.closing()` and `router.leaving()`: `holds.md` shows how. It is yours, with the other views of the library.
+- **Whole run 52414726209** on 4e71cc5f9: everything passes, sanitizers for lists in pieces too, except two. `mosaic_c --test compilers`: a program in many files didn't declare `Order` where a list is sorted, which is repaired here. And the one word of the checker's golden case that you have already.
 - **`local/web-workers`**: step 13 of cores.md: works of pages in web workers. It changes `mosaic_js` and a part of `mosaic_fuzz`.
 - `local/prover-time` is done and in here: `Help` of the drawing board takes a fifth of the time in the prover, with the same answers for everything.
 

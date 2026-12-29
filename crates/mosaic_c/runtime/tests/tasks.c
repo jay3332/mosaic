@@ -397,7 +397,7 @@ static void job_fn_drop(void *fn) { mos_str_drop(((job_fn *)fn)->kept); }
 
 static bool all_run(mos_task *task) {
   static const mos_map_kind kind = {&mos_plain2, &result_type, job_call};
-  static const mos_fn_kind fn_kind = {sizeof(job_fn), job_fn_drop, NULL};
+  static const mos_fn_kind fn_kind = {sizeof(job_fn), job_fn_drop, NULL MOS_FN_MARK(NULL)};
   static MOS_LITERAL(s_job, 11, 11, "the job no ");
   all_frame *f = (all_frame *)task;
   switch (task->state) {
@@ -496,7 +496,7 @@ static const mos_first_kind first_kind = {&work_type, &result_type, work_call};
 
 // The works, or the jobs of one of them.
 static mos_list *new_works(int of) {
-  static const mos_fn_kind fn_kind = {sizeof(work_fn), job_fn_drop, NULL};
+  static const mos_fn_kind fn_kind = {sizeof(work_fn), job_fn_drop, NULL MOS_FN_MARK(NULL)};
   static MOS_LITERAL(s_job, 11, 11, "the job no ");
   uint32_t count = of < 0 ? work_count : works[of].count;
   mos_list *list = mos_list_new(count, sizeof(mos_fn *));
@@ -617,7 +617,7 @@ static const mos_work_kind holds_kind = MOS_WORK_KIND(bool, NULL, holds_run);
 typedef struct { mos_task task; uint8_t id, at; } worker;
 
 static bool worker_run(mos_task *task) {
-  static const mos_fn_kind fn_kind = {sizeof(holds_fn), holds_drop, NULL};
+  static const mos_fn_kind fn_kind = {sizeof(holds_fn), holds_drop, NULL MOS_FN_MARK(NULL)};
   worker *w = (worker *)task;
   switch (task->state) {
     case 0:

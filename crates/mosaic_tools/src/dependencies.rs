@@ -15,11 +15,12 @@ use mosaic_base::{Diagnostic, FileId, SourceMap, obj};
 use mosaic_check::package::Loader;
 use mosaic_package::{
     Change, Changed, Lock, NotChanged, Package, Packages, Place, Resolver, Source, Sources, Store,
-    Version, read_manifest, same_repository,
+    Version, default_list, is_package_name, read_manifest, same_repository,
 };
 
 use crate::answer::{Answer, Exit, Failure};
 use crate::files::modules_below;
+use crate::packages::unreadable;
 use crate::report::{Report, View};
 use crate::style::{Style, printable};
 use crate::workspace::one_path;
@@ -33,6 +34,8 @@ pub struct Dependencies {
     /// The folder with its `mosaic.toml`.
     folder: PathBuf,
     resolver: Resolver,
+    /// Where packages are found by name: the address of a repository, or a folder.
+    pub list: String,
 }
 
 /// Files that were read, for messages.
@@ -73,6 +76,7 @@ impl Dependencies {
                 },
                 save_lock: loader.save_lock,
             },
+            list: default_list(),
         })
     }
 
@@ -84,23 +88,43 @@ impl Dependencies {
         names.map(|dependency| dependency.name).collect()
     }
 
-    /// Adds a folder or a repository, or changes the version of one that is there. Without a name, it gets the one of the
-    /// package.
+    /// Adds a folder, a repository or a package of the list, or changes the version of one that is there. Without a name, it gets the
+    /// one of the package.
     pub fn add(&self, place: &str, name: Option<&str>) -> Result<Changes, Failure> {
-        let place = Place::parse(place).map_err(|message| {
-            let failure = Failure::usage(message);
-            let is_word = |c: char| c.is_alphanumeric() || "-_".contains(c);
-            if !place.is_empty() && place.chars().all(is_word) {
-                failure
-                    .hint("There is no list of packages: each has the address of its repository.")
-                    .hint(format!(
-                        "What comes with Mosaic is always there: `mosaic docs {place}`."
-                    ))
-            } else {
-                failure
-            }
-        })?;
+        let listed = self.listed(place)?;
+        let place = Place::parse(listed.as_deref().unwrap_or(place)).map_err(Failure::usage)?;
         self.change(|sources| self.resolver.add(&self.folder, &place, name, sources))
+    }
+
+    /// The address of a package that is named as in the list, `charts` or `charts@2`, with its version. Nothing if it isn't such a name.
+    fn listed(&self, place: &str) -> Result<Option<String>, Failure> {
+        let (name, version) = match place.split_once('@') {
+            Some((name, version)) => (name, Some(version)),
+            None => (place, None),
+        };
+        if !is_package_name(name) || Path::new(place).is_dir() {
+            return Ok(None);
+        }
+        let docs = format!("What comes with Mosaic is always there: `mosaic docs {name}`.");
+        let list = self.resolver.store.list(&self.list).map_err(|why| {
+            unreadable(&self.list, &why)
+                .hint("The address of a repository works without the list: `mosaic add github.com/ana/charts`.")
+                .hint(docs.clone())
+        })?;
+        let Some(package) = list.get(name) else {
+            let failure = Failure::usage(format!("there is no package `{name}` in the list"));
+            let failure = match list.closest(name) {
+                Some(other) => failure.hint(format!("There is `{other}`.")),
+                None => failure.hint(format!(
+                    "`mosaic search {name}` looks at what packages say about themselves."
+                )),
+            };
+            return Err(failure.hint(docs));
+        };
+        Ok(Some(match version {
+            Some(version) => format!("{}@{version}", package.git),
+            None => package.git.clone(),
+        }))
     }
 
     /// Removes some.

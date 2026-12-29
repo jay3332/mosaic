@@ -39,6 +39,8 @@ pub(crate) enum How {
     Given(u32),
     /// In a field that the views compute before they look at it. Other code calls a function that computes it.
     Let,
+    /// In a field that the views compute at the start of its block, whether they look at it or not. Functions read what is there.
+    Kept,
     /// Only what the function gives: there are too many to remember them all.
     Fresh,
     /// In what the window knows: the way to it, and its number.
@@ -344,7 +346,7 @@ pub(crate) struct Plan<'p> {
     /// since it was computed last.
     pub may_stop: u32,
     /// Values that are provided by the instance itself, by position: the bit that says that they have to be computed, which is also the one in
-    /// `dirty` for one that has changed.
+    /// `dirty` for one that has changed. Those that depend on a `let` which the views set aren't here: the views compute them too.
     pub gives: BTreeMap<u32, u32>,
     /// What each of these depends on.
     pub gives_from: BTreeMap<u32, BTreeSet<Source>>,
@@ -376,7 +378,10 @@ impl<'p> Plan<'p> {
     /// The sources in what some code reads.
     pub fn sources(&self, reads: &Reads) -> BTreeSet<Source> {
         let mut found: BTreeSet<Source> = (reads.cells.iter().map(CellId::new))
-            .filter(|cell| !matches!(self.cells[*cell].how, How::Computed | How::Let | How::Fresh))
+            .filter(|cell| {
+                let how = &self.cells[*cell].how;
+                !matches!(how, How::Computed | How::Let | How::Kept | How::Fresh)
+            })
             .map(|cell| match self.comp.cells[cell].kind {
                 CellKind::SelfWidth => Source::Width,
                 _ => Source::Cell(cell),

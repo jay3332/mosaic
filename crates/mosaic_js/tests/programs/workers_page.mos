@@ -1,0 +1,44 @@
+//! Works in the background of a page, for `browser/workers.mjs`: with the values of states, computed values and properties.
+
+struct Row { id: int, name: string, tags: List<string>, price: float }
+
+func made(count: int) -> List<Row> = (0..<count).map(i => Row(id: i, name: "row $i", tags: ["t${i % 9}"], price: float(i) / 7.0))
+func busy(n: int) -> int = (0..<n).fold(7, (h, i) => (h * 31 + i) % 1000003)
+
+component Search {
+  state rows = made(20000)
+  state word = "row 1"
+  state heavy = 0
+  state told = "nothing yet"
+  state sorted: List<Row> = []
+  computed wanted = rows.filter(row => row.name.contains(word))
+  // The computed value goes along, or is worked out there.
+  async computed found = in_background(() => wanted.map(row => row.price).fold(0.0, (a, b) => a + b))
+
+  func compute() -> int = busy(heavy) + rows.count
+  async func start(count: int) {
+    heavy = count
+    told = "it computes"
+    let n = await in_background(() => compute())
+    told = "computed $n"
+  }
+
+  Column(gap: 8px, pad: 16px) {
+    Text("found ${found.value ?? -1.0} of ${wanted.count}")
+    Text("$told, sorted ${sorted.first?.id ?? -1} ${sorted.count}")
+    Button(on click => word = "row 19") { "Word" }
+    Button(on click => { rows[19].tags.push("new"); rows.push(rows[19]) }) { "Change" }
+    Button(on click => start(3)) { "Small" }
+    Button(on click => start(60000000)) { "Heavy" }
+    Button(on click => { sorted = await in_background(() => rows.sorted_with((a, b) => b.id.compare(a.id))) }) { "Sort" }
+    Button(on click => { let n = await in_background(() => { print("before the end"); return rows[rows.count + compute()].id }); told = "never $n" }) { "Stop" }
+    Link("Away", href: "/away/from")
+  }
+}
+
+app Works {
+  title = "Works"
+  route "/" => Search()
+  route "/deep/place" => Search()
+  route "/away/:from" => Text("Away ${route.from}")
+}

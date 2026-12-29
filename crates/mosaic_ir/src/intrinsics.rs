@@ -243,6 +243,7 @@ const TOTAL: &[&str] = &[
     "time_parse",
     "time_text",
     "times_text",
+    "typing_now",
     "uint16.from",
     "uint32.from",
     "uint64.from",
@@ -273,6 +274,7 @@ const STOPPING: &[&str] = &[
     "list.filled",
     "list.insert",
     "list.remove",
+    "list.sort",
     "panic",
 ];
 
@@ -367,7 +369,9 @@ mod tests {
                     "TestRandom.",
                     "cli.chunk",
                     "cli.finish",
+                    "cli.leave",
                     "cli.put",
+                    "cli.screen",
                     "clock.",
                     "random.",
                     "http.",
@@ -386,6 +390,7 @@ mod tests {
                     "List.map_async",
                     "first_of",
                     "until_holds",
+                    "next_turn",
                     "in_background",
                     "claim",
                 ]
