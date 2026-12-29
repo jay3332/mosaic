@@ -293,6 +293,31 @@ component Wrong {
 }
 
 #[test]
+fn a_scroll_says_how_to_move_it() {
+    let small = workspace(&[(
+        "main.mos",
+        "\
+component Long {
+  Scroll {
+    Column {
+      Text(\"Twice\")
+      Text(\"Twice\")
+      Text(\"Once\")
+      Box(height: 2000px)
+    }
+  }
+}
+",
+    )]);
+    let mut stage = open_one(&small, "Long", &[("size", "300x200")]);
+    let tree = stage.tree().to_string();
+    assert!(tree.contains("with `scroll \"Once\" 300`"), "{tree}");
+    let after = [("size", "300x200"), ("after", "scroll \"Once\" 300")];
+    let tree = open_one(&small, "Long", &after).tree().to_string();
+    assert!(tree.contains("scrolled 300 of"), "{tree}");
+}
+
+#[test]
 fn one_of_several_views_has_a_number() {
     let small = workspace(&[(
         "main.mos",

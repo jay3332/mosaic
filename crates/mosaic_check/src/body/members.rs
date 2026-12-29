@@ -444,6 +444,8 @@ impl<'a> Body<'_, 'a> {
                     ("focus", "set" | "request" | "focus") => Some("to"),
                     ("clock", "wait" | "delay") => Some("sleep"),
                     ("files", "load" | "open") => Some("read"),
+                    // `files.save(text, name: "notes.txt")`: what is written into a path has no name.
+                    ("files", "save") if self.is_given_a_name(name.span) => Some("save_as"),
                     ("files", "save") => Some("write"),
                     ("random", "next" | "random") => Some("float"),
                     _ => None,
@@ -470,6 +472,13 @@ impl<'a> Body<'_, 'a> {
                 Target::Error
             }
         }
+    }
+
+    /// Whether the call behind the name of a function has an argument `name: …` on the same line.
+    fn is_given_a_name(&self, function: Span) -> bool {
+        let text = &self.c.project.sources.file(function.file).text;
+        let line = text[function.end as usize..].lines().next();
+        line.is_some_and(|line| line.starts_with('(') && line.contains("name: "))
     }
 
     /// `window.width`, `window.height`, `window.visible` and `window.active`, where `window` has no other meaning than the service.

@@ -143,6 +143,14 @@ func f() -> Counter? {
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
 >> type.unknown_member 14:10 `down`: `Counter` has no member `down`
 
+## a second value for none
+func a(xs: List<float?>, i: int) -> float = xs.get(i) ?? 0
+func b(x: float?, y: float?) -> float = x ?? y
+func c(xs: List<float?>, i: int) -> float = (xs.get(i) ?? 0) ?? 0
+func d(x: int?) -> float? = none
+func e(x: int?) -> float = d(x ?? 0)
+>> type.optional
+
 ## entries of a map
 struct Page { title: string = "", names: List<string> = [] }
 func f(given: Map<string, Page>, lists: Map<string, List<int>>) -> (Map<string, Page>, Map<string, List<int>>) {
