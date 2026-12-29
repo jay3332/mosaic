@@ -24,8 +24,8 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mosaic_interp::platform::{
-    Answer, Converted, HttpFailure, HttpResponse, OperationId, PictureFailure, Platform, Request, Scheduled, StorageProblem,
-    decode_picture, picture_from, picture_of_values,
+    Answer, Converted, HttpFailure, HttpResponse, OperationId, PictureFailure, Platform, Request,
+    Scheduled, StorageProblem, decode_picture, picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};

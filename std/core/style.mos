@@ -1027,8 +1027,8 @@ export extend image {
   /// is `.too_large`. That is looked up in its head, so before any of it is decoded and before it is made smaller. Four bytes for each of the usual
   /// 67 million are 256 MB. More than 536 million aren't possible.
   ///
-  /// The program goes on meanwhile. In a page the browser decodes, which can make small differences: it may show the part that is there of a JPEG
-  /// whose end is missing, which is `.broken` elsewhere, and it draws the texts in an SVG. Some browsers change pixels a little against tracking,
+  /// The program goes on meanwhile. In a page the browser decodes, which can make small differences: it may give the part that is there of a file
+  /// whose end is missing, as a photo that wasn't copied to its end, which is `.broken` elsewhere. It also draws the texts in an SVG. Some browsers change pixels a little against tracking,
   /// Safari in private windows for example.
   async static func decode(
     data: Bytes,

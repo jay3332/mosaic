@@ -398,9 +398,7 @@ fn read_answer(json: &Json) -> Option<Answer> {
         }),
         "text" => Answer::Text(text(value)),
         "socket" => Answer::Socket(read_socket(value)?),
-        "converted" => {
-            Answer::Converted(read_result(value, read_converted, read_picture_failure)?)
-        }
+        "converted" => Answer::Converted(read_result(value, read_converted, read_picture_failure)?),
         "foreign" => Answer::Foreign(read_result(value, read_value, read_trap)?),
         _ => return None,
     })

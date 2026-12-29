@@ -20,7 +20,8 @@ pub use mosaic_scene::FileEntry;
 pub use memory::{Files, Memory};
 pub(crate) use pictures::enlarged;
 pub use pictures::{
-    Converted, PictureCall, PictureFailure, compare_picture, decode_picture, has_same_picture, picture_from, picture_of_values,
+    Converted, PictureCall, PictureFailure, compare_picture, decode_picture, has_same_picture,
+    picture_from, picture_of_values,
 };
 pub use socket::{SocketCall, SocketNews};
 

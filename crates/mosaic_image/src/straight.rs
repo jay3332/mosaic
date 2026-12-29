@@ -59,7 +59,11 @@ mod tests {
             ((5, 3), 2, (2, 1)),
             ((10_000, 1), 10, (10, 1)),
             ((7, 7), 0, (1, 1)),
-            ((u32::MAX, u32::MAX), u32::MAX - 1, (u32::MAX - 1, u32::MAX - 1)),
+            (
+                (u32::MAX, u32::MAX),
+                u32::MAX - 1,
+                (u32::MAX - 1, u32::MAX - 1),
+            ),
         ] {
             assert_eq!(size_within(size.0, size.1, within), expected, "{size:?}");
         }
