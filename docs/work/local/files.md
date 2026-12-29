@@ -2,7 +2,7 @@
 
 Status: working
 
-Updated: 2026-12-29 06:42 UTC
+Updated: 2026-12-29 16:41 UTC
 
 Paths: `std/core/{services,input,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_rt/src/services/{disk,files,watch}.rs`, `crates/mosaic_js/runtime/src/files.js`, `crates/mosaic_interp/src/platform`, `crates/mosaic_tools/src/run/system`, and all who use `DropItem.file`
 
@@ -19,7 +19,7 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 
 - `crates/mosaic_rt/src/services/disk.rs` does it on a disk, for finished programs and for `mosaic run`, which has the same file as a module.
 - Tests have a disk in memory with folders, sizes and times. `TestFiles([path: data], chosen: [path])` in the library can do the same.
-- Messages for what is gone: `files.list`, `lines`, `read_lines`, `open` and `stream` (`type.unknown_member`), a pattern `.file(name, data)` (`match.payload`, with a fix) and the same as a value (`call.arguments`).
+- Messages for what is gone: `files.list`, `lines`, `read_lines`, `open` and `stream` (`type.unknown_member`), a pattern `.file(name, data)` (`match.payload`) and the same as a value (`call.arguments`).
 
 **Breaking for programs**
 
@@ -36,7 +36,7 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 - *`move`* gives a file its second name before the first one goes, so nobody else can be overwritten. Where a disk has no second names, it looks first and then renames. On another disk it copies to a hidden name, gives that its name, and then removes the old one. If that isn't possible, the copy of a file goes again. The copy of a folder stays, and the message says so.
 - *`copy`* follows a link that it is given, and keeps links in folders. A copy has the time of now, and what was moved has its old time.
 - *Names that aren't UTF-8* have U+FFFD in their path, and the program can still use that path. If two names would be the same, one gets another U+FFFD.
-- *Times in tests* are those of the system of the test, not of a `TestClock`, and folders have none. On pages folders never have one.
+- *Times in tests* are those of the system of the test, not of a `TestClock`, and folders have none. They begin at 0 in `mosaic test` and on pages, and at a moment of 2023 in finished programs. On pages folders never have one.
 - *Only files and folders can be used.* Pipes, sockets and devices are `failed` at once, because opening a pipe could stop all work with files for ever. In a program of the command line, `read` and `read_bytes` take them, as in `tool <(sort a.txt)` and `tool /dev/stdin`. That happens on a thread of its own, for which neither other files nor the end of the program wait.
 - *Unfinished files* have a random name `.mosaic-….new`, and are made only where nothing is, also no link. A copy is made in a folder with such a name that only its owner can look into, and has a random name in there too: where others can write, they could put a folder of their own in the place of the first one, but don't know the second name.
 - *A private file is private from the start.* A copy, and a file that is written again, has its permissions before it has its name. A copied folder has its name for a moment with permissions for its owner alone, and gets its own ones then: a program that is stopped there leaves it like this.
@@ -50,6 +50,7 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 ## How it was tested
 
 - `tool.yml` runs 52452901987 (`6cf2b26cc`) and 52457286150 (`2919775cb`, with the repairs after the review) passed. They only build the command. All that follows was tried on Linux with these commands, so in the interpreter.
+- `try.yml` runs 52473170888 and 52474099667 (`8dc5454ed`) failed. In the first, `mosaic_scene` and `mosaic_tools` passed, and the tests of the runtime of pages in Chromium (`runtime.rs`). What failed is repaired: files in tests of pages asked for a clock that the page didn't have, two fixes led to other mistakes, `examples/files.mos` showed an empty text, the small compiler of the interpreter's tests didn't know `0b`, and a test about packages found its word in the library. In the second, `mosaic_rt` didn't compile.
 - `mosaic test`: `crates/mosaic_interp/tests/library/disk.mos` (7 tests, and what they print is what `disk.txt` says, for the world of a test and for `TestFiles`), `carrying.mos` (11), `darkroom` (4), `commander` (8), `drawing_board` (252), `glow` (137), `jless` (114), `orca` (101), `piano_roll` (298), `puzzles` (131), `sqlime` (85).
 - `docs/guide/check.py`: nothing in the chapters of this part and in the tutorials, and the tests of chapters 10 and 14 and of the tutorial about logs pass.
 - A program with `mosaic run` on a real disk: a part behind 5 GB, a part beyond the end, one of more than 2 GB (refused), a name that isn't UTF-8, links to nothing and to their own folder, a folder into itself (refused), moving a folder with links to another disk, nothing overwritten, and a file that grows while the program waits.
@@ -66,5 +67,7 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 ## For others
 
 - `examples/darkroom.mos` could show a photo of the person's own if something gave a program the pixels of a picture. `files.choose` and `files.read_bytes` give the bytes of the file, and nothing in the library unpacks them.
+- `golden` in `mosaic_check` fails at *views that are carried and nobody takes*, also without this part, as in `whole.yml` run 52466186403 on `local/joined`: `check` and `diagnose` name other targets, because one of them also counts `Line` and `Branch` in `std/ui/lists.mos`.
+- On pages, an empty `Text` tells assistive technology of a text that is only U+200B. The interpreter tells of none. `shows_the_same` finds it.
 - `local/http-bodies`: the length of `ELSEWHERE` in `mosaic_check/src/library.rs` has to count the names of both branches.
 - `docs/guide/check.py` finds something in three places that this part hasn't touched: chapters 8 (line 137) and 16 (line 94) have a program that isn't formatted, and the package in chapter 21 (line 121) has no `mosaic.toml`.
