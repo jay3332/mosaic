@@ -72,8 +72,10 @@ const ROUNDS_TO_NEAREST: u32 = 4467;
 const FROM_ABILITY_TO_MODE: u32 = 5;
 
 /// What stands before the shaders of pictures. The numbers of the device are at binding 0, and the textures from 1 on. They are only read texel by
-/// texel, so there are no samplers. Positions are those of Metal: y goes up.
+/// texel, so there are no samplers. Positions are those of Metal: y goes up. That is what the third number of the target says, which is always -1 here.
+/// Drivers don't know it, so it also gives the 0 that `mosaic_shader` hides factors with.
 const GIVEN: &str = "#version 450
+#define mo_zero() (floatBitsToUint(target.z) ^ 0xbf800000u)
 #define gl_VertexID gl_VertexIndex
 layout(set = 0, binding = 0) uniform Numbers { vec4 target; vec4 u[16]; };
 layout(set = 0, binding = 1) uniform texture2D t0;

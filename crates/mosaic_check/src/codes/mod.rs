@@ -17,6 +17,7 @@ mod languages;
 mod lending;
 mod operators;
 mod packages;
+mod space;
 mod statements;
 mod stops;
 mod style;
@@ -61,6 +62,7 @@ const AREAS: &[&[Entry]] = &[
     languages::ENTRIES,
     operators::ENTRIES,
     packages::ENTRIES,
+    space::ENTRIES,
     statements::ENTRIES,
     style::ENTRIES,
     syntax::ENTRIES,

@@ -265,7 +265,8 @@ impl<'p> Arena<'p> {
             return Err("it isn't known whether a view is there".into());
         }
         let shown = match &node.content {
-            Content::Nothing => Shown::Nothing,
+            // Layout knows by its kind how large a scene is.
+            Content::Nothing | Content::Scene => Shown::Nothing,
             Content::Text(text) | Content::Field(text, _) => Shown::Text(paragraph(text)?),
             Content::Image {
                 loaded,

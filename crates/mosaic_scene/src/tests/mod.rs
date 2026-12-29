@@ -23,6 +23,8 @@ mod random;
 mod ruler;
 mod scrolling;
 mod seams;
+#[cfg(feature = "space")]
+mod space;
 mod sprites;
 mod styles;
 mod torture;

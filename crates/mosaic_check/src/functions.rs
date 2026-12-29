@@ -203,7 +203,7 @@ impl<'a> Checker<'a> {
             self.names_here(name.span, module, Wanted::Need);
             let what = match self.need(module, name.name) {
                 None => {
-                    self.unknown_name(*name, module, Wanted::Need, &[]);
+                    self.unknown_name(*name, module, Wanted::Need, &[], None);
                     Needed::Error
                 }
                 Some(entry) => {

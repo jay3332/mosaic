@@ -157,6 +157,7 @@ impl<'a> Views<'a> {
                     scene::Place::Away => Spot::Away,
                     scene::Place::Closed => Spot::Closed,
                     scene::Place::None => Spot::None,
+                    scene::Place::Space => Spot::Space,
                 },
                 pad: line.pad,
                 gap: line.gap,

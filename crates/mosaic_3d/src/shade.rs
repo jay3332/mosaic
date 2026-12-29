@@ -33,6 +33,22 @@ pub(crate) struct Surface {
     pub open: f32,
 }
 
+impl Surface {
+    /// The same, but of white paper.
+    pub fn as_paper(self) -> Self {
+        Self {
+            normal: self.smooth_normal,
+            color: Vec3::ONE,
+            roughness: 1.0,
+            metal: 0.0,
+            reflection: 0.0,
+            coat: 0.0,
+            open: 1.0,
+            ..self
+        }
+    }
+}
+
 /// What can be computed before the lights are known, for one layer of microfacets.
 #[derive(Clone, Copy)]
 struct Layer {
@@ -66,7 +82,8 @@ pub(crate) struct Lamp {
     pub light: [f32; 4],
     /// The direction in which it shines, and what is added to that factor.
     pub to: [f32; 4],
-    /// The direction to the right with half the width as length, and half the height, for a rectangle.
+    /// The direction to the right with half the width as length, and half the height, for a rectangle. For a point, the first
+    /// one is 1 if it is as strong at every distance.
     pub right: [f32; 4],
 }
 
@@ -312,7 +329,12 @@ impl Shader {
             let cone = (l.dot(-xyz(lamp.to)) * lamp.light[3] + lamp.to[3]).clamp(0.0, 1.0);
             size /= d2.sqrt();
             // Within the light itself it isn't brighter than at its surface.
-            light *= window * cone * cone / d2.max(lamp.kind[3] * lamp.kind[3]);
+            let falls = if lamp.right[0] != 0.0 {
+                1.0
+            } else {
+                d2.max(lamp.kind[3] * lamp.kind[3])
+            };
+            light *= window * cone * cone / falls;
         }
         if light == Vec3::ZERO {
             return Shine::default();

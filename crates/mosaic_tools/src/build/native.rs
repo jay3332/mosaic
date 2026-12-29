@@ -20,7 +20,7 @@ use mosaic_rt::notices::Notice;
 use super::about::about;
 use super::folder::Folder;
 use super::native_fonts::{How as Fonts, native_files};
-use super::{Content, Options, Said, level, parts};
+use super::{Content, Options, Said, level, parts, scene_in};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
 use crate::fonts::{Fonts as OfPackage, Shown};
@@ -42,6 +42,18 @@ pub fn build(
     };
     // Neither has fonts of its own.
     let in_terminal = target == "terminal" || app.is_command;
+    let only = MonoOptions {
+        target: Some(Symbol::new(target)),
+        ..MonoOptions::app()
+    };
+    let what = if in_terminal {
+        "programs in a terminal"
+    } else {
+        "native programs"
+    };
+    if let Some(found) = scene_in(&checked.program, &only, what) {
+        return Ok(Err(vec![found]));
+    }
     let cache = Loader::default().cache.join("build");
     let optimize = options.optimize.as_deref().map_or(app.optimize, level);
     let shown = if in_terminal || options.develop {

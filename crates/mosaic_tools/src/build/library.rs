@@ -10,11 +10,13 @@ use mosaic_c::whole::{self, Front, Whole};
 use mosaic_c::{Exports, Linked, Options as How, Target};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
+use mosaic_ir::Program;
+use mosaic_ir::mono::MonoOptions;
 
 use super::folder::Folder;
 use super::native::{NOTICES, Ready, links, notices, runtime, take_along, unwritable, wrong};
 use super::native_fonts::{How as Fonts, native_files};
-use super::{Content, Options, Said, level};
+use super::{Content, Options, Said, level, scene_in};
 use crate::answer::Failure;
 use crate::workspace::{Workspace, check_all};
 
@@ -32,8 +34,21 @@ pub fn build(
             workspace.name()
         );
         return Err(Failure::usage(message).hint(
-            "Write `export` in front of a component or a function. It can't have type parameters, and a function can't be `async` or use services.",
+            "Write `export` in front of a component or a function. It can't have type parameters, a component can't be a thing in space, and a function can't be `async` or use services.",
         ));
+    }
+    // It has nothing of what the app shows.
+    let alone = Program {
+        app: None,
+        ..checked.program.clone()
+    };
+    let paths = found.components.iter().map(|comp| alone.comps[*comp].path);
+    let only = MonoOptions {
+        roots: paths.collect(),
+        ..MonoOptions::app()
+    };
+    if let Some(found) = scene_in(&alone, &only, "libraries") {
+        return Ok(Err(vec![found]));
     }
     let name = name_in_c(&workspace.name());
     let exports = Exports {

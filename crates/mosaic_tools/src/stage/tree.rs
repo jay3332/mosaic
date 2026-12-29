@@ -280,6 +280,7 @@ fn line_of(view: &View) -> Line {
             Spot::Away => Place::Away,
             Spot::Closed => Place::Closed,
             Spot::None => Place::None,
+            Spot::Space => Place::Space,
         },
         pad: view.pad,
         gap: view.gap,

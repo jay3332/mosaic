@@ -639,6 +639,51 @@ fn takes_scripts_of_packages_along() {
     assert!(ran.err.contains("`./../kit/src/say.js`"), "{}", ran.err);
 }
 
+/// Nothing is built that would show an empty box in the place of a scene.
+#[test]
+fn says_what_cant_show_things_in_space() {
+    let scene = "Scene3D(\"A ball\") { Mesh(.sphere(1)) }";
+    let app = APP.replace("\"Hello\"\n", &format!("{scene}\n"));
+    let folder = Folder::package(&format!("import scene3d.{{Mesh, Scene3D}}\n\n{app}"));
+    for (target, what) in [
+        ("web", "programs for the web"),
+        ("terminal", "programs in a terminal"),
+    ] {
+        let ran = folder.run(&["build", "-t", target]);
+        assert_eq!(ran.code, Some(1), "{}", ran.err);
+        let message = format!("error[program.unsupported]: {what} can't show things in space yet");
+        assert!(ran.out.contains(&message), "{}", ran.out);
+        assert!(ran.out.contains("src/main.mos:10:5"), "{}", ran.out);
+        assert!(!folder.path().join("dist").join(target).exists());
+    }
+    // Where nobody shows the scene, nothing is wrong.
+    folder.write(
+        "src/main.mos",
+        format!("import scene3d.{{Mesh, Scene3D}}\n\n{APP}component Ball {{\n  {scene}\n}}\n"),
+    );
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+}
+
+#[test]
+fn libraries_have_nothing_in_space() {
+    let ball = "export component Ball {\n  Mesh(.sphere(1))\n}\n";
+    let folder = Folder::package(&format!("import scene3d.{{Mesh}}\n\n{ball}"));
+    let ran = folder.run(&["build", "--lib"]);
+    assert_eq!(ran.code, Some(2), "{}{}", ran.out, ran.err);
+    assert!(ran.err.contains("exports nothing"), "{}", ran.err);
+    let shown = "export component Shown {\n  Scene3D(\"A ball\") { Ball() }\n}\n";
+    folder.write(
+        "src/main.mos",
+        format!("import scene3d.{{Mesh, Scene3D}}\n\n{ball}{shown}"),
+    );
+    let ran = folder.run(&["build", "--lib"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    let message = "error[program.unsupported]: libraries can't show things in space yet";
+    assert!(ran.out.contains(message), "{}", ran.out);
+    assert!(ran.out.contains("src/main.mos:7:3"), "{}", ran.out);
+}
+
 const LIBRARY: &str = "\
 export component Counter {
   property step: int = 1
@@ -760,6 +805,8 @@ fn makes_files_for_a_device() {
     let folder = Folder::package(&APP.replace("web, terminal", "device"));
     let text = folder.run(&["build", "--target", "device"]).ended(0);
     assert!(text.starts_with("device dist/device\n"), "{text}");
+    assert!(text.contains("\n  Memory: about "), "{text}");
+    assert!(text.contains("kB, measured on this computer"), "{text}");
     for path in ["program/assets.c", "device/board.h", "device/paint.c"] {
         assert!(!folder.read(&format!("dist/device/{path}")).is_empty());
     }
