@@ -1,0 +1,41 @@
+//! What is behind parts of a text, on each of their lines. The letters are clear, because every browser smooths them in its own way.
+
+component Press {
+  property name: string
+  event click()
+  Box(id: name, label: name, width: 30px, height: 20px, on click)
+}
+
+const ground = gradient([#cc0000, #0000cc], angle: 90deg)
+
+export component App {
+  state other = false
+  state longer = false
+  Column(pad: 10px, gap: 12px, align: .start, background: #ffffff) {
+    Row {
+      Press("other", on click => other = !other)
+      Press("longer", on click => longer = !longer)
+    }
+    Text(width: 180px, color: #00000000) {
+      "The road to "
+      Span("the old lighthouse on the island", background: if other { #00aa00 } else { #0000cc })
+      " is open from May on."
+    }
+    // Each line has its own corners, and its own gradient.
+    Text(width: 150px, color: #00000000) {
+      if longer { "Now " }
+      Span("words that go on over two lines", background: ground, radius: 6px)
+      " and more"
+    }
+    // It is as high as its own font, and goes up with it.
+    Text(color: #00000000, font: font.body.with(size: 24px, line: 40px)) {
+      "m"
+      Span("2", background: #cc0000, font: font.small, raise: if other { 12px } else { 0px })
+      Span(" of cloth", background: #00aa0080)
+    }
+  }
+}
+
+app Marks {
+  window Main(title: "Marks", width: 260px, height: 260px) { App() }
+}

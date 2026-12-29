@@ -7,13 +7,17 @@ use mosaic_ir::{CompId, ExprKind};
 use super::{Count, Plan, What};
 
 /// What says how large a view is.
-const SIZES: [PropId; 6] = [
+const SIZES: [PropId; 10] = [
     PropId::Width,
     PropId::Height,
     PropId::MinWidth,
+    PropId::MinWidthSize,
     PropId::MaxWidth,
+    PropId::MaxWidthSize,
     PropId::MinHeight,
+    PropId::MinHeightSize,
     PropId::MaxHeight,
+    PropId::MaxHeightSize,
 ];
 
 impl Plan<'_> {

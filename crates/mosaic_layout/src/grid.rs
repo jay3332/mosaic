@@ -4,7 +4,7 @@ use mosaic_abi::{Align, Extent};
 
 use crate::{
     Layout, LayoutStyle, Rect, SLACK, Tracks, Tree, Widths,
-    child::{Child, inside},
+    child::{Child, Within, inside},
     tree::{Flags, if_so, length},
     wants::{Main, Model, Place, Tall, align_of, sideways_in_grid},
 };
@@ -284,7 +284,7 @@ impl<I: Copy + Eq> Layout<I> {
                 } else {
                     let given = match child.wants.x() {
                         Extent::Px(_) => least,
-                        _ => child.limits_x().0.max(child.frame_x()),
+                        _ => child.limits_x(Within::Nothing).0.max(child.frame_x()),
                     };
                     self.spanning.push(Spanning {
                         first,
@@ -402,7 +402,7 @@ impl<I: Copy + Eq> Layout<I> {
             } else {
                 let given = match child.wants.y() {
                     Tall::Px(_) => need,
-                    _ => child.limits_y().0.max(child.frame_y()) + shift,
+                    _ => child.limits_y(f32::NAN).0.max(child.frame_y()) + shift,
                 };
                 self.spanning.push(Spanning {
                     first,

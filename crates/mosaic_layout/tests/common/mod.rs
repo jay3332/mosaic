@@ -5,7 +5,7 @@ use std::cell::RefCell;
 
 use mosaic_abi::{Align, Axis, Extent, Justify, NodeKind};
 use mosaic_layout::{
-    Children, Edges, Layout, LayoutStyle, Lines, NodeCache, Rect, SLACK, Size, Tracks, Tree,
+    Children, Edges, Layout, LayoutStyle, Limit, Lines, NodeCache, Rect, SLACK, Size, Tracks, Tree,
     UNLIMITED, Widths,
 };
 
@@ -470,16 +470,16 @@ pub fn random_style(rng: &mut Rng, kind: NodeKind) -> LayoutStyle {
         style.fill = rng.pick(&[1.0, 1.0, 2.0, 0.5]);
     }
     if rng.chance(8) {
-        style.min_width = rng.from(0, 150);
+        style.min_width = Limit::px(rng.from(0, 150));
     }
     if rng.chance(8) {
-        style.max_width = rng.from(10, 250);
+        style.max_width = Limit::px(rng.from(10, 250));
     }
     if rng.chance(8) {
-        style.min_height = rng.from(0, 100);
+        style.min_height = Limit::px(rng.from(0, 100));
     }
     if rng.chance(8) {
-        style.max_height = rng.from(10, 150);
+        style.max_height = Limit::px(rng.from(10, 150));
     }
     if rng.chance(6) {
         style.aspect = rng.pick(&[1.0, 2.0, 0.5, 1.5]);
@@ -651,6 +651,32 @@ pub fn random_tree(seed: u64, choices: Choices) -> Arena {
         }
     }
     arena
+}
+
+/// A limit that isn't a length.
+pub fn random_part(rng: &mut Rng) -> Limit {
+    match rng.below(5) {
+        0 | 1 => Limit::HUG,
+        _ => Limit::part(rng.pick(&[0.0, 0.25, 0.5, 0.8, 1.0, 1.0, 1.5])),
+    }
+}
+
+/// Gives some views of a tree limits that aren't lengths.
+pub fn add_parts(arena: &mut Arena, seed: u64) {
+    let mut rng = Rng(seed ^ 0x9A_27);
+    for node in &mut arena.nodes {
+        let style = &mut node.style;
+        for limit in [
+            &mut style.min_width,
+            &mut style.max_width,
+            &mut style.min_height,
+            &mut style.max_height,
+        ] {
+            if rng.chance(9) {
+                *limit = random_part(&mut rng);
+            }
+        }
+    }
 }
 
 /// The same tree, but some of its views go by their own size, and some pictures aren't there yet.

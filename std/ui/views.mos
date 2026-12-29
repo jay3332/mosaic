@@ -404,7 +404,11 @@ export intrinsic component Text {
   property selectable: bool = false
 }
 
-/// Part of a `Text` with its own color, font or link.
+/// Part of a `Text` with its own color, font, background or link.
+///
+/// ```
+/// Text { "The "; Span("lighthouse", background: color.selection, radius: 2px); " is open." }
+/// ```
 export intrinsic component Span {
   /// What this part says.
   property text: Words

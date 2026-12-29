@@ -962,7 +962,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
     **Keys without a focus that begin where it was last** ([19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for)) (small): missing in the scene and on pages. A command in a row isn't heard any more once the thing with the focus in that row is gone, until somebody goes into a row again.
 16. **Saying something that isn't on the screen** (small): built, `window.announce(text)` ([report](../work/local/announce.md)).
 17. **Full screen, and keeping the screen awake** (small): built, `window.set_full_screen(on)` with `window.full_screen`, and `window.keep_awake()` ([report](../work/local/announce.md)).
-18. **Marks in text** (medium): `background` for a `Span`, and colored parts in a `TextInput` that don't change widths, for code, links and spelling. A colored copy behind a `<textarea>` breaks lines elsewhere (tried).
+18. **Marks in text** (medium): `background` and `radius` for a `Span` are built. Missing are colored parts in a `TextInput` that don't change widths, for code, links and spelling. A colored copy behind a `<textarea>` breaks lines elsewhere (tried).
 19. **High contrast** (small): the shell knows it, the `Base` theme should follow.
 20. **Programs for the command line** (small): built ([guide](../guide/21-command-line.md)).
 21. **More controls** (large, one at a time): all of them are built, `PullToRefresh`, `AmountField`, `CodeField`, menus at the pointer (`Menu(at_pointer: true)`), `Submenu`, `ChipField`, `DateRangeField`, `ColorField`, `Carousel`, `SwipeRow`, and `main_places` of a `SidebarLayout`, a bar at the bottom for phones.

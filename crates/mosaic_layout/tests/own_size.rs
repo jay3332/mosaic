@@ -2,7 +2,7 @@
 
 use mosaic_abi::NodeKind::{self, *};
 use mosaic_abi::{Align, Extent};
-use mosaic_layout::{Edges, Layout, LayoutStyle, Rect, Size};
+use mosaic_layout::{Edges, Layout, LayoutStyle, Limit, Rect, Size};
 
 mod common;
 use common::{Arena, Choices, Rng, random_node, random_tree_by_size, random_words};
@@ -100,7 +100,7 @@ fn nothing_gives_it_a_width_where_its_parent_hugs() {
     arena.style_mut(view).pad = Edges::all(5.0);
     arena.style_mut(view).border = Edges::all(1.0);
     assert_eq!(widths(&arena, [0, view]), [12.0, 12.0]);
-    arena.style_mut(view).min_width = 50.0;
+    arena.style_mut(view).min_width = Limit::px(50.0);
     assert_eq!(widths(&arena, [0, view]), [50.0, 50.0]);
     arena.add(Some(0), Box, px(80.0, 10.0));
     assert_eq!(widths(&arena, [0, view]), [80.0, 80.0]);
@@ -169,7 +169,7 @@ fn no_ratio_makes_a_width_of_a_height() {
         0,
         LayoutStyle {
             aspect: 2.0,
-            min_height: 300.0,
+            min_height: Limit::px(300.0),
             ..wide()
         },
     );
@@ -229,7 +229,7 @@ fn it_takes_the_height_that_there_is() {
     // It leaves its place to what needs it, down to its own limits.
     arena.style_mut(below).height = Extent::Px(500.0);
     assert_eq!(heights(&arena, [view]), [0.0]);
-    arena.style_mut(view).min_height = 30.0;
+    arena.style_mut(view).min_height = Limit::px(30.0);
     assert_eq!(heights(&arena, [view]), [30.0]);
     // In a scroll, that is the part that shows.
     let mut arena = root(Scroll, high());

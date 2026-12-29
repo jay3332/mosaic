@@ -75,10 +75,10 @@ pub fn values(node: &Node) -> Vec<(PropId, Expr)> {
         }
     }
     let numbers = [
-        (P::MinWidth, style.min_width),
-        (P::MaxWidth, style.max_width),
-        (P::MinHeight, style.min_height),
-        (P::MaxHeight, style.max_height),
+        (P::MinWidth, style.min_width.length()),
+        (P::MaxWidth, style.max_width.length()),
+        (P::MinHeight, style.min_height.length()),
+        (P::MaxHeight, style.max_height.length()),
         (P::LineGap, style.line_gap),
     ];
     out.extend(
@@ -87,6 +87,22 @@ pub fn values(node: &Node) -> Vec<(PropId, Expr)> {
             .filter(|(_, v)| !v.is_nan())
             .map(|(prop, v)| (prop, float(v.into()))),
     );
+    // What isn't a length is written down twice, as the checker does it.
+    let others = [
+        (P::MinWidth, P::MinWidthSize, style.min_width),
+        (P::MaxWidth, P::MaxWidthSize, style.max_width),
+        (P::MinHeight, P::MinHeightSize, style.min_height),
+        (P::MaxHeight, P::MaxHeightSize, style.max_height),
+    ];
+    for (number, size, limit) in others {
+        let whole = match limit.as_part() {
+            _ if limit.is_hug() => Extent::Hug,
+            Some(part) => Extent::Ratio(part),
+            None => continue,
+        };
+        out.push((number, float(f64::NAN)));
+        out.push((size, extent(whole)));
+    }
     let numbers = [
         (P::Fill, style.fill),
         (P::Aspect, style.aspect),

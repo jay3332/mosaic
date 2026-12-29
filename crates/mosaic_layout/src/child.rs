@@ -19,6 +19,17 @@ pub(crate) struct Child<'a, T: Tree> {
     flags: Flags,
 }
 
+/// What there is for a node where its width is limited. Percentages are only a part of a space, and content is as wide as there is room for it.
+#[derive(Clone, Copy)]
+pub(crate) enum Within {
+    /// It counts how narrow the node can be.
+    Nothing,
+    /// It counts how wide it would like to be.
+    Unlimited,
+    /// It gets its width in this space.
+    Space(f32),
+}
+
 /// The nodes that take part in the layout of `id`, which knows its content widths.
 #[inline]
 pub(crate) fn inside<T: Tree>(tree: &T, id: T::Id) -> impl Iterator<Item = Child<'_, T>> + Clone {
@@ -204,7 +215,7 @@ impl<'a, T: Tree> Child<'a, T> {
                 self.height_asked()
             };
             if let (Extent::Px(v), true) = (height, own_width) {
-                x = Extent::Px(self.width_for(self.limit_height(length(v))));
+                x = Extent::Px(self.width_for(self.limit_height_by_lengths(length(v))));
             }
             if matches!(y, Extent::Auto | Extent::Hug) {
                 tall = Tall::ByWidth;
@@ -223,7 +234,7 @@ impl<'a, T: Tree> Child<'a, T> {
             && match x {
                 Extent::Ratio(_) => true,
                 Extent::Fill(_) if main != Main::Horizontal => true,
-                _ => style.max_width.is_nan(),
+                _ => style.max_width.length().is_nan(),
             };
         Wants::new(x, tall, covers, yields)
     }
@@ -254,58 +265,93 @@ impl<'a, T: Tree> Child<'a, T> {
 
     /// `min_width` and `max_width`, or NaN.
     #[inline]
-    pub fn limits_x(&self) -> (f32, f32) {
+    pub fn limits_x(&self, within: Within) -> (f32, f32) {
         if self.is_free() {
             (f32::NAN, f32::NAN)
         } else {
             let style = self.style();
-            (limit(style.min_width), limit(style.max_width))
+            let (space, room) = match within {
+                Within::Nothing => (f32::NAN, 0.0),
+                Within::Unlimited => (f32::NAN, UNLIMITED),
+                Within::Space(space) => (space, space),
+            };
+            let content = || {
+                let widths = self.content_widths();
+                at_most(widths.natural, at_least(room, widths.least))
+            };
+            (
+                style.min_width.resolve(space, content),
+                style.max_width.resolve(space, content),
+            )
         }
     }
 
-    /// `min_height` and `max_height`, or NaN.
+    /// `min_height` and `max_height`, or NaN. `space` is what percentages are a part of, or NaN where they don't count. The width of the node has
+    /// to be known.
     #[inline]
-    pub fn limits_y(&self) -> (f32, f32) {
+    pub fn limits_y(&self, space: f32) -> (f32, f32) {
         if self.is_free() {
             (f32::NAN, f32::NAN)
         } else {
             let style = self.style();
-            (limit(style.min_height), limit(style.max_height))
+            let content = || self.content_height();
+            (
+                style.min_height.resolve(space, content),
+                style.max_height.resolve(space, content),
+            )
         }
+    }
+
+    /// The same as far as they are lengths. A ratio only goes by those.
+    #[inline]
+    pub fn lengths_y(&self) -> (f32, f32) {
+        if self.is_free() {
+            (f32::NAN, f32::NAN)
+        } else {
+            let style = self.style();
+            (style.min_height.length(), style.max_height.length())
+        }
+    }
+
+    fn limit_height_by_lengths(&self, h: f32) -> f32 {
+        self.between(h, self.lengths_y())
     }
 
     /// Limits a width, border and padding included. A minimum beats a maximum.
     #[inline]
-    pub fn limit_width(&self, w: f32) -> f32 {
+    pub fn limit_width(&self, w: f32, within: Within) -> f32 {
         if self.has(Flags::PLAIN) {
             at_most(w, UNLIMITED)
         } else {
-            self.limit_width_by_style(w)
+            self.limit_width_by_style(w, within)
         }
     }
 
     #[inline(never)]
-    fn limit_width_by_style(&self, w: f32) -> f32 {
-        let (min, max) = self.limits_x();
+    fn limit_width_by_style(&self, w: f32, within: Within) -> f32 {
+        let (min, max) = self.limits_x(within);
         at_least(
             at_least(at_most(at_most(w, max), UNLIMITED), min),
             self.frame_x(),
         )
     }
 
-    /// Limits a height, border and padding included. A minimum beats a maximum.
+    /// Limits a height, border and padding included. A minimum beats a maximum. For `space` see [`Self::limits_y`].
     #[inline]
-    pub fn limit_height(&self, h: f32) -> f32 {
+    pub fn limit_height(&self, h: f32, space: f32) -> f32 {
         if self.has(Flags::PLAIN) {
             at_most(h, UNLIMITED)
         } else {
-            self.limit_height_by_style(h)
+            self.limit_height_by_style(h, space)
         }
     }
 
     #[inline(never)]
-    fn limit_height_by_style(&self, h: f32) -> f32 {
-        let (min, max) = self.limits_y();
+    fn limit_height_by_style(&self, h: f32, space: f32) -> f32 {
+        self.between(h, self.limits_y(space))
+    }
+
+    fn between(&self, h: f32, (min, max): (f32, f32)) -> f32 {
         at_least(
             at_least(at_most(at_most(h, max), UNLIMITED), min),
             self.frame_y(),
@@ -371,7 +417,7 @@ impl<'a, T: Tree> Child<'a, T> {
         }
         let mut w = self.cache.widths.get();
         if self.has(Flags::IMAGE.and(Flags::RATIO)) && matches!(self.wants.y(), Tall::Px(_)) {
-            w.natural = self.width_for(self.own_height());
+            w.natural = self.width_for(self.height_by_lengths());
         }
         if self.is_picture() && !self.wants.yields() {
             w.least = w.natural;
@@ -380,7 +426,7 @@ impl<'a, T: Tree> Child<'a, T> {
             return w;
         }
         // Limits of the height are limits of the width, so that the ratio survives them. Border and padding are such a limit too.
-        let (min_height, max_height) = self.limits_y();
+        let (min_height, max_height) = self.lengths_y();
         let mut most = UNLIMITED;
         if !max_height.is_nan() {
             most = self.width_for(max_height);
@@ -416,8 +462,8 @@ impl<'a, T: Tree> Child<'a, T> {
             _ => self.content_widths(),
         };
         Widths {
-            natural: self.limit_width(w.natural),
-            least: self.limit_width(w.least),
+            natural: self.limit_width(w.natural, Within::Unlimited),
+            least: self.limit_width(w.least, Within::Nothing),
         }
     }
 
@@ -427,10 +473,10 @@ impl<'a, T: Tree> Child<'a, T> {
     pub fn least_in_cell(&self, adds: Widths) -> f32 {
         if self.is_free() {
             adds.least
-        } else if self.is_picture() || !self.style().min_width.is_nan() {
+        } else if self.is_picture() || self.style().min_width.is_set() {
             match self.wants.x() {
                 Extent::Px(_) => adds.least,
-                _ => self.limits_x().0.max(self.frame_x()),
+                _ => self.limits_x(Within::Nothing).0.max(self.frame_x()),
             }
         } else {
             adds.least
@@ -462,19 +508,34 @@ impl<'a, T: Tree> Child<'a, T> {
     /// Height of the node when nothing around it has a say.
     #[inline]
     pub fn own_height(&self) -> f32 {
+        self.own_height_in(f32::NAN)
+    }
+
+    /// The same where a percentage that limits it is a part of this, unless that is NaN.
+    #[inline]
+    pub fn own_height_in(&self, space: f32) -> f32 {
         if self.is_free() && self.wants.hugs_height() {
             self.cache.natural_height.get()
         } else {
-            self.own_height_by_style()
+            self.own_height_by_style(space)
         }
     }
 
     #[inline(never)]
-    fn own_height_by_style(&self) -> f32 {
-        self.limit_height(match self.wants.y() {
+    fn own_height_by_style(&self, space: f32) -> f32 {
+        let height = match self.wants.y() {
             Tall::Px(v) => v,
             _ => self.content_height(),
-        })
+        };
+        self.limit_height(height, space)
+    }
+
+    /// The same for an `Image` with a height in px, as far as its width goes by that. This is before the width is known.
+    fn height_by_lengths(&self) -> f32 {
+        match self.wants.y() {
+            Tall::Px(v) => self.limit_height_by_lengths(v),
+            _ => self.frame_y(),
+        }
     }
 
     /// Width of the node when it doesn't share its line: in a column, or in a cell.
@@ -503,7 +564,7 @@ impl<'a, T: Tree> Child<'a, T> {
                 at_most(w.natural, at_least(space, w.least))
             }
         };
-        self.limit_width(width)
+        self.limit_width(width, Within::Space(space))
     }
 
     /// `align_self`, or else the `align` of the parent.
@@ -554,7 +615,7 @@ impl<'a, T: Tree> Child<'a, T> {
         self.has(Flags::HOLDS_SCROLL)
             && self.wants.y() == Tall::Auto
             && self.style().align_self.is_none()
-            && self.style().max_height.is_nan()
+            && !self.style().max_height.is_set()
     }
 
     /// Can be less high than its content where its parent says so.
@@ -584,10 +645,9 @@ impl<'a, T: Tree> Child<'a, T> {
     /// What it adds to the widths of a `Box` that it fills, where something else says how wide that is.
     #[inline]
     pub fn narrowest(&self) -> Widths {
-        let width = self.limit_width(0.0);
         Widths {
-            natural: width,
-            least: width,
+            natural: self.limit_width(0.0, Within::Unlimited),
+            least: self.limit_width(0.0, Within::Nothing),
         }
     }
 }
@@ -646,10 +706,4 @@ impl Rooms {
             }
         }
     }
-}
-
-/// A limit that is set, as a length, or NaN.
-#[inline]
-fn limit(v: f32) -> f32 {
-    if v.is_nan() { v } else { length(v) }
 }

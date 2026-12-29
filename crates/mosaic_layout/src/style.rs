@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use mosaic_abi::{Align, Axis, Extent, Justify, NodeKind, Sticky};
 
-use crate::tree::length;
+use crate::{Limit, tree::length};
 
 /// Lengths along the four edges of a box. `start` and `end` follow the writing direction.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -91,14 +91,14 @@ pub struct LayoutStyle {
     pub width: Extent,
     /// Height.
     pub height: Extent,
-    /// Least width; NaN is unset. When set, it also replaces the least content width as the limit for shrinking.
-    pub min_width: f32,
-    /// Greatest width; NaN is unset.
-    pub max_width: f32,
-    /// Least height; NaN is unset.
-    pub min_height: f32,
-    /// Greatest height; NaN is unset.
-    pub max_height: f32,
+    /// Least width. When set, it also replaces the least content width as the limit for shrinking.
+    pub min_width: Limit,
+    /// Greatest width.
+    pub max_width: Limit,
+    /// Least height.
+    pub min_height: Limit,
+    /// Greatest height.
+    pub max_height: Limit,
     /// Weight for filling the parent's main axis; 0 or NaN is off.
     pub fill: f32,
     /// Width divided by height; 0 or NaN is unset.
@@ -145,10 +145,10 @@ impl Default for LayoutStyle {
         Self {
             width: Extent::Auto,
             height: Extent::Auto,
-            min_width: f32::NAN,
-            max_width: f32::NAN,
-            min_height: f32::NAN,
-            max_height: f32::NAN,
+            min_width: Limit::NONE,
+            max_width: Limit::NONE,
+            min_height: Limit::NONE,
+            max_height: Limit::NONE,
             fill: 0.0,
             aspect: 0.0,
             pad: Edges::ZERO,
@@ -240,7 +240,7 @@ impl LayoutStyle {
             self.min_height,
             self.max_height,
         ];
-        limits.iter().fold(true, |all, v| all & v.is_nan()) & self.align_self.is_none()
+        limits.iter().fold(true, |all, v| all & !v.is_set()) & self.align_self.is_none()
     }
 
     /// Has no border and no padding.
@@ -274,6 +274,14 @@ impl LayoutStyle {
             NodeKind::Scroll => self.axis != Axis::Horizontal,
             _ => false,
         };
+        let limit = |limit: Limit, size: &dyn Fn(f32) -> f32| {
+            let length = limit.length();
+            if length.is_nan() {
+                limit
+            } else {
+                Limit::px(size(length))
+            }
+        };
         let extent = |e: Extent, size: &dyn Fn(f32) -> f32| match e {
             Extent::Px(v) => Extent::Px(size(v)),
             other => other,
@@ -281,10 +289,10 @@ impl LayoutStyle {
         Self {
             width: extent(self.width, &size_x),
             height: extent(self.height, &size_y),
-            min_width: size_x(self.min_width),
-            max_width: size_x(self.max_width),
-            min_height: size_y(self.min_height),
-            max_height: size_y(self.max_height),
+            min_width: limit(self.min_width, &size_x),
+            max_width: limit(self.max_width, &size_x),
+            min_height: limit(self.min_height, &size_y),
+            max_height: limit(self.max_height, &size_y),
             pad: self.pad.map(space_x, space_y),
             loose: space_y(self.loose),
             border: self.border.map(size_x, size_y),
