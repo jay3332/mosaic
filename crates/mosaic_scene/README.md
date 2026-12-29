@@ -85,6 +85,8 @@ What pointers and keys do, by the rules in chapter 13 of the specification. `mod
 | `after_layout()` | `frame`, step 2.4, up to 3 times | Hover, the focus and `pressed` may have to change without input, and long presses are due |
 | `next()` | end of `frame` | When something happens without input: long presses, hints, bars that fade |
 | `wants_focus(ix)` | `restyle.rs`, for a new view with `autofocus` | `after_layout` gives it the focus if nobody else asked for it, or the first view inside that can have it |
+| `room_in(ix)`, `out_of_layout()` | `frame`, `update_staying` | The box that a list has at the place of what is carried, and the item that it is laid out without |
+| `places_moved()`, `land()` | `frame`, after layouts, and at the end | The places have to be found again; what was let go moves to its box |
 | `held_children(ix)` | `lazy.rs` | Items that stay though they are out of sight, since the focus, a press, a gesture or the start of a drag is in them |
 | `layer_is_open(ix)` | `layer.rs`, while layers are placed | Whether a `hover_only` layer is shown. `layers_stale` is set when the answer changes |
 | `update_bars()` | `frame`, before `present` | How bars look now, and what has to be painted for that |
@@ -97,6 +99,8 @@ What pointers and keys do, by the rules in chapter 13 of the specification. `mod
 
 **`pressed`, `hovered` and `focused`** are found again from the presses, the pointer and the focus whenever something may be different. `set_state` does nothing if the state is the same. Hover stays as it is while a press is claimed.
 
+**Carrying** (`carry.rs`): `press.rs` says which view is picked up and where the pointer is, and `update_carry` does the rest after every input and layout. The item has a `Lift` then, stays in the tree of the program, and is painted, hit and laid out apart from it (`Node::is_apart`). Where it can go is found with `Scene::at_rest_with`, in a layout without any of that. The *room* is a node that is in no list of the program, only in what `Children::staying` gives to layout. The program is asked with `Host::drop_items`, `may_drop` and `dropped`, and told with `EventData::Carried`.
+
 **The focus** (`focus.rs`) is a chain too. `known` has the layers that were there when it was last looked, and `entered` what had the focus before it went into which layer. When the view with the focus goes away, `Place` keeps where in the tree it was, so that Tab goes on from there. With a finger, the focus moves when it is lifted or held, not when it touches, since the keyboard of a phone would come up whenever someone scrolls a form.
 
 **A key that is held** (`keys.rs`) is remembered for each view with a handler for `key_up` that has used it, as the key was then. After every input and every layout `check_keys` lets go of those whose view keys no longer get to. Where nobody tells when a key goes up, whoever sends input sends `KeyUp` right after `Key`.
@@ -105,7 +109,7 @@ What pointers and keys do, by the rules in chapter 13 of the specification. `mod
 
 `hit` finds the view at a point, without a list of boxes: it takes the layers from the front to the back, goes through each in the order in which it is painted, and leaves out what `Node::over` says is elsewhere and what is `inert`, with the layers in it.
 
-`tests/input/random.rs` compares hits with the pixels, plays random input to handlers that change the tree, and checks that what each view hears makes sense: no `pointer_up` without `pointer_down`, no drag without an end, `hover` and `focus` in turn.
+`tests/input/random.rs` compares hits with the pixels, plays random input to handlers that change the tree, and checks that what each view hears makes sense: no `pointer_up` without `pointer_down`, no drag without an end, `hover` and `focus` in turn. `tests/input/carrying.rs` carries items in random lists, and compares every place with one that it finds in a window of its own.
 
 ### `edit/`
 

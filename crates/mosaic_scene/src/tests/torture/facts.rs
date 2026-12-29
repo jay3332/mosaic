@@ -5,7 +5,7 @@ use mosaic_abi::{Interaction, NodeKind, PropId, Sticky};
 use super::made::{self, Made};
 use super::program::Program;
 use crate::geometry::When;
-use crate::node::{Content, Flags, bit};
+use crate::node::{Content, Flags, LIFTED, bit};
 use crate::{Checks, ImageRef, NodeId, Scene};
 
 macro_rules! check {
@@ -146,7 +146,10 @@ fn of_input(scene: &Scene, program: &Program) -> Result<(), String> {
     let mine = bit(Interaction::Hovered)
         | bit(Interaction::Pressed)
         | bit(Interaction::Focused)
-        | bit(Interaction::FocusVisible);
+        | bit(Interaction::FocusVisible)
+        | bit(Interaction::Carried)
+        | bit(Interaction::Targeted)
+        | LIFTED;
     for ix in scene.nodes.alive() {
         let node = &scene.nodes[ix];
         let wanted = match scene.there(scene.nodes.id(ix)) {

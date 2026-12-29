@@ -9,6 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::{env, fs};
 
+use mosaic_base::progress::{self, What};
 use mosaic_base::source::{is_code, is_code_at};
 use mosaic_base::{Diagnostic, FileId, SourceMap, Span};
 use mosaic_check::package::{LANGUAGES, Loaded, LoadedPackage, Loader, Publish, Version};
@@ -80,6 +81,21 @@ struct Found {
     scripts: RefCell<Vec<Arc<Script>>>,
 }
 
+/// Checks everything, and says how much that is. The library is checked like the rest, so it counts.
+pub(crate) fn check_all(project: &Project) -> Checked {
+    let step = progress::begin(What::Checking);
+    if step.is_followed() {
+        let texts = project
+            .files()
+            .map(|file| &project.sources().file(file).text);
+        let (files, lines) = texts.fold((0, 0), |(files, lines), text| {
+            (files + 1, lines + text.lines().count())
+        });
+        step.reads(files, lines);
+    }
+    mosaic_check::check(project)
+}
+
 impl Workspace {
     /// Opens the package that a path belongs to: a folder with a `mosaic.toml`, something inside of one, or a single file.
     ///
@@ -90,7 +106,9 @@ impl Workspace {
 
     /// The same with settings for packages from repositories.
     pub fn open_with(path: &Path, loader: Loader) -> Result<Self, Failure> {
+        let step = progress::begin(What::Reading);
         let loaded = loader.load(path);
+        drop(step);
         if loaded.packages.is_empty() {
             return Err(nothing_to_open(path, &loaded));
         }
@@ -264,7 +282,7 @@ impl Workspace {
     /// What checking gives. Does the work the first time after a change.
     pub fn checked(&self) -> &Checked {
         let checked = &self.found.checked;
-        checked.get_or_init(|| mosaic_check::check(&self.loaded.project))
+        checked.get_or_init(|| check_all(&self.loaded.project))
     }
 
     /// What was found out while looking for [`Self::diagnostics`], if somebody has done that since the last change. In the library, only
@@ -297,7 +315,10 @@ impl Workspace {
         {
             return (problems, seen);
         }
-        let used = used.get_or_init(|| mosaic_check::diagnose(self.project()).into());
+        let used = used.get_or_init(|| {
+            let _step = progress::begin(What::Checking);
+            mosaic_check::diagnose(self.project()).into()
+        });
         (&used.diagnostics, &used.seen)
     }
 

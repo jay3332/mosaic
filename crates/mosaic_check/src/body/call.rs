@@ -276,9 +276,10 @@ impl<'a> Body<'_, 'a> {
     /// Checks a handler of an event that nothing has, so that the names in it are known. What it gets can be anything.
     pub(super) fn quietly_handler(&mut self, handler: &'a ast::Handler) {
         self.quietly_code(|b| {
-            for name in &handler.params {
+            for param in &handler.params {
+                let name = param.name;
                 if name.name != sym().underscore {
-                    let (var, _) = b.declare(*name, TypeTable::ERROR, VarKind::LambdaParam);
+                    let (var, _) = b.declare(name, TypeTable::ERROR, VarKind::LambdaParam);
                     b.vars[var].used = true;
                 }
             }
@@ -470,6 +471,15 @@ impl<'a> Body<'_, 'a> {
             return Expr::new(ExprKind::Error, called.ret, given.span);
         }
         self.called(func, given);
+        if self.c.asks_foreign(func) {
+            let mut given = called.values.iter();
+            // It calls the functions that it gets.
+            if self.c.may_call_back(func, &called.values)
+                || given.any(|value| self.changes_of(value).states)
+            {
+                self.states_changed();
+            }
+        }
         if callee.sig.name == "types" {
             self.shortcut_given(called.ret, given);
         }

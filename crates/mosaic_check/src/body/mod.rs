@@ -535,12 +535,18 @@ impl<'c, 'a> Body<'c, 'a> {
         let changes = match kind {
             EffectKind::Call(func) => {
                 self.c.uses(Mention::Func(func));
-                self.c.may_change_state(func)
+                if self.flow.is_on() {
+                    self.c.look_whether_reads(func);
+                }
+                self.c.call_changes(func)
             }
-            EffectKind::Emit(_)
-            | EffectKind::Action
-            | EffectKind::Wait
-            | EffectKind::Closure(_) => true,
+            EffectKind::Closure(func) => {
+                if self.flow.is_on() {
+                    self.c.look_whether_reads(func);
+                }
+                self.c.changes_when_called(func)
+            }
+            EffectKind::Emit(_) | EffectKind::Action | EffectKind::Wait => true,
             _ => false,
         };
         if changes {
@@ -550,6 +556,11 @@ impl<'c, 'a> Body<'c, 'a> {
 
     fn mention(&mut self, what: Mention, span: Span) {
         self.c.uses(what);
+        if let Mention::Func(func) = what
+            && self.c.lang.cli_show == Some(func)
+        {
+            self.c.apps.shows_below = true;
+        }
         self.frame().uses.push((what, span));
     }
 

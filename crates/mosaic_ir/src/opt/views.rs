@@ -65,6 +65,7 @@ fn component(
         program,
         facts,
         given,
+        noticed: facts.noticed_lets(program, id, comp),
         comp: id,
         moved: comp.blocks.indices().collect(),
         blocks: std::mem::take(&mut comp.blocks.raw),
@@ -111,6 +112,8 @@ struct Views<'a> {
     program: &'a Program,
     facts: &'a Facts,
     given: &'a Given,
+    /// The `let`s that run where they stand, and could be noticed there.
+    noticed: BitSet,
     comp: CompId,
     /// The blocks of the component. One that has moved is left empty.
     blocks: Vec<Block>,
@@ -144,7 +147,12 @@ impl Views<'_> {
                 Chosen::Block(block) => {
                     self.settle(block);
                     let inner = &self.blocks[block.index()];
-                    if !inner.params.is_empty() || tells_the_end(&inner.views) {
+                    // The `let`s of a block come before its views.
+                    let mut lets = inner.lets.iter();
+                    if !inner.params.is_empty()
+                        || tells_the_end(&inner.views)
+                        || lets.any(|cell| self.noticed.contains(cell.index()))
+                    {
                         out.push(view);
                         continue;
                     }

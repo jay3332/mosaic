@@ -1,6 +1,56 @@
 //! Making, updating and removing instances and what they show.
 
+use std::collections::BTreeSet;
+
 use super::*;
+use crate::walk::{Uses, Visit};
+
+/// The names that handlers and lambdas use, and places behind `bind`, which are looked for when the event comes.
+pub(super) fn names_in_functions(program: &Program) -> BTreeSet<Id> {
+    #[derive(Default)]
+    struct Finds(Uses);
+    impl Finds {
+        fn handlers(&mut self, handlers: &[Handler]) {
+            for handler in handlers {
+                if let Some(of) = &handler.key {
+                    self.0.walk_conds(&of.conds);
+                }
+                self.0.walk_block(&handler.body);
+            }
+        }
+    }
+    impl Visit for Finds {
+        fn expr(&mut self, e: &Expr) {
+            if let Kind::Lambda(lambda) = &e.kind {
+                self.0.walk_body(&lambda.body);
+            }
+        }
+        fn view(&mut self, view: &View) {
+            match view {
+                View::Node(node) => {
+                    self.handlers(&node.handlers);
+                    for (_, arg) in &node.args {
+                        if let NodeArg::Bind(place) = arg {
+                            self.0.walk_place(place);
+                        }
+                    }
+                }
+                View::Use(using) => {
+                    self.handlers(&using.handlers);
+                    for prop in &using.props {
+                        if let PropValue::Bind(place) = &prop.value {
+                            self.0.walk_place(place);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut finds = Finds::default();
+    finds.walk_program(program);
+    finds.0.0
+}
 
 impl<'p> Eval<'p> {
     fn new_place(
@@ -15,6 +65,7 @@ impl<'p> Eval<'p> {
             outer,
             scope,
             cells: Vec::new(),
+            lets: Vec::new(),
             contents: Vec::new(),
             is_gone: false,
             instance: None,
@@ -276,9 +327,11 @@ impl<'p> Eval<'p> {
         Ok(())
     }
 
-    /// Makes the views of a block, each completely before the next, and puts them into it.
+    /// Makes the `let`s of a block, and then its views, each completely before the next, and puts them into it.
     fn make_all(&mut self, views: &'p [View], at: PlaceId, scope: usize) -> Result<(), Exit> {
-        for view in views {
+        let (lets, views): (Vec<&View>, Vec<&View>) =
+            views.iter().partition(|view| matches!(view, View::Let(..)));
+        for view in lets.into_iter().chain(views) {
             if let Some(made) = self.make(view, at, scope)? {
                 self.screen.places[at].contents.push(made);
             }
@@ -302,8 +355,21 @@ impl<'p> Eval<'p> {
     fn make(&mut self, view: &'p View, at: PlaceId, scope: usize) -> Result<Option<Content>, Exit> {
         let code = match view {
             View::Let(Pat::Name(id), value) => {
-                let cell = self.new_computed(value, at);
+                let program = self.program;
+                let named = self
+                    .screen
+                    .named
+                    .get_or_init(|| names_in_functions(program));
+                if !named.contains(id) {
+                    let cell = self.new_computed(value, at);
+                    self.screen.places[at].cells.push((*id, cell));
+                    return Ok(None);
+                }
+                let cell = self.new_cell(Value::Unit);
                 self.screen.places[at].cells.push((*id, cell));
+                let reaction = self.new_reaction(Code::Value(value), at, Target::Cell(cell));
+                self.screen.places[at].lets.push(reaction);
+                self.react(reaction)?;
                 return Ok(None);
             }
             View::Text(value) => {
@@ -537,16 +603,39 @@ impl<'p> Eval<'p> {
                 .expect("the block has the name")
                 .1;
             if self.set_cell(cell, value) {
-                for id in self.view_code(self.screen.places[block].inst) {
-                    let reads = self.screen.reactions[id].reads.clone();
-                    let is_direct = reads.iter().any(|(read, _)| *read == cell);
-                    if is_direct
-                        || self.is_stale(&reads)?
-                            && reads.iter().any(|(read, _)| self.follows(*read, cell))
-                    {
-                        self.screen.reactions[id].is_due = true;
-                    }
-                }
+                self.note_readers(block, cell)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// A name of a block has another value: what depends on it is due in the same pass.
+    fn note_readers(&mut self, block: PlaceId, cell: CellId) -> Result<(), Exit> {
+        for id in self.view_code(self.screen.places[block].inst) {
+            let reads = self.screen.reactions[id].reads.clone();
+            let is_direct = reads.iter().any(|(read, _)| *read == cell);
+            if is_direct
+                || self.is_stale(&reads)? && reads.iter().any(|(read, _)| self.follows(*read, cell))
+            {
+                self.screen.reactions[id].is_due = true;
+            }
+        }
+        Ok(())
+    }
+
+    /// Runs the code that is due of the `let`s of a block that handlers or lambdas name.
+    fn update_lets(&mut self, block: PlaceId) -> Result<(), Exit> {
+        for id in self.screen.places[block].lets.clone() {
+            if !std::mem::take(&mut self.screen.reactions[id].is_due) {
+                continue;
+            }
+            let (Target::Cell(cell), Given::Value(value)) =
+                (self.screen.reactions[id].target, self.evaluate(id)?)
+            else {
+                panic!("a `let` is a cell")
+            };
+            if self.set_cell(cell, value) {
+                self.note_readers(block, cell)?;
             }
         }
         Ok(())
@@ -575,6 +664,7 @@ impl<'p> Eval<'p> {
         }
         let mut all = Vec::new();
         let screen = &self.screen;
+        all.extend(&screen.places[inst].lets);
         inside(screen, &screen.places[inst].contents, &mut all);
         for block in &screen.places[inst]
             .instance
@@ -582,6 +672,7 @@ impl<'p> Eval<'p> {
             .expect("an instance")
             .blocks
         {
+            all.extend(&screen.places[*block].lets);
             inside(screen, &screen.places[*block].contents, &mut all);
         }
         all
@@ -619,6 +710,9 @@ impl<'p> Eval<'p> {
                 let reads = self.screen.reactions[reaction].reads.clone();
                 self.screen.reactions[reaction].is_due = self.is_stale(&reads)?;
             }
+        }
+        if let Content::Place(place) = x {
+            self.update_lets(place)?;
         }
         for inner in self.contents(x) {
             self.update(inner)?;

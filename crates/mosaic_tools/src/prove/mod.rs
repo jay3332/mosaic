@@ -11,6 +11,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use mosaic_base::json::Json;
+use mosaic_base::progress::{self, What};
 use mosaic_base::{Diagnostic, FileId, Span, obj};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_prove::check::{Checker, Options};
@@ -154,6 +155,14 @@ pub fn prove<'a>(workspace: &'a Workspace, place: Option<&Path>) -> Result<Prove
             ..Options::default()
         },
     );
+    let step = progress::begin(What::Proving);
+    let comps = program.comps.iter();
+    let comps = comps.filter(|comp| !comp.specs.is_empty() && is_own(comp.span));
+    let kernels = program
+        .kernels
+        .iter()
+        .filter(|kernel| !kernel.impls.is_empty() && is_own(program.funcs[kernel.reference].span));
+    step.expect(comps.count() + kernels.count());
     let mut parts: Vec<Part> = Vec::new();
     let mut problems: Vec<Diagnostic> = Vec::new();
     for (id, comp) in program.comps.iter_enumerated() {
@@ -187,6 +196,7 @@ pub fn prove<'a>(workspace: &'a Workspace, place: Option<&Path>) -> Result<Prove
             is_kernel: false,
             counts,
         });
+        step.done();
     }
     for (id, kernel) in program.kernels.iter_enumerated() {
         let reference = &program.funcs[kernel.reference];
@@ -210,6 +220,7 @@ pub fn prove<'a>(workspace: &'a Workspace, place: Option<&Path>) -> Result<Prove
             is_kernel: true,
             counts,
         });
+        step.done();
     }
     // Something generic is only there as what the program makes of it.
     for comp in &source.comps {

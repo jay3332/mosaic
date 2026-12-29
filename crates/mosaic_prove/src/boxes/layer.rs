@@ -22,7 +22,7 @@ pub(crate) fn gaps_around(anchor: Anchor) -> (i64, i64) {
     }
 }
 
-impl Geometry {
+impl Geometry<'_> {
     /// Gives a layer the limits that its scene does: percentages are of what it is attached to, and it isn't larger than the window.
     pub(crate) fn limit_layer(&mut self, id: NodeId) {
         let node = self.node(id);

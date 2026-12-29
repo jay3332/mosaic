@@ -77,7 +77,7 @@ Packaging makes an executable, `.app` with ad-hoc signature, `.exe` with icon an
 
 ## Library builds
 
-`mosaic build --lib` gives a static or shared library with a C header: create a view for an exported component, set properties, receive events through function pointers, and either let it own a window or a native child view, or drive it by hand: send input, ask for a frame, get pixels.
+`mosaic build --lib` gives a static or shared library with a C header: create a view for an exported component, set properties, receive events through function pointers, and either let it own a window, or drive it by hand: send input, ask for a frame, get pixels. Whoever drives it also gets the accessibility tree, the text field with the caret, the pointer and the natural size, and Tab leaves it at its ends. A native child view, as a control of the system, isn't there yet.
 
 ## Development
 

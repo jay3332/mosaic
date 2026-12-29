@@ -10,7 +10,7 @@ use crate::stage::{Notes, stop_text};
 use crate::style::{Style, printable, width};
 
 /// Columns with two spaces between them. The last one has no end. Cells that are too long don't push the others away.
-fn columns(rows: &[Vec<String>], indent: usize) -> String {
+pub(crate) fn columns(rows: &[Vec<String>], indent: usize) -> String {
     const LONGEST: usize = 44;
     let count = rows.iter().map(Vec::len).max().unwrap_or_default();
     let widest = |column: usize| {
@@ -37,18 +37,18 @@ fn columns(rows: &[Vec<String>], indent: usize) -> String {
     out
 }
 
-fn place_of(sources: &SourceMap, place: Span) -> String {
+pub(crate) fn place_of(sources: &SourceMap, place: Span) -> String {
     sources.locate(place)
 }
 
 /// Everything about a stage that matters for the answer. Problems of the program are for `tree`.
-fn notes_json(notes: &Notes) -> Vec<(String, Json)> {
+pub(crate) fn notes_json(notes: &Notes) -> Vec<(String, Json)> {
     let mut fields = notes.json();
     fields.retain(|(name, _)| name != "problems");
     fields
 }
 
-fn notes_text(notes: &Notes, style: Style) -> String {
+pub(crate) fn notes_text(notes: &Notes, style: Style) -> String {
     let stop = notes.stop.as_ref().map(|stop| stop_text(stop, style));
     stop.unwrap_or_default() + &notes.rest_text(style)
 }
@@ -398,7 +398,7 @@ impl Update {
         self.ran.is_empty() && self.made.is_empty() && self.removed.is_empty()
     }
 
-    fn json(&self, sources: &SourceMap) -> Json {
+    pub(crate) fn json(&self, sources: &SourceMap) -> Json {
         let texts =
             |all: &[String]| Json::Arr(all.iter().map(|text| text.as_str().into()).collect());
         let states = self.states.iter().map(|state| {

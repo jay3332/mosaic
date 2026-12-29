@@ -105,6 +105,7 @@ fn no_compiler_warns() {
                 general.clone(),
                 &OptOptions {
                     keep_unused: true,
+                    stay: &mosaic_c::STAY,
                     ..of
                 },
             );

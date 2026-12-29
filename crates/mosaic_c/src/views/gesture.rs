@@ -379,7 +379,7 @@ fn optional(_: &mut Fun<'_, '_>, val: &Val) -> String {
     val.text.clone()
 }
 
-/// What depends on the instance that calls it: `focus.to` and `window.close`.
+/// What depends on the instance that calls it: `focus.back`, `focus.to` and `window.close`.
 pub(super) fn of_instance<'p>(
     of: &str,
     fun: &mut Fun<'_, 'p>,
@@ -387,12 +387,13 @@ pub(super) fn of_instance<'p>(
     args: &'p [Expr],
     e: &'p Expr,
 ) -> Option<Val> {
-    if !["focus.to", "window.close"].contains(&name) {
+    if !["focus.back", "focus.to", "window.close"].contains(&name) {
         return None;
     }
     let text = args.first().map(|text| fun.wanted(text, Want::Lent));
     let call = match (name, &text) {
         ("focus.to", Some(id)) => format!("mos_focus_in({of}, {})", id.text),
+        ("focus.back", _) => format!("mos_focus_back(mos_window_in({of}))"),
         ("window.close", _) => format!("mos_window_close(mos_window_in({of}))"),
         _ => return None,
     };

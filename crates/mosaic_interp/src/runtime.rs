@@ -1,6 +1,7 @@
 //! A running program.
 
 mod again;
+mod carry;
 mod cells;
 mod changes;
 mod convert;
@@ -19,6 +20,7 @@ mod pixels;
 mod remove;
 mod routes;
 mod services;
+mod spent;
 mod tasks;
 mod tests;
 mod theme;
@@ -39,7 +41,7 @@ use std::sync::atomic::AtomicBool;
 use mosaic_base::{Idx, IndexVec, Span};
 use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::{CellId, CompId, FuncId, Program, ServiceId, TokenId};
-use mosaic_scene::{ImageRef, Picture, Ruler, Scene, Str};
+use mosaic_scene::{ImageRef, Picture, Ruler, Scene};
 use mosaic_text::FontDb;
 
 use crate::cells::Facts;
@@ -58,7 +60,10 @@ use crate::{Trap, Value};
 pub(crate) use self::changes::Changes;
 pub(crate) use self::convert::wants_motion;
 pub(crate) use self::drive::Usual;
+pub(crate) use self::events::FocusWish;
 pub use self::keep::{CellRole, CellState, InstanceState, Lost, Restored, Snapshot};
+pub(crate) use self::spent::Counter;
+pub use self::spent::{IsOwn, Spent, Took};
 pub use self::trace::{Change, Ran, Seen, Sent, Turn, Updated, Writer};
 pub use self::windows::{Look, WindowInfo};
 
@@ -89,6 +94,8 @@ pub struct Runtime {
     pub(crate) ticks: u32,
     pub(crate) steps: u64,
     pub(crate) step_limit: Option<u64>,
+    /// Counts where steps are taken, if somebody wants to know. Then each one is a tick.
+    pub(crate) counter: Option<Box<Counter>>,
     pub(crate) cancel: Arc<AtomicBool>,
     pub(crate) most_calls: usize,
     /// Where the native stack was when the runtime was entered, and how much of it may be used.
@@ -166,7 +173,7 @@ pub struct Runtime {
     held: Vec<Rc<Task>>,
     /// How many of them have gone on since the turn began to settle.
     let_go: u32,
-    wanted_focus: Option<(Option<Str>, Option<Rc<Scope>>)>,
+    wanted_focus: Option<(FocusWish, Option<Rc<Scope>>)>,
 
     // Time and operations
     /// What the clock of the platform shows during this turn, in ms.
@@ -219,6 +226,7 @@ pub struct Runtime {
     clock_service: Option<ServiceId>,
     test_clock_comp: Option<CompId>,
     warnings: Vec<Warning>,
+    last_drop: Option<carry::LetGo>,
 
     // Tools
     /// Paths for instances, once somebody wants them.
@@ -239,6 +247,10 @@ pub struct Options {
     pub fonts: Rc<dyn Fn() -> FontDb>,
     /// The program stops after about so many steps of its code, for running programs that may never end.
     pub step_limit: Option<u64>,
+    /// Counts the steps, for [`Runtime::take_spent`]. The function says which places are in the program and not in the library.
+    pub counts: Option<IsOwn>,
+    /// Notes every turn from the start, as after [`Runtime::trace`]. Only so is it known of the first change of each view whether it is one.
+    pub traces: bool,
     /// Another thread can set this to stop the program.
     pub cancel: Arc<AtomicBool>,
     /// How many calls may be active at the same time.
@@ -269,6 +281,8 @@ impl Default for Options {
             places: None,
             fonts: Rc::new(FontDb::bundled),
             step_limit: None,
+            counts: None,
+            traces: false,
             cancel: Arc::default(),
             most_calls: 10_000,
             stack_limit: 1 << 20,
@@ -344,10 +358,11 @@ impl Runtime {
             mounts: HashMap::new(),
             fonts: options.fonts,
             stack: Stack::default(),
-            ticks: TICKS,
+            ticks: if options.counts.is_some() { 1 } else { TICKS },
             steps: 0,
             joined: String::new(),
             step_limit: options.step_limit,
+            counter: options.counts.map(|is_own| Box::new(Counter::new(is_own))),
             cancel: options.cancel,
             most_calls: options.most_calls,
             stack_start: None,
@@ -398,7 +413,9 @@ impl Runtime {
             exit_token: token("motion.exit"),
             settle_token: token("motion.settle"),
             outermost: theme::Outermost::new(token),
-            is_terminal: platform.name() == "terminal",
+            // What a program for the command line shows is in a terminal, too.
+            is_terminal: platform.name() == "terminal"
+                || program.app.as_ref().is_some_and(|app| app.is_command),
             is_in_turn: false,
             rounds_left: turns::ROUNDS,
             begun: None,
@@ -436,6 +453,7 @@ impl Runtime {
             clock_service,
             test_clock_comp,
             warnings: Vec::new(),
+            last_drop: None,
             names: None,
             keeping: None,
             recorder: None,
@@ -443,6 +461,9 @@ impl Runtime {
             program,
         };
         runtime.nowhere.rtl = runtime.is_right_to_left(look);
+        if options.traces {
+            runtime.trace();
+        }
         runtime
     }
 
@@ -491,7 +512,12 @@ impl Runtime {
 
     /// About how many steps the code of the program took so far.
     pub fn steps(&self) -> u64 {
-        self.steps + u64::from(TICKS - self.ticks)
+        self.steps + u64::from(self.stride() - self.ticks)
+    }
+
+    /// How many steps there are from one tick to the next.
+    pub(crate) fn stride(&self) -> u32 {
+        if self.counter.is_some() { 1 } else { TICKS }
     }
 
     /// Calls a function that is outside of any component, without a turn around it: for tools and measurements. An `async` one gives a

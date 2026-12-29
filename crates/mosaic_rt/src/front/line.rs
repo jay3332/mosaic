@@ -5,8 +5,8 @@ use std::collections::VecDeque;
 use std::ffi::{c_char, c_int};
 use std::path::Path;
 use std::sync::mpsc::channel;
-use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use crate::abi::{App, Op};
 use crate::ops::{self, Answer, Ticket};
@@ -61,8 +61,80 @@ pub(crate) fn words() -> Vec<String> {
     WORDS.borrow().clone()
 }
 
+/// Who waits for something to be shown below the prompt, until it has its answer.
+static ASKED: Main<Cell<Option<Ticket>>> = Main::new(Cell::new(None));
+
+/// Texts that were written, and whether each is a complaint.
+type Held = Vec<(String, bool)>;
+
+/// What was written while something is shown there. It comes after it.
+static HELD: Main<RefCell<Option<Held>>> = Main::new(RefCell::new(None));
+
+/// Whether something can be shown to somebody who can answer. The program was made with what that needs if it asks for it.
+pub(crate) fn can_show() -> bool {
+    cfg!(feature = "terminal") && mosaic_tui::can_ask()
+}
+
+/// Shows the second window of the app until [`leave_prompt`].
+pub(crate) fn screen(op: *mut Op) {
+    if !cfg!(feature = "terminal") {
+        return ops::answer_later(op, Answer::Done(false));
+    }
+    ASKED.set(Some(with(|rt| rt.ops.add(op))));
+}
+
+/// What is shown has its answer, or nobody wants to give one.
+pub(crate) fn leave_prompt() {
+    ASKED.set(None);
+}
+
+/// Whether somebody still waits for what this operation shows.
+#[cfg(feature = "terminal")]
+pub(super) fn is_asked(ticket: Ticket) -> bool {
+    ASKED.get() == Some(ticket) && with(|rt| rt.ops.waits(ticket))
+}
+
+/// Shows what the program wants to show, if there is something.
+#[cfg(feature = "terminal")]
+fn show_asked() -> bool {
+    let Some(ticket) = ASKED.get() else {
+        return false;
+    };
+    let is_shown = if is_asked(ticket) {
+        *HELD.borrow_mut() = Some(Vec::new());
+        super::prompt::show(ticket)
+    } else {
+        false
+    };
+    // The program may have asked for the next one already.
+    if ASKED.get() == Some(ticket) {
+        ASKED.set(None);
+    }
+    release();
+    ops::finish(ticket, Answer::Done(is_shown));
+    true
+}
+
+/// Writes what had to wait for the end of something that was shown.
+pub(super) fn release() {
+    let held = HELD.borrow_mut().take();
+    for (text, is_complaint) in held.unwrap_or_default() {
+        put(&text, is_complaint);
+    }
+}
+
+/// Whether the program has given its code, or somebody ends it.
+#[cfg(feature = "terminal")]
+pub(super) fn has_ended() -> bool {
+    streams::ended_by().or(CODE.get()).is_some()
+}
+
 /// Writes to the output, or complains.
 pub(crate) fn put(text: &str, is_complaint: bool) {
+    if let Some(held) = &mut *HELD.borrow_mut() {
+        held.push((text.to_owned(), is_complaint));
+        return;
+    }
     let mut output = OUTPUT.borrow_mut();
     output
         .get_or_insert_with(Output::new)
@@ -113,7 +185,7 @@ pub(crate) fn chunk(op: *mut Op) {
 }
 
 /// Gives what was read to those who wait for it, and reads on for the others.
-fn read() {
+pub(super) fn read() {
     loop {
         let first = {
             let mut reading = READING.borrow_mut();
@@ -144,14 +216,17 @@ fn read() {
 /// Runs the program until it has given its code, or somebody ends it. Gives the code of the process.
 pub(super) fn run(app: &'static App, given: Vec<String>) -> c_int {
     *WORDS.borrow_mut() = given;
-    let start = Instant::now();
-    let now = || start.elapsed().as_secs_f64() * 1000.0;
+    let now = mosaic_tui::now;
     let (sender, wakes) = channel();
-    let sender = Mutex::new(sender);
-    ops::set_waker(move || {
-        let sender = sender.lock().unwrap_or_else(PoisonError::into_inner);
-        sender.send(()).unwrap_or_default();
-    });
+    let sender = Arc::new(Mutex::new(sender));
+    let listen = || {
+        let sender = sender.clone();
+        ops::set_waker(move || {
+            let sender = sender.lock().unwrap_or_else(PoisonError::into_inner);
+            sender.send(()).unwrap_or_default();
+        });
+    };
+    listen();
     streams::listen(ops::wake);
     super::begin(app, mosaic_tui::language());
     turns::open_unseen();
@@ -171,6 +246,12 @@ pub(super) fn run(app: &'static App, given: Vec<String>) -> c_int {
         // Nothing waits in here while the program does.
         flush();
         if streams::ended_by().is_some() || ops::has_arrivals() {
+            continue;
+        }
+        #[cfg(feature = "terminal")]
+        if show_asked() {
+            // Meanwhile something else was told.
+            listen();
             continue;
         }
         let frame = turns::waits_for_frame().then_some(next_frame);

@@ -274,7 +274,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let HandlerEvent::Scene(event) = handler.event else {
                 continue;
             };
-            if matches!(event, EventId::Appear | EventId::Disappear) {
+            if matches!(event, EventId::Appear | EventId::Disappear)
+                || self.views.cx.program.is_for_carried(handler)
+            {
                 continue;
             }
             let name = self.handler(t, &layer.name, handler, event);
@@ -311,7 +313,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             && !self.views.cx.program.funcs[func].is_async;
         let mut body = Text::new(self.views);
         body.mark(handler.span);
-        let call = self.call_with(&mut body, func, &[Given::Pointer("data")]);
+        // A `drop` with a condition is told that it isn't only asked.
+        let given = [Given::Pointer("data"), Given::Lent("false")];
+        let call = self.call_with(&mut body, func, &given);
         if is_answer {
             body.line(&format!("return {call};"));
         } else {

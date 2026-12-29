@@ -185,8 +185,14 @@ export intrinsic component View {
   /// Makes it a link, to a route of the app such as `/books/3` or to an address with `https:`, `http:`, `mailto:`,
   /// `tel:` or `sms:`. Any other leads nowhere. An `on click` runs before.
   property href: string = ""
+  // Carrying
+  /// What it brings to where it is carried: with a mouse, with a finger that rests on it first, or with keys. Views with
+  /// `on drop` for this type take it. `none`, the default, can't be carried now. Until it is let go, `when carried` holds.
+  property carry: Equatable? = none
+  /// A press on it picks up the view around it that has a `carry`, also at once with a finger. `Grip` is an icon for that.
+  property grip: bool = false
   // Focus
-  /// It can have the keyboard focus. With `on click` or `href` it can anyway.
+  /// It can have the keyboard focus. With `on click` or `href` it can anyway, and then `false` leaves it out for Tab and for the arrow keys of a group.
   property focusable: bool = false
   /// Takes the keyboard focus when it is made. If several are made at once, the first has it.
   property autofocus: bool = false
@@ -250,8 +256,11 @@ export intrinsic component View {
   /// It has another size, also the first time. To show something else where there is less room, `self.width` is
   /// enough.
   event resize(size: Size)
-  /// Files or text were dropped on it. While they are over it, `when hovered` holds.
-  event drop(items: List<DropItem>)
+  /// Something was carried to it, or files and text from another program: the type of the parameter says what it takes, as in
+  /// `on drop(task: Task) => …` and `on drop(items: List<DropItem>) => …`. With a second one, `before: Task?`, it takes things at a place
+  /// between its items, and `before` is the item behind that place, or `none` at the end. A view can have several, each
+  /// with a condition: `on drop(task: Task) if !is_full => …`. While something would go to it, `when targeted` holds.
+  event drop(item: Equatable, before: Equatable?)
   /// A screen reader asks for the next value, or it has the focus and Up or Right went down without an `on key` using
   /// it.
   event increment()

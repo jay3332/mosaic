@@ -1,0 +1,35 @@
+// A function in the condition of a view has what the pattern gave, and not what the branch had before.
+func same<T>(value: T) -> T = value
+
+component App {
+  state n = 1
+  Column {
+    Button("go", on click => n += 1)
+    if let y = same<int?>(n), same<List<int>>([2, 3]).any(i => i == y) { Text("in $y") } else { Text("out") }
+    match same<int?>(n) {
+      case w if same<List<int>>([1, 3]).any(i => i == w) => Text("odd $w")
+      case w if same<List<int>>([2, 4]).any(i => same<List<int>>([0, 1]).any(j => i + j == w + j)) => Text("even $w")
+      case _ => Text("other")
+    }
+    if let word = same<string?>("ab$n"), same<List<string>>(["ab1", "ab4"]).any(w => w == word) { Text("has $word") }
+    match same<string?>("cd$n") {
+      case word if same<List<string>>(["cd2"]).map(w => w + word).contains("cd2cd2") => Text("found $word")
+      case _ => {}
+    }
+  }
+}
+
+test "script" {
+  let view = render App()
+  for _ in 0..<5 {
+    print(view.text.words().join(" "))
+    view.find(.button, "go").click()
+  }
+}
+
+// prints "go out odd 1 has ab1"
+// prints "go in 2 even 2 found cd2"
+// prints "go in 3 odd 3"
+// prints "go out even 4 has ab4"
+// prints "go out other"
+// ends

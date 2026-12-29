@@ -599,17 +599,18 @@ Handler     = "on" <same-line> name
                 HandlerIf? (Arrow | Block))
 HandlerIf   = <same-line> "if" <head> HandlerCond ("," HandlerCond)*
 HandlerCond = "let" Pattern "=" Guard | Guard
-HandlerParam = name | "_"
+HandlerParam = (name | "_") (":" Type)?
 ArgWhen     = "when" <value-follows> <head> Expr StyleBlock
 ```
 
 A name before `:` is always the label of an argument, also `on`, `use` and `when`.
 A #nt("Block") as an argument is a view block (#sec("components-properties")).
 The condition after a handler's `if` is written as after any `if` (#sec("input-keys")). As in the guard of an arm, `=>` never makes a lambda of what is before it.
+Only the parameters of a handler for `drop` have types (#sec("input-carry")), and those of other events have none (#code-ref("syntax.handler")).
 A #nt("Handler") that is only a name, as in `DayCell(day: day, on open)`, passes the event on (#sec("components-events")).
 `raw` directly before a string is a #nt("RawText"), also in an argument: in `title: raw "Mosaic " + version` it belongs to the string alone. Before anything else, it belongs to the whole argument.
 
-#error-rule("syntax.handler")[An event is handled in another way than `on name => …` or `on name { … }`, such as `on click: f` or `onClick: f`. `on_click: f` is an argument with a name, which a struct or a function can have. It is this error in a use of a component that has no such property.]
+#error-rule("syntax.handler")[An event is handled in another way than `on name => …` or `on name { … }`, such as `on click: f` or `onClick: f`. Or a parameter of a handler for something else than `drop` has a type. `on_click: f` is an argument with a name, which a struct or a function can have. It is this error in a use of a component that has no such property.]
 As a statement, a #nt("Raw") is the value of a branch, as in `pad: if a { raw 1px } else { space.sm }`. #sec("style-literals") says what it means there.
 
 #error-rule("syntax.mode")[`raw`, but not directly before a string, or `bind` stands inside a value, as in `pad: 1px + raw 2px`, or `raw` is in front of a statement that isn't the value of an argument or of `set`, nor that of a branch of one. It goes directly after the name of the argument or the `=` of `set`, or, if that value is an `if` or `match`, in front of the value of a branch.]

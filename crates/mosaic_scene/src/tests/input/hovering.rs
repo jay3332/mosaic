@@ -318,14 +318,14 @@ fn dropping_things() {
     ]));
     let mut over = |at: Option<(f32, f32)>| {
         stage.input(Input::DragOver(at.map(|(x, y)| Point::new(x, y))));
-        stage.those(Interaction::Hovered)
+        stage.those(Interaction::Targeted)
     };
     assert_eq!(over(Some((10.0, 10.0))), "b");
     assert_eq!(over(Some((60.0, 10.0))), "");
     assert_eq!(over(Some((40.0, 40.0))), "b");
     assert_eq!(over(None), "");
     over(Some((40.0, 40.0)));
-    // It is where the pointer is, too, until that moves away.
+    // The pointer is something else.
     stage.moved(40.0, 40.0);
     assert_eq!(stage.log(), ["b hover true"]);
     let items = vec![DropItem::Text("hello".into())];

@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
+use mosaic_base::progress::{self, What};
 use mosaic_base::{Diagnostic, Symbol};
 use mosaic_bundle::Kind;
 use mosaic_c::driver::{self, Compiler, Link, Links};
@@ -53,7 +54,9 @@ pub fn build(
         develop: options.develop,
         letters: shown.as_ref().and_then(Shown::only),
     };
+    let step = progress::begin(What::Assets);
     let mut taken = native_files(workspace, checked, how, &cache)?;
+    drop(step);
     if let Some(why) = shown.and_then(|shown| shown.others)
         && !taken.families.is_empty()
     {
@@ -94,7 +97,9 @@ pub fn build(
     let name = format!("{}{}", about.command, goals[0].program_suffix());
     // Packages take the programs from there.
     let work = (!kinds.is_empty()).then(|| folder.path().join(".program"));
-    let front = if app.is_command {
+    let front = if app.is_command && app.windows.len() > 1 {
+        Front::Asks
+    } else if app.is_command {
         Front::Line
     } else if in_terminal {
         Front::Terminal
@@ -178,7 +183,7 @@ pub fn build(
             .map_err(|e| refused(&e))?;
         let how = mosaic_bundle::Options::default();
         for kind in kinds {
-            let made = mosaic_bundle::bundle(&about, &programs, *kind, &how, folder.path());
+            let made = pack(&about, &programs, *kind, &how, folder.path());
             made.map_err(|e| refused(&e))?
                 .into_iter()
                 .for_each(|made| put(made, &mut folder, &mut content));
@@ -283,6 +288,7 @@ fn shown_letters(
         target: Some(Symbol::new(target)),
         ..MonoOptions::app()
     };
+    let _step = progress::begin(What::Optimizing);
     let program = mono_with(checked.program.clone(), &only).ok()?;
     Some(Shown::of(&opt(program, &OptOptions::release(optimize))))
 }
@@ -321,7 +327,7 @@ fn for_linux(
     if let Some((name, mail)) = &package.publish.maintainer {
         let mut about = about.clone();
         (about.publisher, about.email) = (name.clone(), mail.clone());
-        let made = mosaic_bundle::bundle(&about, &programs, Kind::Deb, &how, folder.path());
+        let made = pack(&about, &programs, Kind::Deb, &how, folder.path());
         made.map_err(|e| refused(&e))?
             .into_iter()
             .for_each(|made| put(made, folder, content));
@@ -332,7 +338,7 @@ fn for_linux(
                 .to_owned(),
         );
     }
-    match mosaic_bundle::bundle(&about, &programs, Kind::AppImage, &how, folder.path()) {
+    match pack(&about, &programs, Kind::AppImage, &how, folder.path()) {
         Ok(made) => made.into_iter().for_each(|made| put(made, folder, content)),
         Err(mosaic_bundle::Error::Missing { tool, install }) if options.offline => {
             content.notes.push(format!("There is no AppImage, because {tool} isn't here. {install}, or build once without `--offline`."));
@@ -340,6 +346,21 @@ fn for_linux(
         Err(error) => return Err(refused(&error)),
     }
     Ok(())
+}
+
+/// Makes a package, and says which one while that goes on.
+fn pack(
+    about: &mosaic_bundle::App,
+    programs: &[mosaic_bundle::Program],
+    kind: Kind,
+    how: &mosaic_bundle::Options,
+    out: &Path,
+) -> Result<Vec<mosaic_bundle::Package>, mosaic_bundle::Error> {
+    let step = progress::begin(What::Packing);
+    step.now(kind.name());
+    let made = mosaic_bundle::bundle(about, programs, kind, how, out)?;
+    step.done();
+    Ok(made)
 }
 
 /// A package is a part of the result, with what there is to say about it.
@@ -439,6 +460,10 @@ impl Ready {
                     plain: one("libmosaic_rt_line.a")?,
                     card: None,
                 },
+                Front::Asks => Self {
+                    plain: one("libmosaic_rt_asks.a")?,
+                    card: None,
+                },
                 Front::Terminal => Self {
                     plain: one("libmosaic_rt_terminal.a")?,
                     card: None,
@@ -457,6 +482,7 @@ pub fn notices(host: Target, front: Front, has_card: bool, fonts: &[Notice]) -> 
     // As `mosaic_c::whole` makes the library.
     let mut features = match front {
         Front::Line => vec!["command-line"],
+        Front::Asks => vec!["images", "terminal", "command-line"],
         Front::Terminal => vec!["images", "terminal"],
         _ => vec![
             "images",

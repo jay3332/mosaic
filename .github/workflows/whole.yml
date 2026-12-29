@@ -31,6 +31,8 @@ jobs:
           - { name: Interpreter and scene, crates: -p mosaic_interp -p mosaic_scene --features mosaic_interp/check --features mosaic_scene/accesskit }
           - { name: Web, crates: -p mosaic_js, texts: -p mosaic_js --test golden }
           - { name: Native, packages: gcc-mingw-w64-x86-64 mingw-w64-x86-64-dev libegl1 libgl1-mesa-dri, crates: -p mosaic_c }
+          # A library with windows takes minutes to build, so these tests are left out everywhere else.
+          - { name: Library for C, crates: -p mosaic_c --test library, but: --ignored }
           - { name: Prover, crates: -p mosaic_prove --features mosaic_prove/check, but: --skip everything_in_the_library_fits --skip examples_do_what_they_say }
           # They can take more memory than there is, which ends the whole job, and nobody hears of the tests after them.
           - { name: Prover on the library and the examples, crates: -p mosaic_prove --features mosaic_prove/check --test library }
@@ -136,10 +138,10 @@ jobs:
       - name: Check every program
         run: |
           code=0
-          for program in examples/*.mos $(find examples site bench -name mosaic.toml -not -path '*/node_modules/*' -exec dirname {} \;); do
+          for program in examples/*.mos $(find examples site bench packages -name mosaic.toml -not -path '*/node_modules/*' -exec dirname {} \;); do
             timeout 300 target/debug/mosaic check "$program" > said.txt 2>&1 || { code=1; echo "== $program"; tail -5 said.txt; }
           done
           exit $code
       - name: See whether the library and the examples are formatted
         if: always()
-        run: target/debug/mosaic fmt --check std examples site/src
+        run: target/debug/mosaic fmt --check std examples packages site/src

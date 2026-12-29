@@ -5,7 +5,7 @@ use std::rc::Rc;
 use mosaic_abi::{EventId, Interaction};
 use mosaic_ir::outside::FromOutside;
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Scene, Size,
+    ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, Items, NodeId, Scene, Size,
 };
 
 use super::Runtime;
@@ -286,6 +286,35 @@ impl Host for Runtime {
         })
     }
 
+    fn may_drop(
+        &mut self,
+        scene: &mut Scene,
+        target: NodeId,
+        handler: usize,
+        from: Option<NodeId>,
+    ) -> bool {
+        self.with_scene(scene, |rt, window| {
+            rt.about_target(window, target, |rt, view| {
+                rt.would_take(window, view, handler, from)
+            })
+        })
+    }
+
+    fn drop_items(&mut self, scene: &mut Scene, target: NodeId, handler: usize) -> Option<Items> {
+        self.with_scene(scene, |rt, window| {
+            let view = rt.view_of(window, target)?;
+            rt.places_in(window, &view, handler)
+        })
+    }
+
+    fn dropped(&mut self, scene: &mut Scene, target: NodeId, handler: usize) -> Option<NodeId> {
+        self.with_scene(scene, |rt, window| {
+            rt.about_target(window, target, |rt, view| {
+                rt.shows_let_go(window, view, handler)
+            })
+        })
+    }
+
     fn arrange(&mut self, cx: &mut ArrangeCx<'_>, node: NodeId, limits: Size) -> Size {
         let Some(view) = self.lent.and_then(|window| self.view_of(window, node)) else {
             return Size::default();
@@ -386,6 +415,10 @@ impl Host for Runtime {
                 Ok(())
             });
         });
+    }
+
+    fn typing_changed(&mut self, scene: &mut Scene, is_typing: bool) {
+        self.with_scene(scene, |rt, window| rt.window_typing(window, is_typing));
     }
 
     fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[std::ops::Range<u32>]) {

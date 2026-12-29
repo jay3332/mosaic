@@ -269,7 +269,7 @@ impl Selectors<'_, '_, '_> {
             for all in unfolded(all).0 {
                 match self.compound(view, &all, only_parent, switch) {
                     Some(compound) => compounds.push((all, compound)),
-                    None => debug_assert!(false, "a condition that no selector can say: {all:?}"),
+                    None => self.web.leave_unsaid(view),
                 }
             }
         }
@@ -577,6 +577,8 @@ impl Selectors<'_, '_, '_> {
             Interaction::Checked => Said::Own(one_of(
                 meaning.all.iter().map(|m| m.checked.to_string()).collect(),
             )),
+            Interaction::Carried => Said::Own("[data-carried]".into()),
+            Interaction::Targeted => Said::Own("[data-targeted]".into()),
         }
     }
 

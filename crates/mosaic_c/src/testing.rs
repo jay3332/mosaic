@@ -57,14 +57,25 @@ pub struct Test {
 /// What a component gives that was made for a `render` or a `with`.
 #[derive(Clone, Debug, Default)]
 pub struct Level {
-    /// Services, each with the function of the component that makes it when it is first needed, or gives the one that is there.
-    pub gives: Vec<(ServiceId, FuncId)>,
+    /// The services after `with`.
+    pub gives: Vec<Given>,
     /// The list of the events that were heard.
     pub events: Option<CellId>,
     /// There was a `with`: services that nobody gives are made once for it.
     pub is_own: bool,
     /// For all of a test, which has no views.
     pub is_around: bool,
+}
+
+/// A service that a component gives.
+#[derive(Clone, Copy, Debug)]
+pub struct Given {
+    /// What it is an implementation of.
+    pub service: ServiceId,
+    /// The function of the component that makes it when it is first needed, or gives the one that is there.
+    pub make: FuncId,
+    /// It is there from the start, because the test has made it.
+    pub is_there: bool,
 }
 
 /// Changes a program without type parameters so that its tests can be translated.
@@ -249,6 +260,7 @@ impl Maker<'_> {
     ) {
         let name = self.program.services[service].name;
         let ty = value.ty;
+        let is_there = !matches!(value.kind, ExprKind::MakeService(..));
         let body = match value.kind {
             ExprKind::MakeService(comp, props) => {
                 let mut own = Vec::new();
@@ -276,7 +288,11 @@ impl Maker<'_> {
         );
         let make = self.func(Func { ret: ty, ..make });
         self.tests.makers.insert(make, service);
-        new.level.gives.push((service, make));
+        new.level.gives.push(Given {
+            service,
+            make,
+            is_there,
+        });
         new.level.is_own = true;
     }
 
@@ -436,7 +452,7 @@ impl Maker<'_> {
             .level
             .gives
             .iter()
-            .map(|(_, make)| (Symbol::EMPTY, *make))
+            .map(|given| (Symbol::EMPTY, given.make))
             .collect();
         let id = self.program.comps.push(Component {
             name: Symbol::new(name),
@@ -457,6 +473,7 @@ impl Maker<'_> {
             specs: Vec::new(),
             pixel: None,
             uses_size: None,
+            kept: BitSet::new(),
             span: new.span,
         });
         self.tests.levels.insert(id, new.level);

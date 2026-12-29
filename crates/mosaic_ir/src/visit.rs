@@ -504,6 +504,7 @@ macro_rules! visitor {
                     v.cell_decl(cell);
                 }
                 v.scope(None);
+                v.cells(&$($m)? c.kept);
                 for prop in &$($m)? c.props {
                     v.cell(&$($m)? prop.cell);
                     if let Some(default) = &$($m)? prop.default { v.code(default) }

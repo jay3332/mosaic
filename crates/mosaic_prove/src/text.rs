@@ -338,6 +338,29 @@ impl Texts {
         }
     }
 
+    /// That two strings from outside look the same: as long, with as many lines, and as wide wherever both are measured. For the search for an
+    /// example, where one string stands for both.
+    pub(crate) fn look_alike(&mut self, cx: &mut Cx, a: &Text, b: &Text) -> Formula {
+        let (Kind::Unknown(a), Kind::Unknown(b)) = (a.kind(), b.kind()) else {
+            return Formula::TRUE;
+        };
+        let (a, b) = (Key::Unknown(*a), Key::Unknown(*b));
+        let mut all = vec![self.count_of(cx, &a).eq(self.count_of(cx, &b))];
+        all.push(self.breaks_of(cx, &a).eq(self.breaks_of(cx, &b)));
+        if let (Some(x), Some(y)) = (self.lines.get(&a), self.lines.get(&b)) {
+            all.push(x.eq(y));
+        }
+        let of_a = self.listed.iter().filter(|(key, ..)| *key == a);
+        for (_, font, visible) in of_a {
+            let id = (b.clone(), font.clone(), visible.clone());
+            let own = (a.clone(), font.clone(), visible.clone());
+            if let (Some(x), Some(y)) = (self.widths.get(&own), self.widths.get(&id)) {
+                all.push(x.natural.eq(&y.natural) & x.least.eq(&y.least));
+            }
+        }
+        Formula::and(all)
+    }
+
     /// The name of a font. Equal names are equal fonts.
     pub fn font(&mut self, font: Font) -> Rc<str> {
         let name: Rc<str> = font.name().into();

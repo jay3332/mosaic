@@ -28,6 +28,7 @@ mod styles;
 mod torture;
 mod trees;
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
@@ -37,8 +38,8 @@ use mosaic_paint::{IRect, Pixmap, Renderer};
 use mosaic_text::FontDb;
 
 use crate::{
-    ArrangeCx, Canvas, Cond, EventData, Frame, Host, ImageRef, Input, NodeId, Picture, Point,
-    Scene, Size, StyleDef, StyleRule, StyleValue, Value,
+    ArrangeCx, Canvas, Cond, EventData, Frame, Host, ImageRef, Input, Items, NodeId, Picture,
+    Point, Scene, Size, StyleDef, StyleRule, StyleValue, Takes, Value,
 };
 
 /// What a program was asked, for comparing.
@@ -75,6 +76,10 @@ pub(crate) struct Fake {
     pub wake: Option<f64>,
     /// Views whose handlers use every key.
     pub uses: Vec<NodeId>,
+    /// Targets whose conditions don't hold.
+    pub refuses: Vec<NodeId>,
+    /// What shows something that was let go.
+    pub shows: Rc<Cell<Option<NodeId>>>,
 }
 
 impl Fake {
@@ -91,6 +96,27 @@ impl Host for Fake {
             self.event = Some(f);
         }
         event == EventId::Key && self.uses.contains(&node)
+    }
+
+    fn may_drop(&mut self, _: &mut Scene, target: NodeId, _: usize, _: Option<NodeId>) -> bool {
+        !self.refuses.contains(&target)
+    }
+
+    /// Each target is the list itself.
+    fn drop_items(&mut self, scene: &mut Scene, list: NodeId, _: usize) -> Option<Items> {
+        let children: Vec<NodeId> = scene.children(list).collect();
+        let carries = |node: &NodeId| scene.carries(*node) != 0;
+        let end = children.iter().rposition(carries).map_or(0, |at| at + 1);
+        let items = children.iter().copied().filter(carries);
+        Some(Items {
+            list,
+            items: items.map(|node| (node, node)).collect(),
+            next: children.get(end).copied(),
+        })
+    }
+
+    fn dropped(&mut self, _: &mut Scene, _: NodeId, _: usize) -> Option<NodeId> {
+        self.shows.take()
     }
 
     fn arrange(&mut self, cx: &mut ArrangeCx<'_>, node: NodeId, limits: Size) -> Size {
@@ -352,6 +378,9 @@ pub(crate) struct Spec {
     pub events: Vec<EventId>,
     /// Those that watch its size: whether they use the width, and the height.
     pub watchers: Vec<(bool, bool)>,
+    /// The type of what it carries.
+    pub carry: i32,
+    pub drops: Vec<Takes>,
 }
 
 pub(crate) fn view(kind: NodeKind) -> Spec {
@@ -361,6 +390,8 @@ pub(crate) fn view(kind: NodeKind) -> Spec {
         children: Vec::new(),
         events: Vec::new(),
         watchers: Vec::new(),
+        carry: 0,
+        drops: Vec::new(),
     }
 }
 
@@ -512,6 +543,21 @@ impl Spec {
         self
     }
 
+    pub fn carry(mut self, number: i32) -> Self {
+        self.carry = number;
+        self
+    }
+
+    /// `on drop` with a condition. `before` is 0 for one without places.
+    pub fn takes(mut self, what: i32, before: i32) -> Self {
+        self.drops.push(Takes {
+            what,
+            before,
+            is_asked: true,
+        });
+        self
+    }
+
     pub fn watch(self) -> Self {
         self.watch_sides(true, true)
     }
@@ -533,6 +579,12 @@ impl Spec {
             }
             for &(width, height) in &spec.watchers {
                 scene.watch_size(node, width, height);
+            }
+            if spec.carry != 0 {
+                scene.set_carry(node, spec.carry);
+            }
+            if !spec.drops.is_empty() {
+                scene.set_drops(node, spec.drops.clone());
             }
             if let Some(parent) = parent {
                 scene.insert(parent, node, None);

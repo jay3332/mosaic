@@ -113,7 +113,7 @@ ways! {
     clamps,
     /// The code of `exit` runs once more when its view leaves, because the `if` around it doesn't hold any more.
     exits,
-    /// A handler changes a state and then reads a `let` of the view, which is evaluated only now.
+    /// A handler changes a state and then reads a `let` of the view, which keeps what the views were updated with last.
     view_names,
     /// While the views are updated, a state is changed before what follows in the same block: by the handler of `disappear`, by the
     /// `defer` of a `mount`, or by an async function that starts then.

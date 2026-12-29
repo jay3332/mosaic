@@ -523,12 +523,25 @@ impl Gen {
                     let test = self.lambda(&[(*item).clone()], &Type::Bool, d, false);
                     ("remove_where", vec![arg(None, test)], None)
                 }
+                9 if self.has.lambdas && !is_part && !matches!(*item, Type::Optional(_)) => {
+                    let before = (*item).clone().optional();
+                    let value = self.expr(&item, d);
+                    let before = self.expr(&before, d);
+                    let by = self.lambda(&[(*item).clone()], &INT, d.min(1), false);
+                    let by = self.with_types(by);
+                    let args = vec![
+                        arg(None, value),
+                        arg(Some("before"), before),
+                        arg(Some("by"), by),
+                    ];
+                    ("place", args, None)
+                }
                 _ => {
                     let args = vec![
-                        arg(Some("from"), Expr::int(0)),
-                        arg(Some("to"), Expr::int(self.rng.range(0, 1))),
+                        arg(None, Expr::int(0)),
+                        arg(None, Expr::int(self.rng.range(0, 1))),
                     ];
-                    ("move", args, None)
+                    ("swap", args, None)
                 }
             },
             Type::Set(item) => {

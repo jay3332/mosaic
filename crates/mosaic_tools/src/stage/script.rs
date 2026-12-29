@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use mosaic_base::diagnostic::closest;
+use mosaic_base::progress::{self, What};
 use mosaic_base::{Diagnostic, FileId, SourceMap, Symbol};
 use mosaic_check::{Asset, Checked, Seen};
 use mosaic_interp::Look;
@@ -59,10 +60,12 @@ impl Script {
             project.remove_file(*file);
         }
         let library: Vec<&str> = key.library.iter().map(String::as_str).collect();
+        let step = progress::begin(What::Checking);
         let checked = match key.shown {
             Some(shown) => mosaic_check::check_shown(&project, &library, shown),
             None => mosaic_check::check_for(&project, &library),
         };
+        drop(step);
         let script = Arc::new(Self {
             key: key.clone(),
             checked,
@@ -112,6 +115,10 @@ pub struct Play {
     pub around: Surroundings,
     /// Whether it was made with [`Play::quickly`].
     is_quick: bool,
+    /// Whether the steps of its code are counted, for [`mosaic_interp::Runtime::take_spent`].
+    pub counts: bool,
+    /// Whether every turn is noted from the start.
+    pub traces: bool,
     /// The texts that places in the program are in.
     pub sources: Rc<SourceMap>,
     /// Files that have errors, or import one that has. The program runs without them, because the subject doesn't need them.
@@ -244,6 +251,8 @@ impl Play {
             subject: subject.clone(),
             around: around.clone(),
             is_quick,
+            counts: false,
+            traces: false,
             sources: Rc::new(workspace.sources().clone()),
             left_out,
             places: Rc::new(
@@ -439,6 +448,7 @@ fn take(
         };
         options.roots.push(found.path);
     }
+    let _step = progress::begin(What::Optimizing);
     let whole = (!routes.is_empty()).then(|| program.clone());
     let mono = |program| {
         let program = mono_with(program, &options);

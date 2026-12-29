@@ -27,6 +27,7 @@
 pub mod background;
 pub mod builder;
 pub mod card;
+pub mod carry;
 pub mod const_intrinsics;
 mod direction;
 pub mod effects;
@@ -627,8 +628,8 @@ pub struct App {
     pub contexts: Vec<(ContextId, Code)>,
     /// `on stop(problem) { … }`: a function that gets a `Problem`, and runs once when the program has stopped.
     pub on_stop: Option<FuncId>,
-    /// `run = main`: a program for the command line. Its only window shows nothing. It calls the function when it opens, and ends the program
-    /// with `cli.finish`.
+    /// `run = main`: a program for the command line. Its first window shows nothing. It calls the function when it opens, and ends the program
+    /// with `cli.finish`. There is a second one if the program shows views below the prompt: it opens for each `cli.screen`.
     pub is_command: bool,
     /// Where it is.
     pub span: Span,

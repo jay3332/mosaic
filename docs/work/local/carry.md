@@ -1,0 +1,73 @@
+# Carrying views
+
+Status: working
+Updated: 2026-12-28 23:50 UTC
+Paths: `docs/design/additions.md` (section 12), `std/core/{views,collections,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_abi`, `crates/mosaic_syntax`, `crates/mosaic_check`, `crates/mosaic_ir/src/carry.rs`, `crates/mosaic_scene/src/input/carry.rs`, `crates/mosaic_interp/src/runtime/carry.rs`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_js`, `crates/mosaic_fuzz`, and the specification
+
+The work has four steps. The first two are built: the checker, the scene and the interpreter are complete. JavaScript, C and the terminal come next.
+
+## Done
+
+- **Language and checker.** `carry: value`, `grip: true`, `on drop(task: Task)`, `on drop(task: Task, before: Task?)`, `on drop(items: List<DropItem>)`, each with a condition if it needs one, `when carried`, `when targeted`. All messages of the design, each with a code, a rule in the specification, a case and a mistake.
+- **`List.place`** in place of `List.move`.
+- **The scene**, with mouse, pen and finger: rules 1 to 16.
+- **The interpreter**: values, items, keys, conditions, and the view that takes over.
+- **Tests of programs**: `found.drag(to: other)` and `found.drop(items)`. JavaScript has `to`, and not `drop` yet.
+- Files over a view make it `targeted`, no longer `hovered`.
+- **Without a button** (step 2): Alt with an arrow, Enter, Space or a click on a grip, and `AssistAction::Move`. Keys go through the places and targets, a mouse moves it too, a press or a tap puts it down. `carry/kept.rs`
+- **The focus** of a view with `carry`, or of its grip.
+- **Scrolling at edges**, also for files. `carry/edges.rs`
+- **Lazy columns** as targets and as the place where something comes from.
+- **A lazy column stays where it is** when the program moves an item from one end to the other. Before, everything in between counted as replaced, and the scroll jumped to the first of them. Now it follows what most of the visible items did. This holds for every program, also without `carry`.
+- **What is said** on the way: `Scene::announced`, `AccessUpdate::said`, a live element for AccessKit, and `view.announced` in tests.
+- **`Grip`** in `std/ui/buttons.mos`.
+- **Tests press at a place** (additions, 40): `found.click(at:)`, `found.context_menu(at:)` and `view.press_text("t", Modifiers(alt: true))`, in the interpreter, in JavaScript and in C. In a view that runs from right to left, `x: 0px` is its right edge, which is already outside of it.
+
+**Where the design doesn't fit what is built, and what was decided**
+
+- *A condition.* The function of a handler with one has a last parameter `asks`. With `true` it only answers. So there is one function for each handler, and the answer and the work can't disagree. The condition can use what is carried. It can't use `before`, which isn't known when the target is looked for, nor files.
+- *`carry` isn't part of a style.* It is a value of the program, so it can't stand in a `set`, a template or a rule of a theme. The scene gets the number of its type.
+- *Items.* The scene knows no `for` and no `key`. It asks the program with `Host::drop_items` for the items of a target and with `Host::dropped` for the view that takes over.
+- *Room.* The design wanted it in `mosaic_layout`, like the pads of lazy columns. A node that only the layout sees does the same with nothing new there, and it works in all four containers.
+- *Targets are found by their boxes* in the resting layout. A view in front of a target that is neither a target nor a layer doesn't hide it.
+- *The carried view* keeps the layout that it had, and isn't laid out again on the way, even if it changes.
+- *A target that takes the value as a whole and holds the view already* counts as its old place, and nothing runs there.
+- *A `for` that isn't shown*, because an empty list shows something else, has one place at the end. An item whose `carry` is `none` has no place in front of it. Both are in the specification now.
+- *`drop.copies`* only warns if there can be several of the component. *`grip.alone`* for exported components is asked where they are used.
+- *Alt with an arrow* picks up and goes one place on at once. The design only says that it picks up, but then Up and Down would do the same.
+- *Tab* goes from the last target to the first.
+- *Up and Down* go by lines, and a line ends where the next corner isn't further along. So items of different heights on one line of a `Flow` are one line.
+- *Edges in tests.* A window without motion scrolls at edges too, when `clock.advance` lets time pass.
+- *Lists are never carried*, until several things can be.
+- *One thing at a time.* A second finger, or a key while the mouse carries something, picks nothing up. What it presses doesn't get the focus either: by rule 16 that would end carrying, which is meant for the program.
+- While something is carried, scrolls are painted anew and don't move their pixels.
+
+## Missing
+
+- `AssistAction::Move` isn't offered to the assistive technology of the systems: its name there would need a word in the language of the program. Pressing a grip does the same everywhere. A view with `carry` that has neither a role nor a label isn't an item for assistive technology.
+- Step 3: JavaScript, C, terminal. Until then, their programs compile, and nothing is picked up.
+- Step 4: `move` of `Table` and `Tree`, the board, guide and skill. The skill still shows `on drop(items)` without a type.
+
+## How it was tested
+
+- The whole branch compiles with both-next in it (Tool 52366143371). With its command, all programs in `mosaic_interp/tests/library` pass that need no other module, among them `carrying.mos` with 11 tests and `pressed_at.mos` with 4.
+- The first run of the Rust tests (Try 52352650031: `mosaic_abi`, `mosaic_scene`, `mosaic_check`) had 8 failures in the scene. Five came from one mistake: a big movement that picked something up forgot where the pointer was. One was a repaint that was missing, where the still picture had been. Two tests were wrong themselves, one of which was only understood after the second run.
+- The second run (Try 52362320109: `mosaic_scene`, `mosaic_check`, `mosaic_interp`) had 597 right tests of the scene and 2 failures: that test, which pressed beside its view, and a second finger that could pick something up while the mouse carried another thing. Both are corrected. Clippy and the format were right for these three.
+- The third (Try 52367895794, the same crates): `mosaic_interp` is right as a whole, with all of its library. `mosaic_scene` had 598 right tests and 2 failures. A press of a second finger moved the focus, which ended carrying; and the picture in the old place was missing in parts of the window if it lay beside its container, because nothing counted how far it reaches. Both are corrected. What failed in `mosaic_check` came from both-next and is corrected there.
+- The fourth (Try 52374063267: `mosaic_scene`, `mosaic_check`, `mosaic_ir`, `mosaic_rt`, `mosaic_tui`): the last three are right. `mosaic_scene` had 606 right tests and 1 failure: when something had arrived in its place, nobody looked whether the pointer was on it. That is corrected. The failure in `mosaic_check` is about names of anchors; both-next has the repair.
+- The fifth (Try 52383615551: `mosaic_scene`, `mosaic_js` in the browser, `mosaic_c`, `mosaic_fuzz`, `mosaic_ir`, `mosaic_rt`, `mosaic_tui`): all right but `mosaic_fuzz`. So `click(at:)`, `context_menu` and `press_text` do the same in all three. Random programs still used `List.move`, and mistakes about carrying had a second one in their text; both are corrected. One of them has shown a gap in the checker: a target whose items were a `Box("text")` wasn't told that it has no places. `random_programs_have_no_wrong_value` has 2 findings about refinement types, which carrying has nothing to do with.
+- The sixth (Try 52394358764: `mosaic_fuzz`, `mosaic_check`, `mosaic_scene`, `mosaic_prove`, `mosaic_tools`) had two failures: what can't be carried was also said to have no target, and `Grip` had no example in `mosaic docs`. Both are corrected.
+- The seventh (Try 52402737386: `mosaic_check`, `mosaic_fuzz`, `mosaic_tools`, `mosaic_js`, `mosaic_c`, `mosaic_rt`, `mosaic_interp`, `mosaic_scene`) passed as a whole, with the format and Clippy. It ran with `UPDATE=1`, and one text came out differently: a note in `refine.txt` writes ``m[`b`()]`` for `m["b"]`. That comes from both-next.
+- `spec/check_grammar.py` finds no problems.
+
+To run: nothing for steps 1 and 2. `mosaic_ir` got one small function after its last run, `mosaic_prove` and `mosaic_tui` only what came from both-next.
+
+## Questions
+
+None.
+
+## For others
+
+- Everything that matches on `EventData` has a case `Carried` now. `state` of a node in the scene has 16 bits.
+- `List.move` is gone: `list.place(item, before: …, by: x => x.id)`.
+- A handler for `drop` always says its type. `on drop(items)` is `drop.type`, with the fix.

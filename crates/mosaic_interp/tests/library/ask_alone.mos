@@ -1,0 +1,14 @@
+//! `cli.show` without an app: nothing but the test names the view that shows it.
+
+import std.cli.{CliView, TestCli, cli}
+
+async func pick(names: List<string>) -> string? needs { cli } = await cli.show<string>(answer => Column {
+  for name in names key name { Button(name, on click => answer(name)) }
+})
+
+test "the second one" with { cli: TestCli(at_terminal: true) } {
+  let view = render CliView()
+  let name = spawn pick(["Ada", "Bob"])
+  view.find(.button, "Bob").click()
+  expect await name == "Bob"
+}

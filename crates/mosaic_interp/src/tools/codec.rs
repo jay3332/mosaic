@@ -205,6 +205,7 @@ fn action(action: &Action) -> Json {
     match action {
         Action::Click(target) => on("click", target),
         Action::DoubleClick(target) => on("double_click", target),
+        Action::ContextMenu(target) => on("context_menu", target),
         Action::Hover(target) => on("hover", target),
         Action::Focus(target) => on("focus", target),
         Action::Type(target, text) => list([
@@ -240,6 +241,7 @@ fn read_action(json: &Json) -> Option<Action> {
     Some(match (kind.as_str()?, rest) {
         ("click", [target]) => Action::Click(read_target(target)?),
         ("double_click", [target]) => Action::DoubleClick(read_target(target)?),
+        ("context_menu", [target]) => Action::ContextMenu(read_target(target)?),
         ("hover", [target]) => Action::Hover(read_target(target)?),
         ("focus", [target]) => Action::Focus(read_target(target)?),
         ("type", [Json::Null, text]) => Action::Type(None, string(text)?),

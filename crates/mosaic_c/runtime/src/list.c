@@ -67,6 +67,45 @@ static void leave(mos_list *xs, const mos_type *type) {
   if (mos_left(xs)) mos_list_free(xs, type);
 }
 
+mos_list *mos_list_sort(mos_list *given, const mos_type *type, mos_sort_level *level, const void *cx) {
+  uint32_t n = given->count;
+  if (n < 2) return given;
+  given = mos_list_own(given, 0, type);
+  size_t size = (size_t)n * type->size;
+  void *spare = mos_alloc(size), *from = items_of(given), *to = spare;
+  for (uint32_t width = 1; width < n; width *= 2) {
+    level(cx, from, to, width, 0, n);
+    void *done = to;
+    to = from, from = done;
+  }
+  if (from == spare) memcpy(items_of(given), spare, size);
+  mos_free(spare, size);
+  return given;
+}
+
+mos_list *mos_list_join(mos_list **lists, uint32_t n, const mos_type *type) {
+  uint64_t count = 0;
+  for (uint32_t i = 0; i < n; i++) count += lists[i]->count;
+  if (MOS_UNLIKELY(count > INT32_MAX)) too_long();
+  mos_list *all = mos_list_new((uint32_t)count, type->size);
+  if (count) all->count = (uint32_t)count;
+  char *to = items_of(all);
+  for (uint32_t i = 0; i < n; i++) {
+    mos_list *one = lists[i];
+    if (!one->count) {
+      leave(one, type);
+      continue;
+    }
+    memcpy(to, items_of(one), (size_t)one->count * type->size);
+    bool is_only = mos_is_only(one); // its items move then
+    if (!is_only && type->keep) type->keep(to, one->count);
+    to += (size_t)one->count * type->size;
+    if (is_only) mos_free(one, block_size(one->room, type->size));
+    else leave(one, type);
+  }
+  return all;
+}
+
 mos_list *mos_list_concat(mos_list *given, const mos_list *other, const mos_type *type) {
   if (other->count == 0) return given;
   if (given->count == 0 && given->room < other->count) {

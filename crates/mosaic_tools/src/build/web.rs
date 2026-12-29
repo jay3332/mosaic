@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use mosaic_base::json::Json;
+use mosaic_base::progress::{self, What};
 use mosaic_base::{Diagnostic, Symbol};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
@@ -74,6 +75,7 @@ pub fn page(
         None => app.map_or_else(Default::default, |app| app.optimize),
     };
     let is_exact = app.is_some_and(|app| app.fidelity == Fidelity::Exact);
+    let step = progress::begin(What::Optimizing);
     // What only runs on other systems stays out.
     let only = MonoOptions {
         target: Some(Symbol::new("web")),
@@ -93,10 +95,13 @@ pub fn page(
         }
     };
     let mut program = opt(program, &how);
+    drop(step);
+    let step = progress::begin(What::Generating);
     let imports = Imports::of(&mut program, workspace);
     let wanted = mosaic_js::Options {
         optimize,
         maps: options.develop,
+        workers: mosaic_js::Workers::Long,
         base_path: options.base.clone().unwrap_or_else(|| {
             let site = app.and_then(|app| app.site.as_deref());
             site.filter(|_| !options.develop)
@@ -180,9 +185,14 @@ pub fn page(
         return Ok(Err(NoPage::TooLarge(Box::new(what))));
     }
     if options.explain {
-        parts = parts::with_scripts(parts, &shipped.files);
+        // Pages load the script for workers only when the first work begins, so it doesn't count for `--max-script`.
+        let of_works = files.iter().filter(|(path, _)| path == "work.js");
+        let scripts: Vec<_> = of_works.chain(&shipped.files).cloned().collect();
+        parts = parts::with_scripts(parts, &scripts);
     }
     files.extend(shipped.files.iter().cloned());
+    drop(step);
+    let _step = progress::begin(What::Assets);
     let own = match own_files(&program) {
         Ok(own) => own,
         Err(found) => return Ok(Err(vec![*found].into())),

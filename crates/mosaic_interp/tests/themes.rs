@@ -106,8 +106,10 @@ struct Seen {
 fn run(program: &Rc<Program>) -> Seen {
     let stacks = Stacks::of(program);
     let mut seen = Seen::default();
+    // What a program for the command line shows is in a terminal.
+    let is_terminal = program.app.as_ref().is_some_and(|app| app.is_command);
     for is_dark in [false, true] {
-        let window = Window::new(false, is_dark);
+        let window = Window::new(is_terminal, is_dark);
         let places = Places::of(program, &stacks, &[window]);
         let mut session = start(program, is_dark);
         for step in STEPS {

@@ -71,7 +71,7 @@ export component Main {
       height: .fill,
       background: color.surface,
       color: color.text,
-      on drop(items) => take(items),
+      on drop(items: List<DropItem>) => take(items),
     ) {
       Column(width: .fill, min_height: self.height, pad: space.lg, justify: .center, align: .center) {
         Column(gap: space.lg, width: .fill, max_width: 480px) {

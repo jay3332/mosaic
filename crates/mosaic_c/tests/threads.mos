@@ -159,6 +159,151 @@ async func case10() needs { } {
   print("done")
 }
 
+// From here on: loops that only add to a list, which several threads do in pieces.
+func heavy(n: int) -> int {
+  var h = n
+  for i in 0..<300 { h = (h * 31 + i) % 1000003 }
+  return h
+}
+
+// What they print stays in order, also when it is done at the same time.
+async func case11() needs { } {
+  let all = rows(300)
+  let out = await in_background(() => {
+    var out = ["first"]
+    let before = "row"
+    for r in all {
+      if r.name.count % 7 == 0 { continue }
+      if heavy(r.name.count) % 5 == 0 { print("$before ${r.name}") }
+      out.push("${r.name} ${heavy(r.tags.count)}")
+      if r.note != none { out.push(before) }
+    }
+    print("between")
+    for i in 1..200 { if heavy(i) % 3 == 0 { print("$i of ${out.count}") }; out.push("${heavy(i)}") }
+    return out
+  })
+  print("${out.count} ${out[0]} ${out[77]} ${out[200]}")
+  print("${heavy(out.join(",").count)}")
+  print("done")
+}
+
+// The first stop counts, with everything that comes before it.
+async func case12() needs { } {
+  let xs = (0..<400).map(i => if i == 7 || i == 9 || i == 390 { 0 } else { i })
+  let out = await in_background(() => {
+    var out: List<int> = []
+    for (i, x) in xs.enumerated() {
+      if i % 2 == 1 || i > 380 { print("at $i") }
+      out.push(heavy(i) / (if i > 1 { x } else { 1 }))
+    }
+    return out
+  })
+  print("${out.count} never")
+}
+
+// Loops in loops, and what is made keeps parts of what is there.
+async func case13() needs { } {
+  let all = rows(60)
+  let t = tree(5, "t")
+  let out = await in_background(() => {
+    var out: List<List<Row>> = []
+    for i in 0..<40 {
+      var inner: List<Row> = []
+      for r in all {
+        let row = Row(name: "$i ${heavy(i)}", tags: r.tags, more: r.more, note: t?.left?.value)
+        if heavy(i + r.tags.count) % 2 == 0 { inner.push(row) } else { inner.push(r) }
+      }
+      out.push(inner)
+    }
+    return out
+  })
+  print("${out.count} ${out.map(x => x.map(r => told(r).count).fold(0, (a, b) => a + b)).fold(0, (a, b) => a + b)}")
+  print("${told(all[59])} ${out[3][5] == all[5]} ${size(t)}")
+  print("done")
+}
+
+// Several works at once, each with loops.
+async func case14() needs { } {
+  let all = rows(80)
+  let sums = await (0..<12).map(i => i).map_async(async i => await in_background(() => {
+    var names = [all[i]]
+    for r in all { if heavy(r.name.count + i) % 2 == 0 { names.push(r) } }
+    var longs: List<string> = []
+    for r in names { for tag in r.tags { longs.push("$tag${heavy(i) % 10}") } }
+    let last: List<int> = names.map(r => heavy(r.name.count))
+    return "${longs.count} ${longs[longs.count - 1]} ${last.sorted()[0]}"
+  }))
+  print(sums.join("+"))
+  print("done")
+}
+
+// None, one and few items, and every way of the library to say it.
+async func case15() needs { } {
+  let all = rows(90)
+  for n in [0, 1, 2, 3, 90] {
+    let some = all.take(n)
+    let (a, b, c, d) = await (
+      in_background(() => some.map(r => "${r.name}${heavy(n)}")),
+      in_background(() => some.filter(r => heavy(r.name.count) % 2 == 0)),
+      in_background(() => some.compact_map(r => if heavy(r.tags.count) > 5 { r.note } else { none })),
+      in_background(() => some.flat_map(r => if heavy(n) > 5 { r.tags } else { [r.name] })),
+    )
+    print("${a.count} ${a.join("").count} ${b.count} ${c.join("+").count} ${d.join("+").count}")
+  }
+  print("done")
+}
+
+// Sorts: with keys that are made, with what the order takes along, of few items, and with an order that contradicts itself.
+async func case16() needs { } {
+  let all = rows(500)
+  let weights = (0..<40).map(i => heavy(i))
+  let (a, b, c, d) = await (
+    in_background(() => all.sorted(by: r => heavy(r.name.count * 7 + r.tags.count) % 50)),
+    in_background(() => all.sorted_with((a, b) => (weights[a.name.count] * b.tags.count).compare(weights[b.name.count] * 2))),
+    in_background(() => (0..12).flat_map(n => all.take(n).map(r => r.name).sorted(by: s => "$n${s.count}${s}"))),
+    in_background(() => (0..<3000).map(i => heavy(i)).sorted_with((a, b) => if (a + b) % 3 == 0 { .less } else { .greater })),
+  )
+  print("${a[0].name} ${a[250].name} ${a[499].name} ${a.map(told).join("").count}")
+  print("${b[0].name} ${b[499].tags.join("+")} ${c.join("+")}")
+  print("${d.fold(0, (h, x) => (h * 31 + x) % 1000003)} ${all[3].name}")
+  print("done")
+}
+
+// An order that stops: at the comparison at which it would without threads.
+async func case17() needs { } {
+  let xs = (0..<900).map(i => (i * 7919) % 900)
+  let out = await in_background(() => xs.sorted_with((a, b) => if a + b == 1200 { panic("$a and $b") } else { a.compare(b) }))
+  print("${out.count} never")
+}
+
+// Orders that say something do it one after the other.
+async func case18() needs { } {
+  let out = await in_background(() => [5, 3, 9, 1, 7].sorted_with((a, b) => { print("$a?$b"); return a.compare(b) }))
+  print("${out[0]}")
+  print("done")
+}
+
+// Functions in variables, which take other functions along.
+func twice(change: (int) -> int) -> (int) -> int = x => change(change(x))
+func all_of(xs: List<int>, change: (int) -> int) -> List<int> {
+  var out: List<int> = []
+  for x in xs { out.push(change(x)) }
+  return out
+}
+
+async func case19() needs { } {
+  let all = rows(70)
+  let out = await in_background(() => {
+    let words = all.map(r => r.name)
+    let longer = (x: int) => heavy(x) + words[x % 70].count
+    let more = twice(longer)
+    let texts = all.map(r => { let extra = [r.name, "x"]; return (n: int) => "$n${extra.join("-")}" })
+    return "${all_of((0..<300).map(i => i), more).sorted()[7]} ${all_of(all_of([1, 2, 3], longer), twice(more))[2]} ${texts.map(f => f(3)).join("").count}"
+  })
+  print(out)
+  print("done")
+}
+
 export component Run0 { mount { await case0() } }
 export component Run1 { mount { await case1() } }
 export component Run2 { mount { await case2() } }
@@ -170,3 +315,12 @@ export component Run7 { mount { await case7() } }
 export component Run8 { mount { await case8() } }
 export component Run9 { mount { await case9() } }
 export component Run10 { mount { await case10() } }
+export component Run11 { mount { await case11() } }
+export component Run12 { mount { await case12() } }
+export component Run13 { mount { await case13() } }
+export component Run14 { mount { await case14() } }
+export component Run15 { mount { await case15() } }
+export component Run16 { mount { await case16() } }
+export component Run17 { mount { await case17() } }
+export component Run18 { mount { await case18() } }
+export component Run19 { mount { await case19() } }

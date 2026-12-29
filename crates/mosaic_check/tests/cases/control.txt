@@ -984,3 +984,12 @@ test "maps" {
 >>   note: `exists k in map.keys { map[k] == 0 }` goes through a map, and `exists pair in pairs { pair.1 == 0 }` through a list of pairs
 >> type.not_iterable 5:22 `m`: `forall` goes through a list or a set, and this is a `Map<string, int>`
 >>   note: `map.keys` and `map.values` are lists
+
+## an event of a component that has none
+component Quiet { Text("a") }
+test "nothing comes" {
+  let view = render Quiet()
+  if let .change = view.events.last { print("came") }
+}
+>> match.unknown_case 4:11 `change`: `Quiet.Event` has no case `change`
+>>   note: it has no cases at all

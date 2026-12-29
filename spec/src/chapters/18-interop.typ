@@ -336,6 +336,7 @@ In tests and in pictures made by tools, it is an empty box with its label too. F
 A component whose name has one word gets the name of the package in front in a web component, `mail-inbox`, because custom elements need a `-`.
 
 - Values cross as #sec("interop-types") says, and are checked as #sec("interop-checks") says. If a property gets a wrong value from JavaScript, setting it throws an exception and the old value stays. In C the function returns `false`.
+- In C, an enum without payloads is an enum with the same cases, `music_kind` with `MUSIC_KIND_SONG`. An optional number, `bool`, enum or struct is a pointer to the value, and null is `none`. A list of numbers, texts, enums or structs is a pointer to its items and a count. What an event gives is only there until the function returns.
 - An attribute can set properties of the types `string`, `bool`, numbers and enums without payloads. A `bool` is `true` if the attribute is there and isn't `"false"`.
 - An event with one parameter has its value as `detail`; one with none has `null`, one with several an object with their names. It doesn't bubble. In React and C, the parameters are arguments.
 - An instance is made when the element is in the document, or `track_row_new` is called, and all properties without a default have been set. It is removed when the element leaves the document or `track_row_free` is called.

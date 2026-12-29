@@ -1,0 +1,13 @@
+//! paint 354 560 --click 'button:Period'
+
+export component Preview {
+  consume clock
+  state period: DateRange? = DateRange(Date(2026, 5, 4), Date(2026, 5, 8))
+  Column(pad_x: space.xl) {
+    DateRangeField(
+      label: "Period",
+      value: bind period,
+      presets: [("Last 7 days", DateRange.past(7, today: clock.today))],
+    )
+  }
+}

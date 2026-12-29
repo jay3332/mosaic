@@ -12,6 +12,7 @@
 #undef main
 #include "null_scene.h"
 void mos_focus_to(mos_node n, const void *instance, mos_str id) { MOS_UNUSED(n), MOS_UNUSED(instance), MOS_UNUSED(id); }
+void mos_focus_or(mos_node n, const void *instance) { MOS_UNUSED(n), MOS_UNUSED(instance); }
 void mos_node_claim(mos_node n, const void *gesture) { MOS_UNUSED(n), MOS_UNUSED(gesture); }
 
 MOS_FN0(Fn_void, void)
@@ -38,7 +39,7 @@ static bool nap_run(mos_task *task) {
 }
 static void circle(void) {
   static const mos_kind kind = {.name = "Holder", .size = sizeof(Holder), .drop = Holder_drop, .visit = Holder_visit};
-  static const mos_fn_kind undo_kind = {sizeof(Holder_undo), undo_drop, undo_visit};
+  static const mos_fn_kind undo_kind = {sizeof(Holder_undo), undo_drop, undo_visit MOS_FN_MARK(NULL)};
   static const mos_task_kind nap_kind = {sizeof(mos_task), 0, 0, nap_run, NULL, NULL};
   Holder *h = mos_frame_new(&kind, MOS_FRAME_INST, NULL, 0, 0);
   h->undo = mos_fn_new(&(Holder_undo){{MOS_FN_OWNED(&undo_kind), undo_call}, mos_frame_keep(&h->inst.frame)}.fn.head);

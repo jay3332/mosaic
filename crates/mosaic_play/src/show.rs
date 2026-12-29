@@ -413,6 +413,8 @@ fn options(play: &stage::Play) -> Options {
     Options {
         fonts: Rc::new(fonts),
         step_limit: None,
+        counts: None,
+        traces: false,
         cancel: Arc::default(),
         most_calls: 10_000,
         stack_limit: STACK,

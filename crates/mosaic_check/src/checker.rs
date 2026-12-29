@@ -253,6 +253,8 @@ pub(crate) struct Checker<'a> {
     pub asked: Vec<crate::effects::Asked>,
     /// For each quantifier, what its condition and body do.
     pub quantified: Vec<Vec<Effect>>,
+    /// For each handler for `drop` with a condition, what that does.
+    pub drop_conditions: Vec<Vec<Effect>>,
     /// Calls of `in_background`.
     pub works: Vec<crate::background::Work>,
     /// The functions after `await` and `spawn` in works. The word before them is reported.
@@ -277,6 +279,12 @@ pub(crate) struct Checker<'a> {
     pub refinements: Map<RefinedId, Option<crate::refine::Refinement>>,
     /// Names of functions that change what they are called on.
     pub mutating: Set<Symbol>,
+    /// Names of functions that need a service or context.
+    pub needing: Set<Symbol>,
+    /// Names of functions in another language that may give something else each time.
+    pub asking: Set<Symbol>,
+    /// Functions of components that are known to only read states.
+    pub only_read: Set<FuncId>,
     /// States that a call lends to a function, with the component they belong to.
     pub lent_states: Vec<(FuncId, mosaic_ir::CellId, Option<mosaic_ir::CompId>, Span)>,
     /// Modules with something that isn't checked yet, such as components, where nobody can tell what is unused.
@@ -408,6 +416,7 @@ impl<'a> Checker<'a> {
             passed: Vec::new(),
             asked: Vec::new(),
             quantified: Vec::new(),
+            drop_conditions: Vec::new(),
             works: Vec::new(),
             waited_in_works: Vec::new(),
             does: Vec::new(),
@@ -420,6 +429,9 @@ impl<'a> Checker<'a> {
             terms: crate::refine::Terms::new(),
             refinements: Map::default(),
             mutating: Set::default(),
+            needing: Set::default(),
+            asking: Set::default(),
+            only_read: Set::default(),
             partial: Set::default(),
             broken: Broken::default(),
             used: crate::used::Used::default(),
@@ -538,12 +550,18 @@ impl<'a> Checker<'a> {
         if !self.follow_facts {
             return;
         }
-        let funcs = self.program.funcs.iter();
-        let names = funcs.filter(|f| f.inout_self).map(|f| {
+        let name = |f: &Func| {
             let name = f.name.as_str();
             Symbol::new(name.rsplit('.').next().unwrap_or(name))
-        });
-        self.mutating = names.collect();
+        };
+        let funcs = self.program.funcs.iter();
+        self.mutating = funcs.filter(|f| f.inout_self).map(name).collect();
+        let funcs = self.funcs.iter().zip(self.program.funcs.iter());
+        let needing = funcs.filter(|(info, _)| info.needs.is_some());
+        self.needing = needing.map(|(_, f)| name(f)).collect();
+        let funcs = self.program.funcs.iter_enumerated();
+        let asking = funcs.filter(|(id, _)| self.asks_foreign(*id));
+        self.asking = asking.map(|(_, f)| name(f)).collect();
     }
 
     // Reporting

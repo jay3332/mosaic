@@ -312,7 +312,7 @@ yield* work(() => sum(rows2));                     // await in_background(() => 
 - `frame()` gives the time from the turn that called it to the next frame, never below 0. The turn after it has the time of that frame, also for `clock.now()`, and not the later one at which the browser runs it.
 - `all` cancels its parts, the last one first, when whoever waits is cancelled. Tasks with names go on.
 - `sleep` counts from the time at which the turn began, so timers of the same length that a turn starts end in the order in which they were started.
-- `work` runs the function in a turn of its own, in place, after what else is due. It has everything that it reads: the compiler has made constants of it. In tests it is `testWork(clock, f)`, which asks the `TestClock` how long works take. `once(f)` works out a value at its first call.
+- `work` runs the function in a turn of its own, in place, after what else is due. It has everything that it reads: the compiler has made constants of it. [Workers](#workers) says which works run beside the page instead. In tests it is `testWork(clock, f)`, which asks the `TestClock` how long works take. `once(f)` works out a value at its first call.
 - A new operation of the platform: `yield wait(done => { …; return () => { /* stop it */ } })` inside a `function*`. `done(value)` runs a turn. `settled(promise)` waits for a promise.
 - What can be ready at once and must not run a turn: return without `yield`.
 
@@ -327,6 +327,23 @@ startLoads(o);                                                      // right aft
 - `load(o, bit, fallible, inputs, call, same, late, wraps)`: `list._v` is the `Load`, `list._last` the last ready value, `list._bit` its cell. `fallible` if the function gives a `Result`, and `wraps` if its value can be `none` itself. `reload(o, list)` is `list.reload()`.
 - `late` is there if the call only computes: `then => after(250, then)`. Then a run that is outdated may go on for so long, and if it arrives, it sets `_last` before the next one begins.
 - If something needs `self.width` or `self.height`, see section 8.
+
+### Workers
+
+```js
+// app.js
+let sum = yield* workApart(0, work, [rows]);       // await in_background(() => rows.sum()). `true` at the end if collections can be in collections
+// work.js, a script of its own: functions that works reach, and what these need of the runtime
+serveWorks([work]);
+```
+
+- `src/apart.js` is both sides. The generator says which works can leave (`code/apart.rs`): only data goes in and comes out, nothing of the page is reached, and there is something in it that can take a while. All others are `work(…)`. `app.js` has the functions too, because they run there if there can't be a worker.
+- `work.js` is a classic script beside `app.js`, and is loaded when the first work begins. Its address ends with a number for what is in it. Both scripts have the same short names for properties, so a page must never work with the script of another version: the worker compares the number with its own and ends if it is another one.
+- What goes in is made nobody's with `share`, as for all that keeps a value. Neither side changes it after that, so a copy can't be told from the original. `loosen` takes the owners out of values first, because the browser would copy them too.
+- Lists with more than 1,000 items go in pieces of about 1 ms, and the page does other things after 4 ms. A worker keeps these lists, and gets a number instead the next time. `crew._gone` tells it which ones it can forget.
+- There are as many workers as processors but one, at least 2 and at most 8. They begin with the first work that finds none free, and end after 30 s without one.
+- A worker that can't do something says `0`, whatever the reason. Then the work runs in the page, once more, and stops there with the right words at the right place. If a worker never begins (a policy, an old browser, no file), there are none from then on. Nobody is told.
+- A cancelled work that runs may go on for a second, because another worker would need the lists again. Then its worker is ended.
 
 ## 8. Contexts, services, surroundings, sizes
 
@@ -429,7 +446,7 @@ mayClaim(n0);                                      // if one of them calls `clai
 
 ## 10. Focus, keys, text fields
 
-- `focus.to("id")`: `focusTo(o, 'id')`, or `focusOn(n1)` if the generator knows the node. `focus.clear()`: `clearFocus()`. `autofocus`: `autofocus(n1)` when the node is made. All act at the end of the turn. `focusTo` finds only nodes that belong to the instance, so a component that calls it sets `n1._by = o` on its nodes that have an `id`, and calls `rootOf(c1._n, o)` for the roots of components that it uses, if those can have one.
+- `focus.to("id")`: `focusTo(o, 'id')`, or `focusOn(n1)` if the generator knows the node. `focus.back()`: `focusBack(o)`. `focus.clear()`: `clearFocus()`. `autofocus`: `autofocus(n1)` when the node is made. All act at the end of the turn. `focusTo` finds only nodes that belong to the instance, so a component that calls it sets `n1._by = o` on its nodes that have an `id`, and calls `rootOf(c1._n, o)` for the roots of components that it uses, if those can have one.
 - `n0._group = 0`, `1`, `2`: `focus_group` with `.vertical`, `.horizontal`, `.both`.
 - Handlers for `key` get keys from the view that has the focus outwards. Without a focus the layer in front gets them, of those that are modal or have a handler for `dismiss`, or else the root view of the program. A tooltip never does.
 - Enter and Space click, but only Enter follows a link, as the browser does it with an `<a>`. Escape dismisses, arrows move in groups and call `_more` and `_less`, unless a handler has used the key.

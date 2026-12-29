@@ -9,6 +9,7 @@ mod circles;
 pub mod code;
 mod context;
 pub mod driver;
+mod early;
 mod exports;
 mod file;
 pub mod host;
@@ -17,7 +18,9 @@ mod known;
 mod maps;
 mod names;
 mod parallel;
+mod pieces;
 pub mod services;
+mod sorts;
 pub mod target;
 pub mod testing;
 pub mod types;
@@ -37,6 +40,7 @@ pub use exports::Exports;
 pub use file::{File, Pieces};
 pub use host::{Host, NoHost};
 pub use items::{Item, Needs, Op};
+pub use sorts::STAY;
 pub use target::Target;
 pub use views::Roots;
 pub use whole::{Whole, build};
@@ -91,7 +95,10 @@ pub fn generate_program(
             .filter(|func| !program.funcs[*func].is_async)
             .filter(|func| !code::task::lasting(program, *func).is_empty())
             .collect();
-        let mut program = background::lower(Cow::Borrowed(program));
+        let mut program = early::lower(background::lower(
+            sorts::lower(Cow::Borrowed(program), sources),
+            options,
+        ));
         for func in stay {
             program.to_mut().funcs[func].is_async = true;
         }
@@ -130,7 +137,10 @@ pub fn generate_with(
     roots: impl FnOnce(&Cx) -> (Vec<FuncId>, Vec<Item>) + Send,
 ) -> Output {
     parallel::with_stack(|| {
-        let program = background::lower(Cow::Borrowed(program));
+        let program = early::lower(background::lower(
+            sorts::lower(Cow::Borrowed(program), sources),
+            options,
+        ));
         let cx = Cx::new(&program, sources, options);
         let (funcs, items) = roots(&cx);
         let mut output = file::assemble(&cx, host, &funcs, &items);

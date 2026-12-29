@@ -33,14 +33,24 @@ impl Scene {
             .collect();
         let control = both.iter().find_map(|&id| {
             let ix = self.there(id)?;
-            self.can_click(ix).then_some(ix)
+            (self.can_click(ix) || self.picked_by(ix, true).is_some()).then_some(ix)
         });
         if let Some(ix) = control
             && !self.is_path_off(&press.path)
         {
             let pointer = (press.kind, press.id);
             let data = self.pointer_for(ix, pointer, press.button, &press.now, press.clicks);
-            self.click(ix, &EventData::Pointer(data), host);
+            let picked = self.picked_by(ix, true);
+            // One in a menu is somewhere else than what it picks up.
+            let start = picked.filter(|&from| self.layer_of(from) == self.layer_of(ix));
+            let start = start.map(|_| press.start);
+            let picked = picked.map(|from| self.nodes.id(from));
+            if self.can_click(ix) {
+                self.click(ix, &EventData::Pointer(data), host);
+            }
+            if let Some(from) = picked {
+                self.want_kept(from, start, None);
+            }
         }
         if press.clicks % 2 != 0 || self.is_path_off(&press.path) {
             return;
@@ -156,6 +166,10 @@ impl Scene {
     }
 
     fn focus_innermost(&mut self, path: &super::hit::Path) {
+        if self.is_carrying() {
+            // Another focus would end that.
+            return;
+        }
         let views = path.chain().iter();
         let found = views
             .filter_map(|&id| self.there(id))

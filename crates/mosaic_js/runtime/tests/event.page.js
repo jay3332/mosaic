@@ -484,6 +484,16 @@ test('focus groups: arrows move, Tab goes on', async () => {
   g._group = 1, document.getElementById('a').focus(), same(await press('ArrowRight'), 'c'), same(await press('ArrowDown'), 'c');
   document.dir = 'rtl', same(await press('ArrowRight'), 'a'), document.dir = '';
 });
+test('arrows go where they point in a group with lines', async () => {
+  listen();
+  const cell = id => `<button id=${id} style="position:absolute;width:20px;height:20px;left:${'abc'.indexOf(id[0]) * 20}px;top:${id[1] * 20}px"></button>`;
+  page(`<div><div id=g style="position:relative">${['a0', 'b0', 'c0', 'a1', 'b1', 'c1', 'a2', 'b2'].map(cell).join('')}</div></div>`, (o, find) => { find('#g')._group = 2 });
+  const press = async key => { await input('press', key); return document.activeElement.id };
+  document.getElementById('a0').focus();
+  const went = [];
+  for (const key of ['Down', 'Down', 'Down', 'Up', 'Right', 'Up', 'Right', 'Down', 'Right', 'Right', 'Right', 'Right', 'Left']) went.push(await press('Arrow' + key));
+  same(went, ['a1', 'a2', 'a0', 'a2', 'b2', 'b1', 'c1', 'b2', 'a0', 'b0', 'c0', 'a1', 'c0']);
+});
 test('a group gets the focus where Tab goes', async () => {
   let g;
   page(`<div><button id=x>X</button><p id=p><span id=g><button id=a>A</button><button id=b aria-selected=true>B</button><button id=c>C</button></span></p></div>`, (o, find) => { g = find('#g'), g._group = 0 });
@@ -505,8 +515,8 @@ test('drop', async () => {
   const data = new DataTransfer();
   data.items.add(new File(['hi'], 'a.txt')), data.setData('text/plain', 'some');
   const go = (type, el) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
-  go('dragenter', a), go('dragenter', a.firstChild), go('dragleave', a), same([a.hasAttribute('data-over'), go('dragover', a.firstChild)], [true, false]);
-  go('drop', a.firstChild), await pause(50), same([taken(), a.hasAttribute('data-over')], [[[[0, 'some', undefined], [1, 'a.txt', [104, 105]]]], false]);
+  go('dragenter', a), go('dragenter', a.firstChild), go('dragleave', a), same([a.hasAttribute('data-targeted'), go('dragover', a.firstChild)], [true, false]);
+  go('drop', a.firstChild), await pause(50), same([taken(), a.hasAttribute('data-targeted')], [[[[0, 'some', undefined], [1, 'a.txt', [104, 105]]]], false]);
 });
 test('surroundings', async () => {
   let o;

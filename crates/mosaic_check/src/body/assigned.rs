@@ -26,9 +26,24 @@ pub(super) struct Assigned {
     pub calls: Vec<Symbol>,
     /// Something without a name is called, as in `acts[0]()`.
     pub calls_value: bool,
+    /// Looks into lambdas too, because what gets one may call it.
+    pub with_lambdas: bool,
+    /// Every name that is used by itself, with that of what is called. Only [`Self::with_lambdas`].
+    pub names: Vec<Symbol>,
+    /// Two names with a dot between them, as in `books.sort`: it can be a function of another file. Only [`Self::with_lambdas`].
+    pub members: Vec<(Symbol, Symbol)>,
 }
 
 impl Assigned {
+    /// Whether it names or calls one of these functions. A function can also get another name first, as in `let act = zap`. `is_own` says
+    /// which names are something else, because they belong to the component.
+    pub fn uses(&self, functions: &Set<Symbol>, is_own: impl Fn(Symbol) -> bool) -> bool {
+        let is_one = |name: Symbol| functions.contains(&name);
+        self.calls.iter().any(|name| is_one(*name))
+            || (self.names.iter()).any(|name| is_one(*name) && !is_own(*name))
+            || (self.members.iter()).any(|(of, name)| is_one(*name) && !is_own(*of))
+    }
+
     /// Looks through a block. `mutating` has the names of all mutating functions.
     pub fn in_block(&mut self, block: &ast::Block, mutating: &Set<Symbol>) {
         for stmt in &block.stmts {
@@ -124,14 +139,24 @@ impl Assigned {
             | ExprKind::None
             | ExprKind::Char(_)
             | ExprKind::Color(_)
-            | ExprKind::Name(_)
             | ExprKind::SelfValue
             | ExprKind::Implied(_)
-            // What a lambda or view does happens later, and to copies.
-            | ExprKind::Lambda(_)
+            // What a view does happens later.
             | ExprKind::Views(_)
             | ExprKind::Render(_)
             | ExprKind::Error => {}
+            ExprKind::Name(name) => {
+                if self.with_lambdas {
+                    self.names.push(*name);
+                }
+            }
+            // This happens later, too, and to copies, if nothing calls it before.
+            ExprKind::Lambda(lambda) => {
+                if self.with_lambdas {
+                    self.waits |= lambda.is_async;
+                    self.expr(&lambda.body, m);
+                }
+            }
             ExprKind::Str(parts) => {
                 for part in parts {
                     if let StrPart::Expr(e) = part {
@@ -151,8 +176,15 @@ impl Assigned {
             ExprKind::Paren(a)
             | ExprKind::Raw(a)
             | ExprKind::Unary(_, a)
-            | ExprKind::Is(a, _)
-            | ExprKind::Member { object: a, .. } => self.expr(a, m),
+            | ExprKind::Is(a, _) => self.expr(a, m),
+            ExprKind::Member { object, name, .. } => {
+                if let ExprKind::Name(of) = &object.kind
+                    && self.with_lambdas
+                {
+                    self.members.push((*of, name.name));
+                }
+                self.expr(object, m);
+            }
             ExprKind::Try(a) => {
                 self.leaves = true;
                 self.expr(a, m);
@@ -188,6 +220,7 @@ impl Assigned {
                     ExprKind::Name(name) => {
                         self.is_self |= m.contains(name);
                         self.calls.push(*name);
+                        self.expr(&call.callee, m);
                     }
                     callee => {
                         self.calls_value |= !matches!(callee, ExprKind::Implied(_));

@@ -37,6 +37,7 @@ use std::rc::Rc;
 
 use mosaic_base::{SourceMap, Span};
 
+pub(crate) use answer::{columns, notes_json, notes_text, place_of};
 pub use place::{Question, Which};
 pub use updates::{Cause, Ran, Update, Updates};
 

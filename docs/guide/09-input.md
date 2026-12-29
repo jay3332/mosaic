@@ -227,7 +227,7 @@ export component App {
 
 - `k.types("b")` asks for a letter alone, without Command or Control. A handler around a field gets a letter before it is typed. If it answers `true` to `k.types("b")`, nobody can write a "b" in that field. Use a `k.shortcut(…)` there.
 - A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there.
-- `focus_group: .vertical` on a container makes a list one stop for Tab, and the arrow keys go through what is inside. Menus and tabs of the library do that.
+- `focus_group: .vertical` on a container makes a list one stop for Tab, and the arrow keys go through what is inside. Menus and tabs of the library do that. For tiles in rows and columns, take `.both`: then each arrow goes where it points.
 - `focus.to("name")` moves the focus to the view with `id: "name"`: to the first field with a mistake, or to what comes after such a button. `focus` is a service: write `consume focus` in the component, as in [the next chapter](10-shared-state.md).
 - The ring around what has the focus is there for a reason. Don't take it away.
 
@@ -310,6 +310,8 @@ export component App {
 It is a small machine with **phases**. The first one, `idle`, is where it waits. `go` changes to another. In `pressed` it isn't clear yet whether this becomes a click or a swipe. When the finger has moved ten pixels to the side, it is a swipe: `claim()` takes the press for this gesture alone, so nothing scrolls and no click follows.
 
 There is a button with a cross, too. Not everybody can swipe, and nobody can see that it is possible.
+
+This shows how a gesture is made. For the rows of a list there is `SwipeRow`, which shows actions behind the row and has a menu with the same ones. As the `row` of a `RowList` it gets along with `on select`: a press opens the row, and a swipe doesn't.
 
 ---
 

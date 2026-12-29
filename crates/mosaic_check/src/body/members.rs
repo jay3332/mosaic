@@ -391,7 +391,14 @@ impl<'a> Body<'_, 'a> {
                 let ty = self.c.service_cell_type(id, cell, name.span);
                 // An instance follows the cells of a service like its own.
                 let kind = match self.comp() {
-                    Some(comp) => ExprKind::Cell(self.c.service_cell(comp, id, cell)),
+                    Some(comp) => {
+                        let own = self.c.service_cell(comp, id, cell);
+                        self.track_service_cell(
+                            own,
+                            Expr::new(ExprKind::ServiceCell(id, cell), ty, name.span),
+                        );
+                        ExprKind::Cell(own)
+                    }
                     None => {
                         self.c.uses_service(id);
                         ExprKind::ServiceCell(id, cell)
@@ -416,7 +423,7 @@ impl<'a> Body<'_, 'a> {
                     .keys()
                     .filter(|name| own || self.c.private_of_service(id, **name).is_none());
                 let mut names: Vec<&str> = names.map(|n| n.as_str()).collect();
-                let beside = ["load", "parse", "save"];
+                let beside = ["load", "parse", "save", "show"];
                 let is_there = |name: &&str| self.c.beside_service(id, Symbol::new(name)).is_some();
                 names.extend(beside.into_iter().filter(is_there));
                 names.sort_unstable();

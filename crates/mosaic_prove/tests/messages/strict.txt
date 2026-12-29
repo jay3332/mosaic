@@ -82,3 +82,12 @@ error[spec.refuted]: a text of `Cut` is cut without a sign when `self.width` is 
   note: it is 320px wide and 24px high, at 0px from the start and 0px from the top
   note: in this example, `name` is "Maximiliane Oberhauser-Brandstetter von Hohenlohe"
   note: `--strict` asks this for widths from 320px to 7680px. A `given self.width in …` in a `spec` says what the component is made for
+
+error[spec.unknown]: it isn't known whether everything in `Sometimes` fits: there may be an example, but it can't be tried, because the model doesn't follow `self` of a component that shows nothing
+  --> app.mos:58:11
+58 | component Sometimes {
+   |           ^^^^^^^^^ 
+  --> app.mos:58:1
+58 | component Sometimes {
+   | ^^^^^^^^^^^^^^^^^^^^^ there may be an example, but it can't be tried, because the model doesn't follow `self` of a component that shows nothing
+  note: `--strict` asks this for widths from 320px to 7680px. A `given self.width in …` in a `spec` says what the component is made for

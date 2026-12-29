@@ -39,6 +39,8 @@ pub(crate) enum How {
     Given(u32),
     /// In a field that the views compute before they look at it. Other code calls a function that computes it.
     Let,
+    /// In a field that the views compute at the start of its block, whether they look at it or not. Functions read what is there.
+    Kept,
     /// Only what the function gives: there are too many to remember them all.
     Fresh,
     /// In what the window knows: the way to it, and its number.
@@ -114,7 +116,7 @@ pub(crate) struct Frame<'p> {
 impl Frame<'_> {
     /// The name of the pointer to it.
     pub fn var(&self) -> &'static str {
-        crate::code::function::FRAMES[self.depth.min(7)]
+        crate::names::frame(self.depth)
     }
     /// The way from its struct to its `mos_frame`.
     pub fn header(&self) -> &'static str {
@@ -326,8 +328,12 @@ pub(crate) struct Plan<'p> {
     /// For cells of a service that others read: what `dirty` gets when it has another value. For a service, the first bits are for the cells of its
     /// interface in their order, and the next one says that anything has changed.
     pub tells: BTreeMap<CellId, u32>,
+    /// Of the bits for computed cells of a service, those whose code can stop the program. Followers hear that such a cell may have another value, and
+    /// ask for it if they need it: `if shop.stock > 0 { shop.price_of_each }`. It isn't computed for them. In `heard` is which they have heard of
+    /// since it was computed last.
+    pub may_stop: u32,
     /// Values that are provided by the instance itself, by position: the bit that says that they have to be computed, which is also the one in
-    /// `dirty` for one that has changed.
+    /// `dirty` for one that has changed. Those that depend on a `let` which the views set aren't here: the views compute them too.
     pub gives: BTreeMap<u32, u32>,
     /// What each of these depends on.
     pub gives_from: BTreeMap<u32, BTreeSet<Source>>,
@@ -338,6 +344,14 @@ pub(crate) struct Plan<'p> {
     /// Whether they use its width, and its height, as `mos_node_watch_size` takes them.
     pub sides: (bool, bool),
     pub problems: Vec<Problem>,
+}
+
+/// A value that an instance computes when it is needed, and keeps.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Remembered {
+    Cell(CellId),
+    /// What a `provide` at this position gives.
+    Given(u32),
 }
 
 impl<'p> Plan<'p> {
@@ -351,7 +365,10 @@ impl<'p> Plan<'p> {
     /// The sources in what some code reads.
     pub fn sources(&self, reads: &Reads) -> BTreeSet<Source> {
         let mut found: BTreeSet<Source> = (reads.cells.iter().map(CellId::new))
-            .filter(|cell| !matches!(self.cells[*cell].how, How::Computed | How::Let | How::Fresh))
+            .filter(|cell| {
+                let how = &self.cells[*cell].how;
+                !matches!(how, How::Computed | How::Let | How::Kept | How::Fresh)
+            })
             .map(|cell| match self.comp.cells[cell].kind {
                 CellKind::SelfWidth => Source::Width,
                 _ => Source::Cell(cell),
@@ -388,6 +405,28 @@ impl<'p> Plan<'p> {
     /// Every bit of computed cells and provided values.
     pub fn all_stale(&self) -> u32 {
         (self.stale.values().chain(self.gives.values())).fold(0, |all, bit| all | bit)
+    }
+
+    /// The cells and provided values that have this bit of `stale`, if they are several. There are only so many bits.
+    fn sharing(&self, bit: u32) -> Vec<Remembered> {
+        let cells = (self.stale.iter()).map(|(cell, b)| (Remembered::Cell(*cell), *b));
+        let given = (self.gives.iter()).map(|(pos, b)| (Remembered::Given(*pos), *b));
+        let found: Vec<_> = (cells.chain(given))
+            .filter(|(_, b)| *b == bit)
+            .map(|(of, _)| of)
+            .collect();
+        if found.len() > 1 { found } else { Vec::new() }
+    }
+
+    /// How many share a bit.
+    pub fn shared(&self) -> usize {
+        self.sharing(1 << (super::build::BITS - 1)).len()
+    }
+
+    /// The mark of one that shares its bit: whoever finds the bit set takes it away and marks all of them.
+    pub fn mark_of(&self, of: Remembered, bit: u32) -> Option<String> {
+        let at = self.sharing(bit).iter().position(|o| *o == of)?;
+        Some(format!("self->is_old[{at}]"))
     }
 
     /// Bits in a condition behind `dirty &`.

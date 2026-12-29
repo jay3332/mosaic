@@ -41,6 +41,7 @@ pub fn act_of(action: &Action, view: Option<u64>) -> Option<Act> {
             view: view?,
             times: 2,
         },
+        Action::ContextMenu(_) => Act::ContextMenu(view?),
         Action::Hover(_) => Act::Hover(view?),
         Action::Focus(_) => Act::Focus(view?),
         Action::Type(target, text) => Act::Type {
@@ -115,6 +116,7 @@ fn action_of(act: &Act) -> Result<Action, String> {
         Act::Click { view, times: 1 } => Action::Click(on(view)?),
         Act::Click { view, times: 2 } => Action::DoubleClick(on(view)?),
         Act::Click { times, .. } => return Err(format!("nobody clicks {times} times")),
+        Act::ContextMenu(view) => Action::ContextMenu(on(view)?),
         Act::Hover(view) => Action::Hover(on(view)?),
         Act::Focus(view) => Action::Focus(on(view)?),
         Act::Type { view, text } => Action::Type(view.as_ref().map(on).transpose()?, text.clone()),
@@ -167,6 +169,7 @@ pub fn act(session: &mut Session, origin: Origin<'_>, act: &Act) -> Option<Refus
     let refusal = refused(why.trim_end_matches(". On the screen are:").to_owned());
     let view = match act {
         Act::Click { view, .. }
+        | Act::ContextMenu(view)
         | Act::Hover(view)
         | Act::Focus(view)
         | Act::Drag { view, .. }
@@ -199,7 +202,7 @@ mod tests {
     /// Every action does the same when it is sent.
     #[test]
     fn actions_come_back() {
-        let text = "click \"Save\"; double_click #a; hover button \"x\"; focus \"a\"; type \"b\"; \
+        let text = "click \"Save\"; double_click #a; context_menu #a; hover button \"x\"; focus \"a\"; type \"b\"; \
                     type #a \"b\"; press enter; press shift+a; press control+alt+page_down; press \"+\"; \
                     shortcut s; drag \"a\" 10,20; scroll \"a\" 30; resize 390x844; back; set count 5";
         let number = 1 << 32 | 7;
@@ -211,6 +214,7 @@ mod tests {
             let same = match action {
                 Action::Click(_) => Action::Click(view.clone()),
                 Action::DoubleClick(_) => Action::DoubleClick(view.clone()),
+                Action::ContextMenu(_) => Action::ContextMenu(view.clone()),
                 Action::Hover(_) => Action::Hover(view.clone()),
                 Action::Focus(_) => Action::Focus(view.clone()),
                 Action::Drag(_, by) => Action::Drag(view.clone(), by),

@@ -239,7 +239,7 @@ impl<'a> Validator<'a> {
                 let fits = match of.as_str() {
                     "window.width" | "window.height" => cell.ty == TypeTable::PX,
                     "dark" | "reduced_motion" | "can_hover" | "window.visible"
-                    | "window.active" => cell.ty == TypeTable::BOOL,
+                    | "window.active" | "typing" => cell.ty == TypeTable::BOOL,
                     "fonts" => cell.ty == TypeTable::INT,
                     "storage_problem" => matches!(program.types.get(cell.ty), Ty::Optional(of)
                         if matches!(program.types.get(*of), Ty::Enum(..))),
@@ -608,7 +608,10 @@ impl<'a> Validator<'a> {
 
     /// Checks handlers for events of the scene, or of `comp`.
     fn handlers(&mut self, at: At, comp: Option<&CompUse>, handlers: &[Handler]) {
-        if let Some(event) = repeated(handlers.iter().map(|h| h.event)) {
+        // A view takes different things with different handlers for `drop`.
+        let drop = HandlerEvent::Scene(EventId::Drop);
+        let events = handlers.iter().map(|h| h.event);
+        if let Some(event) = repeated(events.filter(|event| *event != drop)) {
             self.error(format!("{event:?} has two handlers"));
         }
         for handler in handlers {
@@ -626,7 +629,9 @@ impl<'a> Validator<'a> {
             }
             match (handler.event, comp) {
                 (HandlerEvent::Scene(event), None) => {
-                    self.ensure(self.scene_params(event, &params), || {
+                    let is_asked = event == EventId::Drop && crate::carry::is_asked(&params, f.ret);
+                    let given = &params[..params.len() - usize::from(is_asked)];
+                    self.ensure(self.scene_params(event, given), || {
                         format!(
                             "handler `{}` doesn't take what `{}` gives",
                             f.name,
@@ -635,7 +640,8 @@ impl<'a> Validator<'a> {
                     });
                     let ret = f.ret == TypeTable::VOID
                         || f.ret == TypeTable::NEVER
-                        || (event == EventId::Key && f.ret == TypeTable::BOOL);
+                        || (event == EventId::Key && f.ret == TypeTable::BOOL)
+                        || is_asked;
                     self.ensure(ret, || format!("handler `{}` gives a value", f.name));
                 }
                 (HandlerEvent::Comp(i), Some(usage)) => {
@@ -688,7 +694,15 @@ impl<'a> Validator<'a> {
             EventId::Scroll => named("ScrollPosition"),
             EventId::Change => params == [TypeTable::STR],
             EventId::Drop => {
-                matches!(params, [ty] if matches!(self.program.types.get(*ty), Ty::List(_)))
+                let types = &self.program.types;
+                let is_list = |ty: TyId| matches!(types.get(ty), Ty::List(_));
+                match params {
+                    [_] => true,
+                    [item, before] => {
+                        !is_list(*item) && matches!(types.get(*before), Ty::Optional(_) | Ty::Error)
+                    }
+                    _ => false,
+                }
             }
             EventId::Focus
             | EventId::Blur
@@ -783,6 +797,9 @@ impl<'a> Validator<'a> {
 
     /// Whether a property can have a value of this type.
     pub(super) fn fits_prop(&self, prop: PropId, ty: TyId) -> bool {
+        if prop == PropId::Carry {
+            return true;
+        }
         if prop != PropId::Theme {
             return self.encodes(prop.kind(), ty);
         }

@@ -1,0 +1,85 @@
+//! Clicks at a place in a view, the secondary button, and keys that are told by what they type.
+
+component Board {
+  state log = ""
+  Column(align: .start) {
+    Box(
+      id: "board",
+      label: "Board",
+      width: 100px,
+      height: 60px,
+      on click(p) => log += "click ${p.position.x} ${p.position.y}; ",
+      on context_menu(p) {
+        log += "menu ${p.position.x} ${p.position.y} ${p.button == .secondary}; "
+      },
+    ) {
+      Box(id: "part", label: "Part", width: 30px, height: 24px, on click => log += "part; ")
+    }
+    Box(id: "plain", label: "Plain", width: 100px, height: 24px, on click => log += "plain; ")
+    Text(log, id: "log")
+  }
+}
+
+test "a click in the middle, or at a place" {
+  let view = render Board()
+  let board = view.by_id("board")
+  board.click()
+  expect view.by_id("log").text == "click 50px 30px; "
+  board.click(at: Point(80px, 5px))
+  expect view.by_id("log").text == "click 50px 30px; click 80px 5px; "
+  // What is there hears it, as with the mouse of a person.
+  board.click(at: Point(10px, 5px))
+  expect view.by_id("log").text == "click 50px 30px; click 80px 5px; part; "
+}
+
+test "the secondary button" {
+  let view = render Board()
+  let board = view.by_id("board")
+  board.context_menu()
+  expect view.by_id("log").text == "menu 50px 30px true; "
+  board.context_menu(at: Point(90px, 40px))
+  expect view.by_id("log").text == "menu 50px 30px true; menu 90px 40px true; "
+  // It isn't a click.
+  view.by_id("plain").context_menu()
+  expect view.by_id("log").text == "menu 50px 30px true; menu 90px 40px true; "
+}
+
+component Mirrored {
+  Box(direction: .right_to_left) { Board() }
+}
+
+test "x goes toward the end" {
+  let view = render Mirrored()
+  let board = view.by_id("board")
+  board.click(at: Point(80px, 5px))
+  expect view.by_id("log").text == "click 80px 5px; "
+}
+
+component Keys {
+  state log = ""
+  state text = ""
+  Column(
+    on key(k) {
+      if k.modifiers.alt { log += "alt ${k.text}; " }
+      if k.modifiers.control && k.modifiers.shift { log += "control shift ${k.text}; " }
+      return false
+    },
+  ) {
+    TextInput(label: "Name", value: text, on change(new) => text = new)
+    Text(log, id: "log")
+  }
+}
+
+test "a key by what it types" {
+  let view = render Keys()
+  let field = view.find(.text_field, "Name")
+  field.focus()
+  view.press_text("a")
+  view.press_text("b", Modifiers(shift: true))
+  view.press_text(" ")
+  expect field.value == "aB "
+  view.press_text("t", Modifiers(alt: true))
+  view.press_text("t", Modifiers(control: true, shift: true))
+  expect field.value == "aB "
+  expect view.by_id("log").text == "alt t; control shift T; "
+}

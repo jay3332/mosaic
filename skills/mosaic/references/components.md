@@ -17,10 +17,16 @@
 | A setting that acts at once | `Switch` | A switch that needs "Save" |
 | One of 2 to 5 short choices | `Segments`, or `RadioGroup` when they need explaining: `row:` shows a view for each | `Select` |
 | One of up to about 15, one of many | `Select`, `Combobox`. In each row of a table `Select(use Quiet, use Small, hide_label: true, …)` | `Select` with 200 entries |
+| Several of many, or several that people type, such as labels and addresses | `ChipField(label, options: all, name: l => l.name, value: bind chosen)`. `make: text => …` takes new ones; without it, text that fits nothing goes away when the field is left | A `Checkbox` for each of 50 |
 | One of many, always in sight, beside its details | `ListBox` | |
 | A date, a time of day | `DateField`, `Calendar`, `TimeField`, which also takes "930" or "9:30 pm" from the keyboard. `clear: () => due = none` lets people take it away, `allowed: d => …` leaves days out | Number fields |
+| From one day to another | `DateRangeField("Period", value: bind period)` with a `DateRange?`; `presets:` for "Last 7 days" | Two `DateField`s that can contradict each other |
+| A color | `ColorField("Label", value: bind tint, swatches: [("Red", #dc2626), …])`; `only_swatches: true` for a fixed choice | A `TextField` for the code alone |
+| Cards or photos side by side, of which a few are seen | `Carousel("Rooms", item_width: 240px) { for room in rooms { RoomCard(room) } }` | A `Grid`, where all can be seen: people miss what is out of sight |
+| A row with something to do for a finger, such as "Delete" | `SwipeRow(mail.title, actions: [SwipeAction("Delete", icon: .trash, act: () => remove(mail), danger: true)]) { ListRow(…) }` | Swiping alone: the row has a menu with the same actions. In a `RowGroup`, or as `row:` of a `RowList`, whose `on select` still hears a press |
 | An amount where the exact number doesn't matter | `Slider`, for an `int`, a `float`, a `px` or a `Duration` | |
 | Several actions behind one button | `MenuButton(icon: .ellipsis, label: "More", hide_label: true)` with `MenuItem`s; `shows:` for something else than the label | |
+| Actions for what is under the pointer | `on context_menu => open = true` and `if open { Menu(at_pointer: true, on close => open = false) { … } }`; `Submenu("Move to") { … }` in it. Offer the same in a `MenuButton` | |
 | Something needs an answer first | `Dialog` | |
 | A longer side task | `Sheet`, which comes from below on a phone, where a `Dialog` stays in the middle | A dialog that scrolls |
 | Details of something in the content: a thread, an invoice | `DetailLayout(title: …, open: …, details: …, on close => …) { … }` | A column on wide windows and a `Sheet` on narrow ones, by hand |
@@ -47,7 +53,7 @@
 | A program, a command, a file | `Code(text, block: true, language: "sh")` with colors, `Code("ls")` between words | `font.code` and spans by hand |
 | A frame around related things | `Card` | Cards in cards |
 | Where somebody is in a task of several steps | `Steps(titles: …, current: at)` above a form, with `numbered: true` on a page of its own, and `on select(i)` to go back | "Step 2 of 4" alone |
-| The page itself | `SidebarLayout`, `Page` with `actions` and `back`, `Section` and `Section(level: 3)` in it, both with `actions` | |
+| The page itself | `SidebarLayout`, with `main_places: Row { NavItem(…) … }` for a bar at the bottom on phones, `Page` with `actions` and `back`, `Section` and `Section(level: 3)` in it, both with `actions` | |
 | Text with headings, lists and links in it: the answer in a chat, a note, a page of help | `Markdown(answer)` after `import std.markdown.{Markdown}`, see below | A parser by hand |
 | A line at the top or the bottom | `Bar(title: …) { … }`, `Bar(edge: .bottom) { … }` | A `Row` with a height and a border |
 
@@ -98,7 +104,7 @@ func tags(block: Block, usual: View) -> View = match block {
 
 **Slots.** An argument of type `View` takes one view, `Page(title: "Team", actions: Button(on click => invite()) { "Invite" }) { … }`, or several in a `Row(gap: space.sm) { … }`. For more than a few lines, write a `func details() -> View { … }`: in there, several views and an `if` are fine.
 
-**Lists.** A `RowList` shows many of the same, and with `on select(item)` one of them can be pressed; without a handler, rows don't answer. One that can be pressed or chosen needs a `label` that says what is in it. A row of your own brings its padding: `Row(pad_x: space.lg, pad_y: space.row) { … }`. A person outside of a list is `Row(gap: space.md) { Avatar(…); Column { … } }`, because a `ListRow` is indented. `RowList` and `Table` make all rows at once, so show pages for more than a thousand.
+**Lists.** A `RowList` shows many of the same, and with `on select(item)` one of them can be pressed; without a handler, rows don't answer. One that can be pressed or chosen needs a `label` that says what is in it. A row of your own brings its padding: `Row(pad_x: space.lg, pad_y: space.row) { … }`. A person outside of a list is `Row(gap: space.md) { Avatar(…); Column { … } }`, because a `ListRow` is indented. `RowList` makes all rows at once, so show pages for more than a thousand. A `Table` with more than 200 rows makes only those near the visible part of the page or of the `Scroll` around it, and its head stays in sight. So keep what must survive scrolling outside of its cells, and for a table that scrolls alone write `Scroll(height: 400px) { Table(…) }`.
 
 **Choosing several.** The set holds keys, and the list draws the boxes. Shift and a press, Shift and the arrow keys, Control+A and Escape are there without another line.
 

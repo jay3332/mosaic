@@ -186,13 +186,15 @@ $c$ is a pure expression of the type `bool`. These names mean something in it th
 #table(
   columns: (auto, 1fr),
   table.header[Name][Holds while],
-  [`hovered`], [a pointer that can hover is over the view, or something that is dragged can be dropped on it (#sec("input-hit"))],
+  [`hovered`], [a pointer that can hover is over the view (#sec("input-hit"))],
   [`pressed`], [the view or something in it is pressed (#sec("input-controls"))],
   [`focused`], [the view or something in it has the keyboard focus (#sec("input-focus"))],
   [`focus_visible`], [the view itself has the keyboard focus, and got it by a key or before anything was pressed (#sec("input-focus"))],
   [`disabled`], [the view, or one around it, is disabled],
   [`selected`], [the view's property `selected` is `true`],
   [`checked`], [the view's property `checked` is `.on`],
+  [`carried`], [the view is on its way to another place (#sec("input-carry"))],
+  [`targeted`], [what is on its way, also from another program, would go to the view if it were let go now (#sec("input-carry"))],
 )
 
 All of these are about the built-in view that the rule ends up on. For something in a `Layer`, "in it" ends at the layer.

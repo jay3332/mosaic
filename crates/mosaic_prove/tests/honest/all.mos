@@ -197,3 +197,24 @@ component Skipped {
   Button("a", tab_index: -1, on click => click())
   spec { assert accessible(self) }  // refuted
 }
+
+/// It takes longer than the prover follows, which then doesn't see that something is added to the list. That a position in an empty list is
+/// out of range is no reason to believe that this never runs.
+func many() -> int {
+  var all: List<int> = []
+  var sum = 0
+  for i in 0..<30 { for j in 0..<30 { for k in 0..<30 { sum = (sum + i * j + k * 3 + i * k) % 7 } } }
+  all.push(sum)
+  all[0] = 1
+  return all[0]
+}
+
+component Long {
+  property d: px
+  computed count = many()
+  Box(width: .fill, height: 10px * count)
+  spec {
+    assert self.height == 5px  // unknown
+    assert d == 5px  // unknown
+  }
+}

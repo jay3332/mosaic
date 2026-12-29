@@ -3,7 +3,7 @@
 //! [`USES`] puts the parts and functions of the runtime together into what people know: links, layers, drawings. The size of each is measured: it is how
 //! much smaller the script would be without it. What several of them need is therefore in none.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use mosaic_base::SourceMap;
 use mosaic_ir::Program;
@@ -146,7 +146,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "focus and keys",
-            parts: &[FOCUS, GROUP, STEPS, RELEASE],
+            parts: &[FOCUS, BACK, GROUP, STEPS, RELEASE],
             functions: &["keyData"],
             modules: &["focus"],
             ..NO_USE
@@ -216,7 +216,7 @@ const USES: &[Use] = {
             word: "`async`",
             parts: &[TASKS, UNTIL, ASYNC, PARK],
             functions: &["load", "startLoads", "reload", "sleep"],
-            modules: &["task", "work"],
+            modules: &["task", "work", "apart"],
         },
         Use {
             name: "watches",
@@ -241,7 +241,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "contexts, services and themes",
-            parts: &[SCOPE, THEME, WAYS, DIRECTION, PROBLEM],
+            parts: &[SCOPE, THEME, WAYS, DIRECTION, PROBLEM, TYPING],
             modules: &["env"],
             ..NO_USE
         },
@@ -375,7 +375,7 @@ pub fn explain(
     // A program whose first screens can't be in its pages has nothing that finds them there.
     let mut options = options.clone();
     options.prerender &= !output.is_empty_at_first();
-    generated(program, Some(sources), &options, |g| {
+    generated(program, Some(sources), &options, &HashSet::new(), |g| {
         shares(g, &options, compress)
     })
 }

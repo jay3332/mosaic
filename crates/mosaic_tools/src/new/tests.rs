@@ -39,6 +39,7 @@ fn every_template_is_right() {
         let text = created.text(Style::default());
         let next = match *name {
             "library" => "mosaic check --watch",
+            "tool" => "mosaic run -- --help",
             _ => "mosaic run",
         };
         assert!(
@@ -148,10 +149,10 @@ fn nothing_is_written_over() {
     }
     assert_eq!(folder.read("full/note.txt"), "mine");
     assert!(!folder.join("full/mosaic.toml").exists());
-    let failure = new(&folder.join("x"), "game").unwrap_err();
+    let failure = new(&folder.join("x"), "shop").unwrap_err();
     assert_eq!(
         failure.hints,
-        ["There are `app`, `phone`, `dashboard`, `site`, `terminal`, `library`."]
+        ["There are `app`, `phone`, `dashboard`, `site`, `terminal`, `tool`, `game`, `library`."]
     );
     assert!(!folder.join("x").exists());
 }

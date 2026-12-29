@@ -237,17 +237,20 @@ covers = { git = "https://github.com/ana/covers", version = "2.1" }
 shared = { path = "../shared" }
 ```
 
-Then `import covers.{Cover}` works like a file of your own. There is no central place where packages have to be registered: any repository in Git is good, and its versions are tags such as `v2.1.0`.
+Then `import covers.{Cover}` works like a file of your own. Packages don't have to be registered anywhere: any repository in Git is good, and its versions are tags such as `v2.1.0`.
 
 `version = "2.1"` means: 2.1, or a later one that still fits, so 2.4 but not 3.0. If two packages ask for the same one, the newer of the two versions is taken, and never one that nobody has asked for. So your program doesn't change overnight because somebody published something.
 
 You don't have to write this by hand:
 
 ```sh
+mosaic search book covers
 mosaic add github.com/ana/covers
 mosaic update
 mosaic remove covers
 ```
+
+`mosaic search` looks in a list of packages. What it finds can be added by its name alone, as in `mosaic add covers`. The address is what gets into `mosaic.toml`, so your program doesn't need the list. Somebody has looked at a package before it got into the list, but nobody has read all of its code: look at the repository before you use it.
 
 `mosaic update` takes the newest versions that still fit. It also says when there is one that doesn't, and `--newest` takes that one.
 
@@ -264,7 +267,15 @@ git push --tags
 
 What you `export` is what you promise. If you take something away later, or change it so that programs have to change, the first number goes up: 2.0.0. If something is added, the second one does: 1.1.0. If something is only repaired, the third: 1.0.1.
 
-Before that, `mosaic diff v1.0.0` shows what behaves differently since that version, with properties and events that are gone at the top.
+So that `mosaic search` finds your package, propose a file for the [list](https://github.com/jay3332/mosaic-packages), `packages/covers.toml`:
+
+```toml
+about = "Covers for books, drawn from their title"
+git = "https://github.com/ana/covers"
+words = ["library", "reading"]
+```
+
+Before you give a new version away, `mosaic diff v1.0.0` shows what behaves differently since that version, with properties and events that are gone at the top.
 
 ---
 

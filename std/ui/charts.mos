@@ -468,7 +468,7 @@ component ChartPanel {
             SeriesMark(index: i)
             Text(one.name, fill: true, overflow: .ellipsis, pad_end: space.md)
           }
-          Text(format(v), font: font.caption.numeric.semibold)
+          Text(format(v), font: font.caption.numeric.semibold, overflow: .ellipsis)
         }
       }
     }

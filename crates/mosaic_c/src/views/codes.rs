@@ -3,9 +3,11 @@
 use std::collections::BTreeSet;
 
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{Code, CompId, Expr, ExprKind, FuncId, Program, ServiceId, TokenId};
+use mosaic_ir::{
+    CellKind, Code, CompId, Component, Expr, ExprKind, FuncId, Program, ServiceId, TokenId,
+};
 
-use super::plan::{LayerPiece, On, Piece, Plan, Provides, UsePiece};
+use super::plan::{How, LayerPiece, On, Piece, Plan, Provides, UsePiece};
 use super::reads::{self, Reads};
 use crate::context::Cx;
 use crate::maps::HashSet;
@@ -88,6 +90,41 @@ impl Visitor for FindUses<'_, '_> {
     }
 }
 
+/// Whether somebody can notice that a service is made, or when, if nobody reads it: it does something by itself, making it can stop the program, or its
+/// first values aren't always the same.
+pub(crate) fn is_noticed(cx: &Cx, service: ServiceId, seen: &mut Vec<ServiceId>) -> bool {
+    if seen.contains(&service) {
+        return false;
+    }
+    seen.push(service);
+    let of = |comp: &&Component| {
+        (comp.implements.as_ref()).is_some_and(|implements| implements.service == service)
+    };
+    cx.program.comps.iter().filter(of).any(|comp| {
+        !comp.mounts.is_empty()
+            || !comp.watches.is_empty()
+            || (comp.cells.iter()).any(|cell| match &cell.kind {
+                CellKind::Async { .. } => true,
+                CellKind::State(code) => !is_plain(&code.expr),
+                _ => false,
+            })
+            || (comp.consumes.iter()).any(|service| is_noticed(cx, *service, seen))
+    })
+}
+
+/// Whether a value is made of constants only.
+fn is_plain(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Const(_) | ExprKind::None | ExprKind::Global(_) => true,
+        ExprKind::Some(a) | ExprKind::Convert(_, a) => is_plain(a),
+        ExprKind::Struct(parts)
+        | ExprKind::Tuple(parts)
+        | ExprKind::Variant(_, parts)
+        | ExprKind::List(parts) => parts.iter().all(is_plain),
+        _ => false,
+    }
+}
+
 /// The tokens that these components choose for slots.
 pub(crate) fn chosen_tokens(program: &Program, comps: &HashSet<CompId>) -> BTreeSet<TokenId> {
     struct Find(BTreeSet<TokenId>);
@@ -132,7 +169,7 @@ pub(crate) fn in_frame(
     each_piece(views, &mut |of| look(&of.reads(cx.program, plan.id)));
     for (cell, of) in plan.comp.cells.iter_enumerated() {
         if let mosaic_ir::CellKind::Let(value) = &of.kind
-            && frame > 0
+            && matches!(plan.cells[cell].how, How::Let | How::Kept)
             && plan.cells[cell].frame == frame
         {
             look(&reads::of(cx.program, plan.id, &value.expr));

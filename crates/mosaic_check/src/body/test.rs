@@ -120,12 +120,12 @@ impl<'a> Checker<'a> {
             name: Symbol::EMPTY,
             span: handler.event.span,
         };
-        let name = handler.params.first().copied().unwrap_or(nameless);
+        let name = handler.params.first().map_or(nameless, |param| param.name);
         body.declare(name, ty, VarKind::LambdaParam);
         if let Some(more) = handler.params.get(1) {
             body.report(Diagnostic::error(
                 "event.parameters",
-                more.span,
+                more.name.span,
                 "`stop` brings one value, the problem",
             ));
         }

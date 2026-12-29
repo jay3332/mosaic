@@ -243,3 +243,36 @@ component Bravo { Alpha(width: 20px, height: 20px) }
 component Alpha { property alpha: string; property bravo: image; Image(‹bravo¦asset(«alpha»)›, label: alpha) }
 === view.lazy warning
 component Alpha { Scroll { Column(lazy: «true») { for a in 1..3 key a { Text("$a")‹¦; Divider()› } } } }
+=== drop.type view
+Box("alpha", on drop(«items»‹: List<DropItem>¦›) => print("${items.count}"))
+=== drop.type view
+Box("alpha", on drop(items: «List<‹DropItem¦int›>») => print("${items.count}"))
+=== drop.place
+component Alpha { property all: List<int>; Column(on drop(a: int, _: «int‹?¦›») => print("$a")) { for a in all key a { Box("$a", carry: a) } } }
+=== drop.items
+struct Charlie { delta: int }
+component Alpha { property all: List<Charlie>; Column(«on drop(a: Charlie, _: Charlie?) => print("${a.delta}")») { for a in all key a.delta { Box("alpha"‹, carry: a¦›) } } }
+component Bravo { Column { Alpha([]); Box("bravo", carry: Charlie(1)) } }
+=== drop.items
+component Alpha { property all: List<int>; ‹Column¦Box›(«on drop(a: int, _: int?) => print("$a")») { for a in all key a { Box("$a", carry: a) } } }
+=== event.duplicate view
+Box("alpha", on drop(a: List<DropItem>) => {}‹¦, on «drop»(b: List<DropItem>) => {}›)
+=== event.guard view
+Box("alpha", on drop(a: List<DropItem>) if «‹1 < 2¦a.count > 1›» => {})
+=== carry.type
+component Alpha { state n = 0; Column(on drop(a: int) => n = a) { Box("$n", carry: «‹n¦() => 1›») } }
+=== carry.drag
+component Alpha { state n = 0; Column(on drop(a: int) => n = a) { Box("$n", carry: n‹¦, on «drag»(d) => print("${d.offset.x}")›) } }
+=== grip.alone
+struct Charlie { delta: int }
+component Alpha { state n = Charlie(1); Column(on drop(a: Charlie) => n = a) { Box("${n.delta}", carry: n); Row(‹carry: n¦gap: space.xs›) { Icon(.star, label: "Move", grip: «true») } } }
+=== carry.nowhere warning
+struct Charlie { delta: int }
+component Alpha { state n = Charlie(1); Column(on drop(a: Charlie) => n = a) { Box("${n.delta}", carry: n); Box("alpha", carry: «‹n¦"bravo"›») } }
+=== drop.nothing warning
+component Alpha { state n = 0; Column(on drop(a: int) => n = a) { Box("$n", carry: n); Box("alpha", «on drop(a: ‹int¦string›) => print("$a")») } }
+=== carry.plain warning
+component Alpha { state n = 0; state m = 1; Column(on drop(a: int) => n = a) { Box("$n", carry: n); Box("$m"‹¦, carry: «m»›) } }
+=== drop.copies warning
+component Alpha { state all = [1, 2]; Column(«on drop(a: int, before: int?)‹ if all.contains(a)¦› => all.place(a, before: before, by: x => x)») { for a in all key a { Box("$a", carry: a) } } }
+component Bravo { Column { Alpha(); Alpha() } }

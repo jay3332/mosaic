@@ -243,6 +243,17 @@ In a program without `run`, there are no arguments and no input, `is_terminal` a
 - `--help` writes the help, which is made from the documentation comments, to the output and gives `.error(0)`.
 - A mistake is written to the standard error, and gives `.error(2)`.
 
+`cli.show<T>(view)` shows the view that `view(answer)` makes below the prompt, with the themes and the rules of the target `terminal`. It takes the whole width, and as many lines as it needs.
+
+- The first call of `answer(v)` ends it: the result is `v`. `T` is `Codable`. The view is drawn once more after that turn, without the focus, and these lines stay where they are.
+- The key Escape ends it with `none`, if nothing in the view handles that key.
+- Ctrl+C ends the program as `SIGINT` does.
+- It is drawn on the output if that is a terminal, and otherwise on the standard error. If neither is one, or there is no terminal to type in, the result is `none` at once, and `view` isn't called.
+- One view is shown at a time. Another call waits until it has ended.
+- What the program writes meanwhile is written afterwards, in its order.
+
+In a test, `render CliView()` renders what is shown at the moment.
+
 #error-rule("cli.options")[`T` isn't such a type, or a field has a type that can't be written as one word, comes after an argument that takes all others, or is an option whose name is taken.]
 
 #example[`remind --count=3 "Water the plants"`

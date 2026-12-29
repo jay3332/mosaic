@@ -15,7 +15,7 @@ static void Mark_update(mos_frame *f, uint32_t dirty) {
 }
 static void Mark_drop(mos_frame *f) { mos_around_leave(&((Mark *)f)->around, &((Mark *)f)->link); }
 static const mos_kind Mark_kind = {.name = "Mark", .size = sizeof(Mark), .update = Mark_update, .drop = Mark_drop};
-static const mos_follow Mark_around[MOS_AROUND_ACTIVE + 1] = {{1, 0}, {0, 0}, {2, 0}, {0, 0}, {0, 0}, {4, 0}, {0, 0}};
+static const mos_follow Mark_around[MOS_AROUND_TYPING + 1] = {{1, 0}, {0, 0}, {2, 0}, {0, 0}, {0, 0}, {4, 0}, {0, 0}};
 static Mark *Mark_new(mos_frame *up, uint32_t pos, uint32_t number) {
   Mark *self = mos_frame_new(&Mark_kind, MOS_FRAME_INST, up, pos, 0);
   self->number = number;
@@ -66,7 +66,7 @@ static void themes(void) {
   static const mos_window windows[] = {{.name = "App", .open = App_open}};
   static const mos_theme all[] = {{"Day", false, NULL}, {"Night", true, NULL}};
   static const mos_app app = {.interface = MOS_INTERFACE, .windows = windows, .window_count = 1, .themes = all, .theme_count = 2};
-  mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true};
+  mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true, false};
   mos_start(&app);
   App *main = (App *)mos_window_open(0, fake_window(), &around);
   mos_settle();
@@ -75,7 +75,7 @@ static void themes(void) {
   change(main, MOS_NO_THEME, 1);
   change(main, MOS_NO_THEME, MOS_NO_THEME);
   printf("the window is narrow and dark\n");
-  around = (mos_surroundings){400, 600, true, false, false, 1, true, 0, MOS_NO_CASE, true, true};
+  around = (mos_surroundings){400, 600, true, false, false, 1, true, 0, MOS_NO_CASE, true, true, false};
   mos_surroundings_set(&main->inst.frame, &around), mos_settle();
   change(main, 1, MOS_NO_THEME); // the same theme again
   change(main, 0, MOS_NO_THEME);
@@ -87,16 +87,21 @@ static void themes(void) {
 // Who looks at the program, for services --------------------------------------------------------------------------------
 
 static void look(App *app, bool visible, bool active, const char *what) {
-  const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, visible, active};
+  const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, visible, active, false};
   mos_surroundings_set(&app->inst.frame, &around), mos_settle();
   const mos_surroundings *any = &mos_around_everywhere()->now;
   printf("%s: %s, %s\n", what, any->visible ? "visible" : "hidden", any->active ? "active" : "not active");
+}
+static void types(App *app, bool active, bool typing, const char *what) {
+  const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, active, typing};
+  mos_surroundings_set(&app->inst.frame, &around), mos_settle();
+  printf("%s: %s\n", what, mos_around_everywhere()->now.typing ? "typing" : "keys");
 }
 static void windows(void) {
   static const mos_window all[] = {{.name = "App", .open = App_open}};
   static const mos_theme themes[] = {{"Day", false, NULL}, {"Night", true, NULL}};
   static const mos_app app = {.interface = MOS_INTERFACE, .windows = all, .window_count = 1, .themes = themes, .theme_count = 2};
-  const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true};
+  const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true, false};
   mos_start(&app);
   App *one = (App *)mos_window_open(0, fake_window(), &around), *two = (App *)mos_window_open(0, fake_window(), &around);
   mos_settle();
@@ -106,6 +111,11 @@ static void windows(void) {
   look(two, true, false, "the second is behind it");
   look(one, false, false, "the first is minimized");
   look(two, false, false, "both are");
+  types(one, false, true, "a field in the first, and no window is in front");
+  types(two, true, false, "the second is in front");
+  types(two, true, true, "a field in it");
+  types(two, false, true, "it goes back");
+  types(one, true, false, "the first is in front, without a field");
   mos_end();
   printf("the next program: %s\n", mos_around_everywhere()->now.visible ? "visible" : "hidden");
   fake_reset();

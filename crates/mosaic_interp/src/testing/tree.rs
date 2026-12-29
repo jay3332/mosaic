@@ -463,10 +463,10 @@ pub(crate) fn is_there(scene: &Scene, node: NodeId) -> bool {
 
 /// Whether a view can have the focus.
 pub(crate) fn can_focus(scene: &Scene, node: NodeId) -> bool {
-    if !is_control(scene, node) && !yes(&scene.prop(node, PropId::Focusable))
-        || scene.is(node, Interaction::Disabled)
-        || !has_place(scene, node)
-    {
+    let wants_keys = is_control(scene, node)
+        || yes(&scene.prop(node, PropId::Focusable))
+        || scene.is_moved_by_keys(node);
+    if !wants_keys || scene.is(node, Interaction::Disabled) || !has_place(scene, node) {
         return false;
     }
     let front = Front::of(scene);

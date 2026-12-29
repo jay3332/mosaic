@@ -103,17 +103,12 @@ pub(super) fn finish(css: &Css<'_>) -> Sheet {
 }
 
 fn web<'c, 'p>(css: &'c Css<'p>, query: &dyn Fn(CompId) -> Option<f32>) -> Web<'c, 'p> {
-    let takes_drops = |node: ViewId| {
-        css.views
-            .iter()
-            .any(|v| v.node == node && v.meaning.takes_drops)
-    };
     let of = Blocks {
         read: &css.read,
         query,
     };
     let views = css.views.iter_enumerated();
-    let blocks = views.map(|(id, view)| of.of(id, &view.own, takes_drops(view.node)));
+    let blocks = views.map(|(id, view)| of.of(id, &view.own));
     Web::new(
         &css.read,
         &css.views,
@@ -208,6 +203,7 @@ impl Page<'_, '_, '_> {
             text,
             views,
             too_much,
+            unsaid: self.web.unsaid.borrow().iter().copied().collect(),
         }
     }
 

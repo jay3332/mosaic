@@ -8,10 +8,11 @@ import { turn } from './tree.js';
  * Files are bytes by their paths. `_done` has the operations that are finished, each as a function that makes the turn for it, and `_open` counts foreign ones.
  * `_works` are those in the background, which arrive when nothing else is finished.
  * `_moves` is the setting `motion`, `_motion` has what the windows of a test do when time passes, `_clocks` are the `TestClock`s with the moment at which each
- * starts, and `_passed` is the time that has passed while there was none.
+ * starts, and `_passed` is the time that has passed while there was none. `_waits` is what views wait for, as `[due, f]`, by the time of `hands`.
  */
 export const inside = {
   _kept: new Map, _files: new Map, _copied: undefined, _done: [], _works: [], _open: 0, _moves: false, _motion: undefined, _clocks: new Map, _passed: 0,
+  _waits: [],
 };
 /** As it is when a test begins. */
 export const emptyInside = () => {
@@ -24,6 +25,7 @@ export const emptyInside = () => {
   inside._motion = undefined;
   inside._clocks = new Map;
   inside._passed = 0;
+  inside._waits = [];
 };
 /** Lets the program go on with what is ready, one turn after the other. */
 export const untilIdle = () => {

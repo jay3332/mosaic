@@ -48,6 +48,9 @@ pub struct Component {
     /// The sides of its size that its text names. An instance is told its size after the first layout if there is one, and later when one
     /// of these has changed. There after `mono`; `None` says that nothing in the component is written down yet (see [`crate::text`]).
     pub uses_size: Option<Sides>,
+    /// The `let`s of its blocks that a function names. Such a cell keeps the value that the views were last updated with, and everybody reads
+    /// that, while the others of the kind [`CellKind::Let`] are computed when a view reads them. There after `mono` too, with `uses_size`.
+    pub kept: BitSet,
     /// Where it is declared.
     pub span: Span,
 }
@@ -189,7 +192,9 @@ pub enum CellKind {
     Item,
     /// Bound by a view `match` or `if let`.
     Bound,
-    /// `let` in a view block. Updates like a computed.
+    /// `let` in a view block. If a function names it, it is in [`Component::kept`]: then its code runs when its block is made and updated, after
+    /// the cells of the blocks around and those before it, and before the views of its block. If none does, only views and other `let`s read it,
+    /// and it is computed when one of them needs it, like a computed value.
     Let(Code),
     /// A parameter of a slot.
     SlotParam,

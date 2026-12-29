@@ -91,11 +91,11 @@ What is largest in it
   src/main.mos                     215 B
 ```
 
-With a size such as `--max-script 12.5kB`, a script may be there, but not a larger one. `max_script = "12.5 kB"` in `mosaic.toml` does the same for every build, so you notice the day on which a script grows. `--explain-size` says what the script consists of, and what in your program or in the library asks for each part.
+With a size such as `--max-script 12.5kB`, a script may be there, but not a larger one. `max_script = "12.5 kB"` in `mosaic.toml` does the same for every build, so you notice the day on which a script grows. `--explain-size` says what the script consists of, and what in your program or in the library asks for each part. `work.js`, which programs with `in_background` have, doesn't count: a page loads it only when the first such work begins.
 
 Programs are fast without much thought, because only what depends on a change is done again. If something is slow anyway:
 
-1. Measure. `mosaic bench` shows how long a frame takes, and `mosaic why App --updates 'click button "Add"'` which views are updated and why.
+1. Measure. `mosaic profile App 'click button "Add"'` shows how many steps the start and each action take, which lines and functions they are in, and what runs again in views although nothing comes of it. A step is a call or a round of a loop. Steps are the same each time, so you can compare them before and after a change. `mosaic why App --updates 'click button "Add"'` shows which views are updated and why.
 2. Is a list long? Then `Column(lazy: true)` in a `Scroll`, as in [chapter 6](06-lists.md).
 3. Is something calculated in the middle of a view? Make a `computed` of it, so it is only done again when what it reads has changed.
 4. Is it really a calculation over many numbers, such as a filter for pictures? That is what a `kernel` is for: a simple formula, and a fast version that is checked against it. See [section 15 of the language](../design/language.md#15-kernels).

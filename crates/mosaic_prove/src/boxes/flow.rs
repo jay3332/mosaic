@@ -37,7 +37,7 @@ struct Slot {
     height: Term,
 }
 
-impl Geometry {
+impl Geometry<'_> {
     /// Width of a child of a flow.
     pub(crate) fn flow_width(&mut self, id: NodeId) -> Term {
         let parent = self.node(id).parent.expect("in a flow");

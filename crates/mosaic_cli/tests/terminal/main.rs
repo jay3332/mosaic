@@ -3,6 +3,7 @@
 #![cfg(unix)]
 #![allow(dead_code)]
 
+mod asking;
 #[path = "../program/common.rs"]
 mod common;
 #[path = "../../../mosaic_tui/tests/terminal/emulator.rs"]
@@ -14,6 +15,7 @@ mod left_out;
 #[path = "../../../mosaic_tui/tests/terminal/picture.rs"]
 mod picture;
 mod play;
+mod progress;
 #[path = "../../../mosaic_tui/tests/terminal/random.rs"]
 mod random;
 mod running;

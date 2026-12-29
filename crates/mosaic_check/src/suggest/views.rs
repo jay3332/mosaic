@@ -17,6 +17,7 @@ const SIZES: &str = "A component knows its own size: `if self.width >= 600px { �
 const SHARE: &str = "Declare a `context` with a default, give it a value with `provide`, and read it with `consume`.";
 const HEADING: &str =
     "`Heading(\"Title\", level: 1)` is the title of a page, and `level: 2` that of a section.";
+const CARRY: &str = "`carry: item` on a view lets people take it somewhere, and `on drop(item: Item, before: Item?) => …` on a list says where it was put.";
 const LISTS: &str = "A list is a `Column` with a loop: `for item in items key item.id { … }`.";
 
 pub(super) const COMPONENTS: &[Foreign] = &[
@@ -79,6 +80,13 @@ pub(super) const COMPONENTS: &[Foreign] = &[
     same("SingleChildScrollView", "Scroll"),
     like("ScrollArea", "Scroll"),
     near("ListView", "Column(lazy: true) { … }", ROWS),
+    near(
+        "ReorderableListView",
+        "Column(on drop(item: Item, before: Item?) => …) { … }",
+        CARRY,
+    ),
+    near("Draggable", "Box(carry: …) { … }", CARRY),
+    near("DragTarget", "Box(on drop(item: Item) => …) { … }", CARRY),
     near("FlatList", "Column(lazy: true) { … }", ROWS),
     near("SectionList", "Column(lazy: true) { … }", ROWS),
     near("VirtualList", "Column(lazy: true) { … }", ROWS),
@@ -202,12 +210,26 @@ pub(super) const COMPONENTS: &[Foreign] = &[
     like("DropdownButton", "Select"),
     same("ComboBox", "Combobox"),
     like("Autocomplete", "Combobox"),
+    like("MultiSelect", "ChipField"),
+    like("TagInput", "ChipField"),
+    like("ChipInput", "ChipField"),
+    like("TokenField", "ChipField"),
     same("SegmentedControl", "Segments"),
     same("SegmentedButton", "Segments"),
     like("ToggleGroup", "Segments"),
     like("RangeInput", "Slider"),
     like("SeekBar", "Slider"),
     like("DatePicker", "DateField"),
+    like("DateRangePicker", "DateRangeField"),
+    like("ColorPicker", "ColorField"),
+    like("Slideshow", "Carousel"),
+    like("Dismissible", "SwipeRow"),
+    like("SwipeToDismissBox", "SwipeRow"),
+    like("Swipeable", "SwipeRow"),
+    like("Swiper", "Carousel"),
+    like("PageView", "Carousel"),
+    like("ColorInput", "ColorField"),
+    like("RangePicker", "DateRangeField"),
     like("CalendarPicker", "Calendar"),
     near(
         "Stepper",
@@ -261,6 +283,11 @@ pub(super) const COMPONENTS: &[Foreign] = &[
     like("TabRow", "Tabs"),
     same("Breadcrumb", "Breadcrumbs"),
     like("Sidebar", "SidebarLayout"),
+    near(
+        "BottomNavigationBar",
+        "SidebarLayout(…, main_places: Row { NavItem(…) })",
+        "`SidebarLayout` has a bar at the bottom for `main_places` where the window is narrow.",
+    ),
     like("NavigationSplitView", "SidebarLayout"),
     like("Scaffold", "Page"),
     like("Splitter", "SplitPane"),
@@ -274,6 +301,8 @@ pub(super) const COMPONENTS: &[Foreign] = &[
     like("HoverCard", "Popover"),
     like("Dropdownmenu", "MenuButton"),
     like("ContextMenu", "Menu"),
+    same("SubMenu", "Submenu"),
+    same("SubmenuButton", "Submenu"),
     same("DropdownMenuItem", "MenuItem"),
     like("Portal", "Layer"),
     like("Overlay", "Layer"),
@@ -669,7 +698,21 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
         "",
         "`Tooltip(\"…\")` is a child of the view that it explains.",
     ),
+    near("draggable", "carry: …", CARRY),
+    near(
+        "dragHandle",
+        "grip: true",
+        "`grip: true` picks up the view around it that has `carry`.",
+    ),
     // The usual names of events. The parser knows more of them when a function follows.
+    near("onDragStart", "carry: …", CARRY),
+    near("onDrop", "on drop(item: Item) => …", CARRY),
+    near("onMove", "on drop(item: Item, before: Item?) => …", CARRY),
+    near(
+        "onReorder",
+        "on drop(item: Item, before: Item?) => …",
+        CARRY,
+    ),
     near("onPress", "on click => …", ""),
     near("onClick", "on click => …", ""),
     near("onTap", "on click => …", ""),
@@ -742,8 +785,9 @@ pub(super) const EVENTS: &[Foreign] = &[
     same("touch_cancel", "pointer_cancel"),
     same("pan", "drag"),
     same("drag_update", "drag"),
-    like("drag_start", "drag"),
-    like("drag_end", "drag"),
+    near("drag_start", "drag", CARRY),
+    near("drag_end", "drag", CARRY),
+    near("reorder", "drop(item: Item, before: Item?)", CARRY),
     same("mouse_wheel", "wheel"),
     same("key_down", "key"),
     same("key_press", "key"),

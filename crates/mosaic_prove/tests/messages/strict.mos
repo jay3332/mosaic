@@ -46,5 +46,27 @@ component Cut {
   property name: string
   Title(text: name, overflow: .clip)
 }
+
+// It shows nothing, so nothing can stick out, and nothing is said.
+component Quiet {
+  property work: () -> int
+  state done = 0
+  mount { done = work() }
+}
+
+// It only shows something sometimes, so it is asked like others.
+component Sometimes {
+  property wide: bool
+  if wide {
+    Row { Box(width: 400px, height: 20px) }
+  }
+}
+
+// Neither does a condition around nothing.
+component Silent {
+  property there: bool
+  if there {}
+}
+
 import std.style.{Overflow}
 import std.ui.{Button}

@@ -1687,16 +1687,21 @@ component Page {
     Button(on click => focus.to("mine")) { "k" }
     Button(on click => focus.to("shown")) { "l" }
     Button(on click => focus.to("inside")) { "m" }
+    Row { Around() }
   }
 }
+component Around { consume focus; Button(on click => focus.to("email")) { "n" } }
+component Alone { consume focus; Column { Button(on click => focus.to("email")) { "o" } } }
 import std.ui.{Button}
 >> warning focus.no_view 3:61 `"x"`: no view here has the `id` "x", so nothing gets the focus
->>   note: an `id` belongs to the component that writes it, and this one has none
+>>   note: an `id` belongs to the component that writes it, and this one and those around it have `email`, `given`, `inside`, `mine` and `shown`
 >> warning focus.no_view 9:26 `"emial"`: no view here has the `id` "emial", so nothing gets the focus
 >>   note: an `id` belongs to the component that writes it, and this one has `email`, `given`, `inside`, `mine` and `shown`
 >>   fix (likely): write "email": 9:26 `"emial"` -> `"email"`
 >> warning focus.no_view 19:33 `"deep"`: no view here has the `id` "deep", so nothing gets the focus
 >>   note: an `id` belongs to the component that writes it, and this one has `email`, `given`, `inside`, `mine` and `shown`
+>> warning focus.no_view 27:71 `"email"`: no view here has the `id` "email", so nothing gets the focus
+>>   note: an `id` belongs to the component that writes it, and this one has none
 
 ## a text whose level is 0 is no heading
 component App {

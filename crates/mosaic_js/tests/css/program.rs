@@ -685,7 +685,8 @@ impl Maker<'_> {
     fn cond(&mut self, depth: usize) -> StyleCond {
         let inner = if depth < 2 { 24 } else { 19 };
         match self.rng.below(inner) {
-            0..4 => StyleCond::Interaction(Interaction::Hovered),
+            0..3 => StyleCond::Interaction(Interaction::Hovered),
+            3 => StyleCond::Interaction(Interaction::Targeted),
             4 | 5 => StyleCond::Interaction(Interaction::Pressed),
             6 => StyleCond::Interaction(Interaction::Focused),
             7 => StyleCond::Interaction(Interaction::FocusVisible),

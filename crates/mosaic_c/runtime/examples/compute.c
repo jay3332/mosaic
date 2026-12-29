@@ -156,7 +156,7 @@ static mos_str f_text(int32_t count) {
 
 #line 52 "examples/compute.mos"
 #define COUNTED_AFTER(cx, a, b) ((a)->count == (b)->count ? mos_str_compare((a)->text, (b)->text) > 0 : (b)->count > (a)->count)
-MOS_LIST_SORT(List_Word, Word, counted, int, COUNTED_AFTER)
+MOS_LIST_SORT(List_Word, Word, Word_type, counted, int, COUNTED_AFTER)
 static List_Word f_counted(mos_strs words) {
   Map_string_int counts = Map_string_int_new(0);
   MOS_EACH(mos_str, word, words) {
@@ -302,7 +302,7 @@ static int32_t f_steps_2_call(const struct Fn_int_int_data *fn, int32_t x) {
   return mos_rem_i32(mos_add_i32(mos_mul_i32(x, 31, MOS_AT(0, 116)), self->i, MOS_AT(0, 116)), 1000003, MOS_AT(0, 116));
 }
 #line 305 "compute.c"
-static const mos_fn_kind f_steps_2_kind = {sizeof(f_steps_2), NULL, NULL};
+static const mos_fn_kind f_steps_2_kind = {sizeof(f_steps_2), NULL, NULL MOS_FN_MARK(NULL)};
 static List_Fn_int_int f_steps(int32_t count) {
 #line 116 "examples/compute.mos"
   List_Fn_int_int out = List_Fn_int_int_new(count > 0 ? (uint32_t)count : 0);

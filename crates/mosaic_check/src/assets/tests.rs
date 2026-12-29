@@ -69,7 +69,7 @@ fn problems(checked: &Checked) -> Vec<String> {
 fn texts(checked: &Checked, name: &str) -> Vec<&'static str> {
     assert_eq!(problems(checked), Vec::<String>::new());
     let mut globals = checked.program.globals.iter();
-    let global = globals.find(|global| global.name.as_str().ends_with(name));
+    let global = globals.find(|global| global.name.as_str().rsplit('.').next() == Some(name));
     let text = |kind: &ExprKind| match kind {
         ExprKind::Const(Const::Str(text)) => text.as_str(),
         other => panic!("{other:?}"),

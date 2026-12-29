@@ -537,16 +537,10 @@ impl<'p> Eval<'p> {
             }
             Kind::Lambda(lambda) => Value::Func(Rc::new(FuncValue::Lambda {
                 code: lambda.clone(),
-                captured: match f.block {
-                    Some(_) => self
-                        .block_names(f, &crate::walk::uses(e))?
-                        .into_iter()
-                        .chain(f.vars.iter().cloned())
-                        .collect(),
-                    None => f.vars.clone(),
-                },
+                captured: f.vars.clone(),
                 types: f.types.clone(),
                 this: f.this,
+                block: f.block,
             })),
             Kind::Apply(on, args) => {
                 let on = self.eval(f, on)?;
@@ -849,11 +843,13 @@ impl<'p> Eval<'p> {
                 captured,
                 types,
                 this,
+                block,
             } => {
                 let mut f = Frame {
                     vars: captured.clone(),
                     types: types.clone(),
                     this: *this,
+                    block: *block,
                     ..Frame::default()
                 };
                 f.vars.extend(

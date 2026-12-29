@@ -22,7 +22,6 @@ impl Writer {
     fn block(&mut self, least: i64, most: i64) -> bool {
         let names = (self.foci.len(), self.flags.len(), self.readers.len());
         let around = std::mem::take(&mut self.deferred);
-        let start = self.line_start();
         self.indent += 1;
         let mut leaves = false;
         for _ in 0..self.rng.range(least, most) {
@@ -34,10 +33,6 @@ impl Writer {
         }
         self.indent -= 1;
         let deferred = std::mem::replace(&mut self.deferred, around);
-        // The checker takes a call in a `defer` for one that changes all states.
-        if self.written_since(start).contains("defer {") {
-            self.may_refuse(Home::State);
-        }
         for (var, ways) in deferred {
             self.apart(|w| w.effect(var, ways));
         }
@@ -428,7 +423,6 @@ impl Writer {
         self.here.route = may.map(|_| route);
         self.here.loops += 1;
         let names = self.foci.len();
-        let (mut line, ask) = (self.line_start(), self.asks.len());
         if let Some(var) = may {
             let ways = Ways {
                 hidden_in_loops: route != Route::Direct,
@@ -449,7 +443,6 @@ impl Writer {
                 let count = self.fresh("round");
                 let condition = self.deciding(|w| w.condition(2)).in_parentheses();
                 self.line(&format!("var {count} = 0"));
-                line = self.line_start();
                 self.line(&format!("while {count} < 3 && {} {{", condition.text));
                 self.line(&format!("  {count} += 1"));
                 self.facts = condition.yes;
@@ -469,7 +462,6 @@ impl Writer {
         self.here = here;
         self.foci.truncate(names);
         self.facts = after;
-        self.may_refuse_in_loop(line, ask);
     }
 
     /// `for i in lower..upper {`

@@ -148,8 +148,8 @@ impl<'a> Checker<'a> {
                 | EffectKind::Print
                 | EffectKind::Local
                 | EffectKind::Refused => false,
-                EffectKind::Call(func) => self.may_change_state(func),
-                EffectKind::Closure(func) => self.changes_states(func),
+                EffectKind::Call(func) => self.call_changes(func),
+                EffectKind::Closure(func) => self.changes_when_called(func),
                 _ => true,
             })
     }
@@ -160,6 +160,7 @@ impl<'a> Checker<'a> {
         self.component_effects(&does);
         self.hidden_effects(&does);
         self.quantified_effects(&does);
+        self.effects_of_drop_conditions(&does);
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
             if !self.func_waits(id) {
                 self.function_effects(id, &does);
@@ -401,6 +402,20 @@ impl<'a> Checker<'a> {
             let diagnostic = self.not_pure(effect, does);
             self.report(diagnostic.note(
                 "`forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens",
+            ));
+        }
+    }
+
+    /// Conditions of handlers for `drop`, which are asked with every movement.
+    fn effects_of_drop_conditions(&mut self, does: &[Does]) {
+        for effects in std::mem::take(&mut self.drop_conditions) {
+            let effect = effects.iter().find(|e| self.is_effect(e, does));
+            let Some(effect) = effect.filter(|e| !self.is_wrong_at(e.span)) else {
+                continue;
+            };
+            let diagnostic = self.not_pure(effect, does);
+            self.report(diagnostic.note(
+                "the condition is asked again and again while something is carried over the view",
             ));
         }
     }

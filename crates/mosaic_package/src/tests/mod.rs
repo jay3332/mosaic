@@ -4,6 +4,7 @@ mod cache;
 mod changes;
 mod edits;
 mod graphs;
+mod lists;
 mod locks;
 mod settings;
 mod stores;

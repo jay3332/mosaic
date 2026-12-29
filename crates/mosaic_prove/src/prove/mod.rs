@@ -359,6 +359,8 @@ impl<'p> Prover<'p> {
         statement: &Code,
         speaks: &mut bool,
     ) -> bool {
+        let mut prover = self.assuming(self.assumed);
+        prover.only_proofs = true;
         let mut at_once = 1;
         while !is_about_states(self.program, &statement.expr) {
             let mut case = self.case(comp, givens, at_once);
@@ -370,7 +372,7 @@ impl<'p> Prover<'p> {
                 at_once = asked.needs;
                 continue;
             }
-            if self.prove(&mut case, &asked).is_ok() && !case.machine.scene.has_circle {
+            if prover.prove(&mut case, &asked).is_ok() && !case.machine.scene.has_circle {
                 *speaks = case.machine.speaks();
                 return true;
             }
@@ -379,8 +381,6 @@ impl<'p> Prover<'p> {
             }
             break;
         }
-        let mut prover = self.assuming(self.assumed);
-        prover.only_proofs = true;
         prover.statement(comp, givens, statement).is_proved()
     }
 
@@ -446,14 +446,18 @@ impl<'p> Prover<'p> {
             machine.reset_steps();
             let (holds, issues) = machine
                 .isolated(|m| m.judge_given(&slack_of_givens(), |m| m.code(given, Some(&scope))));
-            for issue in issues {
-                match issue.kind {
-                    // A condition that stops isn't met.
-                    IssueKind::Stop(_) => machine.g.cx.fact(!issue.when),
-                    IssueKind::Outside(_) => machine.scene.outside.push(issue),
-                }
+            let (stops, outside): (Vec<_>, Vec<_>) = issues
+                .into_iter()
+                .partition(|issue| matches!(issue.kind, IssueKind::Stop(_)));
+            machine.scene.outside.extend(outside);
+            for issue in stops {
+                // A condition that stops isn't met.
+                let fact = machine.doesnt_stop(&issue.when, &[]);
+                machine.g.cx.fact(fact);
             }
-            machine.g.cx.fact(holds);
+            // Where a condition isn't followed, it may be met in other cases.
+            let outside = Formula::or(machine.scene.outside.iter().map(|issue| issue.when.clone()));
+            machine.g.cx.fact(holds | outside);
         }
         Case { machine, scope }
     }
@@ -557,7 +561,14 @@ impl<'p> Prover<'p> {
                     wrong.unwrap_or_else(|| Verdict::Proved(Stats::default()))
                 }
                 Ok(stats) => Verdict::Proved(stats),
-                Err(Some(reasons)) => Verdict::Unknown(reasons),
+                Err(Some(reasons)) => {
+                    let is_too_hard =
+                        !self.only_proofs && reasons.iter().all(|r| matches!(r.why, Why::TooHard));
+                    let found =
+                        is_too_hard.then(|| self.refute_near(comp, givens, statement, case));
+                    let refuted = found.flatten();
+                    refuted.unwrap_or(Verdict::Unknown(reasons))
+                }
                 Err(None) => self.refute(comp, givens, statement, case, &asked),
             };
         }
@@ -583,37 +594,41 @@ impl<'p> Prover<'p> {
         let mut steps = 0;
         let mut is_too_hard = false;
         let mut wrong = None;
-        // Many small questions are easier than a large one. Those that need all facts come last, as far as there is time.
-        let mut parts = parts_of(&goal);
-        let end = cx.solver.facts_read() + FIRST_ROUND;
-        parts.retain(|part| {
-            let is_in_time = cx.solver.facts_read() < end;
-            match is_in_time.then(|| cx.prove_near(part)).flatten() {
-                Some(proof) => {
-                    steps += proof.len();
-                    false
-                }
-                None => true,
-            }
-        });
+        // Many small questions are easier than a large one. Each is asked with few facts first, and with all only if that isn't enough. Both
+        // have their own time, and when that is over, nothing is asked about the parts that are left.
         let most = self.options.steps.saturating_mul(HARD_PARTS);
-        let end = cx.solver.steps_taken().saturating_add(most);
-        for part in parts {
-            if cx.solver.steps_taken() >= end {
+        let (mut read, mut taken) = (0, 0);
+        for part in parts_of(cx, &goal) {
+            if read < FIRST_ROUND {
+                let before = cx.solver.facts_read();
+                let proof = cx.prove_near(&part);
+                read += cx.solver.facts_read() - before;
+                if let Some(proof) = proof {
+                    steps += proof.len();
+                    continue;
+                }
+            }
+            if taken >= most {
                 is_too_hard = true;
                 break;
             }
+            let before = cx.solver.steps_taken();
             if let Some(proof) = cx.prove_beside(&part) {
                 steps += proof.len();
-                continue;
-            }
-            match cx.prove_with_all(&part) {
-                Outcome::Unsat(proof) => steps += proof.len(),
-                Outcome::Unknown(_) => is_too_hard = true,
-                Outcome::Sat(model) => {
-                    wrong = Some(model);
-                    break;
+            } else {
+                match cx.prove_with_all(&part) {
+                    Outcome::Unsat(proof) => steps += proof.len(),
+                    Outcome::Unknown(_) => is_too_hard = true,
+                    Outcome::Sat(model) => {
+                        wrong = Some(model);
+                        break;
+                    }
                 }
+            }
+            taken += cx.solver.steps_taken() - before;
+            // Another part may still have an example, but there is no proof any more.
+            if is_too_hard && self.only_proofs {
+                break;
             }
         }
         let Some(model) = wrong else {
@@ -639,13 +654,19 @@ impl<'p> Prover<'p> {
     }
 }
 
-/// Conditions that all hold if and only if this one does.
-fn parts_of(goal: &Formula) -> Vec<Formula> {
+/// Conditions that all hold if and only if this one does. A name is taken apart as well: a fact says that it is the same as what it means.
+fn parts_of(cx: &Cx, goal: &Formula) -> Vec<Formula> {
     let mut parts = Vec::new();
     let mut left = vec![(Formula::FALSE, goal.clone())];
     // `other | …` is what is left to look at, the first one last.
     while let Some((other, goal)) = left.pop() {
         let is_enough = parts.len() + left.len() >= MOST_PARTS;
+        if let Some(meant) = cx.meaning(&goal)
+            && !is_enough
+        {
+            left.push((other, meant.clone()));
+            continue;
+        }
         match &goal {
             Formula::And(all) if !is_enough => {
                 let all = all.iter().rev();
@@ -659,6 +680,7 @@ fn parts_of(goal: &Formula) -> Vec<Formula> {
             }
             Formula::Or(any) if !is_enough => {
                 let is_split = |part: &Formula| match part {
+                    Formula::Bool(_) => matches!(cx.meaning(part), Some(Formula::And(_))),
                     Formula::And(_) => true,
                     Formula::Not(inner) => matches!(**inner, Formula::Or(_)),
                     _ => false,

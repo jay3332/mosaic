@@ -13,7 +13,7 @@ use crate::context::Outside;
 use crate::instance::Scope;
 use crate::plan::LayerPlan;
 use crate::value::{Fields, List};
-use crate::views::{Item, NodeView, Press, Shown};
+use crate::views::{Item, NodeView, Press, Shown, nodes_of};
 use crate::{Trap, Value};
 
 fn point(point: Point) -> Value {
@@ -85,7 +85,8 @@ fn drop_item(item: &DropItem) -> Value {
 /// The parameters of a handler. The parts of each are in the order of `std/core/input.mos`.
 pub(super) fn arguments(data: &EventData) -> Vec<Value> {
     let one = match data {
-        EventData::None => return Vec::new(),
+        // The runtime asks the views for the values.
+        EventData::None | EventData::Carried(_) => return Vec::new(),
         EventData::Pointer(p) => pointer(p),
         EventData::Hover(inside) => Value::Bool(*inside),
         EventData::Drag(d) => drag(d),
@@ -115,6 +116,15 @@ pub(super) fn arguments(data: &EventData) -> Vec<Value> {
     vec![one]
 }
 
+/// What the program wants of the focus when the turn is over.
+pub(crate) enum FocusWish {
+    /// To the view with this `id`.
+    To(Str),
+    Clear,
+    /// To what had it before it came into the component that calls.
+    Back,
+}
+
 impl Runtime {
     /// An event of the scene for a node: a turn. True if a handler has used the key.
     pub(super) fn event_for(
@@ -132,6 +142,9 @@ impl Runtime {
         self.turn(event.name(), |rt| {
             if rt.is_traced() {
                 rt.trace_event(view, event.name(), data);
+            }
+            if let EventData::Carried(carried) = data {
+                return rt.put_down(view.scope.inst().window, view, carried);
             }
             is_used = rt.offer(view, event, pointer, &args)?;
             Ok(())
@@ -205,6 +218,10 @@ impl Runtime {
         }
         // Also asked if there is no handler: the press has come this far.
         if !is_used && hears(gestures.len(), None) {
+            if event == EventId::Drop {
+                self.take_from_outside(view, args)?;
+                return Ok(false);
+            }
             for (func, scope) in view.handlers(event) {
                 is_used = is_used
                     || self.call_handler(func, scope.as_ref(), args)? && event == EventId::Key;
@@ -264,7 +281,7 @@ impl Runtime {
     }
 
     /// Calls a handler. True if it gives `true`.
-    fn call_handler(
+    pub(super) fn call_handler(
         &mut self,
         func: mosaic_ir::FuncId,
         scope: Option<&Rc<Scope>>,
@@ -349,15 +366,15 @@ impl Runtime {
 
     // The focus
 
-    /// `focus.to` and `focus.clear`: remembered until the turn is over, with the component that called.
-    pub(crate) fn request_focus(&mut self, id: Option<Str>) {
+    /// `focus.to`, `focus.back` and `focus.clear`: remembered until the turn is over, with the component that called.
+    pub(crate) fn request_focus(&mut self, wish: FocusWish) {
         let mut caller = self.caller().cloned();
         // For a gesture, the component that attaches it: it has no views itself.
         while let Some(gesture) = caller.as_ref().filter(|scope| scope.plan.gesture.is_some()) {
             let around = gesture.inst().handler_scope.as_ref();
             caller = around.map(|scope| scope.instance().clone());
         }
-        self.wanted_focus = Some((id, caller));
+        self.wanted_focus = Some((wish, caller));
     }
 
     /// The window that `window.close` is about: that of the component that called, or the first one without any.
@@ -376,37 +393,64 @@ impl Runtime {
 
     /// Gives the focus to where the turn wanted it.
     pub(super) fn move_focus(&mut self) {
-        let Some((id, caller)) = self.wanted_focus.take() else {
+        let Some((wish, caller)) = self.wanted_focus.take() else {
             return;
         };
-        let Some(id) = id else {
-            for window in 0..self.windows.len() {
-                if self.windows[window].top.is_some() {
-                    self.scene_of(window as u32).focus(None, false);
+        let id = match wish {
+            FocusWish::Clear => {
+                for window in 0..self.windows.len() {
+                    if self.windows[window].top.is_some() {
+                        self.scene_of(window as u32).focus(None, false);
+                    }
                 }
+                return;
             }
-            return;
+            FocusWish::Back => {
+                let window = caller.as_ref().map_or(0, |caller| caller.inst().window);
+                let mut root = None;
+                if let Some(caller) = caller.filter(|caller| !caller.gone.get()) {
+                    nodes_of(&caller.contents.borrow(), &mut |node| {
+                        root.get_or_insert(node);
+                    });
+                }
+                if self
+                    .windows
+                    .get(window as usize)
+                    .is_some_and(|window| window.top.is_some())
+                {
+                    self.scene_of(window).focus_back(root);
+                }
+                return;
+            }
+            FocusWish::To(id) => id,
         };
         let Some(caller) = caller.filter(|caller| !caller.gone.get()) else {
             return;
         };
         let window = caller.inst().window;
-        let mut nodes = Vec::new();
         let gives_id = |layer: &LayerPlan| {
             let styles = self.facts.styles.borrow();
             let base = &styles.list()[layer.style].base;
             base.iter().any(|(prop, _)| *prop == PropId::Id)
         };
-        nodes_named_by(&caller, &caller, &gives_id, &mut nodes);
+        // Those of the component itself, and then of the ones around it, one after the other.
+        let mut nodes = Vec::new();
+        let mut around = Some(caller);
+        while let Some(comp) = around.filter(|comp| !comp.gone.get()) {
+            nodes_named_by(&comp, &comp, &gives_id, &mut nodes);
+            let site = comp.inst().handler_scope.as_ref();
+            around = site.map(|site| site.instance().clone());
+        }
         let scene = self.scene_of(window);
-        let named =
-            |node: &NodeId| scene.prop(*node, PropId::Id) == mosaic_scene::Value::Str(id.clone());
-        let Some(found) = nodes.into_iter().find(named) else {
+        let wanted = mosaic_scene::Value::Str(id.clone());
+        let mut nodes = nodes.into_iter();
+        let found = nodes.find(|node| scene.prop(*node, PropId::Id) == wanted);
+        let Some(found) = found else {
             self.focus_finds_nothing(&id);
             return;
         };
         if let Some(target) = first_focusable(scene, found) {
-            scene.focus(Some(target), true);
+            scene.focus(Some(target), false);
         }
     }
 
@@ -414,7 +458,7 @@ impl Runtime {
     fn focus_finds_nothing(&mut self, id: &Str) {
         let warning = Warning {
             message: format!(
-                "`focus.to({:?})` finds nothing: no view that this component writes has the `id`",
+                "`focus.to({:?})` finds nothing: no view that this component or one around it writes has the `id`",
                 id.as_str()
             ),
             span: Span::default(),

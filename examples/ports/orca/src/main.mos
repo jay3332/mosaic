@@ -201,7 +201,7 @@ export component Main {
     background: client.palette.background,
     enter: Transition(opacity: 0%, with_parent: true),
     on key(k) => pressed(k),
-    on drop(items) => dropped(items),
+    on drop(items: List<DropItem>) => dropped(items),
   ) {
     Box(
       fill: true,

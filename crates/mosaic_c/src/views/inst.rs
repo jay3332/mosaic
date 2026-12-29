@@ -6,7 +6,7 @@ use mosaic_ir::{CellId, CellKind, CompKind};
 
 use super::build::{BITS, FACTS, THEME};
 use super::frame::Writer;
-use super::plan::{How, LinkTo, Piece, Plan, Provides, Source};
+use super::plan::{How, LinkTo, Piece, Plan, Provides, Remembered, Source};
 use super::site::Site;
 use super::structs::DRESS;
 use super::text::Text;
@@ -179,6 +179,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let stale = plan.all_stale();
         if stale != 0 {
             t.line(&format!("f->stale = {};", plan.bit_names(stale)));
+            if plan.may_stop != 0 {
+                t.line(&format!("self->heard = {};", plan.bit_names(plan.may_stop)));
+            }
         }
         for (cell, of) in plan.comp.cells.iter_enumerated() {
             if matches!(of.kind, CellKind::LastValue(_)) {
@@ -269,8 +272,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 }
                 // A service asks whether these are so for any window.
                 let is_everywhere = plan.comp.implements.is_some()
-                    && (plan.cells.iter())
-                        .any(|of| matches!(of.how, How::Around("visible" | "active", _)));
+                    && (plan.cells.iter()).any(|of| {
+                        matches!(of.how, How::Around("visible" | "active" | "typing", _))
+                    });
                 let start = if is_everywhere {
                     "mos_around_everywhere()"
                 } else {
@@ -474,14 +478,30 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         if plan.comp.implements.is_some() {
             let body = t.aside(1, |t| {
                 for (cell, bit) in &plan.stale {
-                    if !plan.tells.contains_key(cell) {
+                    let Some(tells) = plan.tells.get(cell) else {
+                        continue;
+                    };
+                    let mark = plan.mark_of(Remembered::Cell(*cell), *bit);
+                    if plan.may_stop & bit != 0 {
+                        let bit = plan.bit_names(*bit);
+                        let test = match mark {
+                            None => format!("f->stale & {bit} & ~self->heard"),
+                            Some(mark) => {
+                                format!("(f->stale & {bit} || {mark}) && !(self->heard & {bit})")
+                            }
+                        };
+                        t.line(&format!(
+                            "if ({test}) self->heard |= {bit}, f->dirty |= {};",
+                            plan.bit_names(tells | plan.any())
+                        ));
                         continue;
                     }
                     t.need(Item::Computed(plan.id, *cell));
                     let get = &plan.cells[*cell].get;
                     t.line(&format!(
-                        "if (f->stale & {}) {get}(self);",
-                        plan.bit_names(*bit)
+                        "if (f->stale & {}{}) {get}(self);",
+                        plan.bit_names(*bit),
+                        mark.map_or(String::new(), |mark| format!(" || {mark}"))
                     ));
                 }
             });
@@ -501,10 +521,14 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let Some(bit) = plan.gives.get(&piece.pos) else {
                 return;
             };
+            let mark = plan.mark_of(Remembered::Given(piece.pos), *bit);
             let bit = plan.bit_names(*bit);
             let get = self.views.get_context(plan, piece.pos);
             let mut test = plan.conditions(piece.pos);
-            test.push(format!("f->stale & {bit}"));
+            test.push(match mark {
+                None => format!("f->stale & {bit}"),
+                Some(mark) => format!("(f->stale & {bit} || {mark})"),
+            });
             t.line(&format!("if ({}) {get}(i);", test.join(" && ")));
             t.line(&format!(
                 "if (f->dirty & {bit}) news |= mos_source_changed(&self->{}.source, 1);",

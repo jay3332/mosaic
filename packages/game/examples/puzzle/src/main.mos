@@ -1,0 +1,168 @@
+//! A puzzle: push every box onto a place. The levels are chosen beside the board, and all of that is ordinary views.
+
+import game.{Game}
+import game.keys.{Trigger}
+import levels.{levels}
+import rules.{solution}
+import world.{Move, World}
+
+app Puzzle {
+  title = "Boxes"
+  window Main(title: "Boxes", width: 900px, height: 620px) { Start() }
+}
+
+const keys: Map<Move, List<Trigger>> = [
+  .left: [.key(.left), .letter("a")],
+  .right: [.key(.right), .letter("d")],
+  .up: [.key(.up), .letter("w")],
+  .down: [.key(.down), .letter("s")],
+  .back: [.key(.backspace), .letter("z")],
+]
+
+export component Start {
+  consume storage
+
+  state world: World = World.new(0)
+  /// Goes up with each new board, so that it begins with nothing of the last one.
+  state round: int = 0
+  /// The fewest moves for each level.
+  state best: Map<int, int> = json.decode<Map<int, int>>(storage.get("best") ?? "{}").or([:])
+
+  func open(level: int) {
+    world = World.new(level)
+    round += 1
+  }
+
+  watch world.is_done {
+    if world.is_done && (best[world.level] ?? world.moves + 1) > world.moves {
+      best[world.level] = world.moves
+      storage.set("best", json.encode(best))
+    }
+  }
+
+  func choice() -> View {
+    for (level, about) in levels.enumerated() {
+      LevelButton(
+        number: level + 1,
+        least: about.least,
+        best: best[level],
+        is_open: world.level == level,
+        on choose => open(level),
+      )
+    }
+  }
+
+  Grid(
+    width: .fill,
+    height: 100%,
+    background: color.surface,
+    // On a phone the levels stand above the board.
+    columns: if self.width < 700px { [1fr] } else { [220px, 1fr] },
+    rows: if self.width < 700px { [.hug, 1fr] } else { [1fr] },
+  ) {
+    Column(pad: space.lg, gap: space.sm, background: color.surface_sunken) {
+      Heading("Boxes", level: 1)
+      if self.width < 700px {
+        Grid(columns: 2, gap: space.sm) { choice() }
+      } else {
+        choice()
+      }
+    }
+    Column(fill: true, pad: space.lg, gap: space.md) {
+      Row(gap: space.sm) {
+        Text(
+          if world.is_done {
+            "Done with ${world.moves} moves"
+          } else if world.moves == 1 {
+            "1 move"
+          } else {
+            "${world.moves} moves"
+          },
+          font: font.title.numeric,
+          fill: true,
+          live: .polite,
+        )
+        Button(disabled: world.past.is_empty, on click => world.go_back()) { "Back" }
+        Button(on click => open(world.level)) { "Begin again" }
+      }
+      for id in [round] key id {
+        Game(
+          world: bind world,
+          area: world.map.size,
+          keys: keys,
+          label: "Level ${world.level + 1}",
+          height: .fill,
+        )
+      }
+      if world.is_done && world.level + 1 < levels.count {
+        Button(use Primary, on click => open(world.level + 1)) { "Next level" }
+      } else {
+        Text(
+          "Arrow keys push, and a tap beside the player does too. Backspace takes a move back.",
+          color: color.text_muted,
+        )
+      }
+    }
+  }
+}
+
+component LevelButton {
+  property number: int
+  property least: int
+  property best: int?
+  property is_open: bool
+  event choose()
+
+  Button(active: is_open, on click => choose()) {
+    Text("Level $number", fill: true, overflow: .ellipsis)
+    if let moves = best {
+      if moves == least {
+        Icon(.star, size: 16px, color: color.warning, label: "As few moves as possible")
+      }
+      Text("$moves", font: font.label.numeric, color: color.text_muted)
+    }
+  }
+
+  spec {
+    given number in 1..99
+    given least in 1..999
+    given (best ?? 1) in 1..999
+    given self.width in 160px..400px
+    assert forall t in self.texts { t.width >= t.natural_width || t.overflow is .ellipsis }
+  }
+}
+
+test "a level is done with the keys, and its star stays" {
+  let clock = TestClock()
+  let view = render Start() with { clock }
+  for input in solution(0) ?? [] {
+    view.press(match input.pressed[0] {
+      case left => .left
+      case right => .right
+      case up => .up
+      case down | back => .down
+    })
+    clock.advance(100ms)
+  }
+  expect view.text.contains("Done with 6 moves")
+  expect view.has(.button, "Level 1 As few moves as possible 6")
+  view.find(.button, "Next level").click()
+  expect view.text.contains("0 moves")
+  view.restart()
+  expect view.has(.button, "Level 1 As few moves as possible 6")
+}
+
+test "a move is taken back with the key and with the button" {
+  let clock = TestClock()
+  let view = render Start() with { clock }
+  view.press(.right)
+  clock.advance(100ms)
+  view.press(.left)
+  clock.advance(100ms)
+  expect view.text.contains("2 moves")
+  view.press(.backspace)
+  clock.advance(100ms)
+  expect view.text.contains("1 move")
+  view.find(.button, "Back").click()
+  expect view.text.contains("0 moves")
+}

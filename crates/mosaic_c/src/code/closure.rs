@@ -102,7 +102,9 @@ impl<'p> Fun<'_, 'p> {
             return Val::constant("NULL", Own::Static);
         }
         self.need(Item::Closure(func));
-        if keeps {
+        // Threads that call it together have to know what it captured.
+        let is_shared = !keeps && crate::background::can_be_shared(self.cx, func);
+        if keeps || is_shared {
             self.need(Item::ClosureKind(func));
         }
         // A function that is called by name too has another one around it that gets its instance out of the value.
@@ -129,6 +131,8 @@ impl<'p> Fun<'_, 'p> {
         let ty = self.cx.ty(&mut self.needs, e.ty).to_owned();
         let head = if keeps {
             format!("MOS_FN_OWNED(&{name}_kind)")
+        } else if is_shared {
+            format!("MOS_FN_LENT(&{name}_kind)")
         } else {
             "MOS_FN_BORROWED".to_owned()
         };

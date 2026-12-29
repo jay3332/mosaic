@@ -9,6 +9,7 @@
 //! - Loops whose number of rounds isn't known are replaced by what always holds in them; see `loops`.
 //! - Everything code does besides computing goes through [`Effects`].
 
+mod arrange;
 mod callable;
 mod cells;
 mod expr;
@@ -37,7 +38,7 @@ use mosaic_ir::{
 use mosaic_solver::{Formula, Term};
 
 pub(crate) use locale::all_languages;
-pub(crate) use tasks::Cut;
+pub(crate) use tasks::{Cut, Updated};
 pub use tasks::{Moment, Started, Waits};
 pub(crate) use theme::InForce;
 pub use theme::PartTheme;
@@ -245,7 +246,7 @@ pub struct Machine<'p> {
     /// The component that is looked at.
     pub(crate) shown: Option<mosaic_ir::CompId>,
     /// Constraints on everything, and the boxes.
-    pub g: Geometry,
+    pub g: Geometry<'p>,
     /// Strings.
     pub texts: Texts,
     /// The view, if it was made.
@@ -256,6 +257,8 @@ pub struct Machine<'p> {
     pub(crate) is_applying_laws: bool,
     /// Facts in assertions that the view doesn't give.
     pub more_facts: Option<Rc<dyn MoreFacts>>,
+    /// The `arrange` of a `layout` runs, and gets children.
+    arranging: Option<arrange::Arranging>,
     /// What isn't computing.
     pub effects: Rc<dyn Effects>,
     /// When the code that runs is reached.
@@ -313,6 +316,10 @@ pub struct Machine<'p> {
     waits: Option<Waits>,
     /// What goes wrong in works in the background that nothing has waited for so far. The program stops when they arrive.
     pub(crate) wrong_works: Vec<Issue>,
+    /// What functions read that name a `let` of a view.
+    pub(crate) updated: Updated,
+    /// When a `let` that a function has read would have stopped the program before the turn, which it didn't.
+    pub(crate) never: Vec<Formula>,
     /// The languages of the program, once a function needs them.
     languages: OnceCell<Rc<mosaic_locale::Languages>>,
     /// The places of the languages that somebody may have, among those of the program.
@@ -325,10 +332,14 @@ pub struct Machine<'p> {
 
 impl<'p> Machine<'p> {
     /// Nothing is known yet.
-    pub fn new(program: &'p Program, g: Geometry) -> Self {
+    pub fn new(program: &'p Program, g: Geometry<'p>) -> Self {
+        Self::with(program, Rc::new(Stacks::of(program)), g)
+    }
+
+    fn with(program: &'p Program, stacks: Rc<Stacks>, g: Geometry<'p>) -> Self {
         Self {
             program,
-            stacks: Rc::new(Stacks::of(program)),
+            stacks,
             worked_out: Rc::default(),
             computed: HashMap::new(),
             orders: HashMap::new(),
@@ -340,6 +351,7 @@ impl<'p> Machine<'p> {
             judging: None,
             is_applying_laws: false,
             more_facts: None,
+            arranging: None,
             effects: Rc::new(Ignore),
             path: Formula::TRUE,
             issues: Vec::new(),
@@ -371,6 +383,8 @@ impl<'p> Machine<'p> {
             awaited_calls: 0,
             waits: None,
             wrong_works: Vec::new(),
+            updated: Updated::Now,
+            never: Vec::new(),
             languages: OnceCell::new(),
             spoken: locale::all_languages(program),
             speech: OnceCell::new(),
@@ -426,13 +440,14 @@ impl<'p> Machine<'p> {
     /// Treats what went wrong in code that runs before anything is painted: it didn't stop, or there is nothing to say something about.
     /// The other issues stay.
     pub fn assume_no_stop(&mut self) {
-        let issues = std::mem::take(&mut self.issues);
-        for issue in issues {
-            match issue.kind {
-                IssueKind::Stop(_) => self.g.cx.fact(!issue.when),
-                IssueKind::Outside(_) => self.issues.push(issue),
-            }
+        let (stops, outside): (Vec<_>, Vec<_>) = std::mem::take(&mut self.issues)
+            .into_iter()
+            .partition(|issue| matches!(issue.kind, IssueKind::Stop(_)));
+        for issue in stops {
+            let fact = self.doesnt_stop(&issue.when, &outside);
+            self.g.cx.fact(fact);
         }
+        self.issues = outside;
     }
 
     /// Any value of a type, where the model doesn't follow the program.

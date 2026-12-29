@@ -442,6 +442,7 @@ component TrackList {
 ## 8 Views
 
 A view block contains: component calls, string expressions (become `Text`), other `View` expressions, `if`/`else`, `match`, `for`, `let`, and `provide`.
+A `let` in it keeps the value that the views were updated with last, also when a handler, a function value or a task reads it: after `left = 100`, a `let few = left` is still the old number, until the views are updated. A `state` and a `computed` are always what they are now.
 
 ```mosaic
 import std.ui.{Base}
