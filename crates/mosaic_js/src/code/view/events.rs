@@ -34,6 +34,8 @@ pub(in crate::code) enum Listener {
     Release,
     /// Which item of a focus group had the focus last.
     Groups,
+    /// Browsers would carry links, pictures and selections themselves.
+    Carry,
 }
 
 impl Listener {
@@ -73,6 +75,7 @@ impl Listener {
                 ("focusout", "onKeysMoved"),
             ],
             Self::Groups => &[("focusin", "onGroupFocus")],
+            Self::Carry => &[("dragstart", "onDragStart")],
             // These don't go through `on`.
             Self::Outside | Self::Layers => &[],
         }
@@ -176,7 +179,7 @@ impl<'p> Gen<'p> {
     }
 
     /// The function of a handler, with the parameters of the program.
-    fn plain_handler(&mut self, id: FuncId) -> js::Func {
+    pub(super) fn plain_handler(&mut self, id: FuncId) -> js::Func {
         if !matches!(self.program.funcs[id].body, FuncBody::Expr(_)) {
             return self.wrapper(id);
         }
@@ -264,13 +267,15 @@ impl<'p> Gen<'p> {
             let HandlerEvent::Scene(event) = handler.event else {
                 continue;
             };
-            if event == EventId::Click && self.silent().contains(&handler.func)
-                || self.program.is_for_carried(handler)
-            {
+            if event == EventId::Click && self.silent().contains(&handler.func) {
+                continue;
+            }
+            let n = js::Expr::from(node.var(&mut self.script.vars));
+            if self.program.is_for_carried(handler) {
+                self.take_carried(handler, n);
                 continue;
             }
             self.listen(event, is_button);
-            let n = js::Expr::from(node.var(&mut self.script.vars));
             match kind(event) {
                 Kind::Property(name, argument) => {
                     let f = self.node_handler(handler.func, &argument);
@@ -287,7 +292,11 @@ impl<'p> Gen<'p> {
                 }
                 Kind::Call(name) => {
                     let f = self.plain_handler(handler.func).into();
-                    let call = self.call(name, vec![n, f], handler.span);
+                    let mut args = vec![n, f];
+                    if event == EventId::Drop && self.program.takes(handler.func).is_asked {
+                        args.push(js::Expr::Bool(true));
+                    }
+                    let call = self.call(name, args, handler.span);
                     self.once(vec![Stmt::expr(call)]);
                 }
                 Kind::Other => self.other_handler(handler, event, n),

@@ -528,10 +528,11 @@ impl Page<'_, '_, '_> {
                     "img, canvas, svg" => [NodeKind::Image, NodeKind::Canvas, NodeKind::Icon]
                         .into_iter()
                         .any(has_kind),
-                    "popover, dialog" => has_kind(NodeKind::Layer),
+                    "popover, dialog" => has_kind(NodeKind::Layer) || has("carry"),
                     "exit" => has_exit,
                     "hidden text for assistive technology" => has("away"),
                     "press and drag" => has("drag"),
+                    "carried views" => has("carry"),
                     other => {
                         debug_assert!(false, "reset.css has a part that isn't known here: {other}");
                         true

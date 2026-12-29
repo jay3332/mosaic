@@ -6,6 +6,7 @@
 
 mod attached;
 mod attrs;
+mod carry;
 mod component;
 pub(super) mod element;
 mod events;

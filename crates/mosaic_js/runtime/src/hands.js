@@ -7,6 +7,7 @@ import { waits } from './task.js';
 import { advance } from './test.js';
 import { child, kill, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
+import { carryAlong, carrying } from './carry.js';
 import { isBefore } from './effect.js';
 import { count, graphemes } from './text.js';
 import { canScroll, isDisabled, isLink, isMirrored, nearest, isApple } from './event.js';
@@ -94,6 +95,7 @@ export const holdMotion = () => {
 };
 export const passMotion = ms => {
   hands._time += ms;
+  carryAlong(ms)?.dispatchEvent(new Event('scroll'));            //?CARRY
   plays.forEach((start, a) => {
     if (a.playState === 'idle') return plays.delete(a);
     if (a.playState !== 'paused') return;
@@ -427,6 +429,11 @@ export const textOf = view => linesOf([...using(view).children], behind());
 // A view that was found is looked at even if something is in front of it.
 export const textIn = el => isPiece(viewOf(el)) ? el.textContent : linesOf([viewOf(el)], () => false);
 export const titleBy = view => titleIn(view._up) ?? '';
+/** What was read out while something was carried with keys. */
+export const announcedBy = view => {
+  using(view);
+  return carrying._said.filter(([el]) => el === view._el).slice(-100).map(said => said[1]);
+};
 export const spokenBy = view => itemsIn(using(view)).map(i => [
   i._label,
   /^(text|image|group)$/.test(i._role) ? '' : i._role === 'heading' && i._level ? `heading level ${i._level}` : i._role.replace('_', ' '),
@@ -606,6 +613,16 @@ export const dragBy = (el, by, ms, to) => {
     moveTo(at, { buttons: 1 });
   }
   releaseAt(at, from[2]);
+};
+/** Files and text come from another program, and are let go in the middle. */
+export const dropOnto = (el, items) => {
+  const target = reach(el)[2];
+  ['dragenter', 'dragover', 'drop'].forEach(type => {
+    const e = new Event(type, { bubbles: true, cancelable: true, composed: true });
+    e._items = items;
+    target.dispatchEvent(e);
+  });
+  rest();
 };
 /** Turns the wheel. */
 export const scrollBy = (el, by) => {

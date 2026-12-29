@@ -14,7 +14,7 @@ macro_rules! modules {
     };
 }
 modules! {
-    "stop" "number" "text" "value" "color" "json" "moment" "tree" "block" "task" "work" "watch" "env" "event" "state" "focus" "layer" "field" "scroll" "motion" "style" "router"
+    "stop" "number" "text" "value" "color" "json" "moment" "tree" "block" "task" "work" "watch" "env" "event" "state" "focus" "layer" "field" "scroll" "motion" "carry" "style" "router"
     "canvas" "shader" "effect" "ruler" "arrange" "service" "outside" "test" "hands" "extern" "locale" "again"
 }
 
@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TITLE STATE LATE RELEASE DEV
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TITLE STATE LATE RELEASE CARRY DEV
 }
 
 /// Parts that follow from others.
@@ -62,6 +62,7 @@ const FOLLOW: &[(Part, &[Part])] = {
         (FIRST, &[AFTER]),
         (FOCUS, &[AFTER]),
         (RELEASE, &[AFTER]),
+        (CARRY, &[HOLD, LOST, FOCUS, AFTER]),
         (WATCH, &[SETTLE, LOOP]),
         (ASYNC, &[SETTLE, LOOP, TASKS]),
         (TASKS, &[LOOP, ENDS]),
@@ -118,6 +119,9 @@ const NEEDS: &[(&str, Part)] = {
         ("statesOf", STATE),
         ("readInt", LONG),
         ("readInt64", LONG),
+        ("carries", CARRY),
+        ("takes", CARRY),
+        ("setGrip", CARRY),
     ]
 };
 

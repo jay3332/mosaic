@@ -7,6 +7,7 @@ import { measureShared, freshNodes, playNow } from './motion.js';
 import { layers } from './layer.js';
 import { checkFocus, checkKeys } from './focus.js';
 import { checkPresses } from './event.js';
+import { carrying, checkCarry } from './carry.js';
 import { cancel, letGo, ready, resume } from './task.js';
 import { runWatches, runAsyncs } from './watch.js';
 import { sayTitle, titles } from './service.js';
@@ -67,6 +68,7 @@ export const notify = (from, bits) => from._subs?.forEach(f => { if (bits & f._m
 export const mark = (o, bits) => {
   o._dirty |= bits;
   titles._look = true;   //?TITLE
+  carrying._stale = true;   //?CARRY
   notify(o, bits);      //?SCOPE
   if (now._at && !isAhead(o)) return void now._late.push(o);   //?ORDER
   flag(o, ALL);
@@ -286,6 +288,7 @@ export const afterLayout = () => {
   checkFocus();                                           //?FOCUS
   checkKeys();                                            //?RELEASE
   checkPresses();                                         //?LOST
+  checkCarry();                                           //?CARRY
 };
 export const nodeOf = ([o, , node]) => node || o._n;
 /** For sorting nodes. The order of the document is that of the tree. */
