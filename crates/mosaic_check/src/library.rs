@@ -356,7 +356,7 @@ pub const MODULES: [Public; 29] = [
 ];
 
 /// The module of each name that isn't in the one of its file, and of those that the checker makes.
-const ELSEWHERE: [(&str, &str); 26] = [
+const ELSEWHERE: [(&str, &str); 28] = [
     // core.types
     ("Point", "drawing"),
     ("Size", "drawing"),
