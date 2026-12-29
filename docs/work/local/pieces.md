@@ -1,8 +1,10 @@
 # Lists that are made and sorted on several threads
 
-Status: working
-Updated: 2026-12-29 00:12 UTC
+Status: ready
+Updated: 2026-12-29 06:45 UTC
 Paths: crates/mosaic_c, crates/mosaic_rt/src/{abi,foreign}.rs, crates/mosaic_ir/src/{opt.rs,opt/inline.rs,intrinsics.rs}, crates/mosaic_fuzz (one option), docs/design/cores.md
+
+*Whole* 52447904835 passed in all its parts with this in it, on deb91a294 of `local/joined`. The repair of `Order` in programs of many files came later, in `local/joined`.
 
 By the eighth machine, on top of `local/works`. **Taken from the list:** step 14 of [cores.md](../../design/cores.md#19-order-of-building), for native programs. Kernels in a work aren't in it.
 
@@ -57,4 +59,4 @@ Sorting, beside a copy of the library's source in the program. The numbers are m
 - A sort isn't cut if its order prints or changes something, or if the program has works that call C.
 - `fold`, `any`, `count` and the like go from one item to the next, as designed.
 - Programs from the compiler of Visual C++ use one thread, as for works.
-- A work that is cancelled goes on to its end.
+- Done in [leave-works.md](leave-works.md): a work that is cancelled is left, and so are its pieces and sorts.

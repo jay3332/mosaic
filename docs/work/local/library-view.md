@@ -1,8 +1,10 @@
 # What a component needs in a window of another program
 
-Status: working
-Updated: 2026-12-29 00:22 UTC
+Status: ready
+Updated: 2026-12-29 06:45 UTC
 Paths: crates/mosaic_rt/src/embed.rs, crates/mosaic_rt/src/embed/access.rs, crates/mosaic_rt/src/turns.rs, crates/mosaic_c/runtime/include/mosaic/view.h, crates/mosaic_scene/src/input/{focus,order}.rs, crates/mosaic_scene/src/access/mod.rs, crates/mosaic_c/tests/library
+
+*Whole* 52447904835 passed in all its parts with this in it, on deb91a294 of `local/joined`.
 
 By the eighth machine: items 2, 4, 6 and 7 of the list in `embed.md`. All of it is in `mosaic/view.h`.
 

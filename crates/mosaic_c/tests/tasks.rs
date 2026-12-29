@@ -765,16 +765,65 @@ fn works_are_right(program: Program, ways: &[common::Way]) {
                     "{}: case{i}, cancelled: {ran:?}",
                     way.name
                 );
-                // What a work had made when it stopped stays behind.
-                let stops = matches!(right.end, End::Stop { .. });
                 assert!(
-                    match &ran.end {
-                        End::Value(_) => true,
-                        End::Broken(why) => stops && why.contains("were not freed"),
-                        End::Stop { .. } => false,
-                    },
+                    matches!(ran.end, End::Value(_)),
                     "{}: case{i}, cancelled: {ran:?}",
                     way.name
+                );
+            }
+        }
+    }
+}
+
+/// Works that are cancelled while they run: `leave.mos`. Nothing that they had made may stay, and the first ones only end because they are left.
+/// `MOSAIC_ROUNDS` says how often each is cancelled.
+#[test]
+#[cfg(unix)]
+fn leaves_works() {
+    let program = checked(include_str!("leave.mos"));
+    let all_funcs = all_cases(&program);
+    assert_eq!(all_funcs.len(), 11);
+    let rounds = setting("MOSAIC_ROUNDS", 300) as f64;
+    let mut all = ways(4);
+    all.push(common::PIECES[0].clone());
+    if std::env::var_os("MOSAIC_WAYS").is_none() {
+        all.push(common::RACES);
+        all.push(common::PIECES[1].clone());
+    }
+    for way in all {
+        // Pieces need what the optimizer does.
+        let program = if way.command.contains("MOS_CUT_ALL") {
+            opt(
+                program.clone(),
+                &OptOptions {
+                    keep_unused: true,
+                    ..OptOptions::release(Optimize::Speed)
+                },
+            )
+        } else {
+            program.clone()
+        };
+        // The half says that nothing may arrive: the program would wait forever, or stop.
+        for (cases, times) in [
+            (0..3, -rounds - 0.5),
+            (3..8, -rounds),
+            (8..11, -rounds - 0.5),
+        ] {
+            let ran = run_until(
+                &program,
+                &SourceMap::default(),
+                &all_funcs[cases.clone()],
+                &way,
+                &[times],
+            )
+            .unwrap_or_else(|e| panic!("{}: {e}", way.name));
+            for (i, ran) in ran.into_iter().flatten().enumerate() {
+                println!("{}: case{}: {:?}", way.name, cases.start + i, ran.printed);
+                assert!(
+                    matches!(ran.end, End::Value(_)),
+                    "{}: case{}: {ran:?}",
+                    way.name,
+                    cases.start + i
                 );
             }
         }
