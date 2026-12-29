@@ -75,7 +75,6 @@ const LIBRARY: &[&str] = &[
     "Label",
     "Lanes",
     "Leaving",
-    "Leaving",
     "Limits",
     "LineCap",
     "LineJoin",
