@@ -6,7 +6,7 @@ struct Harbor {
 
 func same<T>(x: T) -> T = x
 
-test "script" {
+func main() {
   print(json.encode(Harbor("a")))
   print(json.encode(same(Harbor("b"))))
   print(json.encode(Harbor("c", open: true)))
