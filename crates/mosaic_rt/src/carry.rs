@@ -149,9 +149,12 @@ pub unsafe extern "C" fn mos_node_takes(node: Number, takes: *const Take, count:
         };
         let takers = takes.iter().map(|take| Taker { take: *take, cx });
         more.takers.extend(takers);
-        let all = more.takers.iter().map(Taker::takes).collect();
+        let all: Vec<Takes> = more.takers.iter().map(Taker::takes).collect();
         if let Some((scene, id)) = rt.at(node) {
-            scene.listen(id, EventId::Drop);
+            // What is carried comes without an event of the system.
+            if all.iter().any(|takes| takes.what == Takes::FILES) {
+                scene.listen(id, EventId::Drop);
+            }
             scene.set_drops(id, all);
         }
     });
