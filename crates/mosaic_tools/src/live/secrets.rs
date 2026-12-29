@@ -61,9 +61,9 @@ pub fn hide(session: &Session, moment: &mut Moment) {
     happened.for_each(|happened| hide(&mut happened.what));
     for line in &mut moment.log {
         hide(&mut line.what);
-        let before = line.data.clone();
         hide(&mut line.data);
-        if line.data != before {
+        // It can have been hidden when it was noted.
+        if line.data.contains(HIDDEN) {
             line.again = 0;
         }
         line.why.iter_mut().for_each(hide);
@@ -96,9 +96,8 @@ fn changed(changed: &mut Changed, hide: &dyn Fn(&mut String)) {
 fn sent(sent: &mut Sent, hide: &dyn Fn(&mut String)) {
     hide(&mut sent.name);
     hide(&mut sent.path);
-    let before = sent.event.clone();
     hide(&mut sent.event);
-    if sent.event != before {
+    if sent.event.contains(HIDDEN) {
         // One for each key, so this would say how long it is.
         sent.before = 0;
     }
