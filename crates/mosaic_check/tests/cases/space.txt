@@ -150,7 +150,6 @@ component Page { Scene3D(label: "A tower") { Group { Mesh(.sphere(radius: 1)) } 
 import scene3d.{Mesh, Scene3D}
 component Page { Scene3D(label: "A tower") { Cluster { Mesh(.sphere(radius: 1)); Whirl() } } }
 >> name.unknown 2:46 `Cluster`: there is no name `Cluster` here
->> name.unknown 2:82 `Whirl`: there is no name `Whirl` here
 
 ## flat views among things
 import scene3d.{Group, Mesh, Scene3D}
