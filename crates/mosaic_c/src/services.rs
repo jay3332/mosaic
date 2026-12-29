@@ -565,4 +565,45 @@ service Pretend for system {
             [false, false]
         );
     }
+
+    /// What a service keeps or does by itself is in an instance, also when all that it uses comes from the runtime library.
+    #[test]
+    fn a_service_that_keeps_something_has_an_instance() {
+        let source = "
+service plain {
+  consume system
+  func name() -> string = system.platform()
+}
+service with_state {
+  consume system
+  state count = 0
+  func name() -> string = system.platform()
+  func add() { count += 1 }
+}
+service with_computed {
+  consume system
+  computed long = system.platform().count
+  func name() -> string = system.platform()
+}
+service with_watch {
+  consume system
+  watch system.platform() { print(\"another\") }
+  func name() -> string = system.platform()
+}
+service with_mount {
+  consume system
+  mount { print(\"here\") }
+  func name() -> string = system.platform()
+}
+";
+        let asked = [
+            ("plain", "name"),
+            ("with_state", "name"),
+            ("with_computed", "name"),
+            ("with_watch", "name"),
+            ("with_mount", "name"),
+        ];
+        let expected = [true, false, false, false, false];
+        assert_eq!(are_functions(source, &asked), expected);
+    }
 }
