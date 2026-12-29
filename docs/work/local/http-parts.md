@@ -1,51 +1,49 @@
 # Answers that arrive in parts
 
 Status: working
-Updated: 2026-12-29 23:24 UTC
-Paths: std/core/services.mos (`http.parts` and those after it), std/core/test.mos (`TestHttp`), `crates/mosaic_rt/src/services/http`, `crates/mosaic_js/runtime/src/service.js`, `crates/mosaic_interp/src/{platform,intrinsics}`, `crates/mosaic_tools/src/run/system/http.rs`, `crates/mosaic_c`
+Updated: 2026-12-29 23:52 UTC
+Paths: std/core/services.mos (`http.parts` and those after it), std/core/test.mos (`TestHttp`), `crates/mosaic_rt/src/services/http`, `crates/mosaic_js/runtime/src/{answers,service,files}.js`, `crates/mosaic_interp/src/{platform,intrinsics}`, `crates/mosaic_tools/src/run/system/{http,parts}.rs`, `crates/mosaic_c`
 
 The second half of step 8 of [cores](../../design/cores.md#10-http), without files in a `Body`. `MOS_INTERFACE` is 42.
 
 ## Design
 
-```mosaic
-await http.lines(Request(url, method: .post, body: .json(question)), line: text => add(text))
-await http.events(Request(url, method: .post, body: .json(question)), event: e => words += e.data)
-await http.download(Request("https://cats.example/film.mp4"), to: "film.mp4", received: t => progress = t.share ?? 0%)
-```
+In [cores](../../design/cores.md#10-http), with the reasons. `http.parts`, `http.lines`, `http.events` and `http.download` ask `send`, and give a `Result<Response, HttpError>` whose `body` is empty. All of it is Mosaic code in `std/core/services.mos`, above five functions of the runtimes: `http.new_line`, `open`, `is_there`, `hear` and `hang_up`.
 
-| | |
-| --- | --- |
-| `http.parts(request, part: bytes => …, start: answer => …)` | The bytes as they come. `start` gets status, headers and address before the first part, and can be left out |
-| `http.texts(request, text: words => …)` | The same as text. A character is never cut in two |
-| `http.lines(request, line: text => …)` | Whole lines, for servers that send one JSON value in each |
-| `http.events(request, event: e => …)` | Server-sent events: `ServerEvent` with `name`, `data` and `id` |
-| `http.download(request, to: path, received: t => …)` | Into a file, never into memory. `Transfer` has `done`, `total` and `share` |
-| `TestHttp()` | The server of a test: `arrive("…")`, `finish()`, `drop()`, `requests`, `is_open` |
+- What the server says with a status outside of 200 to 299 is in the error, `.status(code, body)`, as with `send`. There is no `Response` then.
+- `max_size` limits a line or an event. A longer one is `.failed`, which says so.
+- `download` writes `film.mp4.part` in pieces of 1 MB, and then `files.move(part, to, overwrite: true)`. That parameter is new. A browser copies the whole file at each `append`, so there a piece is a quarter of what is there, up to 64 MB. In a page, `to` is in the storage of the site, and can't be a place that somebody has chosen.
+- Natively at most 256 kB wait in the program. In a page, the browser decides how much it keeps.
+- `TestHttp` is the server of a test. A silence is `server.drop(.timeout)`, without a clock.
 
-All five give a `Result<Response, HttpError>` at the end, whose `body` is `.empty`.
+Left out:
 
-1. **A handler, and not a loop.** *Fetch*, *URLSession* and *reqwest* give a stream, and with it a second kind of loop, and something that somebody has to close. Here the call itself is the connection: when its task is cancelled, it is closed. A handler can change the states of a component, but no `var` of a function around it, as every lambda. So what a function would want to collect itself is there as `lines`, `events` and `download`.
-2. **Functions of their own, and no `part:` for `send`.** A service that answers in a test has the same parameters as `http`, so another parameter of `send` would break every one of them. The new functions ask `send`: with a fake that only has `send`, its whole answer is the first and only part.
-3. **A part** is what has come since the last one, never empty. Its size says nothing. Handlers aren't `async`: the next part is taken when the handler and what it has changed are done.
-4. **Slow readers.** Natively at most 256 kB wait, then the program stops reading, and the server has to wait. In a browser, the browser decides how much it keeps.
-5. **Status.** With one outside of 200 to 299, no handler is called, and the result is `.error(.status(code, body))` with the first 64 kB, as for `send`. So nobody has to look at it before the first part.
-6. **Redirects** are followed as for `send`. No handler hears of them.
-7. **In the middle**: if the connection breaks, the parts that came were given, and the result is `.error(.offline)`, or `.failed` with the words of the system. After a cancel, no handler is called any more.
-8. **`timeout`** is the longest time in which nothing comes, and not the time for all of it. For `send` it stays as it is.
-9. **`max_size`** is how much is kept at once: the longest line, or the largest event. `parts`, `texts` and `download` keep nothing, so it doesn't count there.
-10. **Packed answers** (gzip) are unpacked on the way. `done` counts what the program gets, and `total` is `none` then, because the server only says the packed size.
-11. **`download`** writes `film.mp4.part`, which gets its name when all of it is there. If it fails or is cancelled, it is removed.
-12. **Not in it**: progress while something is sent (browsers only tell it with `XMLHttpRequest`, a second way for every request), a `Body` that is a file, and connecting again by itself after an event stream has ended: a program can do that with the last `id`.
+- Progress while something is sent: `fetch` doesn't tell it.
+- Asking again when an event stream has ended. A program needs the last `ServerEvent.id` for that, and sends it as `Last-Event-ID`.
+- `http.texts`: `lines` and `events` serve nearly everything. The documentation of `parts` shows how a text is read whose characters are cut.
 
-How it is built: four functions of the runtimes, `http.new_line`, `open` (gives the head), `hear` (gives the next part, empty at the end) and `hang_up`. All else is Mosaic in `services.mos`, once for all targets.
+## What programs have to change
+
+- A service of a program that implements `files` with a `move` of its own needs the parameter `overwrite: bool = false`.
+- `json.encode` of a `Request` has a `line`, which is 0.
 
 ## Done
 
+- Library, checker, interpreter, `mosaic run` (with the program `curl`), pages, native programs on Linux (libcurl), Windows (WinHTTP, which works asynchronously now, for `send`, too, so that a cancel closes the connection at once), macOS and iOS (`NSURLSession`), Android (`HttpURLConnection`), and programs that paint into a page.
+- Chapters 15 and 19 of `spec`, chapters 11 and 14 of the guide, `skills`, and `HttpAssistant` in `examples/chat.mos`.
+
 ## How it was tested
+
+No run has been read yet. The tests are:
+
+- `crates/mosaic_interp/tests/library/answers_in_parts.mos`: 16 tests with `TestHttp`, in the interpreter and in pages.
+- `crates/mosaic_interp/tests/http/parts.mos`: one program with a server on this machine, natively and in a page.
+- `crates/mosaic_rt/src/services/http/flow.rs` and `crates/mosaic_tools/src/run/system/parts.rs`: parts before the end, a break in the middle, silence, a cancel that closes the connection, and a server that has to wait for a slow program.
 
 ## Questions
 
-- Is `texts` worth a name of its own? Servers for chats nearly all send events or lines.
+None.
 
 ## For others
+
+Nothing.
