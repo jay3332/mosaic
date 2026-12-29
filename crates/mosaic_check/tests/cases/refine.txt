@@ -1062,6 +1062,7 @@ component App {
   }
   Button("a", on click { calls(); loops() })
 }
+import std.ui.{Button}
 >> refine.unproved 21:18 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
@@ -1323,6 +1324,7 @@ component App {
   }
   Button("$left", on click => print("${by_call() + by_method() + by_trait() + by_generic() + without([1])}"))
 }
+import std.ui.{Button}
 >> refine.unproved 16:24 `apply(get)`: nothing here shows that this is a `Small`, which is only for `self < 10`
 >>   note: for example, 10 doesn't fit
 >>   note: an `if` with the condition shows it, and `Small.from(apply(get))` gives a `Small?`, which is `none` for other values
@@ -1361,6 +1363,7 @@ component App {
   }
   Button("$label", on click => print("${a() + b()}"))
 }
+import std.ui.{Button}
 >> refine.unproved 16:23 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
@@ -1409,6 +1412,7 @@ component App {
   func deeper() -> int { if deep() >= 1 { return need(deep()) }; return 1 }
   Button("$left", on click => print("${by_value() + by_name() + by_property() + by_lambda() + with_a_number() + twice() + deeper()}"))
 }
+import std.ui.{Button}
 >> refine.unproved 18:17 `left`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(left)` gives a `Pos?`, which is `none` for other values
@@ -1461,6 +1465,7 @@ component App {
     off(left)
   }
 }
+import std.ui.{Button}
 >> refine.unproved 6:41 `n`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(n)` gives a `Pos?`, which is `none` for other values
@@ -1495,3 +1500,4 @@ component App {
   }
   Button("$left", on click => print("${some()}"))
 }
+import std.ui.{Button}
