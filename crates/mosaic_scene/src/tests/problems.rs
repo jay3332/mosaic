@@ -791,17 +791,17 @@ fn words_that_break_inside() {
 fn what_a_layer_covers_is_not_faint() {
     // Its outline has enough contrast to the page, and less to the layer.
     let field = || {
-        let field = LIGHT.input("Name", "", "").called("Name");
+        let field = LIGHT.input("Name", "", "").wide();
         field.fill(0xffff_ffff).border(1.0, 0x7070_70ff)
     };
     let page = |field: Spec, layers: Vec<Spec>| {
-        let around = view(NodeKind::Box).size(300.0, 60.0).with([field]);
+        let around = view(NodeKind::Box).size(260.0, 60.0).with([field]);
         plain([around.with(layers)])
     };
     let layer = |color: u32| {
         view(NodeKind::Layer)
             .p(PropId::Anchor, Value::Enum(Anchor::Window as u8))
-            .size(380.0, 380.0)
+            .size(300.0, 300.0)
             .fill(color)
     };
     expect("open", &mut page(field(), Vec::new()), &[]);

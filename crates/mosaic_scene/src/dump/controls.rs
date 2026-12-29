@@ -4,7 +4,7 @@ use mosaic_abi::{Address, Axis, EventId, Interaction, NodeKind, PropId, Role};
 use mosaic_layout::Rect;
 use mosaic_paint::IRect;
 
-use super::boxes::inside;
+use super::boxes::{inside, is_covered};
 use super::contrast::Pictures;
 use super::problems::{Detail, Found, ProblemKind};
 use super::sight::Sight;

@@ -453,6 +453,75 @@ component Around {
     }
 }
 
+/// Nobody can change a line of the library, but the one that uses it.
+#[test]
+fn problems_inside_the_library_are_told_where_it_is_used() {
+    let source = "\
+export component A {
+  state name = \"\"
+  Column(background: #404040) {
+    Around { TextField(label: \"Name\", value: bind name) }
+  }
+}
+component Around {
+  property children: View
+  Column { children }
+}
+";
+    let small = workspace(&[("main.mos", source)]);
+    let mut stage = open_one(&small, "A", &[]);
+    let said = stage.notes().problems_text(Style::default());
+    assert!(said.contains("contrast"), "{said}");
+    assert!(said.contains("main.mos:4:14"), "{said}");
+    assert!(!said.contains("std/"), "{said}");
+}
+
+/// What is under a calendar looks as before when that is closed.
+#[test]
+fn nothing_is_wrong_with_what_is_covered() {
+    let source = "\
+export component A {
+  state name = \"\"
+  state day: Date? = Date(2026, 12, 25)
+  Column(pad: space.xl, gap: space.md) {
+    DateField(label: \"Day\", value: bind day)
+    TextField(label: \"Name\", value: bind name)
+    Checkbox(label: \"Agreed\", value: true, on change(_) {})
+  }
+}
+";
+    let small = workspace(&[("main.mos", source)]);
+    let mut stage = open_one(&small, "A", &[]);
+    for action in Action::parse_all("click button \"Day\"").unwrap() {
+        stage.session().act(&action).unwrap();
+    }
+    assert!(words(&mut stage).contains("December"));
+    let said = stage.notes().problems_text(Style::default());
+    assert_eq!(said, "problems: none\n");
+}
+
+#[test]
+fn a_number_in_two_lines_is_a_problem() {
+    let source = "\
+export component A {
+  RowGroup(width: 300px) {
+    ListRow(title: \"Milk\", text: \"Ana, Dec 20, 2026, for Ana and Ben\") {
+      Text(\"€99,999.99\", font: font.label.semibold.numeric)
+      IconButton(icon: .trash, label: \"Remove\", on click {})
+    }
+  }
+}
+";
+    let small = workspace(&[("main.mos", source)]);
+    let mut usual = open_one(&small, "A", &[]);
+    let said = usual.notes().problems_text(Style::default());
+    assert!(!said.contains("broken word"), "{said}");
+    let mut large = open_one(&small, "A", &[("text-scale", "2")]);
+    let said = large.notes().problems_text(Style::default());
+    assert!(said.contains("broken word"), "{said}");
+    assert!(said.contains("main.mos:4:7"), "{said}");
+}
+
 #[test]
 fn what_is_around() {
     let source = "\
