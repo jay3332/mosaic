@@ -27,5 +27,8 @@ typedef struct mcu_icon {
 extern const mcu_font mcu_fonts[];
 extern const mcu_icon mcu_icons[];
 extern const uint16_t mcu_font_count, mcu_icon_count;
+// How far each line of a corner is from the side, for four lines in it, in 1/16 px: for a radius of 1, then of 2, up to this one.
+#define MCU_CORNERS 16
+extern const uint8_t mcu_corners[];
 
 #endif

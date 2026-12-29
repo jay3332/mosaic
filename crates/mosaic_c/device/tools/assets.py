@@ -197,6 +197,8 @@ def main():
             name = f"icon_{len(icons)}"
             out += [f"static const uint8_t {name}[] = {{", numbers(draw_icon(literals[path], float(view), float(stroke), size)), "};"]
             icons.append(f"  {{{path_hash(literals[path])}u, {size}, {name}}}, // {literals[path]}")
+    corners = [16 * r - int(2 * math.sqrt(64 * r * r - (8 * (r - y) - 2 * i - 1) ** 2)) for r in range(1, 17) for y in range(r) for i in range(4)]
+    out += ["const uint8_t mcu_corners[] = {", numbers(corners), "};"]
     out += ["const mcu_font mcu_fonts[] = {", *fonts, "};", "const mcu_icon mcu_icons[] = {", *(icons or ["  {0, 0, 0},"]), "};"]
     out += [f"const uint16_t mcu_font_count = {len(fonts)}, mcu_icon_count = {len(icons)};", ""]
     args.out.write_text("\n".join(out))

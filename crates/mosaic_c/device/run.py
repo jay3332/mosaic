@@ -85,14 +85,18 @@ def built(name, chip, out, options):
     steps = ",".join('{%s,{%d,%d,%d}}' % (f'"{n}"' if n else 0, x, y, what) for n, what, x, y in program["steps"])
     flags = [*CHIPS[chip][1], "-mthumb", options.level, "-std=gnu11", "-ffunction-sections", "-fdata-sections", "-ffp-contract=off", "-fno-builtin-malloc",
              "-fno-strict-aliasing",  # generated C reads an `Extent` as a `mos_extent`, and GCC 15 leaves out the store before that
-             f"-I{CORE}/include", f"-I{HERE}", f"-DMCU_LINES={options.lines}", *options.define]
+             "-fno-tree-loop-distribute-patterns",  # `memset` isn't a call of itself
+             "-DMOS_CHUNK=1024", f"-I{CORE}/include", f"-I{HERE}", f"-DMCU_LINES={options.lines}", *options.define]
     ours = ["-Wall", "-Wextra"]
     jobs, objects = [], []
     # The memory for the heap is as large as the chip allows. What a program needs of it is measured.
-    for path, extra in [(source, []), (assets, []), (HERE / "qemu/board.c", [*ours, f"-DSCRIPT={steps}", f"-DMCU_HEAP={options.heap}"]),
+    for path, extra in [(source, []), (assets, []), (HERE / "qemu/board.c", [*ours, f"-DSCRIPT={steps}", f"-DMCU_HEAP={options.heap}",
+                                                    f"-DMCU_DISPLAY={'0x60000000' if chip == 'm7' else '0x21000000'}"]),
                         *((HERE / one, ours) for one in OURS), *((path, []) for path in sorted((CORE / "src").glob("*.c")))]:
         where = "core-" if path.parent == CORE / "src" else ""
         objects.append(folder / f"{where}{path.stem}.o")
+        if path.name == "paint.c":
+            extra = [*extra, "-O2"]
         jobs.append(subprocess.Popen([gcc, *flags, *extra, "-c", path, "-o", objects[-1]], stderr=subprocess.PIPE, text=True))
         if len(jobs) % 4 == 0:
             jobs[-4].wait()
@@ -199,7 +203,7 @@ def parts(elf, name):
     """Bytes of flash and of memory by part, and by function which part it is in."""
     text = (elf.parent / "program.map").read_text().split("Linker script and memory map")[1]
     flash, memory, files, owner = {}, {}, {}, {}
-    for section, size, file in re.findall(r"^ (\.\S+|COMMON)\s+0x[0-9a-f]+\s+0x([0-9a-f]+) (\S.*)$", text.replace("\n                ", " "), re.M):
+    for section, size, file in re.findall(r"^ (\.\S+|COMMON)\s+0x[0-9a-f]+\s+0x([0-9a-f]+) (\S.*)$", re.sub(r"^( \.\S+)\n\s+0x", r"\1 0x", text, flags=re.M), re.M):
         size, part = int(size, 16), part_of(file, name)
         if re.match(r"\.(text|rodata|vectors|ARM|data)", section):
             flash[part] = flash.get(part, 0) + size
@@ -209,6 +213,22 @@ def parts(elf, name):
         if section.startswith(".text."):
             owner[section[6:]] = part
     return flash, memory, files, owner
+
+
+# Chips to think of, with the clock in MHz.
+BOARDS = {"m4f": [("STM32F411", 100), ("STM32F429", 180)], "m7": [("STM32H743", 480)], "m3": [("STM32F103", 72)], "m0": [("RP2040", 133)]}
+
+
+def cycles(chip, n):
+    """From counted instructions to a range of cycles. QEMU doesn't know cycles, so this is an estimate from ARM's tables for each kind of
+    instruction, for code and data that come without waiting (low), and with waits for flash and between instructions (high)."""
+    instructions, loads, stores, jumps, divisions, _ = n
+    if chip == "m0":  # a load and a store take 2, a jump 2 or 3. Flash of an RP2040 is behind a cache
+        low = instructions + loads + stores + jumps
+        return low, low * 1.3
+    # A load takes 2, or 1 right after another one; a jump that is taken 2 to 4; a division 2 to 12.
+    low, high = instructions + loads * 0.5 + jumps + divisions * 4, instructions + loads + stores * 0.5 + jumps * 3 + divisions * 12
+    return (low * 0.6, high) if chip == "m7" else (low, high)  # M7 can begin two instructions at once
 
 
 def measure(name, chip, elf, steps):
@@ -227,11 +247,11 @@ def measure(name, chip, elf, steps):
             if part == "scene":
                 part = {"scene.o": "looks", "layout.o": "layout", "paint.o": "paint"}.get(FILES.get(function), "scene")
             by[part] = by.get(part, 0) + n[0]
-        # Cycles at least: one for each instruction, one more for each word loaded, two for a jump. At most: loads that wait, slower jumps and flash.
-        low = total[0] + total[1] * 0.5 + total[3] * 1.0 + total[4] * 4
-        high = total[0] + total[1] * 1 + total[2] * 0.5 + total[3] * 3 + total[4] * 12
+        low, high = cycles(chip, total)
         print(f"- {step['name']}: {step['pixels']} pixels in {step['calls']} parts, heap {step['heap']}; {total[0]} instructions, "
               f"{total[1]} loads, {total[2]} stores, {total[3]} jumps, {total[4]} divisions, cycles {low:.0f} to {high:.0f}")
+        print("    ms: " + ", ".join(f"{board} {low / mhz / 1000:.1f} to {high / mhz / 1000:.1f}" for board, mhz in BOARDS[chip])
+              + f"; to a display by SPI with 40 MHz {step['pixels'] * 16 / 40000:.1f}, with 62.5 MHz {step['pixels'] * 16 / 62500:.1f}")
         print("    " + ", ".join(f"{k} {v}" for k, v in sorted(by.items(), key=lambda x: -x[1])))
         print("    " + ", ".join(f"{k} {v[0]}" for k, v in sorted(step["counts"].items(), key=lambda x: -x[1][0])[:14]))
 

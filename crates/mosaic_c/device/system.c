@@ -19,6 +19,25 @@ void mos_stopped(const char *code, const char *message, size_t bytes, const char
 
 void abort(void) { board_stop("abort", "the core gave up", 16); }
 
+// Those of the small C library go byte by byte.
+typedef uint32_t MOS_ALIASES word;
+void *memset(void *to, int with, size_t bytes) {
+  char *p = to;
+  for (; (uintptr_t)p & 3 && bytes; bytes--) *p++ = (char)with;
+  for (uint32_t four = (uint8_t)with * 0x01010101u; bytes >= 4; bytes -= 4, p += 4) *(word *)(void *)p = four;
+  while (bytes--) *p++ = (char)with;
+  return to;
+}
+void *memcpy(void *restrict to, const void *restrict from, size_t bytes) {
+  char *p = to;
+  const char *q = from;
+  if (!(((uintptr_t)p | (uintptr_t)q) & 3)) {
+    for (; bytes >= 4; bytes -= 4, p += 4, q += 4) *(word *)(void *)p = *(const word *)(const void *)q;
+  }
+  while (bytes--) *p++ = *q++;
+  return to;
+}
+
 // Nothing is kept: a board would bring a place in its flash.
 mos_str mos_storage_get(mos_str key) { return MOS_UNUSED(key), NULL; }
 void mos_storage_set(mos_str key, mos_str value) { MOS_UNUSED(key), MOS_UNUSED(value); }

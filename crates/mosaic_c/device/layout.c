@@ -478,6 +478,7 @@ const mcu_glyph *mcu_glyph_of(const mcu_font *font, const char **text) {
   else if (c >= 0xE0) c = (c & 15) << 12 | (p[0] & 63u) << 6 | (p[1] & 63u), p += 2;
   else if (c >= 0xC0) c = (c & 31) << 6 | (p[0] & 63u), p += 1;
   *text = (const char *)p;
+  if (c - 31 < font->count && font->codes[c - 31] == c) return &font->glyphs[c - 31]; // fonts with all of ASCII, after the box
   uint32_t low = 0, high = font->count;
   while (low < high) {
     uint32_t middle = (low + high) / 2;

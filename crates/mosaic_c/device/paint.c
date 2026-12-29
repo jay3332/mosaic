@@ -71,8 +71,14 @@ static void fill(uint16_t *line, int x0, int x1, ink i) {
     for (; at < end; at++) blend(at, i.color, i.alpha);
     return;
   }
+  typedef uint32_t MOS_ALIASES pair;
   if ((uintptr_t)at & 2) *at++ = i.color;
-  for (uint32_t two = i.color | (uint32_t)i.color << 16; at + 1 < end; at += 2) *(uint32_t MOS_ALIASES *)(void *)at = two;
+  uint32_t two = i.color | (uint32_t)i.color << 16;
+  for (; end - at >= 16; at += 16) {
+    pair *p = (pair *)(void *)at;
+    p[0] = two, p[1] = two, p[2] = two, p[3] = two, p[4] = two, p[5] = two, p[6] = two, p[7] = two;
+  }
+  for (; end - at >= 2; at += 2) *(pair *)(void *)at = two;
   if (at < end) *at = i.color;
 }
 
@@ -90,6 +96,10 @@ typedef struct curve { uint16_t in[4]; } curve;
 static curve curve_of(int radius, int y) {
   curve c = {{0, 0, 0, 0}};
   if (y >= radius) return c;
+  if (radius <= MCU_CORNERS) {
+    const uint8_t *in = &mcu_corners[(radius * (radius - 1) / 2 + y) * 4];
+    return (curve){{in[0], in[1], in[2], in[3]}};
+  }
   for (int i = 0; i < 4; i++) {
     int down = 8 * radius - (8 * y + 2 * i + 1);
     c.in[i] = (uint16_t)(16 * radius - (int)root_of((uint32_t)(64 * radius * radius - down * down) * 4));
@@ -117,13 +127,19 @@ static int side(const shape *s, int y, bool is_end, curve *c) {
 }
 
 // The area between two shapes, or all of the outer one if there is no inner one.
-static void fill_shape(const shape *s, const shape *hole, ink i, box clip) {
+static __attribute__((noinline)) void fill_shape(const shape *s, const shape *hole, ink i, box clip) {
   if (!i.alpha) return;
   int from = s->y0 > clip.y0 ? s->y0 : clip.y0, to = s->y1 < clip.y1 ? s->y1 : clip.y1;
   for (int y = from; y < to; y++) {
     uint16_t *line = pixels + (y - band.y0) * (band.x1 - band.x0) - band.x0;
     bool has_hole = hole && y >= hole->y0 && y < hole->y1;
     int last = s->x1; // where the end begins
+    if (has_hole && y - hole->y0 >= hole->radius[0] && y - hole->y0 >= hole->radius[1] && hole->y1 - y > hole->radius[2] && hole->y1 - y > hole->radius[3] &&
+        y - s->y0 >= s->radius[0] && y - s->y0 >= s->radius[1] && s->y1 - y > s->radius[2] && s->y1 - y > s->radius[3]) { // only two straight sides
+      fill(line, s->x0 > clip.x0 ? s->x0 : clip.x0, hole->x0 < clip.x1 ? hole->x0 : clip.x1, i);
+      fill(line, hole->x1 > clip.x0 ? hole->x1 : clip.x0, s->x1 < clip.x1 ? s->x1 : clip.x1, i);
+      continue;
+    }
     for (int is_end = 0; is_end < 2; is_end++) {
       curve outer, inner = {{0, 0, 0, 0}};
       int n = side(s, y, is_end, &outer), edge = 0;
@@ -195,7 +211,8 @@ static void icon(const node *n, ink i, box clip) {
 
 // Views ---------------------------------------------------------------------------------------------------------------
 
-static void shadow(const shape *s, const mos_shadow *shadow, uint32_t opacity, box clip) {
+// `hides` is true when nothing of it can be seen through the view.
+static void shadow(const shape *s, const mos_shadow *shadow, uint32_t opacity, bool hides, box clip) {
   const mos_list *list = (const mos_list *)shadow->layers;
   const mos_shadow_layer *layers = (const mos_shadow_layer *)(const void *)(list + 1);
   for (uint32_t i = 0; i < list->count; i++) {
@@ -210,7 +227,9 @@ static void shadow(const shape *s, const mos_shadow *shadow, uint32_t opacity, b
       int by = spread + (blur ? (2 * k + 1 - steps) * blur / (2 * steps) + (k == steps - 1) : 0);
       shape around = {s->x0 - by, s->y0 - by + down, s->x1 + by, s->y1 + by + down, {0}};
       for (int c = 0; c < 4; c++) around.radius[c] = (uint8_t)(s->radius[c] + by > 0 ? s->radius[c] + by : 0);
-      fill_shape(&around, NULL, color, clip);
+      // Nor is it painted where the view comes on top of it. At its corners a little of it shows.
+      bool is_around = hides && around.x0 <= s->x0 && around.x1 >= s->x1;
+      fill_shape(&around, is_around ? s : NULL, color, clip);
     }
   }
 }
@@ -258,7 +277,7 @@ static void paint(uint32_t number, box clip, uint32_t opacity) {
   int most = (s.x1 - s.x0 < s.y1 - s.y0 ? s.x1 - s.x0 : s.y1 - s.y0) / 2;
   for (int i = 0; i < 4; i++) s.radius[i] = (uint8_t)(l->paint.radius[i] > most ? most : l->paint.radius[i]);
   if (!is_empty(n->shown)) {
-    if (l->paint.shadow && l->paint.shadow->layers) shadow(&s, l->paint.shadow, opacity, clip);
+    if (l->paint.shadow && l->paint.shadow->layers) shadow(&s, l->paint.shadow, opacity, (l->paint.background & 255) == 255 && opacity == 255, clip);
     if (l->paint.background & 255) fill_shape(&s, NULL, ink_of(l->paint.background, opacity), clip);
     const int16_t *b = l->border;
     if (b[TOP] | b[END] | b[BOTTOM] | b[START]) {

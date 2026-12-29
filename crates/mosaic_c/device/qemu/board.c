@@ -1,4 +1,4 @@
-// The board that QEMU plays (`mps2-an385`, `mps2-an386`, `mps2-an500`): the start of the chip, a display in memory that isn't counted, and
+// The board that QEMU plays (`mps2-…`): the start of the chip, a display in memory that isn't counted, and
 // somebody who touches it. What they do is SCRIPT: steps that the runner passes on.
 #include <string.h>
 
@@ -10,7 +10,7 @@ void count_from(void);
 #define WIDTH 320
 #define HEIGHT 240
 extern uint32_t _data_from[], _data[], _data_end[], _bss[], _bss_end[], _stack_end[], _stack[];
-static uint16_t (*const display)[WIDTH] = (uint16_t (*)[WIDTH])0x21000000; // 16 MB of another memory
+static uint16_t (*const display)[WIDTH] = (uint16_t (*)[WIDTH])MCU_DISPLAY; // 16 MB of another memory
 static uint32_t sent, calls;                                               // pixels since the last step
 
 // Semihosting ---------------------------------------------------------------------------------------------------------
