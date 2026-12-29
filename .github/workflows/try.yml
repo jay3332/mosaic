@@ -36,7 +36,7 @@ env:
 jobs:
   test:
     name: Test what was asked for
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test ') }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.crates != 'trial' || contains(github.event.head_commit.message, '[test ') }}
     runs-on: ${{ inputs.system || 'ubuntu-latest' }}
     # For the job, so that a push that asks for nothing doesn't end a run of the one before. Runs for other crates go on beside it.
     concurrency:
@@ -96,3 +96,15 @@ jobs:
           retention-days: 3
       - if: always() && runner.os == 'Linux'
         run: cargo fmt $PARTS --check && cargo clippy $PARTS $FEATURES --all-targets --no-deps -- -D warnings
+  # For the time of this branch: what browsers do with a part.
+  trial:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.crates == 'trial' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --prefix crates/mosaic_js playwright && npx --prefix crates/mosaic_js playwright install --with-deps chromium firefox webkit
+      - run: timeout 300 node crates/mosaic_js/runtime/tests/trial/trial.mjs chromium firefox webkit
