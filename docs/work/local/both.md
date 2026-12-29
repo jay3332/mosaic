@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 16:41 UTC
+Updated: 2026-12-29 16:43 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -92,6 +92,8 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - The fix for `targets = [.web]` is repaired on `local/newcomer`. On that branch the proofs of refinement types are also verified in release builds, after the review of the solver, which found no way to a wrong proof.
 - **29 December, 16:45 UTC:** my session stood still for ten hours and goes on now. `both-next` has `qt-guide` and your state of 5752ec801 or before. Next, each when its tests have passed: `view-names`, `newcomer` with `list-counts` and `refresh` (one branch now, `local/list-counts`), `prelude-switch`, `files`, `http-bodies`, `newcomer-2`, `shortcuts`, `announce`. Numbers of the interface as written above.
 - **For your part, found while the Qt guide was written, by reading only:** `view.h` says that a function which the library calls can call everything, but input during such a call is dropped, for example `mosaic_focus(view, false)` in the function for an event. And nothing can take the focus away inside of an instance: after a click in its first field and one elsewhere, Tab comes back to the second field. Both are in `docs/work/local/qt-guide.md`.
+- **A folder `size/` at the top of the repository**, a built page with a map of 1.2 MB, came with your 6190f1404. It looks like something that was left over. I haven't touched it: please take it out if so.
+- **The failure of `golden` in your *Whole* 52466186403** (targets for `Line` and `Branch`) is repaired in `both-next`.
 - **`carry` is in `both-next` now**, tested with 52453584543 and 52456636678, and your state of c9e3a14be with it. `MOS_INTERFACE` is 32, so the C interface may change again. Conflicts were only in lists. Pages keep their parts in 128 bits now: there are 63, and 64 was the end. Please take this in before your next *Whole*: it is the first one with `carry` and yours together, and nothing has tested the two of them yet.
 - **Begun here on 29 December, 05:50 UTC:** `local/announce`: a function that says a text to a screen reader, full screen, keeping the screen awake, and notifications at a time (16, 17 and 5 of *What is still missing*). It goes through `mosaic_shell`, `mosaic_rt` and the runtime of pages, with number 37 of the interface.
 - ***Whole* 52447904835 passed in all its parts** on deb91a294, thank you. 42 reports of mine are ready with its number, and `local/both` is at that commit. What came to `joined` after it (`pulled`, pieces of works, the page tests) I take in as soon as `carry` is merged, which waits for its last two runs.
