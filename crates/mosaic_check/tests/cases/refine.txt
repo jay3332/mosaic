@@ -824,6 +824,15 @@ func d(c: char) -> High = High.clamp(c)
 >> type.unknown_member 16:33 `clamp`: `Never` has no `clamp`, because no value fits its condition
 >>   note: `Never.from(…)` gives a `Never?`, which is `none` for other values
 
+## the distance of -0 from zero
+type Up = float where self > 0.0
+func of_px() -> Up = 1px / (-0px).abs()
+func of_float() -> Up = 1.0 / (-0.0).abs()
+func named() -> Up {
+  let zero = -0px
+  return 1px / zero.abs()
+}
+
 ## a field that gets a value ends what is known about functions that read it
 type Pos = int where self >= 1
 struct Stock {
@@ -1458,20 +1467,84 @@ component App {
 }
 >> refine.unproved 6:41 `n`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
->>   note: an `if` with the condition shows it, and `Pos.from(n)` gives a `Pos?`, which is `none` for other values
+>>   note: a condition around this code shows it, but the code runs later, when that may no longer be so: ask once more in it, as in `if … { … }`
 >> refine.unproved 7:65 `n`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
->>   note: an `if` with the condition shows it, and `Pos.from(n)` gives a `Pos?`, which is `none` for other values
+>>   note: a condition around this code shows it, but the code runs later, when that may no longer be so: ask once more in it, as in `if … { … }`
 >> refine.unproved 12:52 `n`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
 >>   note: an `if` with the condition shows it, and `Pos.from(n)` gives a `Pos?`, which is `none` for other values
 >>   note: the code of `exit` runs once more when the view leaves, and then the conditions around the view may no longer hold: ask for them in this code, as in `if … { … } else { … }`
 >> refine.unproved 17:65 `n`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
->>   note: an `if` with the condition shows it, and `Pos.from(n)` gives a `Pos?`, which is `none` for other values
+>>   note: a condition around this code shows it, but the code runs later, when that may no longer be so: ask once more in it, as in `if … { … }`
 >> refine.unproved 21:55 `n`: nothing here shows that this is a `Pos`, which is only for `self >= 1`
 >>   note: for example, 0 doesn't fit
->>   note: an `if` with the condition shows it, and `Pos.from(n)` gives a `Pos?`, which is `none` for other values
+>>   note: a condition around this code shows it, but the code runs later, when that may no longer be so: ask once more in it, as in `if … { … }`
+
+## a function value that gives views knows its own parameters
+type Small = int where self < 10
+func need(it: Small) -> int = it
+component Few {
+  property left: Small
+  Text("$left")
+}
+component Rows {
+  property row: (int) -> View
+  Column { row(5) }
+}
+func outer(n: int) -> View = if n >= 10 { Text("many") } else { Rows(row: _ => Few(left: n)) }
+component App {
+  state left = 5
+  Column {
+    Rows(row: n => if n < 10 { Few(left: n) } else { Text("many") })
+    Rows(row: n => if n < 10 { Column { Text("${need(n)}"); Few(left: n) } } else { Text("many") })
+    Rows(row: n => if n < 10 { Button("more", on click => print("${need(n)}")) } else { Text("many") })
+    Rows(row: n => if n < 10 { Text("few", on disappear => print("${need(n)}")) } else { Text("many") })
+    outer(left)
+  }
+}
+>> refine.unproved 11:90 `n`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: a condition around this code shows it, but the code runs later, when that may no longer be so: ask once more in it, as in `if … { … }`
+>> refine.unproved 17:73 `n`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: a condition around this code shows it, but the code runs later, when that may no longer be so: ask once more in it, as in `if … { … }`
+>> refine.unproved 18:74 `n`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: a condition around this code shows it, but the code runs later, when that may no longer be so: ask once more in it, as in `if … { … }`
+
+## a handler asks again
+type Small = int where self < 10
+func need(it: Small) -> int = it
+component Part {
+  property n: int
+  state left = 5
+  state act: () -> void = () => {}
+  func keep(sure: Small) {
+    if left < 10 { act = () => print("${need(left)}") }
+    act = () => print("${need(sure)}")
+  }
+  Column {
+    if left < 10 && n < 10 {
+      Button("a", on click { left += 1; print("${need(left)}") })
+      Button("b", on click => print("${need(left)} ${need(n)}"))
+      Button("c", on click { if left < 10 { print("${need(left)}") } })
+    }
+  }
+}
+>> refine.unproved 8:46 `left`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: a condition around this code shows it, but the code runs later, when that may no longer be so: ask once more in it, as in `if … { … }`
+>> refine.unproved 13:55 `left`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: an `if` with the condition shows it, and `Small.from(left)` gives a `Small?`, which is `none` for other values
+>> refine.unproved 14:45 `left`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: a condition around this code shows it, but the code runs later, when that may no longer be so: ask once more in it, as in `if … { … }`
+>> refine.unproved 14:59 `n`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: a condition around this code shows it, but the code runs later, when that may no longer be so: ask once more in it, as in `if … { … }`
 
 ## lists of functions and of type parameters still have a count
 struct Tab { name: string, act: () -> void }

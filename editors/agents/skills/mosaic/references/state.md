@@ -113,6 +113,7 @@ component Profile {
 - `http.get(address, query: ["name": name])` for values in an address, never `"$address?name=$name"`: a `&` in a name would break it. `url.encode(text)` does the same for one piece of a path.
 - `Url.parse(text)` is a `Url?` with `scheme`, `host`, `port`, `path`, `query.get("page")`, `fragment`, and `text()` as the way back.
 - `Request(address, method: .put, headers: …, body: …, timeout: 10s, redirects: false)` with `http.send` is for everything else. `answer.url` is the address that has answered.
+- A server that speaks by itself: `import std.sockets.{Socket, socket}`, then `provide socket = Socket("wss://…", hello: "token $token") { Room() }` around the views, and in them `consume socket`, `while let text = await socket.next() { … }` in a `mount`, and `socket.send(text)`. It connects again by itself and sends later what was written meanwhile, so write no loop for that. `socket.connected` and `socket.problem` are for the view. Bytes: `send_bytes`, `next_bytes`.
 - Functions outside of components say which services they use: `needs { http, clock }`.
 - `async computed found = search(query)` asks with every letter. For a field, `watch query { await clock.sleep(300ms); asked = query }` and `search(asked)`.
 

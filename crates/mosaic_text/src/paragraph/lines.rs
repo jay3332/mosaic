@@ -251,6 +251,30 @@ impl Paragraph {
         (at, range.end)
     }
 
+    /// Words that go on in the next line because they are too long for one, although nothing in them says that they may
+    /// break there: the characters of the word, and the first one of those in the next line. A word in three lines is
+    /// there twice.
+    pub fn broken_words(&self) -> impl Iterator<Item = (Range<usize>, usize)> + '_ {
+        // The last line of a text that is cut ends anywhere.
+        let whole = self.lines.len() - usize::from(self.truncated && !self.lines.is_empty());
+        let lines = &self.lines[..if wraps(&self.style) { whole } else { 0 }];
+        lines.iter().filter_map(|line| {
+            let block = line.block as usize;
+            if line.end >= self.blocks[block].len() {
+                return None;
+            }
+            let segments = &self.shaped(block).segments;
+            let n = segments.partition_point(|s| s.end <= line.end);
+            let start = n.checked_sub(1).map_or(0, |before| segments[before].end);
+            let word = start..segments.get(n)?.ink;
+            let first = line.first as usize;
+            (word.start < line.end && line.end < word.end).then(|| {
+                let word = first + word.start as usize..first + word.end as usize;
+                (word, first + line.end as usize)
+            })
+        })
+    }
+
     /// Width of a whole block on one line, with the spaces at its end.
     pub(super) fn unbroken_width(&self, block: usize) -> f32 {
         let shaped = self.shaped(block);

@@ -58,6 +58,22 @@ fn tab_leaves_a_part_of_another_window() {
 }
 
 #[test]
+fn the_focus_leaves_a_part_of_another_window() {
+    let mut stage = Stage::new(column().with([stop(), stop(), stop()]));
+    stage.scene.set_tab_leaves(true);
+    assert!(stage.key(NamedKey::Tab) && stage.key(NamedKey::Tab));
+    assert_eq!(stage.focused(), "c");
+    stage.input(Input::LeaveFocus);
+    assert_eq!(stage.scene.focused(), None);
+    assert!(stage.key(NamedKey::Tab));
+    assert_eq!(stage.focused(), "b");
+    stage.input(Input::LeaveFocus);
+    stage.input(Input::LeaveFocus);
+    assert!(stage.shift(NamedKey::Tab));
+    assert_eq!(stage.focused(), "d");
+}
+
+#[test]
 fn tab_goes_through_the_tree() {
     let mut stage = Stage::new(column().with([
         stop(),

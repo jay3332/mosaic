@@ -239,7 +239,7 @@ impl Headless {
         while !self.is_closed {
             if with(|rt| rt.images.are_coming() || rt.ops.work_goes_on()) {
                 last = Instant::now();
-            } else if services::watch::waiting() == 0 || last.elapsed() > LOOK {
+            } else if with(|rt| rt.ops.listening()) == 0 || last.elapsed() > LOOK {
                 return;
             }
             if ops::has_arrivals() {

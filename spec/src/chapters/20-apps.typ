@@ -279,7 +279,7 @@ func main(args: List<string>) -> int needs { cli } {
 
 == Targets <apps-targets>
 
-`targets { … }` lists the targets that the app is made for: `web`, `macos`, `windows`, `linux`, `ios`, `android`, `terminal`. Without it, these are all.
+`targets { … }` lists the targets that the app is made for: `web`, `macos`, `windows`, `linux`, `ios`, `android`, `terminal` and `device`. Without it, these are all but `device`, which is a small chip with a screen, and for which a program is only built if somebody asks for it.
 
 #error-rule("app.target")[A name in `targets` isn't one of these or appears twice, or a build is asked for a target that the app doesn't list.]
 
@@ -292,9 +292,10 @@ All rules of the language are the same on all targets, unless they name one. The
   [`macos`], [The shortcut key is Command, elsewhere it is Control (#sec("input-keyboard"))],
   [`ios` `android`], [One window, without a mouse unless one is attached. Going back on Android calls `router.back()` if `can_go_back`, and otherwise leaves the app, which `window.closing()` can keep from happening. Nothing else that ends an app there waits for it],
   [`terminal`], [Lengths are whole cells (#sec("layout-rounding")). All fonts are the one of the terminal. Pictures, shadows, blur, `rotate` and `scale` can be left out or shown in a simpler way. Colors are the nearest ones that the terminal has],
+  [`device`], [One window, as large as the screen. A build fails with `program.unsupported` if the program uses a function or a property that a chip can't do, such as `blur`, pictures or files. There are no views of the platform],
 )
 
-What a target doesn't have never stops a program. A function that can't do its work says so by its result, as in the table of #sec("async-builtin").
+What a target doesn't have never stops a running program. A function that can't do its work says so by its result, as in the table of #sec("async-builtin").
 
 == Fidelity <apps-fidelity>
 

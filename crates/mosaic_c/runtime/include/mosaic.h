@@ -473,6 +473,20 @@ typedef struct MOS_ALIASES mos_http_error {
 typedef struct MOS_ALIASES mos_http_result { uint8_t tag; union { mos_response ok; mos_http_error error; } as; } mos_http_result;
 void mos_http_send(mos_op *op, const mos_request *request); // result: mos_http_result
 
+// Connections of sockets. The program gives each a number of its own.
+typedef struct MOS_ALIASES mos_socket_news {
+  uint8_t what; // open, offline, refused, failed, impossible, text, bytes, closed
+  int32_t code;
+  mos_str text;
+  mos_bytes data;
+} mos_socket_news;
+void mos_socket_open(mos_op *op, int32_t line, mos_str url, mos_strs protocols); // mos_socket_news
+void mos_socket_receive(mos_op *op, int32_t line);                               // mos_socket_news
+void mos_socket_send(mos_op *op, int32_t line, mos_str text);                    // nothing, when it has left
+void mos_socket_send_bytes(mos_op *op, int32_t line, mos_bytes data);            // nothing, when it has left
+void mos_socket_close(int32_t line);
+void mos_socket_online(mos_op *op); // nothing, when the network is back
+
 typedef struct MOS_ALIASES mos_file_error { uint8_t tag; mos_str failed; } mos_file_error; // not_found, denied, failed, already_exists
 typedef struct MOS_ALIASES mos_file_text { uint8_t tag; union { mos_str ok; mos_file_error error; } as; } mos_file_text;
 typedef struct MOS_ALIASES mos_file_bytes { uint8_t tag; union { mos_bytes ok; mos_file_error error; } as; } mos_file_bytes;

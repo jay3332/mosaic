@@ -1,6 +1,9 @@
 //! The standard library itself, compiled by the checker: the tests in `tests/library`, and `math.mos` against
 //! [`mosaic_ir::math`].
 
+#[path = "library/sockets/joined.rs"]
+mod joined;
+
 use std::rc::Rc;
 
 use mosaic_base::FileId;
@@ -800,6 +803,12 @@ fn services() {
         include_str!("library/services.mos"),
         SERVICES,
     );
+}
+
+#[test]
+fn sockets() {
+    check("sockets.mos", include_str!("library/sockets.mos"), "");
+    check("socket_rules.mos", &joined::socket_rules(), "");
 }
 
 const BACKGROUND: &str = "got 13, now 310
@@ -2277,6 +2286,37 @@ app Notes {
   }
 }
 "#;
+
+#[test]
+fn the_last_moment_has_the_place_in_the_program() {
+    let source = r#"
+component App {
+  state all = [int.greatest]
+  state total = 0
+  Button(on click { all.push(1); total = all.sum() }) { "add $total" }
+}
+app Sums {
+  window Main { App() }
+  on stop(problem) { storage.set("at", problem.place) }
+}
+"#;
+    let project = Project::single("app.mos", source);
+    let program = Rc::new(compile(&project, &MonoOptions::app()));
+    let sources = project.sources().clone();
+    let options = Options {
+        places: Some(Rc::new(move |span| sources.locate(span))),
+        ..Options::default()
+    };
+    let platform = Box::new(Memory::default());
+    let mut session =
+        Session::start(program, platform, Setup::default(), options).expect("the setup is right");
+    let click: Action = "click button".parse().expect("an action");
+    let trap = session.act(&click).expect_err("the program stops");
+    assert_eq!(trap.code(), Code::IntOverflow);
+    let memory = session.platform::<Memory>().expect("it is this one");
+    let at = memory.storage.get("at").map(|text| text.to_string());
+    assert_eq!(at.as_deref(), Some("app.mos:5:42"));
+}
 
 #[test]
 fn a_program_that_stops_can_still_save_something() {

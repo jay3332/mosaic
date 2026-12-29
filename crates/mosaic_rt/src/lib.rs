@@ -40,6 +40,8 @@ mod front;
 mod host;
 #[cfg(feature = "runtime")]
 mod images;
+#[cfg(feature = "kernels")]
+mod kernels;
 #[cfg(feature = "locale")]
 mod locale;
 #[cfg(feature = "runtime")]

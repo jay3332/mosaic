@@ -927,11 +927,29 @@ fn out_of_memory() -> ! {
 #[unsafe(no_mangle)]
 extern "C" fn malloc(size: usize) -> *mut u8 {
     // SAFETY: the size isn't 0, and the block has room for its head.
+    unsafe { with_head(std::alloc::alloc(layout(size)), size) }
+}
+
+/// `calloc` of C.
+#[unsafe(no_mangle)]
+extern "C" fn calloc(count: usize, size: usize) -> *mut u8 {
+    let Some(size) = count.checked_mul(size) else {
+        return std::ptr::null_mut();
+    };
+    // SAFETY: as above.
+    unsafe { with_head(std::alloc::alloc_zeroed(layout(size)), size) }
+}
+
+/// Writes the size in front of a new block, and gives the place behind it.
+///
+/// # Safety
+/// The block is null, or has room for its head.
+unsafe fn with_head(block: *mut u8, size: usize) -> *mut u8 {
+    if block.is_null() {
+        return block;
+    }
+    // SAFETY: the caller promises it.
     unsafe {
-        let block = std::alloc::alloc(layout(size));
-        if block.is_null() {
-            return block;
-        }
         block.cast::<usize>().write(size);
         block.add(HEAD)
     }

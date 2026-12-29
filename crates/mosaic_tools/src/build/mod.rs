@@ -3,12 +3,14 @@
 //! - [`web`] puts together what a web server gives to browsers.
 //! - [`native`] makes a program for this system.
 //! - [`native_fonts`] puts the fonts of a package beside it.
+//! - [`device`] writes the C for a board, and plays one.
 //! - [`library`] makes one that programs in other languages use.
 //! - [`parts`] says what takes the space.
 //! - [`script`] says why a page has a script, and refuses one that is too large.
 //! - [`folder`] keeps what a build has made whole: it is all there, or what was there before.
 
 mod about;
+pub mod device;
 mod folder;
 mod fonts;
 mod imports;
@@ -50,6 +52,7 @@ pub const TARGETS: &[&str] = &[
     "linux",
     "android",
     "terminal",
+    "device",
 ];
 
 /// Those that need no more tools than the ones for this computer. All others are built when the app or the command names them, because few have
@@ -251,6 +254,7 @@ fn build_here(path: &Path, options: &Options) -> Result<Ended, Failure> {
                 Err(NoPage::Wrong(found)) => Err(found),
                 Ok(content) => Ok(content),
             },
+            "device" => device::build(workspace, &checked, options, &place)?,
             _ => native::build(workspace, &checked, options, target, &place)?,
         };
         match said {
@@ -282,6 +286,13 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
                 Failure::usage("web components and React components can't be made yet").hint(
                     "Until then, a page in a frame does it: the guide has \"Into a program with React\". Without `--target`, `--lib` makes a library \
                      for programs that can call C.",
+                ),
+            );
+        }
+        Some("device") => {
+            return Err(
+                Failure::usage("a device has no libraries, only programs").hint(
+                    "Without `--lib`, `--target device` writes all of the C for the project of a board.",
                 ),
             );
         }
@@ -432,7 +443,9 @@ fn targets(
         return Ok((vec![found], Vec::new()));
     }
     let is_built = |target: &&str| {
-        has(target) && (is_usual(target) || named.contains(target) && has_tools(target))
+        has(target)
+            && (is_usual(target)
+                || named.contains(target) && (**target == "device" || has_tools(target)))
     };
     let found: Vec<&'static str> = can.filter(is_built).collect();
     if found.is_empty() {
@@ -662,5 +675,7 @@ mod tests {
         );
         let other = targets(&["terminal"], Some("web"), yes).expect_err("not for the web");
         assert_eq!(other.message, "the app isn't made for `web`");
+        let (chip, rest) = targets(&["web", "device"], None, no).expect("both");
+        assert_eq!((chip, rest), (vec!["web", "device"], Vec::new()));
     }
 }

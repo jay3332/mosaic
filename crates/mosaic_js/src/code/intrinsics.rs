@@ -424,6 +424,7 @@ impl<'p> Gen<'p> {
                     }
                 }
             }
+            "testsocket.settle" => self.call("testSettle", Vec::new(), at),
             // The last argument only says that the size depends on the fonts.
             "text_size" => {
                 let args = vec![next(), next(), next(), next()];
@@ -560,6 +561,9 @@ fn in_test(name: &str) -> Option<&'static str> {
         "clipboard.write_text" => "testCopy",
         "window.close" | "window.open_url" => "idle",
         "system.language" => "testLanguage",
+        "wire.open" => "testSocket",
+        "wire.close" => "idle",
+        "wire.receive" | "wire.send" | "wire.send_bytes" | "wire.online" => "testNever",
         _ => return None,
     })
 }
@@ -646,6 +650,11 @@ fn direct(name: &str) -> Option<&'static str> {
         "clipboard.read_text" => "readClipboard",
         "clipboard.write_text" => "writeClipboard",
         "window.announce" => "sayText",
+        "wire.open" => "openLine",
+        "wire.receive" => "receiveLine",
+        "wire.send" | "wire.send_bytes" => "sendLine",
+        "wire.close" => "closeLine",
+        "wire.online" => "online",
         "window.close" => "closeWindow",
         "window.closing" => "stayOpen",
         "window.keep_awake" => "keepAwake",

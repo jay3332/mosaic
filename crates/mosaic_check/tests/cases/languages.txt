@@ -10,11 +10,23 @@ app A { window Main { Shown() } }
 component Card { property title: string; Text(title) }
 component Shown { Column { Card(title: "Hello"); Card(title: "$1") } }
 app A { window Main { Shown() } }
-# file: languages/en.toml
+# file: languages/de.toml
 >> warning language.plain 2:40 `"Hello"`: this text is shown, but it isn't translated
 >>   1:27 `title`: `title` is a `string`
 >>   note: write `raw` before a text that is the same in every language
 >>   fix (likely): make `title` a `Words`: 1:34 `string` -> `Words`
+
+## forms in the only language of the program
+# file: main.mos
+component Card { property title: string; Text(title) }
+component Shown {
+  state count = 2
+  state price = 1.5
+  Column { Card(title: "Hello"); Text("$count files"); Text("Delete " + "all"); Text("$price kg") }
+}
+app A { window Main { Shown() } }
+# file: languages/en.toml
+"$count files" = { one = "$count file", other = "$count files" }
 
 ## ways of a text to the screen
 # file: main.mos
@@ -43,7 +55,7 @@ component Shown {
   }
 }
 app A { window Main { Shown() } }
-# file: languages/en.toml
+# file: languages/de.toml
 >> warning language.plain 5:57 `"Address"`: this text is shown, but it isn't translated
 >>   5:84 `"Payment"`: this one too
 >>   5:12 `title`: `title` is a `string`
@@ -91,7 +103,8 @@ component Shown {
   }
 }
 app A { window Main { Shown() } }
-# file: languages/en.toml
+# file: languages/de.toml
+"Files" = "Dateien"
 
 ## what only tests use
 # file: main.mos
@@ -103,7 +116,8 @@ test "a card" {
   let ui = render Card(title: sample())
   expect ui.text.contains("Sample")
 }
-# file: languages/en.toml
+# file: languages/de.toml
+"Hello" = "Hallo"
 
 ## texts in pieces
 # file: main.mos
@@ -118,7 +132,11 @@ component Shown {
   }
 }
 app A { window Main { Shown() } }
-# file: languages/en.toml
+# file: languages/de.toml
+"file" = "Datei"
+"files" = "Dateien"
+"1 file" = "1 Datei"
+"$count files" = { one = "$count Datei", other = "$count Dateien" }
 >> warning language.pieces 5:10 `"$count ${if count == 1 { "file" } else { "files" }}"`: this text is made of pieces, and other languages order them differently
 >>   5:36 `"file"`: a piece
 >>   5:52 `"files"`: a piece
@@ -166,7 +184,11 @@ component Shown {
   }
 }
 app A { window Main { Shown() } }
-# file: languages/en.toml
+# file: languages/de.toml
+"$price kg" = "$price kg"
+"Due ${day}" = "Fällig am ${day}"
+"It took ${3s}" = "Es dauerte ${3s}"
+"${price.text(digits: 1)} stars on ${day.text()}" = "${price.text(digits: 1)} Sterne am ${day.text()}"
 >> warning language.number 5:12 `price`: `price` is the same in every language here
 >>   5:10 `"$price kg"`: this text is translated
 >>   fix (likely): write it as people do, with `price.text()`: 5:12 `price` -> `{price.text()}`
@@ -256,7 +278,7 @@ app A { window Main { Shown() } }
 struct Words { list: List<string> }
 component Shown { property words: Words; Text(words.list[0]) }
 app A { window Main { Shown(Words(["one"])) } }
-# file: languages/en.toml
+# file: languages/de.toml
 
 ## a package without an app needs translations for what it shows itself
 // file: main.mos
@@ -327,4 +349,4 @@ app Demo { window Main { Page() } }
 >>   note: `mosaic languages de` shows them all, for translating them
 >> warning language.pieces 7:10 `"Total: " + "$count"`: this text is made of pieces, and other languages order them differently
 >>   7:10 `"Total: "`: a piece
->>   note: write one text with holes: `"Delete $name"`
+>>   note: write one text with holes: `"Total: $count"`

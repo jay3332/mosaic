@@ -303,6 +303,44 @@ export component Row1 {
 ";
 
 #[test]
+fn services_that_nothing_provides_are_those_that_are_used() {
+    let small = workspace(&[(
+        "main.mos",
+        "\
+import std.sockets.{Socket, socket}
+export component Room {
+  consume socket
+  Text(\"${socket.connected}\")
+}
+export component Page {
+  provide socket = Socket(\"wss://a.example\") { Room() }
+}
+export component Other { Text(\"other\") }
+",
+    )]);
+    let open = |name: &str| {
+        let subject = Subject::find(&small, name).unwrap();
+        let play = Play::new(&small, &subject, &Surroundings::default());
+        let play = play
+            .unwrap_or_else(|refusal| panic!("{}", refusal.answer(&small).text(Style::default())));
+        play.open_services().to_vec()
+    };
+    // `Socket` needs an address, so it isn't the first one.
+    let socket = (
+        "socket".to_owned(),
+        vec!["TestSocket".to_owned(), "Socket".to_owned()],
+    );
+    assert_eq!(open("Room"), [socket]);
+    assert_eq!(open("Other"), []);
+    let shown = words(&mut open_one(
+        &small,
+        "Room",
+        &[("with", "socket=TestSocket")],
+    ));
+    assert!(shown.contains("true"), "{shown}");
+}
+
+#[test]
 fn a_context_that_nothing_provides_is_made_up() {
     let small = workspace(&[(
         "main.mos",
@@ -451,6 +489,72 @@ component Around {
         assert!(small[0].ends_with("main.mos:13:3"), "{said}");
         assert!(small[1].ends_with("main.mos:8:5"), "{said}");
     }
+}
+
+/// Nobody can change a line of the library, but the one that uses it.
+#[test]
+fn problems_inside_the_library_are_told_where_it_is_used() {
+    let source = "\
+export component A {
+  state name = \"\"
+  Column(background: #404040) {
+    Around { TextField(label: \"Name\", value: bind name) }
+  }
+}
+component Around {
+  property children: View
+  Column { children }
+}
+";
+    let small = workspace(&[("main.mos", source)]);
+    let mut stage = open_one(&small, "A", &[]);
+    let said = stage.notes().problems_text(Style::default());
+    assert!(said.contains("contrast"), "{said}");
+    assert!(said.contains("main.mos:4:14"), "{said}");
+    assert!(!said.contains("std/"), "{said}");
+}
+
+/// What is under a calendar looks as before when that is closed.
+#[test]
+fn nothing_is_wrong_with_what_is_covered() {
+    let source = "\
+export component A {
+  state name = \"\"
+  state day: Date? = Date(2026, 12, 25)
+  Column(pad: space.xl, gap: space.md) {
+    DateField(label: \"Day\", value: bind day)
+    TextField(label: \"Name\", value: bind name)
+    Checkbox(label: \"Agreed\", value: true, on change(_) {})
+  }
+}
+";
+    let small = workspace(&[("main.mos", source)]);
+    let mut stage = open_one(&small, "A", &[]);
+    for action in Action::parse_all("click button \"Day\"").unwrap() {
+        stage.session().act(&action).unwrap();
+    }
+    assert!(words(&mut stage).contains("December"));
+    let said = stage.notes().problems_text(Style::default());
+    assert_eq!(said, "problems: none\n");
+}
+
+#[test]
+fn a_number_in_two_lines_is_a_problem() {
+    let source = "\
+export component A {
+  Column(width: 120px) {
+    Text(\"€99,999.99\")
+  }
+}
+";
+    let small = workspace(&[("main.mos", source)]);
+    let mut usual = open_one(&small, "A", &[]);
+    let said = usual.notes().problems_text(Style::default());
+    assert!(!said.contains("broken word"), "{said}");
+    let mut large = open_one(&small, "A", &[("text-scale", "2")]);
+    let said = large.notes().problems_text(Style::default());
+    assert!(said.contains("broken word"), "{said}");
+    assert!(said.contains("main.mos:3:5"), "{said}");
 }
 
 #[test]

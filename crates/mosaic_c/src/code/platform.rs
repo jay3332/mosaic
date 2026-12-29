@@ -41,6 +41,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("system.language", "mos_system_language", SEES),
     ("system.platform", "mos_system_platform", SEES),
     ("window.open_url", "mos_window_open_url", ACTS),
+    ("wire.close", "mos_socket_close", ACTS),
     ("zone_now", "mos_clock_now", SEES),
     ("zone_offset", "mos_clock_utc_offset", SEES),
     ("zone_offset_in", "mos_zone_offset", SEES),
@@ -84,7 +85,21 @@ const LATER: &[(&str, &str, &str)] = &[
         "mos_window_set_full_screen",
         "bool",
     ),
+    ("wire.online", "mos_socket_online", "uint8_t"),
+    ("wire.open", "mos_socket_open", "mos_socket_news"),
+    ("wire.receive", "mos_socket_receive", "mos_socket_news"),
+    ("wire.send", "mos_socket_send", "uint8_t"),
+    ("wire.send_bytes", "mos_socket_send_bytes", "uint8_t"),
 ];
+
+/// The C function of a function of the platform.
+pub(crate) fn function_of(name: &str) -> Option<&'static str> {
+    let now = NOW
+        .iter()
+        .find(|entry| entry.0 == name)
+        .map(|entry| entry.1);
+    now.or_else(|| Some(LATER.iter().find(|entry| entry.0 == name)?.1))
+}
 
 impl Cx<'_> {
     /// `T_op_kind`

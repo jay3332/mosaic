@@ -26,6 +26,8 @@ pub enum System {
     },
     /// WebAssembly without an operating system.
     Wasm,
+    /// A chip without an operating system: C for the project of a board, see `device/`.
+    Device,
 }
 
 impl System {
@@ -38,6 +40,7 @@ impl System {
             Self::Android => "android",
             Self::Windows { .. } => "windows",
             Self::Wasm => "web",
+            Self::Device => "device",
         }
     }
 }
@@ -87,8 +90,17 @@ impl Target {
         Self { system, arch }
     }
 
+    /// Any small chip. What is written for it has no code for one kind of processor, so that it also runs on others.
+    pub const DEVICE: Self = Self {
+        system: System::Device,
+        arch: Arch::Arm,
+    };
+
     /// Reads `x86_64-unknown-linux-gnu` and the like, and short names such as `windows-arm64`.
     pub fn parse(name: &str) -> Option<Self> {
+        if name == "device" {
+            return Some(Self::DEVICE);
+        }
         let parts: Vec<&str> = name.split('-').collect();
         let arch = parts.iter().find_map(|part| {
             Some(match *part {
@@ -149,6 +161,7 @@ impl Target {
             System::Windows { gnu: false } => "pc-windows-msvc",
             System::Windows { gnu: true } => "w64-windows-gnu",
             System::Wasm => "unknown-unknown",
+            System::Device => "none-eabi",
         };
         format!("{arch}-{rest}")
     }
@@ -178,6 +191,7 @@ impl Target {
             (System::Windows { gnu: false }, Arch::Arm64) => "aarch64-pc-windows-msvc",
             (System::Windows { gnu: false }, _) => "x86_64-pc-windows-msvc",
             (System::Wasm, _) => "wasm32-unknown-unknown",
+            (System::Device, _) => "thumbv7em-none-eabihf",
         }
     }
 

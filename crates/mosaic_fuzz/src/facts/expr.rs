@@ -3,8 +3,8 @@
 
 use super::Ways;
 use super::known::{Doubt, Facts, Known, joined};
-use super::places::{Base, Home, Kind, Var};
-use super::write::{Focus, Writer};
+use super::places::{Base, Home, Kind, Place, Var};
+use super::write::{Focus, Layout, Writer};
 
 /// A condition, and what is known after it.
 pub(super) struct Condition {
@@ -48,8 +48,8 @@ pub(super) struct Flag {
     name: String,
     yes: Facts,
     no: Facts,
-    /// How often its variables had changed then.
-    changes: u32,
+    /// How often its variables had changed then, if it is pure. The name of any other says nothing.
+    changes: Option<u32>,
 }
 
 /// The type that a change gives, so that it fits where it stands.
@@ -91,6 +91,21 @@ impl Gives {
     }
 }
 
+/// How a function of the component changes a variable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Changing {
+    /// It assigns it.
+    Plain,
+    /// It calls another function of the component, or one of the module that uses a service.
+    Called,
+    /// It calls a lambda by a name.
+    Lambda,
+    /// It gives such a function a name, and calls it by that.
+    Named,
+    /// It hands such a function to one of the module.
+    Handed,
+}
+
 /// How an expression changes a variable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Route {
@@ -104,6 +119,8 @@ pub(super) enum Route {
     Service,
     /// A function of the library runs a lambda that calls a function of the component.
     Library,
+    /// A struct has a function that assigns it, and a function of the struct or of a trait calls that.
+    Held,
     /// A function of the component waits, and assigns it then.
     Later,
 }
@@ -174,12 +191,64 @@ impl Writer {
     /// A number, a change, or a value whose type is asked for.
     fn leaf(&mut self) -> String {
         let is_sure = self.facts.iter().any(|k| matches!(k, Known::Yes { .. }));
-        match self.rng.weighted([3, if is_sure { 4 } else { 1 }, 5]) {
+        match self.rng.weighted([6, if is_sure { 8 } else { 2 }, 10, 1]) {
             1 => self.change(Gives::Int),
+            3 => self.counted_in_general(),
             2 => (self.wanted()).map(|focus| self.asked_by_call(focus)),
             _ => None,
         }
         .unwrap_or_else(|| self.number())
+    }
+
+    /// A call of a generic function that looks at the count of a list and then asks for the type of that count.
+    fn counted_in_general(&mut self) -> Option<String> {
+        let is_list = |var: &usize| {
+            matches!(self.vars[*var].kind, Kind::List | Kind::Tabs) && !self.shadows.contains(var)
+        };
+        let lists: Vec<usize> = (0..self.vars.len()).filter(is_list).collect();
+        let ints = (0..self.types.len()).filter(|ty| self.types[*ty].base == Base::Int);
+        let ints: Vec<usize> = ints.collect();
+        if lists.is_empty() || ints.is_empty() {
+            return None;
+        }
+        let list = *self.rng.pick(&lists);
+        let ty = *self.rng.pick(&ints);
+        // Only a component may call what can have effects, and for the checker that may change any state.
+        let may_call =
+            self.home == Home::State && !self.here.is_pure && self.here.may_change.is_none();
+        let calls = may_call && self.rng.chance(50);
+        let name = if calls { "most" } else { "least" };
+        if self.generals.insert((ty, calls)) {
+            let count = Place::new("xs.count".to_string(), Base::Int, Vec::new());
+            self.foci.push(Focus {
+                place: count,
+                ty,
+                name_of: None,
+                is_old: false,
+            });
+            let (test, _, is_opposite) = self.tested(self.foci.len() - 1);
+            self.foci.pop();
+            let test = if is_opposite {
+                format!("!({test})")
+            } else {
+                test
+            };
+            let ask = self.marked("xs.count", Vec::new(), None);
+            let need = self.needing(ty);
+            let (param, needs, act) = if calls {
+                (", act: () -> void", " needs { }", "    act()\n")
+            } else {
+                ("", "", "")
+            };
+            self.declare(format!(
+                "func {name}{ty}<T>(xs: List<T>{param}) -> int{needs} {{\n  if {test} {{\n{act}    return {need}({ask})\n  }}\n  return 1\n}}\n"
+            ));
+        }
+        if calls && let Some(state) = self.all_at(Home::State).first() {
+            self.effect(*state, Ways::NONE);
+        }
+        let given = if calls { ", () => {}" } else { "" };
+        Some(format!("{name}{ty}({}{given})", self.vars[list].name))
     }
 
     /// A number that nothing depends on.
@@ -258,6 +327,7 @@ impl Writer {
     fn quantified(&mut self, depth: u32) -> Condition {
         let (before, here) = (self.facts.clone(), self.here.clone());
         self.here.may_change = Some(None);
+        self.begins();
         let (kind, name) = (*self.rng.pick(&["forall", "exists"]), self.fresh("q"));
         let mut head = format!("{kind} {name} in [1, 2]");
         if self.rng.chance(30) {
@@ -323,17 +393,19 @@ impl Writer {
         let this = ty.subject(&self.foci[focus].place.text);
         let write = |n: Option<i64>| n.map(|n| ty.literal(n));
         // `!(x < 0.0)` is true for a number that is none.
-        let can_be_none = ty.base == Base::Float;
+        let can_be_none = ty.base.can_be_none();
+        // A number in front is a `float`, also beside a `float32`.
+        let is_thin = ty.base == Base::Thin;
         if self.rng.chance(8) {
             let n = ty.good(&mut self.rng);
             return (format!("{this} == {}", ty.literal(n)), false, false);
         }
         match (write(ty.first), write(ty.last)) {
             (Some(first), Some(last)) => match self.rng.below(5) {
-                0 => (format!("{this} in {first}..{last}"), false, false),
-                1 => (format!("{this} is {first}..{last}"), false, false),
+                0 if !is_thin => (format!("{this} in {first}..{last}"), false, false),
+                0 | 1 => (format!("{this} is {first}..{last}"), false, false),
                 2 if !can_be_none => (format!("{this} < {first} || {this} > {last}"), true, true),
-                3 => (
+                3 if !is_thin => (
                     format!("{first} <= {this} && {last} >= {this}"),
                     true,
                     false,
@@ -355,7 +427,7 @@ impl Writer {
                 };
                 match self.rng.below(4) {
                     0 if !can_be_none => (format!("{this} {against} {n}"), false, true),
-                    1 => (format!("{n} {turned} {this}"), false, false),
+                    1 if !is_thin => (format!("{n} {turned} {this}"), false, false),
                     _ => (format!("{this} {fits} {n}"), false, false),
                 }
             }
@@ -367,7 +439,7 @@ impl Writer {
     fn flagged(&mut self) -> Condition {
         let flag = &self.flags[self.rng.below(self.flags.len())];
         let vars = self.read_in(&flag.name);
-        let is_same = flag.changes == self.changes_in(&vars);
+        let is_same = flag.changes == Some(self.changes_in(&vars));
         let is_in = |all: &[usize]| all.iter().all(|var| vars.contains(var));
         let [yes, no] = [&flag.yes, &flag.no].map(|said| {
             let both = said.iter().zip(&self.facts).zip(&self.foci);
@@ -405,10 +477,10 @@ impl Writer {
         }
     }
 
-    /// Gives a condition a name.
-    pub fn named(&mut self, name: String, condition: Condition) {
+    /// Gives a condition a name. It is pure if nothing in it changes anything.
+    pub fn named(&mut self, name: String, condition: Condition, is_pure: bool) {
         let vars = self.read_in(&condition.text);
-        let changes = self.changes_in(&vars);
+        let changes = is_pure.then(|| self.changes_in(&vars));
         self.readers.push((name.clone(), vars));
         self.facts = joined(&condition.yes, &condition.no);
         self.flags.push(Flag {
@@ -526,6 +598,13 @@ impl Writer {
         let mut vars = place.vars;
         let doubt = match &self.facts[focus] {
             Known::No => Some(Ways::NONE),
+            Known::Yes { .. } if place.is_unsure => Some(Ways::NONE),
+            Known::Yes { test, .. }
+                if *test <= self.ended
+                    && vars.iter().any(|var| self.vars[*var].home == Home::State) =>
+            {
+                Some(Ways::NONE)
+            }
             Known::Yes { vars: tested, .. } => {
                 vars.extend(tested);
                 None
@@ -578,14 +657,21 @@ impl Writer {
         let route = match self.here.route {
             Some(Route::Later) if !self.here.is_async => Route::Member,
             Some(route) => route,
+            None if self.is_told(var) => self.hidden_route(),
             None if home == Home::State && self.rng.chance(60) => self.hidden_route(),
             None if home == Home::Field && self.rng.chance(35) => Route::Member,
             None => Route::Direct,
         };
         let function = gives.function().0;
-        let member = format!("{function}_{name}()");
+        let plain = self.vars[var].plain().to_string();
+        let member = format!("{function}_{plain}()");
+        let mut ways = Ways {
+            properties: self.layout == Layout::Owner && self.is_told(var),
+            ..Ways::NONE
+        };
         if matches!(route, Route::Member | Route::Library | Route::Later) {
-            self.setters.insert((var, gives, route == Route::Later));
+            let changing = self.changing(var, gives, route == Route::Later);
+            ways.other_names = !matches!(changing, Changing::Plain | Changing::Called);
         }
         let text = match route {
             Route::Direct if gives == Gives::Maybe && kind == Kind::List => {
@@ -600,35 +686,89 @@ impl Writer {
                 format!("{name}{part}.{}()", self.changer(kind, gives))
             }
             Route::Member => member,
-            Route::Lambda => format!(
-                "{}(() => {{ {name} = {} }})",
-                gives.runner(),
-                self.spoil(kind)
-            ),
-            Route::Service => format!(
-                "{}(() => {{ {name} = {} }})",
-                gives.seller(),
-                self.spoil(kind)
-            ),
+            Route::Lambda | Route::Service => {
+                let (act, is_named) = self.acting(var);
+                ways.handed_on = is_named;
+                let runner = match route {
+                    Route::Lambda => gives.runner(),
+                    _ => gives.seller(),
+                };
+                format!("{runner}({act})")
+            }
+            Route::Held => {
+                let (act, _) = self.acting(var);
+                ways.handed_on = true;
+                let call = match self.rng.below(3) {
+                    0 => format!("Acts({act}).done()"),
+                    1 => format!("Acts({act}).does()"),
+                    _ => format!("doing(Acts({act}))"),
+                };
+                match gives {
+                    Gives::Int => call,
+                    Gives::Bool => format!("({call} == 1)"),
+                    Gives::Maybe => format!("some({call} - 1)"),
+                }
+            }
             Route::Library => match gives {
                 Gives::Int => format!("[1].map(_ => {member}).count"),
                 Gives::Bool => format!("[1].all(_ => {member})"),
                 Gives::Maybe => format!("[1].map(_ => {member} ?? 1).first"),
             },
-            Route::Later => format!("(await {function}_{name}_later())"),
+            Route::Later => format!("(await {function}_{plain}_later())"),
         };
-        self.effect(var, Ways::NONE);
+        self.effect(var, ways);
         Some(text)
+    }
+
+    /// How a function of the component or struct changes a variable, which it does everywhere in the same way.
+    fn changing(&mut self, var: usize, gives: Gives, is_later: bool) -> Changing {
+        if let Some(changing) = self.setters.get(&(var, gives, is_later)) {
+            return *changing;
+        }
+        let others = u32::from(self.vars[var].home == Home::State);
+        // A function of the module that changes a service is one that the checker has to follow by its name.
+        let named = if self.is_in_depot(var) { 5 } else { others };
+        let changing = match self.rng.weighted([4, others, others, named, others]) {
+            0 => Changing::Plain,
+            1 => Changing::Called,
+            2 => Changing::Lambda,
+            3 => Changing::Named,
+            _ => Changing::Handed,
+        };
+        if !matches!(changing, Changing::Plain | Changing::Lambda) {
+            self.clears.insert(var);
+        }
+        self.setters.insert((var, gives, is_later), changing);
+        changing
+    }
+
+    /// A function value that changes a state, and whether it is given by a name.
+    fn acting(&mut self, var: usize) -> (String, bool) {
+        let roll = self.rng.below(5);
+        if roll == 0 {
+            return (self.clearing(var), true);
+        }
+        let lambda = format!("() => {{ {} }}", self.spoiling(var));
+        if roll > 1 {
+            return (lambda, false);
+        }
+        let act = self.fresh("act");
+        self.head(&format!("let {act} = {lambda}"));
+        (act, true)
     }
 
     /// A way to change a state whose text assigns nothing.
     pub fn hidden_route(&mut self) -> Route {
-        let later = u32::from(self.here.is_async);
-        match self.rng.weighted([2, 1, 3, 3, later]) {
+        // A property changes only while the function waits.
+        let often = if self.layout == Layout::Owner { 12 } else { 1 };
+        let later = if self.here.is_async { often } else { 0 };
+        let member = if self.layout == Layout::Depot { 6 } else { 2 };
+        match self.rng.weighted([member, 1, 3, 3, 3, later]) {
             0 => Route::Member,
             1 => Route::Lambda,
             2 => Route::Service,
             3 => Route::Library,
+            4 => Route::Held,
             _ => Route::Later,
         }
     }

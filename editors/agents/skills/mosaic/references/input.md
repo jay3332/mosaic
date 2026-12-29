@@ -8,7 +8,7 @@
 
 ## Events
 
-`click(p)`, `double_click`, `long_press`, `context_menu`, `hover(inside)`, `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)`, `drag(d)`, `wheel(w)`, `key(k)`, `key_up(k)`, `focus`, `blur`, `appear`, `resize(size)`, `drop(items: List<DropItem>)`.
+`click(p)`, `double_click`, `long_press`, `context_menu`, `hover(inside)`, `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)`, `drag(d)`, `wheel(w)`, `key(k)`, `key_up(k)`, `focus`, `blur`, `appear`, `resize(size)`, `drop(items: List<DropItem>)`. A `Scroll` also has `change(position)` and `pull(p)`.
 
 Something that goes to another place, such as a card, a row or a file, needs no `drag`. One view has `carry`, another takes it with `drop`:
 
@@ -53,6 +53,7 @@ component Lane {
 - `wheel` doesn't say where the pointer is. To zoom to it, keep the place: `on pointer_move(p) => over = p.position`.
 - Say with `if` which keys a handler is for: `on key(k) if k.is(.escape) => close()`, `on key(k) if let to = way(k), to != at => go(to)`. If the condition holds, the key is used, and the body gives no value and may `await`. If not, the next handler is asked. A view can have any number of them, and after them one without a condition. No other event has a condition: `on click => if ready { … }`.
 - A `key` handler without a condition returns `true` when it used the key. Otherwise the key goes to the view around it. Events give no answer, so the component decides by itself, and tells the parent with an event.
+- `on pull(p)` of a `Scroll` tells how far a finger pulls it down beyond its start, as `p.distance`, and once with `p.let_go` when the finger is lifted. A mouse can't do that, so something else has to do the same. `PullToRefresh` is that, with a button. Tests do it with `found.pull(150px)`.
 - `on key_up(k)` runs once in the view whose `key` handler used the key, when it is let go, or earlier when the window or the view loses the keyboard. So it ends what `key` began: `on key_up(_) => speed = 0`. It needs an `on key` that gives `true` beside it.
 - `window.active` is true while the window has the keyboard, `window.visible` while it isn't minimized or in a tab or app in the background. Both are values as `self.width` is, also in a service. To pause: `watch window.active { if !window.active { is_paused = true } }`. To save before a phone stops the app: `watch window.visible { … }` with `storage`.
 - `window.set_full_screen(on)` fills the screen. Show what `window.full_screen` says, because people can leave it without the program. In a browser it works only right after a press.

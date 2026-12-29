@@ -120,6 +120,17 @@ pub(crate) enum Answer {
     Changed,
     /// Files that the user has chosen, with their names.
     Files(Vec<(String, Vec<u8>)>),
+    /// Something of a service that only some programs have. The others don't need to know how it is given.
+    Other(Give),
+}
+
+/// Gives the program a result with [`done`].
+pub(crate) struct Give(pub Box<dyn FnOnce(*mut Op) + Send>);
+
+impl std::fmt::Debug for Give {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Give")
+    }
 }
 
 /// Something for the main thread.
@@ -260,8 +271,21 @@ fn work_in_order(job: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// What the end of the program waits for besides, if it uses a service that needs it.
+static AT_END: Mutex<Option<fn()>> = Mutex::new(None);
+
+/// Has the end of the program wait until this is done.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn at_end(wait: fn()) {
+    *AT_END.lock().unwrap_or_else(PoisonError::into_inner) = Some(wait);
+}
+
 /// Waits until everything that was asked for in order is done, so that the end of the program doesn't cut a file off.
 pub(crate) fn finish_line() {
+    let wait = AT_END.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(wait) = wait {
+        wait();
+    }
     #[cfg(not(target_family = "wasm"))]
     while line().is_running {
         std::thread::sleep(std::time::Duration::from_millis(1));
@@ -296,6 +320,8 @@ pub(crate) struct Ops {
     waiting: HashMap<Ticket, *mut Op>,
     /// The calls of `clock.frame()`.
     pub frames: Vec<FrameWait>,
+    /// What waits for something that perhaps never comes, such as a message of a server.
+    listening: Vec<Ticket>,
     /// The calls of `window.closing()` with the place of their window, the oldest first.
     closing: Vec<(Ticket, usize)>,
     /// The calls of `window.keep_awake()` with the place of their window.
@@ -316,8 +342,21 @@ impl Ops {
     /// Whether the program waits for something that needs no time of the clock, and that comes to an end.
     #[cfg(feature = "headless")]
     pub fn work_goes_on(&self) -> bool {
-        let without_end = self.closing.len() + self.awake.len() + crate::services::watch::waiting();
-        self.waiting.len() > self.frames.len() + without_end
+        self.waiting.len()
+            > self.frames.len() + self.closing.len() + self.awake.len() + self.listening()
+    }
+
+    /// How much waits for something that others do, and that perhaps never comes.
+    #[cfg(feature = "headless")]
+    pub fn listening(&self) -> usize {
+        self.listening.len() + crate::services::watch::waiting()
+    }
+
+    /// Notes that the program waits for something that perhaps never comes.
+    pub fn add_listening(&mut self, op: *mut Op) -> Ticket {
+        let ticket = self.add(op);
+        self.listening.push(ticket);
+        ticket
     }
 
     /// The program waits until somebody wants to close this window.
@@ -387,6 +426,7 @@ impl Ops {
         let op = self.waiting.remove(&ticket)?;
         self.tickets.remove(&op);
         self.costly.remove(&ticket);
+        self.listening.retain(|other| *other != ticket);
         Some(op)
     }
 }
@@ -438,6 +478,7 @@ pub extern "C" fn mos_op_dropped(op: *mut Op) {
         rt.ops.frames.retain(|wait| wait.ticket != ticket);
         rt.ops.closing.retain(|(other, _)| *other != ticket);
         rt.ops.awake.retain(|(other, _)| *other != ticket);
+        rt.ops.listening.retain(|other| *other != ticket);
         if let Some(dropped) = rt.ops.costly.remove(&ticket) {
             dropped.0.store(true, Ordering::Relaxed);
         }
@@ -523,18 +564,20 @@ pub(crate) fn dropped_file((name, data): &(String, Vec<u8>)) -> mosaic_scene::Dr
     }
 }
 
+/// Gives a result to an operation that waits. It must have the type that its function promises.
+pub(crate) fn done<T>(op: *mut Op, mut result: T) {
+    // The program owns what is in it from now on.
+    let at = (&raw mut result).cast::<c_void>();
+    // SAFETY: the operation waits, and `result` has the type that its function promises.
+    unsafe { mos_finished(op, at) };
+    std::mem::forget(result);
+}
+
 /// Gives the program the result of an operation, which is a turn. Nothing happens if it doesn't wait any more.
 pub(crate) fn finish(ticket: Ticket, answer: Answer) {
     let Some(op) = with(|rt| rt.ops.take(ticket)) else {
         return;
     };
-    fn done<T>(op: *mut Op, mut result: T) {
-        // The program owns what is in it from now on.
-        let at = (&raw mut result).cast::<c_void>();
-        // SAFETY: the operation waits, and `result` has the type that its function promises.
-        unsafe { mos_finished(op, at) };
-        std::mem::forget(result);
-    }
     match answer {
         Answer::Frame(ms) => done(op, ms),
         Answer::Done(yes) => done(op, yes),
@@ -585,6 +628,7 @@ pub(crate) fn finish(ticket: Ticket, answer: Answer) {
                 },
             );
         }
+        Answer::Other(Give(give)) => give(op),
         Answer::Files(files) => {
             let items: Vec<_> = files.iter().map(dropped_file).collect();
             done(op, drop_items(&items));

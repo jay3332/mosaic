@@ -906,6 +906,12 @@ void mos_http_send(mos_op *op, const mos_request *r) {
   printf("  http: %s %.*s %.*s\n", methods[r->method], FAKE_TEXT(r->url), FAKE_TEXT(r->body));
   later(op, HTTP, NULL, NULL);
 }
+void mos_socket_open(mos_op *op, int32_t line, mos_str url, mos_strs protocols) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(protocols), printf("  socket: %.*s\n", FAKE_TEXT(url)); }
+void mos_socket_receive(mos_op *op, int32_t line) { MOS_UNUSED(op), MOS_UNUSED(line); }
+void mos_socket_send(mos_op *op, int32_t line, mos_str text) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(text); }
+void mos_socket_send_bytes(mos_op *op, int32_t line, mos_bytes data) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(data); }
+void mos_socket_close(int32_t line) { MOS_UNUSED(line); }
+void mos_socket_online(mos_op *op) { MOS_UNUSED(op); }
 void mos_files_read(mos_op *op, mos_str path) { later(op, FILE_TEXT, path, NULL); }
 void mos_files_read_bytes(mos_op *op, mos_str path) { later(op, FILE_BYTES, path, NULL); }
 void mos_files_write(mos_op *op, mos_str path, mos_str text, bool overwrite) { dict(&files), later(op, overwrite || !mos_dict_get(files, path) ? FILE_WRITE : THERE, path, text); }

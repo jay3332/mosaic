@@ -667,6 +667,7 @@ impl<'a> Mono<'a> {
             func,
             reference: old.reference,
             impls: Vec::new(),
+            card: old.card,
             verify: old.verify,
             keep: None,
         });
@@ -717,7 +718,8 @@ impl<'a> Mono<'a> {
                 for field in &mut fields {
                     field.ty = self.ty(field.ty, &args, span);
                     let default = field.default.take();
-                    field.has_other_default =
+                    // The second time, the optimizer may have found out that it is `none`. How it was written still counts.
+                    field.has_other_default |=
                         default.is_some_and(|code| !matches!(code.expr.kind, ExprKind::None));
                 }
                 self.new.structs[new].fields = fields;

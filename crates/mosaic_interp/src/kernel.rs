@@ -220,6 +220,7 @@ mod tests {
                 (Symbol::new("portable"), portable),
                 (Symbol::new("simd"), simd),
             ],
+            card: None,
             verify: Verify::Exhaustive,
             keep: None,
         });
@@ -354,6 +355,7 @@ mod tests {
                 (Symbol::new("portable"), portable),
                 (Symbol::new("simd"), simd),
             ],
+            card: None,
             verify: Verify::Exhaustive,
             keep: None,
         });

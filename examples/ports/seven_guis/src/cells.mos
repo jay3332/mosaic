@@ -83,7 +83,7 @@ component Head {
   property text: string
   Text(
     text,
-    width: 40px,
+    width: max(40px, font.body.longest_word("99") + space.sm),
     pad: space.xs,
     text_align: .center,
     color: color.text_muted,

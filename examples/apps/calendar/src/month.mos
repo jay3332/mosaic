@@ -114,7 +114,7 @@ component DayCell {
       color: if today { color.on_accent } else if outside { color.text_muted } else { color.text },
       background: if today { color.accent } else { .clear },
       radius: radius.full,
-      width: 24px,
+      min_width: 24px,
       pad_y: space.xxs,
       text_align: .center,
       align_self: .start,

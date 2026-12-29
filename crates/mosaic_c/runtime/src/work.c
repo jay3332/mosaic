@@ -68,6 +68,18 @@ void mos_say(mos_str line) {
   else mos_print(line);
 }
 
+bool mos_is_apart(void) { return prints; }
+
+MOS_PER_THREAD mos_holds *mos_on_card;
+// A work is over. What one had that was left goes with everything else that it has made.
+static void end_holds(mos_holds *holds, bool was_left) {
+  for (uint32_t i = 0; i < holds->count; i++) {
+    mos_held *held = &holds->at[i];
+    holds->forget(held->id);
+    if (!was_left && mos_left(held->list)) mos_free(held->list, held->size);
+  }
+}
+
 static MOS_PER_THREAD struct to_mark {
   const void *block;
   void (*inside)(const void *block);
@@ -161,19 +173,22 @@ static void run_apart(mos_work *work) {
   mos_stop_kept *outer = mos_stop_keeps;
   jmp_buf *trying = mos_trying;
   mos_apart *around = doing;
+  mos_holds holds, *held = mos_on_card;
   looker me;
-  prints = &a->printed, mos_stop_keeps = &a->stop, mos_trying = NULL, doing = a;
+  holds.count = 0, holds.size = 0, holds.wasted[0] = holds.wasted[1] = 0, holds.forget = NULL;
+  prints = &a->printed, mos_stop_keeps = &a->stop, mos_trying = NULL, doing = a, mos_on_card = &holds;
   if (a->work.line_count) mos_work_line = a->work.lines[0];
   a->own = mos_own_begin(NULL);
   look_out(a, &me);
   do_work(a);
   look_away(a, &me);
+  end_holds(&holds, a->state == WAS_LEFT);
   mos_own_rest();
   if (a->state == HAS_RUN) mos_own_keep(a->own);
   else if (a->state == WAS_LEFT) undo(a);
   // One that has stopped goes on here only if the program doesn't: that is known when it arrives.
   if (a->state != HAS_STOPPED) drop_fn(a);
-  prints = before, mos_stop_keeps = outer, mos_trying = trying, doing = around, mos_work_line = 0;
+  prints = before, mos_stop_keeps = outer, mos_trying = trying, doing = around, mos_on_card = held, mos_work_line = 0;
   if (!mos_is_main) mos_thread_ends();
 }
 
@@ -279,8 +294,9 @@ static __attribute__((noinline)) void do_piece(split *s, uint32_t n) {
   mos_strs *before = prints;
   mos_stop_kept kept, *outer = mos_stop_keeps;
   jmp_buf *trying = mos_trying; // of the thread that began this, which has to come back to its own function
+  mos_holds *held = mos_on_card;
   uint64_t start = mos_help_time();
-  prints = &p->printed, mos_stop_keeps = &kept, mos_trying = NULL, kept.is_left = false;
+  prints = &p->printed, mos_stop_keeps = &kept, mos_trying = NULL, mos_on_card = NULL, kept.is_left = false;
   if (setjmp(kept.goal) == 0) {
     s->work(s, n);
   } else if (kept.is_left) {
@@ -291,7 +307,7 @@ static __attribute__((noinline)) void do_piece(split *s, uint32_t n) {
     uint32_t known = __atomic_load_n(&s->stopped, __ATOMIC_RELAXED);
     while (n < known && !__atomic_compare_exchange_n(&s->stopped, &known, n, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
   }
-  prints = before, mos_stop_keeps = outer, mos_trying = trying;
+  prints = before, mos_stop_keeps = outer, mos_trying = trying, mos_on_card = held;
   __atomic_fetch_add(&s->time, mos_help_time() - start, __ATOMIC_RELAXED);
 }
 static void loop_piece(split *s, uint32_t n) {
@@ -361,7 +377,7 @@ static MOS_COLD void stop_as(split *s) {
     if (n != s->stopped) free(p->message);
   }
   mos_free(s->parts, s->count * sizeof *s->parts);
-  if (mos_left(s->fn)) mos_fn_free(s->fn);
+  if (s->fn && mos_left(s->fn)) mos_fn_free(s->fn);
   if (!mos_trying && mos_stop_keeps) {
     mos_stop_kept *kept = mos_stop_keeps;
     kept->code = stop.code, kept->message = stop.message, kept->bytes = stop.bytes, kept->at = stop.at;
@@ -420,6 +436,57 @@ mos_list *mos_in_pieces(mos_pieces *p, int64_t first, int64_t last, mos_fn *give
   mos_free(lists, (s.count + 1) * sizeof *lists);
   mos_free(s.parts, s.count * sizeof *s.parts);
   return all;
+}
+
+// Kernels: what they make is in its place already, so nothing has to be put together. Pieces begin where a line of the memory does, more or less, and
+// have whole lanes.
+#if defined(MOS_CUT_ALL)
+enum { FEWEST = 1 };
+#else
+enum { FEWEST = 64 };
+#endif
+typedef struct run {
+  split all;
+  mos_run_part *part;
+  const void *cx;
+} run;
+static void run_piece(split *of, uint32_t n) {
+  run *r = (run *)(void *)of;
+  uint32_t from = (uint32_t)of->first + n * of->size, left = (uint32_t)of->last - from + 1;
+  MOS_LOOK();
+  r->part(r->cx, from, left < of->size ? left : of->size);
+}
+void mos_run_apart(mos_pieces *p, mos_run_part *part, const void *cx, uint32_t count) {
+  if (!prints || count <= FEWEST) {
+    part(cx, 0, count);
+    return;
+  }
+  uint32_t from = 0, step = FEWEST;
+  uint64_t each = __atomic_load_n(&p->each, __ATOMIC_RELAXED);
+  // As in `mos_in_pieces`.
+  if (!each || (each - 1) * count <= 4 * (uint64_t)PIECE) {
+    uint64_t start = mos_help_time(), time = 0;
+    while (from < count && (!from || time < PIECE)) {
+      MOS_LOOK();
+      uint32_t now = count - from < step ? count - from : step;
+      part(cx, from, now);
+      from += now, step *= 2;
+      time = mos_help_time() - start;
+    }
+    learn(p, time, from);
+    each = time / from + 1;
+    if (from == count) return;
+  }
+  uint32_t left = count - from;
+  uint64_t size = PIECE / each / FEWEST, least = left / MOST_PIECES / FEWEST;
+  size = ((size > least ? size : least) + 1) * FEWEST;
+  run r = {.all = {.work = run_piece, .of = p, .first = from, .last = (int64_t)count - 1}, .part = part, .cx = cx};
+  r.all.size = size < left ? (uint32_t)size : left;
+  run_split(&r.all, (left - 1) / r.all.size + 1);
+  mos_own_unmark();
+  if (r.all.stopped < r.all.count) stop_as(&r.all);
+  learn(p, r.all.time, left);
+  mos_free(r.all.parts, r.all.count * sizeof *r.all.parts);
 }
 
 // Sorting: first blocks of items by themselves, and then level after level, a merge of two runs being a piece. The last levels have few pieces.

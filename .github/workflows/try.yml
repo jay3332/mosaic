@@ -31,6 +31,8 @@ permissions:
 env:
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  # Tests take several times as long as compiling. Checks of numbers and `debug_assert` stay, as they don't depend on this.
+  CARGO_PROFILE_DEV_OPT_LEVEL: 2
   RUST_MIN_STACK: 16777216
 
 jobs:

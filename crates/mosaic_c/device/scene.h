@@ -101,7 +101,7 @@ void mcu_place(uint32_t root); // also finds what has to be painted again
 void mcu_place_layer(uint32_t layer, box parent);
 
 // Text
-const mcu_font *mcu_font_of(int size, int weight);
+const mcu_font *mcu_font_of(const mos_font *font);
 const mcu_glyph *mcu_glyph_of(const mcu_font *font, const char **text);
 fx mcu_text_width(const look *l, const char *text, const char *end);
 // Finds the end of the line that begins at `text`, and gives the start of the next one, or null.

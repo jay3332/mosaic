@@ -55,8 +55,15 @@ const TREE: [Opt; 3 + seeing::AROUND] = seeing::options([
     seeing::LIVE,
 ]);
 
-const RENDER: [Opt; 3 + seeing::AROUND] = seeing::options([
+const RENDER: [Opt; 4 + seeing::AROUND] = seeing::options([
     seeing::TEST,
+    Opt {
+        name: "target",
+        letter: Some('t'),
+        about: "Shows it as a display with 16 bits for each pixel does: the C of `mosaic build --target device` runs on this computer. \
+                `--size` is that of the display, usually 320x240",
+        value: Some(Value::Choice(&["device"])),
+    },
     Opt {
         name: "out",
         letter: Some('o'),
@@ -470,7 +477,9 @@ pub const COMMANDS: &[Command] = &[
                   `.mosaic` of the package, which Git leaves alone, and is shown at once in terminals that have pictures: Kitty, \
                   Ghostty, iTerm2, WezTerm, and those with Sixel. `--after` shows states: `--after '' --after 'hover button \"Save\"'` is \
                   one picture as it begins, and one with the mouse on the button. `--test \"a long name\"` shows the end of a test, so every \
-                  state that a test reaches can be seen. Everything else is as in `mosaic tree`.",
+                  state that a test reaches can be seen. Everything else is as in `mosaic tree`.\n\n\
+                  `--target device` shows a whole program as it begins on a small device, painted by the C that runs there too. What a \
+                  device can't do is an error.",
         arguments: &[seeing::WHAT],
         options: &RENDER,
         example: "mosaic render src/cards.mos:InviteRow --size 390,1280x800 --dark both",

@@ -112,6 +112,24 @@ pub(crate) struct Expect {
     pub among: Vec<Among>,
     /// The list or set in which nothing fits, for `exists`.
     pub tried: Option<(V, TyId)>,
+    /// The call that gave the wrong answer.
+    pub asked: Option<Asking>,
+}
+
+/// A call in an `expect`: which function, and what it was given.
+#[derive(Clone, Debug)]
+pub(crate) struct Asking {
+    pub func: FuncId,
+    pub given: Vec<Giving>,
+}
+
+/// An argument of such a call.
+#[derive(Clone, Debug)]
+pub(crate) struct Giving {
+    pub span: Span,
+    pub ty: TyId,
+    pub value: Register,
+    pub is_constant: bool,
 }
 
 /// An item of `forall`, or of `list.all`.

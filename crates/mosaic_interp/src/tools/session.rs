@@ -664,6 +664,11 @@ impl Session {
         self.runtime.spans_of(self.window, node)
     }
 
+    /// Where the component is used that has the view of a node, and the one around that, and so on, from the inside to the outside.
+    pub fn users_of(&self, node: NodeId) -> Vec<mosaic_base::Span> {
+        self.runtime.users_of(self.window, node)
+    }
+
     /// The scene of the window.
     pub fn scene(&mut self) -> &mut Scene {
         self.runtime.window_scene(self.window)

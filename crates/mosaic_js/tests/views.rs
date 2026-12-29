@@ -4,6 +4,8 @@
 //! `MOSAIC_ALL=1` takes all examples and all modules of the standard library, which takes some minutes.
 
 mod common;
+#[path = "../../mosaic_interp/tests/library/sockets/joined.rs"]
+mod joined;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -53,13 +55,12 @@ fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>, without: &[&str]) {
         })
         .filter(|name| name.ends_with(".mos") && !without.contains(&name.as_str()))
         .collect();
-    // On the web, asking whether a computed value has changed still stops the program if its code does, a `watch` or an `async computed`
-    // isn't put off, and view code still depends on what it has read last: `docs/work/local/attack-14-15-fixes.md`.
+    // On the web, a `watch` or an `async computed` whose value would stop the program isn't put off, and view code still depends on what it has
+    // read last: `docs/work/local/attack-14-15-fixes.md`.
     let later = [
         "a_condition_names_more_than_it_reads.mos",
         "gone_in_the_same_turn.mos",
         "inputs_that_are_computed.mos",
-        "values_that_nobody_needs.mos",
     ];
     names.retain(|name| !later.contains(&name.as_str()));
     names.sort();
@@ -94,6 +95,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/states.mos",
     "crates/mosaic_interp/tests/library/background.mos",
     "crates/mosaic_interp/tests/library/arrivals.mos",
+    "crates/mosaic_interp/tests/library/sockets.mos",
     "crates/mosaic_c/tests/programs/works.mos",
     "crates/mosaic_c/tests/programs/first.mos",
     "crates/mosaic_c/tests/programs/until.mos",
@@ -144,6 +146,8 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/traits_above.mos",
     "crates/mosaic_interp/tests/library/sign_traits.mos",
     "crates/mosaic_interp/tests/library/view_lets.mos",
+    "crates/mosaic_interp/tests/library/unread_lets.mos",
+    "crates/mosaic_interp/tests/library/stops.mos",
     "crates/mosaic_c/tests/programs/blocks.mos",
 ];
 /// These ask where something is, which needs a browser.
@@ -197,6 +201,20 @@ fn test_blocks() {
     let more = if is_all() { TESTED_TOO } else { &[] };
     let mut wrong = Vec::new();
     for path in TESTED.iter().chain(PLACED).chain(more) {
+        for is_dev in [true, false] {
+            wrong.extend(differences(path, is_dev, run_tests, &[]));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The rules of sockets, with connections that the tests play.
+#[test]
+fn socket_rules() {
+    let path = joined::socket_rules_file();
+    let path = path.to_str().expect("a path that is a text");
+    let mut wrong = differences(path, true, run_tests_in_node, &[]);
+    if common::has_browser() {
         for is_dev in [true, false] {
             wrong.extend(differences(path, is_dev, run_tests, &[]));
         }

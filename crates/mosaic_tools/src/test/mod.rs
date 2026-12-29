@@ -16,7 +16,7 @@ use mosaic_base::json::Json;
 use mosaic_base::progress::{self, What};
 use mosaic_base::{Diagnostic, FileId, SourceMap, Span, obj};
 use mosaic_interp::tools::{Outcome, TestOptions, TestResult, run_tests};
-use mosaic_interp::{Code, Items, Trap, Warning};
+use mosaic_interp::{Asked, Code, Items, Trap, Warning};
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
@@ -36,6 +36,10 @@ pub(crate) const GIVEN: [&str; 2] = ["TestClock", "TestRandom"];
 const LINES: usize = 40;
 /// As many characters of a value as a text shows.
 const VALUE: usize = 300;
+/// As many characters of an expression as stand in front of its value.
+const NAME: usize = 60;
+/// As many characters of a value as are searched for what is nearly in it.
+const SEARCHED: usize = 100_000;
 /// As many names as a message lists.
 const LISTED: usize = 8;
 
@@ -242,9 +246,11 @@ impl Tested {
             return None;
         };
         let trap = &failure.trap;
-        let span = trap.span().filter(|span| *span != Span::default());
-        let span = span.unwrap_or(result.span);
+        let is_own = |span| report::is_of_program(&self.sources, span);
+        let place = report::stop_place(&self.sources, trap, is_own);
+        let (span, inside) = place.unwrap_or((result.span, None));
         let mut found = Diagnostic::error(trap.code().name(), span, what(trap));
+        found.notes.extend(inside);
         let has = |block: &Span, inner: Span| {
             block.file == inner.file && block.start <= inner.start && inner.end <= block.end
         };
@@ -277,6 +283,9 @@ impl Tested {
             let _ = writeln!(out, "  left:  {}", printable(&left));
             let _ = writeln!(out, "  right: {}", printable(&right));
         }
+        for (what, value) in given(&failure.trap, &self.sources) {
+            let _ = writeln!(out, "  {}: {}", printable(&what), printable(&value));
+        }
         if let Some(items) = failure.trap.items() {
             for line in items.lines(shortened) {
                 let _ = writeln!(out, "  {}", printable(&line));
@@ -292,6 +301,12 @@ impl Tested {
         if !result.printed.is_empty() {
             let _ = writeln!(out, "  printed:");
             lines(&mut out, &result.printed.join("\n"));
+        }
+        for (heading, text) in ["written:", "complaints:"].iter().zip(&failure.written) {
+            if !text.is_empty() {
+                let _ = writeln!(out, "  {heading}");
+                lines(&mut out, text);
+            }
         }
         for screen in &failure.screens {
             let _ = writeln!(out, "  on the screen:");
@@ -318,6 +333,12 @@ impl Tested {
         if let Some([left, right]) = failure.trap.sides() {
             fields.push(("left".into(), left.as_str().into()));
             fields.push(("right".into(), right.as_str().into()));
+        }
+        let given = given(&failure.trap, &self.sources);
+        if !given.is_empty() {
+            let given = given.into_iter();
+            let given = given.map(|(what, value)| obj! { "what" => what, "value" => value });
+            fields.push(("given".into(), Json::Arr(given.collect())));
         }
         match failure.trap.items() {
             Some(Items::For(items)) => {
@@ -350,6 +371,9 @@ impl Tested {
         };
         list("pictures", places(&failure.pictures));
         list("printed", result.printed.clone());
+        for (name, text) in ["written", "complaints"].iter().zip(&failure.written) {
+            list(name, text.lines().map(str::to_owned).collect());
+        }
         let screens = failure.screens.iter();
         list(
             "screens",
@@ -507,6 +531,94 @@ fn shortened(text: &str) -> String {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text.to_owned(),
     }
+}
+
+/// What the call was given that gave the wrong answer, and how that is written there. What stands there as it is says nothing new.
+pub(crate) fn given(trap: &Trap, sources: &SourceMap) -> Vec<(String, String)> {
+    let (Some(asked), Some(place)) = (trap.asked(), trap.span()) else {
+        return Vec::new();
+    };
+    let given = asked.given.iter().filter(|given| {
+        !given.is_constant && given.span.file == place.file && given.span.start < given.span.end
+    });
+    let given = given.map(|given| {
+        let words = sources.slice(with_owner(given.span, sources));
+        let words = words.split_whitespace();
+        let mut what = words.collect::<Vec<_>>().join(" ");
+        if let Some((end, _)) = what.char_indices().nth(NAME) {
+            what.truncate(end);
+            what.push('…');
+        }
+        (what, around(asked, &given.value))
+    });
+    given.filter(|(what, value)| what != value).collect()
+}
+
+/// What a service has is known by the place of its own name: this adds the `cli.` of `cli.complaints`.
+fn with_owner(span: Span, sources: &SourceMap) -> Span {
+    let before = &sources.file(span.file).text[..span.start as usize];
+    let Some(before) = before.strip_suffix('.') else {
+        return span;
+    };
+    let owner = before.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_');
+    Span {
+        start: owner.len() as u32,
+        ..span
+    }
+}
+
+/// A value that a call was given. Of a long one only the part that the call is about.
+fn around(asked: &Asked, value: &str) -> String {
+    let all: Vec<char> = value.chars().collect();
+    if all.len() <= VALUE {
+        return value.to_owned();
+    }
+    let part = |from: usize| {
+        let (from, to) = (from.min(all.len() - VALUE), all.len().min(from + VALUE));
+        let mut out = String::new();
+        if from > 0 {
+            out.push('…');
+        }
+        out.extend(&all[from..to]);
+        if to < all.len() {
+            out.push('…');
+        }
+        out
+    };
+    let wanted = asked.given.iter().map(|given| given.value.as_str());
+    let wanted = wanted.skip(1).find(|wanted| *wanted != value);
+    match (asked.func.as_str(), wanted) {
+        ("ends_with", _) => part(all.len()),
+        ("contains" | "has", Some(wanted)) => {
+            let wanted = wanted.trim_matches('"');
+            let wanted: Vec<char> = wanted.chars().take(VALUE).collect();
+            match nearly_at(&all[..all.len().min(SEARCHED)], &wanted) {
+                Some(at) => part(at.saturating_sub(VALUE / 3)),
+                None => part(0),
+            }
+        }
+        _ => part(0),
+    }
+}
+
+/// Where `text` has something that is `wanted`, or nearly so: at least half of the letters are the same, in the same order.
+fn nearly_at(text: &[char], wanted: &[char]) -> Option<usize> {
+    let mut best = (wanted.len() / 2 + 1, None);
+    // How many letters have to change between the beginning of `wanted` and what ends here in the text.
+    let mut changes: Vec<usize> = (0..=wanted.len()).collect();
+    for (end, letter) in text.iter().enumerate() {
+        let mut before = 0;
+        for (i, wanted) in wanted.iter().enumerate() {
+            let same = before + usize::from(wanted != letter);
+            before = changes[i + 1];
+            changes[i + 1] = same.min(before + 1).min(changes[i] + 1);
+        }
+        let count = changes[wanted.len()];
+        if count < best.0 {
+            best = (count, Some((end + 1).saturating_sub(wanted.len())));
+        }
+    }
+    best.1
 }
 
 /// Both sides of a comparison. Of long ones only the part around the first difference.

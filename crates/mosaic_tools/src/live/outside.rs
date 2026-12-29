@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
-use mosaic_interp::platform::{Answer, OperationId, Platform, Request, StorageProblem};
+use mosaic_interp::platform::{Answer, OperationId, Platform, Request, SocketCall, StorageProblem};
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap, Value};
 use mosaic_live::Happened;
@@ -35,6 +35,13 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         Request::Schedule { title, .. } => ("planned", format!("the message {title:?}")),
         Request::Notify { title, .. } => ("showed", format!("the message {title:?} of the system")),
         Request::Share { text, .. } => ("shared", format!("{text:?}")),
+        Request::Socket(call) => match call {
+            SocketCall::Open { url, .. } => (asked, format!("a connection to {url}")),
+            SocketCall::Receive(_) => ("waits for", "a message of a socket".to_owned()),
+            SocketCall::Send(_, text) => ("sent", format!("{text:?} to a socket")),
+            SocketCall::SendBytes(_, data) => ("sent", format!("{} bytes to a socket", data.len())),
+            SocketCall::Online => ("waits for", "the network".to_owned()),
+        },
         Request::ReadClipboard => ("read", "the clipboard".to_owned()),
         Request::ReadInput => ("read", "the input".to_owned()),
         Request::ShowAtPrompt => (asked, "an answer below the prompt".to_owned()),
@@ -174,6 +181,10 @@ impl<P: Platform> Platform for Watched<P> {
     fn set_title(&mut self, window: u32, title: &str) {
         self.trace.note("title", || format!("{title:?}"));
         self.inner.set_title(window, title);
+    }
+
+    fn close_socket(&mut self, line: i32) {
+        self.inner.close_socket(line);
     }
 
     fn close_window(&mut self, window: u32) {

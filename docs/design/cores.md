@@ -418,7 +418,7 @@ There is no word for it.
 let rows = await in_background(() => lines.map(line => parse(line)))
 ```
 
-**In a work, `map`, `filter`, `compact_map`, `flat_map`, `sorted`, `sorted_with` and kernels with `over` use all cores that are free.** In a turn they use one, as today. *Built* for native programs, except for kernels: see [pieces.md](../work/local/pieces.md) for what is cut and what isn't.
+**In a work, `map`, `filter`, `compact_map`, `flat_map`, `sorted`, `sorted_with` and kernels with `over` use all cores that are free.** In a turn they use one, as today. *Built* for native programs: see [pieces.md](../work/local/pieces.md) and, for kernels, [kernel-pieces.md](../work/local/kernel-pieces.md) for what is cut and what isn't.
 
 1. *The result is the same*, in every detail: the order, the first stop (that of the least index), and the lines of `print`. This is possible because a function value that gives a value is always pure. In other languages the caller has to promise it, so they have a second word (`par_iter`, `parallelStream`).
 2. *When.* The first items are run on one core for up to 1 ms. If the rest would take longer than that and a core is free, it is cut into pieces of about 1 ms. So a short list costs nothing, and nobody chooses a size.
@@ -788,9 +788,9 @@ A socket is an instance of a service, so there is no object that can be lost, an
 8. Natively a ping goes out after 30 s of silence, and without an answer for 10 s the connection counts as broken. Browsers can't do it, so a server should send something now and then.
 9. In a window that nobody sees, it stays connected on desktops. A phone ends the connection, and rule 1 brings it back.
 
-**Tests.** `let server = TestSocket()`, then `server.arrive("…")`, `server.sent_texts`, `server.drop()`, `server.accept()`, `server.close(1000, "")`. Waiting goes by the `TestClock`.
+**Tests.** `let server = TestSocket()`, then `server.arrive("…")`, `server.sent_texts`, `server.drop()`, `server.accept()`, `server.close(1000, "")`, `server.refuse(403)`. Such an instance is made before the `with` of a `render`, so it can't get the `TestClock` from there. Therefore `accept` is also the moment when the network is back, which connects at once (rule 1), and tests of programs need no clock. The pauses of `Socket` itself go by the `TestClock` and `TestRandom`.
 
-**Targets.** *Web*: `WebSocket`, ~0.7 kB with brotli. *Native*: RFC 6455 over the TLS that HTTP uses, in `mosaic_shell`, without compression.
+**Targets.** *Web*: `WebSocket`. A small page with a socket has 1.9 kB more with brotli than the same page with one request of `http`, and 3.7 kB more than one that waits for nothing, because tasks, the clock and chance come with it. *Native*: RFC 6455 over the TLS that HTTP uses, in `mosaic_socket`, without compression. Windows and Apple's systems have functions of their own for it.
 
 ## 12 Millions of rows
 
@@ -1089,12 +1089,12 @@ Those that would find real mistakes, not those that show that it works.
 | 6 | Long columns: `f64`, block sums, ranges, the height limit, the visible part; `lazy` for `RowList` and `Table` | `mosaic_abi`, `mosaic_scene`, `mosaic_rt`, `mosaic_js`, `mosaic_check` (ranges), `std/ui`, chapter 9 | additions 9 | medium |
 | 7 | `PagedList`, `PagedTable` | `std/ui`, `mosaic_abi` (rows for screen readers), `mosaic_shell` | 6 | small |
 | 8 | `Body`, pieces, progress, `download`, `lines`; `save_as` with a `Body` | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `examples/`, chapter 15 | 5 | medium |
-| 9 | `Socket` | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime` | 1 | medium |
+| 9 | `Socket`. *Built*, see [socket.md](../work/local/socket.md); not on Android, and not tried on Windows and Apple's systems | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_socket`, `mosaic_js/runtime` | 1 | medium |
 | 10 | C: `keep`, `cancel:`, functions for C | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_c`, `mosaic_rt`, `mosaic_interp`, chapter 18 | 4 | medium |
 | 11 | **Threads natively.** First on paper and measured: the notes of the way back, the table `mos_core`, C in the middle. Then the second version of code and core, arenas, `longjmp` | `mosaic_c` with its runtime, `mosaic_rt` (`look.rs`, `locale.rs`, `images.rs`), `mosaic_fuzz` | 2 | large |
 | 12 | Lists of numbers as typed arrays. *Built for `Bytes`*; the others stay arrays, because short lists would get slower | `mosaic_js` with its runtime | | large |
 | 13 | **Workers**, with pieces where the work is one `map`. *Built, with pieces of loops anywhere in a work* | `mosaic_js` with its runtime, `mosaic_cli` | 2, 12 | large |
-| 14 | `mos_split`: `map` and its relatives, then `sorted`. *Built*, but for kernels | `mosaic_c` with its runtime, `mosaic_ir` (`SPLITS`), `mosaic_compute` | 11 | medium |
+| 14 | `mos_split`: `map` and its relatives, then `sorted`. *Built* | `mosaic_c` with its runtime, `mosaic_ir` (`SPLITS`), `mosaic_compute` | 11 | medium |
 | 15 | C on the web | `mosaic_package`, `mosaic_cli`, `mosaic_js` | 4, 13 | large |
 | 16 | `isolated`, `SharedArrayBuffer`, pieces everywhere on the web | `mosaic_package`, `mosaic_cli`, `mosaic_js` | 13 | medium |
 

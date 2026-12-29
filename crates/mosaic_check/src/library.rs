@@ -158,7 +158,7 @@ pub(crate) const LIBRARY: &str = "std";
 pub(crate) const EVERYTHING: &str = "prelude";
 
 /// All public modules.
-pub const MODULES: [Public; 29] = [
+pub const MODULES: [Public; 30] = [
     Public {
         name: "app",
         about: "What the program itself can say and hear",
@@ -294,6 +294,12 @@ pub const MODULES: [Public; 29] = [
         main: "core.regex",
     },
     Public {
+        name: "sockets",
+        about: "Connections to a server that stay open",
+        files: &["core.sockets"],
+        main: "core.sockets",
+    },
+    Public {
         name: "style",
         about: "Values for arguments and themes",
         files: &["core.style"],
@@ -356,7 +362,7 @@ pub const MODULES: [Public; 29] = [
 ];
 
 /// The module of each name that isn't in the one of its file, and of those that the checker makes.
-const ELSEWHERE: [(&str, &str); 28] = [
+const ELSEWHERE: [(&str, &str); 29] = [
     // core.types
     ("Point", "drawing"),
     ("Size", "drawing"),
@@ -383,6 +389,8 @@ const ELSEWHERE: [(&str, &str); 28] = [
     ("Scheduled", "app"),
     ("Leaving", "app"),
     ("Problem", "app"),
+    // core.sockets
+    ("TestSocket", "test"),
     // ui.pickers
     ("search", "text"),
     ("match_score", "text"),
@@ -406,7 +414,7 @@ const INSIDE: [&str; 5] = [
 ];
 
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
-const OTHER_WORDS: [(&str, &str); 47] = [
+const OTHER_WORDS: [(&str, &str); 50] = [
     ("math", "num"),
     ("numbers", "num"),
     ("int", "num"),
@@ -435,6 +443,9 @@ const OTHER_WORDS: [(&str, &str); 47] = [
     ("re", "regex"),
     ("net.http", "http"),
     ("fetch", "http"),
+    ("socket", "sockets"),
+    ("websocket", "sockets"),
+    ("ws", "sockets"),
     ("canvas", "drawing"),
     ("graphics", "drawing"),
     ("geometry", "drawing"),

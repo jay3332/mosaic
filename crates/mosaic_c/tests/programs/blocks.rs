@@ -140,6 +140,7 @@ fn blocks_of_the_library() {
             &root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")),
         ));
     }
+    cases.push(Case::new(&crate::joined::socket_rules_file()));
     each(&cases, &compare);
 }
 

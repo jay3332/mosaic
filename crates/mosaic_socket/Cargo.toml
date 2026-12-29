@@ -1,0 +1,48 @@
+[package]
+name = "mosaic_socket"
+description = "WebSockets with what the system has for encrypted connections, for native programs and for the interpreter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# A small server on this computer, for tests.
+server = []
+
+[dependencies]
+
+[target.'cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinHttp",
+] }
+
+# The same versions as in mosaic_shell, so that they aren't there twice.
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+block2 = "0.5"
+objc2 = { version = "0.5", features = ["relax-sign-encoding"] }
+objc2-foundation = { version = "0.2", features = [
+    "block2",
+    "NSArray",
+    "NSData",
+    "NSDictionary",
+    "NSError",
+    "NSObject",
+    "NSString",
+    "NSURL",
+    "NSURLCache",
+    "NSURLRequest",
+    "NSURLResponse",
+    "NSURLSession",
+] }
+
+[dev-dependencies]
+mosaic_socket = { path = ".", features = ["server"] }
+
+[lints]
+workspace = true

@@ -313,6 +313,15 @@ fn structs_are_the_same_in_c() {
         code
     );
     same!(out, abi::HttpResult, "mos_http_result", tag, value = "as");
+    same!(
+        out,
+        abi::SocketNews,
+        "mos_socket_news",
+        what,
+        code,
+        text,
+        data
+    );
     same!(out, abi::FileError, "mos_file_error", tag, failed);
     same!(
         out,
@@ -474,4 +483,33 @@ fn the_page_knows_the_program() {
     assert!(there.len() > 15);
     assert_eq!(there, names(&read("web/link.txt"), "--export=mos_page_"));
     assert_eq!(there, names(&read("web/mosaic.js"), "wasm.mos_page_"));
+}
+
+/// The page writes as many numbers about what is around the program as the program has room for, in the same order.
+#[test]
+fn the_page_tells_what_is_around_the_program() {
+    let read = |path: &str| {
+        let path = std::path::Path::new(common::CRATE).join(path);
+        std::fs::read_to_string(path).expect("it is a part of this crate")
+    };
+    let between = |text: &str, start: &str, end: &str| -> String {
+        let (_, rest) = text.split_once(start).expect(start);
+        rest.split_once(end).expect(end).0.to_owned()
+    };
+    let program = read("src/front/web.rs");
+    let page = read("web/mosaic.js");
+    let room = between(&program, "let mut all = [0.0; ", "]");
+    assert_eq!(
+        room,
+        between(
+            &page,
+            "surroundings: (to) => new Float64Array(wasm.memory.buffer, to, ",
+            ")"
+        )
+    );
+    let names = between(&program, "let [width", "] = all");
+    assert_eq!(room, (names.matches(',').count() + 1).to_string());
+    let list = between(&page, "return [box.width, box.height", "];");
+    // One comma for each value after the first two: there are none in the questions themselves.
+    assert_eq!(room, (list.matches(',').count() + 2).to_string());
 }

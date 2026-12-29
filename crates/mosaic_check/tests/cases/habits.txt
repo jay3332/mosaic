@@ -319,6 +319,12 @@ app Notes { targets = [web, ios]; window Main { Text("a") } }
 >>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
 >>   fix (likely): write the targets in braces: 1:13 `targets = [web, ios]` -> `targets { web, ios }`
 
+## targets as a list of cases
+app Notes { targets = [.web, .ios]; window Main { Text("a") } }
+>> app.setting 1:13 `targets`: an app has no setting `targets`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
+>>   fix (likely): write the targets in braces: 1:13 `targets = [.web, .ios]` -> `targets { web, ios }`
+
 ## explore with a bare width
 component InviteRow { property name: string; Row { Text(name) } }
 explore InviteRow { across width in [320px, 768px] }
@@ -933,3 +939,137 @@ func each(count: int) { for i in "1.."<count { print("$i") } }
 >> call.unknown_name 5:36 `fromat`: `shown` has no parameter `fromat`
 >>   fix (likely): use `format`: 5:36 `fromat` -> `format`
 >> type.operator 6:34 `"1.."<count`: `<` can't compare a `string` with an `int`
+
+## sorting downwards
+struct Sale { day: Date, amount: int, name: string }
+func a(xs: List<Sale>) -> List<Sale> = xs.sorted(by: x => x.day, descending: true)
+func b(xs: List<int>) -> List<int> = xs.sorted(reverse: true)
+func c(xs: List<Sale>, is_down: bool) -> List<Sale> = xs.sorted(reversed: is_down, by: x => x.day)
+func d(xs: List<Sale>) -> List<Sale> = xs.sorted(by: x => x.day, ascending: true)
+func e(xs: List<Sale>) -> List<Sale> = xs.sorted(descending: false, by: x => x.day)
+func f(xs: List<Sale>) -> List<Sale> = xs.sorted(by: (a, b) => a.day > b.day)
+func g(xs: List<Sale>) -> List<Sale> = xs.sorted((a, b) => (b.amount - a.amount))
+func h(xs: List<int>) -> List<int> = xs.sorted(by: (a, b) => a - b)
+func i(xs: List<int>) -> List<int> = xs.sorted((a, b) => b < a)
+func j(xs: List<Sale>) -> List<Sale> = xs.sorted(by: (a, b) => a.day.compare(b.day).then(b.name.compare(a.name)))
+func k(xs: List<Sale>) -> List<Sale> = xs.sorted(by: (a, b) => a.day > b.day || a.name > b.name)
+func l(xs: List<Sale>) -> List<Sale> = xs.sorted(by: x => -x.day)
+func m(xs: List<Sale>) -> List<Sale> = xs.sorted(x => -x.name).take(2)
+func n(xs: List<Sale>) -> List<Sale> = xs.sorted(by: x => -x.amount)
+func o(xs: List<Sale>) -> List<Sale> = xs.sorted_with((a, b) => a.day > b.day)
+>> call.unknown_name 2:66 `descending`: `sorted` has no parameter `descending`
+>>   note: it puts the smallest first, and `reversed()` turns a list around
+>>   fix (likely): use `reversed()` after it: 2:64 `, descending: true` -> ``, 2:83 `` -> `.reversed()`
+>> call.unknown_name 3:48 `reverse`: `sorted` has no parameter `reverse`
+>>   note: it puts the smallest first, and `reversed()` turns a list around
+>>   fix (likely): use `reversed()` after it: 3:48 `reverse: true` -> ``, 3:62 `` -> `.reversed()`
+>> call.unknown_name 4:65 `reversed`: `sorted` has no parameter `reversed`
+>>   note: it puts the smallest first, and `reversed()` turns a list around
+>> call.unknown_name 5:66 `ascending`: `sorted` has no parameter `ascending`
+>>   note: it puts the smallest first, and `reversed()` turns a list around
+>>   fix (likely): remove `ascending`: 5:64 `, ascending: true` -> ``
+>> call.unknown_name 6:50 `descending`: `sorted` has no parameter `descending`
+>>   note: it puts the smallest first, and `reversed()` turns a list around
+>>   fix (likely): remove `descending`: 6:50 `descending: false, ` -> ``
+>> type.parameters 7:54 `(a, b) =>`: this lambda has 2 parameters, and the function that is expected here has 1
+>>   note: `sorted` takes what to sort by from one item
+>>   fix (likely): write `sorted(by: a => a.day).reversed()`: 7:49 `(by: (a, b) => a.day > b.day)` -> `(by: a => a.day).reversed()`
+>> type.parameters 8:50 `(a, b) =>`: this lambda has 2 parameters, and the function that is expected here has 1
+>>   note: `sorted` takes what to sort by from one item
+>>   fix (likely): write `sorted(by: a => a.amount).reversed()`: 8:49 `((a, b) => (b.amount - a.amount))` -> `(by: a => a.amount).reversed()`
+>> type.parameters 9:52 `(a, b) =>`: this lambda has 2 parameters, and the function that is expected here has 1
+>>   note: `sorted` takes what to sort by from one item
+>>   fix (likely): write `sorted()`: 9:47 `(by: (a, b) => a - b)` -> `()`
+>> type.parameters 10:48 `(a, b) =>`: this lambda has 2 parameters, and the function that is expected here has 1
+>>   note: `sorted` takes what to sort by from one item
+>>   fix (likely): write `sorted().reversed()`: 10:47 `((a, b) => b < a)` -> `().reversed()`
+>> type.parameters 11:54 `(a, b) =>`: this lambda has 2 parameters, and the function that is expected here has 1
+>>   fix (likely): use `sorted_with`, which compares two items: 11:43 `sorted(by: ` -> `sorted_with(`
+>> type.parameters 12:54 `(a, b) =>`: this lambda has 2 parameters, and the function that is expected here has 1
+>>   note: `sorted` takes what to sort by from one item, and `sorted_with((a, b) => a.compare(b))` compares two
+>> type.operator 13:59 `-x.day`: a `Date` has no negative, so `-` doesn't work on it
+>>   fix (likely): use `reversed()` after it: 13:59 `-` -> ``, 13:66 `` -> `.reversed()`
+>> type.operator 14:55 `-x.name`: a `string` has no negative, so `-` doesn't work on it
+>>   fix (likely): use `reversed()` after it: 14:55 `-` -> ``, 14:63 `` -> `.reversed()`
+>> type.mismatch 16:65 `a.day > b.day`: this is a `bool`, and an `Order` is expected
+>>   note: `a.compare(b)` gives an `Order`, and `b.compare(a)` the opposite one
+
+## functions inside of functions that change what is around them
+struct Reader { value: string; rows: List<string> }
+extend Reader {
+  mutating func read() {
+    func end() { value = "" }
+    end()
+  }
+}
+func split(text: string) -> List<string> {
+  var rows: List<string> = []
+  var value = ""
+  var count = 0
+  func end_value() { rows.push(value.trim()); value = "" }
+  func one() { count += 1 }
+  func nested() { let more = () => { count += 1 }; more() }
+  func add(mutating to: int) { to += 1 }
+  for c in text.chars() {
+    if c == ',' { end_value() } else { value += "$c" }
+  }
+  let named = () => { rows = [] }
+  add(&count)
+  return rows
+}
+component Page {
+  state n = 0
+  Button("a", on click { func more() { n += 1 }; more() })
+}
+>> syntax.local_function 4:5 `func`: a function inside a function is a value with its own copy of `self`, so it can't change it
+>>   3:17 `read`: `self` belongs to this function
+>>   note: a `mutating func` beside this one can change it
+>> syntax.local_function 12:3 `func`: a function inside a function is a value with its own copy of `rows` and `value`, so it can't change them
+>>   9:7 `rows`: the variable is outside of the function
+>>   10:7 `value`: the variable is outside of the function
+>>   note: a function outside can change them: with a parameter `mutating rows: …` and `&rows` in the call, or as a `mutating func` of a struct that has them as fields
+>> syntax.local_function 13:3 `func`: a function inside a function is a value with its own copy of `count`, so it can't change it
+>>   11:7 `count`: the variable is outside of the function
+>>   note: a function outside can change it: with a parameter `mutating count: …` and `&count` in the call, or as a `mutating func` of a struct that has it as a field
+>> syntax.local_function 14:3 `func`: a function inside a function is a value with its own copy of `count`, so it can't change it
+>>   11:7 `count`: the variable is outside of the function
+>>   note: a function outside can change it: with a parameter `mutating count: …` and `&count` in the call, or as a `mutating func` of a struct that has it as a field
+>> syntax.local_function 15:3 `func`: a function inside a function is a value: `let f = (x) => …`
+>>   note: A value can't have `mutating` parameters: declare the function outside of this one.
+>> syntax.local_function 25:26 `func`: a function inside a function is a value: `let f = (x) => …`
+>>   fix (certain): make it a value: 25:26 `func more() ` -> `let more = () => `
+
+## a list that begins with none
+func a(ids: List<string>, more: List<string?>) -> List<string?> = [none].concat(ids)
+func b(ids: List<string>, more: List<string?>) -> List<string?> = [none].concat(more)
+func c(ids: List<string>, more: List<string?>) -> List<string?> = [none].concat(ids.map(x => x)).concat(more)
+func d(ids: List<string>) -> List<string?> = [none] + ids
+func e(ids: List<string>) -> List<string?> = ids + [none]
+func f(ids: List<int>) -> List<float> = [].concat(ids)
+func g(ids: List<string>) { let all = [none].concat(ids) }
+enum Way { case left; case right }
+func h(ways: List<Way>) -> List<Way>? = [.left].concat(ways)
+component Page {
+  state ids = ["a"]
+  state chosen: string? = none
+  computed choices: List<string?> = [none].concat(ids.map(id => id))
+  Select(options: choices, value: bind chosen, label: "Who", name: id => id ?? "Everybody")
+}
+>> type.mismatch 1:81 `ids`: this is a `List<string>`, and a `List<string?>` is expected
+>>   note: only a value itself is converted, not what is inside of it
+>>   fix (likely): convert each item: 1:81 `ids` -> `ids.map(x => x)`
+>> type.operator 4:46 `[none] + ids`: `+` doesn't work on a `List<string?>`
+>>   fix (likely): use `concat`: 4:46 `[none] + ids` -> `[none].concat(ids.map(x => x))`
+>> type.operator 5:46 `ids + [none]`: `+` doesn't work on a `List<string?>`
+>>   note: `concat` does it, once the first list has a type: `let first: List<string?> = ids.map(x => x)`, and then `first.concat([none])`
+>> type.mismatch 6:51 `ids`: this is a `List<int>`, and a `List<float>` is expected
+>>   note: only a value itself is converted, not what is inside of it
+>>   fix (likely): convert each item: 6:51 `ids` -> `ids.map(x => float(x))`
+>> type.unknown 7:40 `none`: nothing here says which type `none` has
+>>   note: write the type where the value goes, as in `let x: int? = none`
+
+## key paths
+struct Sale { amount: int, name: string }
+func a(xs: List<Sale>) -> List<int> = xs.map(\.amount)
+>> syntax.character 2:46 `\`: `\` has no meaning here
+>>   fix (likely): write `x => x.amount`: 2:46 `\.amount` -> `x => x.amount`

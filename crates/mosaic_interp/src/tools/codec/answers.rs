@@ -214,6 +214,41 @@ fn read_http_failure(json: &Json) -> Option<HttpFailure> {
     })
 }
 
+fn socket(news: &SocketNews) -> Json {
+    match news {
+        SocketNews::Open => list(["open".into()]),
+        SocketNews::Offline => list(["offline".into()]),
+        SocketNews::Refused(status) => list(["refused".into(), u32::from(*status).into()]),
+        SocketNews::Failed(why) => list(["failed".into(), why.as_str().into()]),
+        SocketNews::Impossible(why) => list(["impossible".into(), why.as_str().into()]),
+        SocketNews::Text(text) => list(["text".into(), (&**text).into()]),
+        SocketNews::Bytes(bytes) => list(["bytes".into(), hex(bytes).into()]),
+        SocketNews::Closed(code, why) => list([
+            "closed".into(),
+            u32::from(*code).into(),
+            why.as_str().into(),
+        ]),
+        SocketNews::Done => list(["done".into()]),
+    }
+}
+
+fn read_socket(json: &Json) -> Option<SocketNews> {
+    let (kind, rest) = json.as_arr()?.split_first()?;
+    let number = || rest.first()?.as_i64()?.try_into().ok();
+    Some(match kind.as_str()? {
+        "open" => SocketNews::Open,
+        "offline" => SocketNews::Offline,
+        "refused" => SocketNews::Refused(number()?),
+        "failed" => SocketNews::Failed(string(rest.first()?)?),
+        "impossible" => SocketNews::Impossible(string(rest.first()?)?),
+        "text" => SocketNews::Text(text(rest.first()?)?),
+        "bytes" => SocketNews::Bytes(from_hex(rest.first()?.as_str()?)?),
+        "closed" => SocketNews::Closed(number()?, string(rest.get(1)?)?),
+        "done" => SocketNews::Done,
+        _ => return None,
+    })
+}
+
 fn answer(answer: &Answer) -> Json {
     let one = |kind: &str, value: Json| list([kind.into(), value]);
     match answer {
@@ -272,6 +307,7 @@ fn answer(answer: &Answer) -> Json {
             .into(),
         ),
         Answer::Text(text) => one("text", text.as_deref().into()),
+        Answer::Socket(news) => one("socket", socket(news)),
         Answer::Foreign(done) => one("foreign", result(done, value, trap)),
     }
 }
@@ -327,6 +363,7 @@ fn read_answer(json: &Json) -> Option<Answer> {
             _ => return None,
         }),
         "text" => Answer::Text(text(value)),
+        "socket" => Answer::Socket(read_socket(value)?),
         "foreign" => Answer::Foreign(read_result(value, read_value, read_trap)?),
         _ => return None,
     })

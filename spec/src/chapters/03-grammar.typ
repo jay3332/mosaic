@@ -190,7 +190,7 @@ Modifiers may have any order. `const` is one only if `func` and a name follow, w
 #error-rule("syntax.modifier")[A modifier is written twice, or stands in front of `private`, or `static` or `mutating` stands in front of a function of a module.]
 #error-rule("syntax.visibility")[`private`, or a word like it, stands where it has no meaning: in front of an item, a case of an enum, a member of a trait, of an `extend` with a trait or of a component, or a #nt("Consume"), #nt("Watch") or #nt("Mount") of a service.]
 #error-rule("syntax.missing_body")[A function has no body, although it isn't `intrinsic` and isn't declared in a trait, a service or an extern block.]
-#error-rule("syntax.local_function")[A `func` is declared in a block. A lambda bound with `let` does the same.]
+#error-rule("syntax.local_function")[A `func` is declared in a block. A lambda bound with `let` does the same, unless the function changes variables that are declared outside of it.]
 
 == Types that a program declares <grammar-types-declared>
 
@@ -343,8 +343,8 @@ ExternGiven = <same-line> ("count" ":" Expr | "free" ":" string)
 Kernel      = "kernel" <same-line> name <same-line> Params Result "{"
                 (";" | Annotation* (Reference | Impl | Verify | Keep))* "}"
 Reference   = "reference" Body
-Impl        = "impl" <same-line> name Body
-Verify      = "verify" Expr
+Impl        = "impl" <same-line> (name Body | "gpu")
+Verify      = "verify" Expr (<same-line> "within" Expr)?
 Keep        = "keep" "if" Expr
 ```
 

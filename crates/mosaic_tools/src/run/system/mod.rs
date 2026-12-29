@@ -5,6 +5,7 @@
 
 mod files;
 mod http;
+mod socket;
 mod storage;
 
 use std::cell::RefCell;
@@ -27,9 +28,11 @@ use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
 use mosaic_ir::Program;
 use mosaic_scene::{ImageRef, Picture};
+use mosaic_socket::News;
 
 use self::files::{Done, Watch, Work};
 use self::http::{Call, Reply, UnderWay};
+use self::socket::{Sockets, told};
 use self::storage::Storage;
 
 /// Something that the front end does for the program.
@@ -58,6 +61,7 @@ enum Found {
     File(Done),
     Agreed(bool),
     Scheduled(Scheduled),
+    Socket(News),
     /// Somebody else has changed a file.
     Changed,
     /// The file of a picture, or why there is none, and the run that asked for it.
@@ -171,6 +175,8 @@ pub struct System {
     plans: HashMap<String, Arc<AtomicBool>>,
     /// Those for which the screen stays on.
     awake: HashSet<OperationId>,
+    /// None until the program has one.
+    sockets: Option<Sockets>,
 }
 
 impl std::fmt::Debug for System {
@@ -268,6 +274,7 @@ impl System {
             requests: HashMap::new(),
             plans: HashMap::new(),
             awake: HashSet::new(),
+            sockets: None,
         }
     }
 
@@ -453,6 +460,11 @@ impl Platform for System {
                 self.awake.insert(id);
                 self.desk.wish(Wish::Ask(id, request));
             }
+            Request::Socket(call) => {
+                let sockets = (self.sockets)
+                    .get_or_insert_with(|| Sockets::new(self.to_here.clone(), self.wake.clone()));
+                sockets.start(id, call, &self.agent);
+            }
             Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
             // The program that shows them needs no permission.
             Request::AskToNotify => self.on_thread(Some(id), || Found::Agreed(true)),
@@ -502,6 +514,7 @@ impl Platform for System {
                 Found::Agreed(done) => Answer::Agreed(done),
                 Found::Scheduled(who) => Answer::Scheduled(who),
                 Found::Changed => Answer::Changed,
+                Found::Socket(news) => Answer::Socket(told(news)),
             };
             let Some(id) = id else { continue };
             self.requests.remove(&id);
@@ -517,6 +530,12 @@ impl Platform for System {
         self.watch.cancel(id);
         if self.awake.remove(&id) {
             self.desk.wish(Wish::Sleep(id));
+        }
+    }
+
+    fn close_socket(&mut self, line: i32) {
+        if let Some(sockets) = &mut self.sockets {
+            sockets.close(line);
         }
     }
 

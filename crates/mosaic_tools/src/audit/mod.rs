@@ -24,7 +24,7 @@ use mosaic_syntax::lexer::lex;
 use crate::answer::{Answer, Exit};
 use crate::report::{View, count};
 use crate::stage::Refusal;
-use crate::style::{Style, printable};
+use crate::style::{Style, printable, prose};
 use crate::workspace::Workspace;
 use page::Given;
 pub use page::{Reply, is_ours};
@@ -50,6 +50,8 @@ pub struct Audit<'a> {
     pub not_tried: Vec<String>,
     /// How long all of it took.
     pub time: Duration,
+    /// The names of the [files](Self::files) that were written, for the answer to say so.
+    pub written: Vec<&'static str>,
     /// Open questions count as a problem.
     complete: bool,
     workspace: &'a Workspace,
@@ -176,6 +178,7 @@ pub fn audit<'a>(
         states: ran.states,
         not_tried: ran.not_tried,
         time: start.elapsed(),
+        written: Vec::new(),
         complete,
         workspace,
     })
@@ -484,6 +487,19 @@ impl Audit<'_> {
 impl Answer for Audit<'_> {
     fn text(&self, style: Style) -> String {
         let mut out = self.overview(style);
+        if !self.written.is_empty() {
+            let names: Vec<_> = self.written.iter().map(|name| style.name(name)).collect();
+            let why = match self.written.contains(&PAGE) {
+                true => ". Keep `audit.md` with the code, because people answer in it",
+                false => "",
+            };
+            let _ = writeln!(
+                out,
+                "wrote {} into the package{}",
+                names.join(" and "),
+                prose(why, style)
+            );
+        }
         if self.count(Outcome::Open) > 0 && place(self.workspace).is_some() {
             let _ = writeln!(
                 out,
@@ -495,7 +511,11 @@ impl Answer for Audit<'_> {
     }
 
     fn json(&self) -> Json {
-        self.data(&|span| self.at(span))
+        let mut answer = self.data(&|span| self.at(span));
+        if let Json::Obj(fields) = &mut answer {
+            fields.push(("written".into(), self.written.clone().into()));
+        }
+        answer
     }
 
     fn exit(&self) -> Exit {

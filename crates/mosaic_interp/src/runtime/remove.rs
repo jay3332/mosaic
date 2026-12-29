@@ -86,10 +86,13 @@ impl Runtime {
     ) -> Result<(), Trap> {
         for slot in plan.slots.iter().filter(|slot| slot.leaves) {
             if let SlotValue::Code(part) = &slot.source {
-                // What was true while the view was there may no longer be. If the code stops, the value from before counts.
+                // What was true while the view was there may no longer be. If the code stops, the value from before counts. But whoever looks for
+                // mistakes of the checker has to hear of one here too.
                 let value = match self.run_part(part, scope, root) {
                     Ok(value) => value,
-                    Err(trap) if trap.code() == Code::Interrupted => return Err(trap),
+                    Err(trap) if matches!(trap.code(), Code::Interrupted | Code::Unsupported) => {
+                        return Err(trap);
+                    }
                     Err(_) => continue,
                 };
                 self.set_slot(window, node, layer, slot, &value, scope)?;

@@ -794,6 +794,19 @@ pub struct Op {
     _private: [u8; 0],
 }
 
+/// `mos_socket_news`
+#[repr(C)]
+pub struct SocketNews {
+    /// Open, offline, refused, failed, impossible, text, bytes, closed.
+    pub what: u8,
+    /// The status of a server that refuses, or why it has closed.
+    pub code: i32,
+    /// A message, or why something isn't possible.
+    pub text: TextRef,
+    /// A message.
+    pub data: *mut List<u8>,
+}
+
 /// `mos_request`
 #[repr(C)]
 pub struct Request {

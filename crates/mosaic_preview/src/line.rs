@@ -421,6 +421,10 @@ impl Platform for AtPrompt {
         self.system.cancel(id);
     }
 
+    fn close_socket(&mut self, line: i32) {
+        self.system.close_socket(line);
+    }
+
     fn stored(&mut self, key: &str) -> Option<Str> {
         self.system.stored(key)
     }

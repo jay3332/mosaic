@@ -1,6 +1,6 @@
 # Somebody new
-Status: working
-Updated: 2026-12-25 15:45 UTC
+Status: ready
+Updated: 2026-12-29 19:17 UTC
 Paths: the report, docs/guide, skills, crates/mosaic_tools/src/docs, messages of the checker
 
 ## Done
@@ -46,7 +46,7 @@ What the fifth to eighth met, tried again with the command of 8d041192:
 From the list above, corrected later by the seventh machine: 1 and 6, and of 10 `stopwatch`, `game loop` and folders (`(await files.list(path)) is .ok`). `url encode` and `query string` come with `Url` and `http.get(query: …)` of `library-4`. The home folder and arguments of the command line don't exist yet (`docs/design/additions.md`, 20). 11 is a question for the library: `user.value` keeps the last result while it loads again, and nothing keeps the last failure.
 
 ## How it was tested
-On the ninth machine, in folders without the repository. The tests for what is corrected here pass in run 51755654553, whose other failures are those of the shared branch.
+On the ninth machine, in folders without the repository. The tests for what is corrected here pass in run 51755654553, whose other failures are those of the shared branch. *Whole* 52589357239 on b0ad8b5a3 passes in 14 of 15 parts. The failure in the last one, `case20` of `workers.rs`, was there before.
 
 ## For others
 - For `messages-4`, each tried with `mosaic check`: `func late(a: Instant, b: Instant) -> bool = a >= b` should name `a.since(b) >= 0s`; `[none] + Status.cases` for a `List<Status?>` should say that a list has no `+`; `k.key` on a `Key` should name `is`, and `Date(2026, 1, 1).plus(days: 3)` should name `plus_days(3)`.
