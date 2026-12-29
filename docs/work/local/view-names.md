@@ -1,7 +1,7 @@
 # A `let` of a view keeps what the views were updated with last
 
 Status: ready
-Updated: 2026-12-29 00:47 UTC
+Updated: 2026-12-29 17:05 UTC
 Paths: `spec/src/chapters/{05,14}-*.typ`, `docs/design/{language,runtime}.md`, `crates/mosaic_ir/src/{text,view}.rs`, `crates/mosaic_ir/src/opt`, `crates/mosaic_interp/src/{plan,runtime}`, `crates/mosaic_js/src/code/view`, `crates/mosaic_c/src/views`, `crates/mosaic_prove/src/{exec,states}`, `crates/mosaic_fuzz/src/{eval,machine}`
 
 By the ninth machine, on top of [after-pass](after-pass.md) and then of `local/both-next`. `if left < 10 { let few: Small = left; Button(on click => { left = 100; said = few }) }` gave `said` a 100, though `Small` is an `int where self < 10`: `few` was computed again when the handler read it. This was the way `view_names` of `tests/facts/open.txt`, which is empty now.
@@ -36,7 +36,8 @@ On GitHub, for Linux. `local/both-next` was taken in between the runs, so they h
 - `mosaic_fuzz`: 52392466990 on `cd0afb68f`, all tests pass, with an empty `open.txt`. Clippy complains about three lines that aren't from this branch: `make/belong.rs:442`, `make/ui.rs:671` and `print/items.rs:249`.
 - `mosaic_ir mosaic_interp mosaic_js`: 52407429880 on `87f92c66a`. All of `mosaic_ir` and `mosaic_interp` pass. In `mosaic_js`, `test_blocks` and `test_blocks_in_node` stopped in one test of `view_lets.mos`, where a `let` that no view looked at divided by 0. That is the open difference `values_that_nobody_needs` of `crates/mosaic_js/tests/views.rs`. The test is in `unread_lets.mos` now, which pages don't run yet.
 - The newest code, `1cf7668fc`: `mosaic_ir mosaic_interp mosaic_js mosaic_c` in 52413182531, everything passes, Clippy too. `view_lets.mos` runs there in the interpreter, in Chromium, in Node and as a native program, and `unread_lets.mos` in the interpreter and natively.
-- The command: 52400356610 on `87f92c66a`.
+- The second part, `e463a69d7`: `mosaic_ir mosaic_interp mosaic_js mosaic_c` in 52485739983, everything passes, Clippy too. `unread_lets.mos` and `values_that_nobody_needs` run on pages there. The two runs before found a name that was twice in the runtime, `let`s in the items of a `for` that native programs computed too early, and a function of C without a name.
+- The command: 52400356610 on `87f92c66a`, and 52487100996 on `e463a69d7`, without `mosaic-fuzz`.
 
 With the command and `mosaic-fuzz` of that last build:
 
@@ -50,11 +51,36 @@ With the first build of this branch, 52363087338, before `local/both-next` came 
 - All programs in `examples`, `examples/apps` and `examples/ports` that have tests pass them.
 - The prover shows that `said` stays below 11 after a handler sets `left` to 20 and then reads `few`. The one from before refutes it. `checkout.mos` and `invite_row.mos` are proved as before.
 
+With the command of `e463a69d7`:
+
+- 82 random programs with an interface, `mosaic-fuzz show ui 90000` to `90081`, written by the `mosaic-fuzz` of `dd12a6ab6`: 69 pass their test. The other 13 stop, all with the same error as with the command of `local/both-next`. The page of each is built. For 11 of them, the page for development calls `whenAsked`.
+- `mosaic-fuzz run ui --from 95000 --count 120`, all of it `dd12a6ab6`: no finding.
+- Releases for the web of 33 examples, compared with 52486301867, a build of `local/both-next` without this part but with 41 newer commits. 10 scripts have the same size, and 11 are 175 to 182 bytes smaller, which must come from those commits. The other 12, in bytes before compression and with gzip:
+
+| Program | Before | After | Difference |
+|---|---|---|---|
+| `darkroom` | 57,960 / 24,207 | 52,859 / 22,316 | -5,101 / -1,891 |
+| `dashboard` | 95,083 / 38,099 | 94,872 / 38,032 | -211 / -67 |
+| `player` | 125,228 / 51,298 | 125,060 / 51,240 | -168 / -58 |
+| `sheet` | 77,139 / 32,568 | 77,211 / 32,597 | +72 / +29 |
+| `compass` | 194,044 / 69,246 | 193,980 / 69,260 | -64 / +14 |
+| `drawing_board` | 347,955 / 121,953 | 348,060 / 121,943 | +105 / -10 |
+| `glow` | 127,774 / 49,155 | 127,987 / 49,191 | +213 / +36 |
+| `jless` | 111,998 / 43,609 | 112,134 / 43,608 | +136 / -1 |
+| `orca` | 69,450 / 27,417 | 69,587 / 27,404 | +137 / -13 |
+| `piano_roll` | 276,938 / 100,364 | 276,894 / 100,316 | -44 / -48 |
+| `puzzles` | 255,393 / 82,682 | 255,474 / 82,720 | +81 / +38 |
+| `uptime` | 470,649 / 151,921 | 470,520 / 151,918 | -129 / -3 |
+
+If the newer commits take the same 179 bytes from these too, the waiting `let`s cost most in `glow`: 392 bytes, 0.3 % of its script. `whenAsked` itself is in `compass`, `drawing_board`, `glow`, `puzzles`, `sheet` and `uptime`. Why `darkroom` is so much smaller wasn't looked at.
+
 **Not confirmed**:
 
 - The specification wasn't built.
 - `mosaic_check` was tested in 52367628648 only. What failed there came with `local/both-next` and was repaired there.
-- The command wasn't built again after `87f92c66a`, so the random programs didn't run with what came in later, among it carrying.
+- `mosaic-fuzz` of `e463a69d7` wasn't made, and random programs didn't run in a browser, in Node or natively: only the interpreter ran them. Those that ran on pages and natively are the ones in the tests of the four crates. The tests of `mosaic_fuzz` and `mosaic_prove` didn't run with the second part, though `mosaic_ir::stops` changed.
+- The sizes have no build of exactly the same commit without this part, and the table of modules in `crates/mosaic_js/runtime/README.md` wasn't measured again. The speed wasn't measured. The size of native programs neither.
+- What came to `local/both-next` after `13ba96f8c`, among it carrying on pages, wasn't tested together with this part.
 
 ## Questions
 
