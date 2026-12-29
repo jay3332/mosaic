@@ -108,6 +108,9 @@ pub(super) fn arguments(data: &EventData) -> Vec<Value> {
             Value::Str(Str::default()),
             case(ScrollAlign::Nearest as u8),
         ]),
+        EventData::Pull { distance, let_go } => {
+            Value::structure([Value::Float(f64::from(*distance)), Value::Bool(*let_go)])
+        }
         EventData::Drop(items) => {
             Value::List(items.iter().map(drop_item).collect::<Vec<_>>().into())
         }

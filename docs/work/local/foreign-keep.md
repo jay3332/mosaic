@@ -1,6 +1,6 @@
 # What C keeps, calls and is told
-Status: working
-Updated: 2026-12-28 13:06 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: crates/mosaic_c/src/code/externs, crates/mosaic_c/runtime (`foreign.c`, `foreign.h`, `mosaic.h`), crates/mosaic_check/src/externs, crates/mosaic_syntax, crates/mosaic_ir (`Opaque`, `ExternFunc`), crates/mosaic_rt/src/foreign.rs, spec/src/chapters/18-interop.typ
 
 Step 10 of `docs/design/cores.md`, on top of `local/both`. **Apart from `mosaic_syntax`, no Rust in it has been compiled yet**, and none of the tests in Rust has run.
@@ -24,6 +24,8 @@ What the design doesn't say, or says in another way:
 - All lists of one function for C have the same type of count, and at most 256 types of a function are compared with the header.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 - `cargo check -p mosaic_syntax --tests` passes, `spec/check_grammar.py` finds no problems.
 - `runtime/tests/foreign.c` is new and passes with all builds of gcc, and with its address, undefined and thread sanitizers. `ownership`, `tasks`, `turns`, `threads`, `order` and `stops` pass with `gcc -O1`. No other compiler was there, so clang, wasm and MSVC are untested.

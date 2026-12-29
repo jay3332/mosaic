@@ -328,7 +328,7 @@ impl Scene {
         self.update_pressed();
         self.end_drag(&press, DragPhase::Ended, host);
         self.deliver(host);
-        self.let_go(&press, press.track.velocity(now.time));
+        self.let_go(&press, press.track.velocity(now.time), false);
         if !press.is_claimed() && !press.long && press.is_primary() {
             if !press.puts_down {
                 self.tap(&press, host);
@@ -379,7 +379,7 @@ impl Scene {
         self.deliver(host);
         self.end_drag(&press, DragPhase::Cancelled, host);
         self.update_pressed();
-        self.let_go(&press, Point::default());
+        self.let_go(&press, Point::default(), true);
         self.update_hover(press.now.time);
     }
 
@@ -404,13 +404,13 @@ impl Scene {
                 self.raise(ix, EventId::Drag, data);
             }
             self.update_pressed();
-            self.let_go(&press, Point::default());
+            self.let_go(&press, Point::default(), true);
             self.update_hover(press.now.time);
         }
     }
 
     /// What isn't about events when a press is over.
-    fn let_go(&mut self, press: &Press, velocity: Point) {
+    fn let_go(&mut self, press: &Press, velocity: Point, is_cancelled: bool) {
         if let Some(ix) = press.text.and_then(|id| self.nodes.find(id)) {
             edit::release(self, ix);
         }
@@ -431,7 +431,7 @@ impl Scene {
             {
                 let velocity = if moved { velocity } else { Point::default() };
                 let velocity = self.turned_back(ix, velocity);
-                self.let_scroll_go(ix, minus(Point::default(), velocity));
+                self.let_scroll_go(ix, minus(Point::default(), velocity), is_cancelled);
             }
         }
     }
@@ -611,7 +611,9 @@ impl Scene {
             if press.text == Some(id) {
                 return Some(Claim::Text(id));
             }
-            let scrolls = self.can_scroll(ix, along) || edit::can_scroll(self, ix, along);
+            let scrolls = self.can_scroll(ix, along)
+                || self.can_pull(ix, along)
+                || edit::can_scroll(self, ix, along);
             (press.is_touch() && scrolls).then_some(Claim::Scroll(id))
         });
         if let Some(claim) = claim {

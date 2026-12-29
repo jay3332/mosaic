@@ -665,3 +665,42 @@ fn space_follows_no_link() {
         assert_eq!(stage.log(), [name]);
     }
 }
+
+/// A finger that starts at the top pulls a scroll that somebody listens to, also if there is nothing to scroll.
+#[test]
+fn tells_how_far_it_is_pulled() {
+    let told = |stage: &mut Stage| -> Vec<(f32, bool)> {
+        let calls = stage.world.host.take().into_iter();
+        calls
+            .filter_map(|call| match call {
+                Call::Event(_, EventId::Pull, EventData::Pull { distance, let_go }) => {
+                    Some((distance.round(), let_go))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    for height in [50.0, 1000.0] {
+        let list = scroll(Axis::Vertical, block(100.0, height, RED)).on(EventId::Pull);
+        let mut stage = Stage::new(list);
+        stage.finger(1, Down, 10.0, 10.0);
+        stage.finger(1, Move, 10.0, 12.0);
+        assert_eq!(told(&mut stage), []);
+        stage.finger(1, Move, 10.0, 70.0);
+        let far = told(&mut stage);
+        assert!(matches!(far[..], [(20.0..40.0, false)]), "{far:?}");
+        // Back to where it began to move.
+        stage.finger(1, Move, 10.0, 20.0);
+        assert_eq!(told(&mut stage), [(0.0, false)]);
+        stage.finger(1, Move, 10.0, 70.0);
+        stage.finger(1, Up, 10.0, 70.0);
+        assert_eq!(told(&mut stage), [(far[0].0, false), (far[0].0, true)]);
+        // It goes back without a word.
+        (0..200).for_each(|_| _ = stage.check());
+        assert_eq!(told(&mut stage), []);
+        stage.finger(2, Down, 10.0, 10.0);
+        stage.finger(2, Move, 10.0, 70.0);
+        stage.finger(2, crate::PointerAction::Cancel, 10.0, 70.0);
+        assert_eq!(told(&mut stage), [(far[0].0, false), (0.0, true)]);
+    }
+}

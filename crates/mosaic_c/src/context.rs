@@ -114,6 +114,9 @@ pub enum Param {
     Given,
     /// A pointer to a variable that the function changes.
     Changed,
+    /// Two parameters in C: the first item of a list and how many there are. The function only looks at them, so a part of a list needs no
+    /// copy. See `lent.rs`.
+    Part,
 }
 
 /// The program and what is known about it.
@@ -315,6 +318,7 @@ impl<'p> Cx<'p> {
             &layouts,
             &services,
             &options.exports,
+            options.develop,
         );
         let wrappers = function::wrappers(program, &analysis);
         let circles = Circles::of(program, &layouts, &services);

@@ -49,6 +49,7 @@ fn survives_reading_and_writing() {
         for file in [
             "value.node.mjs",
             "ownership.node.mjs",
+            "pieces.node.mjs",
             "check.js",
             "reference.json",
         ] {
@@ -67,6 +68,7 @@ fn survives_reading_and_writing() {
             "import { runTests } from './tests/check.js';\n\
              await import('./tests/value.node.mjs');\n\
              await import('./tests/ownership.node.mjs');\n\
+             await import('./tests/pieces.node.mjs');\n\
              const { n, failed } = await runTests();\n\
              if (failed.length || n < 20) { console.log(n, failed.join('\\n')); process.exit(1) }\n\
              console.log(n, 'tests');",

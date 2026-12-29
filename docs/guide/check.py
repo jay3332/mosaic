@@ -51,7 +51,7 @@ class Program:
             path = Path(folder, name or "main.mos")
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        # A chapter only shows it when it says something about it.
+        # Where a chapter shows only the sources, the package is one that says nothing special.
         if self.is_package and "mosaic.toml" not in self.files:
             Path(folder, "mosaic.toml").write_text('name = "guide"\nversion = "1.0.0"\n', encoding="utf-8")
         return Path(folder) if self.is_package else Path(folder, "main.mos")
