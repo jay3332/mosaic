@@ -12,13 +12,85 @@ pub(super) enum Base {
     List,
     /// A `Stock`, by its field `left`.
     Stock,
+    /// A `List<Tab>`, by its count. A `Tab` has a function.
+    Tabs,
+    /// A `string`, by its count.
+    Text,
+    Px,
+    /// A `Duration` in milliseconds.
+    Time,
+    /// A `float32`.
+    Thin,
+    /// A `uint8`.
+    Byte,
+    /// An `int64`.
+    Big,
 }
 
 impl Base {
-    /// A number as it is written. For a `float` they count halves, and for a `char` they are codes.
+    /// Its name as a part of other names.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Int => "Int",
+            Self::Float => "Float",
+            Self::Char => "Char",
+            Self::List => "List",
+            Self::Stock => "Stock",
+            Self::Tabs => "Tabs",
+            Self::Text => "Text",
+            Self::Px => "Px",
+            Self::Time => "Time",
+            Self::Thin => "Thin",
+            Self::Byte => "Byte",
+            Self::Big => "Big",
+        }
+    }
+
+    /// Whether a refinement type of it is about a count.
+    pub fn is_counted(self) -> bool {
+        matches!(self, Self::List | Self::Tabs | Self::Text)
+    }
+
+    /// Whether a value can be none, so that the opposite of a condition says less.
+    pub fn can_be_none(self) -> bool {
+        matches!(self, Self::Float | Self::Px | Self::Time | Self::Thin)
+    }
+
+    /// A value made of an `int`, for all that a condition compares itself.
+    pub fn made_of(self, n: &str) -> String {
+        match self {
+            Self::Float => format!("real({n})"),
+            Self::Char => format!("letter({n})"),
+            Self::Px => format!("wide({n})"),
+            Self::Time => format!("long({n})"),
+            Self::Thin => format!("thin({n})"),
+            Self::Byte => format!("byte({n})"),
+            Self::Big => format!("big({n})"),
+            _ => n.to_string(),
+        }
+    }
+
+    /// A value that is none, for those that have one.
+    pub fn none(self) -> &'static str {
+        match self {
+            Self::Px => "1px * (real(0) / real(0))",
+            Self::Time => "1ms * (real(0) / real(0))",
+            Self::Thin => "thin(0) / thin(0)",
+            _ => "real(0) / real(0)",
+        }
+    }
+
+    /// Whether its numbers can stand in the pattern of a `match`.
+    pub fn is_matched(self) -> bool {
+        !self.is_counted() && self != Self::Stock
+    }
+
+    /// A number as it is written. For a `float` or `float32` they count halves, and for a `char` they are codes.
     pub fn literal(self, n: i64) -> String {
         match self {
-            Self::Float => format!("{:?}", n as f64 / 2.0),
+            Self::Float | Self::Thin => format!("{:?}", n as f64 / 2.0),
+            Self::Px => format!("{n}px"),
+            Self::Time => format!("{n}ms"),
             Self::Char => format!("{:?}", char::from_u32(n as u32).unwrap_or('?')),
             _ => n.to_string(),
         }
@@ -39,7 +111,7 @@ impl Refined {
     pub fn random(rng: &mut Rng, base: Base) -> Self {
         let code = |c| Some(i64::from(u32::from(c)));
         let (first, last) = match base {
-            Base::Int | Base::Stock => *rng.pick(&[
+            Base::Int | Base::Stock | Base::Px | Base::Big => *rng.pick(&[
                 (None, Some(9)),
                 (Some(0), Some(9)),
                 (Some(1), None),
@@ -48,7 +120,7 @@ impl Refined {
                 (Some(1), Some(1)),
                 (None, Some(-1)),
             ]),
-            Base::Float => *rng.pick(&[
+            Base::Float | Base::Thin => *rng.pick(&[
                 (Some(0), Some(2)),
                 (None, Some(9)),
                 (Some(0), None),
@@ -58,6 +130,15 @@ impl Refined {
                 *rng.pick(&[(code('a'), code('z')), (None, code('m')), (code('b'), None)])
             }
             Base::List => *rng.pick(&[(Some(1), None), (Some(1), Some(3)), (Some(2), None)]),
+            Base::Tabs | Base::Text => {
+                *rng.pick(&[(Some(1), None), (Some(1), Some(3)), (None, Some(3))])
+            }
+            Base::Time | Base::Byte => *rng.pick(&[
+                (None, Some(9)),
+                (Some(1), None),
+                (Some(1), Some(9)),
+                (Some(2), Some(5)),
+            ]),
         };
         Self {
             base,
@@ -75,13 +156,20 @@ impl Refined {
             Base::Char => "char",
             Base::List => "List<int>",
             Base::Stock => "Stock",
+            Base::Tabs => "List<Tab>",
+            Base::Text => "string",
+            Base::Px => "px",
+            Base::Time => "Duration",
+            Base::Thin => "float32",
+            Base::Byte => "uint8",
+            Base::Big => "int64",
         }
     }
 
     /// What the condition compares, for a value that is written like this.
     pub fn subject(self, value: &str) -> String {
         match self.base {
-            Base::List => format!("{value}.count"),
+            _ if self.base.is_counted() => format!("{value}.count"),
             Base::Stock => format!("{value}.left"),
             _ => value.to_string(),
         }
@@ -131,20 +219,23 @@ impl Refined {
         let away = match self.base {
             _ if rng.chance(40) => 1,
             Base::Char => rng.range(5, 20),
-            Base::List => rng.range(1, 6),
+            _ if self.base.is_counted() => rng.range(1, 6),
             _ => 90,
         };
-        match (self.first, self.last) {
+        let n = match (self.first, self.last) {
             (Some(first), Some(last)) if rng.chance(50) => (first - away).min(last - away),
             (_, Some(last)) => last + away,
             (first, None) => first.unwrap_or(0) - away,
-        }
+        };
+        if self.base == Base::Byte { n.max(0) } else { n }
     }
 
     /// A value of the base whose condition is about this number.
     pub fn value(self, n: i64) -> String {
         match self.base {
             Base::List => format!("[{}]", vec!["1"; n.max(0) as usize].join(", ")),
+            Base::Tabs => format!("[{}]", vec!["tab(1)"; n.max(0) as usize].join(", ")),
+            Base::Text => format!("{:?}", "x".repeat(n.max(0) as usize)),
             Base::Stock => format!("Stock({n}, [1, {n}], 0.5, 'c', Inner({n}))"),
             _ => self.literal(n),
         }
@@ -177,6 +268,14 @@ pub(super) enum Kind {
     Map,
     /// A struct with a field, a list and a map of refinement types.
     Safe,
+    /// A list of structs with a function.
+    Tabs,
+    Text,
+    Px,
+    Time,
+    Thin,
+    Byte,
+    Big,
 }
 
 impl Kind {
@@ -191,6 +290,13 @@ impl Kind {
             Self::Tuple => "pair",
             Self::Map => "map",
             Self::Safe => "safe",
+            Self::Tabs => "tabs",
+            Self::Text => "s",
+            Self::Px => "w",
+            Self::Time => "t",
+            Self::Thin => "y",
+            Self::Byte => "u",
+            Self::Big => "g",
         }
     }
 
@@ -204,6 +310,13 @@ impl Kind {
             Self::Tuple => "(int, float)",
             Self::Map => "Map<string, int>",
             Self::Safe => "Safe",
+            Self::Tabs => "List<Tab>",
+            Self::Text => "string",
+            Self::Px => "px",
+            Self::Time => "Duration",
+            Self::Thin => "float32",
+            Self::Byte => "uint8",
+            Self::Big => "int64",
         }
     }
 
@@ -223,6 +336,13 @@ impl Kind {
             Self::Safe => format!(
                 "Safe(Digit.clamp({one}), [Share.clamp(real({two}))], [\"a\": Small.clamp(letter({one}))])"
             ),
+            Self::Tabs => format!("tabs_of({one})"),
+            Self::Text => format!("word({one})"),
+            Self::Px => Base::Px.made_of(one),
+            Self::Time => Base::Time.made_of(one),
+            Self::Thin => Base::Thin.made_of(one),
+            Self::Byte => Base::Byte.made_of(one),
+            Self::Big => Base::Big.made_of(one),
         }
     }
 
@@ -246,6 +366,13 @@ impl Kind {
             Self::Tuple => &[(".0", Self::Int), (".1", Self::Float)],
             Self::Map => &[("", Self::Map)],
             Self::Safe => &[("", Self::Safe)],
+            Self::Tabs => &[("", Self::Tabs)],
+            Self::Text => &[("", Self::Text)],
+            Self::Px => &[("", Self::Px)],
+            Self::Time => &[("", Self::Time)],
+            Self::Thin => &[("", Self::Thin)],
+            Self::Byte => &[("", Self::Byte)],
+            Self::Big => &[("", Self::Big)],
         }
     }
 }
@@ -270,6 +397,16 @@ pub(super) struct Var {
     pub changes: u32,
 }
 
+/// What stands before the state of a service in a component that uses it.
+pub(super) const DEPOT: &str = "depot.";
+
+impl Var {
+    /// Its name where it is declared.
+    pub fn plain(&self) -> &str {
+        self.name.strip_prefix(DEPOT).unwrap_or(&self.name)
+    }
+}
+
 /// An expression that reads variables, and maybe can be assigned to.
 #[derive(Clone, Debug)]
 pub(super) struct Place {
@@ -283,10 +420,14 @@ pub(super) struct Place {
     /// Whether an assignment to it can change where it is.
     pub is_own_index: bool,
     pub is_function_value: bool,
+    /// Whether somebody else calls that function value.
+    pub is_handed_on: bool,
     /// For the checker of today it may read any state.
     pub is_computed: bool,
     /// Whether the checker sees that it is the same value twice.
     pub is_same: bool,
+    /// Whether it may not see that, though the value is the same. Then the program doesn't count on it.
+    pub is_unsure: bool,
     /// A call of another function with the same name.
     pub twin: Option<String>,
 }
@@ -301,8 +442,10 @@ impl Place {
             is_target: true,
             is_own_index: false,
             is_function_value: false,
+            is_handed_on: false,
             is_computed: false,
             is_same: true,
+            is_unsure: false,
             twin: None,
         }
     }
@@ -329,6 +472,11 @@ pub(super) fn read(rng: &mut Rng, vars: &[Var], var: usize) -> Place {
     let own = |text: String| Place {
         is_own_index: true,
         ..place(&text, Base::Int)
+    };
+    // A generic function doesn't know what is in the list. If there may be a function in it, the checker takes it for one that is called.
+    let count_of = |is_unsure| Place {
+        is_unsure,
+        ..count("").read_by(|name| format!("count_of({name})"))
     };
     match vars[var].kind {
         Kind::Int | Kind::Index => place("", Base::Int),
@@ -369,13 +517,26 @@ pub(super) fn read(rng: &mut Rng, vars: &[Var], var: usize) -> Place {
             7 => place("", Base::Stock),
             _ => own(format!(".rows[{name}.rows[0]]")),
         },
+        Kind::Px => place("", Base::Px),
+        Kind::Time => place("", Base::Time),
+        Kind::Thin => place("", Base::Thin),
+        Kind::Byte => place("", Base::Byte),
+        Kind::Big => place("", Base::Big),
+        Kind::Text if rng.chance(50) => count(".count"),
+        Kind::Text => place("", Base::Text),
+        Kind::Tabs => match rng.weighted([4, 3, 3]) {
+            0 => count(".count"),
+            1 => place("", Base::Tabs),
+            _ => count_of(true),
+        },
         Kind::List => {
             let index = vars.iter().position(|var| var.kind == Kind::Index);
-            match (rng.weighted([6, 2, 4, 3, 2, 4]), index) {
+            match (rng.weighted([6, 2, 4, 3, 2, 4, 2]), index) {
                 (1, _) => place(&format!("[{name}.count - 1]"), Base::Int),
                 (2, _) => own(format!("[{name}[0]]")),
                 (3, _) => count(".count"),
                 (4, _) => place("", Base::List),
+                (6, _) => count_of(false),
                 (5, Some(index)) => Place {
                     vars: vec![var, index],
                     ..place(&format!("[{}]", vars[index].name), Base::Int)

@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 17:14 UTC
+Updated: 2026-12-29 19:32 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -97,6 +97,11 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **Begun here** (17:00 UTC, 29 December): `local/json-rest`, item 167: a field of a struct that keeps what JSON has besides the other fields, so that a program which changes a file of another one loses nothing. It touches the reading and writing of JSON in `mosaic_ir`, `mosaic_interp`, `mosaic_js` and `mosaic_c`, and leaves `http`, `files` and `socket` alone.
 - **No native program could start in a page since 25 December** (17:20 UTC): `web/mosaic.js` of `mosaic_rt` wrote six numbers into room for five, and that throws. Repaired in `both-next`, with a test in `layout.rs` that compares both sides without a browser. Your part, but it was one digit. `tests/web.mjs` would have shown it and is only run by hand, so nothing says whether anything else there is broken. I put it into a workflow when my branches are in, unless you would rather do it.
 - **`view-names` is in `both-next`** with Try 52485739983.
+- **In `both-next` now** (18:50 UTC, 29 December): `newcomer` with `newcomer-tools`, `newcomer-checker`, `solver-review` and `more-facts`, `list-counts`, `refresh` (`PullToRefresh` on your `on pull`), and your state c88a6ed08. Tries 52578034979, 52581228839 and 52586050611; what they found is repaired. *Whole* on `both-next` starts next, so please don't start one until it has ended.
+- **For your random programs:** `pure` 951541 and 971362 (lists with the right count that were refused) should pass now. Please try them again.
+- **From your *Whole* 52568968320:** `case20` of `workers.rs` computes the right thing, but in the page and not in a worker. e0c914dc7 looks like the repair, so I leave it to you.
+- ***Whole* 52589357239 on `both-next` (b0ad8b5a3) passes in 14 of 15 parts** (19:16 UTC). Only `case20` of `workers.rs` is left, which is yours. So this is a good state to take in, and *Whole* is free again.
+- **Begun here** (19:35 UTC, 29 December): `local/examples-audit`: what `mosaic audit` finds in `examples` and `ports`: contrast, focus rings, narrow windows, words that break with large text. It changes only these programs and their pictures, and reports what belongs in the library.
 - **`carry` is in `both-next` now**, tested with 52453584543 and 52456636678, and your state of c9e3a14be with it. `MOS_INTERFACE` is 32, so the C interface may change again. Conflicts were only in lists. Pages keep their parts in 128 bits now: there are 63, and 64 was the end. Please take this in before your next *Whole*: it is the first one with `carry` and yours together, and nothing has tested the two of them yet.
 - **Begun here on 29 December, 05:50 UTC:** `local/announce`: a function that says a text to a screen reader, full screen, keeping the screen awake, and notifications at a time (16, 17 and 5 of *What is still missing*). It goes through `mosaic_shell`, `mosaic_rt` and the runtime of pages, with number 37 of the interface.
 - ***Whole* 52447904835 passed in all its parts** on deb91a294, thank you. 42 reports of mine are ready with its number, and `local/both` is at that commit. What came to `joined` after it (`pulled`, pieces of works, the page tests) I take in as soon as `carry` is merged, which waits for its last two runs.

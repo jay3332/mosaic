@@ -139,9 +139,32 @@ struct Details {
     code: Code,
     message: String,
     span: Option<Span>,
+    callers: Vec<Span>,
+    shown: Vec<Span>,
     turn: Option<String>,
     sides: Option<[String; 2]>,
     items: Option<Items>,
+    asked: Option<Asked>,
+}
+
+/// The call that gave the wrong answer in an `expect`, such as `text.contains(part)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Asked {
+    /// The name of the function in its type: `contains`.
+    pub func: String,
+    /// What it was given, the value before the dot first. What nobody can read, such as a view, isn't here.
+    pub given: Vec<Given>,
+}
+
+/// A value that a call was given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Given {
+    /// Where it is written.
+    pub span: Span,
+    /// As it would be written in the program.
+    pub value: String,
+    /// It is written like this in the program.
+    pub is_constant: bool,
 }
 
 /// For which items something isn't true.
@@ -209,9 +232,12 @@ impl Trap {
             code,
             message: message.into(),
             span: None,
+            callers: Vec::new(),
+            shown: Vec::new(),
             turn: None,
             sides: None,
             items: None,
+            asked: None,
         }))
     }
 
@@ -251,6 +277,23 @@ impl Trap {
         self.0.span
     }
 
+    /// Where that was called, the innermost call first, and then where the components are called that it happened in. Each place is there once.
+    pub fn callers(&self) -> impl Iterator<Item = Span> {
+        self.0.callers.iter().chain(&self.0.shown).copied()
+    }
+
+    /// Where to look for the mistake: the innermost place for which `is_own` holds, as the library does only what it is told. If that isn't
+    /// where it happened, that place comes second. Without an own place, there is only the one where it happened.
+    pub fn places(&self, is_own: impl Fn(Span) -> bool) -> Option<(Span, Option<Span>)> {
+        let is_known = |span: &Span| *span != Span::default();
+        let inside = self.span().filter(is_known);
+        let mut all = inside.into_iter().chain(self.callers());
+        match all.find(|span| is_known(span) && is_own(*span)) {
+            Some(own) => Some((own, inside.filter(|span| *span != own))),
+            None => Some((inside?, None)),
+        }
+    }
+
     /// The cause of the turn in which it happened, such as `click`.
     pub fn turn(&self) -> Option<&str> {
         self.0.turn.as_deref()
@@ -264,6 +307,17 @@ impl Trap {
     /// The items for which it wasn't true, if it was said about items.
     pub fn items(&self) -> Option<&Items> {
         self.0.items.as_ref()
+    }
+
+    /// The call that gave the wrong answer, if the test is one.
+    pub fn asked(&self) -> Option<&Asked> {
+        self.0.asked.as_ref()
+    }
+
+    /// The same with the call that gave the wrong answer.
+    pub(crate) fn with_asked(mut self, asked: Asked) -> Self {
+        self.0.asked = Some(asked);
+        self
     }
 
     /// The same with the sides of a comparison.
@@ -289,17 +343,39 @@ impl Trap {
         self
     }
 
-    /// Says where it happened, unless something further inside has said so.
+    /// Says where it happened. If something further inside has said so, that was called here.
     #[must_use]
     pub fn at(mut self, span: Span) -> Self {
-        self.0.span.get_or_insert(span);
+        match self.0.span {
+            None => self.0.span = Some(span),
+            Some(_) => self.called_at(span),
+        }
         self
+    }
+
+    /// Says where the code was called in which it happened.
+    pub(crate) fn called_at(&mut self, span: Span) {
+        // Calls inside each other come from the same few places, however many they are.
+        if self.0.span != Some(span) && !self.0.callers.contains(&span) {
+            self.0.callers.push(span);
+        }
+    }
+
+    /// Says where the component of the code is called, and the one around it, unless something further inside has said so.
+    pub(crate) fn shown_at(&mut self, places: impl FnOnce() -> Vec<Span>) {
+        if self.0.shown.is_empty() {
+            self.0.shown = places();
+        }
     }
 
     /// Says in which turn it happened, unless that is known.
     #[must_use]
     pub fn in_turn(mut self, cause: impl FnOnce() -> String) -> Self {
         self.0.turn.get_or_insert_with(cause);
+        // Whoever began the turn is further away than the components in it.
+        for span in std::mem::take(&mut self.0.shown) {
+            self.called_at(span);
+        }
         self
     }
 }

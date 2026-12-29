@@ -1,7 +1,7 @@
 //! `+` between lists, which have none: `concat` puts two of them together, and `append` adds one to a place.
 
 use mosaic_base::{Diagnostic, FixStatus, Span};
-use mosaic_ir::{Ty, TyId};
+use mosaic_ir::{Expr, Ty, TyId};
 use mosaic_syntax::ast;
 
 use super::{Body, Want};
@@ -19,7 +19,41 @@ fn items_of(e: &ast::Expr) -> Option<&[ast::Expr]> {
     }
 }
 
+/// The list at the start of `[none].concat(a).concat(b)`, if it is written out.
+fn first_list(e: &ast::Expr) -> Option<&ast::Expr> {
+    let ast::ExprKind::Call(call) = &e.kind else {
+        return items_of(e).map(|_| e);
+    };
+    match &call.callee.kind {
+        ast::ExprKind::Member { object, name, .. } if name.name == "concat" => first_list(object),
+        _ => None,
+    }
+}
+
 impl<'a> Body<'_, 'a> {
+    /// The first list of `[none].concat(all)`. Without a type by itself, it takes that of the result.
+    pub(super) fn before_concat(
+        &mut self,
+        object: &'a ast::Expr,
+        name: ast::Ident,
+        want: Want,
+    ) -> Option<Expr> {
+        if name.name != "concat" {
+            return None;
+        }
+        let first = first_list(object)?;
+        let place = self.c.below_optionals(want?);
+        let place = self.c.underlying(place);
+        if self.list_item(place).is_none()
+            || self.c.is_open(place)
+            || self.c.has_error(place)
+            || !self.lacks_type(first, None)
+        {
+            return None;
+        }
+        Some(self.value(object, Some(place)))
+    }
+
     /// `[none] + all`, where nothing says which type `none` has: with a `+` between lists, that isn't what has to change. Says so
     /// instead of what was found after the first `reported`.
     pub(super) fn sum_with_unknown(
@@ -77,7 +111,17 @@ impl<'a> Body<'_, 'a> {
         );
         let diagnostic = match result {
             _ if is_change => self.with_append(diagnostic, x, a, b),
-            Some(result) => self.with_concat(diagnostic, result, sides, span),
+            Some(result) => {
+                let has_place = wanted.is_some() && items_of(a).is_some_and(|all| !all.is_empty());
+                let after = has_place.then(|| self.as_list(sides[1], result)).flatten();
+                match after {
+                    Some(after) => {
+                        let new = format!("{}.concat({after})", self.c.text(a.span));
+                        diagnostic.fix(FixStatus::Likely, "use `concat`", span, new)
+                    }
+                    None => self.with_concat(diagnostic, result, sides, span),
+                }
+            }
             None => diagnostic.note("`a.concat(b)` puts two lists together"),
         };
         self.report(diagnostic);

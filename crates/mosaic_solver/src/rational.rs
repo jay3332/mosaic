@@ -659,7 +659,91 @@ impl FromStr for Rational {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::Random;
+    use crate::index::hash_of;
+    use crate::testing::{Paper, Random};
+
+    fn written(value: &Rational) -> (Paper, Paper) {
+        let text = value.to_string();
+        let (num, den) = text.split_once('/').unwrap_or((&text, "1"));
+        (Paper::read(num), Paper::read(den))
+    }
+
+    /// Fractions of numbers with about 32, 64, 96 and 128 bits, against digits on paper.
+    #[test]
+    fn agrees_with_paper() {
+        let (zero, one) = (Paper::read("0"), Paper::read("1"));
+        let mut random = Random::new(12);
+        let mut both = [0; 2];
+        for _ in 0..4_000 {
+            let mut pick = || {
+                let num = Paper::near_a_border(&mut random);
+                let den = match random.below(3) {
+                    0 => one.clone(),
+                    _ => Paper::near_a_border(&mut random),
+                };
+                let den = if den == zero { one.clone() } else { den };
+                let value: Rational = format!("{num}/{den}").parse().unwrap();
+                // Of the same value, with a positive denominator.
+                if den < zero {
+                    (value, num.negated(), den.negated())
+                } else {
+                    (value, num, den)
+                }
+            };
+            let check = |value: &Rational, num: &Paper, den: &Paper| {
+                let (n, d) = written(value);
+                assert!(d > zero && n.times(den) == num.times(&d), "{num}/{den}");
+                assert!(is_canonical(value), "{value}");
+                // However it was calculated, it is the same.
+                let same: Rational = value.to_string().parse().unwrap();
+                assert!(*value == same && hash_of(value) == hash_of(&same));
+            };
+            let ((a, p, q), (b, r, s)) = (pick(), pick());
+            both[usize::from(a.to_parts().is_some())] += 1;
+            check(&a, &p, &q);
+            check(&-&a, &p.negated(), &q);
+            let den = q.times(&s);
+            let (left, right) = (p.times(&s), r.times(&q));
+            check(&(&a + &b), &left.plus(&right), &den);
+            check(&(&a - &b), &left.plus(&right.negated()), &den);
+            let product = p.times(&r);
+            check(&(&a * &b), &product, &den);
+            let mut sum = a.clone();
+            sum.add_product(&a, &b);
+            check(&sum, &p.times(&s).plus(&product), &den);
+            if r > zero {
+                check(&(&a / &b), &left, &right);
+            } else if r < zero {
+                check(&(&a / &b), &left.negated(), &right.negated());
+            }
+            assert_eq!(a.cmp(&b), left.cmp(&right), "{a} {b}");
+            assert_eq!(a == b, left == right);
+            assert_eq!(a.is_positive(), p > zero);
+            assert_eq!(a.is_negative(), p < zero);
+            assert_eq!(a.is_zero(), p == zero);
+            let (floor, floor_den) = written(&a.floor());
+            let (ceil, ceil_den) = written(&a.ceil());
+            assert!(floor_den == one && ceil_den == one);
+            assert!(floor.times(&q) <= p && p < floor.plus(&one).times(&q));
+            assert!(ceil.times(&q) >= p && p > ceil.plus(&Paper::read("-1")).times(&q));
+            if a.is_integer() {
+                let exact: f64 = a.to_string().parse().unwrap();
+                assert!((a.to_f64() - exact).abs() <= exact.abs() * f64::EPSILON);
+            }
+        }
+        assert!(both[0] > 500 && both[1] > 500, "{both:?}");
+    }
+
+    #[test]
+    fn every_float_comes_back() {
+        let mut random = Random::new(13);
+        for _ in 0..20_000 {
+            let value = f64::from_bits(random.next());
+            if let Some(exact) = Rational::from_f64(value) {
+                assert_eq!(exact.to_f64(), value);
+            }
+        }
+    }
 
     fn extreme(random: &mut Random) -> Rational {
         let mut pick = || match random.below(8) {

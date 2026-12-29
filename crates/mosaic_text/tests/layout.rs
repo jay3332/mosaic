@@ -1053,3 +1053,39 @@ fn sizes_that_make_no_sense() {
     assert_eq!(height(f32::INFINITY), height(1e30));
     assert_eq!((height(f32::NEG_INFINITY), height(f32::NAN)), (0.0, 0.0));
 }
+
+/// A line may end between words, after a hyphen and after a soft one. Everything else is a word that didn't fit.
+#[test]
+fn words_that_are_broken() {
+    let mut db = FontDb::bundled();
+    let mut broken = |text: &str, width: f32, style: ParagraphStyle| {
+        let mut p = Paragraph::new(
+            &[Span {
+                text,
+                style: TextStyle::default(),
+            }],
+            style,
+        );
+        p.layout(&mut db, width);
+        let letters: Vec<char> = text.chars().collect();
+        let part = |range: std::ops::Range<usize>| letters[range].iter().collect::<String>();
+        let words = p.broken_words();
+        words
+            .map(|(word, at)| (part(word.start..at), part(at..word.end)))
+            .collect::<Vec<_>>()
+    };
+    let usual = ParagraphStyle::default();
+    assert_eq!(broken("one two well-made un\u{ad}clear", 60.0, usual), []);
+    let found = broken("It costs €99,999.99\nor so", 60.0, usual);
+    let [(first, rest)] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!(format!("{first}{rest}"), "€99,999.99");
+    assert!(broken("unbreakable", 30.0, usual).len() > 1);
+    let short = ParagraphStyle {
+        overflow: Overflow::Ellipsis,
+        max_lines: 1,
+        ..usual
+    };
+    assert_eq!(broken("unbreakable", 30.0, short), []);
+}

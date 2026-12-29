@@ -275,6 +275,7 @@ Everything between the quotes of a `"…"` literal is on one line, also what is 
 A `"` inside `${…}` starts a string of its own and doesn't end the outer one.
 
 #error-rule("syntax.interpolation", severity: "warning")[A string contains `{name}` without `$`, and the module uses the same name somewhere. This is most likely a mistake.]
+#error-rule("syntax.interpolation", severity: "warning")[Behind `$name` stands a member of the value, as in `"$price.text()"`: a field or computed value with a `.` in front of it, or a function with `(…)` behind it. For a `string`, a field or computed value counts only in a literal with white space, and not if `/`, `-`, `:`, `@` or a `.` with a letter or digit follows, because `"$file.count"` can be a name. `${name}.text()` is the same text, and gets no warning.]
 
 #example[The value of this string, with `n` = 2, is `2 tracks ($3 each)`.
 ```mosaic

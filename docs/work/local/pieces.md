@@ -55,7 +55,7 @@ Sorting, beside a copy of the library's source in the program. The numbers are m
 
 ## Open
 
-- Kernels with `over` in a work use one thread.
+- Kernels with `over` came later: [kernel-pieces.md](kernel-pieces.md).
 - A sort isn't cut if its order prints or changes something, or if the program has works that call C.
 - `fold`, `any`, `count` and the like go from one item to the next, as designed.
 - Programs from the compiler of Visual C++ use one thread, as for works.

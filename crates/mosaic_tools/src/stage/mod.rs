@@ -461,10 +461,11 @@ impl Stage {
         let trap = self.session.stopped()?;
         let stop = origin(&self.play).stop(trap);
         if self.has_test() {
-            let (message, hint) = tested::why(trap);
+            let (message, hint) = tested::why(trap, &self.play.sources);
+            let hint: Vec<String> = stop.hint.into_iter().chain(hint).collect();
             return Some(Stop {
                 message,
-                hint,
+                hint: (!hint.is_empty()).then(|| hint.join("; ")),
                 ..stop
             });
         }
@@ -472,6 +473,7 @@ impl Stage {
             Code::Unsupported => self.play.missing(&stop.message),
             _ => None,
         };
+        let hint = hint.or(stop.hint);
         Some(Stop { hint, ..stop })
     }
 

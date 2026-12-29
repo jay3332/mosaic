@@ -230,9 +230,9 @@ func grown(all: List<Status>) -> List<Status> {
   return all
 }
 >> type.operator 5:35 `[none] + Status.cases`: `+` doesn't work on a `List<Status?>`
->>   note: `concat` does it, once the first list has a type: `let first: List<Status?> = [none]`, and then `first.concat(Status.cases.map(x => x))`
+>>   fix (likely): use `concat`: 5:35 `[none] + Status.cases` -> `[none].concat(Status.cases.map(x => x))`
 >> type.operator 6:50 `[none] + all`: `+` doesn't work on a `List<Status?>`
->>   note: `concat` does it, once the first list has a type: `let first: List<Status?> = [none]`, and then `first.concat(all)`
+>>   fix (likely): use `concat`: 6:50 `[none] + all` -> `[none].concat(all)`
 >> type.operator 7:49 `all + [none]`: `+` doesn't work on a `List<Status?>`
 >>   note: `concat` does it, once the first list has a type: `let first: List<Status?> = all.map(x => x)`, and then `first.concat([none])`
 >> type.operator 8:49 `[.open, Status.done] + all`: `+` doesn't work on a `List<Status>`
@@ -242,7 +242,7 @@ func grown(all: List<Status>) -> List<Status> {
 >> type.operator 10:43 `[none] + all`: `+` doesn't work on a `List<Status?>`
 >>   note: `concat` does it, once the first list has a type: `let first: List<Status?> = [none]`, and then `first.concat(all.map(x => x))`
 >> type.operator 11:31 `[.open] + [.done]`: `+` doesn't work on a `List<Status>`
->>   fix (likely): use `concat`: 11:31 `[.open] + [.done]` -> `[Status.open].concat([.done])`
+>>   fix (likely): use `concat`: 11:31 `[.open] + [.done]` -> `[.open].concat([.done])`
 >> type.operator 12:45 `[] + all`: `+` doesn't work on a `List<int>`
 >>   fix (likely): leave out the empty list: 12:45 `[] + all` -> `all`
 >> type.operator 13:50 `all + []`: `+` doesn't work on a `List<int>`

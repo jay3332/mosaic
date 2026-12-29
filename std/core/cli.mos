@@ -25,7 +25,7 @@
 //! }
 //! ```
 
-import core.cli_options.{Shape, Stop, read, written}
+import core.cli_options.{Place, Shape, Stop, read, written}
 import core.tasks.{until}
 
 /// Colors that every terminal has. Which red it is, the person has chosen.
@@ -190,7 +190,7 @@ export func parse<T: Codable>(args: List<string>) -> Result<T, int> needs { cli 
   let stop = match read(shape, args, cli.name) {
     case ok(text) => match json.decode<T>(text) {
       case ok(value) => return .ok(value)
-      case error(problem) => Stop.mistake(meant(problem, shape), hint: "", tool: cli.name)
+      case error(problem) => Stop.mistake(meant(problem, shape, text), hint: "", tool: cli.name)
     }
     case error(stop) => stop
   }
@@ -211,12 +211,42 @@ export func parse<T: Codable>(args: List<string>) -> Result<T, int> needs { cli 
 /// What a type looks like on the command line, as the JSON of a [Shape]. The compiler puts it in the place of the call.
 intrinsic func shape_of<T: Codable>() -> string
 
-/// What is wrong with a value that has the right form, such as one that a refined type refuses.
-func meant(problem: JsonError, shape: Shape) -> string {
-  let name = problem.path.split(".").find_last(part => int.parse(part) == none) ?? ""
-  let option = shape.fields.any(p => p.name == name && p.is_option)
-  if name == "" { return problem.message }
-  return "`${if option { "--${written(name)}" } else { "<${written(name)}>" }}`: ${problem.message}"
+/// What is wrong with a value that has the right form, such as one that a refined type refuses. `text` is all that was read, as JSON.
+func meant(problem: JsonError, shape: Shape, text: string) -> string {
+  let path = problem.path.split(".")
+  let place = place_at(path, shape) else { return problem.message }
+  let name = if place.is_option { "--${written(place.name)}" } else { "<${written(place.name)}>" }
+  let typed = typed_at(path, text).map(word => ", and not `$word`") ?? ""
+  return "`$name`: ${problem.message}$typed"
+}
+
+/// The option or argument that a part of the value was read from.
+func place_at(path: List<string>, shape: Shape) -> Place? {
+  var (fields, commands) = (shape.fields, shape.commands)
+  var found: Place? = none
+  for part in path {
+    if let field = fields.find(p => p.name == part) {
+      found = field
+      fields = []
+      commands = field.commands
+    } else if let command = commands.find(c => c.name == part) {
+      fields = command.shape.fields
+      commands = command.shape.commands
+      // It has no name in the value.
+      found = if command.form == .value { fields.first } else { none }
+    }
+  }
+  return found
+}
+
+/// The word that is there in the value. Numbers can have been written in another way.
+func typed_at(path: List<string>, text: string) -> string? {
+  var value = json.decode<Json>(text).value?
+  for part in path {
+    let item = if let index = int.parse(part) { value.at(index) } else { none }
+    value = (item ?? value.get(part))?
+  }
+  return if let .text(word) = value { word } else { none }
 }
 
 /// Shows a view below the prompt until it has an answer. It takes as many lines as it needs, and stays there as it was at the end.

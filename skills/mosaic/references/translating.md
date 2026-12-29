@@ -60,7 +60,7 @@ component Files {
 - `[Name]` holds what counts only in that component, function, type, service or constant.
 - `languages/de-AT.toml` has only what differs from `de.toml`.
 
-Numbers, dates, prices and lists aren't translated by hand: `n.text()`, `day.text(.long)`, `price.money("EUR")` and `names.listed()` know the language.
+Numbers, dates, prices and lists aren't translated by hand: `n.text()`, `day.text(.long)`, `price.money("EUR")` and `names.listed()` know the language. What people type is read by `Locale.current().number(text)`, and `AmountField` does that by itself; `float.parse` knows only `12.5`.
 
 ## In tests
 

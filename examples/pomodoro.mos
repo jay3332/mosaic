@@ -31,6 +31,9 @@ export component App {
   state running = false
   state finished = 0
 
+  /// The time has to fit into it, also where text is large.
+  computed ring = max(260px, font.display.numeric.longest_word("25:00") + 64px)
+
   func change_to(next: Phase) {
     phase = next
     left = next.length
@@ -39,12 +42,12 @@ export component App {
 
   Column(width: .fill, height: .fill, align: .center, justify: .center, gap: space.xl) {
     Badge(phase.title, tone: if phase is .focus { .accent } else { .success })
-    Box(size: 260px, align: .center) {
+    Box(size: ring, align: .center) {
       TimerRing(
         part: 1x * (left / phase.length),
         tint: if phase is .focus { color.accent } else { color.success },
         track: color.line,
-        size: 260px,
+        size: ring,
       )
       Text(
         left.clock_text(),

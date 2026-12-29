@@ -836,6 +836,21 @@ component Portrait {
 }
 ```
 
+## Words
+
+A text that people read, in every language of the program and with its plural forms. In the program it is a `string`. The other languages are in files such as `languages/de.toml`: `"$count files" = { one = "$count Datei", other = "$count Dateien" }`. `mosaic languages` makes them, and `mosaic docs references/translating.md` tells all about them.
+
+```mosaic
+component Folder {
+  property title: Words
+  property count: int
+  Column {
+    Heading(title)
+    Text("$count files")
+  }
+}
+```
+
 ## void, never
 
 `void` is the result of a function that gives nothing, and can be left out. `Result<void, E>` has the value `.ok`. A function with the result `never` doesn't come back, such as `panic`.

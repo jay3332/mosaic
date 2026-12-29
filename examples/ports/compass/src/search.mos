@@ -66,7 +66,10 @@ component Continents {
     // Where the rest of the screen begins and ends
     let margin = if self.width < narrow { space.gutter } else { space.group }
     let side = max(self.width - page, 0px) / 2.0 + margin
-    let least = if self.width < narrow { 140px } else { 120px }
+    // Each is wide enough for the longest word, also where the text is large
+    let words = names.map(name => font.place.longest_word(name))
+    let least =
+      max(if self.width < narrow { 140px } else { 120px }, (words.max_by(x => x) ?? 0px) + space.md * 2)
     Row(
       width: max(self.width, (least + space.sm) * names.count - space.sm + side * 2),
       gap: space.sm,
@@ -139,8 +142,9 @@ component FormRow {
   property children: View
   Row(
     width: .fill,
-    height: 64px,
+    min_height: 64px,
     pad_x: space.lg,
+    pad_y: space.sm,
     gap: space.md,
     radius: radius.xl,
     border: color.line,
@@ -234,7 +238,7 @@ component SearchButton {
   Button(
     use Primary,
     use Large,
-    height: 64px,
+    min_height: 64px,
     radius: radius.xl,
     icon: .search,
     disabled: !enabled,

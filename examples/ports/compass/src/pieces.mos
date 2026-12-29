@@ -176,7 +176,7 @@ export component ErrorIndicator {
 export component TagChip {
   property tag: string
   Row(
-    height: 32px,
+    min_height: 32px,
     pad_x: space.md,
     gap: space.xs,
     radius: radius.full,
@@ -190,7 +190,7 @@ export component TagChip {
 
 /// On a picture, and smaller.
 export template OnPicture for TagChip {
-  set height = 24px
+  set min_height = 24px
   // With `space.sm`, two of them no longer fit beside each other on a card
   set pad_x = raw 7px
   set background = raw #ffffff.faded(18%)

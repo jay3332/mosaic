@@ -137,7 +137,7 @@ impl Writer {
         let words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
         let mut vars = Vec::new();
         for word in words {
-            vars.extend(self.vars.iter().position(|var| var.name == word));
+            vars.extend(self.vars.iter().position(|var| var.plain() == word));
             let named = self.readers.iter().filter(|(name, _)| name == word);
             vars.extend(named.flat_map(|(_, vars)| vars));
         }
@@ -172,7 +172,9 @@ impl Writer {
         if self.is_certain(focus) {
             return;
         }
-        ways.function_values |= self.foci[focus].place.is_function_value;
+        let place = &self.foci[focus].place;
+        ways.function_values |= place.is_function_value && !place.is_handed_on;
+        ways.handed_on |= place.is_handed_on;
         let mut doubt = match &self.facts[focus] {
             Known::No => return,
             Known::Yes { expression, .. } if *expression == self.expression => {
