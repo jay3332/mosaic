@@ -328,6 +328,10 @@ impl Person {
             "finish" => {}
             _ => panic!("{line}: nobody here can do that"),
         }
+        // The program waits for its works after each step.
+        while self.window().is_some() && self.rt.stopped().is_none() && self.rt.finish_work() {
+            self.settle();
+        }
     }
 
     fn key(&mut self, name: &str) {

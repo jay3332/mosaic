@@ -49,5 +49,5 @@ Nothing is confirmed yet.
 
 ## For others
 
-- `local/typed-lists`: `bytesAsList` in `runtime/src/files.js` is the only place there that makes a list of bytes. `testReadPart`, `testAppend` and `testWrite` slice and join plain arrays.
+- `examples/darkroom.mos` could show a photo of the person's own if something gave a program the pixels of a picture. `files.choose` and `files.read_bytes` give the bytes of the file, and nothing in the library unpacks them.
 - `local/http-bodies`: the length of `ELSEWHERE` in `mosaic_check/src/library.rs` has to count the names of both branches.

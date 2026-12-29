@@ -4,6 +4,7 @@ import { isExternal } from './router.js';
 import { wait } from './task.js';
 import { fromBytes } from './text.js';
 import { top, turn } from './tree.js';
+import { share } from './value.js';
 import { unknown } from './watch.js';
 
 /** Waits for a promise. */
@@ -184,7 +185,7 @@ export function* readBytes(path) {
   const result = yield* withFile(path, false, async (folder, name) => {
     const file = await (await folder.getFileHandle(name)).getFile();
     knowFile(path, file);
-    return [...new Uint8Array(await file.arrayBuffer())];
+    return new Uint8Array(await file.arrayBuffer());
   });
   if (result._tag && !result._0._tag) knowFile(path);
   return result;
@@ -196,20 +197,24 @@ export function* readText(path) {
   return text === undefined ? { _tag: 1, _0: { _tag: 2, _0: 'the file is not text' } } : { _tag: 0, _0: text };
 }
 /** `data` is text or bytes. */
-export const writeFile = (path, data, overwrite) => withFile(path, true, async (folder, name) => {
-  const write = async () => {
-    const handle = await folder.getFileHandle(name, { create: true }), file = await handle.createWritable();
-    await file.write(typeof data === 'string' ? data : new Uint8Array(data));
-    await file.close();
-    wroteFile(path, await handle.getFile());
-  };
-  if (overwrite) return write();
-  // Only one page of the site at a time makes new files, so that two can't both find that there is none.
-  await navigator.locks.request('new files', async () => {
-    if (await folder.getFileHandle(name).then(() => true, e => e.name !== 'NotFoundError')) throw { name: 'AlreadyExists' };
-    await write();
+export function* writeFile(path, data, overwrite) {
+  // Another turn could change them while the file is opened.
+  share(data);
+  return yield* withFile(path, true, async (folder, name) => {
+    const write = async () => {
+      const handle = await folder.getFileHandle(name, { create: true }), file = await handle.createWritable();
+      await file.write(data);
+      await file.close();
+      wroteFile(path, await handle.getFile());
+    };
+    if (overwrite) return write();
+    // Only one page of the site at a time makes new files, so that two can't both find that there is none.
+    await navigator.locks.request('new files', async () => {
+      if (await folder.getFileHandle(name).then(() => true, e => e.name !== 'NotFoundError')) throw { name: 'AlreadyExists' };
+      await write();
+    });
   });
-});
+}
 export const removeFile = path => withFile(path, false, async (folder, name) => {
   // Not a whole folder: that could be one that the person has chosen.
   await folder.getFileHandle(name);
@@ -219,7 +224,7 @@ export const removeFile = path => withFile(path, false, async (folder, name) => 
 /** Hands a file to the user, who gets it in the folder for downloads or is asked where to put it. The page isn't told. */
 export const saveFile = (name, data, type = 'application/octet-stream') => {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([typeof data === 'string' ? data : new Uint8Array(data)], { type }));
+  link.href = URL.createObjectURL(new Blob([data], { type }));
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60000);

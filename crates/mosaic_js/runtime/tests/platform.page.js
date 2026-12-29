@@ -331,7 +331,7 @@ test('random numbers that are the same everywhere', () => {
 });
 test('files', async () => {
   same(await result(() => m.readText('nothing.txt')), { _tag: 1, _0: { _tag: 0 } });
-  await result(() => m.writeFile('dir/a.txt', 'häßlich', true)), await result(() => m.writeFile('dir/b', [255, 0], true));
+  await result(() => m.writeFile('dir/a.txt', 'häßlich', true)), await result(() => m.writeFile('dir/b', Uint8Array.of(255, 0), true));
   // Three at the same time: one of them makes the file.
   const made = await new Promise(done => {
     let o;
@@ -340,7 +340,7 @@ test('files', async () => {
     turn(() => ['one', 'two', 'three'].forEach(text => start(o, function* () { all.push(yield* m.writeFile('dir/new', text, false)), all.length === 3 && done(all) }())));
   });
   same(made.map(r => r._tag && r._0._tag).sort(), [0, 3, 3]), same(await result(() => m.readText('dir/new')), { _tag: 0, _0: 'one' }), same(await result(() => m.writeFile('dir', '', false)), { _tag: 1, _0: { _tag: 3 } }), await result(() => m.removeFile('dir/new'));
-  same(await result(() => m.readText('dir/a.txt')), { _tag: 0, _0: 'häßlich' }), same(await result(() => m.readBytes('dir/b')), { _tag: 0, _0: [255, 0] });
+  same(await result(() => m.readText('dir/a.txt')), { _tag: 0, _0: 'häßlich' }), same(await result(() => m.readBytes('dir/b')), { _tag: 0, _0: Uint8Array.of(255, 0) });
   same([(await result(() => m.readText('dir/b')))._0._tag, await names('dir')], [2, ['a.txt', 'b']]);
   await result(() => m.removeFile('dir/a.txt')), same(await names('dir'), ['b']);
   // A folder isn't removed like a file.
@@ -355,17 +355,17 @@ const clean = async (...all) => {
 const tagOf = async make => { const r = await result(make); return r._tag ? r._0._tag : 'ok' };
 test('parts of files', async () => {
   await result(() => m.writeFile('p/log', 'one\ntwö\nthree', true));
-  const part = async (from, to, whole = false) => { const r = await result(() => m.readPartOf('p/log', from, to, whole)); return r._tag ? r._0 : new TextDecoder().decode(new Uint8Array(r._0)) };
+  const part = async (from, to, whole = false) => { const r = await result(() => m.readPartOf('p/log', from, to, whole)); return r._tag ? r._0 : new TextDecoder().decode(r._0) };
   same([await part(0n, 5n), await part(0n, 5n, true), await part(4n, 5n, true), await part(9n, 11n, true)], ['one\nt', 'one\n', 'twö\n', 'three']);
   same([await part(-9n, 3n), await part(9n, 1n << 30n, true), await part(5n << 30n, 6n << 30n), await part(5n, 5n), await part(5n, 2n, true)], ['one', 'three', '', '', '']);
   same((await part(0n, 3n << 30n))._0, 'a part of a file can have 2 GB at most');
   // A line that is longer than what is read at once.
   await result(() => m.writeFile('p/log', 'x'.repeat(150000) + '\nend', true)), same([(await part(1n, 9n, true)).length, (await part(150001n, 150002n, true))], [150000, 'end']);
-  await result(() => m.writeFile('p/none', '', true)), same(await tagOf(() => m.readPartOf('p', 0n, 1n, false)), 2), same((await result(() => m.readPartOf('p/none', 0n, 9n, true)))._0, []);
+  await result(() => m.writeFile('p/none', '', true)), same(await tagOf(() => m.readPartOf('p', 0n, 1n, false)), 2), same((await result(() => m.readPartOf('p/none', 0n, 9n, true)))._0, new Uint8Array);
   await clean('p');
 });
 test('folders, moving and copying', async () => {
-  const append = (path, text) => result(() => m.appendFile(path, [...new TextEncoder().encode(text)])), alter = (...a) => tagOf(() => m.alterFiles(...a)), text = async path => (await result(() => m.readText(path)))._0;
+  const append = (path, text) => result(() => m.appendFile(path, new TextEncoder().encode(text))), alter = (...a) => tagOf(() => m.alterFiles(...a)), text = async path => (await result(() => m.readText(path)))._0;
   await append('f/a/one', '1'), await append('f/a/one', '2'), same(await text('f/a/one'), '12');
   const file = (await result(() => m.fileEntry('f/x/../a/one')))._0;
   same([file.$path, file.$name, file.$is_folder, file.$size, Math.abs(Date.now() - file.$changed.$ms) < 60000], ['f/x/../a/one', 'one', false, 2n, true]);
@@ -576,7 +576,7 @@ test('choosing files', async () => {
   };
   const [file] = await result(() => m.openFiles(['png', 'jpg'], true)), path = file.$path;
   same([file, asked], [{ $path: path, $name: 'a.png', $size: 2n, $changed: { $ms: 5 }, $is_folder: false }, ['file', '.png,.jpg', true]]), same([await result(() => m.openFiles([], false)), asked[1]], [[], '']);
-  same([/^chosen\/\d+\/a\.png$/.test(path), await result(() => m.readText(path)), (await result(() => m.readPartOf(path, 1n, 9n, false)))._0], [true, { _tag: 0, _0: 'hi' }, [105]]);
+  same([/^chosen\/\d+\/a\.png$/.test(path), await result(() => m.readText(path)), (await result(() => m.readPartOf(path, 1n, 9n, false)))._0], [true, { _tag: 0, _0: 'hi' }, Uint8Array.of(105)]);
   // Such a file can't be changed, and a copy of it can.
   same([await tagOf(() => m.writeFile(path, 'x', true)), await tagOf(() => m.removeFile(path)), await tagOf(() => m.alterFiles(1, path, 'g/b.png')), await tagOf(() => m.alterFiles(2, path, 'g/c.png')), await names('g')], [1, 1, 1, 'ok', ['c.png']]);
   same([await result(() => m.pickPlace('b.txt', false)), await tagOf(() => m.readText('chosen/999/a.png'))], [[], 0]);

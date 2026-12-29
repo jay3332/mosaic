@@ -1,8 +1,10 @@
 // `files`: folders, parts of files, and what the person chooses or drops. `service.js` has the functions for whole files, and `outside.js` what tests have.
+import { noBytes } from './bytes.js';
 import { foldersAbove, altered, hasPath, fileResult, finish, inside, isFolder, later, noFile, pathOf } from './outside.js';
 import { changing, fileChanged, fileError, chosenHere, inFolder, isGiven, removeFile, settled, stepsOf, withFile, wroteFile } from './service.js';
 import { turnTime, wait } from './task.js';
 import { compareText } from './text.js';
+import { share } from './value.js';
 
 /** A `File` of the std. A folder has no time on the web, and `a/..` no name. */
 export const fileOf = (path, size, time) => ({ $path: path, $name: path.split('/').findLast(step => step && step !== '.')?.replace(/^\.\.$/, '') ?? '', $size: BigInt(size ?? 0), $changed: time === undefined ? undefined : { $ms: time }, $is_folder: size === undefined });
@@ -21,8 +23,6 @@ export const handleIn = (folder, name) => name ? folder.getFileHandle(name).catc
 export const failedWith = message => ({ message });
 export const TOO_LARGE = 'a part of a file can have 2 GB at most';
 export const LARGEST = 2147483647;
-/** The bytes of a list, and a list of bytes. */
-export const bytesAsList = bytes => [...bytes];
 
 export const describeAt = path => inFolder(path, false, async (folder, name) => describeFile(path, await handleIn(folder, name)));
 export function* fileEntry(path) {
@@ -42,23 +42,27 @@ export const fileEntries = path => withFile(path, false, async (folder, name) =>
 export const readPartOf = (path, from, to, whole) => withFile(path, false, async (folder, name) => {
   const file = await (await folder.getFileHandle(name)).getFile(), start = Math.max(Number(from), 0), count = Number(to) - start;
   if (count > LARGEST) throw failedWith(TOO_LARGE);
-  if (count <= 0) return [];
+  if (count <= 0) return noBytes;
   const read = async (from, to) => new Uint8Array(await file.slice(from, to).arrayBuffer());
   const part = await read(start, start + count), last = part.lastIndexOf(10) + 1;
-  if (!whole || !last && part.length < count) return bytesAsList(part);
-  if (last) return bytesAsList(part.subarray(0, last));
+  if (!whole || !last && part.length < count) return part;
+  if (last) return part.subarray(0, last);
   const parts = [part];
   for (let at = start + count, end = 0, more; !end && (more = await read(at, at += 65536)).length;) parts.push((end = more.indexOf(10) + 1) ? more.subarray(0, end) : more);
-  return bytesAsList(new Uint8Array(await new Blob(parts).arrayBuffer()));
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
 });
 /** Only one page of the site at a time does this, so that nobody else changes the same in between. */
 export const oneAtATime = f => navigator.locks.request('new files', f);
-export const appendFile = (path, data) => withFile(path, true, (folder, name) => oneAtATime(async () => {
-  const handle = await folder.getFileHandle(name, { create: true }), { size } = await handle.getFile(), file = await handle.createWritable({ keepExistingData: true });
-  await file.write({ type: 'write', position: size, data: new Uint8Array(data) });
-  await file.close();
-  wroteFile(path, await handle.getFile());
-}));
+export function* appendFile(path, data) {
+  // As in `writeFile`.
+  share(data);
+  return yield* withFile(path, true, (folder, name) => oneAtATime(async () => {
+    const handle = await folder.getFileHandle(name, { create: true }), { size } = await handle.getFile(), file = await handle.createWritable({ keepExistingData: true });
+    await file.write({ type: 'write', position: size, data });
+    await file.close();
+    wroteFile(path, await handle.getFile());
+  }));
+}
 export const copyInto = async (from, folder, name) => {
   if (from.kind === 'file') {
     const file = await (await folder.getFileHandle(name, { create: true })).createWritable();

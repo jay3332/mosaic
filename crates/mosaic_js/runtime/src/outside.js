@@ -1,8 +1,10 @@
 // What the services have in tests in place of the outside: storage, files and the clipboard are in memory, and nobody answers.
+import { joinBytes, noBytes } from './bytes.js';
 import { stop } from './stop.js';
 import { task, turnTime, wait, wake } from './task.js';
 import { fromBytes, toBytes } from './text.js';
 import { turn } from './tree.js';
+import { share } from './value.js';
 
 /**
  * Files are bytes by their paths. `_times` has when they were changed, `_folders` the folders, and `_follow` who waits for a file to be different. `_done` has the operations that are finished, each as a function that makes the turn for it, and `_open` counts foreign ones.
@@ -88,7 +90,7 @@ export const noFile = path => ({ _tag: 1, _0: isFolder(path) ? { _tag: 2, _0: `"
 export const fileResult = value => ({ _tag: 0, _0: value });
 export function* testReadBytes(path) {
   const data = inside._files.get(path = pathOf(path));
-  return yield later(data ? fileResult([...data]) : noFile(path));
+  return yield later(data ? fileResult(data) : noFile(path));
 }
 export function* testRead(path) {
   const data = inside._files.get(path = pathOf(path)), text = data && fromBytes(data);
@@ -101,7 +103,7 @@ export function* testWrite(path, data, overwrite) {
   const file = foldersAbove(path).find(p => inside._files.has(p));
   if (isFolder(path)) return yield later(noFile(path));
   if (file !== undefined) return yield later({ _tag: 1, _0: { _tag: 2, _0: `"${file}" is a file, not a folder` } });
-  inside._files.set(path, typeof data === 'string' ? toBytes(data) : [...data]);
+  inside._files.set(path, typeof data === 'string' ? toBytes(data) : share(data));
   inside._times.set(path, turnTime());
   for (const folder of foldersAbove(path)) inside._folders.add(folder);
   altered();
@@ -112,7 +114,7 @@ export function* testRemoveFile(path) {
   altered();
   return yield later(isGone ? fileResult() : noFile(path));
 }
-export function* testAppend(path, data) { return yield* testWrite(path, [...inside._files.get(pathOf(path)) ?? [], ...data], true) }
+export function* testAppend(path, data) { return yield* testWrite(path, joinBytes(inside._files.get(pathOf(path)) ?? noBytes, data), true) }
 export function* testChoose() { return yield later([]) }
 /** Whoever is asked for something says no. */
 export function* testRefuse() { return yield later(false) }

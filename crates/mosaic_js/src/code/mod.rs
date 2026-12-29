@@ -7,6 +7,7 @@
 mod again;
 pub(crate) mod apart;
 mod background;
+mod bytes;
 mod call;
 mod calls;
 mod constants;
@@ -250,6 +251,9 @@ struct Body<'p> {
     /// Locals of the function or code.
     decls: &'p [Local],
     locals: Vec<Slot>,
+    /// Which of them are bytes that grow, and the variables of those that have been introduced.
+    grows: Vec<bool>,
+    growing: HashMap<LocalId, bytes::Growing>,
     /// How often each local is read.
     reads: Vec<u32>,
     /// How to leave it.
@@ -304,6 +308,8 @@ impl Body<'_> {
             uses: None,
             decls: &[],
             locals: Vec::new(),
+            grows: Vec::new(),
+            growing: HashMap::new(),
             reads: Vec::new(),
             result: Leave::Value,
             owner: None,
@@ -759,6 +765,7 @@ impl<'p> Gen<'p> {
             uses: Some(uses),
             decls: &func.locals.raw,
             locals: slots,
+            grows: bytes::growing(&self.types, self.program, &func.locals.raw, body),
             reads: count_reads(func.locals.len(), body),
             result,
             owner,
@@ -813,6 +820,7 @@ impl<'p> Gen<'p> {
             uses: Some(Uses::of(&self.facts.calls, uses::Body::Code(comp, code))),
             decls: &code.locals.raw,
             locals: vec![Slot::NONE; code.locals.len()],
+            grows: bytes::growing(&self.types, self.program, &code.locals.raw, &code.expr),
             reads: count_reads(code.locals.len(), &code.expr),
             owner: self.body.owner.clone(),
             cells: self.body.cells.clone(),
