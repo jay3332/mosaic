@@ -406,6 +406,7 @@ impl Platform for Memory {
                 _ => Sharing::Cancelled,
             }),
             Request::Socket(call) => return no_network(&call),
+            Request::Picture(call) => Answer::Converted(call.work()),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
             Request::ReadInput => Answer::Text(None),
             Request::ShowAtPrompt => Answer::Agreed(false),

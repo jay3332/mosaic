@@ -104,7 +104,7 @@ instead, because such a block often stands between the commas of a call.
 | `(A, B)` | tuple; `.0`, `.1` |
 | `(A, B) -> R`, `async (A) -> R` | functions |
 | `View` | a piece of interface. `View` may be empty |
-| `image` | a picture: `asset("logo.png")`, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, `image.pixels(data, width: 2)` for four bytes of each pixel, `image.values(numbers, width: 2)` for one `float32` of each |
+| `image` | a picture: `asset("logo.png")`, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, `image.pixels(data, width: 2)` for four bytes of each pixel, which `await image.decode(data)` reads from a file, `image.values(numbers, width: 2)` for one `float32` of each |
 | `void`, `never` | no value; does not return |
 
 **Values.** Every value is immutable; `var` and `state` are slots that hold values. `list[2].name = "x"` on a

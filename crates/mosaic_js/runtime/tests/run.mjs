@@ -2,7 +2,7 @@
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parts } from '../names.js';
 import { bundle } from '../build.mjs';
@@ -52,6 +52,8 @@ if (inBrowser.length) {
         const status = rest === 'moved' ? 302 : +rest || 200, wait = rest === 'slow' ? 5000 : 0;
         setTimeout(() => answer.writeHead(status, { 'content-type': 'text/plain', 'x-method': request.method, ...rest === 'moved' && { location: '/echo/200?moved' } }).end(Buffer.concat([Buffer.from(request.headers['x-test'] + ':'), ...body])), wait);
       });
+    } else if (page === 'pictures') {
+      answer.writeHead(200, { 'content-type': 'application/octet-stream' }).end(readFileSync(join(here, '../../../mosaic_image/tests/data', basename(rest))));
     } else answer.writeHead(200, { 'content-type': 'text/html' }).end(pages.get(page) || pages.get(request.headers.referer?.split('/')[3]) || '');
   });
   sockets(server);

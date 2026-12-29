@@ -4,11 +4,87 @@ use std::io::{Error, ErrorKind, Result};
 use std::path::{Component, Path};
 use std::rc::Rc;
 
-use mosaic_image::{Format, Options, Pixels, decode};
+use mosaic_image::{Format, Options, Pixels, decode, decode_straight, encode_png_straight};
 use mosaic_paint::{Image, Numbers, Pixmap, png};
 use mosaic_scene::Picture;
 
 use crate::value::List;
+
+/// Something that takes time with a picture. [`work`](Self::work) does it, on any thread.
+#[derive(Clone, PartialEq, Debug)]
+pub enum PictureCall {
+    /// Reads the pixels of a file.
+    Decode {
+        /// The file.
+        data: Vec<u8>,
+        /// Neither side of the result is longer than this.
+        max_side: Option<u32>,
+        /// How many pixels the file may have.
+        max_pixels: u32,
+    },
+    /// Makes a PNG file.
+    Encode {
+        /// Four bytes for each pixel, not premultiplied.
+        data: Vec<u8>,
+        /// How many pixels are in a row.
+        width: i32,
+    },
+}
+
+/// What a [`PictureCall`] gives.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Converted {
+    /// How many pixels are in a row.
+    pub width: u32,
+    /// The pixels, or the file.
+    pub data: Vec<u8>,
+}
+
+/// Why it gives nothing.
+#[derive(Clone, PartialEq, Debug)]
+pub enum PictureFailure {
+    /// It isn't a picture of a known kind.
+    Unknown,
+    /// The file is damaged, or the pixels aren't whole rows.
+    Broken(String),
+    /// It has too many pixels, or there isn't enough memory.
+    TooLarge,
+}
+
+impl PictureCall {
+    /// Does it, which can take a second for a large picture.
+    ///
+    /// # Errors
+    /// See [`PictureFailure`].
+    pub fn work(self) -> std::result::Result<Converted, PictureFailure> {
+        let made = match self {
+            Self::Decode {
+                data,
+                max_side,
+                max_pixels,
+            } => decode_straight(&data, max_side, max_pixels.into())
+                .map(|pixels| (pixels.width, pixels.data)),
+            Self::Encode { data, width } => {
+                let width = u32::try_from(width).unwrap_or(0);
+                let rows = data.len() / 4 / width.max(1) as usize;
+                let pixels = Pixels {
+                    width,
+                    height: u32::try_from(rows).unwrap_or(0),
+                    data,
+                };
+                encode_png_straight(&pixels).map(|file| (width, file))
+            }
+        };
+        match made {
+            Ok((width, data)) => Ok(Converted { width, data }),
+            Err(mosaic_image::Error::UnknownFormat) => Err(PictureFailure::Unknown),
+            Err(mosaic_image::Error::TooLarge | mosaic_image::Error::OutOfMemory) => {
+                Err(PictureFailure::TooLarge)
+            }
+            Err(why) => Err(PictureFailure::Broken(why.to_string())),
+        }
+    }
+}
 
 /// Compares a picture with `name.png` in a folder: true if all pixels are the same. If there is no such file, it is made from the picture,
 /// which is right then. If the file is different, the picture is written to `name.new.png`.

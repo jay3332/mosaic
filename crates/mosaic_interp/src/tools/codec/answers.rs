@@ -214,6 +214,36 @@ fn read_http_failure(json: &Json) -> Option<HttpFailure> {
     })
 }
 
+fn converted(made: &Converted) -> Json {
+    list([made.width.into(), hex(&made.data).into()])
+}
+
+fn read_converted(json: &Json) -> Option<Converted> {
+    let [width, data] = json.as_arr()? else {
+        return None;
+    };
+    Some(Converted {
+        width: width.as_i64()?.try_into().ok()?,
+        data: from_hex(data.as_str()?)?,
+    })
+}
+
+fn picture_failure(failure: &PictureFailure) -> Json {
+    match failure {
+        PictureFailure::Unknown => "unknown".into(),
+        PictureFailure::TooLarge => "too large".into(),
+        PictureFailure::Broken(why) => list([why.as_str().into()]),
+    }
+}
+
+fn read_picture_failure(json: &Json) -> Option<PictureFailure> {
+    Some(match json.as_str() {
+        Some("unknown") => PictureFailure::Unknown,
+        Some("too large") => PictureFailure::TooLarge,
+        _ => PictureFailure::Broken(string(json.as_arr()?.first()?)?),
+    })
+}
+
 fn socket(news: &SocketNews) -> Json {
     match news {
         SocketNews::Open => list(["open".into()]),
@@ -313,6 +343,7 @@ fn answer(answer: &Answer) -> Json {
         ),
         Answer::Text(text) => one("text", text.as_deref().into()),
         Answer::Socket(news) => one("socket", socket(news)),
+        Answer::Converted(made) => one("converted", result(made, converted, picture_failure)),
         Answer::Foreign(done) => one("foreign", result(done, value, trap)),
     }
 }
@@ -375,6 +406,7 @@ fn read_answer(json: &Json) -> Option<Answer> {
         }),
         "text" => Answer::Text(text(value)),
         "socket" => Answer::Socket(read_socket(value)?),
+        "converted" => Answer::Converted(read_result(value, read_converted, read_picture_failure)?),
         "foreign" => Answer::Foreign(read_result(value, read_value, read_trap)?),
         _ => return None,
     })

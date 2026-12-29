@@ -275,7 +275,7 @@ const USES: &[Use] = {
         Use {
             name: "what browsers offer",
             parts: &[TITLE],
-            modules: &["service", "files", "socket", "outside"],
+            modules: &["service", "files", "socket", "pixels", "outside"],
             ..NO_USE
         },
         Use {

@@ -121,6 +121,7 @@ impl Platform for Outside {
             Request::Share { .. } => Answer::Shared(Sharing::Cancelled),
             Request::Socket(SocketCall::Open { .. }) => Answer::Socket(SocketNews::Offline),
             Request::Socket(_) => return Ok(()),
+            Request::Picture(call) => Answer::Converted(call.work()),
             Request::ReadClipboard | Request::ReadInput => Answer::Text(None),
             Request::Foreign { function, .. } => {
                 Answer::Foreign(Err(function.missing(mosaic_interp::Code::Unsupported)))

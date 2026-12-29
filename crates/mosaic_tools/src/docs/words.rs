@@ -401,6 +401,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "if",
         "condition conditional ternary display hide velse vif visibility vshow",
     ),
+    (
+        "image.decode",
+        "getimagedata bitmap exif thumbnail width height dimensions",
+    ),
     ("import", "module include require"),
     ("int.money", "currency price"),
     ("json.decode", "parse deserialize read fetchjson"),

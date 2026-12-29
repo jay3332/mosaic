@@ -420,5 +420,11 @@ export function* fillScreen(on) {
   }
   return is() === on;
 }
+/** Bytes as a text of as many characters. A call can't have any number of arguments. */
+export const charsOf = bytes => {
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.slice(i, i + 8192));
+  return text;
+};
 /** `image.bytes`: an address for a picture, the same for the same bytes, which nobody has to give back. Browsers look at the bytes to find out what it is; only SVG needs its name. */
-export const imageFrom = bytes => `data:image/${bytes[0] === 60 ? 'svg+xml' : 'png'};base64,${btoa(bytes.reduce((s, b) => s + String.fromCharCode(b), ''))}`;
+export const imageFrom = bytes => `data:image/${bytes[0] === 60 ? 'svg+xml' : 'png'};base64,${btoa(charsOf(bytes))}`;

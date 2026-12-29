@@ -58,6 +58,8 @@ const LATER: &[(&str, &str, &str)] = &[
     ("clipboard.read_text", "mos_clipboard_read_text", "mos_str"),
     ("clipboard.write_text", "mos_clipboard_write_text", "bool"),
     ("clock.frame", "mos_clock_frame", "double"),
+    ("decode_picture", "mos_picture_decode", "mos_converted"),
+    ("encode_picture", "mos_picture_encode", "mos_converted"),
     ("files.alter", "mos_files_change", "mos_file_done"),
     ("files.append", "mos_files_append", "mos_file_done"),
     ("files.choose", "mos_files_choose", "mos_file_list"),

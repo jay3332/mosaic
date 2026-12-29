@@ -20,7 +20,8 @@ pub use mosaic_scene::FileEntry;
 pub use memory::{Files, Memory};
 pub(crate) use pictures::enlarged;
 pub use pictures::{
-    compare_picture, decode_picture, has_same_picture, picture_from, picture_of_values,
+    Converted, PictureCall, PictureFailure, compare_picture, decode_picture, has_same_picture,
+    picture_from, picture_of_values,
 };
 pub use socket::{SocketCall, SocketNews};
 
@@ -355,6 +356,8 @@ pub enum Request {
     ShowAtPrompt,
     /// Something with a connection of a socket. The answer is [`Answer::Socket`].
     Socket(SocketCall),
+    /// Reads the pixels of a picture, or makes a file of them. The answer is [`Answer::Converted`], which [`PictureCall::work`] makes.
+    Picture(PictureCall),
     /// Calls an `async` function of a foreign library. The answer is [`Answer::Foreign`].
     Foreign {
         /// Which one.
@@ -395,6 +398,8 @@ pub enum Answer {
     Text(Option<Str>),
     /// What has happened to a connection.
     Socket(SocketNews),
+    /// The pixels of a picture, or a file.
+    Converted(Result<Converted, PictureFailure>),
     /// What a foreign function gave, as for [`Platform::foreign`].
     Foreign(Result<Value, Trap>),
 }

@@ -4,10 +4,11 @@ use std::rc::Rc;
 
 use mosaic_ir::const_intrinsics as c;
 
-use super::Intrinsic::Now;
-use super::Table;
-use crate::Value;
+use super::Intrinsic::{Later, Now};
+use super::{Table, Wait};
+use crate::platform::{Answer, Converted, PictureCall, PictureFailure, Request};
 use crate::value::{Image, Theme};
+use crate::{Cx, Trap, Value};
 
 pub(super) const TABLE: &Table = &[
     ("color.alpha", Now(|_, a| Ok(channel(&a[0], 0)))),
@@ -57,6 +58,28 @@ pub(super) const TABLE: &Table = &[
     // Whoever shows pictures finds this one among those of the program.
     ("asset_address", Now(|_, a| Ok(a[0].clone()))),
     (
+        "decode_picture",
+        Later(|_, a| {
+            let side = a[1].as_int() as u32;
+            let call = PictureCall::Decode {
+                data: a[0].as_list().to_bytes().into_owned(),
+                max_side: (side > 0).then_some(side),
+                max_pixels: a[2].as_int() as u32,
+            };
+            Ok(Wait::Operation(Request::Picture(call), converted))
+        }),
+    ),
+    (
+        "encode_picture",
+        Later(|_, a| {
+            let call = PictureCall::Encode {
+                data: a[0].as_list().to_bytes().into_owned(),
+                width: a[1].as_int() as i32,
+            };
+            Ok(Wait::Operation(Request::Picture(call), converted))
+        }),
+    ),
+    (
         "image.bytes",
         Now(|_, a| Ok(Value::Image(Rc::new(Image::Bytes(a[0].as_list().clone()))))),
     ),
@@ -101,6 +124,26 @@ pub(super) const TABLE: &Table = &[
         Now(|_, a| Ok(seen_as(a[0].as_theme(), false))),
     ),
 ];
+
+/// `Converted` is `what`, `width`, `why` and `data`.
+fn converted(_: &mut Cx<'_>, answer: Answer) -> Result<Value, Trap> {
+    let Answer::Converted(made) = answer else {
+        panic!("the platform gave {answer:?} for a picture");
+    };
+    let nothing = |what, why: String| (what, 0, why, Vec::new());
+    let (what, width, why, data) = match made {
+        Ok(Converted { width, data }) => (0, width, String::new(), data),
+        Err(PictureFailure::Unknown) => nothing(1, String::new()),
+        Err(PictureFailure::Broken(why)) => nothing(2, why),
+        Err(PictureFailure::TooLarge) => nothing(3, String::new()),
+    };
+    Ok(Value::structure([
+        Value::case(what, []),
+        Value::Int(width.into()),
+        why.into(),
+        Value::bytes(data),
+    ]))
+}
 
 /// Where in a picture something is read, and whether it is mixed.
 fn place(a: &[Value]) -> (f32, f32, bool) {

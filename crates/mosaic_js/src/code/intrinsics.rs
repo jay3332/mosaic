@@ -135,6 +135,15 @@ impl<'p> Gen<'p> {
         if let Some(same) = in_test.flatten().or_else(|| direct(name)) {
             return self.call(same, args, at);
         }
+        // They need nothing but the browser. A test has to know that it waits for one.
+        if let Some(steps) = beside_the_page(name) {
+            let steps = self.call(steps, args, at);
+            return if self.options.entry == Entry::Tests {
+                self.call("counted", vec![steps], at)
+            } else {
+                steps
+            };
+        }
         if let Some(text) = self.locale_intrinsic(name, &mut args, at) {
             return text;
         }
@@ -615,6 +624,15 @@ fn in_test(name: &str) -> Option<&'static str> {
         "wire.open" => "testSocket",
         "wire.close" => "idle",
         "wire.receive" | "wire.send" | "wire.send_bytes" | "wire.online" => "testNever",
+        _ => return None,
+    })
+}
+
+/// Works that the browser does while the program goes on.
+fn beside_the_page(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "decode_picture" => "decodePicture",
+        "encode_picture" => "encodePicture",
         _ => return None,
     })
 }

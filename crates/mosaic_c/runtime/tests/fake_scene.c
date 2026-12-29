@@ -925,6 +925,8 @@ void mos_socket_send(mos_op *op, int32_t line, mos_str text) { MOS_UNUSED(op), M
 void mos_socket_send_bytes(mos_op *op, int32_t line, mos_bytes data) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(data); }
 void mos_socket_close(int32_t line) { MOS_UNUSED(line); }
 void mos_socket_online(mos_op *op) { MOS_UNUSED(op); }
+void mos_picture_decode(mos_op *op, mos_bytes file, int32_t max_side, int32_t max_pixels) { MOS_UNUSED(op), MOS_UNUSED(file), MOS_UNUSED(max_side), MOS_UNUSED(max_pixels); }
+void mos_picture_encode(mos_op *op, mos_bytes pixels, int32_t width) { MOS_UNUSED(op), MOS_UNUSED(pixels), MOS_UNUSED(width); }
 void mos_files_read(mos_op *op, mos_str path) { later(op, FILE_TEXT, path, NULL); }
 void mos_files_read_bytes(mos_op *op, mos_str path) { later(op, FILE_BYTES, path, NULL); }
 void mos_files_write(mos_op *op, mos_str path, mos_str text, bool overwrite) { dict(&files), later(op, overwrite || !mos_dict_get(files, path) ? FILE_WRITE : THERE, path, text); }

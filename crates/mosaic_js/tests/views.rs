@@ -156,7 +156,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/stops.mos",
     "crates/mosaic_c/tests/programs/blocks.mos",
 ];
-/// These ask where something is, which needs a browser.
+/// These need a browser: most of them ask where something is.
 const PLACED: &[&str] = &[
     "crates/mosaic_js/tests/programs/sizes.mos",
     "crates/mosaic_interp/tests/library/own_parts.mos",
@@ -164,6 +164,8 @@ const PLACED: &[&str] = &[
     "crates/mosaic_interp/tests/library/pressed_at.mos",
     "crates/mosaic_interp/tests/library/page_scroll.mos",
     "crates/mosaic_interp/tests/library/carrying.mos",
+    // The browser reads the pictures.
+    "crates/mosaic_interp/tests/library/pictures.mos",
 ];
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",

@@ -7,7 +7,7 @@ use std::rc::Rc;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
-    Alteration, Answer, OperationId, Platform, Request, SocketCall, StorageProblem,
+    Alteration, Answer, OperationId, PictureCall, Platform, Request, SocketCall, StorageProblem,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap, Value};
@@ -62,6 +62,10 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
             SocketCall::SendBytes(_, data) => ("sent", format!("{} bytes to a socket", data.len())),
             SocketCall::Online => ("waits for", "the network".to_owned()),
         },
+        Request::Picture(PictureCall::Decode { data, .. }) => {
+            ("read", format!("a picture of {} bytes", data.len()))
+        }
+        Request::Picture(PictureCall::Encode { .. }) => ("made", "a PNG file".to_owned()),
         Request::ReadClipboard => ("read", "the clipboard".to_owned()),
         Request::ReadInput => ("read", "the input".to_owned()),
         Request::ShowAtPrompt => (asked, "an answer below the prompt".to_owned()),

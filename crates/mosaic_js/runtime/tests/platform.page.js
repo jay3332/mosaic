@@ -589,6 +589,7 @@ test('the title of the page', () => {
 test('small things of the system', () => {
   same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000 + 0, m.utcOffset(NaN), m.utcOffset(1e18), m.randomFloat() < 1], ['web', 'string', 0, 0, 0, true]);
   same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
+  same(m.imageFrom(new Uint8Array(20000).fill(1)), `data:image/png;base64,${btoa('\x01'.repeat(20000))}`);
 });
 test('clocks of other places', () => {
   const winter = Date.UTC(2026, 0, 15), summer = Date.UTC(2026, 6, 15), hours = (zone, at) => m.zoneOffset(zone, at) / 36e5;
@@ -628,6 +629,47 @@ test('pictures from one number for each pixel', () => {
   same(new Set([p, make(0, 0, 0), make(0, -0, 0), make(0, .5, 1), m.pixelsOf([0, 0, 0], 3)].map(m.keyOfPicture)).size, 5);
   // Where a text is wanted it is an address.
   same([String(p).slice(0, 22), String(make(1)), `${m.valuesOf([1], 1)}` === String(m.pixelsOf([255, 255, 255, 255], 1))], ['data:image/png;base64,', 'data:,', true]);
+});
+const dataOf = async name => new Uint8Array(await (await fetch(`/pictures/${name}`)).arrayBuffer());
+const decode = (file, side = 0, most = 2 ** 26) => result(() => m.decodePicture(file, side, most));
+test('pixels of files, as native programs read them', async () => {
+  const files = { 'png-turned.png': 40, 'png-p3.png': 26, 'png-cicp.png': 28, 'jpeg-p3.jpg': 27, 'webp-p3.webp': 28, 'webp-turned.webp': 41, 'webp-alpha-3-39x34.webp': 65, 'gif-256-31x26.gif': 81 };
+  for (let i = 1; i < 9; i++) files[`jpeg-turned-${i}.jpg`] = 31 + i;
+  const wrong = [];
+  for (const [name, number] of Object.entries(files)) {
+    const [found, wanted] = [await decode(await dataOf(name)), await decode(await dataOf(`expected-0${number}.png`))];
+    const isSame = !found.$what && found.$width === wanted.$width && found.$data.length === wanted.$data.length, most = isSame && found.$data.reduce((most, x, i) => Math.max(most, Math.abs(x - wanted.$data[i])), 0);
+    if (!isSame || most > 8) wrong.push([name, found.$what, found.$why, found.$width, wanted.$width, most]);
+  }
+  same(wrong, []);
+  // The limit is for the size in the file, also for a small picture of it.
+  const file = await dataOf('jpeg-turned-6.jpg'), all = await decode(file), height = all.$data.length / 4 / all.$width, small = await decode(file, 20, all.$width * height);
+  same([all.$width < height, small.$data.length / 80, small.$width], [true, 20, Math.round(all.$width * 20 / height)]);
+  same((await decode(file, 20, all.$width * height - 1)).$what, 3);
+});
+test('pixels become a file and come back, whatever their size', async () => {
+  for (const [width, height, clear] of [[1500, 1100, false], [2, 2100, true], [40000, 2, true], [1, 1, false]]) {
+    const pixels = new Uint8Array(width * height * 4);
+    for (let i = 0; i < pixels.length; i += 4) if (!clear || i % 7) pixels.set([i, i >> 8, i >> 5, 255], i);
+    const { $what: what, $data: file } = await result(() => m.encodePicture(pixels, width)), back = await decode(file);
+    same([what, back.$what, back.$width, back.$data.length, back.$data.findIndex((x, i) => x !== pixels[i])], [0, 0, width, pixels.length, -1]);
+  }
+  for (const [width, count] of [[0, 0], [3, 16], [-1, 4]]) same((await result(() => m.encodePicture(new Uint8Array(count), width))).$what, 2);
+});
+test('files that have no pixels', async () => {
+  const what = async (...args) => (await decode(...args)).$what, svg = inside => bytes(`<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2">${inside}</svg>`);
+  same([await what(bytes('')), await what(bytes('text')), await what(bytes('<html><svg/></html>')), await what(bytes('<p>')), await what(bytes('\0\0\0 ftypavif'))], [1, 1, 1, 1, 1]);
+  same([await what(Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 1)), await what(Uint8Array.of(255, 216, 255, 0)), await what(svg('<'))], [2, 2, 2]);
+  // 100,000 pixels to each side, says its head.
+  const head = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 1, 134, 160, 0, 1, 134, 160, 8, 2, 0, 0, 0, 0, 0, 0, 0);
+  same(await what(head) > 1, true);
+  // An SVG loads nothing, and one with parts for which a browser may refuse the pixels is no stop.
+  const outside = `${location.origin}/echo/200?drawing`, [red] = [await decode(svg(`<style>@import "${outside}1";</style><rect width="4" height="2" fill="red"/><image href="${outside}2" width="4" height="2"/><use href="${outside}3#a"/>`))];
+  same([red.$what, [...red.$data.slice(0, 4)], await what(svg('<foreignObject width="4" height="2"><p xmlns="http://www.w3.org/1999/xhtml">a</p></foreignObject>')) % 2], [0, [255, 0, 0, 255], 0]);
+  same(performance.getEntriesByType('resource').filter(entry => entry.name.includes('?drawing')).length, 0);
+  const { getImageData } = CanvasRenderingContext2D.prototype;
+  CanvasRenderingContext2D.prototype.getImageData = () => { throw new DOMException('no pixels', 'SecurityError') };
+  try { same(await decode(svg('')), m.converted(2, 0, m.noBytes, 'no pixels')) } finally { CanvasRenderingContext2D.prototype.getImageData = getImageData }
 });
 test('another time zone', () => {
   const { getTimezoneOffset } = Date.prototype;

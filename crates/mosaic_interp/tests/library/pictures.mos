@@ -1,0 +1,94 @@
+//! `image.decode` and `png`. In a page the browser does the first, so these need one.
+
+import std.style.{ImageError, Pixels}
+
+const svg = "<svg xmlns='http://www.w3.org/2000/svg'"
+
+async func decoded(text: string) -> Pixels? needs {} = match await image.decode(text.to_bytes()) {
+  case ok(pixels) => pixels
+  case error(_) => none
+}
+
+test "pixels become a file and come back" {
+  let colors: List<Bytes> = [
+    // Without and with something that is clear.
+    [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 9, 99, 199, 255, 255, 255, 255, 255, 0, 0, 0, 255],
+    [255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 0, 0, 9, 99, 199, 255, 255, 255, 255, 1, 0, 0, 0, 255],
+  ]
+  for data in colors {
+    let pixels = Pixels(3, data: data)
+    expect pixels.height == 2
+    expect pixels.picture == image.pixels(data, width: 3)
+    match await pixels.png() {
+      case ok(file) {
+        expect file.slice(1, 4) == "PNG".to_bytes()
+        expect (await image.decode(file)) == .ok(pixels)
+      }
+      case error(e) => panic("${e.message}")
+    }
+  }
+}
+
+test "a drawing has the size that it says, or a usual one" {
+  let one = await decoded("$svg width='1in' height='20px'/>")
+  expect one?.width == 96
+  expect one?.height == 20
+  let two = await decoded("$svg width='8' viewBox='0 0 4 2'/>")
+  expect two?.width == 8
+  expect two?.height == 4
+  let three = await decoded("<!-- <a> --> $svg/>")
+  expect three?.width == 300
+  expect three?.height == 150
+}
+
+test "nothing outside of a drawing is loaded" {
+  let red = "<rect width='4' height='2' fill='#f00'/>"
+  let outside = "<image href='https://example.org/a.png' width='4' height='2'/>"
+  let file = "$svg viewBox='0 0 4 2'>$red$outside</svg>".to_bytes()
+  let row: Bytes = [255, 0, 0, 255, 255, 0, 0, 255]
+  expect (await image.decode(file)) == .ok(Pixels(4, data: row.concat(row).concat(row).concat(row)))
+  // Smaller until its longer side fits. One that fits stays as it is.
+  expect (await image.decode(file, max_side: 2)) == .ok(Pixels(2, data: row))
+  expect (await image.decode(file, max_side: 9)) == await image.decode(file)
+}
+
+test "what can't be read is an answer" {
+  let wide = "$svg width='4' height='2'/>".to_bytes()
+  expect (await image.decode(wide, max_pixels: 7)) == .error(.too_large)
+  // The limit is for the file, and not for what is made of it.
+  expect (await image.decode(wide, max_side: 1, max_pixels: 7)) == .error(.too_large)
+  expect (await image.decode(wide, max_pixels: -1)) == .error(.too_large)
+  let files: List<(Bytes, string?)> = [
+    ([], none),
+    ("Not a picture".to_bytes(), none),
+    ("<html><body>$svg/></body></html>".to_bytes(), none),
+    ("0000ftypheic0000mif1heic".to_bytes(), "HEIC"),
+    ("0000ftypmif10000mif1miafheix".to_bytes(), "HEIC"),
+    ("0000ftypavif0000mif1".to_bytes(), "AVIF"),
+    ([77, 77, 0, 42, 0, 0, 0, 8], "TIFF"),
+    ("%PDF-1.7".to_bytes(), "PDF"),
+  ]
+  for (file, name) in files { expect (await image.decode(file)) == .error(.unknown(name)) }
+  let cut: List<Bytes> =
+    [[137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3], [255, 216, 255, 0], "$svg width='4'><rect".to_bytes()]
+  for file in cut {
+    match await image.decode(file) {
+      case error(.broken(_)) {}
+      case _ => panic("it isn't broken")
+    }
+  }
+}
+
+test "what is no picture can't be a file" {
+  for pixels in [Pixels(0, data: []), Pixels(3, data: [1, 2, 3, 4]), Pixels(-1, data: [1, 2, 3, 4])] {
+    match await pixels.png() {
+      case error(.broken(_)) {}
+      case _ => panic("it isn't broken")
+    }
+  }
+}
+
+test "messages have the kind of the file" {
+  expect ImageError.unknown("HEIC").message == "Pictures of the kind HEIC can't be read"
+  expect ImageError.unknown(none).message == "This isn't a picture that can be read"
+}
