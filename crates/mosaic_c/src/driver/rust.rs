@@ -4,6 +4,7 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use mosaic_base::progress::{self, What};
 use mosaic_ir::Optimize;
 
 use super::cache::{self, Cache};
@@ -117,6 +118,7 @@ pub(super) fn build(build: &Build, cache: &Cache) -> Result<Crate, Error> {
     if libraries.is_empty() {
         return Ok(Crate::default());
     }
+    let _step = progress::begin(What::CompilingRust);
     let (toml, lib) = texts(&libraries, build.options.optimize)?;
     let target = build.options.target.rust_name();
     // Cargo only looks at what changed, in a folder that stays the same for this program.

@@ -21,6 +21,7 @@ pub fn check(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     }
     let limit = limit(call)?;
     let path = call.path();
+    output.show_progress();
     let mut workspace = Workspace::open(&path)?;
     again(call, output, &mut workspace, |workspace, output| {
         output.answer(&workspace.report(view(workspace, &path, limit)))
@@ -64,6 +65,7 @@ pub fn again(
         if output.style.width.is_some() && !output.json {
             output.write(CLEAR)?;
         }
+        output.show_progress();
     }
 }
 
@@ -109,6 +111,7 @@ fn wait(
 pub fn fix(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     let limit = limit(call)?;
     let path = call.path();
+    output.show_progress();
     let mut workspace = Workspace::open(&path)?;
     let fixes = fix_all(&mut workspace, call.has("all"))?;
     let rest = workspace.report(view(&workspace, &path, limit));

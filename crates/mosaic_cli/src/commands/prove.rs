@@ -9,6 +9,7 @@ use crate::output::Output;
 
 pub fn prove(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     let place = call.paths().into_iter().next();
+    output.show_progress();
     let mut workspace = Workspace::open(&call.path())?;
     again(
         call,

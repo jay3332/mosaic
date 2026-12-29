@@ -11,6 +11,7 @@ use crate::output::Output;
 
 pub fn diff(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     let place = call.value("in").map_or(".".into(), PathBuf::from);
+    output.show_progress();
     let workspace = Workspace::open(&place)?;
     let mut options = Options {
         component: call.value("component"),

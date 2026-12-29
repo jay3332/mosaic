@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use mosaic_base::diagnostic::closest;
+use mosaic_base::progress::{self, What};
 use mosaic_base::{Diagnostic, FileId, SourceMap, Symbol};
 use mosaic_check::{Asset, Checked, Seen};
 use mosaic_interp::Look;
@@ -59,10 +60,12 @@ impl Script {
             project.remove_file(*file);
         }
         let library: Vec<&str> = key.library.iter().map(String::as_str).collect();
+        let step = progress::begin(What::Checking);
         let checked = match key.shown {
             Some(shown) => mosaic_check::check_shown(&project, &library, shown),
             None => mosaic_check::check_for(&project, &library),
         };
+        drop(step);
         let script = Arc::new(Self {
             key: key.clone(),
             checked,
@@ -439,6 +442,7 @@ fn take(
         };
         options.roots.push(found.path);
     }
+    let _step = progress::begin(What::Optimizing);
     let whole = (!routes.is_empty()).then(|| program.clone());
     let mono = |program| {
         let program = mono_with(program, &options);

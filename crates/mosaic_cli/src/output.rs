@@ -2,7 +2,10 @@
 
 use std::io::{self, ErrorKind, Write};
 
+use mosaic_base::progress::Part;
 use mosaic_tools::{Answer, Color, Exit, Failure, Style};
+
+use crate::progress::{self, Shown};
 
 /// Where answers go.
 #[derive(Debug)]
@@ -14,7 +17,11 @@ pub struct Output {
     /// Whether whoever has read standard output is gone, as `head` is after a few lines. Then the rest isn't written, and the
     /// program ends as it would have.
     pub closed: bool,
+    /// Whether nothing but answers is wanted.
+    pub quiet: bool,
     color: Color,
+    /// What is being done, until there is something else to write.
+    progress: Option<Shown>,
 }
 
 impl Output {
@@ -24,7 +31,32 @@ impl Output {
             json,
             style: Style::for_stdout(color),
             closed: false,
+            quiet: false,
             color,
+            progress: None,
+        }
+    }
+
+    /// Shows what is being done from now on, if that takes a while and somebody sees it. It goes as soon as something is written. Gives
+    /// whether it is shown.
+    pub fn show_progress(&mut self) -> bool {
+        if self.progress.is_none() && !self.json && !self.quiet {
+            self.progress = Shown::begin(Style::for_stderr(self.color));
+        }
+        self.progress.is_some()
+    }
+
+    /// Ends that, before somebody else writes.
+    pub fn hide_progress(&mut self) {
+        self.progress = None;
+    }
+
+    /// Says how long each step has taken, for people. Standard output is only for the answer, which scripts read.
+    pub fn summary(&mut self, parts: &[Part]) {
+        self.hide_progress();
+        if !self.json && !self.quiet && progress::is_seen() {
+            let text = progress::summary(parts, Style::for_stderr(self.color));
+            let _ = io::stderr().write_all(text.as_bytes());
         }
     }
 
@@ -41,6 +73,7 @@ impl Output {
 
     /// Writes a text.
     pub fn write(&mut self, text: &str) -> Result<(), Failure> {
+        self.hide_progress();
         if self.closed || text.is_empty() {
             return Ok(());
         }
@@ -74,6 +107,7 @@ impl Output {
     /// Writes why there is no answer: for people on standard error, so that it isn't lost in a file, and for programs where
     /// they look for the answer.
     pub fn failure(&mut self, failure: &Failure) -> Exit {
+        self.hide_progress();
         if self.json {
             let _ = self.write(&format!("{}\n", failure.json()));
         }

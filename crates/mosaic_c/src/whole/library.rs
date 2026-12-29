@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, PoisonError};
 
+use mosaic_base::progress::{self, What};
 use mosaic_ir::Optimize;
 
 use super::Error;
@@ -209,6 +210,8 @@ impl Library<'_> {
             stamps_in(root.join("crates/mosaic_interp/src/testing"), &mut parts);
         }
         let library = driver::kept(cache, &parts, "library.a")?;
+        // Also while another command builds it, because this one waits for that.
+        let _step = (!library.exists()).then(|| progress::begin(What::Runtime));
         let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
         if library.exists() {
             return Ok(library);
