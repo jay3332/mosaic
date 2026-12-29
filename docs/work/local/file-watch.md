@@ -34,6 +34,7 @@ On Windows (run 52625788315): all 26 of `mosaic_watch` and all of `watch` pass. 
 - `mosaic diff` said of every package that it "isn't in the repository around it", because Git writes the folder in another way than the rest (21 tests).
 - A program for a device couldn't be linked for this computer (2).
 - A test wrote a file with a name that Windows doesn't allow (1).
+- Two builds at the same time that need the same compiled file stopped with "Access is denied" (found by the next run).
 
 **A limit of macOS.** It puts what has happened to a file into one message, also what was some time before. So only a new file, or one that wasn't written for a while, is known to be open. A program that writes one again in pieces, with pauses of more than 30 ms, causes a build that comes too early, and another one when the file is complete. Without this branch that is so on macOS for all files.
 
