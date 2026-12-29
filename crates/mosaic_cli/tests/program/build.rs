@@ -802,7 +802,7 @@ fn makes_libraries() {
 /// What a board's project needs: the program, its letters, the runtime and what to fill in.
 #[test]
 fn makes_files_for_a_device() {
-    let folder = Folder::package(APP);
+    let folder = Folder::package(&APP.replace("web, terminal", "device"));
     let text = folder.run(&["build", "--target", "device"]).ended(0);
     assert!(text.starts_with("device dist/device\n"), "{text}");
     for path in ["program/assets.c", "device/board.h", "device/paint.c"] {
