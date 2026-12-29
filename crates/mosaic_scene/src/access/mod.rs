@@ -257,7 +257,7 @@ pub(crate) struct AccessState {
     said: Vec<Str>,
     /// What wasn't given out yet.
     now: Option<Str>,
-    later: Vec<Str>,
+    later: Vec<String>,
 }
 
 /// How many things that were said are kept.
@@ -361,7 +361,7 @@ impl Scene {
         if state.wanted && urgent {
             state.now = Some(words.clone());
         } else if state.wanted {
-            state.later.push(words.clone());
+            state.later.push(words.to_string());
         }
         if state.said.len() == MOST_SAID {
             state.said.remove(0);
