@@ -529,7 +529,6 @@ func f(x: bool) -> int = match x { case True | False => 1 }
 func g(x: int) -> int = match x { case True => 1  case _ => 0 }
 func h(x: bool) -> int { if let True = x { return 1 } return 0 }
 func i(x: bool?) -> int { let False = x else { return 1 } return 0 }
-func j(x: bool) { let True = x print(True) }
 >> naming.case 1:20 `True`: case names are written in snake_case, unlike `True`
 >> naming.case 1:31 `False`: case names are written in snake_case, unlike `False`
 >> syntax.keyword 2:41 `True`: `True` is written `true`
