@@ -1,5 +1,7 @@
 //! What every program has from the library.
 
+use std::rc::Rc;
+
 use crate::ast::*;
 
 /// `Result` in [`Program::types`].
@@ -12,8 +14,12 @@ pub const LOAD: usize = 2;
 pub const JSON_ERROR: usize = 3;
 /// `Point`.
 pub const POINT: usize = 4;
+/// `Json`.
+pub const JSON: usize = 5;
+/// `Rest`, which has what a struct doesn't know of an object in JSON.
+pub const REST: usize = 6;
 /// How many types there are from the library.
-pub const LIBRARY: usize = 5;
+pub const LIBRARY: usize = 7;
 
 /// The case `ok` of a `Result`.
 pub const OK: usize = 0;
@@ -92,6 +98,23 @@ impl Program {
                 field(p, "y", Type::Dim(Dim::Px)),
             ])
         });
+        let json = || Type::Named(JSON, Vec::new());
+        let by_name = || Type::Map(Rc::new(Type::Str), Rc::new(json()));
+        add("Json", &[], &|p, _| {
+            Shape::Enum(vec![
+                (p.add_name("null"), Vec::new()),
+                (p.add_name("bool"), vec![part(Type::Bool)]),
+                (p.add_name("number"), vec![part(Type::Float)]),
+                (p.add_name("text"), vec![part(Type::Str)]),
+                (p.add_name("list"), vec![part(json().list())]),
+                (p.add_name("object"), vec![part(by_name())]),
+            ])
+        });
+        add("Rest", &[], &|p, _| {
+            let mut values = field(p, "values", by_name());
+            values.default = Some(Expr::new(Kind::Map(Vec::new()), by_name()));
+            Shape::Struct(vec![values])
+        });
         program.fixed = program.names.len() as Id;
         program
     }
@@ -101,6 +124,18 @@ impl Program {
 pub const SELF: Id = 0;
 /// The type parameter `Self` of a trait. An `extend` can use it, too.
 pub const SELF_TYPE: Id = 1;
+
+impl Shape {
+    /// The field of a struct with what the others don't know in JSON.
+    pub fn rest(&self) -> Option<usize> {
+        match self {
+            Self::Struct(fields) => {
+                (fields.iter()).position(|field| matches!(field.ty, Type::Named(REST, _)))
+            }
+            _ => None,
+        }
+    }
+}
 
 /// A `Result`.
 pub fn result(ok: Type, error: Type) -> Type {

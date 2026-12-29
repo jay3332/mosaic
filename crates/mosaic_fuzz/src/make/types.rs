@@ -5,7 +5,7 @@ use std::rc::Rc;
 use super::Gen;
 use super::own::own;
 use crate::ast::*;
-use crate::program::{LIBRARY, ORDER, RESULT};
+use crate::program::{LIBRARY, ORDER, REST, RESULT};
 use crate::value::Value;
 
 impl Gen {
@@ -233,7 +233,10 @@ impl Gen {
     pub(crate) fn is_codable(&self, ty: &Type) -> bool {
         !self.any_part(ty, &|t| match t {
             Type::Func(..) | Type::View | Type::Param(_) | Type::Of(..) => true,
-            Type::Named(def, _) => matches!(*def, RESULT | ORDER | crate::program::JSON_ERROR),
+            Type::Named(def, args) => {
+                matches!(*def, RESULT | ORDER | crate::program::JSON_ERROR)
+                    || self.has_two_rests(*def, args)
+            }
             Type::Map(key, _) => match &**key {
                 Type::Str | Type::Int(_) => false,
                 Type::Named(def, _) => !self.is_plain_enum(*def),
@@ -241,6 +244,25 @@ impl Gen {
             },
             _ => false,
         })
+    }
+
+    /// Whether two fields of a struct would get what the others don't know in JSON, which the checker refuses.
+    fn has_two_rests(&self, def: usize, args: &[Type]) -> bool {
+        let def = &self.p.types[def];
+        let Shape::Struct(fields) = &def.shape else {
+            return false;
+        };
+        let given: Vec<_> = def
+            .params
+            .iter()
+            .copied()
+            .zip(args.iter().cloned())
+            .collect();
+        let types = fields.iter().map(|f| self.p.filled(&f.ty, &given));
+        types
+            .filter(|ty| matches!(ty, Type::Named(REST, _)))
+            .count()
+            > 1
     }
 
     fn has_bound(&self, ty: &Type, bound: Bound) -> bool {
@@ -504,6 +526,34 @@ impl Gen {
             .zip(args.iter().cloned())
             .collect();
         match self.p.types[def].shape.clone() {
+            Shape::Struct(fields) if def == REST && depth > 0 && self.chance(60) => {
+                let value = Type::Named(crate::program::JSON, Vec::new());
+                // Some have the name of a field, or one that is special on pages.
+                let names = self.p.types[LIBRARY..]
+                    .iter()
+                    .flat_map(|of| match &of.shape {
+                        Shape::Struct(fields) => {
+                            fields.iter().filter_map(|f| f.name).collect::<Vec<_>>()
+                        }
+                        _ => Vec::new(),
+                    });
+                let mut names: Vec<String> = names.map(|id| self.p.name(id).to_string()).collect();
+                names.extend(["__proto__", "2", "1"].map(String::from));
+                let mut entries = Vec::new();
+                for _ in 0..self.rng.below(4) + 1 {
+                    let name = Expr::text(self.rng.pick(&names));
+                    entries.push((name, self.simple(&value, depth - 1)?));
+                }
+                self.without_equal_keys(&mut entries);
+                let value = Expr::new(Kind::Map(entries), fields[0].ty.clone());
+                let mut args = vec![Arg {
+                    param: 0,
+                    named: false,
+                    value,
+                }];
+                self.arrange(&mut args, &fields);
+                Some(Expr::new(Kind::New(args), ty.clone()))
+            }
             Shape::Struct(fields) => {
                 let args = self.simple_args(&fields, &given, depth)?;
                 Some(Expr::new(Kind::New(args), ty.clone()))
