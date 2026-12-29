@@ -294,6 +294,9 @@ pub(super) const COMPONENTS: &[Foreign] = &[
     same("TreeView", "Tree"),
     // Above the content
     like("Modal", "Dialog"),
+    like("PopScope", "UnsavedChanges"),
+    like("WillPopScope", "UnsavedChanges"),
+    like("BeforeUnload", "UnsavedChanges"),
     same("AlertDialog", "Dialog"),
     same("BottomSheet", "Sheet"),
     same("ModalBottomSheet", "Sheet"),

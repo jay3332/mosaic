@@ -943,7 +943,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 
 1. **HTTP bodies** (small): `text`, `bytes` and `form` in both directions. Today a program can't send a picture.
 2. **Large tables** (medium): built in the library, for a `Table` with more than 200 rows ([report](../work/local/large-tables.md)). Only the rows near the visible part exist, the head stays in sight, and the arrow keys, Home, End, Page Up and Page Down go to all rows. Missing in the runtimes: a row that gets the focus is scrolled to the edge of the visible part, and so behind the head, and nothing tells assistive technology how many rows there are.
-3. **`UnsavedChanges(when: changed, on save => …)`** (small): asks before a window closes or a route changes. Browsers show only their own question. What it needs is there: [`window.closing()` and `router.leaving()`](asks-the-system.md#before-a-window-closes).
+3. **`UnsavedChanges(when: changed, on save => …)`** (small): built ([report](../work/local/controls.md)). It asks before a window closes or the page changes, on [`window.closing()` and `router.leaving()`](asks-the-system.md#before-a-window-closes).
 4. **Real files** (medium): `files.entries(folder)` with name, size, date and whether it is a folder; make, move, copy; choose a folder; the path of a chosen file, so that "Save" writes to it.
 5. **Notifications** (small): `at:` a time. A timer on a phone needs it. Buttons, answers and `to:` a route are designed in [`asks-the-system.md`](asks-the-system.md).
 6. **Arrow keys by place in a `.both` group** (small): Down in a grid of photos goes to the next one sideways today. One paragraph in chapter 13.

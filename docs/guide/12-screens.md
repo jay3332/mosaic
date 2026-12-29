@@ -224,6 +224,23 @@ export component App {
 
 The dialog takes the keyboard, and Escape closes it, which is the event `close`. A "Cancel" is added by itself.
 
+For the question whether somebody really wants to leave a form, there is a view of its own. It asks when they close the window or go to another page, and only while there is something to lose:
+
+```mosaic
+export component App {
+  state name = "Ana"
+  state draft = "Ana"
+
+  Page(title: "Profile") {
+    TextField("Name", value: bind draft)
+    Button(use Primary, on click => name = draft) { "Save" }
+    UnsavedChanges(when: draft != name, on save => name = draft)
+  }
+}
+```
+
+Whoever answers "Save" leaves as soon as `when` is false, so saving may take a while. In a browser, closing the tab brings up the question of the browser instead.
+
 Buttons say what they do: "Remove", not "OK". And ask rarely. People who are asked all the time click without reading. Better do it, and offer a way back:
 
 ```mosaic
