@@ -100,7 +100,6 @@ func start(xs: List<int>) -> Start { if xs.count == 0 { return xs }; return [1] 
 - Run 52440325890 (`129109f1`), with the repairs: all tests of `mosaic_solver` passed but `steps_can_be_without_a_limit`. That one asked `prove_near` for a proof from a fact about a newer variable, which it doesn't look at on purpose, whatever the limit is. The test declares them in the other order now, and compares with an ordinary limit. `clippy` stopped at another crate.
 - The new test of the library fails with the program from before the repair. With the new form of `abs` in a program of its own, the interpreter gives what the file in the corpus says, and the JavaScript that is built for it has the branch for 0.
 - Run 52445323191 on `local/newcomer` (`3f9a4f95`), with all of this and with the check of proofs: all tests of `mosaic_solver`, `mosaic_check` and `mosaic_fuzz`, format and `clippy`.
-- Not yet: `mosaic_interp`, `mosaic_c` and `mosaic_js` with the new `px.abs()`. Two runs are in the queue.
 - *Whole* 52589357239 on b0ad8b5a3 passes in 14 of 15 parts. The failure in the last one, `case20` of `workers.rs`, was there before.
 
 ## Questions
