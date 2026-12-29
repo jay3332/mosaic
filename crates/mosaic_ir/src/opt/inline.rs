@@ -25,6 +25,7 @@ impl Body<'_> {
         };
         if f.is_async
             || f.inout_self
+            || self.cx.stays(f)
             || facts.recursive
             || facts.on_cards
             || (f.captures > 0 && !is_value)

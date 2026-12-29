@@ -1,6 +1,7 @@
 //! Functions of `std/core` that the core of the runtime has, or that are a few signs of C.
 
-use mosaic_ir::{Expr, Place, PlaceRoot, Ty, TyId, intrinsics};
+use super::platform::ACTS;
+use mosaic_ir::{Expr, ExprKind, FuncId, Place, PlaceRoot, Ty, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
@@ -107,6 +108,58 @@ impl<'p> Fun<'_, 'p> {
     pub(crate) fn looked(&mut self, args: &'p [Expr]) -> Vec<Val> {
         let wants: Vec<_> = args.iter().map(|a| (a, Want::Lent)).collect();
         self.operands(&wants)
+    }
+
+    /// Asks whether several threads should do a loop: `pieces.may.7(first, last, is_exclusive)`.
+    fn may_split(&mut self, piece: FuncId, args: &'p [Expr], e: &'p Expr) -> Val {
+        if !self.cx.pieces.contains(&piece) {
+            return Val::constant("false", Own::Plain);
+        }
+        let vals = self.looked(&args[..2]);
+        self.need(Item::Pieces(piece));
+        let more = if is_true(&args[2]) { "" } else { " + 1" };
+        let text = format!(
+            "mos_may_split(&{}_pieces, (int64_t){} - {}{more})",
+            self.cx.funcs[piece],
+            vals[1].at(prec::UNARY),
+            vals[0].at(prec::UNARY),
+        );
+        let fx = vals.iter().fold(ACTS, |fx, v| v.fx.and(fx));
+        self.called(text, e.ty, fx)
+    }
+
+    /// `pieces.do(first, last, is_exclusive, piece)`
+    fn in_pieces(&mut self, args: &'p [Expr], e: &'p Expr) -> Val {
+        let ExprKind::Closure(piece, _) = &args[3].kind else {
+            unreachable!("the pass wrote it");
+        };
+        if !self.cx.pieces.contains(piece) {
+            // Behind a `false`.
+            let ty = self.cx.ty(&mut self.needs, e.ty).to_owned();
+            return Val::constant(format!("({ty})&mos_no_items"), Own::Plain);
+        }
+        let vals = self.operands(&[
+            (&args[0], Want::Lent),
+            (&args[1], Want::Lent),
+            (&args[3], Want::Own),
+        ]);
+        self.need(Item::Pieces(*piece));
+        let ty = self.cx.ty(&mut self.needs, e.ty).to_owned();
+        let less = if is_true(&args[2]) { " - 1" } else { "" };
+        let text = format!(
+            "({ty})mos_in_pieces(&{}_pieces, {}, (int64_t){}{less}, (mos_fn *){})",
+            self.cx.funcs[*piece],
+            vals[0].text,
+            vals[1].at(prec::UNARY),
+            vals[2].at(prec::UNARY),
+        );
+        let fx = (vals.iter().fold(
+            self.cx.value_fx(self.cx.layouts.base(args[3].ty)),
+            |fx, v| v.fx.and(fx),
+        ))
+        .and(STOPS)
+        .and(ACTS);
+        self.called(text, e.ty, fx)
     }
 
     pub(crate) fn call_of(
@@ -257,6 +310,33 @@ impl<'p> Fun<'_, 'p> {
                 )
             }
             "kernel.over" => self.over(args, e),
+            crate::pieces::DO => self.in_pieces(args, e),
+            crate::sorts::SORT => {
+                let vals = self.operands(&[(&args[0], Want::Own), (&args[1], Want::Lent)]);
+                let cx = self.cx;
+                let (list, order) = (cx.layouts.base(args[0].ty), cx.layouts.base(args[1].ty));
+                let func = match args[1].kind {
+                    ExprKind::Closure(func, _) if cx.analysis.is_lambda(cx.program, func) => {
+                        Some(func)
+                    }
+                    _ => None,
+                };
+                self.need(Item::Sort(list, order, func));
+                let text = format!(
+                    "{}({}, {})",
+                    cx.sort_name(list, order, func),
+                    vals[0].text,
+                    vals[1].text
+                );
+                let fx = (vals.iter())
+                    .fold(cx.order_fx(order, func), |fx, v| v.fx.and(fx))
+                    .and(STOPS);
+                self.called(text, e.ty, fx)
+            }
+            _ if let Some(number) = name.strip_prefix(crate::pieces::MAY) => {
+                let piece = FuncId(number.parse().expect("the pass wrote it"));
+                self.may_split(piece, args, e)
+            }
             "text_size" => self.text_size(args, e),
             _ if name.starts_with("lanes.") => self.lanes(&name[6..], args, e),
             _ => {
@@ -642,6 +722,10 @@ impl<'p> Fun<'_, 'p> {
         }
         Val::place(result, own, Fx::NONE)
     }
+}
+
+fn is_true(e: &Expr) -> bool {
+    matches!(e.kind, ExprKind::Const(mosaic_ir::Const::Bool(true)))
 }
 
 #[cfg(test)]

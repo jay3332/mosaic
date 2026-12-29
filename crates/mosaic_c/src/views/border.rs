@@ -3,7 +3,7 @@
 use std::fmt::Write;
 
 use mosaic_base::Diagnostic;
-use mosaic_ir::{CellId, CompId, FuncId, StructId, Ty, TyId};
+use mosaic_ir::{CellId, CompId, EnumId, FuncId, StructId, Ty, TyId};
 
 use crate::code::externs::c::Wire;
 use crate::context::Cx;
@@ -14,6 +14,23 @@ use crate::types::layout::Repr;
 /// What every library can do, as C programs see it.
 const VIEW: &str = include_str!("../../runtime/include/mosaic/view.h");
 
+/// How a value crosses.
+#[derive(Clone, Debug)]
+pub(super) enum Way {
+    /// As it is, in this type of C.
+    Plain(&'static str),
+    /// `const char *`, or null when it is an optional.
+    Text { optional: bool },
+    /// An enum without payloads, as one of C with the same cases.
+    Enum(EnumId),
+    /// A struct with the same fields.
+    Struct(StructId),
+    /// An optional: a pointer to the value, or null.
+    Maybe(TyId, Box<Way>),
+    /// A list: a pointer to the items, and a count.
+    Many(TyId, Box<Way>),
+}
+
 /// A property that can be set from outside.
 pub(super) struct Property {
     pub(super) cell: CellId,
@@ -21,14 +38,14 @@ pub(super) struct Property {
     pub(super) name: String,
     pub(super) field: String,
     pub(super) ty: TyId,
-    pub(super) wire: Wire,
+    pub(super) way: Way,
     pub(super) bit: u64,
 }
 
 /// An event with its parameters.
 pub(super) struct Event {
     pub(super) name: String,
-    pub(super) params: Vec<(String, TyId, Wire)>,
+    pub(super) params: Vec<(String, TyId, Way)>,
 }
 
 /// A component in C.
@@ -49,6 +66,8 @@ pub(crate) struct Border<'c, 'p> {
     pub(super) others: Vec<FuncId>,
     /// The structs that cross, each after those in it.
     pub(super) structs: Vec<StructId>,
+    /// The enums that cross.
+    enums: Vec<EnumId>,
     /// Properties and events that can't be there.
     pub wrong: Vec<Diagnostic>,
 }
@@ -62,6 +81,7 @@ impl<'c, 'p> Border<'c, 'p> {
             funcs: Vec::new(),
             others: Vec::new(),
             structs: Vec::new(),
+            enums: Vec::new(),
             wrong: Vec::new(),
         };
         for comp in &exports.comps {
@@ -75,35 +95,114 @@ impl<'c, 'p> Border<'c, 'p> {
                 border.others.push(*func);
             }
         }
+        border.same_types();
         border
     }
 
-    /// How a type crosses. Handles don't: the library couldn't know when to close them.
-    fn wire(&mut self, ty: TyId) -> Option<Wire> {
-        let wire = self.cx.wire(ty)?;
-        let mut inside = Vec::new();
-        self.cx.inside(&wire, "", &mut inside);
-        if inside
-            .iter()
-            .any(|(wire, _)| matches!(wire, Wire::Handle { .. }))
-        {
-            return None;
-        }
-        self.note(&wire);
-        Some(wire)
+    /// How a type crosses, if it can.
+    pub(super) fn way(&self, ty: TyId) -> Option<Way> {
+        let (cx, base) = (self.cx, self.cx.layouts.base(ty));
+        let inside = |ty: TyId| Some(Box::new(self.way(ty)?));
+        Some(match &cx.layouts.get(base).repr {
+            Repr::Case { .. } => match cx.program.types.get(base) {
+                Ty::Enum(of, _) => Way::Enum(*of),
+                _ => return None,
+            },
+            Repr::OptBool | Repr::OptCase { .. } | Repr::Opt(_) => {
+                match cx.program.types.get(base) {
+                    Ty::Optional(of) => {
+                        let way = inside(*of)?;
+                        // A list in it has no place for its count.
+                        if matches!(*way, Way::Many(..)) {
+                            return None;
+                        }
+                        Way::Maybe(*of, way)
+                    }
+                    _ => return None,
+                }
+            }
+            Repr::List(of) => {
+                let way = inside(*of)?;
+                if matches!(*way, Way::Many(..)) {
+                    return None;
+                }
+                Way::Many(*of, way)
+            }
+            Repr::Struct(id) => {
+                for field in &cx.program.structs[*id].fields {
+                    self.way(field.ty)
+                        .filter(|way| !matches!(way, Way::Many(..)))?;
+                }
+                Way::Struct(*id)
+            }
+            // Handles don't cross: the library couldn't know when to close them.
+            _ => match cx.wire(base)? {
+                Wire::Plain(ty) => Way::Plain(ty),
+                Wire::Text { optional } => Way::Text { optional },
+                _ => return None,
+            },
+        })
     }
 
-    fn note(&mut self, wire: &Wire) {
-        let Wire::Struct(id) = *wire else { return };
-        if self.structs.contains(&id) {
-            return;
+    /// The same, and notes the types that the header needs for it.
+    fn noted(&mut self, ty: TyId) -> Option<Way> {
+        let way = self.way(ty)?;
+        self.note(&way);
+        Some(way)
+    }
+
+    fn note(&mut self, way: &Way) {
+        match way {
+            Way::Plain(_) | Way::Text { .. } => {}
+            Way::Maybe(_, of) | Way::Many(_, of) => self.note(of),
+            Way::Enum(id) => {
+                if !self.enums.contains(id) {
+                    self.enums.push(*id);
+                }
+            }
+            Way::Struct(id) => {
+                if self.structs.contains(id) {
+                    return;
+                }
+                let fields = &self.cx.program.structs[*id].fields;
+                let ways: Vec<Way> = fields.iter().filter_map(|f| self.way(f.ty)).collect();
+                ways.iter().for_each(|way| self.note(way));
+                self.structs.push(*id);
+            }
         }
-        let cx = self.cx;
-        let fields = cx.program.structs[id].fields.iter();
-        fields
-            .filter_map(|f| cx.wire(f.ty))
-            .for_each(|wire| self.note(&wire));
-        self.structs.push(id);
+    }
+
+    /// Whether something in it is a pointer to a value that is only there during a call.
+    fn has_loose(&self, way: &Way) -> bool {
+        match way {
+            Way::Plain(_) | Way::Text { .. } | Way::Enum(_) => false,
+            Way::Maybe(..) => true,
+            Way::Many(_, of) => self.has_loose(of),
+            Way::Struct(id) => {
+                let mut fields = self.cx.program.structs[*id].fields.iter();
+                fields.any(|f| self.way(f.ty).is_some_and(|way| self.has_loose(&way)))
+            }
+        }
+    }
+
+    /// Two types in the header with one name.
+    fn same_types(&mut self) {
+        let program = self.cx.program;
+        let enums = self.enums.iter().map(|id| &program.enums[*id]);
+        let structs = self.structs.iter().map(|id| &program.structs[*id]);
+        let all = (enums.map(|of| (of.name, of.span))).chain(structs.map(|of| (of.name, of.span)));
+        let mut seen: Vec<(String, mosaic_base::Span)> = Vec::new();
+        for (name, span) in all {
+            let name = self.exports.name_of(name);
+            if let Some((_, first)) = seen.iter().find(|(other, _)| *other == name) {
+                let message = format!("two types of the library are called `{name}` in C");
+                let wrong = Diagnostic::error("export.name", span, message)
+                    .label(*first, "the first one is here");
+                self.wrong.push(wrong);
+            } else {
+                seen.push((name, span));
+            }
+        }
     }
 
     fn comp(&mut self, id: CompId) -> Exported {
@@ -125,7 +224,7 @@ impl<'c, 'p> Border<'c, 'p> {
                 continue;
             }
             let what = format!("the property `{}` of `{}`", cell.name, comp.name);
-            let Some(wire) = self.wire(cell.ty) else {
+            let Some(way) = self.noted(cell.ty) else {
                 self.wrong.push(self.cant(cell.span, &what, cell.ty));
                 continue;
             };
@@ -143,7 +242,7 @@ impl<'c, 'p> Border<'c, 'p> {
                 name: crate::names::plain(cell.name.as_str()),
                 field: part(cell.name.as_str()),
                 ty: cell.ty,
-                wire,
+                way,
                 bit: 1 << made.props.len(),
             });
         }
@@ -151,8 +250,14 @@ impl<'c, 'p> Border<'c, 'p> {
             let mut params = Vec::new();
             for (name, ty) in &event.params {
                 let what = format!("`{name}` of the event `{}` of `{}`", event.name, comp.name);
-                match self.wire(*ty) {
-                    Some(wire) => params.push((part(name.as_str()), *ty, wire)),
+                // An item of a list is made one after the other, and nothing in it can point to what is gone by then.
+                let way = (self.way(*ty))
+                    .filter(|way| !(matches!(way, Way::Many(..)) && self.has_loose(way)));
+                match way {
+                    Some(way) => {
+                        self.note(&way);
+                        params.push((part(name.as_str()), *ty, way));
+                    }
                     None => self.wrong.push(self.cant(comp.span, &what, *ty)),
                 }
             }
@@ -174,47 +279,79 @@ impl<'c, 'p> Border<'c, 'p> {
     fn fits(&mut self, func: FuncId) -> bool {
         let cx = self.cx;
         let of = &cx.program.funcs[func];
-        let ret = cx.is_unit(of.ret)
-            || cx.is_never(of.ret)
-            || matches!(self.wire(of.ret), Some(wire) if !matches!(wire, Wire::Items(_)));
-        let mut params = of.locals.iter().take(of.params as usize);
-        ret && params.all(|param| self.wire(param.ty).is_some())
+        let params = of.locals.iter().take(of.params as usize);
+        let mut ways: Vec<Way> = Vec::new();
+        for param in params {
+            match self.way(param.ty) {
+                Some(way) => ways.push(way),
+                None => return false,
+            }
+        }
+        if !cx.is_unit(of.ret) && !cx.is_never(of.ret) {
+            match self.way(of.ret) {
+                Some(way) if !matches!(way, Way::Many(..)) && !self.has_loose(&way) => {
+                    ways.push(way);
+                }
+                _ => return false,
+            }
+        }
+        ways.iter().for_each(|way| self.note(way));
+        true
     }
 
-    /// A type in the header, with a space behind it.
-    pub(super) fn c_type(&self, wire: &Wire) -> String {
-        match wire {
-            Wire::Struct(id) => self.exports.name_of(self.cx.program.structs[*id].name) + " ",
-            _ => self.cx.wire_ty(wire),
+    /// A type in the header, with a space behind it unless it is a pointer.
+    pub(super) fn c_type(&self, way: &Way) -> String {
+        let program = self.cx.program;
+        match way {
+            Way::Plain(ty) => format!("{ty} "),
+            Way::Text { .. } => "const char *".into(),
+            Way::Enum(id) => self.exports.name_of(program.enums[*id].name) + " ",
+            Way::Struct(id) => self.exports.name_of(program.structs[*id].name) + " ",
+            Way::Maybe(_, of) | Way::Many(_, of) => match &**of {
+                Way::Text { .. } => "const char *const *".into(),
+                of => format!("const {}*", self.c_type(of)),
+            },
         }
     }
 
     /// `const double *points, size_t points_count`
-    pub(super) fn param(&self, name: &str, wire: &Wire) -> String {
-        let one = format!("{}{name}", self.c_type(wire));
-        if matches!(wire, Wire::Items(_)) {
+    pub(super) fn param(&self, name: &str, way: &Way) -> String {
+        let one = format!("{}{name}", self.c_type(way));
+        if matches!(way, Way::Many(..)) {
             format!("{one}, size_t {name}_count")
         } else {
             one
         }
     }
 
+    /// The constants of an enum in the header: `MUSIC_KIND_SONG`.
+    fn cases(&self, id: EnumId) -> Vec<String> {
+        let of = &self.cx.program.enums[id];
+        let name = self.exports.name_of(of.name);
+        let cases = of.cases.iter();
+        cases
+            .map(|case| {
+                format!("{name}_{}", crate::exports::snake(case.name.as_str())).to_uppercase()
+            })
+            .collect()
+    }
+
     /// The parameters of the function that hears an event.
     pub(super) fn heard(&self, event: &Event) -> String {
         let mut all = "void *context".to_owned();
-        for (name, _, wire) in &event.params {
-            _ = write!(all, ", {}", self.param(name, wire));
+        for (name, _, way) in &event.params {
+            _ = write!(all, ", {}", self.param(name, way));
         }
         all
     }
 
     pub(super) fn func_head(&self, func: FuncId) -> String {
         let of = &self.cx.program.funcs[func];
-        let ret = self.cx.wire(of.ret);
-        let ret = ret.map_or("void ".to_owned(), |wire| self.c_type(&wire));
+        let ret = self.way(of.ret);
+        let ret = ret.map_or("void ".to_owned(), |way| self.c_type(&way));
         let params = of.locals.iter().take(of.params as usize);
         let params: Vec<String> = params
-            .filter_map(|p| Some(self.param(&part(p.name.as_str()), &self.cx.wire(p.ty)?)))
+            .filter_map(|p| Some(self.param(&part(p.name.as_str()), &self.way(p.ty)?)))
             .collect();
         let params = if params.is_empty() {
             "void".into()
@@ -227,15 +364,29 @@ impl<'c, 'p> Border<'c, 'p> {
     /// What is in the header besides [`VIEW`].
     pub(super) fn declarations(&self) -> String {
         let (cx, mut out) = (self.cx, String::new());
+        for id in &self.enums {
+            let name = self.c_type(&Way::Enum(*id));
+            _ = writeln!(
+                out,
+                "typedef enum {name}{{\n  {},\n}} {};\n",
+                self.cases(*id).join(",\n  "),
+                name.trim_end()
+            );
+        }
         for id in &self.structs {
-            let (of, name) = (&cx.program.structs[*id], self.c_type(&Wire::Struct(*id)));
+            let (of, name) = (&cx.program.structs[*id], self.c_type(&Way::Struct(*id)));
             _ = writeln!(out, "typedef struct {name}{{");
             for field in &of.fields {
-                if let Some(wire) = cx.wire(field.ty) {
+                if let Some(way) = self.way(field.ty) {
+                    let or_null = if matches!(way, Way::Maybe(..)) {
+                        " // or null"
+                    } else {
+                        ""
+                    };
                     _ = writeln!(
                         out,
-                        "  {}{};",
-                        self.c_type(&wire),
+                        "  {}{};{or_null}",
+                        self.c_type(&way),
                         part(field.name.as_str())
                     );
                 }
@@ -289,12 +440,18 @@ impl<'c, 'p> Border<'c, 'p> {
                 "// False when the value can't be one of the property, which keeps the one it has."
             );
         }
+        if (comp.props.iter()).any(|prop| matches!(prop.way, Way::Maybe(..))) {
+            _ = writeln!(
+                out,
+                "// An optional number, enum or struct is a pointer to it, or null for none."
+            );
+        }
         for prop in &comp.props {
             _ = writeln!(
                 out,
                 "bool {name}_set_{}({name} *view, {});",
                 prop.name,
-                self.param(&prop.param(), &prop.wire)
+                self.param(&prop.param(), &prop.way)
             );
         }
         if !comp.events.is_empty() {
@@ -385,52 +542,101 @@ extern \"C\" {{
 
     // Values ---------------------------------------------------------------------------------------------------------------
 
-    /// Turns a value of the program into one for C, for as long as the program has it. Uses the variable `at`.
-    pub(super) fn give(&self, wire: &Wire, value: &str, text: &str) -> String {
-        match wire {
-            Wire::Text { optional: false } => format!("{text}({value}, at)"),
-            Wire::Text { optional: true } => format!("{value} ? {text}({value}, at) : NULL"),
-            Wire::Items(_) => format!("{value}->at, {value}->head.count"),
-            Wire::Struct(id) => {
+    /// Turns a value of the program into one for C, for as long as the program has it, and until the end of the block for what an optional points to.
+    /// Uses the variable `at`. For a list, `value` with `_all` behind it has the items, unless they are the same in C.
+    pub(super) fn give(&self, way: &Way, value: &str, text: &str) -> String {
+        match way {
+            Way::Plain(_) => value.to_owned(),
+            Way::Text { optional: false } => format!("{text}({value}, at)"),
+            Way::Text { optional: true } => format!("{value} ? {text}({value}, at) : NULL"),
+            Way::Enum(_) => format!("({}){value}", self.c_type(way).trim_end()),
+            Way::Maybe(of, inside) => {
+                let there = match self.none(*of) {
+                    None => format!("{value}.has"),
+                    Some(none) => format!("{value} != {none}"),
+                };
+                let value = match self.none(*of) {
+                    None => format!("{value}.value"),
+                    Some(_) => value.to_owned(),
+                };
+                let given = self.give(inside, &value, text);
+                match &**inside {
+                    Way::Struct(_) => format!("{there} ? &{given} : NULL"),
+                    _ => format!(
+                        "{there} ? &({}){{{given}}} : NULL",
+                        self.c_type(inside).trim_end()
+                    ),
+                }
+            }
+            Way::Many(_, of) if matches!(**of, Way::Plain(_)) => {
+                format!("{value}->at, {value}->head.count")
+            }
+            Way::Many(..) => format!("{value}_all, {value}->head.count"),
+            Way::Struct(id) => {
                 let fields = self.cx.program.structs[*id].fields.iter().enumerate();
                 let fields: Vec<String> = fields
                     .filter_map(|(i, field)| {
                         let place =
                             format!("{value}.{}", self.cx.layouts.field_name(*id, i as u32));
-                        Some(self.give(&self.cx.wire(field.ty)?, &place, text))
+                        Some(self.give(&self.way(field.ty)?, &place, text))
                     })
                     .collect();
-                format!(
-                    "({}){{{}}}",
-                    self.c_type(wire).trim_end(),
-                    fields.join(", ")
-                )
+                format!("({}){{{}}}", self.c_type(way).trim_end(), fields.join(", "))
             }
-            // A count beside a list is only for results of foreign functions, and a function value only for their arguments.
-            Wire::Plain(_)
-            | Wire::Handle { .. }
-            | Wire::Copied { .. }
-            | Wire::Case { .. }
-            | Wire::Called(_) => value.to_owned(),
+        }
+    }
+
+    /// The value that stands for `none` in an optional of this type, if it isn't a struct with `has`.
+    fn none(&self, of: TyId) -> Option<&'static str> {
+        match self.cx.layouts.get(self.cx.layouts.base(of)).repr {
+            Repr::Bool => Some("2"),
+            Repr::Case { wide: false } => Some("UINT8_MAX"),
+            Repr::Case { wide: true } => Some("UINT16_MAX"),
+            _ => None,
+        }
+    }
+
+    /// Statements around a call that gives C this list: they make the items, and free them.
+    pub(super) fn items(&self, way: &Way, value: &str, text: &str) -> Option<(String, String)> {
+        let Way::Many(_, of) = way else { return None };
+        if matches!(**of, Way::Plain(_)) {
+            return None;
+        }
+        let ty = self.c_type(of);
+        let size = format!("{value}->head.count * sizeof *{value}_all");
+        let make = format!(
+            "  {ty}*{value}_all = {value}->head.count ? mos_alloc({size}) : NULL;\n  for (uint32_t i = 0; i < {value}->head.count; i++) {value}_all[i] = {};\n",
+            self.give(of, &format!("{value}->at[i]"), text)
+        );
+        let free = format!("  if ({value}_all) mos_free((void *){value}_all, {size});\n");
+        Some((make, free))
+    }
+
+    /// Whether a value of the program begins with everything set to 0, because it is made in parts.
+    pub(super) fn begins_empty(&self, way: &Way) -> bool {
+        match way {
+            Way::Struct(_) => true,
+            Way::Maybe(of, _) => self.none(*of).is_none(),
+            _ => false,
         }
     }
 
     /// Writes how a value of C becomes one of the program in `to`: first what can be said about it before anything is made, then how it is made, and
-    /// at last what a refinement asks. `fail` gives the statement for when it can't be one.
+    /// at last what a refinement asks.
     pub(super) fn take(
         &self,
         needs: &mut Needs,
         ty: TyId,
-        wire: &Wire,
+        way: &Way,
         value: &str,
         to: &str,
         out: &mut Taken,
     ) {
         let cx = self.cx;
         let before = &mut out.before;
-        match wire {
-            Wire::Plain(_) => {
-                if matches!(cx.layouts.get(ty).repr, Repr::Char) {
+        match way {
+            Way::Plain(_) => {
+                if matches!(cx.layouts.get(cx.layouts.base(ty)).repr, Repr::Char) {
                     before.push((
                         format!("!mos_foreign_char({value})"),
                         "a number that isn't a character",
@@ -438,7 +644,17 @@ extern \"C\" {{
                 }
                 out.make.push(format!("{to} = {value};"));
             }
-            Wire::Text { optional } => {
+            Way::Enum(id) => {
+                let count = cx.program.enums[*id].cases.len();
+                before.push((
+                    format!("(uint32_t){value} >= {count}"),
+                    "a number that no case has",
+                ));
+                let name = cx.ty(needs, ty).to_owned();
+                out.make
+                    .push(format!("{to} = ({}){value};", name.trim_end()));
+            }
+            Way::Text { optional } => {
                 let there = if *optional {
                     format!("{value} && ")
                 } else {
@@ -462,16 +678,37 @@ extern \"C\" {{
                     or_null.0, or_null.1
                 ));
             }
-            Wire::Struct(id) => {
+            Way::Struct(id) => {
                 for (i, field) in cx.program.structs[*id].fields.iter().enumerate() {
-                    if let Some(wire) = cx.wire(field.ty) {
+                    if let Some(way) = self.way(field.ty) {
                         let value = format!("{value}.{}", part(field.name.as_str()));
                         let to = format!("{to}.{}", cx.layouts.field_name(*id, i as u32));
-                        self.take(needs, field.ty, &wire, &value, &to, out);
+                        self.take(needs, field.ty, &way, &value, &to, out);
                     }
                 }
             }
-            Wire::Items(_) => {
+            Way::Maybe(of, inside) => {
+                let none = self.none(*of);
+                let place = match none {
+                    None => format!("{to}.value"),
+                    Some(_) => to.to_owned(),
+                };
+                let mut one = Taken::default();
+                self.take(needs, *of, inside, &format!("(*{value})"), &place, &mut one);
+                let there = |wrong: String| format!("{value} && ({wrong})");
+                let checks = one.before.into_iter();
+                before.extend(checks.map(|(wrong, what)| (there(wrong), what)));
+                match none {
+                    None => out.make.push(format!("{to}.has = {value} != NULL;")),
+                    Some(none) => out.make.push(format!("{to} = {none};")),
+                }
+                out.make
+                    .push(format!("if ({value}) {{ {} }}", one.make.join(" ")));
+                let refined = one.refined.into_iter();
+                out.refined
+                    .extend(refined.map(|(count, wrong)| (count, there(wrong))));
+            }
+            Way::Many(item, inside) => {
                 let count = format!("{value}_count");
                 before.push((
                     format!("{count} > INT32_MAX"),
@@ -479,30 +716,36 @@ extern \"C\" {{
                 ));
                 before.push((format!("{count} && !{value}"), "null, and items,"));
                 let name = cx.ty(needs, ty).to_owned();
-                let item = match cx.layouts.get(ty).repr {
-                    Repr::List(item) => item,
-                    _ => ty,
-                };
-                let is_char = matches!(cx.layouts.get(item).repr, Repr::Char);
-                if is_char {
-                    out.each.push((
-                        count.clone(),
-                        format!("!mos_foreign_char({value}[i])"),
-                        "a number that isn't a character",
-                    ));
-                }
+                let (from, place) = (format!("{value}[i]"), format!("{to}->at[i]"));
+                let mut one = Taken::default();
+                self.take(needs, *item, inside, &from, &place, &mut one);
+                let checks = one.before.into_iter();
+                out.each
+                    .extend(checks.map(|(wrong, what)| (count.clone(), wrong, what)));
                 out.make
                     .push(format!("{to} = {name}_new((uint32_t){count});"));
-                out.make.push(format!(
-                    "if ({count}) memcpy({to}->at, {value}, {count} * sizeof *{to}->at), {to}->head.count = (uint32_t){count};"
-                ));
-                if let Ty::Refined(id) = *cx.program.types.get(item) {
-                    let test = cx.accepts(needs, id, &format!("{to}->at[i]"));
-                    out.refined.push((Some(count), format!("!{test}")));
+                if matches!(**inside, Way::Plain(_)) {
+                    out.make.push(format!(
+                        "if ({count}) memcpy({to}->at, {value}, {count} * sizeof *{to}->at), {to}->head.count = (uint32_t){count};"
+                    ));
+                } else {
+                    if self.begins_empty(inside) {
+                        let empty = cx.ty(needs, *item).trim_end().to_owned();
+                        one.make.insert(0, format!("{place} = ({empty}){{0}};"));
+                    }
+                    // An empty list is one that everybody has, and nobody writes to.
+                    out.make.push(format!(
+                        "for (size_t i = 0; i < {count}; i++) {{ {} }}",
+                        one.make.join(" ")
+                    ));
+                    out.make.push(format!(
+                        "if ({count}) {to}->head.count = (uint32_t){count};"
+                    ));
                 }
+                let refined = one.refined.into_iter();
+                out.refined
+                    .extend(refined.map(|(_, wrong)| (Some(count.clone()), wrong)));
             }
-            // An enum of a header is only for its own block.
-            Wire::Handle { .. } | Wire::Copied { .. } | Wire::Case { .. } | Wire::Called(_) => {}
         }
         if let Ty::Refined(id) = *cx.program.types.get(ty) {
             let test = cx.accepts(needs, id, to);

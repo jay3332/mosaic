@@ -48,6 +48,8 @@ impl AccessActions {
     pub const SET_TEXT: Self = Self(1 << 4);
     /// Scroll until it can be seen.
     pub const SCROLL_INTO_VIEW: Self = Self(1 << 5);
+    /// Pick it up, to carry it to another place.
+    pub const MOVE: Self = Self(1 << 6);
 
     /// All that are in one of the two.
     pub const fn and(self, other: Self) -> Self {
@@ -229,6 +231,8 @@ pub struct AccessUpdate {
     pub removed: Vec<NodeId>,
     /// The item with the keyboard focus, or the outermost one.
     pub focus: NodeId,
+    /// Something to be read out at once, whatever has the focus.
+    pub said: Option<Str>,
 }
 
 /// What is known about the accessibility tree.
@@ -244,6 +248,29 @@ pub(crate) struct AccessState {
     /// The scale of the window that AccessKit knows of.
     #[cfg(feature = "accesskit")]
     scale: f32,
+    /// What AccessKit was told to read out last.
+    #[cfg(feature = "accesskit")]
+    voice: Option<Str>,
+    /// What was said, the last one at the end.
+    said: Vec<Str>,
+    /// How many of them were given out.
+    told: usize,
+}
+
+/// How many things that were said are kept.
+const MOST_SAID: usize = 100;
+
+/// What a view is called, as assistive technology says it. Nothing for a group without a label.
+pub(crate) fn name_of(scene: &Scene, ix: u32) -> Str {
+    let mut known = Known::default();
+    let meaning = known.fact(scene, ix).meaning.clone();
+    let label = meaning.as_ref().map_or(Str::default(), |m| m.label.clone());
+    let is_named =
+        scene.nodes[ix].carried() != 0 || meaning.is_some_and(|m| is_named_by_texts(m.role));
+    match label.is_empty() && is_named {
+        true => known.texts(scene, ix),
+        false => label,
+    }
 }
 
 /// Called when the meaning, the text, the size or the children of a node may have changed.
@@ -265,6 +292,11 @@ impl Scene {
         walk::tree(self, &mut Known::default(), front(self))
     }
 
+    /// The tree that the last [`access_update`](Self::access_update) told about.
+    pub fn access_told(&self) -> Option<&AccessTree> {
+        self.access.last.as_ref()
+    }
+
     /// The same with what is behind a modal layer, for tools.
     pub(crate) fn access_tree_of_all(&self) -> AccessTree {
         walk::tree(self, &mut Known::default(), None)
@@ -279,6 +311,10 @@ impl Scene {
         if state.wanted && !state.stale {
             self.access = state;
             return None;
+        }
+        if !state.wanted {
+            // Nobody was there to hear it.
+            state.told = state.said.len();
         }
         state.wanted = true;
         state.stale = false;
@@ -295,8 +331,17 @@ impl Scene {
                 .filter(|&node| new.get(node).is_none())
                 .collect(),
             focus: new.focus,
+            said: state
+                .said
+                .get(state.told..)
+                .and_then(<[Str]>::last)
+                .cloned(),
         };
-        let same = update.changed.is_empty() && update.removed.is_empty() && old.focus == new.focus;
+        state.told = state.said.len();
+        let same = update.changed.is_empty()
+            && update.removed.is_empty()
+            && update.said.is_none()
+            && old.focus == new.focus;
         state.last = Some(new);
         self.access = state;
         (!same).then_some(update)
@@ -305,6 +350,25 @@ impl Scene {
     /// Nobody needs [`access_update`](Self::access_update) anymore. If it is called later, it gives the whole tree
     /// again.
     pub fn end_access(&mut self) {
-        self.access = AccessState::default();
+        self.access = AccessState {
+            said: std::mem::take(&mut self.access.said),
+            ..AccessState::default()
+        };
+    }
+
+    /// Has assistive technology read something out.
+    pub(crate) fn say(&mut self, words: String) {
+        if self.access.said.len() == MOST_SAID {
+            self.access.said.remove(0);
+            self.access.told = self.access.told.saturating_sub(1);
+        }
+        self.access.said.push(words.into());
+        moved(self);
+    }
+
+    /// What was read out for what happened here without changing what has the focus, the last at the end. Only the last
+    /// hundred are kept.
+    pub fn announced(&self) -> &[Str] {
+        &self.access.said
     }
 }

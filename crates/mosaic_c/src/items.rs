@@ -146,6 +146,10 @@ pub enum Item {
     Work(TyId),
     /// The function that marks what a work has captured, before another thread gets it.
     WorkMark(FuncId),
+    /// The function that sorts a list of this type with a function value of that one, or just with this function.
+    Sort(TyId, TyId, Option<FuncId>),
+    /// How several threads do a loop, by the function that does a piece.
+    Pieces(FuncId),
     /// The names of the structs of a component.
     InstName(CompId),
     /// The structs of a component: its instances and blocks.

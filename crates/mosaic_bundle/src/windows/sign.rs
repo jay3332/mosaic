@@ -41,14 +41,14 @@ pub(super) fn sign(
         }
     }
     if let (Some(library), Some(metadata)) = (&options.windows_dlib, &options.windows_metadata) {
-        eprintln!(
+        mosaic_base::progress::say(&format!(
             "Signs {name} through {}, which may go online",
             library.display()
-        );
+        ));
         command.arg("/dlib").arg(library).arg("/dmdf").arg(metadata);
     }
     if let Some(server) = &options.windows_timestamp {
-        eprintln!("Gets the time for the signature from {server}");
+        mosaic_base::progress::say(&format!("Gets the time for the signature from {server}"));
         command.args(["/tr", server, "/td", "SHA256"]);
     }
     let install = match cfg!(windows) {

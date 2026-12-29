@@ -11,7 +11,9 @@ use super::{Props, Runtime};
 use crate::instance::{
     ContextCell, Entry, Flags, GIVEN, How, Inst, Level, Load, Provided, Scope, Watch,
 };
-use crate::plan::{CompPlan, Default as PropDefault, LayerPlan, NodePlan, UsePlan, ViewPlan};
+use crate::plan::{
+    CompPlan, Default as PropDefault, KeptLet, LayerPlan, NodePlan, UsePlan, ViewPlan,
+};
 use crate::value::View;
 use crate::views::{Item, Items, Made, NodeView, Place, Root, Shown, nodes_of};
 use crate::{Trap, Value};
@@ -79,7 +81,7 @@ impl Runtime {
         if plan
             .blocks
             .get(BlockId(0))
-            .is_some_and(|block| !block.views.is_empty())
+            .is_some_and(|block| !block.views.is_empty() || !block.kept.is_empty())
         {
             let place = Place {
                 level: scope.level.clone(),
@@ -241,6 +243,10 @@ impl Runtime {
     pub(super) fn fill(&mut self, scope: &Rc<Scope>, place: &Place) -> Result<(), Trap> {
         scope.join();
         let plan = scope.plan.clone();
+        for kept in &plan.blocks[scope.block].kept {
+            let value = self.run_let(kept, scope)?;
+            scope.cells[kept.index as usize].value.replace(value);
+        }
         let mut items = Vec::with_capacity(plan.blocks[scope.block].views.len());
         for view in &plan.blocks[scope.block].views {
             items.push(self.make(view, scope, place)?);
@@ -248,6 +254,14 @@ impl Runtime {
         place.moved.set(true);
         scope.contents.replace(items);
         Ok(())
+    }
+
+    /// Runs the code of a `let` that functions name. It belongs to the instance, whatever theme the view around the block has.
+    pub(super) fn run_let(&mut self, kept: &KeptLet, scope: &Rc<Scope>) -> Result<Value, Trap> {
+        let theme = std::mem::take(&mut self.theme_now);
+        let value = self.run_part(&kept.value, Some(scope), None);
+        self.theme_now = theme;
+        value
     }
 
     fn make_all(
@@ -539,6 +553,7 @@ impl Runtime {
             let held = view.asking.borrow().iter().any(holds);
             self.scene_of(window).watch_state(id, held);
         }
+        self.begin_carrying(window, view)?;
         if view.listens(EventId::Appear) || view.listens(EventId::Disappear) {
             view.is_fresh.set(true);
             view.scope.flag(Flags::FRESH);

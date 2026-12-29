@@ -1,0 +1,205 @@
+// Works in the background that run in workers, for `workers.rs`: `case0` and so on do the same as in the page.
+
+struct Key { id: int, name: string }
+struct Item { key: Key, tags: List<string>, note: string?, when: Date, price: float }
+enum Kind {
+  case plain
+  case marked(int, string)
+  case both(List<Kind>)
+}
+enum Side {
+  case left
+  case right
+}
+struct All {
+  small: int8
+  large: int64
+  huge: uint64
+  size: ByteSize
+  ratio: float32
+  letter: char
+  paint: Color
+  wait: Duration
+  at: Instant
+  side: Side
+  twice: int??
+  pair: (int, string)
+  kinds: List<Kind>
+  keys: Set<Key>
+  counts: Map<Key, List<int>>
+  sides: Map<Side, float>
+}
+
+func some() -> All = All(
+  small: -128,
+  large: -9223372036854775808,
+  huge: 18446744073709551615,
+  size: 3mb,
+  ratio: 0.1,
+  letter: '😀',
+  paint: #12345678,
+  wait: 1.5s,
+  at: Instant(1700000000123.0),
+  side: .right,
+  twice: some_none(),
+  pair: (7, "seven"),
+  kinds: [.plain, .marked(1, "é\u{0}\u{2028}"), .both([.plain, .both([])])],
+  keys: [Key(id: 2, name: "b"), Key(id: 1, name: "a")],
+  counts: [Key(id: 2, name: "b"): [1, 2], Key(id: 1, name: "a"): []],
+  sides: [.right: 0.5, .left: -0.0],
+)
+
+func some_none() -> int?? {
+  let inner: int? = none
+  return inner
+}
+
+func shown(a: All) -> string {
+  let first = "${a.small} ${a.large} ${a.huge} ${a.size == 3mb} ${a.ratio} ${a.letter} ${a.paint.hex()} ${a.wait / 1ms} ${a.at == Instant(1700000000123.0)} ${a.side == .right}"
+  let twice = "${a.twice == some_none()} ${a.twice == none}"
+  var counts: List<string> = []
+  for (key, value) in a.counts { counts.push("${key.id}:${value.count}") }
+  for (key, value) in a.sides { counts.push("${key == .left} ${1.0 / value}") }
+  return "$first $twice ${a.pair.0}${a.pair.1} ${a.kinds.map(name_of).join("+")} ${a.keys.to_list().map(k => k.name).join("+")} ${counts.join("+")}"
+}
+
+func name_of(kind: Kind) -> string = match kind {
+  case plain => "plain"
+  case marked(n, name) => "$n${name.count}$name"
+  case both(all) => "[${all.map(name_of).join(",")}]"
+}
+
+func items(count: int) -> List<Item> = (0..<count).map(i => Item(
+  key: Key(id: i, name: "item $i"),
+  tags: ["a${i % 5}", "b"],
+  note: if i % 3 == 0 { "note $i" } else { none },
+  when: Date.at(Instant(float(i) * 86400000.0)),
+  price: if i % 7 == 0 { 0.0 / 0.0 } else { float(i) / 8.0 - 3.0 },
+))
+
+func told(item: Item) -> string = "${item.key.name} ${item.tags.join("+")} ${item.note ?? "-"} ${item.when.text()} ${item.price}"
+
+func busy(n: int) -> int = (0..<n).fold(7, (h, i) => (h * 31 + i) % 1000003)
+
+// Every kind of value in both directions, and what is equal stays so.
+async func case0() needs { } {
+  let a = some()
+  let (b, text) = await in_background(() => {
+    busy(10)
+    return (a, shown(a))
+  })
+  print(text)
+  print(shown(b))
+  print("${a == b} ${b.keys.contains(Key(id: 1, name: "a"))} ${(b.counts[Key(id: 2, name: "b")] ?? []).count} ${b.sides[.left] ?? 1.0}")
+  var c = b
+  c.counts[Key(id: 2, name: "b")] = [9]
+  c.kinds.push(.plain)
+  print("${a == c} ${shown(c)}")
+  print(shown(b))
+}
+
+// Numbers that are easy to lose.
+async func case1() needs { } {
+  let given = [0.0, -0.0, 0.0 / 0.0, 1.0 / 0.0, -1.0 / 0.0, 5e-324, 1.7976931348623157e308, 0.1 + 0.2]
+  let back = await in_background(() => given.map(x => x * 1.0))
+  print(back.map(x => "$x ${1.0 / x}").join(" "))
+  let nothing: List<int?> = [none, 0, none]
+  let same = await in_background(() => nothing.reversed())
+  print("${same.map(x => "${x ?? -1}").join(" ")} ${same == nothing}")
+  let list: List<int> = []
+  print("${(await in_background(() => list.map(x => x + 1))).count}")
+}
+
+// Long lists go in pieces, and are the same afterwards. The page changes its own meanwhile.
+async func case2() needs { } {
+  var all = items(5000)
+  let first = spawn in_background(() => all.map(told))
+  all[0].tags.push("new")
+  all[4999] = all[1]
+  all.push(all[2])
+  let second = spawn in_background(() => all.filter(item => item.key.id % 2 == 0))
+  all[0].tags.push("newer")
+  let texts = await first
+  let even = await second
+  print("${texts.count} ${texts[0]} ${texts[4999]} ${texts.fold(0, (n, text) => (n * 7 + text.count) % 1000003)}")
+  print("${even.count} ${told(even[0])} ${told(even[2499])} ${told(even[2500])}")
+  print("${told(all[0])} ${all.count}")
+  var mine = even
+  mine[0].tags.push("mine")
+  mine[1].note = "mine"
+  print("${told(mine[0])} ${told(mine[1])} ${told(even[0])} ${told(even[1])}")
+}
+
+// The same list again and again: it goes once to each worker.
+async func case3() needs { } {
+  let all = items(3000)
+  var sums: List<int> = []
+  for i in 0..<12 {
+    sums.push(await in_background(() => all.filter(item => item.key.id % (i + 1) == 0).count))
+  }
+  print(sums.map(x => "$x").join(" "))
+}
+
+// A work changes what it has got, and nobody else sees that, also not the next work.
+async func case4() needs { } {
+  let all = items(1500)
+  let change = async (n: int) => await in_background(() => {
+    var own = all
+    for i in 0..<own.count { own[i].tags.push("$n") }
+    own.push(own[0])
+    return own
+  })
+  let a = await change(1)
+  let b = await change(2)
+  print("${a.count} ${told(a[7])} ${told(b[1500])} ${told(all[7])} ${all.count}")
+}
+
+async func case5() needs { } {
+  let list = [3, 1, 2]
+  print("before")
+  let n = await in_background(() => {
+    print("this comes before it stops")
+    return list.sorted()[list.count + busy(3) * 0]
+  })
+  print("$n never")
+}
+
+func deep(n: int) -> int = if n == 0 { 0 } else { 1 + deep(n - 1) }
+
+// Works at once, more than there are workers, and each with lines of its own.
+async func case6() needs { } {
+  let sums = await (0..<40).map(i => i).map_async(async i => await in_background(() => {
+    if i % 10 == 0 { print("work") }
+    return busy(100 * i)
+  }), at_once: 40)
+  print(sums.map(x => "$x").join("+"))
+}
+
+// A work that nobody waits for any more, which others don't notice.
+async func case7() needs { } {
+  let n = await in_background(() => busy(50000))
+  print("$n")
+  print("${await in_background(() => deep(1000) + busy(1))}")
+}
+
+async func case8() needs { } {
+  let n = items(3).count
+  let x = await in_background(() => { if busy(n) > 0 { panic("it is over: ${busy(n)}") }; return 1 })
+  print("$x never")
+}
+
+// A text of a megabyte, and a map and a set with many items.
+async func case9() needs { } {
+  let text = "déjà vu ".repeated(100000)
+  let many = Map.from((0..<3000).map(i => (i, "$i")))
+  let (n, back) = await in_background(() => (text.split(" ").count, many))
+  print("$n ${back.count} ${back == many} ${back[2999] ?? "-"}")
+}
+
+// For the test that nobody waits for it any more: some seconds.
+async func case10() needs { } {
+  let n = items(3).count
+  print("begins")
+  let x = await in_background(() => (0..<(300 * n)).fold(0, (sum, i) => (sum + busy(100000 + i)) % 1000003))
+  print("$x")
+}

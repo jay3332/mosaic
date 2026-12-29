@@ -4,6 +4,7 @@ use std::path::Path;
 use std::{env, fs};
 
 use mosaic_base::Diagnostic;
+use mosaic_base::progress::{self, What};
 use mosaic_c::target::System;
 use mosaic_c::whole::{self, Front, Whole};
 use mosaic_c::{Exports, Linked, Options as How, Target};
@@ -15,7 +16,7 @@ use super::native::{NOTICES, Ready, links, notices, runtime, take_along, unwrita
 use super::native_fonts::{How as Fonts, native_files};
 use super::{Content, Options, Said, level};
 use crate::answer::Failure;
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, check_all};
 
 /// Builds what a package exports: a library that is loaded, one that becomes a part of a program, and the header for both.
 pub fn build(
@@ -89,6 +90,7 @@ pub fn build(
         develop: options.develop,
         ..Fonts::default()
     };
+    let _step = progress::begin(What::Assets);
     let taken = native_files(workspace, checked, how, &cache)?;
     let mut content = Content {
         notes: taken.notes,
@@ -109,7 +111,7 @@ pub fn build(
 
 /// What is wrong with a library, which needs nothing that a program would begin with.
 pub fn check(workspace: &Workspace) -> Result<Checked, Vec<Diagnostic>> {
-    let checked = mosaic_check::check(workspace.project());
+    let checked = check_all(workspace.project());
     let errors = super::errors(workspace, &checked);
     if errors.is_empty() {
         Ok(checked)

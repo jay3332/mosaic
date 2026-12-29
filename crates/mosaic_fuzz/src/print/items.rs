@@ -246,7 +246,7 @@ impl<'p> Printer<'p> {
             self.put("const ");
             self.name(func.name);
             // The trait says the type already, so half of those that are given don't.
-            if !matches!(func.owner, Owner::Impl(_)) || func.name % 2 == 0 {
+            if !matches!(func.owner, Owner::Impl(_)) || func.name.is_multiple_of(2) {
                 self.put(": ");
                 self.ty(&func.result);
             }

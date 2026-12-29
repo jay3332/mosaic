@@ -67,11 +67,23 @@ impl Runtime {
             return Ok(());
         }
         self.go_deeper()?;
-        scope.clear(Flags::VIEWS_IN.and(Flags::DUE));
         let plan = scope.plan.clone();
         let Some(block) = plan.blocks.get(scope.block) else {
+            scope.clear(Flags::VIEWS_IN.and(Flags::DUE));
             return Ok(());
         };
+        if flags.has(Flags::DUE) {
+            for kept in &block.kept {
+                if self.is_due(scope, kept.value.at)? {
+                    self.work()?;
+                    let value = self.run_let(kept, scope)?;
+                    self.rebind(scope, [(kept.index, value)]);
+                }
+            }
+        }
+        // Another value of a `let` can be news for what is in here.
+        let flags = scope.flags.get();
+        scope.clear(Flags::VIEWS_IN.and(Flags::DUE));
         let mut items = scope.contents.take();
         let mut result = Ok(());
         let due = flags.has(Flags::DUE);
@@ -422,6 +434,13 @@ impl Runtime {
         for (gesture, plan) in gestures.iter().zip(&outer.gestures) {
             self.update_props(gesture, &plan.props, site, again)?;
         }
+        if let Some((part, _)) = &outer.carry
+            && let Some(node) = root.node.get()
+            && self.again(part, site, again)?.is_some()
+            && let Some(view) = self.view_of(window, node)
+        {
+            self.tell_carry(window, &view)?;
+        }
         Ok(())
     }
 
@@ -521,7 +540,7 @@ impl Runtime {
     fn update_node_here(
         &mut self,
         plan: &NodePlan,
-        node: &NodeView,
+        node: &Rc<NodeView>,
         scope: &Rc<Scope>,
         window: u32,
     ) -> Result<(), Trap> {
@@ -549,6 +568,11 @@ impl Runtime {
         let gestures = node.gestures.borrow().clone();
         for (gesture, plan) in gestures.iter().zip(&plan.layer.gestures) {
             self.update_props(gesture, &plan.props, Some(scope), Again::Due)?;
+        }
+        if let Some((part, _)) = &plan.layer.carry
+            && self.again(part, Some(scope), Again::Due)?.is_some()
+        {
+            self.tell_carry(window, node)?;
         }
         if let [ViewPlan::For(items)] = &plan.children[..]
             && plan.can_be_lazy

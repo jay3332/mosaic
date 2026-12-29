@@ -73,11 +73,12 @@ export const leastMove = (now, view, from, size, mirrored) => {
 /** Where `el` has to be scrolled to, as `[scrollLeft, scrollTop]`, to show an element in it. `align` is the std's `ScrollAlign`. */
 export const offsetFor = (el, item, align) => {
   const a = item.getBoundingClientRect(), b = el.getBoundingClientRect(), page = el === document.scrollingElement, mirrored = isMirrored(el);
-  // What stays at the top while the item is scrolled to covers it.
+  // What stays at the top while the item is scrolled to covers it. What comes later is below it.
   let covered = 0;
   for (let n = item; n && n !== el; n = n.parentElement) {
     for (const other of n.parentElement?.children || []) {
-      const { position, top, height } = other === n ? {} : getComputedStyle(other);
+      if (other === n) break;
+      const { position, top, height } = getComputedStyle(other);
       if (position === 'sticky' && top !== 'auto') covered = Math.max(covered, parseFloat(height) || 0);
     }
   }
@@ -88,6 +89,12 @@ export const offsetFor = (el, item, align) => {
     to(el.scrollLeft, el.clientWidth, a.left - (page ? 0 : b.left + el.clientLeft) + el.scrollLeft, a.width, mirrored),
     to(el.scrollTop + covered, el.clientHeight - covered, a.top - (page ? 0 : b.top + el.clientTop) + el.scrollTop, a.height) - covered,
   ];
+};
+/** `focusin`, where something can stay at the top: browsers scroll until a view is in the window, but not until it is below what covers it. */
+export const uncover = ({ target }) => {
+  let el = target.matches(':focus-visible') && target.parentElement;
+  while (el && el !== document.scrollingElement && !/auto|scroll/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+  el && el.scrollTo({ top: offsetFor(el, target, 0)[1], behavior: 'instant' });
 };
 /**
  * The `position` of a `Scroll`. Gives a function for its values, `[goal, x, y, name, align]` as in the std's `ScrollPosition`. Only a new one does something, and

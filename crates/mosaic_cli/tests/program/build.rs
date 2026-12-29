@@ -46,6 +46,40 @@ fn answers_programs() {
         let there = fs::metadata(folder.path().join("site").join(path)).expect("the file");
         assert_eq!(there.len() as f64, size, "{path}");
     }
+    let whole = answer.at("seconds").and_then(Json::as_f64);
+    let steps = answer.get("steps").and_then(Json::as_arr).expect("a list");
+    let mut sum = 0.0;
+    let mut names = Vec::new();
+    for step in steps {
+        sum += step.get("seconds").and_then(Json::as_f64).expect("a time");
+        names.push((
+            step.get("name").and_then(Json::as_str).expect("a name"),
+            step.get("target").and_then(Json::as_str),
+        ));
+    }
+    let web = Some("web");
+    let expected = [
+        ("reading", None),
+        ("checking", None),
+        ("optimizing", web),
+        ("generating", web),
+        ("fonts and files", web),
+    ];
+    assert_eq!(names, expected);
+    assert!(whole.is_some_and(|whole| sum <= whole), "{}", ran.out);
+    let lines = steps[1].get("lines").and_then(Json::as_f64);
+    assert!(lines.is_some_and(|lines| lines > 1000.0), "{}", ran.out);
+}
+
+/// Scripts read the one, and logs keep the other.
+#[test]
+fn says_nothing_more_without_a_terminal() {
+    let folder = Folder::package(APP);
+    for words in [&["build", "-t", "web"][..], &["build", "-t", "web", "-q"]] {
+        let text = folder.run(words).ended(0);
+        assert!(text.trim_end().ends_with(" s"), "{text}");
+        assert!(!text.contains("checking"), "{text}");
+    }
 }
 
 #[test]
@@ -457,6 +491,37 @@ fn builds_no_page_with_a_larger_script() {
         assert_eq!(ran.code, Some(2), "{}{}", ran.out, ran.err);
         assert!(ran.err.contains(message), "{message}: {}", ran.err);
     }
+}
+
+/// `work.js` is there if a work in the background can run beside the page, and doesn't count for `--max-script`.
+#[test]
+fn makes_a_script_for_workers() {
+    let main = |work: &str| {
+        format!(
+            "app Small {{\n  window Main {{ Sums() }}\n}}\ncomponent Sums {{\n  state n = 0\n  \
+             Button(on click => n = await in_background(() => {work})) {{ \"Sum $n\" }}\n}}\n"
+        )
+    };
+    let folder = Folder::package(&main("(0..<n + 9).fold(0, (a, b) => a + b)"));
+    let ran = folder.run(&["build", "-t", "web", "--explain-size"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains("work.js"), "{}", ran.out);
+    let (app, work) = (
+        folder.read("dist/web/app.js"),
+        folder.read("dist/web/work.js"),
+    );
+    let at = app.find("work.js?").expect("the address of the script");
+    assert!(work.contains(&app[at..at + 20]), "it is another version");
+    let limit = format!("{} B", app.len());
+    let ran = folder.run(&["build", "-t", "web", "--max-script", &limit]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+
+    // This is over before a message would be there.
+    folder.write("src/main.mos", main("n + 1"));
+    let ran = folder.run(&["build", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(!folder.path().join("dist/web/work.js").exists());
+    assert!(!folder.read("dist/web/app.js").contains("work.js"));
 }
 
 #[test]

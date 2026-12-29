@@ -31,6 +31,8 @@ pub(super) struct Focus {
     pub reveal: Option<NodeId>,
     /// The window doesn't have the keyboard.
     pub(super) away: bool,
+    /// Tab goes out at the end, to what is around the scene.
+    pub(super) leaves: bool,
 }
 
 /// A layer that the focus has gone into.
@@ -69,6 +71,12 @@ impl Scene {
         }
         self.give_focus(to, visible || !self.input.by_press);
         self.input.focus.reveal = self.input.focus.first();
+    }
+
+    /// Whether Tab goes out behind the last stop, and before the first one, instead of beginning again at the other end. Then nothing has the
+    /// focus, and the key wasn't used. That is for a scene that is a part of a window of another program. A modal layer keeps the focus.
+    pub fn set_tab_leaves(&mut self, leaves: bool) {
+        self.input.focus.leaves = leaves;
     }
 
     /// The node that has the keyboard focus.
@@ -193,6 +201,7 @@ impl Scene {
         if !on {
             // Another window hears of what happens to them now.
             self.let_go_all();
+            self.let_carried_go(false);
         }
     }
 
@@ -203,7 +212,7 @@ impl Scene {
         self.wants_keys(ix) && self.is_reachable(ix, self.front_modal())
     }
 
-    /// Whether it is a control, or has `focusable`.
+    /// Whether it is a control or has `focusable`, or keys can pick it up.
     pub(super) fn wants_keys(&self, ix: u32) -> bool {
         self.wants_keys_with(ix, &self.part(ix))
     }
@@ -213,6 +222,18 @@ impl Scene {
             || part.link
             || self.is_text_input(ix)
             || self.nodes[ix].listens(EventId::Click)
+            || self.moves_by_keys(ix, part.grip)
+    }
+
+    fn moves_by_keys(&self, ix: u32, is_grip: bool) -> bool {
+        is_grip && self.picked_by(ix, true).is_some()
+            || self.nodes[ix].carried() != 0 && !self.has_grip(ix)
+    }
+
+    /// Whether a view can have the focus because keys pick up something there: it is carried, or is the grip for that.
+    pub fn is_moved_by_keys(&self, id: NodeId) -> bool {
+        let found = self.nodes.find(id);
+        found.is_some_and(|ix| self.moves_by_keys(ix, self.is_grip(ix)))
     }
 
     /// Whether keys can get to a view, by where it is.

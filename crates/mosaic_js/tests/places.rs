@@ -81,6 +81,27 @@ app Asks {
 }
 "#;
 
+/// Two lists below each other, each with a head that stays.
+const HEADS: &str = r#"
+component Part {
+  property name: string
+  state clicks = 0
+  Column(id: "list_$name") {
+    Text("$name $clicks", id: "head_$name", sticky: .top, height: 60px, background: color.surface)
+    for i in 0..<12 { Button(height: 40px, on click => clicks += 1) { "$name $i" } }
+  }
+}
+
+component Main {
+  Scroll(id: "box", height: 100%) { Column { Part(name: "a"); Part(name: "b") } }
+}
+
+app Heads {
+  title = "Heads"
+  window Main(width: 400px, height: 300px) { Main() }
+}
+"#;
+
 /// Only its links do something, so browsers can do all of it by themselves.
 const STILL: &str = r#"
 component Around {
@@ -198,5 +219,16 @@ fn a_site_works_without_a_script() {
         let folder = page(STILL, "still", "/", is_dev);
         assert_eq!(folder.join("app.js").exists(), is_dev);
         common::node(&folder, script, &[&is_dev.to_string()]);
+    }
+}
+
+#[test]
+fn the_focus_is_never_behind_a_head_that_stays() {
+    if !common::has_browser() {
+        return;
+    }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/heads.js");
+    for is_dev in [true, false] {
+        common::node(&page(HEADS, "heads", "/", is_dev), script, &[]);
     }
 }

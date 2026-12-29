@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use mosaic_abi::{EventId, NodeKind};
+use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::visit::each_expr;
 use mosaic_ir::{
@@ -17,6 +17,7 @@ use super::super::unnamed::Matched;
 use super::super::{Body, Direct, Ret};
 use super::args::{EventOf, Use};
 use super::bind::Bound;
+use super::carry::is_drop;
 use super::dead::nones;
 use super::fit::Fitter;
 use super::handler::Handling;
@@ -101,7 +102,10 @@ impl<'a> Body<'_, 'a> {
                 }
             }
             let raw = value.mode != ArgMode::Plain;
-            let code = self.styled(value.name, raw, value.value, ty);
+            let code = match value.name == PropId::Carry.name() {
+                true => self.carried(value, &call),
+                false => self.styled(value.name, raw, value.value, ty),
+            };
             self.attrs(value.name, code, &mut ranked);
         }
         let gestures = self.gestures(&mut call);
@@ -717,7 +721,12 @@ impl<'a> Body<'_, 'a> {
             let handler = self.one_handler(call, bound.event, Some(bound), handled.map(|h| h.ast));
             out.extend(handler);
         }
+        let mut drops = Vec::new();
         for handled in &call.handlers {
+            if is_drop(call, handled.event) {
+                out.extend(self.drop_handler(call, handled, &mut drops));
+                continue;
+            }
             if bounds.iter().any(|b| b.event == handled.event) {
                 continue;
             }
@@ -780,6 +789,7 @@ impl<'a> Body<'_, 'a> {
         let handling = Handling {
             guarded: if is_key { &call.guarded[..] } else { &[] },
             last: ast.filter(|h| !is_key || h.guard.is_none()),
+            is_asked: false,
         };
         let func = self.handler(&of, &types, is_key, bound, handling);
         let span = ast.map_or_else(|| bound.map_or(call.given.name, |b| b.span), |h| h.span);

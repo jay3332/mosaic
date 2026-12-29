@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Tristate};
+use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Sticky, Tristate};
 
 use super::super::{Spec, block, column, row, view};
 use super::{Stage, hears, yes};
@@ -39,6 +39,22 @@ fn tabs(stage: &mut Stage, count: usize, back: bool) -> String {
             stage.focused().to_owned()
         })
         .collect()
+}
+
+#[test]
+fn tab_leaves_a_part_of_another_window() {
+    let mut stage = Stage::new(column().with([stop(), stop()]));
+    stage.scene.set_tab_leaves(true);
+    assert!(stage.key(NamedKey::Tab) && stage.key(NamedKey::Tab));
+    assert_eq!(stage.focused(), "c");
+    assert!(!stage.key(NamedKey::Tab));
+    assert_eq!(stage.scene.focused(), None);
+    // It comes back at the end that it is sent to.
+    assert!(stage.key(NamedKey::Tab));
+    assert_eq!(stage.focused(), "b");
+    assert!(!stage.shift(NamedKey::Tab));
+    assert!(stage.shift(NamedKey::Tab));
+    assert_eq!(stage.focused(), "c");
 }
 
 #[test]
@@ -466,6 +482,49 @@ fn autofocus_of_a_view_that_has_the_control_inside() {
     assert_eq!(stage.focused(), "f");
     let nothing = Stage::new(column().with([wants(vec![block(1.0, 1.0, RED)])]));
     assert_eq!(nothing.focused(), "");
+}
+
+/// What stays at the top of a scroll covers what is scrolled behind it.
+#[test]
+fn the_focus_goes_below_a_head_that_stays() {
+    let head = || block(100.0, 30.0, RED).p(PropId::Sticky, Value::Enum(Sticky::Top as u8));
+    let stops = [
+        stop(),
+        stop(),
+        stop(),
+        stop(),
+        stop(),
+        stop(),
+        stop(),
+        stop(),
+    ];
+    // The second head only covers what comes after it.
+    let rest = [head(), block(100.0, 300.0, RED)];
+    let list = column().with([head()].into_iter().chain(stops).chain(rest));
+    let mut stage = Stage::new(view(NodeKind::Scroll).size(100.0, 100.0).with([list]));
+    stage.scene.set_reduced_motion(true);
+    let mut at = Vec::new();
+    for _ in 0..8 {
+        stage.key(NamedKey::Tab);
+    }
+    stage.check();
+    for _ in 0..8 {
+        let node = stage.node(stage.focused());
+        at.push((stage.at(node)[1], stage.offset("a").y));
+        stage.shift(NamedKey::Tab);
+        stage.check();
+    }
+    let expected = [
+        (80.0, 90.0),
+        (60.0, 90.0),
+        (40.0, 90.0),
+        (30.0, 80.0),
+        (30.0, 60.0),
+        (30.0, 40.0),
+        (30.0, 20.0),
+        (30.0, 0.0),
+    ];
+    assert_eq!(at, expected);
 }
 
 #[test]

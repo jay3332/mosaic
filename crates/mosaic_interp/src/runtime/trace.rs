@@ -480,6 +480,10 @@ impl Runtime {
                     found: vec![PartOf::default(); block.reactions.len()],
                     span,
                 };
+                let cells = &self.program.comps[plan.comp].cells;
+                for kept in &block.kept {
+                    parts.part("let", cells[kept.cell].name.as_str(), &kept.value);
+                }
                 block.views.iter().for_each(|view| parts.view(view));
                 parts.found
             })
@@ -645,6 +649,9 @@ impl Parts<'_> {
         if let Some(theme) = &layer.theme {
             self.part(view, "theme", theme);
         }
+        if let Some((carry, _)) = &layer.carry {
+            self.part(view, "carry", carry);
+        }
         layer.gestures.iter().for_each(|usage| self.usage(usage));
     }
 }
@@ -732,6 +739,7 @@ fn describe(data: &EventData) -> String {
         EventData::Size(size) => format!("{} x {}", size.width, size.height),
         EventData::Scroll { offset, .. } => format!("to {}, {}", offset.x, offset.y),
         EventData::Drop(items) => format!("{} items", items.len()),
+        EventData::Carried(_) => "what a view carries".to_owned(),
         EventData::Text(text) => format!("{text:?}"),
     }
 }

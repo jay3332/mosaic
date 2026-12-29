@@ -1,7 +1,5 @@
 //! Cells: states, properties, computed values and names in view blocks.
 
-use std::collections::BTreeSet;
-
 use super::*;
 use crate::eval::{Outcome, stop};
 
@@ -198,37 +196,6 @@ impl<'p> Eval<'p> {
             at = place.outer;
         }
         panic!("no name `{}`", self.program.name(id))
-    }
-
-    /// The names of the view blocks around a lambda that it uses, whose values it keeps.
-    pub fn block_names(
-        &mut self,
-        f: &Frame,
-        used: &BTreeSet<Id>,
-    ) -> Result<Vec<(Id, Value)>, Exit> {
-        let mut found = Vec::new();
-        let mut at = f.block;
-        while let Some(place) = at {
-            let place = &self.screen.places[place];
-            found.extend(
-                place
-                    .cells
-                    .iter()
-                    .filter(|(name, _)| used.contains(name))
-                    .copied(),
-            );
-            // Around a component are names that it doesn't see.
-            at = if place.instance.is_some() {
-                None
-            } else {
-                place.outer
-            };
-        }
-        found
-            .into_iter()
-            .rev()
-            .map(|(name, cell)| Ok((name, self.outside(|this| this.read_cell(cell))?)))
-            .collect()
     }
 
     /// The value of a context.

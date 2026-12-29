@@ -3,15 +3,16 @@
 use std::rc::Rc;
 
 use mosaic_abi::{EventId, NodeKind, PropId, ValueKind};
-use mosaic_base::{BitSet, IndexVec, Span};
+use mosaic_base::{BitSet, Idx, IndexVec, Span};
 use mosaic_ir::{
-    BlockId, CellId, CompId, CompUse, ContextId, Expr, FuncId, Handler, HandlerEvent, Local,
-    LocalId, Node, Pattern, PatternVar, ServiceId, View,
+    BlockId, CellId, CellKind, CompId, CompUse, ContextId, Expr, FuncId, Handler, HandlerEvent,
+    Local, LocalId, Node, Pattern, PatternVar, ServiceId, View,
     style::{
         Events, Layer, MAX_SLOTS, Source as SlotSource, Style, StyleId, StyleValue, TooManySlots,
         Widths,
     },
 };
+use mosaic_scene::Takes;
 
 use super::{Dep, Planner, Quick, Reads};
 use crate::code::Chunk;
@@ -23,9 +24,19 @@ use crate::{Code, Trap};
 pub(crate) struct BlockPlan {
     /// Its parameters, by place.
     pub params: Vec<u16>,
+    /// The `let`s that functions name, in their order. Their code runs before that of the views, and everybody reads what it gave.
+    pub kept: Vec<KeptLet>,
     pub views: Vec<ViewPlan>,
     /// Each piece of code in its views, by number.
     pub reactions: Vec<Reaction>,
+}
+
+/// A `let` whose value is set when the views of its block are made and updated.
+pub(crate) struct KeptLet {
+    pub cell: CellId,
+    /// Its place in the block.
+    pub index: u16,
+    pub value: Part,
 }
 
 /// When a piece of code in a block has to run again.
@@ -155,6 +166,10 @@ pub(crate) struct LayerPlan {
     pub gestures: Vec<Rc<UsePlan>>,
     /// The value of the property `theme`, which isn't part of the style.
     pub theme: Option<Part>,
+    /// The value of `carry` with the number of its type, which isn't part of the style either.
+    pub carry: Option<(Part, i32)>,
+    /// What each of the handlers for `drop` takes.
+    pub drops: Vec<Takes>,
 }
 
 /// Something computed for a node.
@@ -354,6 +369,23 @@ impl<'p> Codes<'p, '_> {
         }
         let theme = attrs.iter().find(|a| a.prop == PropId::Theme);
         let theme = theme.map(|a| self.part(&a.value));
+        let carry = attrs.iter().find(|a| a.prop == PropId::Carry);
+        let carry = carry.map(|a| {
+            let number = source.program.carried(a.value.expr.ty);
+            (self.part(&a.value), number)
+        });
+        let drops = handlers
+            .iter()
+            .filter(|h| h.event == HandlerEvent::Scene(EventId::Drop))
+            .map(|h| {
+                let (what, before) = source.program.numbers(h.func);
+                Takes {
+                    what,
+                    before,
+                    is_asked: source.program.takes(h.func).is_asked,
+                }
+            })
+            .collect();
         Ok(LayerPlan {
             style: layer.style,
             slots,
@@ -370,6 +402,8 @@ impl<'p> Codes<'p, '_> {
                 .map(|g| self.usage(g).map(Rc::new))
                 .collect::<Result<_, _>>()?,
             theme,
+            carry,
+            drops,
         })
     }
 
@@ -465,8 +499,10 @@ pub(super) fn blocks(planner: Planner<'_>) -> Result<(BlockPlans, Vec<(BlockId, 
         reactions: comp.blocks.iter().map(|_| Vec::new()).collect(),
     };
     let places = &planner.source.facts.places[planner.comp];
+    let mut kept = Vec::with_capacity(comp.blocks.len());
     let mut views = Vec::with_capacity(comp.blocks.len());
     for (id, block) in comp.blocks.iter_enumerated() {
+        kept.push(builder.kept(id));
         views.push(
             block
                 .views
@@ -478,10 +514,12 @@ pub(super) fn blocks(planner: Planner<'_>) -> Result<(BlockPlans, Vec<(BlockId, 
     let plans = comp
         .blocks
         .iter()
+        .zip(kept)
         .zip(views)
         .zip(builder.reactions.raw)
-        .map(|((block, views), reactions)| BlockPlan {
+        .map(|(((block, kept), views), reactions)| BlockPlan {
             params: block.params.iter().map(|c| places[*c].index).collect(),
+            kept,
             views,
             reactions,
         });
@@ -502,6 +540,27 @@ impl<'p> Builder<'p> {
             reads: &mut self.reads,
             reactions: &mut self.reactions,
         }
+    }
+
+    /// The `let`s of a block that functions name. They don't wait for the size of the instance: until that is known, they are computed with the one
+    /// of the window, like whatever a built-in view gets, because functions can read them from the beginning.
+    fn kept(&mut self, id: BlockId) -> Vec<KeptLet> {
+        let comp = &self.planner.program().comps[self.planner.comp];
+        let mut kept = Vec::new();
+        for cell in &comp.blocks[id].lets {
+            if let CellKind::Let(code) = &comp.cells[*cell].kind
+                && comp.kept.contains(cell.index())
+            {
+                let value = (self.codes(id)).part_with(&code.expr, &code.locals, false, false);
+                let index = self.planner.source.facts.places[self.planner.comp][*cell].index;
+                kept.push(KeptLet {
+                    cell: *cell,
+                    index,
+                    value,
+                });
+            }
+        }
+        kept
     }
 
     fn view(&mut self, view: &'p View, block: BlockId) -> Result<ViewPlan, Trap> {

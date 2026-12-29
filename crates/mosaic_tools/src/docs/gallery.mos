@@ -272,6 +272,18 @@ component Gallery {
       )
     }
 
+    // Grip
+    Column(
+      on drop(person: Person, before: Person?) => people.place(person, before: before, by: p => p.name),
+    ) {
+      for person in people key person.name {
+        Row(carry: person) {
+          Grip(label: "Move ${person.name}")
+          person.name
+        }
+      }
+    }
+
     // PageScroll
     Column(height: 100%) {
       Bar { Heading("Trips") }

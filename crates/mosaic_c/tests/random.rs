@@ -191,6 +191,7 @@ fn programs_of_the_ir() {
                 program,
                 &OptOptions {
                     keep_unused: true,
+                    stay: &mosaic_c::STAY,
                     ..OptOptions::release(Optimize::Speed)
                 },
             )

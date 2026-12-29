@@ -5,8 +5,9 @@ use std::collections::BTreeSet;
 use mosaic_base::{BitSet, Idx, IndexVec};
 
 use crate::{
-    BlockId, Cell, CellId, CellKind, CompId, Const, Expr, ExprKind, FuncBody, FuncId, Iter,
-    LocalId, Pattern, PlaceStep, Program, ServiceId, Stmt, StmtKind, Ty, TyId, UnaryOp, intrinsics,
+    BlockId, Cell, CellId, CellKind, CompId, Component, Const, Expr, ExprKind, FuncBody, FuncId,
+    Iter, LocalId, Pattern, PlaceStep, Program, ServiceId, Stmt, StmtKind, Ty, TyId, UnaryOp,
+    intrinsics,
     stops::{is_float, never_stops},
     visit::{Visitor, read},
 };
@@ -231,6 +232,19 @@ impl Facts {
             comp,
         };
         self.check(program, e, rules)
+    }
+
+    /// The `let`s of a component that are computed whether a view needs them or not, and whose code could be noticed. `comp` is the component
+    /// with this number, which may be taken out of the program for now.
+    pub fn noticed_lets(&self, program: &Program, id: CompId, comp: &Component) -> BitSet {
+        let kept = comp.kept.iter().filter(|cell| {
+            let cell = comp.cells.get(CellId::new(*cell));
+            let Some(CellKind::Let(code)) = cell.map(|cell| &cell.kind) else {
+                return false;
+            };
+            !self.droppable(program, Some(id), &code.expr)
+        });
+        kept.collect()
     }
 
     /// Whether evaluating this expression does nothing but give a value or stop the program.

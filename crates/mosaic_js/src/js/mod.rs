@@ -27,4 +27,6 @@ pub struct Script {
     pub start: Vec<Stmt>,
     /// Variables that others can import, and the names for them.
     pub exports: Vec<(Var, Symbol)>,
+    /// The script for workers, if some works of the program run there.
+    pub worker: Option<Box<Script>>,
 }

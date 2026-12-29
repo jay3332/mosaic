@@ -58,6 +58,8 @@ pub(super) struct Views<'p> {
     pub(super) ends: HashMap<usize, values::End>,
     /// What the page has to listen to.
     listeners: BTreeSet<events::Listener>,
+    /// Something can stay at the upper end of a scroll.
+    has_heads: bool,
     /// The view whose code is being generated.
     at: Option<Span>,
     /// Something has an address, or can have one.
@@ -138,8 +140,8 @@ pub(super) struct Frame {
     knows_size: bool,
     /// Variables that stand for the node behind a component, until that is known.
     holes: Vec<(Var, Hole)>,
-    /// `let`s with functions that compute them at any time.
-    lets: Vec<(CellId, Var, Rc<std::cell::Cell<bool>>)>,
+    /// `let`s that a piece sets.
+    lets: Vec<CellId>,
     /// Views that are values and were made already, by the address of their expression. The same block can be generated again for another place, which
     /// doesn't see these.
     made: HashMap<usize, js::Expr>,
@@ -179,6 +181,13 @@ impl<'p> Gen<'p> {
         self.missing.extend(plan.too_much.iter().map(|at| Missing {
             what: "a style with so many conditions for the size of one view".into(),
             at: *at,
+        }));
+        self.missing.extend(plan.unsaid.iter().map(|at| {
+            Missing {
+            what: "a style that depends on whether each of several views in one has something in it"
+                .into(),
+            at: *at,
+        }
         }));
         self.views.plan = Some(plan.clone());
         plan
@@ -271,7 +280,6 @@ impl<'p> Gen<'p> {
             made: HashMap::new(),
         });
         let result = f(self);
-        self.declare_lets();
         let frame = self.views.frames.pop().expect("it was put there");
         (frame, result)
     }

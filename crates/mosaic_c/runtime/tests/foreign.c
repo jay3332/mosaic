@@ -59,7 +59,7 @@ MOS_FN(Number, int32_t, int32_t)
 MOS_FN0(Found, mos_foreign)
 typedef struct { struct Changed_data fn; mos_str more; } changed_data;
 static void changed_drop(void *fn) { mos_str_drop(((changed_data *)fn)->more); }
-static const mos_fn_kind changed_kind = {sizeof(changed_data), changed_drop, NULL};
+static const mos_fn_kind changed_kind = {sizeof(changed_data), changed_drop, NULL MOS_FN_MARK(NULL)};
 static uint32_t in_store;
 static bool is_quiet;
 static int32_t quiet_sum;

@@ -14,6 +14,7 @@ mod left_out;
 #[path = "../../../mosaic_tui/tests/terminal/picture.rs"]
 mod picture;
 mod play;
+mod progress;
 #[path = "../../../mosaic_tui/tests/terminal/random.rs"]
 mod random;
 mod running;

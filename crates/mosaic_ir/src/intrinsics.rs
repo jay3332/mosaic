@@ -273,6 +273,7 @@ const STOPPING: &[&str] = &[
     "list.filled",
     "list.insert",
     "list.remove",
+    "list.sort",
     "panic",
 ];
 

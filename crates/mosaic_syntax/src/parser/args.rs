@@ -7,7 +7,7 @@ use super::expr::starts_operand;
 use super::naming::to_snake;
 use super::recover::is_closer;
 use crate::ast::{
-    Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Guard, Handler, Ident, Lambda, Stmt,
+    Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Guard, Handler, Ident, Lambda, Param, Stmt,
     StmtKind, Use,
 };
 use crate::token::TokenKind as T;
@@ -332,11 +332,17 @@ impl Parser<'_> {
         let has_params = self.at(T::LParen) && self.same_line();
         let params = if has_params {
             self.list("a parameter name", |p| {
-                let name = p.binding_name()?;
+                let mut param = Param::named(p.binding_name()?);
                 if p.at(T::Colon) {
-                    p.typed_handler_param();
+                    // Any type can be carried, so `drop` says which one it takes.
+                    if event.name == "drop" {
+                        p.bump();
+                        param.ty = Some(p.ty_after("`:`"));
+                    } else {
+                        p.typed_handler_param();
+                    }
                 }
-                Some(name)
+                Some(param)
             })
         } else {
             Vec::new()
@@ -564,7 +570,7 @@ impl Parser<'_> {
         let handler = Handler {
             span,
             event,
-            params,
+            params: params.into_iter().map(Param::named).collect(),
             guard: None,
             body,
             arrow,

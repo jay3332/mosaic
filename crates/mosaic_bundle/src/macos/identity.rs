@@ -35,7 +35,7 @@ impl<'a> Identity<'a> {
         if self.name == "-" {
             command.arg("--timestamp=none");
         } else {
-            eprintln!("Gets the time for the signature from timestamp.apple.com");
+            mosaic_base::progress::say("Gets the time for the signature from timestamp.apple.com");
             command.arg("--timestamp");
         }
         let install =
@@ -100,7 +100,9 @@ impl<'a> Identity<'a> {
             return Ok(());
         };
         let name = to.file_name().unwrap_or_default().to_string_lossy();
-        eprintln!("Sends {name} to Apple to be notarized and waits, mostly for some minutes");
+        mosaic_base::progress::say(&format!(
+            "Sends {name} to Apple to be notarized and waits, mostly for some minutes"
+        ));
         let xcrun = |arguments: &[&str], file: Option<&Path>| {
             let mut command = Command::new("xcrun");
             command.args(arguments).args(file);

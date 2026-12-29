@@ -1,7 +1,7 @@
 //! What the platform does: the clock, files, the clipboard, … A service that no component of the program replaces is a few functions of the
 //! runtime library. Others belong to the [`crate::host::Host`].
 
-use mosaic_ir::{Expr, ExprKind, ServiceId, Ty, TyId, intrinsics};
+use mosaic_ir::{Expr, ExprKind, FuncId, ServiceId, Ty, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
@@ -14,7 +14,7 @@ use crate::items::{Item, Needs, Op};
 use crate::types::layout::Repr;
 
 /// Happens outside of the program, and gives what others can change.
-const ACTS: Fx = Fx {
+pub(super) const ACTS: Fx = Fx {
     acts: true,
     sees: true,
     ..Fx::NONE
@@ -146,6 +146,122 @@ impl Cx<'_> {
         out.push(&format!(
             "static void {name}_work(mos_fn *work, void *result) {{\n{body}}}\n\
              static const mos_work_kind {name}_work_kind = {kind};\n"
+        ));
+    }
+
+    /// Whether threads can sort such a list together: comparing only gives the order, and the items are data. A stop is taken care of.
+    fn sorts_apart(&self, list: TyId, fx: Fx) -> bool {
+        !self.apart.is_empty()
+            && self.apart.values().all(|apart| *apart == Apart::Computes)
+            && self.is_data(list)
+            && !(fx.acts || fx.sees || fx.changes)
+    }
+
+    /// What comparing two items does.
+    pub(crate) fn order_fx(&self, order: TyId, func: Option<FuncId>) -> Fx {
+        func.map_or_else(
+            || self.value_fx(order),
+            |func| super::closure::fx_of(self, func),
+        )
+    }
+
+    /// `List_T_by_F`, or `List_T_by_f` for one function.
+    pub(crate) fn sort_name(&self, list: TyId, order: TyId, func: Option<FuncId>) -> String {
+        let by = func.map_or_else(|| self.layouts.name(order), |func| &self.funcs[func]);
+        format!("{}_by_{by}", self.layouts.name(list))
+    }
+
+    /// Sorts with a function value. If its function is known, the C compiler can put that into the loop.
+    pub(crate) fn define_sort(
+        &self,
+        out: &mut Pieces,
+        list: TyId,
+        order: TyId,
+        func: Option<FuncId>,
+    ) {
+        let Repr::List(item) = self.layouts.get(list).repr else {
+            unreachable!("only lists are sorted");
+        };
+        let Repr::Fn { ret, .. } = &self.layouts.get(order).repr else {
+            unreachable!("a function says the order");
+        };
+        let mosaic_ir::Ty::Enum(of, _) = *self.program.types.get(*ret) else {
+            unreachable!("it gives an `Order`");
+        };
+        let cases = &self.program.enums[of].cases;
+        let greater = (cases.iter()).position(|case| case.name.as_str() == "greater");
+        let greater = self
+            .layouts
+            .case_name(of, greater.expect("a case of `Order`") as u32);
+        let mut needs = Needs::default();
+        let name = self.ty(&mut needs, list).to_owned();
+        let fn_name = self.ty(&mut needs, order).to_owned();
+        let item_name = self.ty(&mut needs, item).to_owned();
+        self.ty(&mut needs, *ret);
+        needs.add(Item::Cases(of));
+        let sort_name = self.sort_name(list, order, func);
+        let call = match func {
+            Some(func) => {
+                needs.add(Item::Func(func));
+                self.funcs[func].clone()
+            }
+            None => "order->call".to_owned(),
+        };
+        let given = if self.layouts.get(item).by_pointer() {
+            ""
+        } else {
+            "*"
+        };
+        let kind = self.kind(&mut needs, item);
+        let sort = if self.sorts_apart(list, self.order_fx(order, func)) {
+            let mark = if self.layouts.get(item).counted {
+                needs.add(Item::Op(list, Op::Mark));
+                self.op_name(list, Op::Mark)
+            } else {
+                "NULL".to_owned()
+            };
+            format!(
+                "MOS_SORT_LEVEL({sort_name}_level, {item_name}, {fn_name}, {sort_name}_after)\n\
+                 MOS_INLINE {name} {sort_name}({name} given, {fn_name} order) {{\n  \
+                 return ({name})mos_sort_apart((mos_list *)given, &{kind}, {sort_name}_level, &order, (mos_fn *)order, {mark});\n}}\n"
+            )
+        } else {
+            let by = &sort_name[name.len() + 1..];
+            format!(
+                "MOS_LIST_SORT({name}, {item_name}, {kind}, {by}, {fn_name}, {sort_name}_after)\n"
+            )
+        };
+        out.need_all(self, &needs);
+        out.push(&format!(
+            "MOS_INLINE bool {sort_name}_after({fn_name} order, const {item_name} *a, const {item_name} *b) {{\n  \
+             return {call}(order, {given}a, {given}b) == {greater};\n}}\n\
+             {sort}"
+        ));
+    }
+
+    /// `f_pieces`: how several threads do a loop.
+    pub(crate) fn define_pieces(&self, out: &mut Pieces, func: FuncId) {
+        let f = &self.program.funcs[func];
+        let mut needs = Needs::default();
+        let (name, list) = (&self.funcs[func], self.layouts.base(f.ret));
+        let function = self.analysis.values[&func];
+        let fn_name = self.ty(&mut needs, function).to_owned();
+        self.ty(&mut needs, list);
+        let Repr::List(item) = self.layouts.get(list).repr else {
+            unreachable!("a piece gives a list");
+        };
+        let kind = self.kind(&mut needs, item);
+        let mark = if f.captures > 0 {
+            needs.add(Item::WorkMark(func));
+            format!("{name}_mark")
+        } else {
+            "NULL".to_owned()
+        };
+        out.need_all(self, &needs);
+        out.push(&format!(
+            "static mos_list *{name}_part(mos_fn *fn, int32_t from, int32_t to) {{\n  \
+             return (mos_list *)(({fn_name})fn)->call(({fn_name})fn, from, to);\n}}\n\
+             static mos_pieces {name}_pieces = {{.call = {name}_part, .mark = {mark}, .type = &{kind}}};\n"
         ));
     }
 

@@ -84,6 +84,7 @@ fn made(source: &str) -> String {
     let program = mono_with(checked.program, &all).expect("no endless types");
     let options = OptOptions {
         keep_unused: true,
+        stay: &mosaic_c::STAY,
         ..OptOptions::release(Optimize::Balanced)
     };
     let program = opt(program, &options);

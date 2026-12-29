@@ -167,6 +167,8 @@ pub(in crate::code) struct Plan<'p> {
     pub sheet: String,
     /// Views whose style has more conditions at once than a sheet can say.
     pub too_much: Vec<Span>,
+    /// Views whose style depends on what no selector can say.
+    pub unsaid: Vec<Span>,
     /// Components that ask for their own size, and what they use of it.
     pub sized: HashMap<CompId, Sides>,
     /// The boxes that stand for the roots of components until their size is known.
@@ -213,6 +215,7 @@ impl<'p> Plan<'p> {
             views: IndexVec::new(),
             sheet: String::new(),
             too_much: Vec::new(),
+            unsaid: Vec::new(),
             sized: HashMap::new(),
             stand_ins: HashMap::new(),
             starts,
@@ -503,7 +506,7 @@ impl<'p> Plan<'p> {
                 of.node.kind,
                 (&of.style, &of.layer.slots),
                 Some(of.comp),
-                of.element.meaning(of.node, &of.layer),
+                of.element.meaning(of.node),
                 &name,
             );
             self.nodes[id].view = view;
@@ -592,9 +595,12 @@ impl<'p> Plan<'p> {
             sheet.element(name);
         }
         let sheet = sheet.finish();
-        self.too_much = (sheet.too_much.iter())
-            .map(|view| self.place_of(*view).unwrap_or_default())
-            .collect();
+        let places = |views: &[ViewId]| {
+            let place = |view: &ViewId| self.place_of(*view).unwrap_or_default();
+            views.iter().map(place).collect()
+        };
+        let (too_much, unsaid) = (places(&sheet.too_much), places(&sheet.unsaid));
+        (self.too_much, self.unsaid) = (too_much, unsaid);
         self.views = sheet.views;
         self.sheet = sheet.text;
     }
@@ -643,7 +649,7 @@ impl<'p> Plan<'p> {
                     *view,
                     (style, &layer.slots),
                     Some(of.comp),
-                    plan.element.meaning(plan.node, &plan.layer),
+                    plan.element.meaning(plan.node),
                     self.program.comps[comp].name.as_str(),
                 );
             }

@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-28 22:31 UTC
+Updated: 2026-12-29 00:12 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -17,15 +17,25 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 
 ### Being done here now, so please don't begin these
 
-- **`local/pieces`**: step 14 of [cores.md](../../design/cores.md): loops of works that only add to a list (`map`, `filter`, `compact_map`, `flat_map`, then `sorted`) run on several threads. It changes `mosaic_c` (`background.rs`, new `pieces.rs`), `work.c`, `foreign.rs`, and for `sorted` the body of `sorted_with` in `std/core/collections.mos`. `MOS_INTERFACE` is 26 there. Leaving works that nobody waits for comes after it.
-- **`local/build-progress`**: what `mosaic build` and other slow commands show while they run, with times. Asked for by the owner. It changes `mosaic_cli`, and nothing of `cli.show` or `front/line.rs`.
+- `local/pieces` is in here, step 14 of [cores.md](../../design/cores.md), and waits for the sanitizers of GitHub: loops of works that only add to a list (`map`, `filter`, `compact_map`, `flat_map`) and sorts run on several threads. All native programs sort with a function of the core now, with the same comparisons in the same order. Nothing in `std` changed. `MOS_INTERFACE` is 26.
+- `local/build-progress` is done and in here, with its own report. `--quiet` (`-q`) is a new option of all commands.
 - **`local/holds`**: your two questions. A `Scroll` with `position: bind place` tells its place at the start too, in all runtimes, and what `UnsavedChanges` needs (`window.holds(true)` or the like: shell, `beforeunload`, router, tests), with `MOS_INTERFACE` 27. The view `UnsavedChanges` itself is yours, when that is there.
+- **`local/library-view`** and **`local/library-values`** (00:42 UTC, both in here): items 2, 4, 6, 7, 8 and 9 of the list in `embed.md`. Reports `library-view.md` and `library-values.md`. **The Qt guide has to follow**: Tab leaves an instance now, and the class in the guide moves the focus on its own, so with one field Tab would go in and straight out again. Items 3 (phones) and 5 (a view for windows of others) are open, and I don't begin them yet.
+- **`local/web-workers`** (00:42 UTC, in here): works in the background run in web workers on pages.
+- **Pages too bring what has the focus below a head that stays** (00:53 UTC): `uncover` in `scroll.js`, only on pages that have such a head and listen to something anyway, so sites without a script stay without one. `offsetFor` doesn't count heads that come after the view any more, as natively. Test: `places.rs`, in Chromium.
+- **Whole run 52414726209** on 4e71cc5f9: everything passes, sanitizers for lists in pieces too, except two. `mosaic_c --test compilers`: a program in many files didn't declare `Order` where a list is sorted, which is repaired here. And the one word of the checker's golden case that you have already.
 - **`local/web-workers`**: step 13 of cores.md: works of pages in web workers. It changes `mosaic_js` and a part of `mosaic_fuzz`.
 - `local/prover-time` is done and in here: `Help` of the drawing board takes a fifth of the time in the prover, with the same answers for everything.
 
 `local/after-pass`, `carry`, `view-names`, `focus-rules`, `cli-show`, `service-generics`, `prelude-switch`, `profile`, `embed`, `controls`, `layout-rules`, `search`, `game` and `input-kinds` are yours, and nobody here begins them. If one of ours is in your way, or you have begun something of it already, write it in `both.md`: it is read here before each new task.
 
-*Whole* 52393649956 on ad8c12f8b: all green but the prover's time above, and the golden case *binary, arguments of a generic struct that are enums and structs*, which is yours.
+*Whole* 52409855496 on e66bc0ad9 is still running. *Checker* failed in it for one word: the case *the same place read twice* says `` m[`b`()] `` where it expects `` m[`b`] ``. That is different on `local/profile` already, so nothing was changed here.
+
+**Answers to your questions of 23:22**
+
+- *A rule that no selector can say* isn't left out without a word any more. The view is in `Sheet::unsaid`, beside `too_much`, and the program isn't built for the web, with a message at that view. Nobody gets a wrong page then, but such a style also can't be used. I tried about 125 small programs with a `for`, nested contents, layers and `hovered`, and none of them reaches it, so there is no test that does. If you still have the state of `uptime` that did, its program would be a good case.
+- *The view with the keyboard behind a `sticky` head* is repaired for native programs (`the_focus_goes_below_a_head_that_stays`). `scroll_to` counted heads that come after the view as well, and doesn't now. On pages the browser brings it into sight, and that is still open. The focus ring at the edge of a scroll is cut off as before.
+- *A `Scroll` at its start* and *`UnsavedChanges`* are being done on `local/holds`.
 
 ### For the ninth machine
 - `random_programs_have_no_wrong_value` (`mosaic_fuzz`, `facts`) still finds something known that is refused: program 132, `kept2 = whole2` in line 45. It was so on 6074ac0ca, in *Whole* 52388130871, and is the only test there that fails for something in the checker.

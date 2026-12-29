@@ -97,6 +97,7 @@ mos_found mos_test_by_id(mos_test_view view, mos_str id, mos_at at);
 bool mos_test_has(mos_test_view view, uint32_t role, mos_str label, mos_at at);
 mos_str mos_test_text(mos_test_view view, mos_at at);
 void mos_test_follow(void); // the program follows what the test has changed itself
+mos_list *mos_test_announced(mos_test_view view, mos_at at);
 mos_list *mos_test_spoken(mos_test_view view, mos_at at);
 void mos_test_press(mos_test_view view, uint32_t key, bool shift, bool control, bool alt, bool meta, mos_at at);
 void mos_test_hold(mos_test_view view, uint32_t key, bool shift, bool control, bool alt, bool meta, mos_at at);
@@ -105,18 +106,21 @@ void mos_test_hide(mos_test_view view, mos_at at);
 bool mos_test_close(mos_test_view view, mos_at at);
 void mos_test_show(mos_test_view view, mos_at at);
 void mos_test_shortcut(mos_test_view view, mos_str text, bool shift, mos_at at);
+void mos_test_press_text(mos_test_view view, mos_str text, bool shift, bool control, bool alt, bool meta, mos_at at);
 void mos_test_type(mos_test_view view, mos_str text, mos_at at);
 void mos_test_settle(mos_test_view view, mos_at at);
 void mos_test_resize(mos_test_view view, double width, double height, mos_at at);
 void mos_test_restart(mos_test_view view, mos_at at);
 bool mos_test_matches_picture(mos_test_view view, mos_str name, mos_at at); // `at` says beside which file the picture is
 
-void mos_found_click(mos_found of, mos_at at);
+void mos_found_click(mos_found of, bool is_at, double x, double y, mos_at at); // in the middle, unless `is_at`
+void mos_found_context_menu(mos_found of, bool is_at, double x, double y, mos_at at);
 void mos_found_double_click(mos_found of, mos_at at);
 void mos_found_hover(mos_found of, mos_at at);
 void mos_found_focus(mos_found of, mos_at at);
 void mos_found_type(mos_found of, mos_str text, mos_at at);
-void mos_found_drag(mos_found of, double x, double y, double over, mos_at at);
+void mos_found_drag(mos_found of, double x, double y, double over, mos_opt_u32 to, mos_at at);
+void mos_found_drop(mos_found of, const mos_list *items, mos_at at); // of `mos_drop_item`
 void mos_found_scroll(mos_found of, double x, double y, mos_at at);
 mos_found mos_found_find(mos_found of, uint32_t role, mos_str label, mos_at at);
 mos_list *mos_found_find_all(mos_found of, uint32_t role, mos_at at);

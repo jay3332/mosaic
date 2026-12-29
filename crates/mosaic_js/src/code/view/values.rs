@@ -365,8 +365,8 @@ impl<'p> Gen<'p> {
         let seen = self.body.cells.take_seen();
         let frame = self.frame();
         frame.at_root = around;
-        // A component makes them as soon as it is made itself, so it has to wait for the first value of a `let`.
-        frame.loud |= frame.lets.iter().any(|(cell, ..)| seen.contains(cell));
+        // A component makes them as soon as it is made itself, so it has to wait for the first value of a `let`, which functions in them may read.
+        frame.loud |= frame.lets.iter().any(|cell| seen.contains(cell));
         self.body.cells.add_seen(before);
         self.body.cells.add_seen(seen);
         made
@@ -813,6 +813,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "testview.hold" => "pressAndHold",
         "testview.release" => "releaseKey",
         "testview.shortcut" => "pressShortcut",
+        "testview.press_text" => "pressText",
         "testview.type" => "typeText",
         "testview.resize" => "resizeTo",
         "testview.close" => "wantsToClose",
@@ -824,6 +825,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "testview.settle" => "settleAll",
         "testview.restart" => "restart",
         "found.click" => "clickOn",
+        "found.context_menu" => "contextMenuOn",
         "found.double_click" => "doubleClickOn",
         "found.hover" => "hoverOver",
         "found.type" => "typeInto",

@@ -755,5 +755,7 @@ fn selector_of(what: Interaction) -> &'static str {
         }
         Interaction::Selected => "[aria-selected=true],[aria-current=page],[aria-current=true]",
         Interaction::Checked => "[aria-checked=true],[aria-pressed=true]",
+        Interaction::Carried => "[data-carried]",
+        Interaction::Targeted => "[data-targeted]",
     }
 }

@@ -43,7 +43,7 @@ What agents need that people don't is in the design from the start: answers that
 
 `<what>` is `file.mos`, `file.mos:Component`, or `Component` when the name is unique. Where nothing is named, it is the app.
 
-**Common options.** `--json` gives one JSON value on standard output. `--color never` and output that isn't a terminal have no color codes. The rest says what is around a component or an app, for `tree`, `render` and `try`:
+**Common options.** `--json` gives one JSON value on standard output. `--color never` and output that isn't a terminal have no color codes. `--quiet`, or `-q`, shows neither what is being done nor how long each step took. The rest says what is around a component or an app, for `tree`, `render` and `try`:
 
 | Option | Says | Several |
 |---|---|---|
@@ -67,6 +67,17 @@ Where there are several of something, there is one picture or tree for each comb
 **Exit codes.** 0 is fine, 1 is a problem in the program, 2 is a wrong use of the tool, 3 is a failure of the tool itself. A search that finds nothing ends with 2.
 
 **Where it goes.** Answers go to standard output, failures to standard error. With `--json` there is always exactly one JSON value on standard output, also for a failure: `{"ok": false, "error": "…", "hints": ["…"]}`. With `--watch` it is one line for each check.
+
+**While it works.** What takes longer than 0.3 seconds shows on standard error what it is doing: `build`, `check`, `fix`, `test`, `prove`, `audit` and `diff`. A build has a line for checking and one for each target:
+
+```
+  checking  0.31 s  214 files, 61,240 lines, 200,000 lines a second
+  web       0.34 s  optimizing 0.21 s, generating 0.12 s
+  linux      2.1 s  ━━━━━━━━━───────  compiling C, 31 of 52 files
+  terminal          waiting
+```
+
+Every number was counted or measured, so there is no percentage of the whole and no guess when it ends. The lines go before the answer comes, and after the answer of a build stands how long each step took. The lines of the library count, because a build checks them, too. All this is only for people at a terminal: pipes, `--json`, `TERM=dumb` and machines that set `CI` get nothing that moves the cursor. `mosaic build --json` has the same numbers as `steps`: `name`, `target` if it belongs to one, `seconds`, and where they are known `files`, `packages`, `lines` and `from_cache`.
 
 ## Diagnostics as data
 

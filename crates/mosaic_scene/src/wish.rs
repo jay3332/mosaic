@@ -206,6 +206,27 @@ impl Scene {
         None
     }
 
+    /// How much of the upper end of a scroll is covered while a view in it is there, by what stays at the top.
+    pub(crate) fn covered_at_top(&self, scroll: u32, view: u32) -> f32 {
+        let mut covered: f32 = 0.0;
+        let mut at = view;
+        while at != scroll {
+            let Some(parent) = self.nodes.parent(at) else {
+                break;
+            };
+            let children = self.nodes.children(parent).iter();
+            // What comes later is below it.
+            for &other in children.take_while(|other| **other != at) {
+                let node = &self.nodes[other];
+                if node.layout.sticky == Sticky::Top && !node.is_layer() {
+                    covered = covered.max(node.rect().height);
+                }
+            }
+            at = parent;
+        }
+        covered
+    }
+
     /// Where a scroll has to be to show a view in it.
     fn offset_for_item(&self, scroll: u32, item: u32, align: ScrollAlign) -> Point {
         let node = &self.nodes[scroll];
@@ -217,20 +238,12 @@ impl Scene {
         let size = self.nodes[item].rect().size();
         let left = if rtl { border.end } else { border.start };
         let (mut x, mut y) = (-left.max(0.0), -border.top.max(0.0));
-        // What stays at the top while the item is scrolled to covers it.
-        let mut covered: f32 = 0.0;
+        let covered = self.covered_at_top(scroll, item);
         let mut at = item;
         while at != scroll {
             let rect = self.nodes[at].rect();
             (x, y) = (x + rect.x, y + rect.y);
-            let parent = self.nodes[at].parent;
-            for &other in self.nodes.children(parent) {
-                let node = &self.nodes[other];
-                if other != at && node.layout.sticky == Sticky::Top && !node.is_layer() {
-                    covered = covered.max(node.rect().height);
-                }
-            }
-            at = parent;
+            at = self.nodes[at].parent;
         }
         let place = |now: f32, view: f32, from: f32, size: f32, rtl: bool| match align {
             ScrollAlign::Nearest => least_move(now, view, from, size, rtl),

@@ -1,6 +1,7 @@
 //! A running program.
 
 mod again;
+mod carry;
 mod cells;
 mod changes;
 mod convert;
@@ -221,6 +222,7 @@ pub struct Runtime {
     clock_service: Option<ServiceId>,
     test_clock_comp: Option<CompId>,
     warnings: Vec<Warning>,
+    last_drop: Option<carry::LetGo>,
 
     // Tools
     /// Paths for instances, once somebody wants them.
@@ -439,6 +441,7 @@ impl Runtime {
             clock_service,
             test_clock_comp,
             warnings: Vec::new(),
+            last_drop: None,
             names: None,
             keeping: None,
             recorder: None,

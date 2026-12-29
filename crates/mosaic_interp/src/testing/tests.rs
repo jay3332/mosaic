@@ -624,7 +624,7 @@ fn views_that_cant_be_reached() {
     ]);
     let reach = |screen: &mut Screen, id: &str| {
         let node = screen.id(id);
-        hands::reach(screen, node).map_err(|trap| (trap.code(), trap.message().to_owned()))
+        hands::reach(screen, node, None).map_err(|trap| (trap.code(), trap.message().to_owned()))
     };
     for (id, message) in [
         (
@@ -645,6 +645,24 @@ fn views_that_cant_be_reached() {
     // In the middle of the part that can be seen.
     assert_eq!(reach(&mut screen, "half").unwrap().x, 10.0);
     assert_eq!(reach(&mut screen, "cut").unwrap().x, 20.0);
+    // At a place that counts from the start and the top.
+    let under = screen.id("under");
+    let mut reach_at = |x: f32, y: f32| {
+        hands::reach(&mut screen, under, Some(Point::new(x, y)))
+            .map_err(|trap| trap.message().to_owned())
+    };
+    assert_eq!(reach_at(80.0, 20.0), Ok(Point::new(80.0, 20.0)));
+    assert_eq!(
+        reach_at(55.5, 20.0),
+        Err(
+            "the button \"under\" can't be reached: at 55.5px, 20px is the button \"over\""
+                .to_owned()
+        )
+    );
+    assert_eq!(
+        reach_at(100.0, 0.0),
+        Err("the button \"under\" can't be seen at 100px, 0px".to_owned())
+    );
 }
 
 #[test]
@@ -839,7 +857,7 @@ fn drags() {
     let handle = screen.id("handle");
     screen
         .hands()
-        .drag(handle, Point::new(100.0, 50.0), 0.0)
+        .drag(handle, Point::new(100.0, 50.0), None, 0.0)
         .unwrap();
     let heard = screen.heard();
     let offsets = heard
@@ -884,6 +902,12 @@ fn typing() {
         .unwrap();
     screen.hands().type_text("c d").unwrap();
     assert_eq!(screen.typed(many), "a\nc d");
+    let alt = Modifiers {
+        alt: true,
+        ..Modifiers::default()
+    };
+    screen.hands().press_text("x", alt).unwrap();
+    assert_eq!(screen.typed(many), "a\nc d", "it types nothing");
     screen.hands().shortcut("z", false).unwrap();
     assert_ne!(screen.typed(many), "a\nc d", "undone");
 

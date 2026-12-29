@@ -474,13 +474,18 @@ export const nameOf = el => {
   return `the ${role}${label && ' ' + JSON.stringify(label)}`;
 };
 export const unreachable = (el, why) => stop('test.gone', `${nameOf(el)} ${why}`);
-/** Scrolls to a view, and gives the middle of what can be seen of it with what is there. */
-export const reach = el => {
+/** Where a place in a view is, that counts from its start and its top. */
+export const spotIn = (el, spot) => {
+  const { left, right, top } = el.getBoundingClientRect();
+  return [isMirrored(el) ? right - spot.$x : left + spot.$x, top + spot.$y];
+};
+/** Scrolls to a view, and gives the middle of what can be seen of it, or this place in it, with what is there. */
+export const reach = (el, spot) => {
   if (!isShown(viewOf(el))) unreachable(el, "isn't shown");
   el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   rest();
   let { left, right, top, bottom } = el.getBoundingClientRect();
-  if (!document.elementFromPoint) return [(left + right) / 2, (top + bottom) / 2, el];
+  if (!document.elementFromPoint) return [...spot ? spotIn(el, spot) : [(left + right) / 2, (top + bottom) / 2], el];
   if (left >= right || top >= bottom) unreachable(el, 'has no size, so nothing of it can be reached');
   for (let n = el; n && n !== document.documentElement; n = n._layer ? null : n.parentElement) if (n !== el && getComputedStyle(n).overflow !== 'visible') {
     const r = n.getBoundingClientRect();
@@ -488,11 +493,13 @@ export const reach = el => {
   }
   left = Math.max(left, 0), right = Math.min(right, innerWidth), top = Math.max(top, 0), bottom = Math.min(bottom, innerHeight);
   if (left >= right || top >= bottom) unreachable(el, 'is outside of what can be seen');
-  const at = [(left + right) / 2, (top + bottom) / 2], hit = document.elementFromPoint(...at);
-  if (isInside(hit, el)) return [...at, hit];
+  const at = spot ? spotIn(el, spot) : [(left + right) / 2, (top + bottom) / 2], [x, y] = at, name = spot && `${spot.$x}px, ${spot.$y}px`;
+  if (!(x >= left && x < right && y >= top && y < bottom)) unreachable(el, `can't be seen at ${name}`);
+  const hit = document.elementFromPoint(x, y);
+  if (isInside(hit, el)) return [x, y, hit];
   // On several lines, other parts of a text can be in the middle.
-  for (const { x, y, width, height } of el.getClientRects()) if (document.elementFromPoint(x + width / 2, y + height / 2) === el) return [x + width / 2, y + height / 2, el];
-  unreachable(el, `can't be reached: at its middle is ${hit && hit !== document.body ? nameOf(hit) : 'nothing'}`);
+  if (!spot) for (const { x, y, width, height } of el.getClientRects()) if (document.elementFromPoint(x + width / 2, y + height / 2) === el) return [x + width / 2, y + height / 2, el];
+  unreachable(el, `can't be reached: at ${name || 'its middle'} is ${hit && hit !== document.body ? nameOf(hit) : 'nothing'}`);
 };
 /** What is in a layer isn't in the view that the layer belongs to. */
 export const isInside = (n, el) => {
@@ -524,38 +531,41 @@ export const elementAt = (x, y, from) => (document.elementFromPoint ? document.e
   const r = n.getBoundingClientRect?.();
   return r && x >= r.left && x < r.right && y >= r.top && y < r.bottom;
 })) || document.documentElement;
-/** Whether a view that is still shown is somewhere else than at a point. */
-export const hasMovedAway = (el, [x, y]) => {
+/** Whether a view that is still shown, or this place in it, is somewhere else than at a point. */
+export const hasMovedAway = (el, [x, y], spot) => {
   const { left, right, top, bottom } = el.getBoundingClientRect();
-  return el.isConnected && left < right && top < bottom && !(x >= left && x < right && y >= top && y < bottom);
+  if (!el.isConnected || left >= right || top >= bottom) return false;
+  if (!spot) return !(x >= left && x < right && y >= top && y < bottom);
+  const now = spotIn(el, spot);
+  return now[0] !== x || now[1] !== y;
 };
 /** Something that the mouse was on before can be smaller without it, and then the view moves. The mouse goes after it, as that of a person does. */
-export const hoverOver = el => {
-  let at = reach(el);
+export const hoverOver = (el, spot) => {
+  let at = reach(el, spot);
   moveTo(at);
-  for (let i = 0; i < 3 && hasMovedAway(el, at); i++) moveTo(at = reach(el));
+  for (let i = 0; i < 3 && hasMovedAway(el, at, spot); i++) moveTo(at = reach(el, spot));
   return at;
 };
-export const pressAt = at => {
-  const [x, y] = at, old = hands._view._press, isNext = old && hands._time - old._time <= 500 && Math.hypot(x - old._x, y - old._y) <= 10;
+export const pressAt = (at, button = 0) => {
+  const [x, y] = at, old = hands._view._press, isNext = old && old._button === button && hands._time - old._time <= 500 && Math.hypot(x - old._x, y - old._y) <= 10;
   // As a system counts: a press that is near the one before and follows it soon is the next one.
-  const detail = isNext ? old._clicks + 1 : 1;
-  hands._view._press = { _x: x, _y: y, _time: hands._time, _clicks: detail };
-  mouse('pointerdown', at, { buttons: 1, pressure: .5, detail });
+  const detail = isNext ? old._clicks + 1 : 1, buttons = button || 1;
+  hands._view._press = { _x: x, _y: y, _button: button, _time: hands._time, _clicks: detail };
+  mouse('pointerdown', at, { button, buttons, pressure: .5, detail });
   // Not prevented, it gives the focus to what can have it.
-  if (mouse('mousedown', at, { buttons: 1, detail }) && at[2].isConnected) {
+  if (mouse('mousedown', at, { button, buttons, detail }) && at[2].isConnected) {
     const el = nearest(at[2], n => n.matches && focusables([n])[0] === n);
     if (el) el.focus();
     else document.activeElement?.blur(), tabGoesOnAt(at[2]);
   }
   rest();
 };
-export const releaseAt = (at, from) => {
+export const releaseAt = (at, from, button = 0) => {
   const before = nearest(at[2], n => n.contains(from)), detail = hands._view._press?._clicks || 1;
-  mouse('pointerup', at, { detail });
-  if (at[2].isConnected) mouse('mouseup', at, { detail });
+  mouse('pointerup', at, { button, detail });
+  if (at[2].isConnected) mouse('mouseup', at, { button, detail });
   // As in a browser, there is no click where one of them is gone.
-  const both = from.isConnected && at[2].isConnected && before;
+  const both = !button && from.isConnected && at[2].isConnected && before;
   if (both) {
     mouse('click', [at[0], at[1], both], { detail });
     if (detail % 2 === 0 && both.isConnected) mouse('dblclick', [at[0], at[1], both], { detail });
@@ -564,25 +574,35 @@ export const releaseAt = (at, from) => {
   if (at[2].isConnected) mouse('pointerover', at, { button: -1 });
   rest();
 };
-export const clickTimes = (el, times) => {
-  let at = hoverOver(el);
+/** What is at the same point now, which can be something else after a press. */
+export const nowAt = ([x, y, el]) => [x, y, document.elementFromPoint?.(x, y) || el];
+export const clickTimes = (el, times, spot) => {
+  let at = hoverOver(el, spot);
   for (let i = 1; i <= times; i++) {
-    // What is there now, which can be something else after the first click.
-    if (i > 1 || !at[2].isConnected) at = [at[0], at[1], document.elementFromPoint?.(at[0], at[1]) || at[2]];
+    if (i > 1 || !at[2].isConnected) at = nowAt(at);
     pressAt(at);
-    releaseAt(document.elementFromPoint ? [at[0], at[1], document.elementFromPoint(at[0], at[1]) || at[2]] : at, at[2]);
+    releaseAt(nowAt(at), at[2]);
   }
 };
-export const clickOn = el => clickTimes(el, 1);
+export const clickOn = (el, spot) => clickTimes(el, 1, spot);
+/** The secondary button. Browsers ask for a menu when it goes down or when it goes up; here it is always the first. */
+export const contextMenuOn = (el, spot) => {
+  const at = hoverOver(el, spot);
+  pressAt(at, 2);
+  mouse('contextmenu', nowAt(at), { button: 2, buttons: 2 });
+  rest();
+  releaseAt(nowAt(at), at[2], 2);
+};
 export const doubleClickOn = el => clickTimes(el, 2);
-/** With `ms`, this takes as long, with a step for each frame. */
-export const dragBy = (el, by, ms) => {
-  const from = hoverOver(el), sign = isMirrored(el) ? -1 : 1, steps = ms > 0 ? Math.min(Math.ceil(ms / 16), 65535) : 10;
+/** With `ms`, this takes as long, with a step for each frame. With `to`, it goes to the middle of that, and then on by `by`. */
+export const dragBy = (el, by, ms, to) => {
+  const goal = to && reach(to), from = hoverOver(el), sign = isMirrored(el) ? -1 : 1, steps = ms > 0 ? Math.min(Math.ceil(ms / 16), 65535) : 10;
+  const dx = by.$x * sign + (goal ? goal[0] - from[0] : 0), dy = by.$y + (goal ? goal[1] - from[1] : 0);
   let at = from;
   pressAt(from);
   for (let i = 1; i <= steps; i++) {
     if (ms > 0) passTime(ms / steps);
-    const x = from[0] + by.$x * sign * i / steps, y = from[1] + by.$y * i / steps;
+    const x = from[0] + dx * i / steps, y = from[1] + dy * i / steps;
     at = [x, y, elementAt(x, y, from[2])];
     moveTo(at, { buttons: 1 });
   }
@@ -664,7 +684,7 @@ export const afterKey = (el, named, text, { $shift: shift, $alt: alt }, command)
   }, before = () => graphemes(value.slice(0, from)).at(-1)?.length || 0, behind = () => graphemes(value.slice(to))[0]?.length || 0;
   const [a, b] = isAll ? [0, value.length] : [from, to];
   if (named === 1) el.localName === 'textarea' && change(a, b, '\n');
-  else if (text) change(a, b, text);
+  else if (text && !alt) change(a, b, text);
   else if (named === 5) change(a === b ? a - before() : a, b, '');
   else if (named === 6) change(a, a === b ? b + behind() : b, '');
   else if (named === 9) select(a === b ? a - before() : a);
@@ -711,14 +731,17 @@ export const releaseKey = (view, key) => {
 };
 /** Held for a shortcut, by the system of the browser. */
 export const shortcutKey = () => isApple() ? { $meta: true } : { $control: true };
-export const pressShortcut = (view, text, shift) => {
+export const pressShortcut = (view, text, shift) => pressText(view, text, { ...shortcutKey(), $shift: shift });
+/** The key for a text, and what it types by itself. */
+export const keyFor = text => /^(\r\n?|\n)$/.test(text) ? [1, ''] : text === '\t' ? [2, ''] : [text === ' ' ? 3 : 0, text];
+/** Presses the key that types a text. With Shift, a letter is a capital one. */
+export const pressText = (view, text, held) => {
   using(view);
-  // With Shift, a letter is a capital one.
-  strike(text === ' ' ? 3 : 0, shift ? text.toUpperCase() : text, { ...shortcutKey(), $shift: shift });
+  strike(...keyFor(held.$shift ? text.toUpperCase() : text), held);
 };
 export const typeText = (view, text) => {
   using(view);
-  for (const c of graphemes(text)) /^(\r\n?|\n)$/.test(c) ? strike(1, '') : c === '\t' ? strike(2, '') : strike(c === ' ' ? 3 : 0, c);
+  for (const c of graphemes(text)) strike(...keyFor(c));
 };
 /** Replaces what is in the text field that a view is, or the only one in it. */
 export const typeInto = (el, text) => {

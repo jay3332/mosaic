@@ -5,6 +5,7 @@
 //! its value. Who asks for several values uses [`Gen::values`], which keeps their order when a later one has statements.
 
 mod again;
+pub(crate) mod apart;
 mod background;
 mod call;
 mod calls;
@@ -129,6 +130,9 @@ pub struct Missing {
     pub at: Span,
 }
 
+/// What is [`Missing`] if a work was to run in a worker, and it turns out that it needs the page.
+pub const NEEDS_PAGE: &str = "a work in a worker that needs the page";
+
 /// Generates the code of a program.
 pub struct Gen<'p> {
     program: &'p Program,
@@ -179,6 +183,10 @@ pub struct Gen<'p> {
     views: view::Views<'p>,
     /// What the program needs and nobody generates yet.
     pub missing: Vec<Missing>,
+    /// Works that run in a worker, with the functions that do them. A work is known there by its place in this list.
+    works: apart::Works,
+    /// Works that have to stay in the page, which was found out when the script for workers was there.
+    pub(crate) stays: HashSet<FuncId>,
     /// How many constants there are at the top.
     count: u32,
     /// Variables that get other values after they were declared.
@@ -342,6 +350,8 @@ impl<'p> Gen<'p> {
             views: view::Views::default(),
             defaults,
             missing: Vec::new(),
+            works: apart::Works::default(),
+            stays: HashSet::new(),
             count: 0,
             changing: BitSet::new(),
             out: Vec::new(),
@@ -365,13 +375,41 @@ impl<'p> Gen<'p> {
 
     /// The same, before it was made small.
     pub(crate) fn linked(self) -> Result<Script, Vec<Missing>> {
-        let (mut script, runtime) = self.unlinked()?;
+        let (program, stays) = (self.program, self.stays.clone());
+        let (script, unfit) = self.linked_or_unfit()?;
+        if unfit.is_empty() {
+            return Ok(script);
+        }
+        // Whoever puts a program together without `generate` has to say so before.
+        debug_assert!(unfit.iter().all(|id| !stays.contains(id)));
+        let missing = unfit.iter().map(|id| Missing {
+            what: NEEDS_PAGE.to_owned(),
+            at: program.funcs[*id].span,
+        });
+        Err(missing.collect())
+    }
+
+    /// The same, and which works can't run in a worker, as it turns out. Then all has to be generated again with [`Self::stays`].
+    pub(crate) fn linked_or_unfit(self) -> Result<(Script, Vec<FuncId>), Vec<Missing>> {
+        let (mut script, runtime, works) = self.with_works()?;
+        let mut unfit = Vec::new();
+        if let Some((mut worker, runtime)) = works.script(&script, &runtime) {
+            runtime.link(&mut worker);
+            unfit = works.unfit(&worker);
+            worker.imports.clear();
+            script.worker = Some(Box::new(worker));
+        }
         runtime.link(&mut script);
-        Ok(script)
+        Ok((script, unfit))
     }
 
     /// The code of the program, and what has to be linked with it.
-    pub(crate) fn unlinked(mut self) -> Result<(Script, Runtime), Vec<Missing>> {
+    pub(crate) fn unlinked(self) -> Result<(Script, Runtime), Vec<Missing>> {
+        let (script, runtime, _) = self.with_works()?;
+        Ok((script, runtime))
+    }
+
+    fn with_works(mut self) -> Result<(Script, Runtime, apart::Works), Vec<Missing>> {
         self.finish();
         if !self.missing.is_empty() {
             return Err(self.missing);
@@ -385,7 +423,7 @@ impl<'p> Gen<'p> {
         if turned::has_turned(self.program) {
             self.runtime.parts.add(runtime::Part::TURNED);
         }
-        Ok((self.script, self.runtime))
+        Ok((self.script, self.runtime, self.works))
     }
 
     /// Who asks for some parts and functions of the runtime, by their names. `word` is what is written for them, if that is always the same.

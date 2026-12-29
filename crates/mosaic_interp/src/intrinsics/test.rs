@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mosaic_abi::{Interaction, NodeKind, Role, Tristate};
 use mosaic_paint::{Pixmap, Renderer};
-use mosaic_scene::{Modifiers, NamedKey, NodeId, Point, Scene, Size};
+use mosaic_scene::{DropItem, Modifiers, NamedKey, NodeId, Point, Scene, Size};
 
 use super::Intrinsic::Now;
 use super::Table;
@@ -26,7 +26,15 @@ pub(super) const TABLE: &Table = &[
     ),
     (
         "found.click",
-        Now(|cx, a| hands(cx, a, |hands, node, _| hands.click(node, 1))),
+        Now(|cx, a| hands(cx, a, |hands, node, a| hands.click_at(node, spot(&a[1])))),
+    ),
+    (
+        "found.context_menu",
+        Now(|cx, a| {
+            hands(cx, a, |hands, node, a| {
+                hands.context_menu(node, spot(&a[1]))
+            })
+        }),
     ),
     (
         "found.disabled",
@@ -36,14 +44,8 @@ pub(super) const TABLE: &Table = &[
         "found.double_click",
         Now(|cx, a| hands(cx, a, |hands, node, _| hands.click(node, 2))),
     ),
-    (
-        "found.drag",
-        Now(|cx, a| {
-            hands(cx, a, |hands, node, a| {
-                hands.drag(node, drawing::point(&a[1]), a[2].as_float())
-            })
-        }),
-    ),
+    ("found.drag", Now(drag)),
+    ("found.drop", Now(drop_onto)),
     ("found.find", Now(find)),
     ("found.find_all", Now(find_all)),
     (
@@ -101,6 +103,14 @@ pub(super) const TABLE: &Table = &[
     ("testview.hold", Now(hold)),
     ("testview.matches_picture", Now(matches_picture)),
     ("testview.press", Now(press)),
+    (
+        "testview.press_text",
+        Now(|cx, a| {
+            keys(cx, a, |hands, a| {
+                hands.press_text(a[1].as_str(), modifiers(&a[2]))
+            })
+        }),
+    ),
     ("testview.release", Now(release)),
     ("testview.resize", Now(resize)),
     ("testview.restart", Now(restart)),
@@ -119,6 +129,14 @@ pub(super) const TABLE: &Table = &[
     (
         "testview.show",
         Now(|cx, a| cx.show(window(&a[0]), true).map(|()| Value::Void)),
+    ),
+    (
+        "testview.announced",
+        Now(|cx, a| {
+            let said = cx.scene(window(&a[0]))?.announced();
+            let said = said.iter().map(|words| Value::from(words.to_string()));
+            Ok(said.collect::<Vec<_>>().into())
+        }),
     ),
     (
         "testview.spoken",
@@ -204,6 +222,50 @@ fn hands(
     let (window, node) = found(cx, &args[0])?;
     f(&mut Hands::new(&mut Rendered { cx, window }), node, args)?;
     Ok(Value::Void)
+}
+
+/// A place in a view, if one is given.
+fn spot(at: &Value) -> Option<Point> {
+    at.clone().into_option().map(|at| drawing::point(&at))
+}
+
+fn drag(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let (window, node) = found(cx, &args[0])?;
+    let to = match args[3].clone().into_option() {
+        Some(to) => Some(found(cx, &to)?.1),
+        None => None,
+    };
+    let (by, over) = (drawing::point(&args[1]), args[2].as_float());
+    Hands::new(&mut Rendered { cx, window }).drag(node, by, to, over)?;
+    Ok(Value::Void)
+}
+
+/// Lets go of something from another program over a view.
+fn drop_onto(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let (window, node) = found(cx, &args[0])?;
+    let items: Vec<DropItem> = args[1]
+        .as_list()
+        .iter()
+        .map(|item| drop_item(&item))
+        .collect();
+    Hands::new(&mut Rendered { cx, window }).drop(node, &items)?;
+    Ok(Value::Void)
+}
+
+/// The cases of `DropItem`, in their order.
+fn drop_item(value: &Value) -> DropItem {
+    let Value::Enum(case, parts) = value else {
+        unreachable!("{value:?} instead of a DropItem");
+    };
+    let parts = parts.as_slice();
+    let text = parts[0].as_str().clone();
+    match case {
+        0 => DropItem::Text(text),
+        _ => DropItem::File {
+            name: text,
+            data: parts[1].as_list().to_bytes().as_ref().into(),
+        },
+    }
 }
 
 /// Uses the keyboard in a window.

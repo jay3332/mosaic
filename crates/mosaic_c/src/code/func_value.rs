@@ -246,9 +246,17 @@ impl<'p> Cx<'p> {
             );
             format!("{name}_drop")
         };
+        let mark = if self.apart.is_empty() {
+            String::new()
+        } else if crate::background::can_be_shared(self, func) {
+            needs.add(Item::WorkMark(func));
+            format!(" MOS_FN_MARK({name}_mark)")
+        } else {
+            " MOS_FN_MARK(NULL)".into()
+        };
         _ = writeln!(
             text,
-            "MOS_LOCAL const mos_fn_kind {name}_kind = {{sizeof({name}_data), {drop}, {see}}};"
+            "MOS_LOCAL const mos_fn_kind {name}_kind = {{sizeof({name}_data), {drop}, {see}{mark}}};"
         );
         out.need_all(self, &needs);
         out.push(&text);

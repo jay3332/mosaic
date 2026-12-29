@@ -129,7 +129,7 @@ impl<'v, 'c, 'p> Site<'v, 'c, 'p> {
         }
         let id = self.plan.id;
         match &of.how {
-            How::Stored => self.lent(needs, self.place(cell), ty, SEES),
+            How::Stored | How::Kept => self.lent(needs, self.place(cell), ty, SEES),
             How::Let if self.is_show => self.lent(needs, self.place(cell), ty, SEES),
             How::Computed | How::Given(_) => {
                 needs.add(Item::Computed(id, cell));
