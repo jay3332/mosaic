@@ -1,7 +1,7 @@
 # Lists stay on the graphics card
 
 Status: working
-Updated: 2026-12-29 18:55 UTC
+Updated: 2026-12-29 20:27 UTC
 Paths: crates/mosaic_c/runtime/include/mosaic/{card,work}.h, crates/mosaic_c/runtime/src/work.c, crates/mosaic_c/src/code/card.rs, crates/mosaic_rt/src/kernels.rs
 
 By the eighth machine, on `local/card-lists`, from `local/joined`. Step 7 of [gpu.md](../../design/gpu.md), natively.
@@ -10,6 +10,10 @@ By the eighth machine, on `local/card-lists`, from `local/joined`. Step 7 of [gp
 
 - A list that the card has already, because it was sent before or is the result of a kernel, isn't sent again. The thread of the work holds it, with one more owner, so whoever changes it gets a copy. How it works is in gpu.md, "What stays on the card, as it is built".
 - `mos_card_arg` has an `id`, `mos_card_over` one for the result, and `mos_card_id` and `mos_card_forget` are new. All of this is between generated code and the library for kernels, and none of it is in `mosaic.h`.
+
+## Found, and repaired but not tested yet
+
+A program that ended while the card was still being opened, which takes about 0.2 s, hung or crashed in about 1 of 100 runs. Drivers register exit handlers of their own while they are opened, so those ran before ours, with another thread still in the driver. This has been so since `card-kernels`. `kernels::close()` is now called before all exit handlers, by `end_with` and by both main functions, and waits up to 3 s for a card that is being opened. It compiles; whether the hangs are gone hasn't been shown yet. That needs many starts, which belong on GitHub with Mesa.
 
 ## Checked
 

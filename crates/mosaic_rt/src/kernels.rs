@@ -50,7 +50,7 @@ const FIRST_TRY: f64 = 20_000_000.0;
 /// How often the thread of a work looks whether anybody still waits for it.
 const LOOK: Duration = Duration::from_millis(2);
 /// How long the end of the program waits for the card.
-const LAST: Duration = Duration::from_secs(1);
+const LAST: Duration = Duration::from_secs(3);
 
 /// Who computes: `MOSAIC_KERNELS`, for tests.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -553,7 +553,9 @@ impl<'r> Waits<'r> {
     }
 }
 
-/// Lets the end of the program close the card first: drivers don't like it if they are used then.
+/// Lets the end of the program close the card first, also if a library in C ends it: drivers don't like it if they are used then. That isn't enough
+/// while the card is being opened: the driver may have asked for the same later than this, and is called first. So [`close`] is also called by all ends
+/// that are known.
 fn at_exit() {
     unsafe extern "C" {
         fn atexit(call: extern "C" fn()) -> i32;
@@ -562,7 +564,8 @@ fn at_exit() {
     unsafe { atexit(close) };
 }
 
-extern "C" fn close() {
+/// Closes the card, or waits until it is open and closes it then. The program ends.
+pub(crate) extern "C" fn close() {
     ENDS.store(true, Ordering::Relaxed);
     let Some(thread) = lock(&THREAD).take() else {
         return;
