@@ -916,7 +916,7 @@ impl App for Program {
 
     fn notice(&mut self, cx: &mut Shell, notice: Notice) {
         if let Notice::Open(addresses) = &notice {
-            super::places::arrived(addresses);
+            super::places::arrived(self.app, addresses);
         }
         if !self.is_open {
             return;
@@ -953,7 +953,12 @@ impl App for Program {
                     mosaic_shell::NotAwake::Refused => NotAwake::Refused,
                 });
             }
-            Notice::Open(_) => super::places::show(),
+            Notice::Open(_) => {
+                if let Some(view) = self.views.first() {
+                    cx.focus_window(view.window);
+                }
+                super::places::show();
+            }
             // Programs have no way to ask for the last five yet.
             Notice::Resumed
             | Notice::Sleep

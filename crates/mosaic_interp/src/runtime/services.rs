@@ -190,7 +190,7 @@ impl Runtime {
             return false;
         };
         self.enter();
-        self.arrive(0, &path)
+        self.arrive_at(0, &path)
     }
 
     /// The place that an address with a scheme of the app leads to.
@@ -198,7 +198,7 @@ impl Runtime {
         self.program.app.as_ref()?.place_of(address)
     }
 
-    fn arrive(&mut self, window: u32, path: &str) -> bool {
+    fn arrive_at(&mut self, window: u32, path: &str) -> bool {
         [FromOutside::Arrive, FromOutside::Push]
             .into_iter()
             .any(|what| self.call_from_outside(what, window, &mut [Value::Str(path.into())]))
@@ -211,7 +211,7 @@ impl Runtime {
         let Some(path) = self.own_place(address) else {
             return Ok(false);
         };
-        let is_place = self.arrive(window, &path);
+        let is_place = self.arrive_at(window, &path);
         self.run_until_idle()?;
         Ok(is_place)
     }

@@ -133,6 +133,23 @@ pub(crate) fn give_list<T>(items: impl ExactSizeIterator<Item = T>) -> *mut List
     }
 }
 
+/// Frees a list of strings that [`give_list`] has made and the program has only borrowed. It may have kept it.
+///
+/// # Safety
+/// The caller owns the list.
+pub(crate) unsafe fn free_texts(list: *mut List<TextRef>) {
+    // SAFETY: the last owner frees the strings too, which belong to the list.
+    unsafe {
+        if left(list) {
+            for text in List::items(list) {
+                drop(take(*text));
+            }
+            let size = size_of::<List<TextRef>>() + (*list).room as usize * size_of::<TextRef>();
+            mos_free(list.cast(), size);
+        }
+    }
+}
+
 /// Makes a `Bytes` for the program.
 pub(crate) fn give_bytes(bytes: &[u8]) -> *mut List<u8> {
     assert!(bytes.len() <= MOST, "a list has at most 2^31 items");

@@ -335,7 +335,7 @@ pub unsafe extern "C" fn mos_main(
     #[cfg(any(feature = "desktop", feature = "headless", feature = "terminal"))]
     // SAFETY: they come from `main`.
     unsafe {
-        places::started_with(argc, argv);
+        places::started_with(app, argc, argv);
     }
     #[cfg(not(any(feature = "desktop", feature = "headless", feature = "terminal")))]
     let _ = (argc, argv);

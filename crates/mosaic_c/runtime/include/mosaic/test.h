@@ -104,6 +104,8 @@ void mos_test_hold(mos_test_view view, uint32_t key, bool shift, bool control, b
 void mos_test_release(mos_test_view view, uint32_t key, mos_at at);
 void mos_test_hide(mos_test_view view, mos_at at);
 bool mos_test_close(mos_test_view view, mos_at at);
+bool mos_test_open(mos_test_view view, mos_str address, mos_at at);
+void mos_test_open_files(mos_test_view view, const mos_list *paths, mos_at at);
 void mos_test_show(mos_test_view view, mos_at at);
 void mos_test_shortcut(mos_test_view view, mos_str text, bool shift, mos_at at);
 void mos_test_press_text(mos_test_view view, mos_str text, bool shift, bool control, bool alt, bool meta, mos_at at);

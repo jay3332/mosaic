@@ -62,7 +62,7 @@ test "nothing else is one" {
 component Unsaved {
   state is_saved = false
   mount {
-    while !is_saved { await router.leaving() }
+    while !is_saved { let _ = await router.leaving() }
   }
   Column {
     Text(router.path, id: "path")

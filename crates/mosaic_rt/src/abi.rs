@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 37;
+pub const INTERFACE: u32 = 41;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -1035,6 +1035,28 @@ pub struct App {
     pub push: Option<unsafe extern "C" fn(window: *mut Frame, path: TextRef)>,
     pub travelled: Option<unsafe extern "C" fn()>,
     pub right_to_left: Option<unsafe extern "C" fn() -> bool>,
+    pub arrive: Option<unsafe extern "C" fn(window: *mut Frame, path: TextRef)>,
+    pub arrive_files: Option<unsafe extern "C" fn(window: *mut Frame, paths: *mut List<TextRef>)>,
+    pub schemes: *const *const c_char,
+    pub once: bool,
+}
+
+impl App {
+    /// The place that an address with one of the schemes of the program leads to, without the `/` that it begins with.
+    pub fn place_of<'a>(&self, address: &'a str) -> Option<&'a str> {
+        let named = (0..).map_while(|at| {
+            // SAFETY: a null ends the list, which nobody changes.
+            let scheme = unsafe { *self.schemes.add(at) };
+            // SAFETY: the others are texts of the program.
+            (!scheme.is_null()).then(|| unsafe { c_text(scheme) })
+        });
+        let count = if self.schemes.is_null() {
+            0
+        } else {
+            usize::MAX
+        };
+        mosaic_abi::Address::of_program(address, named.take(count))
+    }
 }
 
 /// `mos_surroundings`
