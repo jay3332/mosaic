@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 00:03 UTC
+Updated: 2026-12-29 00:44 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -53,6 +53,7 @@ Those of the branches are in their reports.
 | `local/view-names` | A `let` of a view keeps the value that was shown | all three runtimes |
 | `local/large-tables`, `local/controls` | Written, and on `local/profile` for its tests | only `std` and its lists |
 | `local/more-facts` | Random programs for what those holes needed: function values, functions that give views, handlers that wait | only `mosaic_fuzz`, kind `facts` |
+| `local/qt-guide` | The Qt guide follows the new `view.h`: Tab, pointer, size, input methods, screen readers | `docs/guide/into-qt.md`, the test of the guides; nothing in the library |
 | `local/input-kinds` | Thirteen more kinds of input | one table for each platform |
 | `local/profile` | All of these that are ready, before they come into `both-next` | merges |
 
