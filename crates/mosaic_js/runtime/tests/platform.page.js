@@ -341,8 +341,50 @@ test('files', async () => {
   });
   same(made.map(r => r._tag && r._0._tag).sort(), [0, 3, 3]), same(await result(() => m.readText('dir/new')), { _tag: 0, _0: 'one' }), same(await result(() => m.writeFile('dir', '', false)), { _tag: 1, _0: { _tag: 3 } }), await result(() => m.removeFile('dir/new'));
   same(await result(() => m.readText('dir/a.txt')), { _tag: 0, _0: 'häßlich' }), same(await result(() => m.readBytes('dir/b')), { _tag: 0, _0: [255, 0] });
-  same([(await result(() => m.readText('dir/b')))._0._tag, await result(() => m.listFiles('dir'))], [2, { _tag: 0, _0: ['a.txt', 'b'] }]);
-  await result(() => m.removeFile('dir/a.txt')), same((await result(() => m.listFiles('dir')))._0, ['b']), await result(() => m.removeFile('dir')), same((await result(() => m.listFiles('dir')))._tag, 1);
+  same([(await result(() => m.readText('dir/b')))._0._tag, await names('dir')], [2, ['a.txt', 'b']]);
+  await result(() => m.removeFile('dir/a.txt')), same(await names('dir'), ['b']);
+  // A folder isn't removed like a file.
+  same([(await result(() => m.removeFile('dir')))._0._tag, await names('dir')], [2, ['b']]), await clean('dir'), same((await result(() => m.fileEntries('dir')))._tag, 1);
+});
+/** Names in a folder, and a private file system without something. */
+const names = async path => (await result(() => m.fileEntries(path)))._0.map?.(file => file.$name);
+const clean = async (...all) => {
+  const folder = await navigator.storage.getDirectory();
+  for (const name of all) await folder.removeEntry(name, { recursive: true }).catch(() => {});
+};
+const tagOf = async make => { const r = await result(make); return r._tag ? r._0._tag : 'ok' };
+test('parts of files', async () => {
+  await result(() => m.writeFile('p/log', 'one\ntwö\nthree', true));
+  const part = async (from, to, whole = false) => { const r = await result(() => m.readPartOf('p/log', from, to, whole)); return r._tag ? r._0 : new TextDecoder().decode(new Uint8Array(r._0)) };
+  same([await part(0n, 5n), await part(0n, 5n, true), await part(4n, 5n, true), await part(9n, 11n, true)], ['one\nt', 'one\n', 'twö\n', 'three']);
+  same([await part(-9n, 3n), await part(9n, 1n << 30n, true), await part(5n << 30n, 6n << 30n), await part(5n, 5n), await part(5n, 2n, true)], ['one', 'three', '', '', '']);
+  same((await part(0n, 3n << 30n))._0, 'a part of a file can have 2 GB at most');
+  // A line that is longer than what is read at once.
+  await result(() => m.writeFile('p/log', 'x'.repeat(150000) + '\nend', true)), same([(await part(1n, 9n, true)).length, (await part(150001n, 150002n, true))], [150000, 'end']);
+  await result(() => m.writeFile('p/none', '', true)), same(await tagOf(() => m.readPartOf('p', 0n, 1n, false)), 2), same((await result(() => m.readPartOf('p/none', 0n, 9n, true)))._0, []);
+  await clean('p');
+});
+test('folders, moving and copying', async () => {
+  const append = (path, text) => result(() => m.appendFile(path, [...new TextEncoder().encode(text)])), alter = (...a) => tagOf(() => m.alterFiles(...a)), text = async path => (await result(() => m.readText(path)))._0;
+  await append('f/a/one', '1'), await append('f/a/one', '2'), same(await text('f/a/one'), '12');
+  const { $size, $changed, ...file } = (await result(() => m.fileEntry('f/x/../a/one')))._0;
+  same([file, $size, Math.abs(Date.now() - $changed.$ms) < 60000], [{ $path: 'f/x/../a/one', $name: 'one', $is_folder: false }, 2n, true]);
+  same([await alter(0, 'f/b/c', ''), await alter(0, 'f/b/c', ''), await alter(0, 'f/a/one', ''), await alter(0, 'f/a/one/x', '')], ['ok', 'ok', 3, 2]);
+  same((await result(() => m.fileEntries('/f')))._0.map(f => [f.$path, f.$is_folder, f.$size, f.$changed]), [['/f/a', true, 0n, undefined], ['/f/b', true, 0n, undefined]]);
+  same([await tagOf(() => m.fileEntries('f/a/one')), await tagOf(() => m.fileEntry('f/a/one/x')), await tagOf(() => m.fileEntry('f/none')), await tagOf(() => m.fileEntry('.'))], [2, 0, 0, 'ok']);
+  same([await alter(1, 'f/a', 'f/b'), await alter(2, 'f/a', 'f/a'), await alter(1, 'f/none', 'f/n'), await alter(1, 'f/a', 'f/a/b/a'), await alter(2, 'f/a', 'f/../f/a/c')], [3, 3, 0, 2, 2]);
+  same([await names('f'), await names('f/a')], [['a', 'b'], ['one']]);
+  same([await alter(2, 'f/a', 'f/new/copy'), await alter(1, 'f/a', 'f/moved'), await alter(1, 'f/moved/one', 'f/two')], ['ok', 'ok', 'ok']);
+  same([await names('f'), await names('f/moved'), await text('f/new/copy/one'), await text('f/two')], [['b', 'moved', 'new', 'two'], [], '12', '12']);
+  await clean('f');
+});
+test('a file that is different', async () => {
+  await result(() => m.writeFile('q', 'one', true));
+  const { $size, $changed } = (await result(() => m.fileEntry('q')))._0, wait = size => result(() => m.fileDiffers('q', true, size, $changed.$ms));
+  await wait($size + 1n);
+  let over = false;
+  const waits = wait($size).then(() => over = true);
+  await pause(400), same(over, false), await result(() => m.writeFile('q', 'more', true)), await waits, await clean('q');
 });
 test('files and values that other pages change', async () => {
   const seen = [], other = document.body.appendChild(document.createElement('iframe')).contentWindow, told = new BroadcastChannel('files');
@@ -367,7 +409,7 @@ test('files and values that other pages change', async () => {
   wait('k'), await pause(50), other.localStorage.clear(), await pause(200), same([seen.length, m.getKept('k')], [6, undefined]);
   // It wasn't there when it was read.
   await go(() => m.readText('w/c')), await write('c', 'x'), await pause(100), wait('w/c'), await pause(200), same(seen.length, 7);
-  told.close(), other.frameElement.remove(), await go(() => m.removeFile('w'));
+  told.close(), other.frameElement.remove(), await clean('w');
 });
 test('why nothing is stored', async () => {
   const real = console.warn, said = [], seen = [];
@@ -522,14 +564,31 @@ test('another time zone', () => {
   } finally { Date.prototype.getTimezoneOffset = getTimezoneOffset }
 });
 test('choosing files', async () => {
-  const { click } = HTMLInputElement.prototype;
+  const { click } = HTMLInputElement.prototype, dialogs = ['showOpenFilePicker', 'showDirectoryPicker', 'showSaveFilePicker'], real = dialogs.map(name => globalThis[name]);
+  for (const name of dialogs) globalThis[name] = undefined;
   let asked;
   HTMLInputElement.prototype.click = function () {
     const files = new DataTransfer;
-    files.items.add(new File(['hi'], 'a.png')), asked = [this.type, this.accept, this.multiple], this.files = files.files, this.dispatchEvent(new Event(asked[2] ? 'change' : 'cancel'));
+    files.items.add(new File(['hi'], 'a.png', { lastModified: 5 })), asked = [this.type, this.accept, this.multiple], this.files = files.files, this.dispatchEvent(new Event(asked[2] ? 'change' : 'cancel'));
   };
-  same([await result(() => m.openFiles(['png', 'jpg'], true)), asked], [[{ _tag: 1, _0: 'a.png', _1: [104, 105] }], ['file', '.png,.jpg', true]]), same([await result(() => m.openFiles([], false)), asked[1]], [[], '']);
-  HTMLInputElement.prototype.click = click;
+  const [file] = await result(() => m.openFiles(['png', 'jpg'], true)), path = file.$path;
+  same([file, asked], [{ $path: path, $name: 'a.png', $size: 2n, $changed: { $ms: 5 }, $is_folder: false }, ['file', '.png,.jpg', true]]), same([await result(() => m.openFiles([], false)), asked[1]], [[], '']);
+  same([/^chosen\/\d+\/a\.png$/.test(path), await result(() => m.readText(path)), (await result(() => m.readPartOf(path, 1n, 9n, false)))._0], [true, { _tag: 0, _0: 'hi' }, [105]]);
+  // Such a file can't be changed, and a copy of it can.
+  same([await tagOf(() => m.writeFile(path, 'x', true)), await tagOf(() => m.removeFile(path)), await tagOf(() => m.alterFiles(1, path, 'g/b.png')), await tagOf(() => m.alterFiles(2, path, 'g/c.png')), await names('g')], [1, 1, 1, 'ok', ['c.png']]);
+  same([await result(() => m.pickPlace('b.txt', false)), await tagOf(() => m.readText('chosen/999/a.png'))], [[], 0]);
+  // A folder of a browser without handles.
+  const inFolder = (path, text) => Object.defineProperty(new File([text], path.split('/').pop()), 'webkitRelativePath', { value: path });
+  const [folder] = await m.putChosen(m.foldersFrom([inFolder('all/one', '1'), inFolder('all/in/two', '22')])), entries = (await result(() => m.fileEntries(folder.$path)))._0;
+  same([folder.$is_folder, folder.$name, entries.map(f => [f.$path.slice(folder.$path.length), f.$is_folder]), await result(() => m.readText(folder.$path + '/in/two'))], [true, 'all', [['/in', true], ['/one', false]], { _tag: 0, _0: '22' }]);
+  same([await tagOf(() => m.writeFile(folder.$path + '/new', 'x', true)), await tagOf(() => m.alterFiles(0, folder.$path + '/new', ''))], [1, 1]);
+  // Handles of the browser can do everything. Those of the private file system are the same as the ones of its dialogs.
+  const place = await navigator.storage.getDirectory(), closed = async () => { throw new DOMException('closed', 'AbortError') };
+  globalThis.showSaveFilePicker = async () => place.getFileHandle('kept.txt', { create: true }), globalThis.showDirectoryPicker = async () => place.getDirectoryHandle('g'), globalThis.showOpenFilePicker = closed;
+  const [kept] = await result(() => m.pickPlace('kept.txt', false)), [own] = await result(() => m.pickPlace('', true));
+  same([kept.$name, kept.$size, await tagOf(() => m.writeFile(kept.$path, 'saved', true)), await result(() => m.readText('kept.txt')), await result(() => m.openFiles([], true))], ['kept.txt', 0n, 'ok', { _tag: 0, _0: 'saved' }, []]);
+  same([await tagOf(() => m.alterFiles(1, own.$path + '/c.png', own.$path + '/d/e.png')), await names('g/d'), await names(own.$path)], ['ok', ['e.png'], ['d']]);
+  dialogs.forEach((name, i) => { globalThis[name] = real[i] }), HTMLInputElement.prototype.click = click, await clean('g', 'kept.txt');
 });
 test('sharing: where the system has no sheet, the text is copied', async () => {
   const real = navigator.share, shared = [], as = f => Object.defineProperty(navigator, 'share', { configurable: true, value: f });

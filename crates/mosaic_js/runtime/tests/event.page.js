@@ -511,12 +511,12 @@ test('increment and decrement by arrows', async () => {
 test('drop', async () => {
   listen();
   let a;
-  page(`<div id=a ${size}><i id=b>x</i></div>`, (o, find) => { a = find('#a'), m.onDrop(a, items => log.push(items.map(i => [i._tag, i._0, i._1]))) });
+  page(`<div id=a ${size}><i id=b>x</i></div>`, (o, find) => { a = find('#a'), m.onDrop(a, items => log.push(items.map(i => [i._tag, i._0.$name ?? i._0]))) });
   const data = new DataTransfer();
   data.items.add(new File(['hi'], 'a.txt')), data.setData('text/plain', 'some');
   const go = (type, el) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
   go('dragenter', a), go('dragenter', a.firstChild), go('dragleave', a), same([a.hasAttribute('data-targeted'), go('dragover', a.firstChild)], [true, false]);
-  go('drop', a.firstChild), await pause(50), same([taken(), a.hasAttribute('data-targeted')], [[[[0, 'some', undefined], [1, 'a.txt', [104, 105]]]], false]);
+  go('drop', a.firstChild), await pause(50), same([taken(), a.hasAttribute('data-targeted')], [[[[0, 'some'], [1, 'a.txt']]], false]);
 });
 test('surroundings', async () => {
   let o;

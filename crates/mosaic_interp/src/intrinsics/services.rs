@@ -154,7 +154,7 @@ fn write(cx: &mut Cx<'_>, args: &[Value], data: Vec<u8>) -> Result<Wait> {
         path: path(args),
         data,
         overwrite: args[2].as_bool(),
-        time: super::core::time(cx),
+        time: super::core::system_time(cx),
     };
     wait(request, nothing)
 }
@@ -396,7 +396,7 @@ fn append(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
     let request = Request::AppendFile {
         path: path(args),
         data: bytes(&args[1]),
-        time: super::core::time(cx),
+        time: super::core::system_time(cx),
     };
     wait(request, nothing)
 }
@@ -411,7 +411,7 @@ fn alter(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
         },
         from: args[1].as_str().clone(),
         to: args[2].as_str().clone(),
-        time: super::core::time(cx),
+        time: super::core::system_time(cx),
     };
     wait(request, nothing)
 }

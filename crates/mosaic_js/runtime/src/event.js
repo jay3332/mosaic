@@ -6,7 +6,7 @@ import { FOCUSABLE, focusing } from './focus.js';
 import { isBehind } from './layer.js';
 import { insideOf } from './router.js';
 import { sizeOf } from './scroll.js';
-import { readFiles } from './service.js';
+import { droppedItems } from './files.js';
 import { asking, lookForStates } from './state.js';
 
 export const on = (type, f) => document.addEventListener(type, f);
@@ -347,8 +347,7 @@ export const onDrop = (el, f) => {
     over(0);
     e.preventDefault();
     e.stopPropagation();
-    const text = e.dataTransfer.getData('text/plain');
-    readFiles(e.dataTransfer.files).then(files => { if (isHere(el)) turn(f, text ? [{ _tag: 0, _0: text }, ...files] : files) });
+    droppedItems(e.dataTransfer).then(items => { if (isHere(el)) turn(f, items) });
   });
 };
 

@@ -38,11 +38,6 @@ fn claim(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
 }
 
 fn now(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
-    Ok(Value::structure([Value::Float(time(cx))]))
-}
-
-/// What the clock shows, in ms since 1970.
-pub(super) fn time(cx: &mut Cx<'_>) -> f64 {
     let clock = cx.runtime.test_clock(cx.scope);
     let time = cx.runtime.time_of(clock.as_ref());
     let epoch = if clock.is_some() {
@@ -50,17 +45,20 @@ pub(super) fn time(cx: &mut Cx<'_>) -> f64 {
     } else {
         cx.platform().epoch()
     };
-    epoch + time
+    Ok(Value::structure([Value::Float(epoch + time)]))
 }
 
 fn sleep(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait, Trap> {
     Ok(Wait::Sleep(args[0].as_float()))
 }
 
-/// The time of the system, also where a test has a clock of its own.
+/// The time of the system in ms since 1970, also where a test has a clock of its own.
+pub(super) fn system_time(cx: &mut Cx<'_>) -> f64 {
+    cx.platform().epoch() + cx.runtime.time_of(None)
+}
+
 fn zone_now(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
-    let now = cx.platform().epoch() + cx.runtime.time_of(None);
-    Ok(Value::structure([Value::Float(now)]))
+    Ok(Value::structure([Value::Float(system_time(cx))]))
 }
 
 fn zone_offset(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {

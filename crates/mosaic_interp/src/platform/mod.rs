@@ -224,7 +224,7 @@ pub enum Request {
         data: Vec<u8>,
         /// Without this, a file that is there stays, and the answer is [`FileFailure::AlreadyExists`].
         overwrite: bool,
-        /// What the clock of the program shows, in ms since 1970, for files that aren't on a disk.
+        /// When this is, in ms since 1970, for files that aren't on a disk.
         time: f64,
     },
     /// Writes at the end of a file, or makes it. The answer is [`Answer::Done`].
