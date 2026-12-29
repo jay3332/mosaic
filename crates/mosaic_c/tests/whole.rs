@@ -156,10 +156,10 @@ fn kernels_on_the_card() {
         for mode in ["processor", "card", "both", "auto"] {
             let done = Command::new(&file).env("MOSAIC_KERNELS", mode).output();
             let done = done.expect("it runs");
-            let said = String::from_utf8_lossy(&done.stdout).replace("\r\n", "\n");
+            // A command keeps its output for others, and `print` isn't for them.
             let errors = String::from_utf8_lossy(&done.stderr);
-            let right = "284698 787110 16586 2330 -172243 247 222481 704358\n";
-            assert_eq!(said, right, "{name} {mode}: {errors}");
+            let right = "284698 787110 16586 2330 -172243 247 222481 704358";
+            assert!(errors.contains(right), "{name} {mode}: {errors}");
             assert!(
                 errors.contains("int.divide_by_zero"),
                 "{name} {mode}: {errors}"
