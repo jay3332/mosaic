@@ -1,8 +1,10 @@
 # Lists that are made and sorted on several threads
 
-Status: working
-Updated: 2026-12-29 00:12 UTC
+Status: ready
+Updated: 2026-12-29 06:45 UTC
 Paths: crates/mosaic_c, crates/mosaic_rt/src/{abi,foreign}.rs, crates/mosaic_ir/src/{opt.rs,opt/inline.rs,intrinsics.rs}, crates/mosaic_fuzz (one option), docs/design/cores.md
+
+*Whole* 52447904835 passed in all its parts with this in it, on deb91a294 of `local/joined`. The repair of `Order` in programs of many files came later, in `local/joined`.
 
 By the eighth machine, on top of `local/works`. **Taken from the list:** step 14 of [cores.md](../../design/cores.md#19-order-of-building), for native programs. Kernels in a work aren't in it.
 
