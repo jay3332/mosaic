@@ -33,10 +33,10 @@ uint32_t mcu_hash(const char *text, size_t bytes) { // FNV-1a
 static fx fixed(double x) { return x >= 100000 ? LIMITLESS : (fx)(x * 64 + (x < 0 ? -0.5 : 0.5)); }
 static fx fixed_f32(float x) { return x >= 100000 ? LIMITLESS : (fx)(x * 64 + (x < 0 ? -0.5f : 0.5f)); }
 
-// A font in 32 bits: 8 for its place in mcu_fonts, 12 for the height of a line and 12 for the space between letters, both in 1/64 px.
+// A font in 32 bits: 6 for its place in mcu_fonts, 14 for the height of a line and 12 for the space between letters, both in 1/64 px.
 static uint32_t pack_font(const mos_font *f) {
-  const mcu_font *font = mcu_font_of((int)(f->size + 0.5), f->weight);
-  return (uint32_t)(font - mcu_fonts) << 24 | ((uint32_t)fixed(f->line) & 0xFFF) << 12 | ((uint32_t)fixed(f->tracking) & 0xFFF);
+  const mcu_font *font = mcu_font_of(f);
+  return (uint32_t)(font - mcu_fonts) << 26 | ((uint32_t)fixed(f->line) & 0x3FFF) << 12 | ((uint32_t)fixed(f->tracking) & 0xFFF);
 }
 static uint32_t pack_icon(const mos_icon *i) { return mcu_hash(i->path->text, i->path->bytes); }
 static mos_color flat(const mos_paint *p) { // of a gradient only the first color
@@ -87,7 +87,7 @@ static void apply(look *l, uint32_t prop, value v) {
     case MOS_P_TEXT: l->text = v.as.text; break;
     case MOS_P_FONT: {
       uint32_t font = is_large ? pack_font(v.as.large) : v.as.u32;
-      l->font = &mcu_fonts[font >> 24], l->line = font >> 12 & 0xFFF, l->tracking = (int16_t)((int32_t)(font << 20) >> 20);
+      l->font = &mcu_fonts[font >> 26], l->line = font >> 12 & 0x3FFF, l->tracking = (int16_t)((int32_t)(font << 20) >> 20);
       break;
     }
     case MOS_P_DATA: l->icon = is_large ? pack_icon(v.as.large) : v.as.u32; break;

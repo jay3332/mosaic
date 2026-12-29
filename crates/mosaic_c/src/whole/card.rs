@@ -39,7 +39,7 @@ fn can_have(system: System) -> bool {
         System::MacOs | System::Ios { .. } | System::Windows { .. } => true,
         // The driver is loaded while the program runs, which one without shared libraries can't do.
         System::Linux { musl } => !musl,
-        System::Android | System::Wasm => false,
+        System::Android | System::Wasm | System::Device => false,
     }
 }
 
