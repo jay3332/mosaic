@@ -578,6 +578,10 @@ test('commands: the nearest to the focus, then the order of the page', async () 
   await input('press', 'Control+k'), same(taken(), ['a', 'c']);
   // The field cuts what is chosen.
   await input('press', 'Control+x'), same(taken(), []);
+  // What is disabled isn't asked, unless it is so because of its command.
+  const c = stage.querySelector('#c');
+  c.ariaDisabled = 'true', await input('press', 'Control+k'), same(taken(), ['a']);
+  m.setCommandOff(c, true), await input('press', 'Control+k'), same(taken(), ['a', 'c']);
   stage.querySelector('#a').ariaDisabled = 'true', row.focus(), await input('press', 'Control+k'), same(taken(), []);
 });
 test('a press on a view with a command leaves the focus in a field', async () => {

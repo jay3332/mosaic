@@ -41,7 +41,7 @@ SEVERAL = {
     **{f"border_{e}": [f"border_{e}_{part}" for part in BORDER] for e in EDGES},
     "radius": [f"radius_{c}" for c in CORNERS],
     # What else they do is a handler for `shortcut`, which nobody writes.
-    "command": ["command_keys"], "commands": ["command_keys"],
+    "command": ["command_keys", "command_off"], "commands": ["command_keys", "command_off"],
     "position": ["scroll_goal", "scroll_x", "scroll_y", "scroll_name", "scroll_align"],
 }
 

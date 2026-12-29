@@ -460,6 +460,8 @@ props! {
     /// The keys of its command for assistive technology, as `Mod+Shift+S`: `Mod` is the shortcut key, Command on Apple's systems and Control
     /// elsewhere. `""` is a command without keys. Unset, the view has no command.
     CommandKeys = "command_keys": Str, Meaning;
+    /// Its command can't be done now, which also makes the view `disabled`. The keys of the command do nothing then, and nobody else gets them.
+    CommandOff = "command_off": Bool, Meaning;
 }
 
 impl PropId {

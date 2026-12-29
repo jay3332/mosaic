@@ -99,8 +99,6 @@ pub(crate) struct Commands {
     pub clicked: FuncId,
     /// Whether it can't be done now.
     pub is_off: FuncId,
-    /// The same command, which can't be done either while something else holds.
-    pub off_while: FuncId,
     /// Its keys for assistive technology.
     pub spoken: FuncId,
 }
@@ -112,7 +110,6 @@ impl Commands {
             hears: func("hears")?,
             clicked: func("clicked")?,
             is_off: func("is_off")?,
-            off_while: func("off_while")?,
             spoken: func("spoken")?,
         })
     }

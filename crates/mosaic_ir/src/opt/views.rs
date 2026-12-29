@@ -312,8 +312,10 @@ impl Views<'_> {
     /// Leaves out what is said of a command that is always `none`, and the handler for its keys, which uses none then. So a component that
     /// can have a command costs nothing where nobody gives it one.
     fn commands(&self, attrs: &mut Vec<Attr>, handlers: &mut Vec<Handler>) {
-        attrs.retain(|attr| {
-            !matches!(attr.prop, PropId::CommandKeys | PropId::Disabled) || !is_none(&attr.value)
+        attrs.retain(|attr| match attr.prop {
+            PropId::CommandKeys | PropId::Disabled => !is_none(&attr.value),
+            PropId::CommandOff => !is_none(&attr.value) && as_bool(&attr.value.expr) != Some(false),
+            _ => true,
         });
         handlers.retain(|handler| {
             let is_deaf = || match &self.program.funcs[handler.func].body {

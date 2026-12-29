@@ -4,7 +4,7 @@ use mosaic_abi::{EventId, NodeKind, PropId};
 
 use super::super::{Spec, block, column, row, view};
 use super::{Stage, hears, yes};
-use crate::{Input, Key, Modifiers, NamedKey, Value};
+use crate::{Cond, Input, Key, Modifiers, NamedKey, Value};
 
 const RED: u32 = 0xff00_00ff;
 
@@ -98,6 +98,7 @@ fn views_that_get_no_keys() {
     let off = |prop| row().p(prop, yes()).with([many()]);
     // a [b [c], d [e], f, g]. The last is disabled because its command is.
     let last = one("Mod+S").p(PropId::Disabled, yes());
+    let last = last.p(PropId::CommandOff, yes());
     let own = many().p(PropId::Disabled, yes());
     let mut stage =
         Stage::new(column().with([off(PropId::Disabled), off(PropId::Inert), own, last]));
@@ -234,4 +235,28 @@ fn a_press_ends_what_is_composed() {
     // Typing goes on behind it.
     stage.input(Input::Text("y".into()));
     assert_eq!(stage.log(), ["b change"]);
+}
+
+/// What a style turns off isn't asked, and neither is what is written so. A command that can't be done still has its keys.
+#[test]
+fn disabled_by_a_style() {
+    let locked = [(PropId::Disabled, yes())];
+    let off = one("Mod+S").slot(PropId::CommandOff, 1);
+    let views = [
+        off.when(Cond::Slot(0), &locked),
+        many().when(Cond::Slot(0), &locked),
+        many(),
+    ];
+    let mut stage = Stage::new(column().with(views));
+    assert_eq!(asked(&mut stage, save()), "bcd");
+    let (b, c) = (stage.node("b"), stage.node("c"));
+    // Also before the next frame.
+    stage.set(b, 0, yes());
+    assert_eq!(asked(&mut stage, save()), "cd");
+    stage.set(c, 0, yes());
+    assert_eq!(asked(&mut stage, save()), "d");
+    stage.check();
+    assert_eq!(asked(&mut stage, save()), "d");
+    stage.set(b, 1, yes());
+    assert_eq!(asked(&mut stage, save()), "bd");
 }

@@ -17,6 +17,9 @@ export const setKeys = (el, keys) => {
   else el.removeAttribute('aria-keyshortcuts');
 };
 
+/** Whether the command of an element can't be done now, which also disables the element. */
+export const setCommandOff = (el, off) => { el._commandOff = off };
+
 /** What has the focus, also in an element of somebody else that hides what is in it. */
 export const deepFocus = () => {
   let el = document.activeElement || document.body;
@@ -56,7 +59,7 @@ export const heardNow = () => {
     if (!n._hears || !isHere(n)) return false;
     if (isBehind(n)) return false;                                                                                    //?LAYER
     // An element is disabled while its command is, and that one keeps its keys from others.
-    if (isDisabled(n._command ? n.parentNode : n)) return false;
+    if (isDisabled(n._commandOff ? n.parentNode : n)) return false;
     const owner = nearest(outOf(n), at => at.matches?.(FOCUSABLE));
     return !owner || owner.contains(el);
   }).map(n => [place(n), n]).sort((a, b) => a[0] - b[0]).map(([, n]) => n);

@@ -419,7 +419,7 @@ A `Command` is something that a program can do: its `title`, `icon`, `keys` and 
 
 - A click runs the command, and then the handler for `click`, if there is one. If the command changes while the view is pressed, the one that is there at the end runs.
 - The view is `disabled` if the command is, or if its argument `disabled` is `true`. With `none`, it is so if there is neither an argument `disabled` nor a handler for `click`.
-- Its keys are heard as with `commands: [c]`. A command that isn't `disabled` itself, on a view with `disabled: true`, has its keys and does nothing.
+- Its keys are heard as with `commands: [c]`.
 - A press on the view leaves the focus where it is if a `TextInput` has it, also if the view is `disabled`. What an input method composes there is written first, as if the focus had moved.
 - Assistive technology says the first of its `keys`.
 
@@ -431,7 +431,7 @@ A property of a component whose default value reads its own property `command` h
 
 A view with commands is asked if
 
-- it isn't on its way out, and neither behind a modal layer nor in something `disabled` or `inert`. It isn't `disabled` itself, unless it has a `command`,
+- it isn't on its way out, and neither behind a modal layer nor in something `disabled` or `inert`. It isn't `disabled` itself either, after all styles, unless its `command` is. Then only this command is looked at, and not its `commands`,
 - the innermost view around it that can have the focus contains the focus, or there is no such view. Around the content of a layer, only what is in that layer counts.
 
 #note[So a button in a row that can be clicked is heard only while the focus is in this row, though every row has such a button. A button that stands anywhere else is heard wherever the focus is, and also if nothing has it.]

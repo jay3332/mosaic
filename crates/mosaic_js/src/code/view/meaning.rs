@@ -484,18 +484,23 @@ impl<'p> Gen<'p> {
         self.piece(bits, stmts);
     }
 
-    /// Whether the view has a `command`, with its keys. The page says them as the system of the visitor calls them.
+    /// Whether the view has a `command`, with its keys, and whether that can be done. The page says them as the system of the visitor calls them.
     fn keys_of_command(&mut self, style: &Style, layer: &Layer<'p>, host: &Host) {
-        let Some(found) = self.found(style, layer, PropId::CommandKeys) else {
-            return;
-        };
-        self.hears(super::events::Listener::Commands);
-        let n = js::Expr::from(host.inner.var(&mut self.script.vars));
-        let set = self.of_runtime("setKeys");
-        let (stmts, value, bits) = found.parts();
-        self.set_when_new(stmts, value, bits, None, |value| {
-            js::Expr::call(set, vec![n, value], Span::default())
-        });
+        for (prop, set) in [
+            (PropId::CommandKeys, "setKeys"),
+            (PropId::CommandOff, "setCommandOff"),
+        ] {
+            let Some(found) = self.found(style, layer, prop) else {
+                continue;
+            };
+            self.hears(super::events::Listener::Commands);
+            let n = js::Expr::from(host.inner.var(&mut self.script.vars));
+            let set = self.of_runtime(set);
+            let (stmts, value, bits) = found.parts();
+            self.set_when_new(stmts, value, bits, None, |value| {
+                js::Expr::call(set, vec![n, value], Span::default())
+            });
+        }
     }
 
     /// `autofocus` and `focus_group`, and what can cover the view with the focus

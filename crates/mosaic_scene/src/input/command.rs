@@ -4,6 +4,7 @@
 
 use mosaic_abi::{EventId, PropId};
 
+use crate::look::yes;
 use crate::sheet::Group;
 use crate::{EventData, Host, Key, NamedKey, NodeId, Scene, Str, System, Value, edit};
 
@@ -94,11 +95,11 @@ impl Scene {
     /// that one, and the focus has to be in it.
     fn are_heard(&self, ix: u32, focused: Option<u32>, modal: Option<usize>) -> bool {
         // A view is disabled while its command is. That one still keeps the key from others.
-        let is_off = match self.has_command(ix) {
-            true => self
-                .nodes
-                .parent(ix)
-                .is_some_and(|around| self.is_off(around)),
+        let is_off = match yes(&self.value(ix, PropId::CommandOff)) {
+            true => {
+                let around = self.nodes.parent(ix);
+                around.is_some_and(|around| self.is_off(around))
+            }
             false => self.is_off(ix),
         };
         if is_off || !self.is_in_front(ix, modal) {

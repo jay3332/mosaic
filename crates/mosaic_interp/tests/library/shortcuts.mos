@@ -255,3 +255,109 @@ test "an entry of a menu shows its command, does it and closes" {
   expect view.by_id("count").text == "3"
   expect view.find(.menu_item, "Add").disabled
 }
+
+component Locks {
+  state is_locked = false
+  state is_saved = false
+  state log = ""
+  computed save = Command("Save", keys: Shortcut("s"), disabled: is_saved, run: () => log += "save ")
+  let behind = Command("Behind", keys: Shortcut("s"), run: () => log += "behind ")
+  Column {
+    Row(command: save, id: "row", when is_locked { set disabled = true }) { "Row" }
+    Button(command: save, id: "button", when is_locked { set disabled = true })
+    Button(command: save, id: "said", commands: [other("i")], disabled: is_locked) { "Said" }
+    Row(command: save, commands: [other("j")], when is_locked { set disabled = true }) { "Two" }
+    Row(commands: [other("k")], when is_locked { set disabled = true }) { "List" }
+    Box(commands: [behind])
+    Button(on click => is_locked = !is_locked) { "Lock" }
+    Button(on click => is_saved = !is_saved) { "Done" }
+    Text(log, id: "log")
+  }
+
+  func other(letter: string) -> Command =
+    Command("Other", keys: Shortcut(letter), run: () => log += "$letter ")
+}
+
+test "what a style turns off hears no keys, as what `disabled` turns off" {
+  let view = render Locks()
+  let log = view.by_id("log")
+  for letter in ["s", "i", "j", "k"] { view.shortcut(letter) }
+  expect log.text == "save i j k "
+  view.find(.button, "Lock").click()
+  for id in ["row", "button", "said"] { expect view.by_id(id).disabled }
+  // None of them is asked, so the next one is.
+  for letter in ["s", "i", "j", "k"] { view.shortcut(letter) }
+  expect log.text == "save i j k behind "
+  view.find(.button, "Lock").click()
+  view.shortcut("s")
+  expect log.text == "save i j k behind save "
+}
+
+test "a command that can't be done keeps its keys, and the others of its view aren't heard" {
+  let view = render Locks()
+  let log = view.by_id("log")
+  view.find(.button, "Done").click()
+  expect view.by_id("row").disabled && view.by_id("button").disabled
+  for letter in ["s", "i", "j"] { view.shortcut(letter) }
+  expect log.text == ""
+  view.shortcut("k")
+  expect log.text == "k "
+}
+
+component Writing {
+  state text = ""
+  state code = ""
+  state chosen = "apple"
+  state log = ""
+  state is_open = false
+  let new = Command("New", keys: Shortcut.types("n"), run: () => log += "new ")
+  computed ask = Command("Ask", keys: Shortcut("d"), run: () => is_open = true)
+  Column(commands: [new, ask]) {
+    TextInput(text, label: "Plain", on change(t) => text = t)
+    CodeField(code, label: "Code", on change(t) => code = t)
+    Select(
+      chosen,
+      label: "Fruit",
+      options: ["apple", "banana", "melon"],
+      search: true,
+      on change(v) => chosen = v,
+    )
+    if is_open {
+      Dialog(title: "Really?", on close => is_open = false) {
+        Button(command: Command("Yes", keys: Shortcut.types("n"), run: () => log += "yes "))
+        TextInput(text, label: "Why", on change(t) => text = t)
+      }
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "no letter that is typed is a command, in no field" {
+  let view = render Writing()
+  let log = view.by_id("log")
+  view.find(.text_field, "Plain").focus()
+  view.press_text("n")
+  expect view.find(.text_field, "Plain").value == "n"
+  view.find(.text_field, "Code").focus()
+  view.press_text("n")
+  expect view.find(.text_field, "Code").value == "n"
+  expect log.text == ""
+}
+
+test "the keys of a dialog that a command has opened belong to the dialog" {
+  let view = render Writing()
+  let log = view.by_id("log")
+  view.press_text("n")
+  view.shortcut("d")
+  expect view.has(.dialog)
+  view.find(.button, "Yes").focus()
+  view.press_text("n")
+  expect log.text == "new yes "
+  view.find(.text_field, "Why").focus()
+  view.press_text("n")
+  expect log.text == "new yes "
+  view.press(.escape)
+  expect !view.has(.dialog)
+  view.press_text("n")
+  expect log.text == "new yes new "
+}

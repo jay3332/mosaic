@@ -8,7 +8,7 @@ use mosaic_abi::{EventId, PropId};
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
     CellKind, Code, Const, Expr, ExprKind, FuncId, Handler, HandlerEvent, Pattern, PatternVar,
-    Stmt, StmtKind, Ty, TyId, TypeTable,
+    Stmt, StmtKind, Ty, TyId, TypeTable, UnaryOp,
 };
 use mosaic_syntax::ast::Ident;
 
@@ -32,6 +32,8 @@ pub(super) const COMMANDS: &str = "commands";
 pub(super) struct Commanded {
     pub one: Option<Expr>,
     pub all: Option<Expr>,
+    /// The `command` that a component is given as its own, beside `commands` for its view.
+    own: Option<Expr>,
     /// What it says with `disabled` beside a `command`.
     is_off: Option<Code>,
 }
@@ -99,12 +101,20 @@ impl<'a> Body<'_, 'a> {
             return;
         };
         let given = call.commands.is_off.take();
-        let Some(mut one) = call.commands.one.clone() else {
+        let Some(one) = call.commands.one.clone() else {
             // The command of a component, which sees to the rest itself. Only what is said here would take the place of what that says.
+            if given.is_none() && call.commands.all.is_none() {
+                return;
+            }
+            let command = self.own_command(call, own);
             if let Some(given) = given {
-                let code = self.own_command_off(call, own, given);
+                let code = match &command {
+                    Some(command) => self.off_with(of, command, given),
+                    None => given,
+                };
                 self.attrs(disabled, code, ranked);
             }
+            call.commands.own = command;
             return;
         };
         let span = one.span;
@@ -115,53 +125,45 @@ impl<'a> Body<'_, 'a> {
         );
         let is_idle = is_node && !does_more(call);
         let code = match given {
-            Some(given) => {
-                let given = self.kept(given, span);
-                one = self.off_while(of, &one, &given);
-                call.commands.one = Some(one.clone());
-                let or_else = if is_idle { answer(true, span) } else { given };
-                self.off_or(of, &one, or_else)
-            }
+            Some(given) => self.off_with(of, &one, given),
             None if is_node => self.off_or(of, &one, answer(is_idle, span)),
             None => self.if_there(&one, of.is_off, TypeTable::BOOL),
         };
         self.attrs(disabled, code, ranked);
+        // The view is `disabled` with it, and this says that it is so for that reason: the command keeps its keys from others then.
+        let is_off = self.if_there(&one, of.is_off, TypeTable::BOOL);
+        self.attrs(Symbol::new(PropId::CommandOff.name()), is_off, ranked);
         let keys = self.if_there(&one, of.spoken, TypeTable::STR);
         self.attrs(Symbol::new(PropId::CommandKeys.name()), keys, ranked);
     }
 
-    /// `disabled` beside the `command` that a component has itself. The component gets one that can't be done while the view is `disabled`.
-    fn own_command_off(&mut self, call: &Use<'a>, own: &mut [Own], given: Code) -> Code {
-        let prop = call.own.iter().find(|value| value.name == COMMAND);
-        let prop = prop.map(|value| value.prop);
-        let own = own.iter_mut().find(|own| Some(own.prop) == prop);
-        let (Some(own), Some(of)) = (own, self.c.lang.commands) else {
-            return given;
-        };
-        let span = own.value.expr.span;
-        let empty = Code::constant(Expr::new(ExprKind::None, own.value.expr.ty, span));
+    /// The `command` that a component is given as its own, so that several codes can read it.
+    fn own_command(&mut self, call: &Use<'a>, own: &mut [Own]) -> Option<Expr> {
+        if !self.has_own_command(call) {
+            return None;
+        }
+        let prop = call.own.iter().find(|value| value.name == COMMAND)?.prop;
+        let own = own.iter_mut().find(|own| own.prop == prop)?;
+        let (ty, span) = (own.value.expr.ty, own.value.expr.span);
+        let empty = Code::constant(Expr::new(ExprKind::None, ty, span));
         let one = self.kept(std::mem::replace(&mut own.value, empty), span);
-        let given = self.kept(given, span);
-        let one = self.off_while(of, &one, &given);
         own.value = Code::constant(one.clone());
-        self.off_or(of, &one, given)
+        Some(one)
     }
 
-    /// The command as one that can't be done while the view is `disabled`. Its keys do nothing then, and nobody else gets them.
-    fn off_while(&mut self, of: Commands, one: &Expr, is_off: &Expr) -> Expr {
-        let (ty, span) = (one.ty, one.span);
-        let code = self.code(|b| {
-            let command = b.c.below_optionals(ty);
-            let off = |b: &mut Self, c| {
-                let new = b.calls(of.off_while, vec![c, is_off.clone()], command, span);
-                match command == ty {
-                    true => new,
-                    false => Expr::new(ExprKind::Some(Box::new(new)), ty, span),
-                }
+    /// `disabled` of a view that says it beside its command: while either of them says so.
+    fn off_with(&mut self, of: Commands, one: &Expr, given: Code) -> Code {
+        let span = one.span;
+        let given = self.kept(given, span);
+        let or_else = given.clone();
+        self.code(|b| {
+            let either = |b: &mut Self, c| {
+                let is_off = b.called(of.is_off, c, TypeTable::BOOL);
+                let either = ExprKind::Or(Box::new(is_off), Box::new(given));
+                Expr::new(either, TypeTable::BOOL, span)
             };
-            b.if_command(one, off, Expr::new(ExprKind::None, ty, span))
-        });
-        self.kept(code, span)
+            b.if_command(one, either, or_else)
+        })
     }
 
     /// Whether a command can't be done now, or something else if there is none.
@@ -259,6 +261,7 @@ impl<'a> Body<'_, 'a> {
         let of = self.c.lang.commands?;
         let (one, all) = (&call.commands.one, &call.commands.all);
         let span = one.as_ref().or(all.as_ref())?.span;
+        let beside = one.as_ref().or(call.commands.own.as_ref());
         let key = self.c.struct_called("Key")?;
         let made = Made {
             name: EventId::Shortcut.name(),
@@ -279,7 +282,25 @@ impl<'a> Body<'_, 'a> {
                 };
                 b.if_command(one, hears, answer(false, span))
             });
-            let all = (all.as_ref()).map(|all| b.hears(of, all.clone(), k.clone()));
+            let all = (all.as_ref()).map(|all| {
+                let heard = b.hears(of, all.clone(), k.clone());
+                let Some(beside) = beside else {
+                    return heard;
+                };
+                // The view is `disabled` with its command, and those of such a view aren't heard.
+                let or_else = heard.clone();
+                let while_on = |b: &mut Self, c| {
+                    let off = b.called(of.is_off, c, TypeTable::BOOL);
+                    let on = Expr::new(
+                        ExprKind::Unary(UnaryOp::Not, Box::new(off)),
+                        TypeTable::BOOL,
+                        span,
+                    );
+                    let both = ExprKind::And(Box::new(on), Box::new(heard));
+                    Expr::new(both, TypeTable::BOOL, span)
+                };
+                b.if_command(beside, while_on, or_else)
+            });
             match (one, all) {
                 (Some(one), Some(all)) => {
                     let either = ExprKind::Or(Box::new(one), Box::new(all));

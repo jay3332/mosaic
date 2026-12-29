@@ -126,9 +126,6 @@ func clicked(command: Command) needs {} {
 
 func is_off(command: Command) -> bool = command.disabled
 
-/// A command on a view that says itself when it is `disabled`.
-func off_while(command: Command, is_off: bool) -> Command = command.with(disabled: command.disabled || is_off)
-
 /// The keys of a command for assistive technology: `Mod+Shift+S`, where `Mod` stands for the shortcut key.
 func spoken(command: Command) -> string {
   let keys = command.keys else { return "" }
