@@ -2,8 +2,8 @@
 
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    Const, Expr, ExprKind, FuncBody, Iter, LocalId, Pattern, PatternVar, Place, PlaceRoot, Program, Quantifier, Stmt,
-    StmtKind, TyId, TypeTable,
+    Const, Expr, ExprKind, FuncBody, Iter, LocalId, Pattern, PatternVar, Place, PlaceRoot, Program,
+    Quantifier, Stmt, StmtKind, TyId, TypeTable,
 };
 
 use super::args::Want;
@@ -924,15 +924,17 @@ fn takes_long(program: &Program, body: &Expr) -> bool {
     impl Visitor for Search<'_> {
         fn expr(&mut self, e: &Expr) {
             self.1 |= match &e.kind {
-                ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => match &self.0.funcs[*func].body {
-                    FuncBody::Intrinsic(name) => {
-                        let name = name.as_str();
-                        let is_short = ["int", "uint", "float", "char.", "color."];
-                        let is_short = is_short.iter().any(|start| name.starts_with(start));
-                        !is_short && !matches!(name, "list.at" | "list.count" | "list.push")
+                ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => {
+                    match &self.0.funcs[*func].body {
+                        FuncBody::Intrinsic(name) => {
+                            let name = name.as_str();
+                            let is_short = ["int", "uint", "float", "char.", "color."];
+                            let is_short = is_short.iter().any(|start| name.starts_with(start));
+                            !is_short && !matches!(name, "list.at" | "list.count" | "list.push")
+                        }
+                        _ => true,
                     }
-                    _ => true,
-                },
+                }
                 ExprKind::CallValue(..) => true,
                 _ => false,
             };
