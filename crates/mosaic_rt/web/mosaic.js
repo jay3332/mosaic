@@ -139,7 +139,7 @@ export async function start(canvas, source) {
         return NaN;
       }
     },
-    surroundings: (to) => new Float64Array(wasm.memory.buffer, to, 5).set(surroundings()),
+    surroundings: (to) => new Float64Array(wasm.memory.buffer, to, 6).set(surroundings()),
     ask_frame: () => {
       asked ||= requestAnimationFrame((time) => {
         asked = 0;
