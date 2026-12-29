@@ -1,5 +1,4 @@
-// A `let` that only views read is computed when one of them looks at it. Pages compute it with every update, so this doesn't run there yet:
-// see `values_that_nobody_needs` in `crates/mosaic_js/tests/views.rs`.
+// A `let` that only views read is computed when one of them looks at it. So a program goes on if its code would stop, as long as none does.
 
 component Share {
   state n = 1
@@ -28,4 +27,114 @@ test "a `let` that no view looks at now" {
   expect view.text.contains("3, said 3.") && !view.text.contains("share")
   view.find(.button).click()
   expect view.text.contains("4, said 4.") && view.text.contains("share 10")
+}
+
+component Chain {
+  state xs = [10, 20, 30]
+  state at = 0
+  Column {
+    let item = xs[at]
+    let twice = item * 2
+    let words = "$item, twice $twice"
+    let sure = xs.count
+    Button(on click => at += 1) { "Next" }
+    Button(on click => xs[at] += 1) { "More" }
+    Button(on click => at = 0) { "First" }
+    Text("$at of $sure")
+    Text(if at < xs.count { words } else { "nothing" })
+    if at < xs.count && item > 10 {
+      let part = 100 / (item - 20)
+      if item != 20 { Text("part $part, $words") }
+    }
+  }
+}
+
+test "`let`s that are made from each other" {
+  let view = render Chain()
+  expect view.text.ends_with("0 of 3\n10, twice 20")
+  view.find(.button, "More").click()
+  expect view.text.ends_with("11, twice 22\npart -11, 11, twice 22")
+  view.find(.button, "Next").click()
+  expect view.text.ends_with("1 of 3\n20, twice 40")
+  view.find(.button, "More").click()
+  expect view.text.ends_with("part 100, 21, twice 42")
+  view.find(.button, "Next").click()
+  view.find(.button, "Next").click()
+  expect view.text.ends_with("3 of 3\nnothing")
+  view.find(.button, "First").click()
+  expect view.text.ends_with("0 of 3\n11, twice 22\npart -11, 11, twice 22")
+}
+
+/// A function reads the first one, so it is computed with the views. The second is only asked for by the third.
+component Asked {
+  state n = 1
+  state said = 0
+  Column {
+    let half = 100 / n
+    let rest = 10 / (n - 3)
+    let both = half + rest
+    Button(on click => n += 1) { "Next" }
+    Button(on click => said = half) { "Say" }
+    Text("said $said")
+    match n {
+      case 3 => Text("no rest")
+      case _ if n > 4 => Text("both $both")
+      case _ => Text("rest $rest")
+    }
+  }
+}
+
+test "beside one that a function reads" {
+  let view = render Asked()
+  expect view.text.ends_with("rest -5")
+  view.find(.button, "Next").click()
+  view.find(.button, "Next").click()
+  expect view.text.ends_with("no rest")
+  view.find(.button, "Say").click()
+  expect view.text.ends_with("said 33\nno rest")
+  view.find(.button, "Next").click()
+  view.find(.button, "Next").click()
+  expect view.text.ends_with("both 25")
+}
+
+/// Shows what it is given behind a condition of its own.
+component Card {
+  property open: bool
+  property children: View
+  Column {
+    if open { children }
+  }
+}
+
+component Inside {
+  state xs = [4, 5]
+  Column {
+    Button(on click => xs.pop()) { "Pop" }
+    Button(on click => xs.push(xs.count)) { "Push" }
+    let first = xs[0]
+    Card(open: xs.count > 1) {
+      let second = xs[1]
+      Text("$first and $second")
+    }
+    Row {
+      for i in 0..<xs.count {
+        let x = xs[i]
+        let share = 12 / x
+        if x != 0 { Text("$share of $x") } else { Text("all") }
+      }
+    }
+  }
+}
+
+test "in views that a component is given, and in a list" {
+  let view = render Inside()
+  expect view.text.ends_with("4 and 5\n3 of 4 2 of 5")
+  view.find(.button, "Pop").click()
+  expect view.text.ends_with("Push\n3 of 4")
+  view.find(.button, "Pop").click()
+  expect view.text.ends_with("Push")
+  view.find(.button, "Push").click()
+  expect view.text.ends_with("Push\nall")
+  view.find(.button, "Push").click()
+  expect view.text.ends_with("0 and 1\nall 12 of 1")
 }
