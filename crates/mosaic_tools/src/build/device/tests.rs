@@ -429,6 +429,26 @@ fn rest(playing: &mut Playing, now: u32) {
     }
 }
 
+/// `run.py` measures the same two on a chip: 5040 and 42280 bytes. Larger pointers need more, but never twice as much.
+#[test]
+fn memory_is_counted_as_on_a_chip() {
+    for (file, chip) in [("counter.mos", 5040), ("settings.mos", 42280)] {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../examples")
+            .join(file);
+        let Ok(Ok(program)) = play(&path) else {
+            panic!("{file} can't run on a device");
+        };
+        let memory = program.memory().expect("it runs");
+        assert_eq!(memory.lines, 10240);
+        assert!(
+            (chip..chip * 3 / 2).contains(&memory.heap),
+            "{file}: {memory:?}"
+        );
+        assert_eq!(program.memory().expect("it runs"), memory);
+    }
+}
+
 #[test]
 fn a_device_that_is_used_shows_the_same() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/settings.mos");

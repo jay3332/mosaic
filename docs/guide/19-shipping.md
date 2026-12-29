@@ -66,6 +66,8 @@ Every Mosaic program also runs in a terminal, over a slow connection too: `mosai
 
 A microcontroller has no system, little memory, and often a small display that somebody touches. `mosaic build --target device` writes a folder with C for one: the program, its letters and icons, and everything below them. It becomes a part of the project of your board, whatever that is made with. `device/board.h` in this folder says what the board has to bring: the time, a way to send finished lines to the display, and what was touched. No real board has been tried yet.
 
+`mosaic build` also says how much memory the program needs at least, about. It runs the program on your computer for this, until it waits for the first touch, and counts. So a small dialog that opens later needs more, and only a chip can say how much its stack takes.
+
 You need no board to begin:
 
 ```sh

@@ -152,7 +152,7 @@ A target `device`. A board has 200 to 500 kB of memory, some flash, one or two s
 | 2 | Paint line by line on a computer, compared pixel by pixel with the normal painter. **Built** | `mosaic build --target device`, pictures with `mosaic render --target device`, and a window with `mosaic run --target device` |
 | 3 | The runtime, `float32`, fonts at build time | Examples on QEMU, in CI |
 | 4 | Three boards: a Pico with a display, an ESP32-S3, an STM32 | Examples in the hand. This needs the boards |
-| 5 | The count of the memory, and its warnings | A build that fails before the device does |
+| 5 | The count of the memory, and its warnings. **Begun**: `mosaic build --target device` says how much a program needs at least, about. The lines are known, the heap is measured in the played program until it waits for the first touch, and stack and fixed data are those of a small program on a chip. Nothing is worked out from the source yet, and there is no `max_memory` | A build that fails before the device does |
 
 If step 1 misses its goals by more than twice, stop there and keep Linux without a desktop.
 

@@ -1,7 +1,7 @@
 # A window for small devices, and what they need
 
 Status: working
-Updated: 2026-12-29 21:33 UTC
+Updated: 2026-12-29 21:40 UTC
 Paths: crates/mosaic_c/device/, crates/mosaic_c/src/whole/device.rs, crates/mosaic_tools/src/build/device/, crates/mosaic_preview/src/device.rs, crates/mosaic_cli/src/commands/run.rs
 
 By the eighth machine, on `local/device-run`, from `local/joined`. It goes on from [device.md](device.md). The three parts, in this order: a window, the count of memory, and what examples miss most.
@@ -16,6 +16,20 @@ By the eighth machine, on `local/device-run`, from `local/joined`. It goes on fr
 - **Keys on the device.** `board_touch` has a `key`, and `board.h` names those that aren't characters. The focus goes through everything that can be pressed, in the order of the tree, and what is out of sight is scrolled in. It has the ring of the library, `focused` and `focus_visible` hold, also for views around it, and a modal layer takes the focus and gives it back. Letters go to the end of a text field, which has a cursor.
 - Two mistakes of the runtime for chips were found with it. A text of the same length as the one before wasn't noticed, so the text of a field could stay the old one: `mos_str_same` is only the slow half of `mos_str_eq`. And shadows that a program computes were left out.
 
+### 2. The count of memory
+
+`mosaic build --target device` ends with `Memory: about 20.0 kB at least`, and says what it is made of:
+
+| Part | How it is known | `counter` | `settings` |
+| --- | --- | --- | --- |
+| Lines that are painted at a time | From `board.h`: 320 x 16 pixels | 10.2 kB | 10.2 kB |
+| Heap when the program waits for the first touch | Counted in the played program on this computer, as `heap.c` counts | 5.2 kB | 49.4 kB |
+| Stack and fixed data | Not measured: what `counter` has on a chip | 4.6 kB | 4.6 kB |
+| **All of it** | | **20.0 kB** | **64.2 kB** |
+| The same in QEMU on a Cortex-M4F | Lines, heap at that time, data, and the stack of the whole run | 20.0 kB | 61.6 kB |
+
+With `--json` this is `memory`. Without a C compiler, or if the program doesn't come to rest, the files are written all the same, and a note says why nothing is known.
+
 ## Decisions to look at
 
 - **The window is a small one of its own** on `mosaic_shell` (`mosaic_preview/src/device.rs`), and not the one that `mosaic run` has for other programs: that one shows a scene, and a device has no scene that anything else could read. So there is no overlay for mistakes, and `mosaic tree`, `try` and other live tools can't look into it. State doesn't stay when a file changes.
@@ -23,6 +37,9 @@ By the eighth machine, on `local/device-run`, from `local/joined`. It goes on fr
 - **Keys are in `board.h`**, though a board with only a finger never sends them. They cost about 600 bytes of flash.
 - Settings that a device doesn't have, such as `--dark`, `--locale` or `--hidden`, are refused and not ignored.
 - Two expected pictures of `settings` have changed: a touched text field shows its cursor now.
+
+- **Building runs the program** now, on this computer and for a moment, with nothing around it that it could change: a device has no files and no network. Compiling it takes about a second the first time.
+- "At least" and "about", because pointers of this computer are twice as large as those of a chip, and because a dialog that opens later needs more: 49.0 kB of heap for `settings` instead of 42.3.
 
 ## Checked
 
@@ -41,6 +58,6 @@ Not tried: a window on a real screen, macOS and Windows.
 
 ## Open
 
-- The count of memory: `mosaic build --target device` should say how much RAM a program needs, and what of it was measured.
+- The memory of a program worked out from its source, names of lists that can grow without end, and `max_memory`: the rest of step 5 in reach.md.
 - `random`, texts of numbers and dates, clear names of functions in errors, one error only for `album.mos`, and a note for unsupported properties under hover or press.
 - The rest of "Open" in [device.md](device.md).

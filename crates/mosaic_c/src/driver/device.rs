@@ -43,6 +43,17 @@ const FLAGS: &[&str] = &[
     "-Icore/include",
 ];
 
+/// What is only for a program that is played: the heap is the one that `device/computer/board.c` counts.
+const COUNTED: &[&str] = &[
+    "-Dmalloc=board_malloc",
+    "-Dcalloc=board_calloc",
+    "-Drealloc=board_realloc",
+    "-Dfree=board_free",
+];
+
+/// How many pixels a device paints at a time, unless its project says otherwise: `MCU_WIDTH` and `MCU_LINES` in `board.h`.
+pub const PAINTED_AT_ONCE: (u32, u32) = (320, 16);
+
 /// Every file of the project for a board, by its path with `/`: the program, the runtime and the core. `assets` has the letters and icons, as
 /// `device/assets.h` says.
 pub fn project(program: &Output, assets: &str) -> Vec<(String, String)> {
@@ -75,7 +86,7 @@ pub fn play(files: &[(String, String)], cache: &Path) -> Result<PathBuf, Error> 
     let cache = Cache::open(cache)?;
     let base = Hash::new()
         .and(compiler.identity().as_bytes())
-        .all(FLAGS.iter().map(|flag| flag.as_bytes()));
+        .all((FLAGS.iter().chain(COUNTED)).map(|flag| flag.as_bytes()));
     let of = |(name, text): &(String, String)| [name.clone(), text.clone()];
     let whole = files.iter().flat_map(of).collect::<Vec<_>>();
     let program = cache.path(
@@ -121,7 +132,7 @@ fn made(
         }
         let new = cache.temporary("o");
         let mut command = compiler.command();
-        command.current_dir(folder).args(FLAGS);
+        command.current_dir(folder).args(FLAGS).args(COUNTED);
         command.arg("-c").arg(name).arg("-o").arg(&new);
         let done = output(&mut command)?;
         if !done.is_fine {
@@ -211,6 +222,14 @@ mod tests {
         there.sort();
         let listed: Vec<_> = FILES.iter().map(|(name, _)| (*name).to_owned()).collect();
         assert_eq!(there, listed);
+    }
+
+    #[test]
+    fn as_much_is_painted_as_the_header_says() {
+        let (_, header) = FILES.iter().find(|(name, _)| *name == "board.h").unwrap();
+        let (width, lines) = PAINTED_AT_ONCE;
+        assert!(header.contains(&format!("#define MCU_WIDTH {width}\n")));
+        assert!(header.contains(&format!("#define MCU_LINES {lines}\n")));
     }
 
     #[test]

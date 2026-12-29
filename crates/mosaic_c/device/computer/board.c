@@ -9,6 +9,7 @@
 //     wait:MS                      time passes, and what waits for it happens
 //     picture:FILE                 what the display shows: a BMP with the same 16 bits for each pixel
 //     tree:FILE                    every view with its place, in 1/64 px
+//     memory:FILE                  the most bytes of the heap that were used at once until now, if they are counted: see below
 //
 // Time only passes by steps, so the same steps always give the same pictures. The program ends after the last one.
 //
@@ -25,7 +26,18 @@
 //     W UNTIL                      it waits for a step, or for this time in ms, which has 32 bits. What was painted before belongs together
 //
 // The program ends with its input.
+
+// To count what the program takes from the heap, everything is compiled with names of this file for the functions of the heap. Here they are the
+// ones of the computer. `mcu_memory_most` is the count, as `heap.c` has it on a chip: with the heads of blocks, and multiples of 8.
+#ifdef malloc
+#define IS_COUNTED
+#undef malloc
+#undef calloc
+#undef realloc
+#undef free
+#endif
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef _WIN32
@@ -34,6 +46,42 @@
 #endif
 
 #include "../scene.h"
+
+#ifdef IS_COUNTED
+enum { BEFORE = 16 }; // the size stands there, and what follows is still at a place for everything
+static size_t used, most;
+
+static size_t with_head(size_t bytes) {
+  size_t size = (bytes + 8 + 7) & ~(size_t)7;
+  return size < 16 ? 16 : size;
+}
+void *board_malloc(size_t bytes) {
+  char *block = malloc(BEFORE + bytes);
+  if (!block) return NULL;
+  *(size_t *)(void *)block = bytes;
+  used += with_head(bytes);
+  if (used > most) most = used;
+  return block + BEFORE;
+}
+void board_free(void *at) {
+  if (!at) return;
+  char *block = (char *)at - BEFORE;
+  used -= with_head(*(size_t *)(void *)block);
+  free(block);
+}
+void *board_calloc(size_t count, size_t size) {
+  void *at = board_malloc(count * size);
+  return at ? memset(at, 0, count * size) : NULL;
+}
+void *board_realloc(void *at, size_t bytes) {
+  size_t has = at ? *(size_t *)(void *)((char *)at - BEFORE) : 0;
+  if (at && has >= bytes) return at;
+  void *to = board_malloc(bytes);
+  if (to && at) memcpy(to, at, has), board_free(at);
+  return to;
+}
+size_t mcu_memory_most(void) { return most; }
+#endif
 
 static uint16_t *display;
 static int width, height;
@@ -148,6 +196,11 @@ bool board_wait(board_touch *touch, uint32_t until) {
     } else if ((with = after(*step, "tree:"))) {
       FILE *f = file(with);
       list(f, 1, 0, 0, 0), finish(f, with); // the first node is the root
+#ifdef IS_COUNTED
+    } else if ((with = after(*step, "memory:"))) {
+      FILE *f = file(with);
+      fprintf(f, "%lu\n", (unsigned long)mcu_memory_most()), finish(f, with);
+#endif
     } else if ((with = after(*step, "wait:"))) {
       if (!rest) rest = (uint32_t)strtoul(with, NULL, 10);
       if (until - now <= rest) {

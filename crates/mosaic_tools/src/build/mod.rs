@@ -116,6 +116,7 @@ struct Content {
     notes: Vec<String>,
     parts: Vec<Part>,
     script: Option<About>,
+    memory: Option<device::Memory>,
 }
 
 /// What came out.
@@ -159,6 +160,8 @@ pub struct Made {
     pub parts: Vec<Part>,
     /// The same for the script of a page: why there is one, and what the runtime does in it.
     pub script: Option<About>,
+    /// How much memory a device needs for it, if that could be measured.
+    pub memory: Option<device::Memory>,
 }
 
 /// Why nothing was built.
@@ -265,6 +268,7 @@ fn build_here(path: &Path, options: &Options) -> Result<Ended, Failure> {
                 notes: content.notes,
                 parts: content.parts,
                 script: content.script,
+                memory: content.memory,
             }),
             Err(found) => return Ok(wrong(workspace, found)),
         }
@@ -344,6 +348,7 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
                 notes: content.notes,
                 parts: content.parts,
                 script: None,
+                memory: None,
             }],
             left_out: Vec::new(),
             time: begun.elapsed(),
@@ -552,6 +557,9 @@ impl Built {
             if let Some(script) = &made.script {
                 out.push_str(&script.text(style));
             }
+            if let Some(memory) = made.memory {
+                out.push_str(&memory.text(style));
+            }
             for note in &made.notes {
                 let _ = writeln!(out, "  {}", style.wrap(&printable(note), 2, 2));
             }
@@ -589,6 +597,7 @@ impl Built {
                 "files" => Json::Arr(files.collect()),
                 "parts" => made.parts.iter().map(part).collect::<Vec<_>>(),
                 "script" => made.script.as_ref().map_or(Json::Null, About::json),
+                "memory" => made.memory.map_or(Json::Null, device::Memory::json),
                 "notes" => made.notes.iter().map(String::as_str).collect::<Vec<_>>(),
             }
         });

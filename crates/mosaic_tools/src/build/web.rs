@@ -59,6 +59,7 @@ pub fn build(
         notes: page.notes,
         parts: page.parts,
         script: page.script,
+        ..Content::default()
     }))
 }
 

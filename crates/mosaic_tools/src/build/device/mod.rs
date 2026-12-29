@@ -1,6 +1,7 @@
 //! A program for a chip: C files for the project of a board, and pictures of it on a computer without one.
 
 mod assets;
+mod memory;
 mod playing;
 #[cfg(test)]
 mod tests;
@@ -24,13 +25,14 @@ use mosaic_ir::Optimize;
 use mosaic_text::FontDb;
 
 use super::folder::Folder;
-use super::{Content, Ended, Options, Said, checked, level, native, wrong};
+use super::{Content, Ended, Options, Said, checked, level, native, size, wrong};
 use crate::answer::Failure;
 use crate::files::describe;
 use crate::fonts::Fonts;
 use crate::stage::Extent;
 use crate::workspace::Workspace;
 
+pub use memory::Memory;
 pub use playing::Playing;
 
 /// The files of a project, and what there is to say about it.
@@ -55,13 +57,28 @@ pub(super) fn build(
         Ok(project) => project,
         Err(found) => return Ok(Err(found)),
     };
+    // The files are good without this too, so nothing fails here.
+    let (memory, unknown) = match compiled(workspace, &project) {
+        Ok(Ok(played)) => match played.memory() {
+            Ok(memory) => (Some(memory), None),
+            Err(why) => (None, Some(why.message)),
+        },
+        Ok(Err(_)) => (
+            None,
+            Some("its C can't be compiled for this computer".to_owned()),
+        ),
+        Err(why) => (None, Some(why.message)),
+    };
+    let unknown =
+        unknown.map(|why| format!("How much memory it needs isn't known, because {why}."));
     let mut folder = Folder::new(place)?;
     for (name, text) in &project.files {
         folder.write(name, text.as_bytes())?;
     }
     Ok(Ok(Content {
         files: folder.finish()?,
-        notes: project.notes,
+        notes: project.notes.into_iter().chain(unknown).collect(),
+        memory,
         ..Content::default()
     }))
 }
@@ -140,6 +157,14 @@ pub fn play_workspace(workspace: &Workspace) -> Result<Result<Played, Ended>, Fa
         Ok(project) => project,
         Err(found) => return Ok(Err(wrong(workspace, found))),
     };
+    Ok(compiled(workspace, &project)?.map(|played| Played {
+        notes: project.notes,
+        ..played
+    }))
+}
+
+/// The program of a project for this computer, without its notes.
+fn compiled(workspace: &Workspace, project: &Project) -> Result<Result<Played, Ended>, Failure> {
     let cache = Loader::default().cache.join("build");
     let step = progress::begin(What::Compiling);
     let program = driver::device::play(&project.files, &cache);
@@ -147,7 +172,7 @@ pub fn play_workspace(workspace: &Workspace) -> Result<Result<Played, Ended>, Fa
     match program {
         Ok(program) => Ok(Ok(Played {
             program,
-            notes: project.notes,
+            notes: Vec::new(),
         })),
         Err(error) => native::wrong(error.into()).map(|found| Err(wrong(workspace, found))),
     }
@@ -321,6 +346,35 @@ impl Played {
     /// # Errors
     /// When it stops, or never rests.
     pub fn run(&self, width: u32, height: u32, steps: &[Step]) -> Result<Vec<Seen>, Failure> {
+        let mut arguments = Vec::new();
+        let mut looks = 0;
+        for step in steps {
+            if let Some(argument) = step.argument() {
+                arguments.push(argument);
+                continue;
+            }
+            arguments.extend([format!("tree:{looks}.txt"), format!("picture:{looks}.bmp")]);
+            looks += 1;
+        }
+        self.run_with(width, height, &arguments, |folder| {
+            let mut all = Vec::new();
+            for look in 0..looks {
+                let picture = fs::read(folder.join(format!("{look}.bmp")))?;
+                let tree = fs::read_to_string(folder.join(format!("{look}.txt")))?;
+                all.extend(Seen::read(&picture, &tree, width, height));
+            }
+            Ok(all)
+        })
+    }
+
+    /// Runs it with these steps in a folder of its own, and gives what `read` finds there.
+    fn run_with<T>(
+        &self,
+        width: u32,
+        height: u32,
+        steps: &[String],
+        read: impl FnOnce(&Path) -> std::io::Result<T>,
+    ) -> Result<T, Failure> {
         static NUMBER: AtomicU32 = AtomicU32::new(0);
         let number = NUMBER.fetch_add(1, Ordering::Relaxed);
         let folder = env::temp_dir().join(format!("mosaic-device-{}-{number}", std::process::id()));
@@ -328,30 +382,27 @@ impl Played {
             Failure::tool(format!("the device can't be played: {}", describe(&error)))
         };
         fs::create_dir_all(&folder).map_err(failed)?;
-        let seen = self.run_in(&folder, width, height, steps);
+        let ended = self.run_in(&folder, width, height, steps);
+        let ended = ended.and_then(|ended| match ended {
+            None => read(&folder).map(Ok),
+            Some(failure) => Ok(Err(failure)),
+        });
         let _ = fs::remove_dir_all(&folder);
-        seen.map_err(failed)?
+        ended.map_err(failed)?
     }
 
+    /// Why it has failed, if it has.
     fn run_in(
         &self,
         folder: &Path,
         width: u32,
         height: u32,
-        steps: &[Step],
-    ) -> std::io::Result<Result<Vec<Seen>, Failure>> {
+        steps: &[String],
+    ) -> std::io::Result<Option<Failure>> {
         let mut command = Command::new(&self.program);
         command.current_dir(folder);
         command.args([width.to_string(), height.to_string()]);
-        let mut looks = 0;
-        for step in steps {
-            if let Some(argument) = step.argument() {
-                command.arg(argument);
-                continue;
-            }
-            command.args([format!("tree:{looks}.txt"), format!("picture:{looks}.bmp")]);
-            looks += 1;
-        }
+        command.args(steps);
         let said = folder.join("said.txt");
         command.stdin(Stdio::null()).stdout(Stdio::null());
         command.stderr(fs::File::create(&said)?);
@@ -365,20 +416,14 @@ impl Played {
                 child.kill()?;
                 child.wait()?;
                 let message = "the program doesn't come to rest on the device";
-                return Ok(Err(Failure::tool(message)));
+                return Ok(Some(Failure::tool(message)));
             }
             thread::sleep(Duration::from_millis(2));
         };
-        if !status.success() {
-            let said = fs::read_to_string(&said)?;
-            return Ok(Err(said_by(&said, &status.to_string())));
+        if status.success() {
+            return Ok(None);
         }
-        let mut all = Vec::new();
-        for look in 0..looks {
-            let picture = fs::read(folder.join(format!("{look}.bmp")))?;
-            let tree = fs::read_to_string(folder.join(format!("{look}.txt")))?;
-            all.extend(Seen::read(&picture, &tree, width, height));
-        }
-        Ok(Ok(all))
+        let said = fs::read_to_string(&said)?;
+        Ok(Some(said_by(&said, &status.to_string())))
     }
 }

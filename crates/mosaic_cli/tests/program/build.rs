@@ -760,6 +760,8 @@ fn makes_files_for_a_device() {
     let folder = Folder::package(APP);
     let text = folder.run(&["build", "--target", "device"]).ended(0);
     assert!(text.starts_with("device dist/device\n"), "{text}");
+    assert!(text.contains("\n  Memory: about "), "{text}");
+    assert!(text.contains("kB, measured on this computer"), "{text}");
     for path in ["program/assets.c", "device/board.h", "device/paint.c"] {
         assert!(!folder.read(&format!("dist/device/{path}")).is_empty());
     }
