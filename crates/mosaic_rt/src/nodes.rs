@@ -6,6 +6,7 @@ use mosaic_abi::{EventId, Part};
 use mosaic_scene::{NodeId, PointerKind, Transition};
 
 use crate::abi::{ArrangeFn, DrawFn, Handler, ItemsFn};
+use crate::carry::{Carry, Listed, Taker};
 use crate::styles::Use;
 
 /// The number of a node in the program. 0 is none.
@@ -63,6 +64,12 @@ pub(crate) struct More {
     /// Instances that find the node with `focus.to`.
     pub named: Vec<Cx>,
     pub items: Option<(ItemsFn, Cx)>,
+    /// What it carries, and what the uses of components carry whose root it is.
+    pub carries: Vec<Carry>,
+    /// Its handlers for `drop`.
+    pub takers: Vec<Taker>,
+    /// Lists in it whose items may be carried.
+    pub lists: Vec<Listed>,
     pub draw: Option<(DrawFn, Cx)>,
     pub arrange: Option<(ArrangeFn, Cx)>,
     /// The theme from here on, as a place in `mos_app.themes`.
