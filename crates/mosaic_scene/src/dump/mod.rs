@@ -22,6 +22,7 @@ use std::ops::Range;
 use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Role, Tristate};
 
 pub use problems::{Checks, Problem, ProblemKind};
+pub(crate) use sight::{NEARLY, cover, covered_by};
 
 use crate::access::{front, is_in_front, is_named_by_texts};
 use crate::geometry::When;

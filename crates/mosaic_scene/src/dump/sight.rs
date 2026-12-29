@@ -8,7 +8,7 @@ use mosaic_paint::IRect;
 
 use crate::access::{front, is_in_front, paragraph};
 use crate::geometry::{Geometry, Located, When};
-use crate::look::{whole, yes};
+use crate::look::{Look, whole, yes};
 use crate::node::{Content, Flags, Node};
 use crate::place::to_px;
 use crate::sheet::Group;
@@ -19,7 +19,7 @@ const ABOVE: f32 = 0.78;
 const BELOW: f32 = 0.22;
 
 /// How much of what is behind it a view may let through to count as covering it.
-const NEARLY: f32 = 0.9;
+pub(crate) const NEARLY: f32 = 0.9;
 
 /// One view that can be seen, or could be after scrolling.
 pub(super) struct Seen {
@@ -164,14 +164,7 @@ impl<'a> Sight<'a> {
     /// Whether nothing painted before a view can be seen through its background.
     pub fn covers(&self, n: usize) -> bool {
         let look = &self.node(n).look;
-        if look.backdrop_blur > 0.0 {
-            return true;
-        }
-        let own = match &look.background {
-            crate::Fill::Color(color) => (color & 0xff) as f32 / 255.0,
-            crate::Fill::Paint(paint) => cover(paint),
-        };
-        own * self.all[n].opacity >= NEARLY
+        look.backdrop_blur > 0.0 || covered_by(look) * self.all[n].opacity >= NEARLY
     }
 
     /// Adds a layer or the root and what is inside.
@@ -374,8 +367,19 @@ fn is_off_itself(node: &Node) -> bool {
     node.has(Flags::OWN_DISABLED) || node.is_inert()
 }
 
+/// How opaque the background of a view is where it is the least.
+pub(crate) fn covered_by(look: &Look) -> f32 {
+    if look.backdrop_blur > 0.0 {
+        return 1.0;
+    }
+    match &look.background {
+        crate::Fill::Color(color) => (color & 0xff) as f32 / 255.0,
+        crate::Fill::Paint(paint) => cover(paint),
+    }
+}
+
 /// How opaque a paint is where it is the least.
-fn cover(paint: &crate::Paint) -> f32 {
+pub(crate) fn cover(paint: &crate::Paint) -> f32 {
     let least = |stops: &[crate::Stop]| {
         let all = stops.iter().map(|stop| (stop.color & 0xff) as f32 / 255.0);
         all.reduce(f32::min).unwrap_or(0.0)

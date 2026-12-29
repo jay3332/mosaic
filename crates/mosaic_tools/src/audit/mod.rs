@@ -164,7 +164,10 @@ pub fn audit<'a>(
     let problems: Vec<Diagnostic> = workspace.diagnostics().cloned().collect();
     let has_errors = problems.iter().any(Diagnostic::is_error);
     let ran = match has_errors {
-        true => Ran::not("it has errors, and runs again without them"),
+        true => Ran {
+            is_in_cells: running::is_in_cells(workspace),
+            ..Ran::not("it has errors, and runs again without them")
+        },
         false => running::run(workspace)?,
     };
     let given = page::read(given);
@@ -227,29 +230,61 @@ fn row(
     ran: &Ran,
     given: &[Given],
 ) -> Row {
-    let is_of = |d: &&Diagnostic| criterion.codes.contains(&d.code);
+    // A pointer in a terminal is on a whole cell.
+    let is_there = !(ran.is_in_cells && criterion.number == "2.5.8");
+    let is_of = |d: &&Diagnostic| is_there && criterion.codes.contains(&d.code);
     let found = problems.iter().filter(is_of).map(|d| Finding {
         message: d.message.clone(),
         span: Some(d.span),
         seen: None,
     });
     let mut findings: Vec<Finding> = found.collect();
+    let is_in = |part: Span, whole: Span| {
+        part.file == whole.file && whole.start <= part.start && part.end <= whole.end
+    };
     for (number, finding) in &ran.findings {
-        // The compiler has said it already, for all states: about the view, or about an argument of it.
+        // The compiler has said it already, for all states: about the view, or about an argument of it. Or somebody is asked, because
+        // it is like that only in some states, such as in a test of a part alone.
         let is_known = finding.span.is_some_and(|whole| {
             let mut said = findings.iter().filter_map(|other| other.span);
-            said.any(|part| {
-                part.file == whole.file && whole.start <= part.start && part.end <= whole.end
-            })
+            said.any(|part| is_in(part, whole)) || ran.unsure.contains(&(*number, whole))
         });
         if *number == criterion.number && !is_known {
             findings.push(finding.clone());
         }
     }
+    // The compiler looks whether something else changes what a drag changes.
+    let has_no_other_way = |whole: Span| {
+        let mut found = problems.iter().filter(|d| d.code == "access.only_drag");
+        found.any(|d| is_in(d.span, whole))
+    };
+    let mut unsure = Vec::new();
+    for (number, span) in &ran.unsure {
+        if *number != criterion.number {
+            continue;
+        }
+        if has_no_other_way(*span) {
+            let message = "this can only be done by dragging, and not with the keyboard";
+            findings.push(Finding {
+                message: message.to_owned(),
+                span: Some(*span),
+                seen: None,
+            });
+        } else {
+            unsure.push(*span);
+        }
+    }
     let was_tried = ran.states > 0 && running::TRIED.contains(&criterion.number);
     let given = given.iter().find(|one| one.number == criterion.number);
     let question = questions::about(criterion.number).filter(|_| !was_tried);
-    let asked = question.map(|question| asked(workspace, question, given));
+    let asked = if ran.is_in_cells && criterion.number == "1.4.4" {
+        let why = "the terminal decides how large text is";
+        Some(Wanted::Absent(why.to_owned()))
+    } else if unsure.is_empty() {
+        question.map(|question| asked(workspace, question, given))
+    } else {
+        Some(ask(workspace, questions::PULLED, unsure, given))
+    };
     let states = count(ran.states, "state");
     let (outcome, how) = match (&asked, criterion.by) {
         _ if !findings.is_empty() => (Outcome::Broken, count(findings.len(), "place")),
@@ -314,10 +349,19 @@ fn asked(workspace: &Workspace, question: &'static Question, given: Option<&Give
             _ => Wanted::Absent("the program has nothing like that".to_owned()),
         };
     }
-    let about = digest(workspace, question.ask, &places);
+    ask(workspace, question.ask, places, given)
+}
+
+fn ask(
+    workspace: &Workspace,
+    ask: &'static str,
+    places: Vec<Span>,
+    given: Option<&Given>,
+) -> Wanted {
+    let about = digest(workspace, ask, &places);
     let reply = given.map_or(Reply::None, |given| given.reply(&about));
     Wanted::Asked(Asked {
-        ask: question.ask,
+        ask,
         places,
         about,
         reply,

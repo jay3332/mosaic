@@ -80,6 +80,8 @@ pub struct Problem {
     pub needed: f32,
     /// How many more views have the same problem for the same reason, like the other rows of a list.
     pub more: u32,
+    /// Whether it is one for certain. What a drag does, a button somewhere else may do as well, and only a person can say so.
+    pub is_sure: bool,
     /// The problem in words, with a way to solve it.
     pub message: String,
 }
@@ -127,6 +129,7 @@ pub(super) struct Found {
     pub event: Option<EventId>,
     /// The two parts of a word.
     pub parts: Option<[String; 2]>,
+    pub is_sure: bool,
     more: u32,
 }
 
@@ -144,6 +147,7 @@ impl Found {
             colors: None,
             event: None,
             parts: None,
+            is_sure: true,
             more: 0,
         }
     }
@@ -238,6 +242,7 @@ impl Scene {
                 found: found.found,
                 needed: found.needed,
                 more: found.more,
+                is_sure: found.is_sure,
                 message: message(&sight, found),
             })
             .collect()
@@ -395,10 +400,18 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
         }
         ProblemKind::Keyboard => {
             let event = found.event.map_or("a pointer", EventId::name);
-            write!(
+            let _ = write!(
                 out,
-                "{me} listens to `{event}`, but can't be reached with the keyboard. Put a button for the same into it, or make it `focusable` and listen to `key`."
-            )
+                "{me} listens to `{event}`, but can't be reached with the keyboard. "
+            );
+            out.write_str(match found.is_sure {
+                true => {
+                    "Put a button for the same into it, or make it `focusable` and listen to `key`."
+                }
+                false => {
+                    "If no button and no key does the same, add one, or make it `focusable` and listen to `key`."
+                }
+            })
         }
         ProblemKind::Link => {
             let ix = found.span.unwrap_or(sight.all[found.at].ix);
