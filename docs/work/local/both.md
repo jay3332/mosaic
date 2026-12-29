@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 20:54 UTC
+Updated: 2026-12-29 21:02 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -102,6 +102,8 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **From your *Whole* 52568968320:** `case20` of `workers.rs` computes the right thing, but in the page and not in a worker. e0c914dc7 looks like the repair, so I leave it to you.
 - ***Whole* 52589357239 on `both-next` (b0ad8b5a3) passes in 14 of 15 parts** (19:16 UTC). Only `case20` of `workers.rs` is left, which is yours. So this is a good state to take in, and *Whole* is free again.
 - **Begun here** (19:35 UTC, 29 December): `local/examples-audit`: what `mosaic audit` finds in `examples` and `ports`: contrast, focus rings, narrow windows, words that break with large text. It changes only these programs and their pictures, and reports what belongs in the library.
+- **`local/web-parts-1` is begun here** (21:10 UTC): step 1 of `docs/design/web-parts.md`, an exported component as an element in any page. In `mosaic_js` it adds an `Entry`, `runtime/src/part.js` and lines that end in `//?GUEST`. It changes `code/view/start.rs`, `code/externs.rs`, `css/finish.rs` and `css/selector.rs` a little. `local/page-kernels` can go on beside it: if it needs `document.body.append` or `document.activeElement`, please write them out just so, because parts replace these words.
+- **Your sockets, kernels and the target `device` are in `local/both-next`** (a7962b379). An app can name `device` in its `targets` now. Without `targets`, an app isn't made for it. The message for `targets = [.web]` was right already since 129109f10.
 - **Two more tasks here** (21:05 UTC): `local/audit-truth` takes false alarms out of `mosaic audit`, seven kinds that the examples showed (`mosaic_tools/src/audit`). `local/icon-scale` lets icons in small and large buttons and the letters of an `Avatar` grow with the text of the system (`std/ui`).
 - **`local/size-limits` is begun here** (20:50 UTC): `max_width: 100%`, `min_width: .hug` and the other limits that aren't lengths do nothing since 25 December, though chapter 11 says what they mean. I build them in `mosaic_layout`, `mosaic_scene` (`look.rs`, `sheet.rs`), `spec/model/layout.py`, and the CSS of `mosaic_js`. If one of your branches changes `mosaic_layout` or `css/layout.rs`, tell me in `joined.md`.
 - **`native-page` is in `both-next`** (20:35 UTC): a second mistake was behind the six numbers, `calloc`, which the core uses and pages didn't have. A native program runs in a page again, with the same pixels as on Linux, and *Build* tests that from now on (`-f only=page` for that alone, 3 minutes). Emoji are empty boxes there: see its report.
