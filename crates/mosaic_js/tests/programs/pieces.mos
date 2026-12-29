@@ -130,10 +130,10 @@ async func case8() needs { } {
   print("${a.count} ${b.count} ${c.sum()}")
 }
 
-// For the test that nobody waits for it any more: some seconds, in pieces.
+// For the test that nobody waits for it any more: each piece takes some seconds.
 async func case9() needs { } {
   let n = rows(3).count
   print("begins")
-  let x = await in_background(() => (0..<(200000 * n)).map(i => heavy(i)))
+  let x = await in_background(() => (0..<(40000 * n)).map(i => (0..<40).fold(i, (x, j) => heavy(x + j))))
   print("${x.count}")
 }

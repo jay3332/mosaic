@@ -21,7 +21,7 @@ use crate::js::tree::Binding;
 use crate::js::tree::StmtKind as Js;
 use crate::js::walk::{Visit, VisitMut, read, write};
 use crate::js::{Item, Script, Var};
-use crate::runtime::{self, Runtime};
+use crate::runtime::{self, Part, Runtime};
 use crate::{Options, Workers};
 
 /// The file with the script for workers.
@@ -183,6 +183,7 @@ impl<'p> Gen<'p> {
             js::Expr::Num(0.0) => count,
             first => js::Expr::binary(js::tree::Binary::Sub, count, first),
         };
+        self.runtime.parts.add(Part::CUT);
         self.call("mayCut", vec![js::Expr::int(n as i64), count], at)
     }
 

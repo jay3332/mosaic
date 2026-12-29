@@ -35,10 +35,9 @@ export function* workApart(n, f, args, nests) {
  */
 export const newJob = (n, args, nests, done, isPiece = false, isRaw = false) => {
   const long = [], short = args.map((x, i) => takeLong(x, nests, long, [i]));
-  return {
-    _n: n, _args: short, _long: long, _nests: nests, _done: done, _lists: [], _over: false, _isPiece: isPiece, _isRaw: isRaw, _said: [], _parts: [],
-    _pieces: undefined,
-  };
+  const job = { _n: n, _args: short, _long: long, _nests: nests, _done: done, _lists: [], _over: false };
+  Object.assign(job, { _isPiece: isPiece, _isRaw: isRaw, _said: [], _parts: [], _pieces: undefined });   //?CUT
+  return job;
 };
 /** How many workers there may be. */
 export const mostWorkers = () => Math.min(Math.max((navigator.hardwareConcurrency || 4) - 1, 2), 8);
@@ -46,7 +45,7 @@ export const mostWorkers = () => Math.min(Math.max((navigator.hardwareConcurrenc
 export const hire = () => {
   const { _all: all, _waiting: waiting } = crew;
   // Whole works come before pieces of others.
-  waiting.sort((a, b) => a._isPiece - b._isPiece);
+  waiting.sort((a, b) => a._isPiece - b._isPiece);   //?CUT
   while (waiting.length) {
     let own;
     if (!crew._off) {
@@ -87,15 +86,16 @@ export const newWorker = () => {
     // What was on the way when the worker was ended.
     else if (!job) return;
     // A piece of a long list.
-    else if (data.length === 2) job._isRaw ? (job._lists[data[1]] ||= []).push(data[0]) : job._lists[data[1]] = grown(job._lists[data[1]], data[0]);
+    else if (data.length === 2 && job._isRaw) (job._lists[data[1]] ||= []).push(data[0]);   //?CUT
+    else if (data.length === 2) job._lists[data[1]] = grown(job._lists[data[1]], data[0]);
     else {
-      const isCut = data && data.length > 3;
-      if (isCut) splitWork(job, data);
+      const isCut = data && data.length > 3;   //?CUT
+      if (isCut && !job._over) splitWork(job, data);   //?CUT
       release(own);
-      if (isCut) return;
-      if (!data || job._isRaw) return job._done(data && [...data, job._lists]);
-      data[2].forEach((path, i) => putBack(data[0], path, job._lists[i]));
-      job._done([data[0][0], data[1]]);
+      if (isCut) return;   //?CUT
+      if (data && job._isRaw) return job._done([...data, job._lists]);   //?CUT
+      if (data) data[2].forEach((path, i) => putBack(data[0], path, job._lists[i]));
+      job._done(data && [data[0][0], data[1]]);
     }
   };
   own._worker.onerror = e => { e.preventDefault(), fail() };
@@ -127,19 +127,18 @@ export const give = async (own, job) => {
         }
       }
     }
-    let start = performance.now();
-    for (const n in job._parts) for (const [i, part] of job._parts[n].entries()) {
-      own._worker.postMessage([n, i, part]);
-      if (performance.now() - start > 4) {
-        await new Promise(done => setTimeout(done));
-        if (own._job !== job) return;
-        start = performance.now();
-      }
-    }
+    for (const n in job._parts) for (const [i, part] of job._parts[n].entries()) {   //?CUT
+      // One of a megabyte takes less than a millisecond.
+      own._worker.postMessage([n, i, part]);   //?CUT
+      if (i % 4 === 3) await new Promise(done => setTimeout(done));   //?CUT
+      if (own._job !== job) return;   //?CUT
+    }   //?CUT
     if (job._nests) loosen(job._args);
+    const message = [job._n, job._args, lists, job._nests, 1];
     // Those that do nothing else can do pieces.
-    const free = job._isPiece ? 1 : mostWorkers() + 1 - crew._all.filter(own => own._job).length;
-    job._over ? release(own) : own._worker.postMessage([job._n, job._args, lists, job._nests, free, job._said]);
+    if (!job._isPiece) message[4] = mostWorkers() + 1 - crew._all.filter(own => own._job).length;   //?CUT
+    message.push(job._said);   //?CUT
+    job._over ? release(own) : own._worker.postMessage(message);
   } catch {
     // Something in it can't be copied, such as a value that is a thousand times in itself.
     if (own._job === job) end(own);
@@ -167,7 +166,7 @@ export const dropWork = job => {
   const i = crew._waiting.indexOf(job);
   job._over = true;
   if (i >= 0) crew._waiting.splice(i, 1);
-  else if (job._pieces) job._pieces.forEach(dropWork);
+  else if (job._pieces) job._pieces.forEach(dropWork);   //?CUT
   else setTimeout(() => crew._all.forEach(own => own._job === job && end(own)), 1000);
 };
 
@@ -214,8 +213,8 @@ export const listPart = (list, from, to) => {
 /** Whether a value is a list that goes in pieces, and stays in the worker. */
 export const isLong = x => (Array.isArray(x) || ArrayBuffer.isView(x)) && x.length > 1000;
 /**
- * A value with 0 where long lists are, also in fields of structs and in tuples. `lists` gets them, each with its path. What is on the path is copied. Lists in
- * maps, sets and long lists stay where they are.
+ * A value with 0 where long lists are, also in fields of structs, in tuples and in short lists. `lists` gets them, each with its path. What is on the path is
+ * copied. Lists in maps, sets and long lists stay where they are.
  */
 export const takeLong = (x, nests, lists, path) => {
   if (isLong(x)) {
@@ -223,10 +222,10 @@ export const takeLong = (x, nests, lists, path) => {
     lists.push([path, x]);
     return 0;
   }
-  if (!nests || !x || typeof x !== 'object' || path.length > 4 || (Array.isArray(x) ? x.length > 8 : x.forEach)) return x;
+  if (!nests || !x || typeof x !== 'object' || path.length > 4 || x.forEach && !Array.isArray(x)) return x;
   x._own &&= 0;
   let y = x;
-  for (const key in x) {
+  for (const key in x) if (typeof x[key] === 'object') {
     const part = takeLong(x[key], nests, lists, [...path, key]);
     if (part !== x[key]) {
       if (y === x) y = Array.isArray(x) ? x.slice() : { ...x };
@@ -365,6 +364,13 @@ export const joinLists = lists => {
   return all;
 };
 
+/** Tells the page about a loop that others can do: `[args, lines, paths of long lists, …]`. `idOf` gives the number of a list that came from there. */
+export const sendLoop = ([f, flags, first, end, args], lines, said, idOf, send) => {
+  const found = [], short = args.map((x, i) => takeLong(x, flags & 1, found, [i])), paths = found.map(([path, list]) => [path, idOf(list)]);
+  send(short, flags & 1, found.map(([path, list], i) => [path, paths[i][1] ? undefined : list]));
+  postMessage([short, lines, paths, f, flags, first, end, said]);
+};
+
 /** The whole script for workers: does what the page asks for, one work at a time. */
 export const serveWorks = works => {
   // A page that was loaded before the program was replaced has other names for everything.
@@ -378,10 +384,11 @@ export const serveWorks = works => {
   onmessage = ({ data: [n, args, long, nests, many, said] }) => {
     if (args === undefined) lists.delete(n);
     else if (!long) lists.set(n, grown(lists.get(n), args));
-    else if (!many) (c._parts[n] ||= [])[args] = long;
+    else if (!many) (c._parts[n] ||= [])[args] = long;   //?CUT
     else try {
       const lines = [];
-      Object.assign(c, { _isOn: many > 1, _n: 0, _said: said, _told: said.length, _many: many, _start: performance.now(), _lines: lines, _cut: undefined });
+      c._lines = lines;
+      Object.assign(c, { _isOn: many > 1, _n: 0, _said: said, _told: said.length, _many: many, _start: performance.now(), _cut: undefined });   //?CUT
       stopped._by = undefined;
       long.forEach(([path, id]) => putBack(args, path, lists.get(id)));
       const found = [];
@@ -389,16 +396,8 @@ export const serveWorks = works => {
       try {
         value = works[n](...args);
       } catch (e) {
-        if (!c._cut) throw e;
-        const [f, flags, first, end, values] = c._cut, short = values.map((x, i) => takeLong(x, flags & 1, found, [i]));
-        // The page has those that came from there.
-        const paths = found.map(part => {
-          const known = long.find(([, id]) => lists.get(id) === part[1]);
-          if (known) part[1] = undefined;
-          return [part[0], known?.[1]];
-        });
-        send(short, flags & 1, found);
-        return postMessage([short, lines, paths, f, flags, first, end, said]);
+        if (c._cut) return sendLoop(c._cut, lines, said, list => long.find(([, id]) => lists.get(id) === list)?.[1], send);   //?CUT
+        throw e;
       }
       value = [takeLong(value, nests, found, [0])];
       send(value, nests, found);

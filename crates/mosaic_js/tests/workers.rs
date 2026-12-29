@@ -464,7 +464,7 @@ fn works_that_nobody_waits_for() {
         let later = &run_with(&folder, "cancelled", &long, [100, 1300])[0];
         assert_eq!((&*later.printed, later.count("there")), ("begins", 0));
     }
-    // All workers that do pieces are gone.
+    // Workers in the middle of a piece are ended too, and pieces that wait never begin.
     let (folder, count) = build("cancelled_pieces", PIECES, false, Workers::Long);
     let short: Vec<usize> = (0..count - 1).collect();
     let right = run(&folder, "right", &short);
@@ -482,6 +482,8 @@ fn works_that_nobody_waits_for() {
     );
     let later = &run_with(&folder, "cancelled", &[count - 1], [600, 1500])[0];
     assert_eq!((&*later.printed, later.count("there")), ("begins", 0));
+    // The work itself, and one piece for each worker.
+    assert_eq!((soon.count("works"), later.count("works")), (5, 5));
 }
 
 /// A whole page: in a browser, under several addresses and policies, and where there can't be workers.
