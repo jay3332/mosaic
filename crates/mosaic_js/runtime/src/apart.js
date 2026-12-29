@@ -7,9 +7,9 @@ import { share } from './value.js';
 export const WORKS_AT = '';
 /**
  * `_all`: the workers, `_waiting`: works that wait for one, `_off`: there can't be any, `_ids`: a number for each long list that was sent, `_gone`: hears of
- * lists that nobody has any more.
+ * lists that nobody has any more. `_cuts`: the parts of lists that several workers go through.
  */
-export const crew = { _all: [], _waiting: [], _off: false, _ids: new WeakMap, _last: 0, _gone: undefined };
+export const crew = { _all: [], _waiting: [], _off: false, _ids: new WeakMap, _last: 0, _gone: undefined, _cuts: new WeakMap };
 
 /**
  * `in_background` for a work that reaches nothing of the page: steps that give what `f(...args)` gives. `n` is its number in the other script. `nests` if there
@@ -18,9 +18,8 @@ export const crew = { _all: [], _waiting: [], _off: false, _ids: new WeakMap, _l
  */
 export function* workApart(n, f, args, nests) {
   args.forEach(share);
-  const lists = [], short = args.map((x, i) => takeLong(x, nests, lists, [i]));
   const found = yield wait(done => {
-    const job = { _n: n, _args: short, _long: lists, _nests: nests, _done: done, _lists: [], _over: false };
+    const job = newJob(n, args, nests, done);
     crew._waiting.push(job);
     clock._set(hire, 0);
     return () => dropWork(job);
@@ -29,16 +28,32 @@ export function* workApart(n, f, args, nests) {
   found[1].forEach(line => console.log(line));
   return found[0];
 }
+/**
+ * A work, or a piece of a loop of another one. `_done` gets the value and the lines that it has printed, or nothing if it has to be done here. `_isRaw`: gets
+ * everything as it came, for another worker. `_said` and `_parts`: what is known about its loops when it runs once more, see `inPieces`. `_pieces`: who does
+ * one of them.
+ */
+export const newJob = (n, args, nests, done, isPiece = false, isRaw = false) => {
+  const long = [], short = args.map((x, i) => takeLong(x, nests, long, [i]));
+  return {
+    _n: n, _args: short, _long: long, _nests: nests, _done: done, _lists: [], _over: false, _isPiece: isPiece, _isRaw: isRaw, _said: [], _parts: [],
+    _pieces: undefined,
+  };
+};
+/** How many workers there may be. */
+export const mostWorkers = () => Math.min(Math.max((navigator.hardwareConcurrency || 4) - 1, 2), 8);
 /** Gives works that wait to workers, the first ones first. */
 export const hire = () => {
   const { _all: all, _waiting: waiting } = crew;
+  // Whole works come before pieces of others.
+  waiting.sort((a, b) => a._isPiece - b._isPiece);
   while (waiting.length) {
     let own;
     if (!crew._off) {
       const free = all.filter(own => !own._job), lists = waiting[0]._long;
       // One that has the lists already.
       own = free.find(own => lists.every(([, list]) => own._has.has(crew._ids.get(list)))) || free[0];
-      if (!own && all.length >= Math.min(Math.max((navigator.hardwareConcurrency || 4) - 1, 2), 8)) {
+      if (!own && all.length >= mostWorkers()) {
         // Nobody waits for what this one does.
         own = all.find(own => own._job._over);
         if (!own) return;
@@ -72,11 +87,15 @@ export const newWorker = () => {
     // What was on the way when the worker was ended.
     else if (!job) return;
     // A piece of a long list.
-    else if (data.length === 2) job._lists[data[1]] = grown(job._lists[data[1]], data[0]);
+    else if (data.length === 2) job._isRaw ? (job._lists[data[1]] ||= []).push(data[0]) : job._lists[data[1]] = grown(job._lists[data[1]], data[0]);
     else {
+      const isCut = data && data.length > 3;
+      if (isCut) splitWork(job, data);
       release(own);
-      data && data[2].forEach((path, i) => putBack(data[0], path, job._lists[i]));
-      job._done(data && [data[0][0], data[1]]);
+      if (isCut) return;
+      if (!data || job._isRaw) return job._done(data && [...data, job._lists]);
+      data[2].forEach((path, i) => putBack(data[0], path, job._lists[i]));
+      job._done([data[0][0], data[1]]);
     }
   };
   own._worker.onerror = e => { e.preventDefault(), fail() };
@@ -108,8 +127,19 @@ export const give = async (own, job) => {
         }
       }
     }
+    let start = performance.now();
+    for (const n in job._parts) for (const [i, part] of job._parts[n].entries()) {
+      own._worker.postMessage([n, i, part]);
+      if (performance.now() - start > 4) {
+        await new Promise(done => setTimeout(done));
+        if (own._job !== job) return;
+        start = performance.now();
+      }
+    }
     if (job._nests) loosen(job._args);
-    job._over ? release(own) : own._worker.postMessage([job._n, job._args, lists, job._nests]);
+    // Those that do nothing else can do pieces.
+    const free = job._isPiece ? 1 : mostWorkers() + 1 - crew._all.filter(own => own._job).length;
+    job._over ? release(own) : own._worker.postMessage([job._n, job._args, lists, job._nests, free, job._said]);
   } catch {
     // Something in it can't be copied, such as a value that is a thousand times in itself.
     if (own._job === job) end(own);
@@ -137,7 +167,48 @@ export const dropWork = job => {
   const i = crew._waiting.indexOf(job);
   job._over = true;
   if (i >= 0) crew._waiting.splice(i, 1);
+  else if (job._pieces) job._pieces.forEach(dropWork);
   else setTimeout(() => crew._all.forEach(own => own._job === job && end(own)), 1000);
+};
+
+/**
+ * A worker has left a work at a loop that others can do with it. The pieces of a list that all have the same places as the last time, so they are in the workers
+ * already if the list is an old one. If that loop is the whole work, its list is put together here. If not, the work runs once more, and gets it.
+ */
+export const splitWork = (job, [args, lines, paths, n, flags, first, end, said]) => {
+  paths.forEach(([path, id], i) => putBack(args, path, id ? job._long.find(([, list]) => crew._ids.get(list) === id)[1] : job._lists[i]));
+  job._lists = [];
+  const count = Math.min(end - first, mostWorkers() * 4), parts = [], isWhole = flags & 4;
+  let left = count;
+  const done = i => found => {
+    if (job._over || !job._pieces) return;
+    if (!found) {
+      // It stops, or can't run there. The work does it all here.
+      job._pieces.forEach(dropWork);
+      job._pieces = undefined;
+      return job._done();
+    }
+    parts[i] = found;
+    if (--left) return;
+    job._pieces = undefined;
+    if (isWhole) return job._done([joinLists(parts.map(part => part[0])), lines.concat(...parts.map(part => part[1]))]);
+    job._said = said;
+    job._parts[said.length - 1] = parts;
+    said[said.length - 1] = count;
+    crew._waiting.unshift(job);
+    hire();
+  };
+  job._pieces = Array.from({ length: count }, (_, i) => {
+    const [from, to] = [i, i + 1].map(i => first + Math.floor((end - first) * i / count));
+    const values = flags & 2 ? [listPart(args[0], from, to), ...args.slice(1), 0, to - from - 1] : [...args, from, to - 1];
+    return newJob(n, values, flags & 1, done(i), true, !isWhole);
+  });
+  crew._waiting.push(...job._pieces);
+};
+/** A part of a list, which is the same one each time. */
+export const listPart = (list, from, to) => {
+  crew._cuts.has(list) || crew._cuts.set(list, {});
+  return crew._cuts.get(list)[from + '-' + to] ||= list.slice(from, to);
 };
 
 /** Whether a value is a list that goes in pieces, and stays in the worker. */
@@ -214,23 +285,123 @@ export const loosen = value => {
   }
 };
 
+/** Tests cut everything that can be cut. */
+export const CUT_ALL = false;
+/**
+ * What a worker knows about its work. `_isOn`: the next loop can be cut. `_n`: how many loops there were that can be. `_said`: what was decided for each: 0: do it
+ * at once, -1: try, or how many pieces of it others have done. The first `_told` of them are from when the work ran before. `_each`: how long an item takes, in
+ * ms, for each loop of the program. `_parts`: what others have done. `_cut`: why the work was left. `_sent`: long lists that all workers have got.
+ */
+export const cutting = {
+  _isOn: false, _n: 0, _said: [], _told: 0, _many: 1, _start: 0, _each: [], _parts: [], _lines: undefined, _cut: undefined, _sent: new WeakSet,
+};
+/** Whether the loop `f` with so many items is one for `inPieces`. The same work asks the same questions each time it runs. */
+export const mayCut = (f, count) => {
+  const c = cutting;
+  if (!c._isOn) return false;
+  const n = c._n++;
+  if (n < c._told) return c._said[n] !== 0;
+  // Not for ever: all of them are sent.
+  if (n > (CUT_ALL ? 6 : 999)) return c._isOn = false;
+  const may = count > 1 && !(!CUT_ALL && c._each[f] * count < 10);
+  c._said.push(may ? -1 : 0);
+  return may;
+};
+/**
+ * A loop that only makes a list: `work(...args, from, to)` gives the part from one item to another. The first ones are done here, to see how long they take. If
+ * the others are worth it, the work is left, all pieces go to workers, and it runs once more with what they have made. Works are pure, so it comes to the same
+ * place. It is only worth it if it saves more than doing everything before that again. `flags`: 1: there can be collections in collections, 2: `args[0]` is the
+ * list that the loop goes through, 4: the work gives nothing but this list.
+ */
+export const inPieces = (f, flags, first, end, args, work) => {
+  const c = cutting, n = c._n - 1, count = c._said[n], lines = c._lines.length, start = performance.now(), made = [];
+  const call = (from, to) => made.push(work(...args, from, to - 1));
+  if (count > 0) {
+    for (const [value, printed, paths, lists] of c._parts[n].slice(0, count)) {
+      paths.forEach((path, i) => putBack(value, path, lists[i].reduce((list, piece) => grown(list, piece), undefined)));
+      made.push(value[0]);
+      printed.forEach(line => c._lines.push(line));
+    }
+    return joinLists(made);
+  }
+  // Loops inside of this one aren't cut.
+  c._isOn = false;
+  if (n < c._told) call(first, end);
+  else {
+    let at = first, time = 0;
+    for (let step = 1; !CUT_ALL && at < end && time < 4; step *= 2) {
+      call(at, at = Math.min(at + step, end));
+      time = performance.now() - start;
+    }
+    const each = c._each[f] = time / (at - first), left = (end - at) * (each || 1), some = made.length && made.at(-1)[0];
+    if (at < end) {
+      // What it takes to send lists, by what is in them.
+      const price = x => typeof x === 'object' ? 1e-3 : 2e-5, lists = [];
+      let more = 5 - left * (1 - 1 / c._many) + performance.now() - c._start;
+      if (more < 0) {
+        args.forEach((x, i) => takeLong(x, true, lists, [i]));
+        for (const [path, list] of lists) if (!c._sent.has(list)) more += price(list[0]) * list.length * (flags & 2 && path.length < 2 && !path[0] ? 1 : c._many - 1);
+        if (!(flags & 4)) more += (end - first) * price(some) * 2;
+      }
+      if (CUT_ALL || more < 0) {
+        lists.forEach(([, list]) => c._sent.add(list));
+        c._lines.length = lines;
+        c._cut = [f, flags, first, end, args];
+        throw c;
+      }
+      call(at, end);
+    }
+  }
+  c._isOn = true;
+  return joinLists(made);
+};
+/** Lists as one. */
+export const joinLists = lists => {
+  if (lists.length < 2) return lists[0];
+  if (!(lists[0] instanceof Uint8Array)) return [].concat(...lists);
+  const all = new Uint8Array(lists.reduce((sum, list) => sum + list.length, 0));
+  let at = 0;
+  for (const list of lists) all.set(list, at), at += list.length;
+  return all;
+};
+
 /** The whole script for workers: does what the page asks for, one work at a time. */
 export const serveWorks = works => {
   // A page that was loaded before the program was replaced has other names for everything.
   if (!WORKS_AT.endsWith(location.search) || !location.search) throw Error('this is another version');
-  const lists = new Map;
-  let lines;
-  console.log = line => { lines.push(line) };
-  onmessage = ({ data: [n, args, long, nests] }) => {
-    if (!args) lists.delete(n);
+  const lists = new Map, c = cutting;
+  console.log = line => { c._lines.push(line) };
+  const send = (values, nests, found) => {
+    found.forEach(([, list], k) => { if (list) for (const _ of pieces(list, nests, piece => postMessage([piece, k], blockOf(piece)))) ; });
+    if (nests) loosen(values);
+  };
+  onmessage = ({ data: [n, args, long, nests, many, said] }) => {
+    if (args === undefined) lists.delete(n);
     else if (!long) lists.set(n, grown(lists.get(n), args));
+    else if (!many) (c._parts[n] ||= [])[args] = long;
     else try {
-      lines = [];
+      const lines = [];
+      Object.assign(c, { _isOn: many > 1, _n: 0, _said: said, _told: said.length, _many: many, _start: performance.now(), _lines: lines, _cut: undefined });
       stopped._by = undefined;
       long.forEach(([path, id]) => putBack(args, path, lists.get(id)));
-      const found = [], value = [takeLong(works[n](...args), nests, found, [0])];
-      found.forEach(([, list], k) => { for (const _ of pieces(list, nests, piece => postMessage([piece, k], blockOf(piece)))) ; });
-      if (nests) loosen(value);
+      const found = [];
+      let value;
+      try {
+        value = works[n](...args);
+      } catch (e) {
+        if (!c._cut) throw e;
+        const [f, flags, first, end, values] = c._cut, short = values.map((x, i) => takeLong(x, flags & 1, found, [i]));
+        // The page has those that came from there.
+        const paths = found.map(part => {
+          const known = long.find(([, id]) => lists.get(id) === part[1]);
+          if (known) part[1] = undefined;
+          return [part[0], known?.[1]];
+        });
+        send(short, flags & 1, found);
+        return postMessage([short, lines, paths, f, flags, first, end, said]);
+      }
+      value = [takeLong(value, nests, found, [0])];
+      send(value, nests, found);
       postMessage([value, lines, found.map(([path]) => path)]);
     } catch {
       postMessage(0);

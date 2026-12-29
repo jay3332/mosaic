@@ -39,6 +39,8 @@ pub enum Workers {
     Long,
     /// Those that need nothing of the page, however short they are. For tests.
     Always,
+    /// The same, and each loop is cut into pieces that can be, however short it is.
+    Cut,
 }
 
 /// How much of the way things look is given up for smaller output, by `docs/design/web.md`.
@@ -254,6 +256,7 @@ pub(crate) fn generated<T>(
     if options.entry == Entry::App {
         program = with_main(program);
     }
+    let program = apart::cut(program, options);
     let facts = Facts::of(&program, options);
     let mut g = Gen::new(&facts, options);
     g.sources = sources;

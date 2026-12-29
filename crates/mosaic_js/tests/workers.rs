@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use common::interp::{Random, is_data};
@@ -12,23 +13,21 @@ use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_ir::{Expr, ExprKind, Func, FuncBody, FuncId, Program, Ty, TyId};
-use mosaic_js::code::{Facts, Gen};
+use mosaic_js::code::{Facts, Gen, cut};
 use mosaic_js::js::tree::{Expr as E, Func as F, Item};
 use mosaic_js::{Entry, Options, Workers, files_of_script, generate};
 
 const CASES: &str = include_str!("programs/workers.mos");
+const PIECES: &str = include_str!("programs/pieces.mos");
 /// The cases of native programs, whose threads do the same.
 const THREADS: &str = include_str!("../../mosaic_c/tests/threads.mos");
 
-fn options(is_dev: bool, workers: bool) -> Options {
+fn options(is_dev: bool, workers: Workers) -> Options {
     let options = match is_dev {
         true => Options::dev(Default::default()),
         false => Options::release(Default::default()),
     };
-    Options {
-        workers: workers_if(workers),
-        ..options
-    }
+    Options { workers, ..options }
 }
 
 fn workers_if(wanted: bool) -> Workers {
@@ -74,10 +73,10 @@ fn cases(program: &Program) -> Vec<FuncId> {
 }
 
 /// Writes a module that can start and cancel each of these functions.
-fn build(name: &str, source: &str, is_dev: bool, workers: bool) -> (PathBuf, usize) {
-    let program = compile(source, is_dev);
-    let cases = cases(&program);
+fn build(name: &str, source: &str, is_dev: bool, workers: Workers) -> (PathBuf, usize) {
     let options = options(is_dev, workers);
+    let program = cut(Cow::Owned(compile(source, is_dev)), &options);
+    let cases = cases(&program);
     let facts = Facts::of(&program, &options);
     let mut g = Gen::new(&facts, &options);
     let runs = cases.iter().map(|id| {
@@ -102,7 +101,11 @@ fn build(name: &str, source: &str, is_dev: bool, workers: bool) -> (PathBuf, usi
         });
     }
     let script = g.script().unwrap_or_else(|missing| panic!("{missing:?}"));
-    let place = if workers { "apart" } else { "here" };
+    let place = match workers {
+        Workers::Never => "here",
+        Workers::Cut => "cut",
+        _ => "apart",
+    };
     let kind = if is_dev { "dev" } else { "release" };
     let folder = common::folder(&format!("workers_{name}_{kind}_{place}"));
     for file in files_of_script(&script, &options) {
@@ -155,33 +158,35 @@ fn run_with(folder: &Path, how: &str, cases: &[usize], times: [u32; 2]) -> Vec<R
     ran.collect()
 }
 
-/// Runs all cases in the page and in workers, and says what is different.
-fn compare(name: &str, source: &str) -> Vec<Vec<Ran>> {
-    let both = [true, false].map(|is_dev| {
-        let (here, count) = build(name, source, is_dev, false);
-        let (apart, _) = build(name, source, is_dev, true);
-        let all: Vec<usize> = (0..count).collect();
-        assert!(count > 5 && !here.join("work.js").exists() && apart.join("work.js").exists());
-        let right = run(&here, "right", &all);
-        let ran = run(&apart, "right", &all);
-        assert_eq!(ran.len(), count, "{name}");
-        for (i, (ran, right)) in ran.iter().zip(&right).enumerate() {
-            let what = |ran: &Ran| (ran.printed.clone(), ran.end.clone());
-            assert_eq!(what(ran), what(right), "{name}, case{i}, dev: {is_dev}");
-            assert!(ran.count("works") > 0, "case{i} runs in the page: {ran:?}");
-            assert_eq!(right.count("made"), 0);
-            // It would run in the page, so nobody would see it otherwise.
-            let has_failed = ran.count("failed") > 0;
-            assert_eq!(has_failed, ran.end != "ends", "{name}, case{i}: {ran:?}");
-        }
-        ran
-    });
-    both.to_vec()
+/// What each case does with these workers, after it was compared with the same in the page.
+fn compared(name: &str, source: &str, is_dev: bool, workers: Workers, last: usize) -> Vec<Ran> {
+    let (here, count) = build(name, source, is_dev, Workers::Never);
+    let (apart, _) = build(name, source, is_dev, workers);
+    let all: Vec<usize> = (0..count - last).collect();
+    assert!(count > 5 && !here.join("work.js").exists() && apart.join("work.js").exists());
+    let right = run(&here, "right", &all);
+    let ran = run(&apart, "right", &all);
+    assert_eq!(ran.len(), all.len(), "{name}");
+    for (i, (ran, right)) in ran.iter().zip(&right).enumerate() {
+        let what = |ran: &Ran| (ran.printed.clone(), ran.end.clone());
+        assert_eq!(
+            what(ran),
+            what(right),
+            "{name}, case{i}, dev: {is_dev}, {workers:?}"
+        );
+        assert!(ran.count("works") > 0, "case{i} runs in the page: {ran:?}");
+        assert_eq!(right.count("made"), 0);
+        // It would run in the page, so nobody would see it otherwise.
+        let has_failed = ran.count("failed") > 0;
+        assert_eq!(has_failed, ran.end != "ends", "{name}, case{i}: {ran:?}");
+    }
+    ran
 }
 
 #[test]
 fn works_do_the_same_in_workers() {
-    for ran in compare("cases", CASES) {
+    for is_dev in [true, false] {
+        let ran = compared("cases", CASES, is_dev, Workers::Long, 0);
         // Long lists come in pieces, and go to each worker once.
         assert!(ran[2].count("pieces") > 1 && ran[2].count("back") > 1);
         assert_eq!((ran[3].count("made"), ran[3].count("works")), (1, 12));
@@ -190,9 +195,39 @@ fn works_do_the_same_in_workers() {
     }
 }
 
+/// Works whose loops several workers do together, as it is worth it.
+#[test]
+fn works_in_pieces() {
+    let ran = compared("pieces", PIECES, false, Workers::Long, 1);
+    let cuts: Vec<i64> = ran.iter().map(|ran| ran.count("cuts")).collect();
+    assert!(
+        cuts[..8].iter().all(|cuts| *cuts > 0) && cuts[8] == 0,
+        "{cuts:?}"
+    );
+    // The photo goes to each of four workers once, and its lists of a million numbers aren't sent for each piece.
+    assert!(ran[4].count("made") <= 4, "{:?}", ran[4]);
+    // Before a page is finished, functions are values, which can't go to a worker.
+    compared("pieces", PIECES, true, Workers::Long, 1);
+}
+
+/// Every loop that can be cut is, however short it is.
+#[test]
+fn works_in_the_smallest_pieces() {
+    for (name, source, last) in [
+        ("cases", CASES, 1),
+        ("threads", THREADS, 0),
+        ("pieces", PIECES, 1),
+    ] {
+        let ran = compared(name, source, false, Workers::Cut, last);
+        assert!(ran.iter().any(|ran| ran.count("cuts") > 0), "{name}");
+    }
+}
+
 #[test]
 fn works_of_native_programs() {
-    compare("threads", THREADS);
+    for is_dev in [true, false] {
+        compared("threads", THREADS, is_dev, Workers::Long, 0);
+    }
 }
 
 /// The type of a value that works can get and give, as source. `key` if it is to be one of a map or a set.
@@ -322,7 +357,7 @@ fn values(program: &Program, calls: &[FuncId], is_dev: bool, workers: bool) -> P
         } else {
             Workers::Never
         },
-        ..options(is_dev, false)
+        ..options(is_dev, Workers::Never)
     };
     let facts = Facts::of(program, &options);
     let mut g = Gen::new(&facts, &options);
@@ -381,7 +416,7 @@ fn values(program: &Program, calls: &[FuncId], is_dev: bool, workers: bool) -> P
 #[test]
 fn works_where_no_worker_can_be() {
     for is_dev in [true, false] {
-        let (folder, count) = build("without", CASES, is_dev, true);
+        let (folder, count) = build("without", CASES, is_dev, Workers::Long);
         // The last one takes long.
         let all: Vec<usize> = (0..count - 1).collect();
         let right = run(&folder, "right", &all);
@@ -412,7 +447,7 @@ fn works_where_no_worker_can_be() {
 #[test]
 fn works_that_nobody_waits_for() {
     for is_dev in [true, false] {
-        let (folder, count) = build("cancelled", CASES, is_dev, true);
+        let (folder, count) = build("cancelled", CASES, is_dev, Workers::Long);
         let short: Vec<usize> = (0..count - 1).collect();
         let right = run(&folder, "right", &short);
         for after in [0, 1, 4, 15, 50, 120] {
@@ -429,6 +464,24 @@ fn works_that_nobody_waits_for() {
         let later = &run_with(&folder, "cancelled", &long, [100, 1300])[0];
         assert_eq!((&*later.printed, later.count("there")), ("begins", 0));
     }
+    // All workers that do pieces are gone.
+    let (folder, count) = build("cancelled_pieces", PIECES, false, Workers::Long);
+    let short: Vec<usize> = (0..count - 1).collect();
+    let right = run(&folder, "right", &short);
+    for after in [5, 40, 100, 250] {
+        let ran = run_with(&folder, "cancelled", &short, [after, 30]);
+        for (i, (ran, right)) in ran.iter().zip(&right).enumerate() {
+            let is_same = right.printed.starts_with(&ran.printed);
+            assert!(is_same, "case{i} after {after} ms: {ran:?}");
+        }
+    }
+    let soon = &run_with(&folder, "cancelled", &[count - 1], [600, 300])[0];
+    assert!(
+        soon.printed == "begins" && soon.count("there") > 2,
+        "{soon:?}"
+    );
+    let later = &run_with(&folder, "cancelled", &[count - 1], [600, 1500])[0];
+    assert_eq!((&*later.printed, later.count("there")), ("begins", 0));
 }
 
 /// A whole page: in a browser, under several addresses and policies, and where there can't be workers.
