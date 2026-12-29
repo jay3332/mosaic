@@ -1,7 +1,7 @@
 # The switch to the small prelude
 
-Status: repaired after the first run of tests; the second one waits in the queue
-Updated: 2026-12-29 16:49 UTC
+Status: the tests of four crates have run, and what they found is repaired; waits for the other branches of this wave
+Updated: 2026-12-29 19:59 UTC
 Paths: `crates/mosaic_check/src/{names,imports,private,tokens,candidates}.rs`, `crates/mosaic_check/src/{library,themes,codes}`, `crates/mosaic_package`, `crates/mosaic_bind/src/write.rs`, `std`, `spec/src/chapters/{07,08,10,20}-*.typ`, `docs/guide`, `docs/design`, `site`, `skills`, `editors/agents`, and the programs of all tests
 
 By the ninth machine. Step 3 of `docs/work/small-prelude.md`: a file without imports knows the 59 names of the prelude (58 of the plan and `TextPart`) and nothing else, for everybody and without a variable.
@@ -56,18 +56,20 @@ Only tests can make the rest: `lowered.txt`, whose programs have their imports n
 - `mosaic test` passes for the files in `crates/mosaic_interp/tests/library` but `private_user.mos`, which needs its second file.
 - The programs that came with the last merges were checked with it as well. It doesn't know `UnsavedChanges`, so the programs with that (chapter 12 of the guide, the preview, the gallery) wait for a newer command.
 
-**Try 52463478368** (`5d907f4b5`): everything compiles, `clippy` and the format are fine, and all tests of `mosaic_bind` and `mosaic_package` pass. In `mosaic_check` and `mosaic_lsp` 33 tests failed. Repaired since, and not run yet:
+**Try 52463478368** (`5d907f4b5`): everything compiles, `clippy` and the format are fine, and all tests of `mosaic_bind` and `mosaic_package` pass. In `mosaic_check` and `mosaic_lsp` 33 tests failed. In the next run 31 of them pass, and `themes_extend_each_other` and `views_get_containers_and_lose_them` fail again.
 
-- `Color.rgb(…)` becomes `rgb(…)` together with its import, and so does a color that stood in quotes.
-- An editor shows the colors of tokens again, offers `Button` and `TextField` among the usual views and `TestClock` in tests, lists an imported name once, and puts the word that is typed first.
-- The language server takes `Base` for a project without an app, and `Plain` for an app without a theme.
-- Tests that expected `Base` around an app without a theme, or whose programs lacked an import.
+**Try 52597257806** (`bff8cc875`, with `update=true`): `clippy` and the format are fine, and all tests of `mosaic_check` and `mosaic_bind` pass. In `mosaic_interp` five failed, in `mosaic_lsp` two. Repaired since, and not run yet:
+
+- The editor knew no color that is made with `rgb(…)` in a theme: `Plain` stands in the file with the declaration of `rgb`, which hid the one that the editor works out itself.
+- The six others are the tests' own: one expected `Base` around a program without an app, one looked for a word that is in an import now, one had an import of its own file, and three make their program by hand, where `Base` isn't there.
+
+The run wrote four expected texts, which were read: five fixes bring the import of `rgb` or `oklch`, and `lowered.txt` loses three lines with imports that stood among the expected ones.
 
 **Not run:** the tests of all other crates.
 
 **To run:**
 
-1. `mosaic_check`, `mosaic_lsp`, `mosaic_bind`, `mosaic_interp` with `update=true`: waits in the queue
+1. `mosaic_interp` and `mosaic_lsp` for the seven repairs, and `mosaic_check` again after the last merge
 2. `mosaic_js`, `mosaic_c` with `update=true`: generated code
 3. `mosaic_tools`, `mosaic_cli` with `update=true`: `docs`, `new`, `why`, `diff`
 4. `mosaic_prove`, `mosaic_play`, `mosaic_fuzz` with the rules about mistakes, `mosaic_syntax`, `mosaic_ir`
