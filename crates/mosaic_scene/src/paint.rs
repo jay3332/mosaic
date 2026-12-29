@@ -431,10 +431,60 @@ impl Walk<'_> {
             }
         };
         let cut = (text.overflow == Overflow::Clip).then_some(inside);
+        self.behind_spans(node, text, at, cut);
         if text.selected.0 < text.selected.1 {
             edit::paint_selected(self, node, text, at, cut);
         }
         self.block(&text.block, node, at, cut, ink);
+    }
+
+    /// Paints the backgrounds of spans, for each line by itself. They are as high as the letters of the font of the span, whatever the line is.
+    fn behind_spans(&mut self, node: &Node, text: &TextNode, at: Place, cut: Option<IRect>) {
+        let geometry = self.geometry;
+        let look = |ix: &u32| geometry.look(*ix, When::Now);
+        let spans = node.children.for_layout().iter();
+        let spans = spans.filter(|&&ix| geometry.nodes[ix].kind == NodeKind::Span);
+        let spans: Vec<u32> = spans.copied().collect();
+        let is_plain = spans.iter().all(|ix| look(ix).background.is_clear());
+        if is_plain || self.instead.is_some() {
+            return;
+        }
+        let s = geometry.scale;
+        let [_, right, _, left] = geometry.insets(node);
+        let width = node.full_rect().width;
+        text.block.settle(self.fonts, width - left - right);
+        let limits = cut.unwrap_or_else(|| {
+            let [left, top, right, bottom] = text.block.extent().map(|v| v * s);
+            at.edges(left, top, right, bottom)
+        });
+        let paragraph = text.block.paragraph.borrow();
+        for line in 0..paragraph.lines().len() {
+            for (span, x, width, baseline) in paragraph.stretches(line) {
+                let Some(ix) = spans.get(span) else {
+                    continue;
+                };
+                let (inner, look) = (&geometry.nodes[*ix], look(ix));
+                if look.background.is_clear() || width <= 0.0 {
+                    continue;
+                }
+                let style = &inner.inherited.text;
+                let font = self.fonts.find(style);
+                let letters = self.fonts.font(font).metrics(style.size);
+                let (top, bottom) = (baseline - letters.ascent, baseline + letters.descent);
+                let edges = at.edges(x * s, top * s, (x + width) * s, bottom * s);
+                let is_whole = edges.intersect(&limits) == edges;
+                if !is_whole {
+                    self.painter.save();
+                    self.painter.clip_rrect(&to_px(limits).into());
+                }
+                let shape = geometry.shape(look, inner.is_rtl(), edges);
+                let filler = self.filler;
+                filler.fill(self.painter, &look.background, &shape, &to_px(edges));
+                if !is_whole {
+                    self.painter.restore();
+                }
+            }
+        }
     }
 
     /// Paints a paragraph. `cut` is what cuts it, if something does.
