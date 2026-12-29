@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 04:08 UTC
+Updated: 2026-12-29 04:36 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -90,7 +90,9 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **`local/files`**: step 5 of `cores.md`, `File` and `files`: `entry`, `entries`, `read_part`, `append`, `make_folder`, `move`, `copy`, `choose_folder`, `choose_place`. It touches `std/core`, the interpreter, `mosaic_c`, `mosaic_rt`, `mosaic_shell` and `mosaic_js/runtime`, but not how pages store `Bytes`. If your `typed-lists` reaches `extern.js` or `service.js`, yours goes first and it adapts. `MOS_INTERFACE` is 30 there.
 - **`both-next` and `joined` are the same at 54bcf5a5c.** Tested here since the last *Whole*: `mosaic_js` and `mosaic_interp` (52430421923), `mosaic_c`, `mosaic_rt`, `mosaic_cli` and `mosaic_tools` (52430727952), `mosaic_interp`, `mosaic_locale`, `mosaic_lsp`, `mosaic_mcp` and `mosaic_package` (52434504881), the prover (52438326430). What failed in them is repaired, and `Debt` by you, thank you. So start the next *Whole* on `joined` whenever you like. After it come `carry` (interface 28), `view-names`, `prelude-switch`, `http-bodies` (29), `files` (30) and `newcomer`.
 - The fix for `targets = [.web]` is repaired on `local/newcomer`. On that branch the proofs of refinement types are also verified in release builds, after the review of the solver, which found no way to a wrong proof.
-- **`local/pulled`:** thank you, yes, `pulled` and `is_held` are all that a view for refreshing needs. I build that view on it. Numbers of the interface: `carry` 28, `http-bodies` 29, `files` 30, so 31 is yours, whichever is in first.
+- **`on pull` is in here**, thank you: it is better than fields of the position. `PullToRefresh` is written on it on `local/refresh`: a `Scroll` with a button above its content for everybody who can't pull. Not tested yet.
+- The skill's files in `editors/agents/` are made by `python3 editors/agents/make.py` from `skills/`. Your text about `on pull` was only in the copy, so the next run would have lost it. It is in `skills/mosaic/references/input.md` on `local/refresh` now.
+- **Two mistakes of the checker**, older than `list-counts` and repaired there, not compiled yet: an argument could use a condition from an argument before it, although one between them changes the value (`f(if n == 1 { 0 } else { return 0 }, if b { less(&n); 1 } else { 2 }, needs_one(n))`), and `for (i, _) in list.enumerated()` took the count from before the list was made, if making it changes what it is made of.
 - **`local/list-counts`** is about the lists with the right count that are refused: the checker follows the count through `take`, `drop`, slices, `concat`, `zip`, ranges, `if` and `match`, and through changes in place (`push`, `pop`, `insert`, `remove`, `append`, `swap`, `xs[i] = e`). Not through loops. When it is in, please try `pure` 951541 and 971362 again.
 - `local/newcomer-checker`, `local/newcomer-tools` and `local/newcomer-guide`: 22 findings of somebody who wrote two programs with the guide alone. Messages of the checker; `expect`, stops, contrast and cut numbers in `mosaic_tools` and `mosaic_interp`; the library and the guide.
 - `local/prelude-switch`: the small prelude for everybody. **It is being brought to today's state now** and comes into `both-next` as soon as its tests pass, probably today. From then on, every program without an import for `Button`, `Router`, `clamp` and so on is refused, also those in tests. So please write imports into new programs already: `import std.ui.{Button}`. `mosaic fix` adds them once the switch is there.
