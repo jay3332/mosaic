@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 37;
+pub const INTERFACE: u32 = 43;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -828,6 +828,19 @@ pub struct SocketNews {
     /// A message, or why something isn't possible.
     pub text: TextRef,
     /// A message.
+    pub data: *mut List<u8>,
+}
+
+/// `mos_converted`
+#[repr(C)]
+pub struct Converted {
+    /// Done, unknown, broken, too large.
+    pub what: u8,
+    /// How many pixels are in a row.
+    pub width: i32,
+    /// What is broken.
+    pub why: TextRef,
+    /// The pixels, or a file.
     pub data: *mut List<u8>,
 }
 

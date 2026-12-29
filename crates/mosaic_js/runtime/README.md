@@ -604,6 +604,7 @@ n0._motion = settle;                               // animate
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
 | `image.bytes` | `imageFrom(bytes)`, an address that begins with `data:` |
+| `image.decode`, `Pixels.png` | `yield* decodePicture(file, maxSide, maxPixels)`, `yield* encodePicture(pixels, width)`: the library's `Converted`. The browser decodes the first, and the second is made here. Both go on in pieces, with room for frames in between |
 | `image.pixels`, `image.values` | `pixelsOf(bytes, width)`, `valuesOf(numbers, width)`: an object, which as a text is an address of its own. Only in a program that uses these, pictures are compared with `samePicture`, are keys by `keyOfPicture`, and `showPicture(n0, picture, label)` sets the source and label of an `Image` in the same frame |
 | `image.at`, `image.value`, `layer.at` | `pictureAt pictureValue layerAt`, only inside of `pixel` |
 | `live` on something that appears | `announce(node, assertive)` |

@@ -164,6 +164,13 @@ fn answers_can_be_read_again() {
         Answer::Socket(SocketNews::Text(text("a"))),
         Answer::Socket(SocketNews::Bytes(vec![0, 200])),
         Answer::Socket(SocketNews::Closed(1001, "a".into())),
+        Answer::Converted(Ok(Converted {
+            width: 1,
+            data: vec![0, 200, 7, 255],
+        })),
+        Answer::Converted(Err(PictureFailure::Unknown)),
+        Answer::Converted(Err(PictureFailure::TooLarge)),
+        Answer::Converted(Err(PictureFailure::Broken("why".into()))),
         Answer::Text(None),
         Answer::Text(Some(text("a"))),
         Answer::Foreign(Ok(Value::some(Value::Int(i64::MIN)))),

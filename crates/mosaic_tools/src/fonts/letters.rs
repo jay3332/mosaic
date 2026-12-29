@@ -167,7 +167,9 @@ fn gives(name: &str) -> Option<Gives> {
         | "duration_text" | "list_text" | "locale_name" | "moment_text" | "money_text"
         | "month_text" | "number_text" | "percent_text" | "time_text" | "times_text"
         | "unit_text" | "weekday_text" => Gives::Language,
-        "next_turn"
+        "decode_picture"
+        | "encode_picture"
+        | "next_turn"
         | "until_holds"
         | "first_of"
         | "func.once"

@@ -395,6 +395,8 @@ mod tests {
                     "first_of",
                     "until_holds",
                     "next_turn",
+                    "decode_picture",
+                    "encode_picture",
                     "in_background",
                     "claim",
                 ]

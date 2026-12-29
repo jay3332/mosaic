@@ -1009,4 +1009,129 @@ export extend image {
   /// The number at a place of a picture made with [values], read in the same way as [at]. For other pictures it is how much
   /// red there is, from 0 to 1, which for a gray is how light it is.
   intrinsic func value(x: float, y: float, smooth: bool = true) -> float32
+  /// The size and the pixels of a picture in a file, to change them, or to know whether it is one. To only show a file, `Image(image.bytes(data))` is
+  /// enough.
+  ///
+  /// ```mosaic
+  /// match await image.decode(await files.read_bytes(path)?) {
+  ///   case ok(photo) => note = "${photo.width} × ${photo.height}"
+  ///   case error(e) => note = e.message
+  /// }
+  /// ```
+  ///
+  /// It reads PNG, JPEG, WebP, GIF and SVG, the same on every system. A photo is upright however the camera was held, and `width` and `height` are
+  /// those of the upright one. Colors are converted to sRGB. An animation gives its first picture. An SVG gets the size that it says, or 300 × 150
+  /// without one, and nothing is loaded that it refers to.
+  ///
+  /// With `max_side`, a larger picture is made smaller until neither side is longer, which also needs less memory. A file with more than `max_pixels`
+  /// is `.too_large`. That is looked up in its head, so before any of it is decoded and before it is made smaller. Four bytes for each of the usual
+  /// 67 million are 256 MB. More than 536 million aren't possible.
+  ///
+  /// The program goes on meanwhile. In a page the browser decodes, which can make small differences: it may show the part that is there of a JPEG
+  /// whose end is missing, which is `.broken` elsewhere, and it draws the texts in an SVG. Some browsers change pixels a little against tracking,
+  /// Safari in private windows for example.
+  async static func decode(
+    data: Bytes,
+    max_side: int? = none,
+    max_pixels: int = 67_108_864,
+  ) -> Result<Pixels, ImageError> needs {} {
+    let side = if let side = max_side { max(side, 1) } else { 0 }
+    let made = await decode_picture(data, side, max_pixels.clamp(0, 536_870_911))
+    return match made.what {
+      case done => .ok(Pixels(made.width, made.data))
+      case _ => .error(problem_of(made, data))
+    }
+  }
+}
+
+/// The pixels of a picture, for programs that read and change them. [image.decode] gives those of a file.
+export struct Pixels {
+  /// How many are in a row.
+  width: int
+  /// Four bytes for each, which are red, green, blue and alpha, row by row from the top, as [image.pixels] takes them. A color doesn't depend on its
+  /// alpha, but where a pixel of a file is nearly clear, its color is only roughly what the file has.
+  data: Bytes
+
+  /// How many rows there are.
+  computed height: int = data.count / 4 / max(width, 1)
+  /// What `Image` and `draw` show.
+  computed picture: image = image.pixels(data, width: width)
+
+  /// A PNG file with exactly these pixels. It is `.broken` if they aren't whole rows, or none.
+  async func png() -> Result<Bytes, ImageError> needs {} {
+    let made = await encode_picture(data, width)
+    return match made.what {
+      case done => .ok(made.data)
+      case _ => .error(problem_of(made, []))
+    }
+  }
+}
+
+/// Why there are no pixels, or no file.
+export enum ImageError {
+  /// No picture that can be read. If it is of another well-known kind, this is its name, such as `"HEIC"`, which many phones make, or `"AVIF"`.
+  case unknown(format: string?)
+  /// The file is damaged, or needs something that isn't there.
+  case broken(why: string)
+  /// It has more than `max_pixels`, or there isn't enough memory.
+  case too_large
+
+  /// For people.
+  computed message: Words = match self {
+    case unknown(format) => if let name = format {
+      "Pictures of the kind $name can't be read"
+    } else {
+      "This isn't a picture that can be read"
+    }
+    case broken(_) => "The picture is damaged"
+    case too_large => "The picture is too large"
+  }
+}
+
+/// What became of a picture. (abi)
+enum Outcome {
+  case done
+  case unknown
+  /// `why` says more.
+  case broken
+  case too_large
+}
+
+/// (abi)
+struct Converted {
+  what: Outcome
+  width: int
+  why: string
+  data: Bytes
+}
+
+/// `max_side` is 0 if any is right.
+async intrinsic func decode_picture(data: Bytes, max_side: int, max_pixels: int) -> Converted needs {}
+
+/// Gives a PNG file.
+async intrinsic func encode_picture(data: Bytes, width: int) -> Converted needs {}
+
+func problem_of(made: Converted, file: Bytes) -> ImageError = match made.what {
+  case unknown => .unknown(format_of(file))
+  case too_large => .too_large
+  case _ => .broken(made.why)
+}
+
+/// The name of a kind of picture that isn't read here.
+func format_of(file: Bytes) -> string? {
+  let has = (word: string, at: int) => file.slice(at, at + word.count) == word.to_bytes()
+  if has("ftyp", 4) {
+    // The main kind, and others that it is too.
+    for at in [8, 16, 20, 24, 28] {
+      if has("hei", at) || has("hev", at) { return "HEIC" }
+      if has("avi", at) { return "AVIF" }
+    }
+  }
+  let start = file.slice(0, 4)
+  if start == [73, 73, 42, 0] || start == [77, 77, 0, 42] { return "TIFF" }
+  if has("BM", 0) && file.slice(6, 10) == [0, 0, 0, 0] { return "BMP" }
+  if has("JXL ", 4) || file.slice(0, 2) == [255, 10] { return "JPEG XL" }
+  if has("8BPS", 0) { return "PSD" }
+  if has("%PDF", 0) { return "PDF" }
+  return none
 }

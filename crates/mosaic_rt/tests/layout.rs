@@ -326,6 +326,15 @@ fn structs_are_the_same_in_c() {
         text,
         data
     );
+    same!(
+        out,
+        abi::Converted,
+        "mos_converted",
+        what,
+        width,
+        why,
+        data
+    );
     same!(out, abi::FileError, "mos_file_error", tag, failed);
     same!(
         out,

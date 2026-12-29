@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 37 // changes whenever something here changes
+#define MOS_INTERFACE 43 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -489,6 +489,16 @@ void mos_socket_send(mos_op *op, int32_t line, mos_str text);                   
 void mos_socket_send_bytes(mos_op *op, int32_t line, mos_bytes data);            // nothing, when it has left
 void mos_socket_close(int32_t line);
 void mos_socket_online(mos_op *op); // nothing, when the network is back
+
+// Pictures as files and as pixels: four bytes each, red, green, blue and alpha, not multiplied.
+typedef struct MOS_ALIASES mos_converted {
+  uint8_t what; // done, unknown, broken, too_large
+  int32_t width;
+  mos_str why;
+  mos_bytes data;
+} mos_converted;
+void mos_picture_decode(mos_op *op, mos_bytes file, int32_t max_side, int32_t max_pixels); // mos_converted: pixels. No limit for the sides is 0
+void mos_picture_encode(mos_op *op, mos_bytes pixels, int32_t width);                      // mos_converted: a PNG file
 
 typedef struct MOS_ALIASES mos_file_error { uint8_t tag; mos_str failed; } mos_file_error; // not_found, denied, failed, already_exists
 typedef struct MOS_ALIASES mos_file_text { uint8_t tag; union { mos_str ok; mos_file_error error; } as; } mos_file_text;
