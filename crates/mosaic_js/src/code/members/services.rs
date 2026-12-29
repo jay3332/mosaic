@@ -1,6 +1,7 @@
 //! Services: their instances, and who gives which.
 
 use mosaic_base::Span;
+use mosaic_ir::outside::FromOutside;
 use mosaic_ir::{CellId, CellKind, CompId, CompKind, Expr, FuncId, ServiceId};
 
 use super::{is_cheap, reads_cells};
