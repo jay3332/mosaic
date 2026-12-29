@@ -237,7 +237,9 @@ test "a component" {
     let trap = stop(0);
     assert_eq!(trap.span().map(text), Some("10 / n"));
     let callers: Vec<&str> = trap.callers().map(text).collect();
-    assert_eq!(callers, ["half(0)", "deep(n - 1)", "deep(9)"]);
+    let (outermost, calls) = callers.split_last().unwrap();
+    assert_eq!(calls, ["half(0)", "deep(n - 1)", "deep(9)"]);
+    assert!(outermost.starts_with("test \"a call\""), "{outermost}");
     // Whose place is asked for: the innermost one that counts.
     let has = |part: &'static str| move |span: Span| text(span).contains(part);
     let places = trap.places(has("deep")).unwrap();

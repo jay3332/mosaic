@@ -1141,7 +1141,9 @@ export component PullToRefresh {
     ) {
       if !hide_button {
         Row(width: .fill, justify: .center, pad: space.xs) {
-          Button(use Quiet, icon: .refresh_cw, busy: busy, on click => refresh()) { label }
+          Button(use Quiet, icon: .refresh_cw, busy: busy, on click => refresh()) {
+            Text(label, max_lines: 2, overflow: .ellipsis)
+          }
         }
       } else if busy {
         Row(width: .fill, justify: .center, pad: space.sm) { Spinner() }
