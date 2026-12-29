@@ -214,8 +214,6 @@ On a phone, `window.visible` becomes false before the system stops your app. So 
 A game or a film also wants the whole screen, and a film that the screen doesn't go dark while nobody touches anything:
 
 ```mosaic
-import std.app.{NotAwake}
-
 export component Film {
   consume window
   state is_playing = false

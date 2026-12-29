@@ -1,6 +1,5 @@
 // Messages at a time: `notifications.schedule` and `withdraw`.
 
-import std.app.{Scheduled}
 
 component Tea {
   consume clock, notifications
