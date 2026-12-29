@@ -378,6 +378,11 @@ serveWorks([work]);
 - There are as many workers as processors but one, at least 2 and at most 8. They begin with the first work that finds none free, and end after 30 s without one.
 - A worker that can't do something says `0`, whatever the reason. Then the work runs in the page, once more, and stops there with the right words at the right place. If a worker never begins (a policy, an old browser, no file), there are none from then on. Nobody is told.
 - A cancelled work that runs may go on for a second, because another worker would need the lists again. Then its worker is ended.
+- **Kernels with `impl gpu`** (`src/card.js`) go to the graphics card, with WebGPU, if the work runs in a worker and that is worth it. `over` is `if (mayCard(count)) result = onCard(kernel, args, count, one)`, or else the loop, and `app.js` only has the loop. `kernel` is a constant with the WGSL of `mosaic_shader`, and functions that write the words of an item and make a value of them.
+- A work can't wait for the card in the middle, so it does what it does for pieces of loops: it is left, and runs once more when the card has made the list. `_made` has all lists so far, and it gets the very same ones, which nobody owns, so nothing is copied. A kernel in a lambda works in the same way.
+- The first items run here, for 4 ms at most, to see how long one takes. The card gets the list if the others would take longer than it does with everything: 150 ms to open it, what the kernel took there the last time (0.1 µs for each item before that is known), and all that the work has done so far, which runs again. So a work with much between its kernels stays here.
+- The card keeps the lists it has sent and got until the work ends, up to 256 MB. All lists of `_made` together have at most 30 million items; what comes after that stays here.
+- An item that stops, no memory, a lost card, no WebGPU: the processor does it. After a card has done something, the loops of that work aren't cut into pieces any more, because other workers would need the same lists.
 
 **Pieces.** Several workers do one long loop together if it only makes a list. The generator writes both ways:
 
