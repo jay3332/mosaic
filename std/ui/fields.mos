@@ -1236,7 +1236,7 @@ export component CodeField {
         focus_ring: .clear,
         text_direction: .left_to_right,
         // All signs of this font are 9.6px wide or a little more. Phones enlarge the page for a smaller one.
-        font: Font("system_mono", size: 16px, tracking: -9px),
+        font: raw Font("system_mono", size: 16px, tracking: -9px),
         fill: true,
         height: 100%,
         on focus => typing = true,
