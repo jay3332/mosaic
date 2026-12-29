@@ -136,6 +136,21 @@ export component App {
     assert_eq!(lines, ["main.mos:3:5", "main.mos:4:18", "main.mos:5:20"]);
 }
 
+/// Keys of one letter are asked about wherever a program has shortcuts, also as commands.
+#[test]
+fn letters_of_commands_are_asked_about() {
+    let asked = |views: &str| {
+        let main = format!(
+            "component App {{\n  let add = Command(\"Add\", keys: Shortcut.types(\"a\"), run: () => print(\"add\"))\n  {views}\n}}\n"
+        );
+        let workspace = open(&main);
+        outcome(&audit(&workspace, "", false).unwrap(), "2.1.4")
+    };
+    assert_eq!(asked("Text(add.title)"), Outcome::Absent);
+    assert_eq!(asked("Button(command: add)"), Outcome::Open);
+    assert_eq!(asked("Column(commands: [add]) { \"a\" }"), Outcome::Open);
+}
+
 #[test]
 fn what_is_wrong_says_where() {
     let faint = "\

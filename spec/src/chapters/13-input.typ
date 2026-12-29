@@ -405,7 +405,7 @@ A `Shortcut` says which keys are meant: a `text` or a key with a name (`named`),
 - `s.named` is `.character`, `k.base` isn't `s.text`, and `k.text` is. So a sign is found on every keyboard, whatever has to be held to type it.
 - Otherwise `k.modifiers` has `shift` and `alt` as `s` has them, and `k.base` is `s.text` if `s.named` is `.character`.
 
-`s.label()` is how the system writes it. On `macos` and `ios` that is `⌥`, `⇧` and `⌘`, those that are held in this order, and the key, with nothing between them. Elsewhere it is `Ctrl`, `Alt` and `Shift` and the key, with `+` between them. A letter is written large.
+`s.label()` is how the system writes it. On `macos` and `ios`, and on a page in a browser on Apple's systems, that is `⌥`, `⇧` and `⌘`, those that are held in this order, and the key, with nothing between them. Elsewhere it is `Ctrl`, `Alt` and `Shift` and the key, with `+` between them. A letter is written large.
 
 #error-rule("shortcut.text")[The text in `Shortcut("s")` or `Shortcut.types("s")` is written out and isn't one small letter, one digit or one sign.]
 
@@ -418,20 +418,20 @@ A `Command` is something that a program can do: its `title`, `icon`, `keys` and 
 `command: c`, with a `Command?`, makes the view the control for this command. If it is `none`, this is as if it weren't written, but the view stays a control. Otherwise:
 
 - A click runs the command, and then the handler for `click`, if there is one. If the command changes while the view is pressed, the one that is there at the end runs.
-- The view is `disabled` if the command is, or if its argument `disabled` is `true`. With `none`, it is so if there is neither an argument `disabled` nor a handler for `click`.
+- The view is `disabled` if the command is, or if its argument `disabled` is `true`. With `none`, it is so if there is neither an argument `disabled` nor a handler for `click`. That also holds for a use of a component with a property `command` whose `click` has to be handled if nothing else is given, such as `Button(command: c)`, unless it has an address.
 - Its keys are heard as with `commands: [c]`.
-- A press on the view leaves the focus where it is if a `TextInput` has it, also if the view is `disabled`. What an input method composes there is written first, as if the focus had moved.
+- A press on the view leaves the focus where it is if a `TextInput` has it, also if the view is `disabled`. What an input method composes there is written first, and the field stores what was typed, as described below.
 - Assistive technology says the first of its `keys`.
 
-For a use of a component, the two arguments belong to its outermost view, as a handler does. If the component has a property `command`, the argument is that property. `Button`, `IconButton` and `MenuItem` have one, give it to their view, and take from it what isn't given: the text or the `label`, the icon (not `Button`), and the keys that are shown (`MenuItem`).
+For a use of a component, the two arguments belong to its outermost view, as a handler does. If the component has a property `command`, the argument is that property. `Button`, `IconButton` and `MenuItem` have one, give it to their view, and take from it what isn't given: the text or the `label`, the icon (not `Button`), and the keys that are shown (`MenuItem`, and `IconButton` in its tooltip).
 
 A property of a component whose default value reads its own property `command` has to be given in a use that has no argument `command`.
 
-*Who hears a key.* A key comes to the commands when nothing before them in the table of #sec("input-key-defaults") has used it. If a `TextInput` has the focus, a key that types something doesn't come to them, and neither does Escape while it closes a layer. A letter that is typed with Alt or AltGr counts as typed if it is another one than `base`.
+*Who hears a key.* A key comes to the commands when nothing before them in the table of #sec("input-key-defaults") has used it. If a `TextInput` has the focus, a key that types something doesn't come to them, and neither does Escape while it closes a layer. Letters and signs with Option on Apple's systems and with AltGr on others count as typed. With Alt on others they don't, because Alt types nothing there.
 
 A view with commands is asked if
 
-- it isn't on its way out, and neither behind a modal layer nor in something `disabled` or `inert`. It isn't `disabled` itself either, after all styles, unless its `command` is. Then only this command is looked at, and not its `commands`,
+- it isn't on its way out, not hidden by a `layout`, and neither behind a modal layer nor in something `disabled` or `inert`. It isn't `disabled` itself either, after all styles, unless its `command` is. Then only this command is looked at, and not its `commands`,
 - the innermost view around it that can have the focus contains the focus, or there is no such view. Around the content of a layer, only what is in that layer counts.
 
 #note[So a button in a row that can be clicked is heard only while the focus is in this row, though every row has such a button. A button that stands anywhere else is heard wherever the focus is, and also if nothing has it.]
@@ -443,6 +443,15 @@ Go from the view with the focus outward, or if there is none, from the view that
 - Otherwise `run` runs, as a turn, and the handler for `click` doesn't. It can start something that waits.
 
 A command has a key if one of its `keys` and `more_keys` fits it (#sec("input-shortcuts")).
+
+*What was typed is stored first.* Many fields give a value to the program only on `blur`. So if a `TextInput` has the focus, and it or a view around it has a handler for `blur`, this happens before a command runs, at a key that a command has, and at a press on a view with `command` as soon as the press begins:
+
++ The views of the chain of the field get `blur`, from the inside out, and then `focus` in the same order. Those that are strictly around the view with the command get neither, because the focus wouldn't leave them on its way there. The focus itself stays where it is, and `self.focused` stays `true` all the time.
++ The program is brought up to date. Then the command is looked for again, as above. It can be another one, or be `disabled` no longer. If the field has lost the focus by that, the same views as before are asked, in the same order, as far as they are still asked.
+
+If no command has the key any more, nothing happens, and neither the field nor the platform gets it. If the view with the command is `disabled` for another reason than its command, nothing of this happens at a key.
+
+#note[So "Save" by Ctrl+S saves the time that somebody has just typed, as it does when they leave the field first. Only in this case does `blur` come while `self.focused` is `true`. A handler that must know whether the focus is really gone can ask that.]
 
 ```mosaic
 component Inbox {
@@ -469,7 +478,7 @@ component Inbox {
 #error-rule("command.run", severity: "warning")[A handler for `click` only calls the `run` of a command, on a view that has neither of the two arguments. For a use of a component, this holds for the event `click` if the component has a property `command` of the type `Command?`.]
 #error-rule("command.unheard", severity: "warning")[A `let` or a `computed` of a component is a command with keys that can be read in the program, and is only used as the `command` of a `MenuItem`. While the menu is closed, nobody hears them.]
 #error-rule("shortcut.twice")[Two commands that are written in the same list have the same keys, and all of this can be read in the program.]
-#error-rule("shortcut.browser", severity: "warning")[The app names `web` as a target, and a command that a view gets has the shortcut key alone with W, T or N. Or it names `web` or `macos`, and the letter is Q, H or M.]
+#error-rule("shortcut.browser", severity: "warning")[The app names `web` as a target, and the `keys` of a command that a view gets are kept by a browser: the shortcut key with W, T, N, Tab, Page Up, Page Down or F4, the shortcut key and Shift with W, T, N, P, Q or Tab, or Alt with F4. Or it names `web` or `macos`, and they are the shortcut key with Q, H or M. Its `more_keys` don't count.]
 
 === What built-in controls do <input-builtin>
 
@@ -504,7 +513,7 @@ A view can have the focus if it is a control, has `focusable: true` or is what k
 - it isn't on its way out and not hidden by a `layout`,
 - it isn't behind a modal layer. What lies in front of one can have it.
 
-`focused` holds for all of the chain of the view with the focus. When it moves, first those views get `blur` that are only in the old chain, from the inside out, and then those get `focus` that are only in the new chain, from the inside out.
+`focused` holds for all of the chain of the view with the focus. When it moves, first those views get `blur` that are only in the old chain, from the inside out, and then those get `focus` that are only in the new chain, from the inside out. The views around a `TextInput` and itself can also get both without a move, before a command runs, so that they store what was typed (#sec("input-commands")).
 
 #note[So a view around a form gets `focus` once when the user goes into the form, and `blur` once on leaving it, but nothing in between.]
 

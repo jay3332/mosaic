@@ -34,15 +34,20 @@ A constant `none` leaves nothing of this behind. Without such a handler, the sce
 - *`command: none`* on a view without `on click` and without `disabled:` makes it `disabled`, as section 9 says. With one of them it counts alone.
 - *Up to where a row reaches*: the content of a layer belongs to the layer, not to the view that has opened it. Otherwise the commands of a menu would need the focus in its button.
 - *With `command` and `commands` on one view*, `command` comes first.
-- *Letters with Alt or AltGr* are typed if the key gives another character than without. So Alt+S is heard in a field where it writes nothing, and `€` isn't a command.
+- *Letters with Option or AltGr* are typed. Alt on other systems types nothing, so Alt+S is heard in a field on every keyboard, also on one without Latin letters. Pages take Control and Alt with another sign than the key's own for AltGr.
+- *What was typed is stored before a command runs.* If a `TextInput` has the focus, and it or something around it has a handler for `blur`, those hear `blur` and then `focus`, and the focus stays. At a key only if a command has it, for which there is a second event, `HasShortcut`; at a press on the view at once, because that can make the command possible. Views strictly around the view with the command hear nothing, as at a press on a button in the same form. Then the commands are asked again. If none has the key any more, nobody else gets it.
+- *A `disabled:` of its own keeps a key from storing*: such a view isn't asked, so nothing says that a command has the key.
+- *`ChipField`* opens its list on `focus`, and would have opened one again that was closed with Escape. It asks `self.focused` in its `blur` now. That is `true` only when the focus stays.
+- *`Button(command: c)` with `none`* is `disabled` if nothing else is given for `click`: the checker says it in the call, for every component with a property `command` whose `click` has to be handled.
+- *The label on pages* asks the browser for its system (`page_is_on_apple`, a function that only `std/core/commands.mos` has).
 - *Keys that a field in a browser uses itself* (arrows, Backspace, what copies, cuts, pastes and takes back) never come to commands. Ctrl+C does if nothing is chosen.
 - *The press that leaves the focus* does so on a `disabled` view too. What is being composed is written first.
 - *A component with a property `command`* gets the argument there. If the default of another property reads it, as the text of a `Button` does, that one has to be given only where there is no `command`.
 - *`MenuItem`* runs the command before the menu closes, in the same turn.
-- *`shortcut.browser`* is only said if the app names `web` (or `macos`) in `targets`. Without `targets` it would be said in every program.
+- *`shortcut.browser`* knows what Chromium (`kReservedCommandIds`) and Firefox (`reserved` in `browser-sets.inc.xhtml`) keep: the shortcut key with N, T, W, Tab, Page Up, Page Down and F4, with Shift also N, T, W, Tab, P (Firefox) and Q (Firefox), and Alt+F4. It looks at `keys`, not at `more_keys`, so that its advice silences it. It is only said if the app names `web` (or `macos`) in `targets`. Without `targets` it would be said in every program.
 - *Letters that a `Select`, a `Menu` or the years of a calendar search with* are only typed ones now. They took Ctrl+S for an S before, and no command would have heard it.
 - *An `IconButton` whose command has no icon* shows an empty one of the usual size. An `if` around the icon would cost every page with an icon button about 150 bytes.
-- *New messages*: `command.run`, `command.unheard`, `shortcut.twice`, `shortcut.browser`, and the problem `Shortcut` of the scene for two views with the same keys of which only the place in the tree says which one counts.
+- *New messages*: `command.run`, `command.unheard`, `shortcut.twice`, `shortcut.browser`, and the problem `Shortcut` of the scene for two views with the same keys of which only the place in the tree says which one counts. That one compares the commands, which the interpreter tells the scene, and not their labels.
 
 ## Done
 
@@ -54,12 +59,14 @@ A constant `none` leaves nothing of this behind. Without such a handler, the sce
 - `commands` that a use gives a component whose outermost view has a `command` of its own, which it doesn't take as a property: they are heard while that command is `disabled`, too.
 - The prover knows that a command may run while its view is there, but doesn't replay it: it says "it needs the event `shortcut`".
 - `mosaic try` with everything (`explore.rs`) presses the buttons of commands, but not the keys of `commands` that have no button.
+- The runtime of pages looks at the whole document everywhere: `focus.to`, Tab, canvases, and commands too. So those of a program in a shadow root aren't found, and two programs on one page hear each other's. That isn't special to commands, and isn't small.
 - Interfaces that are drawn by a C program (`embed/access.rs`) don't get the keys for assistive technology.
 
 ## Not confirmed
 
 - Whether a browser moves the focus when a `disabled` `<button>` is pressed: some send no `mousedown` there.
 - Input methods and phones: only as tests send them.
+- AltGr as Control and Alt in browsers on Windows: from what the browsers document, not from a keyboard.
 
 ## Questions
 

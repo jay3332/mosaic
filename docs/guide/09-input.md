@@ -271,11 +271,13 @@ export component Note {
 }
 ```
 
-Ctrl+S now works wherever the focus is, also while somebody types in the field. A click on the button leaves the focus there, so one can go on typing. `clear` has no button. `commands: [clear]` lets its keys be heard as long as the view is there.
+Ctrl+S now works wherever the focus is, also while somebody types in the field. A click on the button leaves the focus there, so one can go on typing. A field that stores its text `on blur`, such as a `TimeField`, does that before the command runs: it gets a `blur` and a `focus`, though the focus never leaves it. `clear` has no button. `commands: [clear]` lets its keys be heard as long as the view is there.
 
 A button in a list has the same shortcut in each row. So if the row itself can have the focus, for example because it has an `on click`, only the row with the focus hears the keys. That is how `Shortcut.types("e")` archives the mail that somebody has gone to with the arrows.
 
 `IconButton` and `MenuItem` take a `command` too, and `CommandPalette` a list of them. The entries of a menu are only there while it is open. So give their commands to `commands` as well.
+
+A letter alone, such as `Shortcut.types("e")`, belongs in a row or a list that can have the focus. In `commands` around everything it runs wherever the focus is, and somebody who talks to the computer, or hits a key by mistake, does something without knowing it. For the whole window take `Shortcut("e")`, or let people turn the letters off.
 
 - `k.types("b")` asks for a letter alone, without Command or Control. A handler around a field gets a letter before it is typed. If it answers `true` to `k.types("b")`, nobody can write a "b" in that field. Use a `k.shortcut(…)` there.
 - A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there.

@@ -635,7 +635,7 @@ component Page {
 
 - For a letter and for a named key, Shift has to be as it is written. For a sign it doesn't matter, because on many keyboards one needs Shift to type `?`.
 - `shortcut.fits(k)` asks it. `k.shortcut("z", shift: true)` and `k.types("n")` of [additions 1](additions.md#1-keys) are short for it.
-- `shortcut.label()` gives the text in the way of the system, such as `⇧⌘Z` or `Ctrl+Shift+Z`. `Keys(shortcut: save.keys)` shows it as a key, and nothing for `none`. `label` is written in Mosaic and asks `system.platform()`, so every target has it, and code that shows a shortcut can be tested as on any system with a `system` of its own. In a browser the platform is `web`, which doesn't say whose keyboard it is. Until the runtime tells that, a Mac's browser shows `Ctrl+S` too. `Keys("Esc")` stays for other texts.
+- `shortcut.label()` gives the text in the way of the system, such as `⇧⌘Z` or `Ctrl+Shift+Z`. `Keys(shortcut: save.keys)` shows it as a key, and nothing for `none`. `label` is written in Mosaic and asks `system.platform()`, so every target has it, and code that shows a shortcut can be tested as on any system with a `system` of its own. In a browser the platform is `web`, which doesn't say whose keyboard it is, so a page asks the browser for that. `Keys("Esc")` stays for other texts.
 
 **`Command`** exists in `std/ui/pickers.mos`. It moves to `std/core`, and gets `disabled`, `more_keys` and a `Shortcut` in place of the text.
 
@@ -659,6 +659,7 @@ component Page {
 9. If the one that is found is `disabled`, nothing happens. The next one isn't asked, and the browser doesn't open its own window for Ctrl+S.
 10. A key that is held repeats the command, except plain Enter and Space.
 11. `run` may start something that waits.
+12. If a text field has the focus and it, or something around it, has a handler for `blur`, those hear `blur` and then `focus` before the command runs, and the command is looked for again. Otherwise "Save" would store what a `TimeField` had before. The focus never leaves the field.
 
 ```mosaic
 component Inbox {
@@ -1000,7 +1001,7 @@ Errors, unless it says warning. `mosaic fix` makes those marked *certain*.
 | `caret.selection` | "The caret stands in the texts here, where `selection` says." | leave out `caret` |
 | `shortcut.text` | "A shortcut has one small letter, digit or sign: `Shortcut("s")`." For constants like `"⌘S"`, `"Ctrl+S"`, `"F5"`, `"S"` | *certain*: what it says, `Shortcut("s")`, `Shortcut.key(.f5)` |
 | `shortcut.twice` | "“Save” has these keys already, and comes first." In one list | |
-| `shortcut.browser` (warning) | "In a browser, Ctrl+W closes the tab before the program hears it." For W, T and N with the shortcut key, if the program has the target `web`. On a Mac Q, H and M are said in the same way | |
+| `shortcut.browser` (warning) | "In a browser, Ctrl+W closes the tab before the program hears it." For the `keys` that browsers keep, such as W, T and N with the shortcut key, if the program has the target `web`. On a Mac Q, H and M are said in the same way. Those in `more_keys` don't count, so the keys of another system can be there | |
 | `command.unheard` (warning) | "“Find” is only in a menu, so its keys do nothing while that is closed. Add `commands: [find]` to the view around." | *certain*, on the root view of the component |
 | `type.mismatch` | for `keys: "⌘S"`: "`Shortcut("s")` is shown as ⌘S or Ctrl+S, …". For a text that is none, such as `"Ctrl+Click"`: "other texts at the end of a `MenuItem` are its `detail`" | *certain*: `Shortcut("s")` |
 | `event.guard` | its text gets `paste` as the third event | |

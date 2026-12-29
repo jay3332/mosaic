@@ -14,7 +14,7 @@ use mosaic_interp::tools::{
 };
 use mosaic_interp::{Code, Look, Options, Trap};
 use mosaic_ir::{CompId, Program};
-use mosaic_scene::{Input, Size, Str};
+use mosaic_scene::{Input, ProblemKind, Size, Str};
 
 const COUNTER: &str = r#"
 component Line {
@@ -951,4 +951,44 @@ fn time_passes_beside_work_that_never_ends() {
     session.advance(50.0).unwrap();
     assert_eq!(session.now(), 50.0);
     assert_eq!(session.stopped(), None);
+}
+
+/// The keys of two commands on one screen. One command on two buttons is fine, whatever they are called, and so is one in each row with a focus.
+#[test]
+fn two_commands_with_the_same_keys() {
+    let clash = |views: &str| {
+        let source = format!(
+            r#"
+component App {{
+  state log = ""
+  computed save = Command("Save", keys: Shortcut("s"), run: () => log += "save ")
+  computed other = Command("Save", keys: Shortcut("s"), run: () => log += "other ")
+  func for_row(name: string) -> Command =
+    Command("Delete", keys: Shortcut.types("e"), run: () => log += "$name ")
+  Column(pad: 16px, gap: 8px) {{
+    {views}
+    Text(log)
+  }}
+}}
+"#
+        );
+        let mut session = start(&source, setup("App"));
+        let problems = session.each_problem();
+        let same = problems.iter().filter(|p| p.kind == ProblemKind::Shortcut);
+        same.count()
+    };
+    let once = "Button(command: save); Button(\"Save changes\", command: save)";
+    assert_eq!(clash(once), 0);
+    assert_eq!(
+        clash("Button(command: save); Row(command: save) { \"All\" }"),
+        0
+    );
+    assert_eq!(clash("Button(command: save); Button(command: other)"), 1);
+    let rows = |more: &str| {
+        format!(
+            "for name in [\"One\", \"Two\"] key name {{ Row(label: name{more}) {{ Text(name); Button(command: for_row(name)) }} }}"
+        )
+    };
+    assert_eq!(clash(&rows("")), 1);
+    assert_eq!(clash(&rows(", focusable: true")), 0);
 }

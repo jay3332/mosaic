@@ -112,6 +112,23 @@ component Main {
   }
 }
 
+## a command that is only in a menu, inside of a view with text before
+component Main {
+  state is_open = false
+  computed add = Command("Add", keys: Shortcut("j"), run: () => print("add"))
+  Wrap("Title, (1)") {
+    Button(on click => is_open = true) {
+      "Edit"
+      if is_open { Menu(on close => is_open = false) { MenuItem(command: add) } }
+    }
+  }
+}
+component Wrap {
+  property title: string
+  property children: View
+  Column { title; children }
+}
+
 ## the same keys in one list
 component Main {
   property is_mac: bool = false
@@ -131,7 +148,10 @@ component Main {
   computed add = Command("New", keys: Shortcut("n"), run: () => count += 1)
   computed quit = Command("Quit", keys: Shortcut("q"), more_keys: [Shortcut("w")], run: () => count = 0)
   computed other = Command("Other", keys: Shortcut("n", shift: true), more_keys: [Shortcut.types("n")], run: () => count = 0)
-  Column(commands: [add, quit, other]) {
+  computed first = Command("First", keys: Shortcut.key(.page_down, command: true), run: () => count = 1)
+  computed close = Command("Close", keys: Shortcut.key(.f4, alt: true), run: () => count = 2)
+  computed free = Command("Free", keys: Shortcut("k"), more_keys: [Shortcut("t")], run: () => count = 3)
+  Column(commands: [add, quit, other, first, close, free]) {
     Button(command: add)
     "$count"
   }
