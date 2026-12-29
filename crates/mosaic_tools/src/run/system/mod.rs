@@ -168,7 +168,7 @@ pub struct System {
     watch: Watch<OperationId>,
     requests: HashMap<OperationId, UnderWay>,
     /// Messages for later, each with whether it still is to be shown.
-    plans: HashMap<Str, Arc<AtomicBool>>,
+    plans: HashMap<String, Arc<AtomicBool>>,
     /// Those for which the screen stays on.
     awake: HashSet<OperationId>,
 }
@@ -300,7 +300,7 @@ impl System {
             return self.on_thread(Some(id), || Found::Scheduled(Scheduled::Refused));
         }
         let is_wanted = Arc::new(AtomicBool::new(true));
-        self.plans.insert(name.clone(), is_wanted.clone());
+        self.plans.insert(name.to_string(), is_wanted.clone());
         let app = self.agent.split('/').next().unwrap_or("").to_owned();
         let (title, text) = (title.to_owned(), text.to_owned());
         thread::spawn(move || {
