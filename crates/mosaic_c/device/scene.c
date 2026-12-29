@@ -530,6 +530,7 @@ static bool tell_sizes(void) {
 }
 
 static void frame(void) {
+  static int dimmed;
   for (int i = 0; i < 8; i++) { // sizes that lead to other sizes for ever end here
     find_looks(root);
     if (nodes[root]->flags & (SIZE | SIZE_BELOW)) {
@@ -544,6 +545,9 @@ static void frame(void) {
     }
     if (!mos_mounted()) break;
   }
+  int dims = 0;
+  for (int k = 0; k < layer_count; k++) dims += (nodes[layers[k]]->look.paint.scrim & 255) != 0;
+  if (dims != dimmed) dimmed = dims, mcu_damage(mcu_window);
   mos_color behind = 0xFFFFFFFF;
   if (mos_program->surface_token) behind = mos_program->themes[around.theme].tokens[mos_program->surface_token - 1].as.u32;
   mcu_paint(root, layers, layer_count, behind);

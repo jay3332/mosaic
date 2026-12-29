@@ -59,7 +59,7 @@ static ink ink_of(mos_color c, uint32_t opacity) { // 0 to 255
 MOS_INLINE void blend(uint16_t *at, uint32_t color, uint32_t alpha) {
   uint32_t under = *at, over = (color | color << 16) & 0x07E0F81F;
   under = (under | under << 16) & 0x07E0F81F;
-  under = (under + ((over - under) * alpha >> 5)) & 0x07E0F81F;
+  under = (under + (((over - under) * alpha + 0x02008010) >> 5)) & 0x07E0F81F; // to the nearest value
   *at = (uint16_t)(under | under >> 16);
 }
 
@@ -201,8 +201,10 @@ static void shadow(const shape *s, const mos_shadow *shadow, uint32_t opacity, b
   for (uint32_t i = 0; i < list->count; i++) {
     const mos_shadow_layer *one = &layers[i];
     if (one->inset) continue;
-    // A blur is a few shapes on top of each other, each a little larger.
-    int blur = (int)one->blur, steps = blur < 1 ? 1 : blur > 6 ? 6 : blur, down = (int)one->y, spread = (int)one->spread;
+    // A blur is a few shapes on top of each other, each a little larger. Very faint ones would only change green, which has a bit more.
+    int faint = ink_of(one->color, opacity).alpha / 2;
+    int blur = (int)one->blur, steps = blur < faint ? blur : faint > 6 ? 6 : faint, down = (int)one->y, spread = (int)one->spread;
+    if (steps < 1) steps = 1;
     ink color = ink_of(one->color, opacity / (uint32_t)steps);
     for (int k = 0; k < steps; k++) {
       int by = spread + (blur ? (2 * k + 1 - steps) * blur / (2 * steps) + (k == steps - 1) : 0);

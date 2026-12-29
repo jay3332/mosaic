@@ -37,9 +37,10 @@ PROGRAMS = {
         "steps": [("press", DOWN, 206, 156), ("more", UP, 206, 156), (None, DOWN, 206, 156), ("again", UP, 206, 156)],
     },
     "settings": {
-        "fonts": {"30:680": "Settings", "20:600": ASCII, "14:400": ASCII, "14:500": ASCII, "12:400": ASCII, "16:400": ASCII}, "icons": [16],
+        "fonts": {"28:650": "Settings", "20:600": ASCII, "14:400": ASCII, "14:500": ASCII, "12:400": ASCII, "16:400": ASCII, "16:600": "Dletyouracn?"}, "icons": [16],
         "steps": [(None, DOWN, 160, 200), ("scroll", MOVE, 160, 160), ("scroll-more", MOVE, 160, 10), ("scroll-rest", MOVE, 160, -170), (None, UP, 160, -170),
-                  (None, DOWN, 100, 214), ("choose", UP, 100, 214)],
+                  (None, DOWN, 60, 214), ("choose", UP, 60, 214),
+                  (None, DOWN, 160, 200), ("end", MOVE, 160, -1800), (None, UP, 160, -1800), (None, DOWN, 60, 200), ("dialog", UP, 60, 200)],
     },
 }
 
@@ -83,6 +84,7 @@ def built(name, chip, out, options):
     folder.mkdir(exist_ok=True)
     steps = ",".join('{%s,{%d,%d,%d}}' % (f'"{n}"' if n else 0, x, y, what) for n, what, x, y in program["steps"])
     flags = [*CHIPS[chip][1], "-mthumb", options.level, "-std=gnu11", "-ffunction-sections", "-fdata-sections", "-ffp-contract=off", "-fno-builtin-malloc",
+             "-fno-strict-aliasing",  # generated C reads an `Extent` as a `mos_extent`, and GCC 15 leaves out the store before that
              f"-I{CORE}/include", f"-I{HERE}", f"-DMCU_LINES={options.lines}", *options.define]
     ours = ["-Wall", "-Wextra"]
     jobs, objects = [], []

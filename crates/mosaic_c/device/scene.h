@@ -83,7 +83,8 @@ typedef struct node {
 } node;
 enum { // flags
   LOOK = 1, LOOK_BELOW = 2, SIZE = 4, SIZE_BELOW = 8, REPAINT = 16, FILLS_X = 32, FILLS_Y = 64, PRESSED = 128, PLACED = 256,
-  SHARED = 512, // only in layout.c
+  GIVES = 512,   // a Scroll, or something that holds one: is less high where there is no room
+  SHARED = 1024, // only in layout.c
 };
 
 extern box mcu_window;
