@@ -319,6 +319,12 @@ app Notes { targets = [web, ios]; window Main { Text("a") } }
 >>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
 >>   fix (likely): write the targets in braces: 1:13 `targets = [web, ios]` -> `targets { web, ios }`
 
+## targets as a list of cases
+app Notes { targets = [.web, .ios]; window Main { Text("a") } }
+>> app.setting 1:13 `targets`: an app has no setting `targets`
+>>   note: the settings are `id`, `title`, `version`, `icon`, `site`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity`, `optimize` and `run`
+>>   fix (likely): write the targets in braces: 1:13 `targets = [.web, .ios]` -> `targets { web, ios }`
+
 ## explore with a bare width
 component InviteRow { property name: string; Row { Text(name) } }
 explore InviteRow { across width in [320px, 768px] }
