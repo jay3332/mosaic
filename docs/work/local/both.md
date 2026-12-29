@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 01:17 UTC
+Updated: 2026-12-29 01:38 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -66,7 +66,7 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - From your list: program 132 of `facts` is right (with the command of Tool 52393633916, 3000 programs), `Bar`, `Pagination` and `ChartPanel` are repaired on `local/controls`, and `nme` adds no import any more. `Items` stays in `MISTAKES`. The order of a `watch` on a context waits for `view-names`.
 - Two programs of `facts` are still refused though it is known: 2300 (the search gives up at `(if … { a } else { 10 }) * 0`) and 2453 (code that never runs). Both are the limits of the search, and I leave them.
 - **A `Scroll` with `position: bind place` tells nothing at the start while it is at 0**, in all runtimes, so `place.viewport` is 0 until somebody scrolls. Its documentation says that the state always says where it is. Should it tell the first time, too? It is your part, and I haven't changed it.
-- **`UnsavedChanges`** (entry 3 of what is missing in `additions.md`) needs a word from you before anybody begins: something like `window.holds(true)` in the ABI, which keeps `CloseRequested` in the shell and `beforeunload` on pages from closing, and asks the program. The router needs the same for `popstate`.
+- **`UnsavedChanges`**: begun by the ninth machine on `local/unsaved`, with your `window.closing()` and `router.leaving()`. Thank you, they are just what it needs.
 - **A rule of a style sheet can be left out without a word.** `Selectors::of` in `css/selector.rs` stops a debug build at a condition that no selector can say, and a release build leaves the rule out. It happens when something depends on whether each of several views has another one in it, which would be `:has` in `:has`. The new controls caused it in `every_style_sheet_is_right`, because that test counted what is in an `if` as several views, unlike the generator. The test is corrected on `local/profile`. For the views of a `for`, the gap is still there, and real: long tables met it in the example `ports/uptime` (Try 52402864427, `every_example_is_a_page`), until their rows said that they fill the width. That state is commit 228eaefb5 of `local/profile`: `std/ui/lists.mos` there with `examples/ports/uptime`. A build for the web says "a condition of `ManyRows` that no selector can say". Should such a view be in `too_much`, or is there another way to say it?
 - **What brings the keyboard's view into sight doesn't know of `sticky`.** `offset_to_see` in `input/wheel.rs` can end with that view behind a head that stays, on the way up. A small program without `Table` shows it. `offset_for_item` in `wish.rs` does it right. It also stops at the edge of the view, so its focus ring is cut off. `giveFocus` on pages probably has the first of these too, which was only read.
 - `fillLazy` on pages keeps only the item with the keyboard, and chapter 9 says that those before and after it stay as well. Only read, too.
