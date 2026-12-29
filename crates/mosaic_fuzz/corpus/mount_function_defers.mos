@@ -36,3 +36,13 @@ test "script" {
   view.find(.button, "Hide").click()
   print("hidden")
 }
+
+// prints "one has 2"
+// prints "one has 0"
+// prints "one is here"
+// prints "one is left"
+// prints "one changed"
+// prints "shown"
+// prints "one goes"
+// prints "hidden"
+// ends

@@ -215,6 +215,11 @@ impl<'p> Eval<'p> {
         Ok(())
     }
 
+    /// Whether a task waits while there is work in the background, perhaps its own.
+    pub(super) fn may_arrive(&self, task: TaskId) -> bool {
+        self.tasks.all[task].state == State::Waiting && !self.tasks.works.is_empty()
+    }
+
     fn loaded(&mut self, of: PlaceId, load: usize, value: Value) {
         let (cell, last) = {
             let load = &self.instance(of).loads[load];
