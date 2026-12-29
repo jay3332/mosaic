@@ -29,6 +29,14 @@ const LEFT: Flags = Flags::WATCHES
 /// What to do with an instance whose flag is set. True if it started something.
 type Look = fn(&mut Runtime, &Rc<Scope>) -> Result<bool, Trap>;
 
+/// Something that a turn has put off: see [`Runtime::put_off`].
+pub(super) enum PutOff {
+    /// A `watch`, and why its value can't be worked out.
+    Watch(Trap),
+    /// One of the `async computed` of an instance.
+    Load(Rc<Scope>, usize),
+}
+
 /// Something that the program begins by itself, or because of what it has done itself.
 #[derive(Clone, Copy)]
 pub(super) struct Begun {
@@ -172,12 +180,40 @@ impl Runtime {
         Ok(())
     }
 
+    /// Leaves out a `watch` or `async computed` in this round, because code whose value it needs would stop the program. The views may be about to
+    /// remove its instance. If they don't, it is looked at again, and when a round has had nothing else to do, the next one begins with it.
+    pub(super) fn put_off(&mut self, scope: &Rc<Scope>, flag: Flags, what: PutOff) {
+        scope.flag(flag);
+        self.is_put_off.get_or_insert(what);
+    }
+
+    /// Starts what the last round has put off first. A `watch` stops the program.
+    fn start_put_off(&mut self, what: PutOff) -> Result<(), Trap> {
+        if self.rounds_left == ROUNDS {
+            // The first round counts, also if it had nothing to do.
+            self.rounds_left -= 1;
+        }
+        match what {
+            PutOff::Watch(trap) => {
+                self.work()?;
+                Err(trap)
+            }
+            PutOff::Load(scope, at) => self.begin_load(&scope, at),
+        }
+    }
+
     /// Ends what was removed, and runs tasks, watches, `async computed` and views until nothing is out of date.
     fn settle(&mut self) -> Result<(), Trap> {
         self.rounds_left = ROUNDS;
         self.let_go = 0;
+        self.is_put_off = None;
         for _ in 0..IDLE_ROUNDS {
-            self.has_worked = false;
+            let has_worked = std::mem::take(&mut self.has_worked);
+            if let Some(what) = self.is_put_off.take()
+                && !has_worked
+            {
+                self.start_put_off(what)?;
+            }
             self.round()?;
             if self.has_worked {
                 self.rounds_left -= 1;
