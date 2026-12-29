@@ -24,8 +24,9 @@ use super::calls::Calls;
 use super::members::{has_views, reads_cells};
 use super::view::facts::Facts;
 
-/// The program, in which every default that can get another value is computed.
-pub(crate) fn follow_defaults(program: &Program) -> Cow<'_, Program> {
+/// The program, in which every default that can get another value is computed. Somebody outside gives the `open` components a property and takes it back, so
+/// theirs always are.
+pub(crate) fn follow_defaults<'p>(program: &'p Program, open: &[CompId]) -> Cow<'p, Program> {
     let mut out = Cow::Borrowed(program);
     if !program
         .comps
@@ -34,7 +35,7 @@ pub(crate) fn follow_defaults(program: &Program) -> Cow<'_, Program> {
     {
         return out;
     }
-    let left_out = LeftOut::of(program);
+    let left_out = LeftOut::of(program, open);
     // Nobody needs the others.
     for (at, comp) in out.to_mut().comps.iter_mut().enumerate() {
         let id = CompId::new(at);
@@ -48,7 +49,7 @@ pub(crate) fn follow_defaults(program: &Program) -> Cow<'_, Program> {
     }
     // Whatever uses one of them can change then too.
     loop {
-        let found = followers(&out, &left_out);
+        let found = followers(&out, &left_out, open);
         if found.is_empty() {
             return out;
         }
@@ -68,9 +69,13 @@ fn may_follow(prop: &Prop) -> bool {
 }
 
 /// Which properties of which components have such a default, and are left out somewhere.
-fn followers(program: &Program, left_out: &HashSet<(CompId, CellId)>) -> Vec<(CompId, usize)> {
+fn followers(
+    program: &Program,
+    left_out: &HashSet<(CompId, CellId)>,
+    open: &[CompId],
+) -> Vec<(CompId, usize)> {
     let services = Calls::of(program);
-    let facts = Facts::of(program, &services);
+    let facts = Facts::of(program, &services, open);
     let mut found = Vec::new();
     for (id, comp) in program.comps.iter_enumerated() {
         if !matches!(comp.kind, CompKind::View) {
@@ -79,7 +84,9 @@ fn followers(program: &Program, left_out: &HashSet<(CompId, CellId)>) -> Vec<(Co
         for (at, prop) in comp.props.iter().enumerate() {
             let default = prop.default.as_ref().filter(|_| may_follow(prop));
             if left_out.contains(&(id, prop.cell))
-                && default.is_some_and(|code| facts.can_change(program, &services, id, code))
+                && default.is_some_and(|code| {
+                    open.contains(&id) || facts.can_change(program, &services, id, code)
+                })
             {
                 found.push((id, at));
             }
@@ -139,7 +146,7 @@ struct LeftOut<'p> {
 }
 
 impl<'p> LeftOut<'p> {
-    fn of(program: &'p Program) -> HashSet<(CompId, CellId)> {
+    fn of(program: &'p Program, open: &[CompId]) -> HashSet<(CompId, CellId)> {
         let mut out = Self {
             program,
             found: HashSet::new(),
@@ -147,6 +154,9 @@ impl<'p> LeftOut<'p> {
         // An address gives only what stands in it.
         for route in program.app.iter().flat_map(|app| &app.routes) {
             out.used(route.comp, &[]);
+        }
+        for comp in open {
+            out.used(*comp, &[]);
         }
         read::walk_program(&mut out, program);
         out.found

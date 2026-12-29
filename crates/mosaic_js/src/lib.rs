@@ -8,6 +8,7 @@ mod explain;
 mod first;
 pub mod js;
 mod output;
+pub mod parts;
 pub mod runtime;
 mod site;
 mod small;
@@ -18,4 +19,5 @@ pub use explain::{Share, explain};
 pub use output::{
     Entry, Fidelity, File, Options, Output, Workers, asset_address, files_of_script, generate,
 };
+pub use parts::Parts;
 pub use site::links::Broken;

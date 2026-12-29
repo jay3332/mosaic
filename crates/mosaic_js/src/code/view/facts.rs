@@ -121,7 +121,8 @@ impl AsksFocus {
 }
 
 impl Facts {
-    pub fn of(program: &Program, services: &Calls) -> Self {
+    /// Somebody outside of the program gives the properties of the `open` components.
+    pub fn of(program: &Program, services: &Calls, open: &[CompId]) -> Self {
         let mut looks = Looks {
             program,
             has_parts: false,
@@ -161,6 +162,10 @@ impl Facts {
         // Properties of a call in a function have the values that the function has then.
         for (_, usage) in uses.found.iter().filter(|(comp, _)| comp.is_none()) {
             moving.extend(usage.iter().map(|(_, _, comp, cell)| (*comp, *cell)));
+        }
+        for comp in open {
+            let props = program.comps[*comp].props.iter();
+            moving.extend(props.map(|prop| (*comp, prop.cell)));
         }
         let mut goes_on = true;
         while goes_on {

@@ -1,0 +1,246 @@
+//! Components as elements for pages of others: `define` in `runtime/src/part.js` for each, and what the program does before the first one is there.
+
+use mosaic_base::Span;
+use mosaic_ir::{CellKind, CompId, Ty, TyId};
+use mosaic_locale::Locale;
+
+use super::events::Listener;
+use super::plan::outermost;
+use crate::code::externs::foreign_name;
+use crate::code::locale::own_language;
+use crate::code::needs::{Found, Places};
+use crate::code::{Gen, Missing};
+use crate::js::tree::{Prop, StmtKind as Js};
+use crate::js::{self, Name, Stmt};
+use crate::parts::{Element, Parts};
+
+/// What parts of pages can't have yet, with everything of the runtime that programs only ask for because of it. It would go wrong, because it is about the
+/// whole page.
+pub(crate) const LATER: &[(&str, &[&str])] = &[
+    (
+        "`Layer`",
+        &[
+            "LAYER",
+            "openEither",
+            "openLayer",
+            "openModal",
+            "setModal",
+            "orderLayers",
+            "placeLayers",
+            "onPointed",
+            "onClickOutside",
+        ],
+    ),
+    ("`tooltip`", &["hint", "hintNear", "onHint"]),
+    ("`focus.back`", &["BACK", "focusBack"]),
+    ("`live`", &["announce"]),
+    ("the size of a text", &["textSize", "fontsHere"]),
+    ("`lazy`", &["eachLazy"]),
+    ("`shared`", &["SHARED", "shareView"]),
+    (
+        "a view that is carried",
+        &["CARRY", "carries", "takes", "setGrip", "onDragStart"],
+    ),
+    ("`pixel`", &["effect", "shading"]),
+    ("a view of JavaScript", &["platformView"]),
+    ("`window.closing`", &["stayOpen"]),
+    (
+        "`files`",
+        &[
+            "fileChanged",
+            "listFiles",
+            "readBytes",
+            "readText",
+            "removeFile",
+            "writeFile",
+        ],
+    ),
+    ("another language", &["DIRECTION"]),
+    (
+        "`router`",
+        &["ROUTER", "FILES", "followHistory", "routeView", "visited"],
+    ),
+    ("the title of the page", &["TITLE", "titled"]),
+    // Only pages have these, and tests.
+    ("a page", &["ADOPT", "run", "runAdopted", "runAgain"]),
+];
+
+impl Gen<'_> {
+    /// Generates elements for pages of others.
+    pub fn parts(&mut self, parts: &Parts) {
+        let comps = outermost(self.program, &self.options.entry);
+        let mut defines = Vec::with_capacity(comps.len());
+        for (comp, element) in comps.into_iter().zip(&parts.all) {
+            let args = self.element(comp, element);
+            defines.push(Stmt::expr(self.call("define", args, Span::default())));
+        }
+        self.finish();
+        // Nothing of this is worth doing for a page that has the script and shows no part.
+        let top = self.of_runtime("top");
+        let mut begin = self.provided_by_app(top.clone());
+        begin.extend(self.start_themes());
+        self.finish();
+        begin.extend(self.listeners());
+        let language = own_language(self.program);
+        let is_from_right = Locale::new("", language).is_right_to_left();
+        let css = self.plan().sheet.clone();
+        let mut settings = vec![
+            ("_about", js::Expr::str(&parts.about)),
+            ("_language", js::Expr::str(language)),
+        ];
+        if is_from_right {
+            settings.push(("_way", js::Expr::str("rtl")));
+        }
+        if !begin.is_empty() {
+            let begin = js::Func::arrow(Vec::new(), begin);
+            settings.push(("_begin", begin.into()));
+        }
+        if let Some(end) = self.last_moment(top) {
+            settings.push(("_end", end));
+        }
+        if self.views.listeners.contains(&Listener::Release) {
+            let left = vec![js::Expr::str("blur"), self.of_runtime("onWindowLeft")];
+            let all = js::Expr::Array(vec![js::Expr::Array(left)]);
+            settings.push(("_page", all));
+        }
+        settings.push(("_css", js::Expr::str(&css)));
+        let start = self.call("startParts", vec![ours(settings)], Span::default());
+        self.script.start.push(Stmt::expr(start));
+        self.script.start.extend(defines);
+        self.finish();
+        self.refuse_later();
+    }
+
+    /// `"books-review", (up, values, send) => …, () => […], […], […]`
+    fn element(&mut self, comp: CompId, element: &Element) -> Vec<js::Expr> {
+        let program = self.program;
+        let of = &program.comps[comp];
+        let maker = self.component_maker(comp);
+        let [up, values, send] = ["up", "values", "send"].map(|name| self.var(name));
+        let mut args = vec![up.into()];
+        if !of.props.is_empty() {
+            args.push(js::Expr::Spread(Box::new(values.into())));
+        }
+        for (event, name) in of.events.iter().zip(&element.events) {
+            let vars: Vec<_> = (event.params.iter())
+                .map(|(name, _)| self.var(name.as_str()))
+                .collect();
+            let mut given: Vec<_> = (vars.iter().zip(&event.params))
+                .map(|(var, (_, ty))| self.give((*var).into(), *ty, None))
+                .collect();
+            let mut sent = vec![js::Expr::str(name)];
+            if given.len() > 1 {
+                let names = event.params.iter().map(|(name, _)| name.as_str());
+                let props = names.map(foreign_name).zip(given);
+                let props = props.map(|(name, value)| Prop::Named(name, value));
+                sent.push(js::Expr::Object(props.collect()));
+            } else {
+                sent.extend(given.pop());
+            }
+            let run = js::Expr::call(send.into(), sent, event.span);
+            args.push(js::Func::giving(vars, run).into());
+        }
+        let made = js::Expr::call(maker.into(), args, of.span);
+        let make = js::Func::giving(vec![up, values, send], made);
+
+        let mut body = Vec::new();
+        let usual = self.props_outside(of, &mut body, |cell| {
+            // An attribute that isn't there says no, so nothing is missing.
+            let is_bool = matches!(program.types.get(of.cells[cell].ty), Ty::Bool);
+            let mut props = of.props.iter();
+            let has_none = props.any(|prop| prop.cell == cell && prop.default.is_none());
+            (is_bool && has_none).then_some(js::Expr::Bool(false))
+        });
+        body.push(Stmt::new(Js::Return(Some(js::Expr::Array(usual)))));
+
+        let mut props = Vec::with_capacity(of.props.len());
+        for (prop, known) in of.props.iter().zip(&element.props) {
+            let mut about = vec![("_name", js::Expr::str(&known.field))];
+            if let Some(attribute) = &known.attribute {
+                about.push(("_attribute", js::Expr::str(attribute)));
+                about.push(("_kind", js::Expr::int(known.kind.into())));
+            }
+            let [take, give] = self.crossing(comp, prop.cell);
+            about.push(("_take", take.expect("every value is checked")));
+            about.extend(give.map(|give| ("_give", give)));
+            about.push(("_type", js::Expr::str(&known.says)));
+            if known.is_needed {
+                about.push(("_needed", js::Expr::Bool(true)));
+            }
+            props.push(ours(about));
+        }
+        let events = element.events.iter().map(|name| js::Expr::str(name));
+        vec![
+            js::Expr::str(&element.tag),
+            make.into(),
+            js::Func::arrow(Vec::new(), body).into(),
+            js::Expr::Array(props),
+            js::Expr::Array(events.collect()),
+        ]
+    }
+
+    /// What makes a value of a property from one of the page, and the other way around if it isn't the same.
+    fn crossing(&mut self, comp: CompId, cell: mosaic_ir::CellId) -> [Option<js::Expr>; 2] {
+        let program = self.program;
+        let cells = &program.comps[comp].cells;
+        let (name, ty) = (cells[cell].name, cells[cell].ty);
+        // `follow_defaults` has put a value that is computed in front of the property, which can be `none` now.
+        let is_before = |inner: TyId| {
+            cells.iter().any(|cell| {
+                let is_it = cell.name == name && cell.ty == inner && cell.block.is_none();
+                is_it && matches!(cell.kind, CellKind::Computed(_))
+            })
+        };
+        let inner = match program.types.get(ty) {
+            Ty::Optional(inner) if is_before(*inner) => *inner,
+            _ => return [Some(self.taker(ty)), self.giver(ty)],
+        };
+        let take = self.taker(inner);
+        if !self.types.is_wrapped(ty) {
+            return [Some(take), self.giver(inner)];
+        }
+        let v = self.var("v");
+        let taken = js::Expr::call(take, vec![v.into()], Span::default());
+        let some = self.some(taken, ty);
+        let x = self.var("x");
+        let inside = self.inside(x.into(), ty);
+        let given = self.give(inside, inner, None);
+        [
+            Some(js::Func::giving(vec![v], some).into()),
+            Some(js::Func::giving(vec![x], given).into()),
+        ]
+    }
+
+    /// Says where the program has something that would only half work.
+    fn refuse_later(&mut self) {
+        for (what, names) in LATER {
+            let is_it = |name: &str| names.contains(&name);
+            if !self.runtime.has_any(is_it) {
+                continue;
+            }
+            let places = Places::new(self.program, self.known_plan(), self.sources);
+            let sites = self.asks.sites(is_it).into_iter();
+            let needs = places.needs(sites.map(|site| Found::new(*what, site)));
+            if needs.is_empty() {
+                self.missing.push(Missing {
+                    what: (*what).to_owned(),
+                    at: Span::default(),
+                });
+            }
+            self.missing.extend(needs.into_iter().map(|need| Missing {
+                what: need.what,
+                at: need.at,
+            }));
+        }
+    }
+}
+
+/// An object whose names the runtime has too.
+fn ours(props: Vec<(&str, js::Expr)>) -> js::Expr {
+    let props = props.into_iter();
+    js::Expr::Object(
+        props
+            .map(|(name, value)| Prop::Named(Name::new(name), value))
+            .collect(),
+    )
+}

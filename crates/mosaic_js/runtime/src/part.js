@@ -88,6 +88,7 @@ export const argsOf = p => {
 /** Shows the component, if it can be. */
 export const appear = p => {
   if (p._o || !p._el.isConnected || missingIn(p) >= 0) return;
+  if (!guests._all.size) listenToPage('addEventListener'), lookAtPage();
   guests._begin?.(), guests._begin = undefined;
   if (!p._root) {
     p._root = p._el.attachShadow({ mode: 'open' });
@@ -102,7 +103,6 @@ export const appear = p => {
     // The page hears its own `click` of the component, and not that of a button in it as well.
     for (const type of p._of._events) p._root.addEventListener(type, e => e.stopPropagation());
   }
-  if (!guests._all.size) listenToPage('addEventListener'), guests._dark = isPageDark();
   p._body.dataset.dark = +guests._dark;
   guests._all.add(p);
   for (const [type, f, isFirst] of guests._hears) p._root.addEventListener(type, f, isFirst);
@@ -146,8 +146,8 @@ export const setValue = (p, i, v) => {
 };
 export const givenValue = (p, i) => {
   const { _give: give, _needed: needed } = p._of._props[i], v = i in p._values ? p._values[i] : needed ? undefined : (p._usual ||= p._of._usual())[i];
-  // `null` is one that the component has to compute.
-  return v === undefined || v === null ? undefined : give ? give(v) : v;
+  // `none` was given, or the component has a value that nobody outside knows.
+  return v === undefined ? i in p._values ? null : v : give ? give(v) : v;
 };
 /** What an attribute says, by the kind of its property: 0 a text, 1 yes or no, 2 a number, 3 a large whole one. Nobody means 0 by `""`, or 4 by `4px`. */
 export const readAttribute = (kind, text) => kind === 1 ? text !== 'false'

@@ -3,17 +3,19 @@
 use std::collections::HashSet;
 
 use mosaic_base::{SourceMap, Span, Symbol};
-use mosaic_ir::{FuncId, Optimize, Program};
+use mosaic_ir::{CompId, FuncId, Optimize, Program};
 
 use crate::code::apart;
 use crate::code::given::follow_defaults;
 use crate::code::landmark::with_main;
 use crate::code::levels::one_for_each_level;
 use crate::code::needs::{Need, Needs};
+use crate::code::view::outermost;
 use crate::code::view::start::Page;
 use crate::code::{Facts, Gen, Missing};
 use crate::js::Script;
 use crate::js::write::{self, Style};
+use crate::parts::Parts;
 use crate::site::links::Broken;
 use crate::site::pages::with_screens;
 
@@ -27,6 +29,26 @@ pub enum Entry {
     Tests,
     /// A module that exports these functions under these names.
     Functions(Vec<(FuncId, String)>),
+    /// A module for pages that somebody else writes, with an element for each of these components. There is no page, and the script is `index.js`.
+    Parts(Parts),
+}
+
+impl Entry {
+    /// The components that somebody outside of the program gives any values, at any time.
+    pub(crate) fn open(&self, program: &Program) -> Vec<CompId> {
+        match self {
+            Self::Parts(_) => outermost(program, self),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The name of the script, without its ending.
+    const fn name(&self) -> &'static str {
+        match self {
+            Self::Parts(_) => "index",
+            _ => "app",
+        }
+    }
 }
 
 /// Which works in the background of a page run in web workers.
@@ -252,7 +274,7 @@ pub(crate) fn generated<T>(
     stays: &HashSet<FuncId>,
     then: impl FnOnce(Gen<'_>) -> T,
 ) -> T {
-    let mut program = one_for_each_level(follow_defaults(program));
+    let mut program = one_for_each_level(follow_defaults(program, &options.entry.open(program)));
     if options.entry == Entry::App {
         program = with_main(program);
     }
@@ -267,6 +289,7 @@ pub(crate) fn generated<T>(
     match &options.entry {
         Entry::App => g.app(),
         Entry::Tests => g.tests(),
+        Entry::Parts(parts) => g.parts(parts),
         Entry::Functions(wanted) => {
             for (id, name) in wanted {
                 let var = g.func_var(*id);
@@ -302,7 +325,11 @@ fn script_without(
 ) -> Result<(Made, Vec<FuncId>), Vec<Missing>> {
     generated(program, sources, options, stays, |mut g| {
         // Tests show views too, and all of them can run in a browser.
-        let is_page = !matches!(options.entry, Entry::Functions(_)) || g.has_views();
+        let is_page = match options.entry {
+            Entry::App | Entry::Tests => true,
+            Entry::Functions(_) => g.has_views(),
+            Entry::Parts(_) => false,
+        };
         let page = is_page.then(|| g.page());
         let needs = g.needs();
         let (script, unfit) = g.linked_or_unfit()?;
@@ -348,16 +375,21 @@ pub(crate) fn files_of(script: &Script, sources: Option<&SourceMap>, options: &O
     if let Some(worker) = &mut worker {
         apart::finished(&mut text.code, worker);
     }
-    let map = sources.map(|sources| write::source_map(&text, "app.js", sources));
+    let map = sources.map(|sources| {
+        let name = format!("{}.js", options.entry.name());
+        write::source_map(&text, &name, sources)
+    });
     if map.is_some() && options.is_dev {
-        text.code.push_str("//# sourceMappingURL=app.js.map\n");
+        let name = options.entry.name();
+        text.code
+            .push_str(&format!("//# sourceMappingURL={name}.js.map\n"));
     }
     let mut files = vec![File {
-        path: "app.js".to_owned(),
+        path: format!("{}.js", options.entry.name()),
         text: text.code,
     }];
     files.extend(map.map(|map| File {
-        path: "app.js.map".to_owned(),
+        path: format!("{}.js.map", options.entry.name()),
         text: map,
     }));
     files.extend(worker.map(|text| File {

@@ -11,6 +11,7 @@ mod component;
 pub(super) mod element;
 mod events;
 pub(super) mod facts;
+pub(crate) mod guest;
 pub(crate) mod html;
 mod lets;
 mod meaning;
@@ -40,6 +41,7 @@ use crate::runtime::Part;
 use html::Hole;
 use plan::Beside;
 pub(in crate::code) use plan::Plan;
+pub(crate) use plan::outermost;
 #[cfg(test)]
 pub(crate) use special::INPUT_KINDS;
 pub(super) use surroundings::Size;
@@ -204,7 +206,12 @@ impl<'p> Gen<'p> {
         if let Some(facts) = &self.views.facts {
             return facts.clone();
         }
-        let facts = Rc::new(facts::Facts::of(self.program, &self.services));
+        let facts = facts::Facts::of(
+            self.program,
+            &self.services,
+            &self.options.entry.open(self.program),
+        );
+        let facts = Rc::new(facts);
         self.views.facts = Some(facts.clone());
         facts
     }

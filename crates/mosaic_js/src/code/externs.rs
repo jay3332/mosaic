@@ -26,7 +26,7 @@ fn call(f: js::Expr, args: Vec<js::Expr>) -> js::Expr {
 }
 
 /// A property of an object that others see.
-fn foreign_name(name: &str) -> Name {
+pub(super) fn foreign_name(name: &str) -> Name {
     Name {
         text: Symbol::new(name),
         ours: false,
@@ -299,7 +299,12 @@ impl<'p> Gen<'p> {
     }
 
     /// A value of the program for others. `value` can stand in several places. `lend` is for functions, which are given to a foreign one.
-    fn give(&mut self, value: js::Expr, ty: TyId, lend: Option<(&str, Var)>) -> js::Expr {
+    pub(super) fn give(
+        &mut self,
+        value: js::Expr,
+        ty: TyId,
+        lend: Option<(&str, Var)>,
+    ) -> js::Expr {
         let method = js::Expr::method;
         match self.types.get(ty) {
             Ty::Char => self.text_of(value, ty, false),
@@ -466,7 +471,7 @@ impl<'p> Gen<'p> {
     }
 
     /// The function `x => …` for [`Self::give`], or `None` if values stay what they are.
-    fn giver(&mut self, ty: TyId) -> Option<js::Expr> {
+    pub(super) fn giver(&mut self, ty: TyId) -> Option<js::Expr> {
         let x = self.var("x");
         let given = self.give(x.into(), ty, None);
         (given != js::Expr::Var(x)).then(|| js::Func::giving(vec![x], given).into())
@@ -497,7 +502,7 @@ impl<'p> Gen<'p> {
     }
 
     /// `v => …`, which makes a value of the program from a foreign one, or refuses it.
-    fn taker(&mut self, ty: TyId) -> js::Expr {
+    pub(super) fn taker(&mut self, ty: TyId) -> js::Expr {
         let v = self.var("v");
         let taken = self.take_foreign(v.into(), ty);
         // `v => take(v)`

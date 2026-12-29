@@ -122,6 +122,19 @@ impl<'p> Gen<'p> {
     ) -> js::Expr {
         let name = normalized(name);
         let name = name.as_str();
+        if let Entry::Parts(parts) = &self.options.entry {
+            match name {
+                // The page and other packages keep something under names too.
+                "storage.get" | "storage.set" | "storage.remove" | "storage.changed" => {
+                    let before = js::Expr::str(&format!("{}/", parts.package));
+                    let key = std::mem::replace(&mut args[0], js::Expr::Undefined);
+                    args[0] = js::Expr::binary(Binary::Add, before, key);
+                }
+                // It is the window of somebody else.
+                "window.close" => return self.call("idle", args, at),
+                _ => {}
+            }
+        }
         // Those that the runtime has with the same arguments.
         let in_test = (self.options.entry == Entry::Tests).then(|| in_test(name));
         if let Some(same) = in_test.flatten().or_else(|| direct(name)) {
