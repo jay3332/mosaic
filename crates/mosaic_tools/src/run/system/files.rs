@@ -45,8 +45,8 @@ pub(super) enum Work {
 pub(super) enum Done {
     Bytes(Result<Vec<u8>, FileFailure>),
     Nothing(Result<(), FileFailure>),
-    Entry(Result<FileEntry, FileFailure>),
-    Entries(Result<Vec<FileEntry>, FileFailure>),
+    Entry(Result<Entry, FileFailure>),
+    Entries(Result<Vec<Entry>, FileFailure>),
 }
 
 fn failure(problem: Problem) -> FileFailure {
@@ -66,7 +66,8 @@ fn place(folder: &Path, path: &str) -> Result<PathBuf, FileFailure> {
     Ok(disk::real(folder.join(path)))
 }
 
-fn given(entry: Entry) -> FileEntry {
+/// What a program gets for it. Its texts stay on the thread of the program.
+pub(super) fn given(entry: Entry) -> FileEntry {
     FileEntry {
         path: Str::new(&entry.path),
         name: Str::new(&entry.name),
@@ -314,14 +315,12 @@ pub(super) fn work(folder: &Path, path: &str, work: Work) -> Done {
             };
             done.map_err(failure)
         })),
-        Work::Entry => Done::Entry(place.and_then(|place| {
-            let entry = disk::entry(&place, path);
-            entry.map(given).map_err(failure)
-        })),
-        Work::Entries => Done::Entries(place.and_then(|place| {
-            let entries = disk::entries(&place, path).map_err(failure)?;
-            Ok(entries.into_iter().map(given).collect())
-        })),
+        Work::Entry => {
+            Done::Entry(place.and_then(|place| disk::entry(&place, path).map_err(failure)))
+        }
+        Work::Entries => {
+            Done::Entries(place.and_then(|place| disk::entries(&place, path).map_err(failure)))
+        }
     }
 }
 

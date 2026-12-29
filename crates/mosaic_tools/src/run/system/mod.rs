@@ -496,8 +496,11 @@ impl Platform for System {
                 })),
                 Found::File(Done::Bytes(bytes)) => Answer::Bytes(bytes),
                 Found::File(Done::Nothing(done)) => Answer::Done(done),
-                Found::File(Done::Entry(entry)) => Answer::Entry(entry),
-                Found::File(Done::Entries(entries)) => Answer::Entries(entries),
+                Found::File(Done::Entry(entry)) => Answer::Entry(entry.map(files::given)),
+                Found::File(Done::Entries(entries)) => {
+                    let given = |all: Vec<_>| all.into_iter().map(files::given).collect();
+                    Answer::Entries(entries.map(given))
+                }
                 Found::Agreed(done) => Answer::Agreed(done),
                 Found::Changed => Answer::Changed,
             };
