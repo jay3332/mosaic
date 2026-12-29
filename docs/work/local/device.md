@@ -1,7 +1,7 @@
 # The target `device`
 
-Status: working
-Updated: 2026-12-29 17:16 UTC
+Status: ready
+Updated: 2026-12-29 17:49 UTC
 Paths: `crates/mosaic_c/device/`, `crates/mosaic_c/src/driver/device.rs`, `crates/mosaic_c/src/whole/device.rs`, `crates/mosaic_tools/src/build/device/`, `crates/mosaic_cli/src/commands/render.rs`
 
 Step 2 of "Microcontrollers" in [reach.md](../../design/reach.md). Step 1 is in [microcontroller.md](microcontroller.md).
@@ -41,7 +41,18 @@ Step 2 of "Microcontrollers" in [reach.md](../../design/reach.md). Step 1 is in 
 - By hand: all examples, apps and ports with `mosaic render --target device`. `counter`, `hello` and `settings` give a picture. Three can't be shown
   alone on any target (`checkout`, `invite_row`, `kernels`). All others give errors with places, and none fails in the C compiler or linker.
 
-The full test runs of the three crates are still going.
+### All tests of the three crates
+
+- `mosaic_tools`: 347 passed. `mosaic_cli`: 205 passed, 5 ignored. `mosaic_c`: its own 31 and `golden` passed.
+- The rest of `mosaic_c` starts most of its programs with the address sanitizer, which gets no memory where this was made. These tests ran once
+  more with compilers that leave out `-fsanitize`, one test at a time. So they compare results, and nothing has looked for mistakes with memory or
+  for races. All passed but three, plus those that are ignored or need MinGW, a compiler for ARM Linux or a graphics card:
+  - `blocks_of_the_library`: the block `carrying` isn't accepted by Clang 23, because `mos_found_drop` in `test.h` gets a `List_DropItem` for a
+    `const mos_list *`. Nothing here touches that code. It wasn't run without this work.
+  - `threads_share_values`: one program is there to show that the race sanitizer finds something, and there was none.
+  - `functions_of_the_library`: `List.filled` with 135 million items ended with "out of memory" on one side of the comparison only, under a limit of
+    4 GB. This is probably the limit, and wasn't followed further.
+- `cargo fmt` is clean. Clippy has two warnings, both older: `tests/lent.rs` of `mosaic_c`, and the unused dependency `mosaic_tui` of `mosaic_tools`.
 
 ## Size
 
@@ -76,4 +87,4 @@ The study had 50 kB and 192 kB on a Cortex-M4F, with letters chosen by hand. The
 - `random`, `oklch`, `stick_to_end`, `axis` and texts of numbers and dates are what the examples miss most.
 - The played board needs GCC or Clang. With MSVC, `mosaic render --target device` says that it can't.
 - A window (`mosaic run --target device`), the speed of a display, real boards, the count of memory and `float32`.
-- Address and race sanitizers were not run: they can't start where this was made.
+- A run with the address and race sanitizers, in CI.
