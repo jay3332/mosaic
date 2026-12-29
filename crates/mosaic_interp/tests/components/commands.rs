@@ -2,7 +2,7 @@
 
 use mosaic_check::Project;
 use mosaic_interp::platform::Memory;
-use mosaic_interp::tools::{Session, Setup};
+use mosaic_interp::tools::{Action, Session, Setup};
 use mosaic_scene::{ProblemKind, Size};
 
 fn start(source: String) -> Session {
@@ -68,7 +68,10 @@ component Shown {
   IconButton(command: Command("Star", icon: .star, keys: Shortcut("j"), run: () => print("star")))
 }
 "#;
-    let tree = start(source.to_owned()).tree();
-    // Its tooltip is there before somebody can see it.
+    let mut session = start(source.to_owned());
+    for action in Action::parse_all("hover button \"Star\"; wait 1s").expect("actions") {
+        session.act(&action).expect("nothing stops");
+    }
+    let tree = session.tree();
     assert!(tree.contains("+J\"") || tree.contains("⌘J\""), "{tree}");
 }
