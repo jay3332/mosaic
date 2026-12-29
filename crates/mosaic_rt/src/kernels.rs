@@ -356,11 +356,17 @@ fn run(messages: &Receiver<Message>) {
         at_exit();
     }
     STATE.store(if is_there { READY } else { NONE }, Ordering::Release);
+    if !is_there && mode() != Mode::Auto {
+        eprintln!("kernels: there is no card {:?}", all.reports());
+    }
     let mut kernels = HashMap::new();
     while let Ok(message) = messages.recv() {
         match message {
             Message::Over(request) => {
                 let is_done = is_there && over(&mut all, &mut kernels, &request).is_some();
+                if !is_done && mode() != Mode::Auto {
+                    not_there(&request, &all.reports());
+                }
                 _ = request.done.send(is_done);
             }
             Message::Close(done) => {
@@ -371,6 +377,14 @@ fn run(messages: &Receiver<Message>) {
             }
         }
     }
+}
+
+/// Tests ask for the card, and see here that the processor has computed it. The result doesn't tell.
+fn not_there(request: &Request, reports: &[String]) {
+    // SAFETY: it is a constant of the program, and so is its name.
+    let name = unsafe { std::ffi::CStr::from_ptr((*request.kernel).name) };
+    let name = name.to_string_lossy();
+    eprintln!("kernels: `{name}` isn't done by the card {reports:?}");
 }
 
 fn compute() -> Compute {
@@ -413,7 +427,7 @@ fn over(
     });
     let args = args.collect();
     let mut job = all.over(&program, args).ok()?;
-    let mut waits = Waits::new(request);
+    let waits = Waits::new(request);
     let data = loop {
         if let Some(data) = all.poll(&mut job).ok()? {
             break data;
