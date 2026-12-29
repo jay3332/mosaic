@@ -129,7 +129,8 @@ pub(super) const TABLE: &Table = &[
         Now(|cx, a| {
             let window = cx.window();
             let can_be_heard = cx.platform().name() != "terminal";
-            cx.scene(window)?.say(a[0].as_str().clone(), a[1].as_bool());
+            cx.runtime
+                .say(window, a[0].as_str().clone(), a[1].as_bool());
             Ok(can_be_heard.into())
         }),
     ),
@@ -142,6 +143,13 @@ pub(super) const TABLE: &Table = &[
     ),
     ("window.closing", Later(|_, _| Ok(Wait::Closing))),
     ("window.open_url", Now(open_url)),
+    (
+        "window.set_full_screen",
+        Later(|cx, a| {
+            let (window, on) = (cx.window(), a[0].as_bool());
+            wait(Request::FullScreen { window, on }, agreed)
+        }),
+    ),
 ];
 
 fn wait(request: Request, finish: Finish) -> Result<Wait> {

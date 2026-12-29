@@ -90,10 +90,10 @@ export const lookAround = () => {
   if (ownTheme._of) setContext(ownTheme, ownTheme._of[+around._dark]);   //?THEME
 };
 /**
- * Whether somebody can see the window, and whether it has the keyboard: `window.visible`, bit 1, and `window.active`, bit 2. With several windows, as in tests, it is
- * so for any of them, for services; `_all` has what each of them knows.
+ * Whether somebody can see the window, whether it has the keyboard, and whether it fills the screen: `window.visible`, bit 1, `window.active`, bit 2, and
+ * `window.full_screen`, bit 4. With several windows, as in tests, it is so for any of them, for services; `_all` has what each of them knows.
  */
-export const sight = { _on: false, _subs: undefined, _visible: true, _active: true, _all: [] };
+export const sight = { _on: false, _subs: undefined, _visible: true, _active: true, _full: false, _all: [] };
 /** What components of the window that `o` is in follow. */
 export const sightOf = o => o._scope._sight || lookOut();
 /** Gives `sight`, and starts to look after it. When a phone stops the page, the turn of `visibilitychange` ends before that. */
@@ -108,6 +108,8 @@ export const lookOut = () => {
     ['focus', 'blur'].forEach(type => addEventListener(type, e => {
       if (e.target === globalThis) hasKeys = type === 'focus', turn(look);
     }, true));
+    const fill = () => setFull(sight, !!document.fullscreenElement);           //?FULL
+    fill(), addEventListener('fullscreenchange', () => turn(fill));            //?FULL
   }
   return sight;
 };
@@ -116,6 +118,9 @@ export const setSight = (of, isShown, hasKeys) => {
   of._visible = isShown;
   of._active = isActive;
   notify(of, changed);
+};
+export const setFull = (of, on) => {
+  if (of._full !== on) of._full = on, notify(of, 4);
 };
 /** In a test, after something about one of its windows has changed. */
 export const lookOver = () => setSight(sight, sight._all.some(one => one._visible), sight._all.some(one => one._active));

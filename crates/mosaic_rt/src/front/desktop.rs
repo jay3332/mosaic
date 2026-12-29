@@ -50,6 +50,19 @@ struct View {
     name: Named,
 }
 
+/// Longest wait for a window that is to fill the screen, or to end that, in ms. macOS takes a second for it, and a window manager may just not
+/// do it.
+const FILLING: f64 = 3000.0;
+
+/// A window that is to fill the screen, or not any more, and hasn't said yet that it does.
+struct Filling {
+    ticket: Ticket,
+    window: WindowId,
+    on: bool,
+    /// When it is too late.
+    until: f64,
+}
+
 /// The program with its windows.
 struct Program {
     app: &'static abi::App,
@@ -67,6 +80,7 @@ struct Program {
     graphics: mosaic_shell::gpu::Graphics,
     /// What was asked for, each with the place of the window that wants it.
     waiting: Vec<(RequestId, usize, Waiting)>,
+    filling: Vec<Filling>,
     /// End after the first picture, to measure how long it takes.
     once: bool,
     /// Why there is no window.
@@ -189,6 +203,8 @@ impl Program {
 
     /// Does what the program and its scene want from the system, and plans what comes next.
     fn after(&mut self, cx: &mut Shell) {
+        let now = cx.now();
+        self.filled(|wish| (wish.until <= now).then_some(false));
         loop {
             #[cfg(feature = "embed")]
             self.follow(cx);
@@ -227,7 +243,44 @@ impl Program {
                 cx.request_frame(view.window);
             }
         }
+        for wish in &self.filling {
+            later = Some(later.map_or(wish.until, |at| at.min(wish.until)));
+        }
         cx.wake_at(later);
+    }
+
+    /// Answers the wishes for a full screen for which `answer` knows something.
+    fn filled(&mut self, answer: impl Fn(&Filling) -> Option<bool>) {
+        let mut answers = Vec::new();
+        self.filling.retain(|wish| {
+            let known = answer(wish);
+            answers.extend(known.map(|yes| (wish.ticket, yes)));
+            known.is_none()
+        });
+        for (ticket, yes) in answers {
+            finish(ticket, Answer::Done(yes));
+        }
+    }
+
+    fn fill_screen(&mut self, cx: &mut Shell, ticket: Ticket, place: usize, on: bool) {
+        #[cfg(feature = "embed")]
+        let is_library = self.is_library;
+        #[cfg(not(feature = "embed"))]
+        let is_library = false;
+        let Some(window) = self.window_at(place).filter(|_| !is_library) else {
+            return finish(ticket, Answer::Done(false));
+        };
+        let is_so = with(|rt| rt.windows[place].around.full_screen) == on;
+        if is_so && self.filling.iter().all(|wish| wish.window != window) {
+            return finish(ticket, Answer::Done(true));
+        }
+        self.filling.push(Filling {
+            ticket,
+            window,
+            on,
+            until: cx.now() + FILLING,
+        });
+        cx.set_fullscreen(window, on);
     }
 
     fn answer(&mut self, cx: &mut Shell, window: WindowId, place: usize, ask: Ask) {
@@ -271,6 +324,7 @@ impl Program {
             Wish::OpenUrl(url) => {
                 cx.open_url(&url);
             }
+            Wish::FullScreen { ticket, window, on } => self.fill_screen(cx, ticket, window, on),
             Wish::Copy { ticket, text } => {
                 cx.write_clipboard(&text);
                 finish(ticket, Answer::Done(true));
@@ -655,6 +709,10 @@ impl App for Program {
             Event::State(state) => {
                 let is_shown = !state.hidden || state.covered;
                 self.input(cx, window, place, Input::WindowShown(is_shown));
+                self.input(cx, window, place, Input::WindowFull(state.fullscreen));
+                self.filled(|wish| {
+                    (wish.window == window && wish.on == state.fullscreen).then_some(true)
+                });
             }
             Event::Moved(_) | Event::Modifiers(_) => {}
         }
@@ -872,6 +930,7 @@ fn run_with(app: &'static abi::App, change: impl FnOnce(&mut Program)) -> Result
         #[cfg(feature = "gpu")]
         graphics: mosaic_shell::gpu::Graphics::new(choice(app)),
         waiting: Vec::new(),
+        filling: Vec::new(),
         once: super::var("MOSAIC_ONCE").is_some(),
         failed: std::rc::Rc::clone(&failed),
     };

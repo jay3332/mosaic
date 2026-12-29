@@ -845,6 +845,9 @@ bool mos_window_announce(mos_node inside, mos_str text, bool urgent) {
 }
 void mos_window_close(mos_node inside) { MOS_UNUSED(inside), printf("  the window closes\n"); }
 void mos_window_closing(mos_op *op, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(inside); } // nobody wants to close it
+void mos_window_set_full_screen(mos_op *op, bool on, mos_node inside) {
+  MOS_UNUSED(inside), printf("  full screen: %s\n", on ? "on" : "off"), later(op, YES, NULL, NULL);
+}
 void mos_window_open_url(mos_str url) { printf("  opens %.*s\n", FAKE_TEXT(url)); }
 void mos_node_named(mos_node n, const void *instance) { MOS_UNUSED(n), MOS_UNUSED(instance); }
 void mos_focus_to(mos_node inside, const void *instance, mos_str id) {
@@ -1024,7 +1027,7 @@ void mos_stopped(const char *code, const char *message, size_t bytes, const char
 
 // Turns ---------------------------------------------------------------------------------------------------------------
 
-static mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true, false};
+static mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true, false, false};
 
 // Everything is as large as it says, or as what it is in without its padding.
 static double number_of_prop(mos_node n, uint32_t prop) {

@@ -269,7 +269,7 @@ const PARTS: &[&str] = &[
 ];
 
 /// How many facts about what is around a view the library tells of: those of [`around`], and [`THEME`].
-pub(super) const FACTS: usize = 12;
+pub(super) const FACTS: usize = 13;
 
 /// The number of the theme among them.
 pub(super) const THEME: usize = 5;
@@ -287,6 +287,7 @@ fn around(name: &str) -> How {
         "window.visible" => How::Around("visible", 9),
         "window.active" => How::Around("active", 10),
         "typing" => How::Around("typing", 11),
+        "window.full_screen" => How::Around("full_screen", 12),
         "locale" => How::Locale,
         _ => How::Around("right_to_left", 4),
     }

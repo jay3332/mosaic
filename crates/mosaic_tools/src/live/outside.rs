@@ -29,6 +29,8 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         Request::ChooseFiles { .. } => (asked, "files to open".to_owned()),
         Request::SaveAs(..) => (asked, "a place to save a file".to_owned()),
         Request::AskToNotify => (asked, "the permission to show messages".to_owned()),
+        Request::FullScreen { on: true, .. } => (asked, "the full screen".to_owned()),
+        Request::FullScreen { on: false, .. } => (asked, "the end of the full screen".to_owned()),
         Request::Notify { title, .. } => ("showed", format!("the message {title:?} of the system")),
         Request::Share { text, .. } => ("shared", format!("{text:?}")),
         Request::ReadClipboard => ("read", "the clipboard".to_owned()),

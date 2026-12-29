@@ -416,6 +416,7 @@ impl Platform for System {
             | Request::ChooseFiles { .. }
             | Request::SaveAs(..)
             | Request::Share { .. }
+            | Request::FullScreen { .. }
             | Request::Foreign { .. }) => self.desk.wish(Wish::Ask(id, request)),
         }
         Ok(())

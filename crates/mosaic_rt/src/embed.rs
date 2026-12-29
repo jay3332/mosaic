@@ -225,6 +225,7 @@ pub unsafe extern "C" fn mos_guest_open(item: *mut Item) {
             visible: true,
             active: true,
             typing: false,
+            full_screen: false,
         }
     });
     let place = turns::open_with(
@@ -390,6 +391,8 @@ fn fulfill(wish: Wish) {
         // Nobody can choose anything here.
         Wish::Choose { ticket, .. } => answer(ticket, Answer::Files(Vec::new())),
         Wish::SaveAs { ticket, .. } => answer(ticket, Answer::Done(false)),
+        // The window belongs to the other program.
+        Wish::FullScreen { ticket, .. } => answer(ticket, Answer::Done(false)),
         Wish::AskToNotify(ticket) => answer(ticket, Answer::Done(true)),
         Wish::Notify {
             ticket,

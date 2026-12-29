@@ -122,6 +122,9 @@ impl Walk<'_, '_> {
                 wishes.push(vec![m.truth(&value)]);
             }
         }
+        if let Some(value) = seen(m, "window.full_screen") {
+            wishes.push(vec![!m.truth(&value)]);
+        }
         let names: Vec<String> = {
             let comp = &m.program.comps[self.comp];
             let props = comp.props.iter().map(|prop| comp.cells[prop.cell].name);
@@ -269,6 +272,7 @@ impl Walk<'_, '_> {
             ("can_hover", &mut given.can_hover),
             ("window.visible", &mut given.visible),
             ("window.active", &mut given.active),
+            ("window.full_screen", &mut given.full_screen),
             ("direction", &mut given.rtl),
         ] {
             match seen(m, name).map(|value| m.settle(&value)) {
@@ -462,6 +466,7 @@ impl Walk<'_, '_> {
             ("can_hover", world.given.can_hover, true),
             ("window.visible", world.given.visible, true),
             ("window.active", world.given.active, true),
+            ("window.full_screen", world.given.full_screen, false),
         ] {
             if is_set != usual {
                 inputs.push(Input {

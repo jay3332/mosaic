@@ -205,8 +205,8 @@ pub enum CellKind {
     /// Whether the pointer, a press or the focus is somewhere in the component: what this is for its root view. `self.hovered`,
     /// `self.pressed` and `self.focused`, and none of the others.
     SelfIs(Interaction),
-    /// A fact about the surroundings: `window.width`, `window.height`, `window.visible`, `window.active`, `dark`, `reduced_motion`, `can_hover`,
-    /// `direction`. A component that implements a service can have `window.visible` and `window.active` too: there they are true if they are for
+    /// A fact about the surroundings: `window.width`, `window.height`, `window.visible`, `window.active`, `window.full_screen`, `dark`, `reduced_motion`, `can_hover`,
+    /// `direction`. A component that implements a service can have `window.visible`, `window.active` and `window.full_screen` too: there they are true if they are for
     /// any window.
     Environment(Symbol),
 }

@@ -995,6 +995,7 @@ pub struct Surroundings {
     pub visible: bool,
     pub active: bool,
     pub typing: bool,
+    pub full_screen: bool,
 }
 
 /// A slice for a pointer and a count, where null is fine without items.

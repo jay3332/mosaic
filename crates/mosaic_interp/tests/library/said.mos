@@ -68,6 +68,26 @@ test "a service, a view that has just come, and several at once" {
   expect view.announced.count == 5
 }
 
+component Kettle {
+  consume clock, window
+  state minutes = 0
+  mount {
+    await clock.sleep(3min)
+    minutes = 3
+  }
+  watch minutes { window.announce("Tea is ready") }
+  Text("$minutes")
+}
+
+test "nobody has pressed anything" {
+  let clock = TestClock()
+  let view = render Kettle() with { clock }
+  clock.advance(2min)
+  expect view.announced.is_empty
+  clock.advance(1min)
+  expect view.announced == ["Tea is ready"]
+}
+
 test "only the last hundred stay" {
   let view = render Mail()
   for _ in 1..120 { view.find(.button, "More").click() }

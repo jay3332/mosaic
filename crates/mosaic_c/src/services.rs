@@ -228,6 +228,7 @@ const OF_INSTANCES: &[&str] = &[
     "window.announce",
     "window.close",
     "window.closing",
+    "window.set_full_screen",
 ];
 
 fn works_on_instance(name: &str) -> bool {

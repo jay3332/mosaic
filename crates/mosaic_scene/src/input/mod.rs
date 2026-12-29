@@ -218,6 +218,8 @@ impl Scene {
                     self.let_carried_go(false);
                 }
             }
+            // Only the program knows this.
+            Input::WindowFull(_) => {}
             Input::DragOver(position) => self.drag_over(position.map(finite), host),
             Input::Drop { position, items } => {
                 return self.drop_at(finite(position), items, host);

@@ -29,13 +29,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use mosaic_scene::NodeId;
+use mosaic_scene::{Input, NodeId};
 use mosaic_text::unicode::{Graphemes, Props};
 
 use crate::abi::{App, Frame, slice};
 use crate::core::{mos_begun, mos_end, mos_mounted, mos_settle, turn};
 use crate::host::Program;
-use crate::ops::{self, Answer, Arrival, Sharing};
+use crate::ops::{self, Answer, Arrival, Sharing, Ticket};
 use crate::runtime::{Main, at_work, with};
 use crate::services::{self, Wish};
 use crate::turns;
@@ -201,6 +201,8 @@ struct State {
     is_busy: bool,
     /// What has arrived and waits for others that were asked for before.
     arrived: Vec<Arrival>,
+    /// Windows that fill the screen, or don't any more, when the answer arrives.
+    filling: Vec<(Ticket, usize, bool)>,
 }
 
 static STATE: Main<RefCell<Option<State>>> = Main::new(RefCell::new(None));
@@ -353,7 +355,17 @@ fn give_answer() -> bool {
             Some(state.arrived.remove(at))
         });
         match came {
-            Some(Arrival::Answer(ticket, answer)) => ops::finish(ticket, answer),
+            Some(Arrival::Answer(ticket, answer)) => {
+                let filling = state(|state| {
+                    let mut all = state.filling.iter();
+                    let at = all.position(|(other, ..)| *other == ticket)?;
+                    Some(state.filling.remove(at))
+                });
+                if let Some((_, window, on)) = filling {
+                    turns::input(window, Input::WindowFull(on));
+                }
+                ops::finish(ticket, answer);
+            }
             Some(Arrival::Called(ticket, block)) => crate::foreign::finish(ticket, block),
             Some(Arrival::Picture(number, made)) => crate::images::came(number, made),
             Some(Arrival::StorageProblem) => turns::storage_problem(),
@@ -374,6 +386,10 @@ fn answer_wishes() {
     for wish in services::wishes() {
         let (ticket, answer) = match wish {
             Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) => continue,
+            Wish::FullScreen { ticket, window, on } => {
+                state(|state| state.filling.push((ticket, window, on)));
+                (ticket, Answer::Done(true))
+            }
             Wish::Copy { ticket, text } => {
                 state(|state| state.clipboard = Some(text));
                 (ticket, Answer::Done(true))
@@ -435,6 +451,7 @@ fn run(app: &'static App, tests: &'static Tests, test: &'static Test) {
         time: time::Clocks::new(tests),
         is_busy: false,
         arrived: Vec::new(),
+        filling: Vec::new(),
     });
     let folder = std::env::temp_dir().join(format!("mosaic-{}", std::process::id()));
     with(|rt| rt.data = Some(folder.clone()));

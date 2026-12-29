@@ -541,6 +541,22 @@ test('whether somebody looks at the window', async () => {
   o._n.dispatchEvent(new FocusEvent('blur')), same([taken(), m.sightOf(o) === m.lookOut()], [[], true]);
   delete document.hidden;
 });
+test('a window that fills the screen', async () => {
+  const root = document.documentElement, { warn } = console, said = [];
+  let o, filled = null, allows = true;
+  const change = el => { filled = el, document.dispatchEvent(new Event('fullscreenchange', { bubbles: true })) };
+  Object.defineProperty(document, 'fullscreenElement', { get: () => filled, configurable: true });
+  root.requestFullscreen = async () => { if (!allows) throw new TypeError('no'); change(root) };
+  document.exitFullscreen = async () => change(null);
+  console.warn = line => said.push(line.split(':')[0]);
+  page('<p></p>', p => { o = p, m.follow(o, m.sightOf(o), 4, 1), o._u = () => log.push(m.sight._full) }), taken();
+  const fill = on => new Promise(done => turn(() => m.start(o, function* () { done([yield* m.fillScreen(on), ...taken()]) })));
+  same([await fill(true), await fill(true), await fill(false)], [[true, true], [true], [true, false]]);
+  // Escape, without the program.
+  await fill(true), change(null), same(taken(), [false]);
+  allows = false, same([await fill(true), said], [[false], navigator.userActivation?.isActive ? [] : ['window.refused']]);
+  delete document.fullscreenElement, delete root.requestFullscreen, delete document.exitFullscreen, console.warn = warn;
+});
 test('the number of a slider, and nothing where none was given', () => {
   const el = page('<div role=progressbar></div>').firstChild, at = (...range) => { m.setRange(el, ...range); return ['now', 'min', 'max'].map(n => el.getAttribute('aria-value' + n)) };
   same([at(30, 0, 100), at(0, 0, 100), at(0, 0, 0), at(5, 0, 0), at(0, 7, 7), at(NaN, 0, 1), at(-2.5, -5, Infinity)], [['30', '0', '100'], ['0', '0', '100'], [null, null, null], ['5', '0', '0'], [null, null, null], ['0', '0', '1'], ['-2.5', '-5', '0']]);

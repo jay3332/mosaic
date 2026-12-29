@@ -284,6 +284,11 @@ impl Headless {
                     self.is_closed = true;
                 }
                 Wish::OpenUrl(url) => done(format!("opens {url}")),
+                Wish::FullScreen { ticket, window, on } => {
+                    done(format!("full screen: {}", if on { "on" } else { "off" }));
+                    turns::input(window, Input::WindowFull(on));
+                    answer(ticket, Answer::Done(true));
+                }
                 Wish::Copy { ticket, text } => {
                     done(format!("clipboard: {text}"));
                     self.clipboard = text;

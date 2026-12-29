@@ -273,7 +273,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 // A service asks whether these are so for any window.
                 let is_everywhere = plan.comp.implements.is_some()
                     && (plan.cells.iter()).any(|of| {
-                        matches!(of.how, How::Around("visible" | "active" | "typing", _))
+                        matches!(
+                            of.how,
+                            How::Around("visible" | "active" | "typing" | "full_screen", _)
+                        )
                     });
                 let start = if is_everywhere {
                     "mos_around_everywhere()"

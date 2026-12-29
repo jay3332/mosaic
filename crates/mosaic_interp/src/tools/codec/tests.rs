@@ -95,6 +95,7 @@ fn input_can_be_read_again() {
         Input::Select(3, 4),
         Input::WindowFocus(false),
         Input::WindowShown(false),
+        Input::WindowFull(true),
         Input::Resize {
             size: Size::new(3.0, 4.5),
             scale: 1.25,

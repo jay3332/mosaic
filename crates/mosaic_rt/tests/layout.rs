@@ -401,7 +401,8 @@ fn structs_are_the_same_in_c() {
         storage_problem,
         visible,
         active,
-        typing
+        typing,
+        full_screen
     );
     numbers(out);
 

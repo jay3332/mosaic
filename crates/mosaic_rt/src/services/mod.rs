@@ -40,6 +40,12 @@ pub(crate) enum Wish {
     /// The window at this place closes.
     Close(usize),
     OpenUrl(String),
+    /// The window at this place fills the screen, or doesn't any more.
+    FullScreen {
+        ticket: Ticket,
+        window: usize,
+        on: bool,
+    },
     Copy {
         ticket: Ticket,
         text: String,
@@ -106,6 +112,7 @@ pub(crate) fn refuse(wish: &Wish) {
         Wish::Copy { ticket, .. }
         | Wish::SaveAs { ticket, .. }
         | Wish::AskToNotify(ticket)
+        | Wish::FullScreen { ticket, .. }
         | Wish::Notify { ticket, .. } => {
             finish(*ticket, Answer::Done(false));
         }
@@ -282,6 +289,13 @@ pub extern "C" fn mos_next_turn(op: *mut Op) {
 pub extern "C" fn mos_window_closing(op: *mut Op, inside: Number) {
     let window = window_of(inside);
     with(|rt| rt.ops.add_closing(op, window));
+}
+
+/// `window.set_full_screen`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_window_set_full_screen(op: *mut Op, on: bool, inside: Number) {
+    let window = window_of(inside);
+    wish_for(op, |ticket| Wish::FullScreen { ticket, window, on });
 }
 
 /// `window.open_url`

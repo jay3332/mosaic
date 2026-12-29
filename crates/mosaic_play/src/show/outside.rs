@@ -101,6 +101,7 @@ impl Platform for Outside {
             Request::ChooseFiles { .. } => Answer::Files(Vec::new()),
             Request::AskToNotify
             | Request::Notify { .. }
+            | Request::FullScreen { .. }
             | Request::SaveAs(..)
             | Request::ShowAtPrompt => Answer::Agreed(false),
             Request::Share { .. } => Answer::Shared(Sharing::Cancelled),

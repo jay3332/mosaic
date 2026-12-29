@@ -57,6 +57,7 @@ pub(super) struct Given {
     /// Whether the window can be seen, and whether it has the keyboard.
     pub visible: bool,
     pub active: bool,
+    pub full_screen: bool,
 }
 
 /// A step as it is planned.

@@ -60,6 +60,7 @@ unsafe extern "C" {
     fn copy(request: u32, text: *const u8, length: usize);
     fn paste(request: u32);
     fn ask_to_notify(request: u32);
+    fn fill_screen(request: u32, on: bool);
     fn notify_user(
         request: u32,
         title: *const u8,
@@ -350,6 +351,9 @@ fn fulfill(wish: Wish) {
         Wish::Copy { ticket, text } => {
             let request = wait_for(Waiting::Done(ticket));
             page!(copy(request, text.as_ptr(), text.len()));
+        }
+        Wish::FullScreen { ticket, on, .. } => {
+            page!(fill_screen(wait_for(Waiting::Done(ticket)), on));
         }
         Wish::Paste(ticket) => page!(paste(wait_for(Waiting::Text(ticket)))),
         Wish::Choose {
@@ -689,6 +693,12 @@ extern "C" fn mos_page_focus(on: bool) {
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_shown(on: bool) {
     input(Input::WindowShown(on));
+}
+
+/// The page fills the screen, or it doesn't any more.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_full(on: bool) {
+    input(Input::WindowFull(on));
 }
 
 /// Whether something in the program waits with `window.closing()`. It isn't told: the browser asks the person.

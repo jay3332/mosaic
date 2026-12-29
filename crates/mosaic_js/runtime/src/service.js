@@ -355,5 +355,14 @@ export const closeWindow = () => {
   close();
   setTimeout(() => staying.size && addEventListener('beforeunload', askBefore), 1000);
 };
+/** `window.set_full_screen`. Browsers only do it right after a press. */
+export function* fillScreen(on) {
+  const pressed = navigator.userActivation?.isActive !== false, is = () => !!document.fullscreenElement;
+  if (is() !== on) {
+    const done = yield* settled((async () => on ? document.documentElement.requestFullscreen() : document.exitFullscreen())());
+    if (done._tag && !pressed) console.warn("window.refused: the browser didn't fill the screen. It does right after a press");
+  }
+  return is() === on;
+}
 /** `image.bytes`: an address for a picture, the same for the same bytes, which nobody has to give back. Browsers look at the bytes to find out what it is; only SVG needs its name. */
 export const imageFrom = bytes => `data:image/${bytes[0] === 60 ? 'svg+xml' : 'png'};base64,${btoa(bytes.reduce((s, b) => s + String.fromCharCode(b), ''))}`;

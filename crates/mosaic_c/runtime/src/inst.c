@@ -628,6 +628,7 @@ static void around_changed(mos_around *a, mos_surroundings new) {
   if (old.visible != new.visible) cells |= 1 << MOS_AROUND_VISIBLE;
   if (old.active != new.active) cells |= 1 << MOS_AROUND_ACTIVE;
   if (old.typing != new.typing) cells |= 1 << MOS_AROUND_TYPING;
+  if (old.full_screen != new.full_screen) cells |= 1 << MOS_AROUND_FULL_SCREEN;
   mos_source_stale(&a->source, cells);
   mos_source_changed(&a->source, cells);
   for (mos_around *inner = a->first; inner; inner = inner->next) around_changed(inner, new);
@@ -644,6 +645,7 @@ static void look_everywhere(void) {
     now.typing = now.active == other->active ? now.typing || other->typing : now.active ? now.typing : other->typing;
     now.visible = now.visible || other->visible;
     now.active = now.active || other->active;
+    now.full_screen = now.full_screen || other->full_screen;
   }
   around_changed(&everywhere, now);
 }

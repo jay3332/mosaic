@@ -167,6 +167,18 @@ export async function start(canvas, source) {
       const found = await navigator.clipboard?.readText().catch(() => null);
       wasm.mos_page_clipboard(request, ...give(found));
     },
+    fill_screen: async (request, on) => {
+      const pressed = navigator.userActivation?.isActive !== false;
+      await null; // The program is in the middle of something.
+      try {
+        if (!on !== !document.fullscreenElement) await (on ? document.documentElement.requestFullscreen() : document.exitFullscreen());
+      } catch {
+        if (!pressed) console.warn("window.refused: the browser didn't fill the screen. It does right after a press");
+      }
+      const isFull = !!document.fullscreenElement;
+      wasm.mos_page_full(isFull);
+      wasm.mos_page_done(request, isFull === !!on);
+    },
     ask_to_notify: async (request) => wasm.mos_page_done(request, await mayNotify()),
     notify_user: async (request, title, titleLength, at, length) => {
       const [head, body] = [text(title, titleLength), text(at, length)];
@@ -360,6 +372,7 @@ export async function start(canvas, source) {
     if (wasm.mos_page_stays()) event.preventDefault();
   });
   listen(document, "visibilitychange", () => wasm.mos_page_shown(!document.hidden));
+  listen(document, "fullscreenchange", () => wasm.mos_page_full(!!document.fullscreenElement));
   listen(canvas, "dragenter dragover", (e) => {
     e.preventDefault();
     isOver = true;

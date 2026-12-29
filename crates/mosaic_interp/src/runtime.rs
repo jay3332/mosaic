@@ -173,7 +173,9 @@ pub struct Runtime {
     held: Vec<Rc<Task>>,
     /// Those that keep a window open with `window.closing`, with its number, in the order in which they began to wait.
     closing: Vec<(Rc<Task>, u32)>,
-    /// How many of them have gone on since the turn began to settle.
+    /// Wishes for a full screen, or for its end, that have no answer yet: which operation it is, and the window.
+    filling: Vec<(OperationId, u32, bool)>,
+    /// How many of those in `closing` have gone on since the turn began to settle.
     let_go: u32,
     wanted_focus: Option<(FocusWish, Option<Rc<Scope>>)>,
 
@@ -427,6 +429,7 @@ impl Runtime {
             ready_outside: VecDeque::new(),
             held: Vec::new(),
             closing: Vec::new(),
+            filling: Vec::new(),
             let_go: 0,
             wanted_focus: None,
             time: 0.0,

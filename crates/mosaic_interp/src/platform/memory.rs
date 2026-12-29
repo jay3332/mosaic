@@ -269,6 +269,7 @@ impl Platform for Memory {
             Request::SaveAs(..) | Request::AskToNotify | Request::Notify { .. } => {
                 Answer::Agreed(self.decisions.pop_front().unwrap_or(false))
             }
+            Request::FullScreen { .. } => Answer::Agreed(true),
             Request::Share { .. } => Answer::Shared(match self.decisions.pop_front() {
                 Some(true) => Sharing::Shared,
                 _ => Sharing::Cancelled,

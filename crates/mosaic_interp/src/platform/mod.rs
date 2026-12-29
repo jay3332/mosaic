@@ -232,6 +232,14 @@ pub enum Request {
     SaveAs(Str, Vec<u8>),
     /// Asks whether messages of the system may be shown. The answer is [`Answer::Agreed`].
     AskToNotify,
+    /// Fills the screen with a window, or ends that. The answer is [`Answer::Agreed`]: whether it is so now. What the person does
+    /// about it comes as [`Input::WindowFull`](mosaic_scene::Input::WindowFull).
+    FullScreen {
+        /// Which one.
+        window: u32,
+        /// Or not any more.
+        on: bool,
+    },
     /// Shows a message of the system. The answer is [`Answer::Agreed`].
     Notify {
         /// First line.
