@@ -177,6 +177,60 @@ fn kernels_on_the_card() {
     }
 }
 
+/// Drivers ask to be told when the program ends, and may do so while they are being opened. Then they are told before us, so a program that ends in this
+/// moment has to wait for them first. `slow_driver.c` is one that takes long and says when it goes wrong.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_program_ends_while_a_card_is_opened() {
+    let options = Options::release(Target::host(), Optimize::Speed);
+    let program = checked("ends.mos", include_str!("whole/ends.mos"));
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("whole_ends");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let file = folder.join("ends");
+    let whole = Whole {
+        options: &options,
+        component: None,
+        fronts: &[Front::Line],
+        library: Library::Source(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")),
+        extra: &[],
+        link: &[],
+        links: &Links::default(),
+        cache: &Path::new(env!("CARGO_TARGET_TMPDIR")).join("whole_cache"),
+        program: &file,
+    };
+    whole::build(program.1, program.0.sources(), &whole).expect("it is built");
+    let driver = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/whole/slow_driver.c");
+    let made = Command::new("cc")
+        .args(["-shared", "-fPIC", "-O1", "-o"])
+        .arg(folder.join("libvulkan.so.1"))
+        .arg(driver)
+        .status();
+    assert!(made.expect("a compiler for C").success());
+    for (end, is_well) in [("return", true), ("stop", false)] {
+        // As many rounds as there are arguments. It depends on the computer how many take as long as opening a card is thought to.
+        let mut rounds = 8;
+        let (done, said) = loop {
+            let done = Command::new(&file)
+                .args(vec![end; rounds])
+                .env("LD_LIBRARY_PATH", &folder)
+                .env("MOSAIC_KERNELS", "auto")
+                .output()
+                .expect("it runs");
+            let said = String::from_utf8_lossy(&done.stderr).into_owned();
+            assert!(said.contains("worked true"), "{said}");
+            if said.contains("driver: ") {
+                break (done, said);
+            }
+            rounds *= 2;
+            assert!(rounds < 10_000, "nobody wants the card");
+        };
+        let driver: Vec<_> = said.lines().filter(|l| l.starts_with("driver: ")).collect();
+        let right = ["driver: opening", "driver: open", "driver: closed"];
+        assert_eq!(driver, right, "{said}");
+        assert_eq!(done.status.success(), is_well, "{said}");
+    }
+}
+
 /// Every level makes another program, which does and shows the same.
 #[test]
 #[ignore = "builds the library with the windows, which takes minutes"]
