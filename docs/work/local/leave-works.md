@@ -1,7 +1,7 @@
 # Leaving works that nobody waits for
 
-Status: working
-Updated: 2026-12-29 06:22 UTC
+Status: ready
+Updated: 2026-12-29 06:35 UTC
 Paths: crates/mosaic_c, docs/design/{cores,low-level}.md
 
 By the eighth machine, on top of `local/joined`. **Taken from the list:** "Leaving a work" in [works.md](works.md#to-do) and [pieces.md](pieces.md#open).
@@ -58,10 +58,13 @@ Finished programs, `-O2` with optimization at linking, the least of 9 runs (7 fo
 - `tests/later.rs`, `works_call_functions_in_c`: works with functions and handles of C, 2,500 rounds of each of 6 cases with GCC. No handle stays open.
 - `runtime/tests/works.c`, new, runs the real pools, which the counting builds don't have: 9,000 works with blocks of many sizes that are signed and checked, with pieces, cancelled at random. No block is given out twice, all owners are right afterwards, and memory stays at 3 to 6 MB.
 - **Programs without works don't change:** without `MOS_THREADS`, all files of the core compile to the same machine code as before, with Clang and GCC in four builds each (128 comparisons). Loops only look in functions that a work can reach.
-- The other tests are still running.
+- The other tests of `mosaic_c` without sanitizers: `tasks`, `later`, `blocks`, `callbacks`, `externs`, `driver`, `inline_lists`, `kernels`, `locale`, `random` with Clang and GCC, `std` and `rust_js` with Clang, `programs` (nine tests, `THREADS=1`), and the golden files without a change. The 23 programs of the core in its five `-O2` builds. `cargo check --workspace --tests` has no warnings.
+- **Failed here, because of the machine:** `works_in_pieces` passes with GCC and then can't start its build with the sanitizer for races. `no_compiler_warns` only complains about an option that the Clang of this machine adds itself; there is no warning about the C of its 22 programs. MinGW was left out.
+- **Not run:** `whole.rs` (`works_run_beside_the_window` builds the library with windows), the `ports`, and compilers for other processors.
 
 ## Open
 
+- `works_run_beside_the_window` should run once with this branch, with the real library.
 - **The sanitizers for addresses and races haven't run on this branch.** They can't reserve their memory on the machine used here. GitHub has to say it.
 - C in the middle of a call goes on to its end. `cancel:` of a handle isn't called for a work.
 - `defer` doesn't run in a work that is left, as with a stop.
