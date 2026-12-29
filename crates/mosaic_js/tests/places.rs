@@ -68,6 +68,20 @@ app Heads {
 }
 "#;
 
+const LONG: &str = r#"
+component Main {
+  state clicks = 0
+  Scroll(id: "box", height: 100%) {
+    Column(lazy: true) { for i in 0..<500 { Button(height: 40px, on click => clicks += i) { "item $i" } } }
+  }
+}
+
+app Long {
+  title = "Long"
+  window Main(width: 400px, height: 300px) { Main() }
+}
+"#;
+
 /// Only its links do something, so browsers can do all of it by themselves.
 const STILL: &str = r#"
 component Around {
@@ -185,5 +199,16 @@ fn the_focus_is_never_behind_a_head_that_stays() {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/heads.js");
     for is_dev in [true, false] {
         common::node(&page(HEADS, "heads", "/", is_dev), script, &[]);
+    }
+}
+
+#[test]
+fn tab_goes_on_in_a_long_list() {
+    if !common::has_browser() {
+        return;
+    }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/long.js");
+    for is_dev in [true, false] {
+        common::node(&page(LONG, "long", "/", is_dev), script, &[]);
     }
 }

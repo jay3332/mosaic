@@ -327,7 +327,8 @@ export const fillLazy = (r, d, again = 9) => {
   const old = new Map(r._in.map(b => [l._index.get(key(b._v)), b]));
   add(view.height);
   add(view.height * 2, old);
-  old.forEach((b, i) => { if (i !== undefined && isHeld(b)) wanted.add(i) });
+  // Tab goes to those next to one that stays.
+  old.forEach((b, i) => { if (i !== undefined && isHeld(b)) for (const j of [i - 1, i, i + 1]) if (items[j] !== undefined) wanted.add(j) });
   // Those that are still in the list but far away go without a transition.
   r._in = r._in.filter(b => {
     const i = l._index.get(key(b._v)), far = i !== undefined && !wanted.has(i);
