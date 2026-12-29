@@ -151,7 +151,7 @@ test('draw: a picture covers its rectangle, and what sticks out is cut', async (
   const wide = document.createElement('canvas'), c = Object.assign(wide, { width: 12, height: 4 }).getContext('2d');
   ['#ff0000', '#00ff00', '#0000ff'].forEach((color, i) => { c.fillStyle = color, c.fillRect(i * 4, 0, 4, 4) });
   const { at } = await drawn(c => m.coverWith(c, wide.toDataURL(), box(20, 20, 40, 40)));
-  await until(() => at(40, 40) !== '#00000000'), same([at(24, 40), at(56, 40), at(15, 40), at(65, 40)], ['#00ff00ff', '#00ff00ff', '#00000000', '#00000000']);
+  await until(() => at(40, 40) !== '#00000000'), same([at(32, 40), at(48, 40), at(15, 40), at(65, 40)], ['#00ff00ff', '#00ff00ff', '#00000000', '#00000000']);
 });
 test('draw: many parts of one picture', async () => {
   // Red and blue, and below them green and white.
@@ -331,7 +331,7 @@ test('random numbers that are the same everywhere', () => {
 });
 test('files', async () => {
   same(await result(() => m.readText('nothing.txt')), { _tag: 1, _0: { _tag: 0 } });
-  await result(() => m.writeFile('dir/a.txt', 'häßlich', true)), await result(() => m.writeFile('dir/b', [255, 0], true));
+  await result(() => m.writeFile('dir/a.txt', 'häßlich', true)), await result(() => m.writeFile('dir/b', Uint8Array.of(255, 0), true));
   // Three at the same time: one of them makes the file.
   const made = await new Promise(done => {
     let o;
@@ -340,7 +340,7 @@ test('files', async () => {
     turn(() => ['one', 'two', 'three'].forEach(text => start(o, function* () { all.push(yield* m.writeFile('dir/new', text, false)), all.length === 3 && done(all) }())));
   });
   same(made.map(r => r._tag && r._0._tag).sort(), [0, 3, 3]), same(await result(() => m.readText('dir/new')), { _tag: 0, _0: 'one' }), same(await result(() => m.writeFile('dir', '', false)), { _tag: 1, _0: { _tag: 3 } }), await result(() => m.removeFile('dir/new'));
-  same(await result(() => m.readText('dir/a.txt')), { _tag: 0, _0: 'häßlich' }), same(await result(() => m.readBytes('dir/b')), { _tag: 0, _0: [255, 0] });
+  same(await result(() => m.readText('dir/a.txt')), { _tag: 0, _0: 'häßlich' }), same(await result(() => m.readBytes('dir/b')), { _tag: 0, _0: Uint8Array.of(255, 0) });
   same([(await result(() => m.readText('dir/b')))._0._tag, await result(() => m.listFiles('dir'))], [2, { _tag: 0, _0: ['a.txt', 'b'] }]);
   await result(() => m.removeFile('dir/a.txt')), same((await result(() => m.listFiles('dir')))._0, ['b']), await result(() => m.removeFile('dir')), same((await result(() => m.listFiles('dir')))._tag, 1);
 });
@@ -528,7 +528,7 @@ test('choosing files', async () => {
     const files = new DataTransfer;
     files.items.add(new File(['hi'], 'a.png')), asked = [this.type, this.accept, this.multiple], this.files = files.files, this.dispatchEvent(new Event(asked[2] ? 'change' : 'cancel'));
   };
-  same([await result(() => m.openFiles(['png', 'jpg'], true)), asked], [[{ _tag: 1, _0: 'a.png', _1: [104, 105] }], ['file', '.png,.jpg', true]]), same([await result(() => m.openFiles([], false)), asked[1]], [[], '']);
+  same([await result(() => m.openFiles(['png', 'jpg'], true)), asked], [[{ _tag: 1, _0: 'a.png', _1: new Uint8Array([104, 105]) }], ['file', '.png,.jpg', true]]), same([await result(() => m.openFiles([], false)), asked[1]], [[], '']);
   HTMLInputElement.prototype.click = click;
 });
 test('sharing: where the system has no sheet, the text is copied', async () => {

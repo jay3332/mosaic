@@ -35,6 +35,10 @@ pub(super) struct Obj<'a> {
 pub(super) enum Kind<'a> {
     Plain,
     List(RefCell<Vec<V<'a>>>),
+    /// A `Uint8Array`: the memory, and how many of its bytes from the first on belong to it.
+    Bytes(Rc<RefCell<Vec<u8>>>, usize),
+    /// The memory of one.
+    Buffer(Rc<RefCell<Vec<u8>>>),
     /// A function of the script, with what it can see.
     Func(&'a Func, Rc<Scope<'a>>),
     /// A method of something here, taken without calling it.
@@ -226,6 +230,11 @@ impl<'a> V<'a> {
 
     pub fn list(items: Vec<Self>) -> Self {
         Self::object(Kind::List(RefCell::new(items)))
+    }
+
+    pub fn bytes(bytes: Vec<u8>) -> Self {
+        let count = bytes.len();
+        Self::object(Kind::Bytes(Rc::new(RefCell::new(bytes)), count))
     }
 
     pub fn int(n: usize) -> Self {

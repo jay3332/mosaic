@@ -62,6 +62,7 @@ Before the first one, a program with the part `ENTER` (it has `enter`, `exit` or
 | `double_click` | `on('dblclick', onDoubleClick)` |
 | `context_menu`, `long_press` | `on('contextmenu', onContextMenu)`, and those of the next line |
 | `pointer_…`, `drag`, gestures | `on('pointerdown', onPointerDown)`, `pointermove` `onPointerMove`, `pointerup` `onPointerUp`, `pointercancel` `onPointerCancel` |
+| `carry`, `grip` | those of `click`, `key`, `context_menu` and `pointer_…`, `on('mousedown', onMouseDown)`, `on('dragstart', onDragStart)` |
 | `hover` | `pointerover` `onPointerOver`, `pointerout` `onPointerOut` |
 | `focus`, `blur` | `focusin` `onFocusIn`, `focusout` `onFocusOut` |
 | `key`, `submit`, `focus_group`, layers, `increment`, a `click` on something that isn't a `<button>` | `keydown` `onKeyDown` |
@@ -192,7 +193,8 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 | `enum` without payloads | number of the case |
 | other enums | `{ _tag, _0, _1, … }`. `Result` has the cases 0 `ok` and 1 `err`; `Load` 0 `loading`, 1 `failed`, 2 `ready` |
 | tuple | array |
-| `List`, `Map`, `Set` | `Array`, `Map`, `Set`. Keys that aren't primitive: `getBy setBy removeBy keysBy valuesBy insertBy setFrom` with a function that makes a text of a key, the same for equal ones. |
+| `Bytes`, which is `List<uint8>` | `Uint8Array`, see [Bytes](#bytes) |
+| other `List`, `Map`, `Set` | `Array`, `Map`, `Set`. Keys that aren't primitive: `getBy setBy removeBy keysBy valuesBy insertBy setFrom` with a function that makes a text of a key, the same for equal ones. |
 | `Color` | number `0xrrggbbaa`; `hex mix covered contrast oklch …` |
 | functions, events | functions |
 
@@ -215,6 +217,25 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 | enum | the name, or `'{"name":' + … + '}'` | `readCase(v, path, names)`; `readVariant(v, path, names, [, readSecond])` with a function for each case that has parts |
 
 A refinement type reads its base and then checks: `bad(path, message)` gives up. `encode` with `pretty` is `pretty(text)`. For a type that can contain itself it is `limited(text)`, which stops the program at more than 1,000 levels.
+
+### Bytes
+
+A `Uint8Array` takes a tenth of the memory of an array, is copied ten times faster, and goes to a worker, a file or `fetch` as it is. It can't grow, so `src/bytes.js` has two ways to make one longer. The generator chooses (`code/bytes.rs`):
+
+```js
+let out = noBytes, n = 0;                          // var out: Bytes = [], if a loop pushes to it and nothing else changes it in place
+out = room(out, n), out[n++] = b;                  // out.push(b)
+return cut(out, n);                                // return out. `out.count` is `n`, `out[i]` is `itemBefore(out, n, i)`
+
+data = pushByte(data, 1, b);                       // data.push(b) everywhere else: cells, fields, parameters
+data = insertByte(data, 1, b, i);                  // data.insert(b, at: i)
+data = dropByte(ownList(data, 1), i);              // data.remove(at: i)
+```
+
+- In the first way the variable is the whole buffer, and `n` says how much of it counts. What `cut` gave stays as it is, because nothing before the end is written again. So such a variable must not be changed by index.
+- In the second way the list is a view into a longer buffer, and each change of its length makes a new view, which takes the place of the old one. This takes about 50 ns, and an array about 10.
+- A view may be shorter than its buffer. Whoever gives one to somebody who looks at `buffer`, or who may keep it, copies it first: foreign functions get `slice()`.
+- **Lists of other numbers are arrays.** Reading them isn't faster as `Int32Array` or `Float64Array`, and making short ones takes several times longer: 20 numbers are copied in 31 ns as an array, and in about 280 as a typed one. Most lists of programs are short.
 
 ## 6. Ownership
 
@@ -263,6 +284,15 @@ watch(o, () => share(items), save, sameItems);
 - for types without collections inside. Structs of ints and strings are never changed in place, see below, so they can be in many places.
 
 It is needed for a value that goes **into a collection or struct**, even if its slot isn't used afterwards: as its owner is `1` or an old container, a later check could find that number by chance. `share` makes it nobody's.
+
+*Out of a map and back.* `var list = m[k] ?? []`, `list.push(x)`, `m[k] = list` is a change of an entry in three steps. `mosaic_ir/src/entries.rs` finds those in which nobody can read `m` before the entry is written again. There the variable borrows the list, and gives it back:
+
+```js
+m = ownMap(m, 1);
+list = lend(m.get(k), m) ?? [];                    // its owner was `m`, and is the slot now
+list = ownList(list, 1), list.push(share(x));
+m.set(k, keep(list, m));                           // and `m` again
+```
 
 *Many at once.* `slice`, `filter`, `concat`, `reversed`, `sorted` put the same items into a second list. If items are collections, or structs with collections that are changed in place, use `shareAll(items)` on them, unless the result replaces the only list that they were in: `rows = rows.filter(…)` needs nothing.
 
@@ -340,10 +370,29 @@ serveWorks([work]);
 - `src/apart.js` is both sides. The generator says which works can leave (`code/apart.rs`): only data goes in and comes out, nothing of the page is reached, and there is something in it that can take a while. All others are `work(…)`. `app.js` has the functions too, because they run there if there can't be a worker.
 - `work.js` is a classic script beside `app.js`, and is loaded when the first work begins. Its address ends with a number for what is in it. Both scripts have the same short names for properties, so a page must never work with the script of another version: the worker compares the number with its own and ends if it is another one.
 - What goes in is made nobody's with `share`, as for all that keeps a value. Neither side changes it after that, so a copy can't be told from the original. `loosen` takes the owners out of values first, because the browser would copy them too.
-- Lists with more than 1,000 items go in pieces of about 1 ms, and the page does other things after 4 ms. A worker keeps these lists, and gets a number instead the next time. `crew._gone` tells it which ones it can forget.
+- Lists with more than 1,000 items go in pieces of about 1 ms, also those in fields of structs and in tuples (`takeLong`), and the page does other things after 4 ms. A worker keeps these lists, and gets a number instead the next time. `crew._gone` tells it which ones it can forget.
+- Pieces of lists of numbers are packed into an `Int32Array` or a `Float64Array`, which is handed over, and are arrays again on the other side. For floats the page needs a tenth of the time.
+- `Bytes` go as one block: a copy is made and handed over, as somebody in the page may still have the original. The way back is the same.
 - There are as many workers as processors but one, at least 2 and at most 8. They begin with the first work that finds none free, and end after 30 s without one.
 - A worker that can't do something says `0`, whatever the reason. Then the work runs in the page, once more, and stops there with the right words at the right place. If a worker never begins (a policy, an old browser, no file), there are none from then on. Nobody is told.
 - A cancelled work that runs may go on for a second, because another worker would need the lists again. Then its worker is ended.
+
+**Pieces.** Several workers do one long loop together if it only makes a list. The generator writes both ways:
+
+```js
+// work.js
+if (mayCut(7, rows.length)) out = out.concat(inPieces(7, flags, 0, rows.length, [rows], piece));
+else for (const row of rows) out.push(…);
+```
+
+- `inPieces` does the first items at once, for up to 4 ms. That says how long the others will take. If sending them would save time, it throws `cutting`, and the worker tells the page what the loop needs. The page makes up to four pieces for each worker (`splitWork`).
+- When all pieces are there, the page joins them if the loop is the whole work. If not, the work runs once more, and `mayCut` and `inPieces` count the loops: those that are done give their list at once. So what stands before a loop runs again, and `inPieces` takes that time into account.
+- A worker remembers how long an item of a loop took. One that takes less than 10 ms altogether isn't tried again.
+- If a piece stops or can't run, all others are dropped, and the work runs in the page. So the first stop counts, and the lines before it come first.
+- Of a list that the loop goes through, each worker gets only its parts, and `crew._cuts` keeps these, so that they are the same lists the next time. Whatever else the loop reads goes to each worker once.
+- `app.js` has the loops only as they were (`uncut`). Lines with `//?CUT` are only there if a work of the program has such a loop.
+- Only finished pages have pieces. In development `map` is a call with a function, and a function can't go to a worker.
+- With `Workers::Cut`, tests cut every loop that can be cut, however short it is.
 
 ## 8. Contexts, services, surroundings, sizes
 
@@ -420,8 +469,10 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `change`, `submit` | `_change`, `_submit` | the text |
 | `increment`, `decrement` | `_more`, `_less` | |
 | `wheel` | `onWheel(n0, w => …)` | the `Wheel` |
-| `drop` | `onDrop(n0, items => …)` | |
+| `drop` of files and text | `onDrop(n0, items => …)` | the `List<DropItem>` |
+| `drop` of what is carried | `takes(n0, 5, 7, (item, before) => …)` | see below |
 | `change` of a `Scroll` | `onScroll(n0, p => …)` | the `ScrollPosition` |
+| `pull` of a `Scroll` | `onPull(n0, p => …)` | the `Pull` |
 | `resize`, `appear`, `disappear` | `watchSize`, `mount`, `gone` | |
 
 If only a part of `Pointer` is used, take that part: `placeOf(e, n0)`, `e.shiftKey`.
@@ -443,6 +494,21 @@ mayClaim(n0);                                      // if one of them calls `clai
 *Presses.* With a finger, a view without `long_press` that listens to `context_menu` gets that after half a second. After a drag, a long press or a claimed press there is no `click`. With the part `TURNED` positions are those in the view before it was turned or scaled.
 
 *Disabled* views and what is in them get no events. Removed nodes don't either.
+
+*Carrying.* Types are numbers, the same for the same type. A view with `carry` tells what it carries now:
+
+```js
+const carry = carries(n0, 5, 2, settle);           // Row(carry: task)
+carry(task);                                       // and in _u whenever it is another one, undefined for none
+takes(n1, 5, 7, (task, before) => …);              // on drop(task: Task, before: Row?). 0 in place of 7 without `before`
+noteItems(r0, [[5, 5, true], [5, 7, false]]);      // a `for` whose items carry something
+setGrip(n2, true, 0);                              // grip: true
+```
+
+- The third argument of `carries` and `setGrip` says that keys pick something up here: 1, or 2 if the view has the focus only for that, and then the function sets its `tabindex`. It is 0 for a view with a grip in it. `settle` is `motion.settle` of the theme.
+- A handler with a condition gets one more argument, and `takes` and `onDrop` a last one that is `true`: with `true` it only answers whether it takes that, and otherwise it does it.
+- `noteItems` comes right after `spot`, for each `for` whose block can carry what goes before or into a target of the program: the number of the type that is dropped, that of the items, and whether each item surely carries one. If it isn't sure, views that are handed over may.
+- `carry.js` says how it works. A program has the part `CARRY` if it calls one of these.
 
 ## 10. Focus, keys, text fields
 

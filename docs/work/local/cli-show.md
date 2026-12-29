@@ -1,7 +1,7 @@
 # Views below the prompt: `cli.show`
 
-Status: working
-Updated: 2026-12-29 00:43 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: std/core/cli.mos, crates/mosaic_preview/src/{line,prompt}.rs, crates/mosaic_rt/src/front/{line,prompt,terminal}.rs, crates/mosaic_tui, crates/mosaic_c/src/whole/library.rs, tools/libraries.py
 
 ## Done
@@ -12,7 +12,9 @@ Paths: std/core/cli.mos, crates/mosaic_preview/src/{line,prompt}.rs, crates/mosa
 
 ## How it was tested
 
-On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). In C it is still to run.
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
+
+On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). In C, `mosaic_c`, `mosaic_rt` and `mosaic_tui` (Try 52423726002).
 
 ## Questions
 

@@ -9,11 +9,13 @@ component App {
   state list = [Outer(Inner([])), Outer(Inner(["a"]))]
   state at = 0
   Column {
-    Button(on click {
-      list[at].inner.names = ["x", "$at"]
-      print(json.encode(list))
-      at += 1
-    }) { "set" }
+    Button(
+      on click {
+        list[at].inner.names = ["x", "$at"]
+        print(json.encode(list))
+        at += 1
+      },
+    ) { "set" }
     "${list.count}"
   }
 }
@@ -24,3 +26,7 @@ test "script" {
   view.find(.button).click()
   view.find(.button).click()
 }
+
+// prints "[{\"inner\":{\"names\":[\"x\",\"0\"]}},{\"inner\":{\"names\":[\"a\"]}}]"
+// prints "[{\"inner\":{\"names\":[\"x\",\"0\"]}},{\"inner\":{\"names\":[\"x\",\"1\"]}}]"
+// stops with list.index

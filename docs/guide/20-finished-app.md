@@ -46,15 +46,15 @@ export service library {
     }
   }
 
-  /// Takes a book off the list, and gives back how the list was.
-  func remove(id: string) -> List<Book> {
-    let before = books
-    books.remove_where(book => book.id == id)
-    return before
+  /// Takes a book off the list, and gives back at which place it was.
+  func remove(id: string) -> int? {
+    let place = books.find_index(book => book.id == id) else { return none }
+    books.remove(at: place)
+    return place
   }
 
-  /// Brings back a list that `remove` gave.
-  func restore(before: List<Book>) { books = before }
+  /// Puts a book back that was removed. What has changed in the list since stays.
+  func put_back(book: Book, at: int) { books.insert(book, at: min(at, books.count)) }
 
   watch books { storage.save("books", books) }
 }
@@ -176,8 +176,8 @@ component BookDetails {
   consume library, toasts, router
 
   func remove() {
-    let before = library.remove(book.id)
-    toasts.show("Removed “${book.title}”", action: "Undo", run: () => library.restore(before))
+    let place = library.remove(book.id) else { return }
+    toasts.show("Removed “${book.title}”", action: "Undo", run: () => library.put_back(book, at: place))
     router.push("/")
   }
 

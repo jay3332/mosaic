@@ -11,7 +11,7 @@ import std.ui.{
   Disclosure, DropZone, Field, Grip, Heading, ListBox, ListRow, Menu, MenuButton, MenuItem, MenuLine, NavItem,
   NumberField, Page, PageScroll, Pagination, Photo, PhotoViewer, Popover, Progress, Rating, Redirect, RowList,
   SelectionBar, Series, SidebarLayout, SplitPane, Steps, Submenu, SwipeAction, SwipeRow, Table, TableColumn,
-  Tabs, TextField, TileList, TimeField, Tree, TreeItem,
+  Tabs, TextField, TileList, TimeField, Tree, TreeItem, UnsavedChanges,
 }
 
 struct Person {
@@ -296,6 +296,9 @@ component Gallery {
         on close => is_asking = false,
       ) { "It can't be brought back." }
     }
+
+    // UnsavedChanges
+    UnsavedChanges(when: people != [], on save => people = [])
 
     // PhotoViewer
     if is_open {

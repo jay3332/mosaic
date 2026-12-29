@@ -1,0 +1,75 @@
+// A finger pulls a list down beyond its start, and lets go of it.
+
+import std.drawing.{Point}
+
+component News {
+  property rows: int
+  state pulled = 0px
+  state log: List<string> = []
+  state asked = 0
+  Column {
+    Text("asked ${asked}", id: "asked")
+    Text(log.join(", "), id: "log")
+    Scroll(
+      id: "list",
+      width: 200px,
+      height: 200px,
+      on pull(p) {
+        let far = if p.distance > 0px { "pulled" } else { "back" }
+        let said = if p.let_go { "let go ${far}" } else { far }
+        if log.last != said { log.push(said) }
+        if p.let_go && p.distance >= 40px { asked += 1 }
+        pulled = if p.let_go { 0px } else { p.distance }
+      },
+    ) {
+      if pulled >= 40px { Text("Let go to refresh") }
+      for i in 0..rows { Text("Row ${i}", height: 30px) }
+    }
+  }
+}
+
+test "a short list and a long one are pulled" {
+  for rows in [2, 40] {
+    let view = render News(rows: rows)
+    let list = view.by_id("list")
+    list.pull(8px)
+    expect view.by_id("log").text == ""
+    list.pull(150px)
+    expect view.by_id("log").text == "pulled, let go pulled"
+    expect view.by_id("asked").text == "asked 1"
+    // Not far enough.
+    list.pull(40px)
+    expect view.by_id("asked").text == "asked 1"
+  }
+}
+
+test "up, or away from the start, it only scrolls" {
+  let view = render News(rows: 40)
+  view.by_id("list").scroll(Point(0px, 600px))
+  view.settle()
+  view.by_id("list").pull(60px)
+  expect view.by_id("log").text == ""
+  let other = render News(rows: 2)
+  other.by_id("list").pull(-60px)
+  expect other.by_id("log").text == ""
+}
+
+component Rows {
+  state log: List<string> = []
+  Column {
+    Text(log.join(", "), id: "log")
+    Scroll(id: "list", width: 200px, height: 100px, on pull(p) { if p.let_go { log.push("pulled") } }) {
+      Box(
+        id: "row", label: "row", role: .button, height: 100px,
+        on click => log.push("click"),
+        on pointer_cancel => log.push("cancel"),
+      )
+    }
+  }
+}
+
+test "what the finger is on isn't clicked" {
+  let view = render Rows()
+  view.by_id("row").pull(80px)
+  expect view.by_id("log").text == "cancel, pulled"
+}

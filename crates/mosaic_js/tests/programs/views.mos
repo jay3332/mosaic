@@ -4,7 +4,7 @@ import std.drawing.{Children, Limits, Point, Size}
 import std.input.{Modifiers}
 import std.style.{Motion, linear}
 import std.test.{TestClock}
-import std.ui.{Base, Button, Checkbox}
+import std.ui.{Base, Button, Checkbox, Switch}
 
 /// Functions that give views. Release builds write them into each place that calls them, one into the other.
 component Twice {
@@ -656,4 +656,57 @@ test "the mouse goes after a view that moves while the mouse is on its way" {
   view.by_id("top").hover()
   view.find(.checkbox, "Row 3").hover()
   view.find(.checkbox, "Row 3").click()
+}
+
+component Replaced {
+  consume clock
+  state number = 1
+  async func later() -> bool {
+    await clock.sleep(20ms)
+    number = 3
+    return true
+  }
+  async computed late = later()
+  Column {
+    Row(on focus => print("one"), on blur => print("one blur")) { Checkbox("one", value: true, on change(_) => {}) }
+    Row(on focus => print("two"), on blur => print("two blur")) { Checkbox("two", value: true, on change(_) => {}) }
+    match number {
+      case 3 => Switch(label: "Go", value: false, on change(_) {})
+      case _ => Button(on click {}) { "at $number" }
+    }
+  }
+}
+
+test "Tab goes to what stands where the button with the focus was" {
+  let clock = TestClock()
+  let view = render Replaced() with { clock }
+  view.find(.button, "at 1").click()
+  clock.advance(100ms)
+  view.press(.tab)
+  expect view.find(.switch, "Go").focused
+  view.press(.tab)
+  expect view.find(.checkbox, "one").focused
+}
+
+layout Steps(step: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var y = 0px
+    for i in 0..<children.count {
+      children[i].place(x: 0px, y: y, width: 100px, height: 24px)
+      y += children[i].height + step
+    }
+    return Size(100px, y)
+  }
+}
+
+test "limits of a child count more than the height that a layout gives" {
+  let view = render Column {
+    Steps(step: 10px, id: "steps") {
+      Box(pad: 16px)
+      Box()
+      Box(min_height: 30px)
+      Box(max_height: 20px)
+    }
+  }
+  expect view.by_id("steps").bounds.height == 146px
 }

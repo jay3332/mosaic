@@ -7,6 +7,7 @@ import { measureShared, freshNodes, playNow } from './motion.js';
 import { layers } from './layer.js';
 import { checkFocus, checkKeys } from './focus.js';
 import { checkPresses } from './event.js';
+import { carrying, checkCarry } from './carry.js';
 import { cancel, letGo, ready, resume } from './task.js';
 import { runWatches, runAsyncs } from './watch.js';
 import { sayTitle, titles } from './service.js';
@@ -67,6 +68,7 @@ export const notify = (from, bits) => from._subs?.forEach(f => { if (bits & f._m
 export const mark = (o, bits) => {
   o._dirty |= bits;
   titles._look = true;   //?TITLE
+  carrying._stale = true;   //?CARRY
   notify(o, bits);      //?SCOPE
   if (now._at && !isAhead(o)) return void now._late.push(o);   //?ORDER
   flag(o, ALL);
@@ -84,7 +86,12 @@ export const walk = (o, bit, visit) => {
     o._path &= ~bit;
     visit(o);
     // Not `forEach`: what is visited later may be replaced by then.
-    for (let i = 0; o._in && i < o._in.length; i++) walk(o._in[i], bit, visit);
+    for (let i = 0; o._in && i < o._in.length; i++) {
+      const services = top._services;                          //?SCOPE
+      walk(o._in[i], bit, visit);
+      // A service that was made meanwhile stands before everything but other services. What was just visited has moved on, and isn't visited again.
+      if (o === top && i >= services) i += top._services - services;   //?SCOPE
+    }
     // An update flags what is below, and with that `o` again. A `watch` can flag what comes before.
     if (bit & VIEWS) o._path &= ~(VIEWS | BELOW);              //?ORDER
   }
@@ -286,6 +293,7 @@ export const afterLayout = () => {
   checkFocus();                                           //?FOCUS
   checkKeys();                                            //?RELEASE
   checkPresses();                                         //?LOST
+  checkCarry();                                           //?CARRY
 };
 export const nodeOf = ([o, , node]) => node || o._n;
 /** For sorting nodes. The order of the document is that of the tree. */

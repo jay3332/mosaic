@@ -234,6 +234,25 @@ export component App {
 
 The dialog takes the keyboard, and Escape closes it, which is the event `close`. A "Cancel" is added by itself.
 
+For the question whether somebody really wants to leave a form, there is a view of its own. It asks when they close the window or go to another page, and only while there is something to lose:
+
+```mosaic
+import std.ui.{Button, Page, TextField, UnsavedChanges}
+
+export component App {
+  state name = "Ana"
+  state draft = "Ana"
+
+  Page(title: "Profile") {
+    TextField("Name", value: bind draft)
+    Button(use Primary, on click => name = draft) { "Save" }
+    UnsavedChanges(when: draft != name, on save => name = draft)
+  }
+}
+```
+
+Whoever answers "Save" leaves as soon as `when` is false, so saving may take a while. In a browser, closing the tab brings up the question of the browser instead.
+
 Buttons say what they do: "Remove", not "OK". And ask rarely. People who are asked all the time click without reading. Better do it, and offer a way back:
 
 ```mosaic
@@ -244,9 +263,9 @@ export component App {
   consume toasts
 
   func remove(book: string) {
-    let before = books
-    books.remove_where(b => b == book)
-    toasts.show("Removed “$book”", action: "Undo", run: () => books = before)
+    let place = books.index_of(book) else { return }
+    books.remove(at: place)
+    toasts.show("Removed “$book”", action: "Undo", run: () => books.insert(book, at: min(place, books.count)))
   }
 
   Page(title: "Books") {
@@ -263,7 +282,7 @@ export component App {
 
 ![Two books, and at the lower edge a dark bar with 'Removed "Dune"' and the button "Undo"](undo.png)
 
-Undoing is easy because lists are values: `before` still is what it was.
+"Undo" puts back this one book, at its old place. Don't keep the whole list from before for that: the message stays for some seconds, and whoever adds a book meanwhile would lose it. The `min` is for books that were removed since.
 
 ## Attached to something
 

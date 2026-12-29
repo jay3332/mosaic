@@ -1,0 +1,241 @@
+//! Lists, texts and maps that are changed in a map. Native programs take them out meanwhile, if nobody reads the map before they are
+//! back. Everything here does the same as if they were copied.
+
+import std.ui.{Button}
+
+func row(list: List<int>) -> string = "[" + list.map(n => "$n").join(" ") + "]"
+
+func shown(map: Map<int, List<int>>) -> string = map.entries.map(e => "${e.0}:${row(e.1)}").join(" ")
+
+func by_hand(n: int) -> string {
+  var groups: Map<int, List<int>> = [:]
+  for i in 0..<n {
+    var list = groups[i % 3] ?? []
+    list.push(i)
+    groups[i % 3] = list
+  }
+  return shown(groups)
+}
+
+func in_one(n: int) -> string {
+  var groups: Map<int, List<int>> = [2: [-1]]
+  for i in 0..<n { groups[i % 3] = (groups[i % 3] ?? []).concat([i]) }
+  return shown(groups)
+}
+
+func in_place(n: int) -> string {
+  var groups: Map<int, List<int>> = [:]
+  for i in 0..<n {
+    if groups[i % 3] == none { groups[i % 3] = [] }
+    groups[i % 3]?.push(i)
+  }
+  return shown(groups)
+}
+
+/// The old map is still there.
+func of_two(n: int) -> string {
+  let first: Map<int, List<int>> = [0: [1], 1: [2]]
+  var second = first
+  for i in 0..<n {
+    if let list = second[i % 3] {
+      var more = list
+      more.push(i)
+      second[i % 3] = more
+    } else {
+      second[i % 3] = [i]
+    }
+  }
+  return "${shown(first)} | ${shown(second)}"
+}
+
+/// The map is read before the list is back.
+func read_between(n: int) -> string {
+  var groups: Map<int, List<int>> = [0: [7], 1: []]
+  var seen = 0
+  for i in 0..<n {
+    var list = groups[i % 2] ?? []
+    list.push(i)
+    seen += groups[i % 2]?.count ?? 100
+    groups[i % 2] = list
+  }
+  return "${shown(groups)} $seen"
+}
+
+/// It isn't always put back.
+func sometimes(n: int) -> string {
+  var groups: Map<int, List<int>> = [0: [7], 1: [8]]
+  for i in 0..<n {
+    var list = groups[i % 2] ?? []
+    list.push(i)
+    if i % 3 == 0 { continue }
+    if list.count < 4 { groups[i % 2] = list }
+  }
+  return shown(groups)
+}
+
+/// Another key by then.
+func moved(n: int) -> string {
+  var groups: Map<int, List<int>> = [0: [7], 1: [8]]
+  var key = 0
+  for i in 0..<n {
+    var list = groups[key] ?? []
+    list.push(i)
+    key = (key + 1) % 3
+    groups[key] = list
+  }
+  return shown(groups)
+}
+
+/// The value goes to two places.
+func kept(n: int) -> string {
+  var groups: Map<int, List<int>> = [:]
+  var all: List<List<int>> = []
+  for i in 0..<n {
+    var list = groups[0] ?? []
+    all.push(list)
+    list.push(i)
+    all.push(list)
+    groups[0] = list
+  }
+  return "${shown(groups)} ${all.map(list => row(list)).join("")}"
+}
+
+func in_loops(n: int) -> string {
+  var groups: Map<int, List<int>> = [0: [7]]
+  for i in 0..<n {
+    var list = groups[0] ?? []
+    for k in 0..<i {
+      list.push(k)
+      if k == 1 { groups[0] = list }
+    }
+    var other = groups[1] ?? []
+    while other.count < i { other.push(i) }
+    groups[1] = other
+  }
+  return shown(groups)
+}
+
+func texts(n: int) -> string {
+  var words: Map<string, string> = ["a": "x"]
+  for i in 0..<n {
+    var word = words["a"] ?? ""
+    word += "$i"
+    words["a"] = word
+    words["b"] = (words["b"] ?? "-") + (words["a"] ?? "")
+  }
+  return words.entries.map(e => "${e.0}=${e.1}").join(" ")
+}
+
+func maps(n: int) -> string {
+  var all: Map<string, Map<int, List<int>>> = [:]
+  for i in 0..<n {
+    var inner = all["x"] ?? [:]
+    var list = inner[i % 2] ?? []
+    list.push(i)
+    inner[i % 2] = list
+    all["x"] = inner
+    all["y"] = all["x"] ?? [:]
+    if let old = all["y"] {
+      var y = old
+      y[5] = [i]
+      all["y"] = y
+    }
+  }
+  return all.entries.map(e => "${e.0}(${shown(e.1)})").join(" ")
+}
+
+extend Map<int, List<int>> {
+  mutating func add(key: int, value: int) {
+    var list = self[key] ?? []
+    list.push(value)
+    self[key] = list
+  }
+}
+
+component App {
+  state n = 0
+  state groups: Map<int, List<int>> = [:]
+  Column {
+    Button(
+      "more",
+      on click {
+        n += 1
+        for f in [
+          by_hand,
+          in_one,
+          in_place,
+          of_two,
+          read_between,
+          sometimes,
+          moved,
+          kept,
+          in_loops,
+          texts,
+          maps,
+        ] {
+          print(f(n * 2))
+        }
+        groups[n % 2]?.push(n)
+        groups[n % 3] = (groups[n % 3] ?? []).concat([n])
+        groups.add(n % 2, value: -n)
+        print(shown(groups))
+      },
+    )
+    Text(shown(groups))
+  }
+}
+
+test "entries are taken and put back" {
+  let view = render App()
+  for _ in 0..<4 { view.find(.button, "more").click() }
+}
+
+// prints "0:[0] 1:[1]"
+// prints "2:[-1] 0:[0] 1:[1]"
+// prints "0:[0] 1:[1]"
+// prints "0:[1] 1:[2] | 0:[1 0] 1:[2 1]"
+// prints "0:[7 0] 1:[1] 1"
+// prints "0:[7] 1:[8 1]"
+// prints "0:[7] 1:[7 0] 2:[7 0 1]"
+// prints "0:[0 1] [][0][0][0 1]"
+// prints "0:[7] 1:[1]"
+// prints "a=x01 b=-x0x01"
+// prints "x(0:[0] 1:[1]) y(0:[0] 1:[1] 5:[1])"
+// prints "1:[1 -1]"
+// prints "0:[0 3] 1:[1] 2:[2]"
+// prints "2:[-1 2] 0:[0 3] 1:[1]"
+// prints "0:[0 3] 1:[1] 2:[2]"
+// prints "0:[1] 1:[2] | 0:[1 0 3] 1:[2 1] 2:[2]"
+// prints "0:[7 0 2] 1:[1 3] 4"
+// prints "0:[7 2] 1:[8 1]"
+// prints "0:[7 0 1 2] 1:[7 0 1 2 3] 2:[7 0 1]"
+// prints "0:[0 1 2 3] [][0][0][0 1][0 1][0 1 2][0 1 2][0 1 2 3]"
+// prints "0:[7 0 1 0 1] 1:[1 2 3]"
+// prints "a=x0123 b=-x0x01x012x0123"
+// prints "x(0:[0 2] 1:[1 3]) y(0:[0 2] 1:[1 3] 5:[3])"
+// prints "1:[1 -1] 2:[2] 0:[-2]"
+// prints "0:[0 3] 1:[1 4] 2:[2 5]"
+// prints "2:[-1 2 5] 0:[0 3] 1:[1 4]"
+// prints "0:[0 3] 1:[1 4] 2:[2 5]"
+// prints "0:[1] 1:[2] | 0:[1 0 3] 1:[2 1 4] 2:[2 5]"
+// prints "0:[7 0 2 4] 1:[1 3 5] 9"
+// prints "0:[7 2 4] 1:[8 1 5]"
+// prints "0:[7 0 1 2 3 4 5] 1:[7 0 1 2 3] 2:[7 0 1 2 3 4]"
+// prints "0:[0 1 2 3 4 5] [][0][0][0 1][0 1][0 1 2][0 1 2][0 1 2 3][0 1 2 3][0 1 2 3 4][0 1 2 3 4][0 1 2 3 4 5]"
+// prints "0:[7 0 1 0 1 0 1 0 1] 1:[1 2 3 4 5]"
+// prints "a=x012345 b=-x0x01x012x0123x01234x012345"
+// prints "x(0:[0 2 4] 1:[1 3 5]) y(0:[0 2 4] 1:[1 3 5] 5:[5])"
+// prints "1:[1 -1 3 -3] 2:[2] 0:[-2 3]"
+// prints "0:[0 3 6] 1:[1 4 7] 2:[2 5]"
+// prints "2:[-1 2 5] 0:[0 3 6] 1:[1 4 7]"
+// prints "0:[0 3 6] 1:[1 4 7] 2:[2 5]"
+// prints "0:[1] 1:[2] | 0:[1 0 3 6] 1:[2 1 4 7] 2:[2 5]"
+// prints "0:[7 0 2 4 6] 1:[1 3 5 7] 16"
+// prints "0:[7 2 4] 1:[8 1 5]"
+// prints "0:[7 0 1 2 3 4 5] 1:[7 0 1 2 3 4 5 6] 2:[7 0 1 2 3 4 5 6 7]"
+// prints "0:[0 1 2 3 4 5 6 7] [][0][0][0 1][0 1][0 1 2][0 1 2][0 1 2 3][0 1 2 3][0 1 2 3 4][0 1 2 3 4][0 1 2 3 4 5][0 1 2 3 4 5][0 1 2 3 4 5 6][0 1 2 3 4 5 6][0 1 2 3 4 5 6 7]"
+// prints "0:[7 0 1 0 1 0 1 0 1 0 1 0 1] 1:[1 2 3 4 5 6 7]"
+// prints "a=x01234567 b=-x0x01x012x0123x01234x012345x0123456x01234567"
+// prints "x(0:[0 2 4 6] 1:[1 3 5 7]) y(0:[0 2 4 6] 1:[1 3 5 7] 5:[7])"
+// prints "1:[1 -1 3 -3 4] 2:[2] 0:[-2 3 4 -4]"
+// ends

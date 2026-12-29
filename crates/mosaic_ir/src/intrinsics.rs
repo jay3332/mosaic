@@ -199,6 +199,7 @@ const TOTAL: &[&str] = &[
     "map.get",
     "map.keys",
     "map.remove",
+    "map.take",
     "map.values",
     "moment_text",
     "money_digits",

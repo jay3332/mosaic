@@ -31,6 +31,7 @@ If a view in the chain, or one around the layer, is `disabled` or became `inert`
   [`context_menu`], [first], [the secondary button, or the menu key or Shift F10 on the focused view],
   [`drag`], [first], [see #sec("input-claims")],
   [`wheel`], [first], [see #sec("input-wheel")],
+  [`pull`], [the `Scroll` that the finger moves], [see #sec("input-wheel")],
   [`drop`], [first], [something is released over the view],
   [`key`], [see #sec("input-keyboard")], [a key goes down, or repeats],
   [`key_up`], [the view that used the key], [the key is let go, see #sec("input-keys")],
@@ -164,6 +165,33 @@ If a view in the chain is `disabled`, handlers for `wheel` don't count, and a `S
 A `Scroll` whose position, content or visible part is another one than it has told last calls `change` with its position, once a frame at most, before the frame is painted. If something changes again in the same frame, because of what `change` has done, it calls it in the next one. This is also so if it moved because its content became smaller, or through `focus` or `position` (#sec("layout-scroll")). `x` counts from the start side. What it gives has the goal `.nowhere`.
 A new `Scroll` counts as one that has told a position and sizes of 0. So it calls `change` after its first layout, also at its start, in a turn of its own after the `mount`s, and it does so with the place to which `position`, `stick_to_end` or a kept position has led it. With `position: bind place`, `place` says from then on where it is. One without content and without a size has nothing to tell, and one that a `layout` leaves out tells nothing until it is placed.
 How a scroll goes on after the finger is lifted, or bounces at its ends, is up to the platform. A `TextInput` with more text than room does the same, but never bounces. `position` is always between the limits of #sec("layout-scroll").
+
+*Pulling.* A `Scroll` with a handler for `pull` that isn't `.horizontal` can also be moved down by a finger while it is at its start, and also when its content isn't higher than its visible part. The content follows the finger less the further it is, on every platform, and also if the user wants less motion. `distance` says how far the content has moved. The `Scroll` calls `pull` when that has changed, also with `0px` when the finger has brought the content back.
+When the last finger that moves it is lifted while the content is pulled, it calls `pull` with the last `distance` and `let_go: true`. If the press is taken away instead, `distance` is `0px` in this call. After that the content goes back by itself, and `pull` isn't called for it.
+A mouse, a wheel and keys never pull.
+
+#example[A list that people pull down to get what is new. The button is for everybody without a touchscreen:
+```mosaic
+import std.ui.{Button}
+
+component News {
+  state pulled = 0px
+  event refresh()
+  Column {
+    Button("Refresh", on click => refresh())
+    Scroll(
+      height: 400px,
+      on pull(p) {
+        if p.let_go && p.distance >= 64px { refresh() }
+        pulled = if p.let_go { 0px } else { p.distance }
+      },
+    ) {
+      if pulled >= 64px { "Let go to refresh" }
+      "Nothing new"
+    }
+  }
+}
+```]
 
 #choice[Whether there are scroll bars is up to the platform. A press of the mouse on one moves it and reaches no view.]
 

@@ -214,16 +214,13 @@ fn a_mistake_of_a_backend_is_found_and_made_small() {
         let mut parts = Parts::new(vec!["check".into(), "wrong".into()]).with(Wrong::default());
         let cases: Vec<Case> = (0..8).map(|seed| pure(seed, Settings::default())).collect();
         let found = parts.compare(&cases);
+        // The shortest one: the number of attempts to make it smaller has a limit.
         let (i, finding) = (found.iter().enumerate())
-            .find_map(|(i, found)| {
-                Some((
-                    i,
-                    found
-                        .iter()
-                        .find(|f| f.kind == "wrong: prints something else")?
-                        .clone(),
-                ))
+            .filter_map(|(i, found)| {
+                let mut found = found.iter();
+                Some((i, found.find(|f| f.kind == "wrong: prints something else")?))
             })
+            .min_by_key(|(i, _)| cases[*i].source().len())
             .expect("one of them prints `true`");
         let small = parts.shrink(cases[i].clone(), &finding.kind);
         assert!(small.source().len() < 400, "{}", small.source());

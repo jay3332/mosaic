@@ -1,0 +1,17 @@
+//! paint 354 380 --click "button:All letters"
+//! wide 612 360 --click "button:All letters"
+//! window
+
+import std.ui.{Button, TextArea, UnsavedChanges}
+
+export component Preview {
+  state kept = ""
+  state draft = "Dear Ana, the lake is still cold."
+  consume router
+
+  Column(height: .fill, pad: space.lg, gap: space.md) {
+    TextArea("Letter", value: bind draft)
+    Button(align_self: .start, on click => router.push("/letters")) { "All letters" }
+    UnsavedChanges(when: draft != kept, on save => kept = draft)
+  }
+}

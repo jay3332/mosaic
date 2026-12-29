@@ -1,5 +1,6 @@
 // Works in the background that run in workers, for `workers.rs`: `case0` and so on do the same as in the page.
 
+import std.binary.{Bytes}
 import std.threads.{in_background}
 import std.time.{Date, Instant}
 
@@ -199,8 +200,77 @@ async func case9() needs { } {
   print("$n ${back.count} ${back == many} ${back[2999] ?? "-"}")
 }
 
-// For the test that nobody waits for it any more: some seconds.
+struct Named { name: string, data: Bytes, more: List<Bytes> }
+
+func total(data: Bytes) -> int = data.fold(0, (n, b) => (n * 3 + int(b)) % 1000003)
+
+// Bytes go as one block of memory, which the other side gets. Both sides may change theirs, and a second work gets what the first one had.
 async func case10() needs { } {
+  var data = (0..<200000).map(i => uint8.clamped(i * 7 % 256))
+  let before = data
+  let first = spawn in_background(() => data.map(b => b.wrapping_add(1)))
+  data[0] = 99
+  data.push(1)
+  var changed = await first
+  changed.push(3)
+  changed[1] = 0
+  print("${total(before)} ${total(data)} ${total(changed)} ${data.count} ${changed.count}")
+  let same = await in_background(() => {
+    var own = before
+    own[0] = uint8.clamped(busy(3) % 100)
+    own.push(own[0])
+    return own
+  })
+  let again = await in_background(() => if busy(4) > 0 { before } else { data })
+  print("${total(same)} ${again == before} ${total(again)} ${total(before)}")
+  // Views into longer buffers, and none at all.
+  var short: Bytes = []
+  for i in 0..<100 { short.push(uint8.clamped(i)) }
+  let named = Named(name: "a", data: short, more: [short.slice(3, 5), [], before])
+  var back = await in_background(() => {
+    var own = named
+    own.data.push(uint8.clamped(busy(5) % 256))
+    own.more[1].push(7)
+    return own
+  })
+  back.more[1].push(8)
+  back.data.remove(at: 0)
+  print("${back.data.count} ${total(back.data)} ${back.more.map(m => "${m.count}:${total(m)}").join(" ")} ${total(named.data)}")
+}
+
+struct Photo { width: int, light: List<float32>, rows: (List<int>, List<int?>), more: Named }
+
+func sums(photo: Photo) -> string =
+  "${photo.width} ${photo.light.count} ${photo.light.fold(0.0, (sum, x) => sum + float(x))} ${photo.rows.0.sum()} ${photo.rows.1.count_where(x => x == none)} ${total(photo.more.data)} ${1.0 / float(photo.light[1])}"
+
+// Long lists in structs and tuples go by themselves, numbers packed. Both sides change theirs afterwards.
+async func case11() needs { } {
+  let light = (0..<30000).map(i => (float(i) / 7.0).to_float32())
+  let rows = ((0..<5000).map(i => i * 100), (0..<2000).map(i => if i % 3 == 0 { none } else { i }))
+  var photo = Photo(3, light, rows, Named(name: "b", data: (0..<3000).map(i => uint8.clamped(i % 256)), more: []))
+  photo.light[1] = -(0.0.to_float32())
+  let before = photo
+  let work = spawn in_background(() => {
+    var own = photo
+    own.width = busy(3) % 100
+    own.light.push(0.5)
+    own.rows.0[0] = 5
+    own.more.data[2] = 77
+    return own
+  })
+  photo.light[0] = 100.0
+  photo.rows.0.push(1)
+  var back = await work
+  print("${sums(before)} | ${sums(photo)} | ${sums(back)}")
+  back.light[0] = 3.0
+  back.more.data.push(1)
+  let same = await in_background(() => if busy(4) > 0 { before } else { photo })
+  let again = await in_background(() => if busy(5) > 0 { (sums(back), back.light) } else { ("", []) })
+  print("${same == before} ${sums(photo)} | ${again.0} ${again.1 == back.light} ${sums(before) == sums(same)}")
+}
+
+// For the test that nobody waits for it any more: some seconds.
+async func case12() needs { } {
   let n = items(3).count
   print("begins")
   let x = await in_background(() => (0..<(300 * n)).fold(0, (sum, i) => (sum + busy(100000 + i)) % 1000003))

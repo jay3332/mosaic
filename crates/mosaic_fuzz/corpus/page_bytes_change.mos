@@ -1,0 +1,55 @@
+// The same for the cells of components, for loops of views over bytes, and for what children, watches and computed values keep of them.
+
+import std.binary.{Bytes}
+import std.ui.{Button}
+
+component Bar {
+  property data: Bytes
+  "${data.count}:${data.last ?? 0}"
+}
+component App {
+  state data: Bytes = [3, 1]
+  state all: List<Bytes> = [[], [9]]
+  state seen: Bytes = []
+  computed total = data.fold(0, (n, b) => n + int(b))
+  computed doubled: Bytes = data.map(b => b / 2)
+  func grow() {
+    for i in 0..<3 { data.push(uint8.clamped(i * 10)) }
+    all[0].push(data[0])
+    all[1].insert(8, at: 0)
+  }
+  func shrink() {
+    let before = data
+    data.remove(at: 0)
+    let last = data.pop() ?? 0
+    all.push(before)
+    data[0] = last
+  }
+  watch data { seen.push(data.last ?? 0) }
+  Column {
+    for b in data { Text("b$b") }
+    for (i, b) in doubled.enumerated() key i { Text("d$b") }
+    for row in all { Text("r${row.hex()}") }
+    Bar(data: data)
+    Text("t$total s${seen.hex()}")
+    Button("grow", on click => grow())
+    Button("shrink", on click => shrink())
+  }
+}
+test "script" {
+  let view = render App()
+  print(view.text.replace("\n", " "))
+  view.find(.button, "grow").click()
+  print(view.text.replace("\n", " "))
+  view.find(.button, "shrink").click()
+  view.find(.button, "shrink").click()
+  print(view.text.replace("\n", " "))
+  view.find(.button, "grow").click()
+  print(view.text.replace("\n", " "))
+}
+
+// prints "b3 b1 d1 d0 r r09 2:1 t4 s grow shrink"
+// prints "b3 b1 b0 b10 b20 d1 d0 d0 d5 d10 r03 r0809 5:20 t34 s14 grow shrink"
+// prints "b10 d5 r03 r0809 r0301000a14 r14000a 1:10 t10 s140a0a grow shrink"
+// prints "b10 b0 b10 b20 d5 d0 d5 d10 r030a r080809 r0301000a14 r14000a 4:20 t40 s140a0a14 grow shrink"
+// ends

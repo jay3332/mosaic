@@ -7,6 +7,7 @@
 mod again;
 pub(crate) mod apart;
 mod background;
+mod bytes;
 mod call;
 mod calls;
 mod constants;
@@ -37,6 +38,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use mosaic_base::{BitSet, Idx, IndexVec, SourceMap, Span, Symbol};
 use mosaic_ir::const_intrinsics::JsonNames;
+use mosaic_ir::entries::TAKE;
 use mosaic_ir::json::JsonForms;
 use mosaic_ir::proofs::{Proofs, Range};
 use mosaic_ir::uses::{self, Calls, Uses};
@@ -50,6 +52,7 @@ use crate::js::tree::{Binding, FuncKind, Let};
 use crate::js::{Item, Script, Stmt, Var};
 use crate::runtime::{self, Runtime};
 use crate::{Entry, Options};
+pub use apart::cut;
 use expr::Dest;
 pub use expr::Want;
 pub use members::{Cells, Outer};
@@ -68,6 +71,8 @@ pub struct Facts<'p> {
     has_pixels: bool,
     /// The types of handles that have an object around the foreign value.
     held: HashSet<OpaqueId>,
+    /// Values are taken out of maps to be changed. See [`mosaic_ir::entries`].
+    takes: bool,
 }
 
 impl<'p> Facts<'p> {
@@ -94,6 +99,8 @@ impl<'p> Facts<'p> {
                 |f| matches!(&f.body, FuncBody::Intrinsic(name) if ["image.pixels", "image.values"].contains(&name.as_str())),
             ),
             held: externs::held(program),
+            takes: (program.funcs.iter())
+                .any(|f| matches!(&f.body, FuncBody::Intrinsic(name) if name.as_str() == TAKE)),
         }
     }
 
@@ -250,6 +257,9 @@ struct Body<'p> {
     /// Locals of the function or code.
     decls: &'p [Local],
     locals: Vec<Slot>,
+    /// Which of them are bytes that grow, and the variables of those that have been introduced.
+    grows: Vec<bool>,
+    growing: HashMap<LocalId, bytes::Growing>,
     /// How often each local is read.
     reads: Vec<u32>,
     /// How to leave it.
@@ -304,6 +314,8 @@ impl Body<'_> {
             uses: None,
             decls: &[],
             locals: Vec::new(),
+            grows: Vec::new(),
+            growing: HashMap::new(),
             reads: Vec::new(),
             result: Leave::Value,
             owner: None,
@@ -399,13 +411,15 @@ impl<'p> Gen<'p> {
             worker.imports.clear();
             script.worker = Some(Box::new(worker));
         }
+        apart::uncut(&mut script, &runtime, &works);
         runtime.link(&mut script);
         Ok((script, unfit))
     }
 
     /// The code of the program, and what has to be linked with it.
     pub(crate) fn unlinked(self) -> Result<(Script, Runtime), Vec<Missing>> {
-        let (script, runtime, _) = self.with_works()?;
+        let (mut script, runtime, works) = self.with_works()?;
+        apart::uncut(&mut script, &runtime, &works);
         Ok((script, runtime))
     }
 
@@ -414,6 +428,7 @@ impl<'p> Gen<'p> {
         if !self.missing.is_empty() {
             return Err(self.missing);
         }
+        self.runtime.cuts_all = self.options.workers == crate::Workers::Cut;
         self.add_languages();
         // Other constants can be made of themes.
         self.script.items.splice(0..0, self.views.take_themes());
@@ -759,6 +774,7 @@ impl<'p> Gen<'p> {
             uses: Some(uses),
             decls: &func.locals.raw,
             locals: slots,
+            grows: bytes::growing(&self.types, self.program, &func.locals.raw, body),
             reads: count_reads(func.locals.len(), body),
             result,
             owner,
@@ -813,6 +829,7 @@ impl<'p> Gen<'p> {
             uses: Some(Uses::of(&self.facts.calls, uses::Body::Code(comp, code))),
             decls: &code.locals.raw,
             locals: vec![Slot::NONE; code.locals.len()],
+            grows: bytes::growing(&self.types, self.program, &code.locals.raw, &code.expr),
             reads: count_reads(code.locals.len(), &code.expr),
             owner: self.body.owner.clone(),
             cells: self.body.cells.clone(),

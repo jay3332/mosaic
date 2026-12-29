@@ -111,6 +111,7 @@ You could make a button out of a `Box` and a text. But then you also have to thi
 | A list, a table, folders | `RowList`, `RowGroup`, `Table`, `Tree` |
 | Cards or pictures to go through sideways | `Carousel` |
 | Something in front of everything | `Dialog`, `Sheet`, `Menu`, `Popover`, `Tooltip` |
+| A question before unsaved work is lost | `UnsavedChanges` |
 
 Our card is shorter with `Card`:
 

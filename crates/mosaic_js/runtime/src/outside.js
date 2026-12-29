@@ -3,6 +3,7 @@ import { stop } from './stop.js';
 import { task, wait, wake } from './task.js';
 import { fromBytes, toBytes } from './text.js';
 import { turn } from './tree.js';
+import { share } from './value.js';
 
 /**
  * Files are bytes by their paths. `_done` has the operations that are finished, each as a function that makes the turn for it, and `_open` counts foreign ones.
@@ -85,7 +86,7 @@ export const noFile = path => ({ _tag: 1, _0: isFolder(path) ? { _tag: 2, _0: `"
 export const fileResult = value => ({ _tag: 0, _0: value });
 export function* testReadBytes(path) {
   const data = inside._files.get(path = pathOf(path));
-  return yield later(data ? fileResult([...data]) : noFile(path));
+  return yield later(data ? fileResult(data) : noFile(path));
 }
 export function* testRead(path) {
   const data = inside._files.get(path = pathOf(path)), text = data && fromBytes(data);
@@ -98,7 +99,7 @@ export function* testWrite(path, data, overwrite) {
   const steps = path.split('/'), file = steps.map((_, i) => steps.slice(0, i).join('/')).find(p => inside._files.has(p));
   if (isFolder(path)) return yield later(noFile(path));
   if (file !== undefined) return yield later({ _tag: 1, _0: { _tag: 2, _0: `"${file}" is a file, not a folder` } });
-  inside._files.set(path, typeof data === 'string' ? toBytes(data) : [...data]);
+  inside._files.set(path, typeof data === 'string' ? toBytes(data) : share(data));
   return yield later(fileResult());
 }
 export function* testRemoveFile(path) {

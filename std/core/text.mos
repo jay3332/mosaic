@@ -64,7 +64,8 @@ export extend string {
   func repeated(times: int) -> string = List.filled(times, self).join("")
   /// Filled up to `width` characters at the start.
   func pad_start(width: int, with: char = ' ') -> string = "${"$with".repeated(max(width - count, 0))}$self"
-  /// Filled up to `width` characters at the end.
+  /// Filled up to `width` characters at the end. For columns in a terminal, where some characters are two cells wide, add
+  /// `" ".repeated(max(width - text.cells, 0))` instead.
   func pad_end(width: int, with: char = ' ') -> string = "$self${"$with".repeated(max(width - count, 0))}"
   /// With its first character in upper case.
   func capitalized() -> string = "${slice(0, 1).upper()}${slice(1)}"

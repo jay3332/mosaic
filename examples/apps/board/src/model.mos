@@ -23,11 +23,6 @@ export enum Stage {
     case review => 2
     case _ => none
   }
-
-  computed position: int = Stage.cases.index_of(self) ?? 0
-
-  /// The column `by` places to the right, or the last one there is.
-  func shifted(by: int) -> Stage = Stage.cases[(position + by).clamp(0, Stage.cases.count - 1)]
 }
 
 /// What kind of work a card is about.
@@ -115,25 +110,20 @@ export service board {
 
   func remove(id: string) { keep(tasks.filter(t => t.id != id)) }
 
-  /// Puts a card into a column, so that `at` cards of that column are above it.
-  func place(id: string, stage: Stage, at: int) {
-    let task = find(id) else { return }
-    keep(placed(tasks, task, stage, at))
-  }
-}
+  /// How many cards of its column are above a card.
+  func place_of(task: Task) -> int = in_stage(task.stage).find_index(t => t.id == task.id) ?? 0
 
-/// The cards after `task` went to place `at` of the column `stage`.
-export func placed(tasks: List<Task>, task: Task, stage: Stage, at: int) -> List<Task> {
-  var rest = tasks.filter(t => t.id != task.id)
-  let column = rest.filter(t => t.stage == stage)
-  let moved = task.with(stage: stage)
-  if let next = column.get(at) {
-    let index = rest.find_index(t => t.id == next.id) ?? rest.count
-    rest.insert(moved, at: index)
-  } else {
-    rest.push(moved)
+  /// Puts a card back into its column, so that `at` cards are above it, and leaves everything else as it is now.
+  func put_back(task: Task, at: int) {
+    place(task, task.stage, before: in_stage(task.stage).filter(t => t.id != task.id).get(at))
   }
-  return rest
+
+  /// Puts a card into a column, above the card `before` or at the end.
+  func place(task: Task, stage: Stage, before: Task?) {
+    var next = tasks
+    next.place(task.with(stage: stage), before: before, by: t => t.id)
+    keep(next)
+  }
 }
 
 /// Cards for the first start. Their dates are near today, so that one of them is always late.
@@ -181,19 +171,6 @@ func samples(today: Date) -> List<Task> = [
 /// `3.of("card", "cards")` is `3 cards`.
 export extend int {
   func of(one: string, many: string) -> string = if self == 1 { "1 $one" } else { "$self $many" }
-}
-
-test "a card goes between two others" {
-  let list = [Task(id: "1", title: "One"), Task(id: "2", title: "Two"), Task(id: "3", title: "Three")]
-  let after = placed(list, list[2], .ideas, 1)
-  expect after.map(t => t.id) == ["1", "3", "2"]
-}
-
-test "a card goes to the end of another column" {
-  let list = [Task(id: "1", title: "One"), Task(id: "2", title: "Two", stage: .done)]
-  let after = placed(list, list[0], .done, 9)
-  expect after.map(t => t.id) == ["2", "1"]
-  expect after.all(t => t.stage == .done)
 }
 
 test "searches in everything that is written on a card" {

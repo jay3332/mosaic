@@ -1,0 +1,116 @@
+// Loops that change items of lists in states: natively they work on the list where it is, and tell of the change once, after the loop.
+
+import std.json
+import std.ui.{Button}
+
+struct Grid { cells: List<int>, w: int }
+
+component App {
+  state cells: List<int> = List.filled(24, 1)
+  state grid = Grid(List.filled(20, 2), w: 5)
+  state kept: List<int> = []
+  state w = 6
+  state words = ["a", "b", "c"]
+  computed sum = cells.fold(0, (a, b) => a + b)
+  watch cells { print("cells ${json.encode(cells)}") }
+  watch grid { print("grid ${json.encode(grid.cells)}") }
+  watch kept { print("kept ${json.encode(kept)}") }
+
+  func at(x: int, y: int) -> int = cells[y * w + x]
+  func all() -> List<int> = cells
+
+  // Each round sees what the rounds before have changed, also through a function.
+  func blur() {
+    for y in 0..<4 {
+      for x in 1..<w { cells[y * w + x] = at(x - 1, y) + cells[y * w + x] }
+    }
+  }
+  // Somebody else gets the list in the middle.
+  func shares() {
+    for i in 0..<4 {
+      cells[i] = 100 + i
+      if i == 1 { kept = cells }
+      if i == 2 { kept = all() }
+    }
+  }
+  // What is computed from it is right in each round.
+  func sums() {
+    for i in 0..<3 { cells[i] = sum }
+  }
+  func field() {
+    for i in 0..<grid.w { grid.cells[i * 2] += i }
+  }
+  func nothing() {
+    for i in 0..<w {
+      if i > 100 { cells[i] = 5 }
+    }
+  }
+  func leaves(n: int) -> int {
+    for i in 0..<w {
+      cells[i] = 7
+      if i == n { return i }
+    }
+    return -1
+  }
+  func ends(n: int) {
+    for i in 0..<w {
+      if i == n { break }
+      words[i % 3] = "${words[i % 3]}$i"
+    }
+    print(words.join(","))
+  }
+  func smaller() {
+    for i in 0..<6 {
+      cells[i] = i
+      w = 6 - i % 2
+    }
+  }
+  func far() {
+    var i = 0
+    while i < 40 {
+      grid.cells[i] = i
+      i += 1
+    }
+  }
+
+  Column {
+    Button(on click => blur()) { "0" }
+    Button(on click => shares()) { "1" }
+    Button(on click => sums()) { "2" }
+    Button(on click => field()) { "3" }
+    Button(on click => nothing()) { "4" }
+    Button(on click => print("${leaves(3)}")) { "5" }
+    Button(on click => ends(4)) { "6" }
+    Button(on click => smaller()) { "7" }
+    Button(on click => far()) { "8" }
+    "$sum $w ${grid.cells.count} ${words.count}"
+  }
+}
+
+test "script" {
+  let view = render App()
+  for i in 0..<9 {
+    print("press $i")
+    view.find_all(.button)[i].click()
+  }
+}
+
+// prints "press 0"
+// prints "cells [1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6]"
+// prints "press 1"
+// prints "cells [100,101,102,103,5,6,1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6]"
+// prints "kept [100,101,102,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6]"
+// prints "press 2"
+// prints "cells [480,860,1619,103,5,6,1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6]"
+// prints "press 3"
+// prints "grid [2,2,3,2,4,2,5,2,6,2,2,2,2,2,2,2,2,2,2,2]"
+// prints "press 4"
+// prints "press 5"
+// prints "3"
+// prints "cells [7,7,7,7,5,6,1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6]"
+// prints "press 6"
+// prints "a03,b1,c2"
+// prints "press 7"
+// prints "cells [0,1,2,3,4,5,1,2,3,4,5,6,1,2,3,4,5,6,1,2,3,4,5,6]"
+// prints "press 8"
+// stops with list.index

@@ -28,3 +28,34 @@ export component Main {
     Toasts()
   }
 }
+
+test "taking back that a card was deleted keeps what came after it" {
+  let view = render Main() at (1400px, 900px)
+  view.find(.button, "Code Offline maps for the city center").click()
+  view.find(.button, "Delete card").click()
+  view.find(.dialog, "Delete “Offline maps for the city center”?").find(.button, "Delete card").click()
+  expect view.has(.group, "Ideas, 2 cards")
+  view.find(.button, "New card in Ideas").click()
+  view.find(.text_field, "Title of the new card").type("Translate the store page")
+  view.press(.enter)
+  view.find(.button, "Undo").click()
+  let ideas = view.find(.group, "Ideas, 4 cards").find_all(.button).map(b => b.label)
+  expect ideas.drop(2)
+    == [
+      "Code Offline maps for the city center",
+      "Words A name for the shared list",
+      "Design Translate the store page",
+    ]
+}
+
+test "taking back that a card was moved keeps what came after it" {
+  let view = render Main() at (1400px, 900px)
+  let card = () => view.find(.button, "Launch Pick the date")
+  card().drag(to: view.find(.group, "Review, 1 card"))
+  view.find(.button, "New card in Done").click()
+  view.find(.text_field, "Title of the new card").type("Say thanks")
+  view.press(.enter)
+  view.find(.button, "Undo").click()
+  expect view.has(.group, "Review, 1 card") && view.has(.group, "Done, 3 cards")
+  expect card().bounds.y < view.find(.button, "Launch Pictures for the store").bounds.y
+}

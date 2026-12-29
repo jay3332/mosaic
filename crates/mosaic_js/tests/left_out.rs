@@ -628,3 +628,47 @@ fn the_runtime_is_no_ones_in_the_source_map() {
         .expect("a place in the program");
     assert!(segments[first..].contains(&1), "{segments:?}");
 }
+
+/// Nothing of carrying is there for files from other programs, nor the picking up where things are only taken.
+#[test]
+fn only_what_carries_has_the_code_for_it() {
+    let shown = |views: &str| {
+        let source = format!(
+            "import std.input.{{DropItem}}\nimport std.ui.{{Table, TableColumn, Tree, TreeItem}}\ncomponent Main {{\n state names: List<string> = [\"a\", \"b\"]\n state open = false\n {views}\n}}"
+        );
+        build(&source)
+    };
+    let files = shown(
+        "Column(on drop(files: List<DropItem>) => open = !files.is_empty) {\n for name in names { Row(focusable: true, on click => open = !open) { name } }\n }",
+    );
+    for name in ["carrying", "takes", "noteItems", "carries"] {
+        assert!(!has(&files, name), "{name}");
+    }
+    let sheet = |output: &Output| {
+        let sheet = output.files.iter().find(|file| file.path == "app.css");
+        sheet.is_some_and(|file| file.text.contains(".lifted"))
+    };
+    assert!(!sheet(&files));
+    let list = shown(
+        "Column(on drop(name: string, before: string?) => names.place(name, before: before, by: n => n)) {\n for name in names key name { Row(carry: name) { name } }\n }",
+    );
+    for name in ["carrying", "takes", "noteItems", "carries"] {
+        assert!(has(&list, name), "{name}");
+    }
+    assert!(!has(&list, "setGrip"));
+    assert!(sheet(&list));
+    let tree = |more: &str| {
+        shown(&format!(
+            "Tree(label: \"Files\", items: names.map(n => TreeItem(id: n, title: n)), on select(_) {{}}, {more})"
+        ))
+    };
+    let table = shown(
+        "Table(label: \"Names\", rows: names, key: n => n, columns: [TableColumn(\"Name\", text: n => n)])",
+    );
+    for still in [tree(""), table] {
+        for name in ["carrying", "takes", "noteItems", "carries"] {
+            assert!(!has(&still, name), "{name}");
+        }
+    }
+    assert!(has(&tree("on move(id, _, _) => names = [id]"), "carrying"));
+}

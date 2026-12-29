@@ -1,7 +1,7 @@
 # Constants and types that belong to a trait
 
-Status: working
-Updated: 2026-12-28 12:31 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: crates/mosaic_syntax, crates/mosaic_check (trait_types.rs, trait_consts.rs), crates/mosaic_ir (GenericParam, mono/traits.rs), std/core/collections.mos, examples/ports/puzzles, examples/ports/fluid, spec/src/chapters/{03,04,05}, editors
 
 By the ninth machine: steps 1 to 6 of [traits.md](../../design/traits.md#10-order-of-building). On `local/signs-library`. Step 7, `std.num`, is on `local/std-num`, and random programs with types of traits are on `local/random-traits`.
@@ -23,6 +23,8 @@ What differs from the design, or is left out:
 - When a type has one trait for several operands and an `extend` names only the type of it, the first that fits counts.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 Not by a run yet. A build of the command (Tool 52293781871) ran the three programs in `crates/mosaic_interp/tests/library` for this, and checked `puzzles` and `fluid`.
 

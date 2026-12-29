@@ -9,7 +9,8 @@ export intrinsic type Found
 export extend<E> TestView<E> {
   /// Events sent to the parent so far, oldest first.
   intrinsic computed events: List<E>
-  /// All text on the screen, line by line.
+  /// All text on the screen, line by line. While a `Dialog` or something else is open that must be finished first, only what is in that: nobody can
+  /// read what is behind it. So close it before you expect that something is not there.
   intrinsic computed text: string
   /// The view with this role, and with this label unless it is left out. Fails the test when there is none, or more than one, and lists what there is.
   intrinsic func find(role: Role, label: string = "") -> Found
@@ -126,6 +127,9 @@ export extend Found {
   intrinsic func drop(items: List<DropItem>)
   /// Turns the wheel over it. More than `0px` in `y` is down.
   intrinsic func scroll(by: Point)
+  /// Puts a finger on it, moves it down by this distance, or up if it is below `0px`, and lets go. A `Scroll` with `on pull` that is at its start tells how
+  /// far it is pulled. That is less than the finger moves.
+  intrinsic func pull(by: px)
   /// The view with this role inside of this one, and with this label unless it is left out: the button of a dialog when the page behind it has
   /// one with the same name. Fails the test when there is none, or more than one.
   intrinsic func find(role: Role, label: string = "") -> Found

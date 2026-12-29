@@ -1,0 +1,152 @@
+//! Loops of works that several workers do together. `workers.rs` runs each case in the page, with workers, and with every loop cut that can be.
+
+import std.binary.{Bytes}
+import std.threads.{in_background}
+
+struct Row { name: string, tags: List<string>, more: Map<string, int> }
+struct Print { width: int, pixels: Bytes, counts: List<int> }
+struct Photo { width: int, light: List<float32> }
+
+/// Some microseconds.
+func heavy(n: int) -> int {
+  var x = n
+  for i in 0..<4000 { x = (x * 31 + i) % 1000003 }
+  return x
+}
+func rows(n: int) -> List<Row> = (0..<n).map(i => Row(name: "row $i", tags: List.filled(i % 4, "t$i"), more: ["a": i]))
+
+// A work that is one `map`, of numbers, structs, bytes, and over a range.
+async func case0() needs { } {
+  let all = rows(3000)
+  let a = await in_background(() => all.map(r => heavy(r.name.count + r.tags.count)))
+  let b = await in_background(() => all.map(r => Row(name: "${r.name} ${heavy(r.tags.count) % 7}", tags: r.tags, more: r.more)))
+  let c = await in_background(() => (5..<2905).map(i => uint8.clamped(heavy(i) % 256)))
+  print("${a.count} ${a.fold(0, (s, x) => (s * 3 + x) % 1000003)} ${b.count} ${b.map(r => r.name).join("").count} ${b[2999].name} ${b[7] == b[7].with(name: b[7].name)}")
+  print("${c.count} ${c.fold(0, (s, x) => (s * 3 + int(x)) % 1000003)}")
+}
+
+// `filter`, `compact_map` and `flat_map` give fewer or more items, or none. The list goes to each worker once.
+async func case1() needs { } {
+  let all = rows(2500)
+  let a = await in_background(() => all.filter(r => heavy(r.name.count) % 2 == 0))
+  let b = await in_background(() => all.compact_map(r => if heavy(r.more["a"] ?? 0) % 3 == 0 { r.name } else { none }))
+  let c = await in_background(() => all.flat_map(r => if heavy(r.tags.count) >= 0 { r.tags } else { [] }))
+  let d = await in_background(() => all.filter(r => heavy(r.name.count) < 0))
+  print("${a.count} ${b.count} ${b.join("").count} ${c.count} ${c.join("").count} ${d.count}")
+}
+
+// Lines come in the order of the items, after what was printed before.
+async func case2() needs { } {
+  let n = rows(2000).count
+  let a = await in_background(() => {
+    print("first $n")
+    return (0..<n).map(i => { if i % 250 == 0 || i == n - 1 { print("at $i") }; return heavy(i) })
+  })
+  print("${a.count}")
+}
+
+// The first stop counts, though a later piece is sooner there. Lines before it come first.
+async func case3() needs { } {
+  let zeros = (0..<4000).map(i => if i == 1501 || i == 3990 { 0 } else { i + 1 })
+  let a = await in_background(() => zeros.map(x => {
+    if x % 500 == 0 { print("near $x") }
+    return heavy(x) / x
+  }))
+  print("${a.count} never")
+}
+
+// Loops somewhere in a work, one after the other, with something before, between and after them. What they take along is a long list in a struct.
+extend Photo {
+  func row(y: int) -> Print {
+    var pixels: Bytes = List.filled(width * 4, 255)
+    var counts = List.filled(8, 0)
+    for x in 0..<width {
+      let level = (float(light[y * width + x]) + float(light[(y * width + x * 7) % light.count])).sqrt()
+      pixels[x * 4] = uint8.clamped(int((level * 9.0).round()) % 256)
+      counts[x % 8] += int(level.round())
+    }
+    return Print(width, pixels, counts)
+  }
+  func developed() -> Print {
+    let height = light.count / width
+    let rows = (0..<height).map(y => row(y))
+    print("rows ${rows.count}")
+    let counts = rows.fold(List.filled(8, 0), (sum, row) => sum.zip(row.counts).map(pair => (pair.0 + pair.1) % 1000003))
+    let again = rows.map(row => heavy(row.counts[0] + row.pixels.count))
+    print("again ${again.fold(0, (s, x) => (s + x) % 1000003)}")
+    return Print(width, pixels: rows.flat_map(row => row.pixels), counts: counts)
+  }
+}
+func told(print: Print) -> string =
+  "${print.width} ${print.pixels.count} ${print.pixels.fold(0, (s, x) => (s * 3 + int(x)) % 1000003)} ${print.counts.map(n => "$n").join(",")}"
+
+async func case4() needs { } {
+  let photo = Photo(1200, light: (0..<960000).map(i => float(i % 5003).to_float32()))
+  print(told(await in_background(() => photo.developed())))
+  // The same photo again, and then another one.
+  print(told(await in_background(() => photo.developed())))
+  var other = photo
+  other.light[7] = 1000000.0
+  print(told(await in_background(() => other.developed())))
+}
+
+// A stop after a loop that was cut, and one in the second loop.
+async func case5() needs { } {
+  let n = rows(1500).count
+  let a = await in_background(() => {
+    let xs = (0..<n).map(i => heavy(i))
+    print("made ${xs.count}")
+    let ys = xs.map(x => { if x == xs[1400] { panic("at $x") }; return heavy(x) })
+    return ys.sum() + xs.sum()
+  })
+  print("$a never")
+}
+
+// Lists in lists, a list that the work has made itself, and loops in what a loop calls.
+async func case6() needs { } {
+  let all = rows(400)
+  let a = await in_background(() => {
+    let own = all.map(r => Row(name: "${r.name}${heavy(r.name.count)}", tags: r.tags, more: r.more))
+    let long = (0..<2000).map(i => "$i")
+    let made = own.map(r => all.take(5).map(o => "${o.name}${heavy(r.name.count + o.tags.count)}${long[r.name.count * 20]}"))
+    return (made, own)
+  })
+  print("${a.0.count} ${a.0.map(x => x.join("")).join("").count} ${a.1[399].name} ${a.0[3][4]}")
+}
+
+// Several at once, while other works run.
+async func case7() needs { } {
+  let all = rows(600)
+  let lists = await (0..<9).map(i => i).map_async(async i => await in_background(() => all.map(r => heavy(r.name.count + i))))
+  let sums = lists.map(xs => xs.sum() % 1000003)
+  print(sums.map(x => "$x").join(" "))
+}
+
+// Short ones, cheap ones and empty ones stay together.
+async func case8() needs { } {
+  let few = rows(3)
+  let empty: List<Row> = []
+  let many = (0..<20000).map(i => i)
+  let a = await in_background(() => few.map(r => heavy(r.name.count)))
+  let b = await in_background(() => empty.map(r => heavy(r.name.count)))
+  let c = await in_background(() => many.map(i => "$i".count))
+  print("${a.count} ${b.count} ${c.sum()}")
+}
+
+// A long list that every piece reads, in three works.
+async func case9() needs { } {
+  let big = (0..<50000).map(i => i * 3)
+  let n = rows(1600).count
+  for k in 0..<3 {
+    let xs = await in_background(() => (0..<n).map(i => heavy(big[i * 31 + k])))
+    print("${xs.count} ${xs.fold(0, (s, x) => (s * 3 + x) % 1000003)}")
+  }
+}
+
+// For the test that nobody waits for it any more: no computer comes to the end of a piece.
+async func case10() needs { } {
+  let n = rows(3).count
+  print("begins")
+  let x = await in_background(() => (0..<(40000 * n)).map(i => (0..<100000).fold(i, (x, j) => heavy(x + j))))
+  print("${x.count}")
+}

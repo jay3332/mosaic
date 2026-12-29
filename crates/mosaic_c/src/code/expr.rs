@@ -92,6 +92,9 @@ impl<'p> Fun<'_, 'p> {
             ExprKind::CallService(service, method, args) => {
                 self.call_service(*service, *method, args, e)
             }
+            ExprKind::Cell(cell) if let Some(name) = self.known_number(*cell) => {
+                Val::constant(name, Own::Plain)
+            }
             ExprKind::Cell(_)
             | ExprKind::Token(_)
             | ExprKind::ServiceCell(..)

@@ -90,6 +90,8 @@ component Holder {
 
 A form writes `if changed { Holder() }`, and that is all: nothing has to be switched off again.
 
+The library has this with its question: `UnsavedChanges(when: changed, on save => save())`.
+
 **Why no `window.holds(true)`.** A switch is one for the whole program, so two forms switch it off for each other, and a component that is removed leaves it on. A call that waits belongs to its instance: it ends with it, and as many can wait as there are. The question also has an owner, the code behind the `await`. And a program that never waits pays nothing in the shell or on a page, where a listener for `beforeunload` alone makes going back slower.
 
 **On each platform**

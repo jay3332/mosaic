@@ -97,6 +97,7 @@ The order in each function is the one of [runtime.md](../../docs/design/runtime.
 | `app.rs` | `Roots`, themes, constants, windows, routes, `mos_app` and `main` |
 | `structs.rs`, `inst.rs`, `cells.rs` | Structs of frames. Making an instance, its links to services and contexts. Setters, and functions of computed cells |
 | `pieces.rs`, `nodes.rs`, `style.rs` | Views in order. Nodes with handlers, slots and gestures. Tables of styles, tokens and conditions |
+| `carry.rs` | `carry`, `on drop`, and lists whose items have places between them |
 | `choice.rs`, `lists.rs`, `made.rs` | `if`, `match` and what waits for a size. `for`, also lazy ones. View values and what `MakeView` gives |
 | `loads.rs`, `gesture.rs`, `themed.rs`, `held.rs` | `async computed`. Gestures, layouts and draws. Views with a theme of their own. What a value of a component keeps |
 | `calls.rs`, `reads.rs`, `site.rs`, `text.rs`, `codes.rs` | Calls of services. What code depends on. Code inside of a component: cells, events, tokens. Writing C around it |

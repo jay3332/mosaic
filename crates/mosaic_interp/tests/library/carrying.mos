@@ -278,6 +278,38 @@ test "in a long list" {
   expect view.by_id("row 5").bounds.y == 60px
 }
 
+/// What is put into the other list is made there only when it is about to be seen.
+component Halves {
+  state left: List<Task> = [Task(1, "a"), Task(2, "b")]
+  state right: List<Task> = (11..500).map(i => Task(i, "$i"))
+  func put(task: Task, before: Task?) {
+    left.remove_where(t => t.id == task.id)
+    right.place(task, before: before, by: t => t.id)
+  }
+  Row(align: .start) {
+    Column(width: 100px) {
+      for task in left key task.id {
+        Row(carry: task, height: 20px, id: "row ${task.id}") { task.title }
+      }
+    }
+    Scroll(width: 100px, height: 100px) {
+      Column(lazy: true, on drop(task: Task, before: Task?) => put(task, before)) {
+        for task in right key task.id {
+          Row(carry: task, height: 20px, id: "row ${task.id}") { task.title }
+        }
+      }
+    }
+  }
+}
+
+test "into a long list, where another view shows it" {
+  let view = render Halves()
+  view.by_id("row 1").focus()
+  view.by_id("row 1").drag(to: view.by_id("row 12"))
+  expect view.by_id("row 1").bounds.x == 100px
+  expect view.by_id("row 1").focused
+}
+
 test "it scrolls at the edge" {
   let clock = TestClock()
   let view = render Long() with { clock }

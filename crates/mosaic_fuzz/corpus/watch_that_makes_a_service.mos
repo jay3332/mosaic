@@ -1,0 +1,30 @@
+// A service is made when somebody uses it for the first time, here a `watch`, which must not run a second time in the same round for that.
+service steps {
+  state count = 0
+  func next(n: int) -> int {
+    count += 1
+    return n + count
+  }
+}
+
+component App {
+  consume steps
+  state a = 4
+  state n = 0
+  watch a {
+    a += 1
+    n += 1
+    if n > 97 || n < 3 { print("$n ${steps.next(n)}") }
+  }
+  mount { a += 5 }
+  Column {}
+}
+
+test "it stops after 100 rounds" { render App() }
+
+// prints "1 2"
+// prints "2 4"
+// prints "98 101"
+// prints "99 103"
+// prints "100 105"
+// stops with turn.endless

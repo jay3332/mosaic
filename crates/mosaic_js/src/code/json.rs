@@ -483,7 +483,8 @@ impl<'p> Gen<'p> {
             }
             Ty::List(item) => {
                 let read = self.reader(*item);
-                self.call("readList", vec![v, path, read], at)
+                let items = self.call("readList", vec![v, path, read], at);
+                self.list_of(items, ty)
             }
             Ty::Set(item) => {
                 let read = self.reader(*item);

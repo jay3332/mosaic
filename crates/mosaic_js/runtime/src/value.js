@@ -14,7 +14,7 @@ export const ownSet = (x, owner) => x._own === owner ? x : (x = new Set(x), x._o
 export const ownStruct = (x, owner) => x._own === owner ? x : { ...x, _own: owner };
 
 /** Hands on something that is changed by a function, and belongs to it meanwhile if it belonged to `owner`. */
-export const lend = (x, owner) => (x._own && (x._own = x._own === owner ? 1 : 0), x);
+export const lend = (x, owner) => (x?._own && (x._own = x._own === owner ? 1 : 0), x);
 /** Takes back what the function gives. */
 export const keep = (x, owner) => (x._own && (x._own = x._own === 1 ? owner : 0), x);
 
