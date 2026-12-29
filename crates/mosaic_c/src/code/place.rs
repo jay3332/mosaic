@@ -264,16 +264,13 @@ impl<'p> Fun<'_, 'p> {
         index: &Val,
         e: &Expr,
     ) -> Option<(String, Fx)> {
-        let PlaceRoot::Local(local) = root else {
-            return None;
-        };
         let fields = before.iter().map(|step| match step {
             Step::Field(field) => Some(*field),
             _ => None,
         });
         let fields = fields.collect::<Option<Vec<u32>>>()?;
         self.open_item(
-            &Spot { local, fields },
+            &Spot { root, fields },
             &index.text,
             (!self.cx.proofs.is_index_safe(e)).then(|| self.cx.at(e.span)),
             e,
@@ -283,6 +280,18 @@ impl<'p> Fun<'_, 'p> {
     /// Notes that a local has a value that this body owns, after it was changed.
     pub(crate) fn changed(&mut self, root: PlaceRoot, target: &Target<'p>) {
         if let PlaceRoot::Cell(cell) = root {
+            let is_field = |step: &&Step| matches!(step, Step::Field(_));
+            let fields: Vec<u32> = (target.steps.iter().take_while(is_field))
+                .filter_map(|step| match step {
+                    Step::Field(field) => Some(*field),
+                    _ => None,
+                })
+                .collect();
+            if matches!(target.steps.get(fields.len()), Some(Step::Index(..)))
+                && self.changed_open(&Spot { root, fields })
+            {
+                return;
+            }
             let host = self.host;
             host.changed(
                 self,

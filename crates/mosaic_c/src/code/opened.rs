@@ -12,10 +12,11 @@
 
 use crate::maps::HashMap;
 
+use mosaic_base::Idx;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    Conversion, Expr, ExprKind, FuncBody, LocalId, Place, PlaceRoot, PlaceStep, Program, Stmt,
-    StmtKind, TyId, intrinsics,
+    CellId, Conversion, Expr, ExprKind, FuncBody, FuncId, LocalId, Place, PlaceRoot, PlaceStep,
+    Program, Stmt, StmtKind, TyId, intrinsics,
 };
 
 use super::Fun;
@@ -25,10 +26,10 @@ use crate::context::Cx;
 use crate::types::layout::Repr;
 use crate::types::owners::address;
 
-/// A local, or a field of one: `cells`, `self.cells`, `self.table.cells`.
+/// A local or a state, or a field of one: `cells`, `self.cells`, `self.table.cells`.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub(crate) struct Spot {
-    pub local: LocalId,
+    pub root: PlaceRoot,
     pub fields: Vec<u32>,
 }
 
@@ -37,6 +38,10 @@ impl Spot {
     pub fn of(e: &Expr) -> Option<Self> {
         match &e.kind {
             ExprKind::Local(local) => Some(Self::from(*local)),
+            ExprKind::Cell(cell) => Some(Self {
+                root: PlaceRoot::Cell(*cell),
+                fields: Vec::new(),
+            }),
             ExprKind::Field(of, field) => {
                 let mut spot = Self::of(of)?;
                 spot.fields.push(*field);
@@ -49,29 +54,35 @@ impl Spot {
 
     /// The spot where a place begins, and the first step that is no field.
     pub fn of_place(place: &Place) -> Option<(Self, Option<&PlaceStep>)> {
-        let PlaceRoot::Local(local) = place.root else {
-            return None;
-        };
+        let root = place.root;
         let mut fields = Vec::new();
         for step in &place.path {
             let PlaceStep::Field(field) = step else {
-                return Some((Self { local, fields }, Some(step)));
+                return Some((Self { root, fields }, Some(step)));
             };
             fields.push(*field);
         }
-        Some((Self { local, fields }, None))
+        Some((Self { root, fields }, None))
     }
 
     /// Whether another spot is this one or a part of it.
     pub fn holds(&self, other: &Self) -> bool {
-        self.local == other.local && other.fields.starts_with(&self.fields)
+        self.root == other.root && other.fields.starts_with(&self.fields)
+    }
+
+    /// The local that it is, or is a part of.
+    pub fn local(&self) -> Option<LocalId> {
+        match self.root {
+            PlaceRoot::Local(id) => Some(id),
+            PlaceRoot::Cell(_) => None,
+        }
     }
 }
 
 impl From<LocalId> for Spot {
     fn from(local: LocalId) -> Self {
         Self {
-            local,
+            root: PlaceRoot::Local(local),
             fields: Vec::new(),
         }
     }
@@ -87,6 +98,8 @@ pub(crate) struct Opened {
     count: Option<String>,
     /// It is no list, but a part of one: see `parts.rs`.
     is_part: bool,
+    /// For a state that somebody looks at: is true after the first change. Then they are told after the loop, once for all changes.
+    flag: Option<String>,
 }
 
 impl Opened {
@@ -96,6 +109,7 @@ impl Opened {
             at: Some(at),
             count: Some(count),
             is_part: true,
+            flag: None,
         }
     }
 }
@@ -108,6 +122,12 @@ struct Found {
     /// That happens in most rounds, or in a loop inside of this one.
     is_often: bool,
     needs_count: bool,
+}
+
+/// How much was open before a loop.
+pub(crate) struct Open {
+    lists: usize,
+    numbers: usize,
 }
 
 struct Search<'a, 'p> {
@@ -213,11 +233,181 @@ impl Visitor for Search<'_, '_> {
     }
 }
 
+/// Looks whether states only change where a loop does it itself. Then nothing else can see that one of its lists is open, and those that look at
+/// it can be told afterwards.
+struct Calm<'a, 'b, 'p> {
+    fun: &'a Fun<'b, 'p>,
+    is_calm: bool,
+}
+
+impl Calm<'_, '_, '_> {
+    fn is_stored(&self, cell: usize) -> bool {
+        self.fun.host.stored(CellId::new(cell)).is_some()
+    }
+
+    fn call(&mut self, func: FuncId) {
+        let program = self.fun.cx.program;
+        let f = &program.funcs[func];
+        self.is_calm &= match &f.body {
+            FuncBody::Intrinsic(name) => {
+                name.as_str() == "print" || intrinsics::info(name.as_str()).pure
+            }
+            // One that looks at states sees them as they are. But it must not keep a list, which would be a second owner.
+            _ => {
+                f.is_pure
+                    && !f.is_async
+                    && (f.reads.is_empty() || self.fun.is_number(f.ret))
+                    && f.reads.iter().all(|cell| self.is_stored(cell))
+            }
+        };
+    }
+}
+
+impl Visitor for Calm<'_, '_, '_> {
+    fn expr(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Cell(cell) => self.is_calm &= self.is_stored(cell.index()),
+            ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => self.call(*func),
+            ExprKind::Closure(func, _) => {
+                let f = &self.fun.cx.program.funcs[*func];
+                self.is_calm &= f.is_pure && !f.is_async && f.reads.is_empty();
+            }
+            ExprKind::CallValue(..)
+            | ExprKind::CallTrait { .. }
+            | ExprKind::CallService(..)
+            | ExprKind::ServiceCell(..)
+            | ExprKind::Emit(..)
+            | ExprKind::Reload(_)
+            | ExprKind::Background(..)
+            // Leaves the loop, and with it the place where changes are told.
+            | ExprKind::Try { .. }
+            | ExprKind::Await(_)
+            | ExprKind::Spawn(_)
+            | ExprKind::ViewBlock(_)
+            | ExprKind::MakeView(_)
+            | ExprKind::MakeService(..)
+            | ExprKind::Render(_) => self.is_calm = false,
+            _ => {}
+        }
+        if self.is_calm {
+            read::walk_expr(self, e);
+        }
+    }
+
+    fn stmt(&mut self, s: &Stmt) {
+        if matches!(s.kind, StmtKind::Return(_) | StmtKind::Defer(_)) {
+            self.is_calm = false;
+        }
+        if self.is_calm {
+            read::walk_stmt(self, s);
+        }
+    }
+
+    fn place(&mut self, place: &Place) {
+        if let PlaceRoot::Cell(cell) = place.root {
+            let stored = self.fun.host.stored(cell);
+            self.is_calm &= stored.is_some_and(|stored| stored.is_state);
+        }
+        read::walk_place(self, place);
+    }
+}
+
+/// The numbers among the states and properties that a loop reads.
+struct Numbers<'a, 'b, 'p> {
+    fun: &'a Fun<'b, 'p>,
+    found: Vec<CellId>,
+}
+
+impl Visitor for Numbers<'_, '_, '_> {
+    fn expr(&mut self, e: &Expr) {
+        if let ExprKind::Cell(cell) = &e.kind
+            && self.fun.is_number(e.ty)
+            && !self.found.contains(cell)
+        {
+            self.found.push(*cell);
+        }
+        read::walk_expr(self, e);
+    }
+}
+
 impl<'p> Fun<'_, 'p> {
+    /// Whether states only change where these parts do it themselves: see [`Calm`].
+    pub(super) fn is_calm(&self, parts: &[&Expr]) -> bool {
+        let mut calm = Calm {
+            fun: self,
+            is_calm: true,
+        };
+        parts.iter().for_each(|e| calm.expr(e));
+        calm.is_calm
+    }
+
+    fn is_number(&self, ty: TyId) -> bool {
+        matches!(
+            self.cx.layouts.get(ty).repr,
+            Repr::Int(_) | Repr::F64 | Repr::F32 | Repr::Bool
+        )
+    }
+
+    /// The name of a number of the instance that a loop has read before its first round.
+    pub(crate) fn known_number(&self, cell: CellId) -> Option<&str> {
+        let found = self.numbers.iter().find(|(id, _)| *id == cell)?;
+        Some(&found.1)
+    }
+
+    /// Items of a list are numbers too, so without this, C has to read these again after each change of an item.
+    fn know_numbers(&mut self, parts: &[&'p Expr], changed: &[Spot]) {
+        let mut numbers = Numbers {
+            fun: self,
+            found: Vec::new(),
+        };
+        parts.iter().for_each(|e| numbers.expr(e));
+        for cell in numbers.found {
+            let is_changed = changed.iter().any(|c| c.root == PlaceRoot::Cell(cell));
+            if is_changed || self.known_number(cell).is_some() {
+                continue;
+            }
+            let Some(stored) = self.host.stored(cell) else {
+                continue;
+            };
+            let name = stored.place.rsplit("->").next().unwrap_or("number");
+            let name = self.names.unique(format!("{name}_now"));
+            let c_type = self.cx.ty(&mut self.needs, stored.ty).to_owned();
+            self.stmt(
+                &format!("{c_type} {name} = {}", stored.place),
+                Fx {
+                    sees: true,
+                    ..Fx::NONE
+                },
+            );
+            self.declared += 1;
+            self.numbers.push((cell, name));
+        }
+    }
+
+    /// Notes that an item of an open list was changed. False if nobody opened this one.
+    pub(super) fn changed_open(&mut self, spot: &Spot) -> bool {
+        let Some(opened) = self.opened(spot).filter(|opened| opened.at.is_some()) else {
+            return false;
+        };
+        if let Some(flag) = opened.flag.clone() {
+            self.stmt(
+                &format!("{flag} = true"),
+                Fx {
+                    changes: true,
+                    ..Fx::NONE
+                },
+            );
+        }
+        true
+    }
+
     /// Opens lists for a loop with these parts. Gives how many were open before, for [`Fun::close`].
     /// `wanted`: lists whose number of items has to be there.
-    pub(crate) fn open(&mut self, parts: &[&'p Expr], waits: bool, wanted: &[Spot]) -> usize {
-        let before = self.opened.len();
+    pub(crate) fn open(&mut self, parts: &[&'p Expr], waits: bool, wanted: &[Spot]) -> Open {
+        let before = Open {
+            lists: self.opened.len(),
+            numbers: self.numbers.len(),
+        };
         // What a `defer` does with a list is written wherever the code leaves.
         if waits || self.has_defer || self.is_dead {
             return before;
@@ -233,8 +423,10 @@ impl<'p> Fun<'_, 'p> {
         parts.iter().for_each(|e| search.expr(e));
         let (whole, changed) = (search.whole, search.changed);
         let mut found: Vec<(Spot, Found)> = search.found.into_iter().collect();
+        let is_calm = found.iter().any(|(spot, _)| spot.local().is_none()) && self.is_calm(parts);
         found.retain(|(spot, _)| {
-            !changed.iter().any(|c| c.holds(spot))
+            (is_calm || spot.local().is_some())
+                && !changed.iter().any(|c| c.holds(spot))
                 && self.opened(spot).is_none()
                 && self.list_at_spot(spot).is_some()
         });
@@ -242,16 +434,30 @@ impl<'p> Fun<'_, 'p> {
         let is_open = |spot: &Spot, f: &Found| {
             f.changes_items && f.is_often && !whole.iter().any(|w| w.holds(spot))
         };
-        if before == 0 && !found.iter().any(|(spot, f)| is_open(spot, f)) {
+        if before.lists == 0 && !found.iter().any(|(spot, f)| is_open(spot, f)) {
             found.retain(|(spot, _)| wanted.contains(spot));
         }
         for (spot, f) in found {
             if f.changes_items && !is_open(&spot, &f) {
                 continue;
             }
-            let id = spot.local;
-            let var = self.var(id);
-            let is_alive = var.slot.is_some_and(|slot| self.is_live(slot));
+            let is_alive = match spot.root {
+                PlaceRoot::Local(id) => {
+                    let slot = self.var(id).slot;
+                    slot.is_some_and(|slot| self.is_live(slot))
+                }
+                PlaceRoot::Cell(_) => true,
+            };
+            let reads = match spot.root {
+                PlaceRoot::Local(id) => Fx {
+                    reads: super::value::bit(id),
+                    ..Fx::NONE
+                },
+                PlaceRoot::Cell(_) => Fx {
+                    sees: true,
+                    ..Fx::NONE
+                },
+            };
             if f.changes_items && !is_alive || !f.changes_items && !f.needs_count {
                 continue;
             }
@@ -271,24 +477,22 @@ impl<'p> Fun<'_, 'p> {
                 let space = if item.ends_with('*') { "" } else { " " };
                 self.stmt(
                     &format!("{item}{space}*{at} = {list}_own({})", address(&place)),
-                    Fx {
-                        writes: super::value::bit(id),
-                        ..Fx::NONE
-                    },
+                    Self::root_fx(spot.root),
                 );
                 at
             });
             let count = f.needs_count.then(|| {
                 let count = self.names.unique(format!("{name}_count"));
                 let list = arrow_base(&place);
-                self.stmt(
-                    &format!("uint32_t {count} = {list}->head.count"),
-                    Fx {
-                        reads: super::value::bit(id),
-                        ..Fx::NONE
-                    },
-                );
+                self.stmt(&format!("uint32_t {count} = {list}->head.count"), reads);
                 count
+            });
+            let is_told = f.changes_items
+                && matches!(spot.root, PlaceRoot::Cell(cell) if self.host.stored(cell).is_some_and(|stored| stored.is_told));
+            let flag = is_told.then(|| {
+                let flag = self.names.unique(format!("{name}_changed"));
+                self.stmt(&format!("bool {flag} = false"), Fx::NONE);
+                flag
             });
             self.declared += 1;
             self.opened.push(Opened {
@@ -296,14 +500,27 @@ impl<'p> Fun<'_, 'p> {
                 at,
                 count,
                 is_part: false,
+                flag,
             });
+        }
+        let is_changing = |opened: &Opened| opened.at.is_some() && !opened.is_part;
+        if self.opened[before.lists..].iter().any(is_changing) && (is_calm || self.is_calm(parts)) {
+            self.know_numbers(parts, &changed);
         }
         before
     }
 
-    /// Ends what was opened for a loop.
-    pub(crate) fn close(&mut self, before: usize) {
-        self.opened.truncate(before);
+    /// Ends what was opened for a loop, and tells of changes.
+    pub(crate) fn close(&mut self, before: Open) {
+        self.numbers.truncate(before.numbers);
+        for opened in self.opened.split_off(before.lists) {
+            if let (Some(flag), PlaceRoot::Cell(cell)) = (opened.flag, opened.spot.root) {
+                let host = self.host;
+                let field = opened.spot.fields.first().copied();
+                let ((), told) = self.inside(|f| host.changed(f, cell, field));
+                self.braces(&format!("if ({flag})"), &told);
+            }
+        }
     }
 
     fn opened(&self, spot: &Spot) -> Option<&Opened> {
@@ -318,8 +535,13 @@ impl<'p> Fun<'_, 'p> {
 
     /// A spot in C, with its type. It has none when it isn't there yet, or is a field of something else than a struct.
     pub(super) fn spot(&self, spot: &Spot) -> Option<(String, TyId)> {
-        let mut place = self.vars[spot.local].as_ref()?.place.clone();
-        let mut ty = self.locals[spot.local].ty;
+        let (mut place, mut ty) = match spot.root {
+            PlaceRoot::Local(id) => (self.vars[id].as_ref()?.place.clone(), self.locals[id].ty),
+            PlaceRoot::Cell(cell) => {
+                let stored = self.host.stored(cell)?;
+                (stored.place, stored.ty)
+            }
+        };
         for field in &spot.fields {
             place = member(&place, &self.member_name(ty, *field));
             ty = match &self.cx.layouts.get(ty).repr {

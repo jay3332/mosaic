@@ -43,6 +43,10 @@ mosaic test
 - `view.find(.button, "Read")` looks for a button with this name, the way a person would. If there is none, or more than one, the test fails and lists what there is.
 - `expect` says what must be true. If it isn't, you see both sides of the comparison.
 
+While a `Dialog` is open, `view.text` and `find` know only what is in it, as somebody who uses the program does. So close it before you expect that something is *not* on the page: `!view.text.contains("Emma")` would be true because of the dialog.
+
+A row of a `RowList` or a `Table` is called by all the words in it. `view.find_all(.table_row)[0]` is the first one, and `find_all(.table_row).find(row => row.text.contains("Emma"))` the one with this word.
+
 Since a test looks for things by their role and name, it goes on working when you change the layout or the colors. And if it can't find a button, somebody with a screen reader can't either. `mosaic tree` shows the role and the name of everything on the screen.
 
 | On the screen | On a view that was found |

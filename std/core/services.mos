@@ -671,7 +671,8 @@ func beginning(path: string, before: string) -> ScrollPosition {
 }
 
 /// A text up to the first `mark`, or all of it.
-func until_mark(mark: string, of: string) -> string = if let at = of.index_of(mark) { of.slice(0, at) } else { of }
+func until_mark(mark: string, of: string) -> string =
+  if let at = of.index_of(mark) { of.slice(0, at) } else { of }
 
 /// Which screen of the app is shown.
 ///
@@ -796,11 +797,8 @@ export service router {
   /// The place that a wish leads to.
   private func goal_of(wish: Wish) -> string = match wish {
     case push(path) | replace(path) => place_of(path, from: self.path)
-    case back(to) => if let path = to {
-      place_of(path, from: self.path)
-    } else {
-      history.get(history.count - 2) ?? path
-    }
+    case back(to) =>
+      if let path = to { place_of(path, from: self.path) } else { history.get(history.count - 2) ?? path }
     case visit(places) => places.last ?? "/"
   }
 

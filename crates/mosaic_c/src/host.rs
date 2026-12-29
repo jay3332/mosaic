@@ -35,6 +35,18 @@ impl Instance {
     }
 }
 
+/// A cell that lies in its instance.
+pub struct Stored {
+    /// `self->rows`
+    pub place: String,
+    /// Its type.
+    pub ty: TyId,
+    /// The component may change it where it is.
+    pub is_state: bool,
+    /// [`Host::changed`] writes something.
+    pub is_told: bool,
+}
+
 /// Translates what belongs to instances: cells, events, services, views.
 pub trait Host: Sync {
     /// Translates a [`mosaic_ir::ExprKind::Cell`], `Token`, `CallService`, `ServiceCell`, `Emit`, `Reload`, `ViewBlock`, `MakeView` or `MakeService`, a
@@ -44,6 +56,10 @@ pub trait Host: Sync {
     }
     /// The place of a cell, to change it, and its type.
     fn cell(&self, _fun: &mut Fun<'_, '_>, _cell: CellId) -> Option<(String, TyId)> {
+        None
+    }
+    /// The same for a cell that only lies there: reading it runs nothing, and nobody computes it anew. `None` for all others.
+    fn stored(&self, _cell: CellId) -> Option<Stored> {
         None
     }
     /// Writes what has to happen after a cell, or one field of it, was changed.
