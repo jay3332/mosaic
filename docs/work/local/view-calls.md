@@ -1,6 +1,6 @@
 # What a program does in a call of the native library, and `mosaic_blur`
 
-Status: working
+Status: ready
 Updated: 2026-12-29 17:04 UTC
 Paths: crates/mosaic_rt/src/embed.rs, crates/mosaic_c/runtime/include/mosaic/view.h, crates/mosaic_scene/src/input, crates/mosaic_c/tests/library, docs/guide/into-qt.md
 
