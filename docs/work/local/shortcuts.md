@@ -1,10 +1,10 @@
 # Commands that hear their keys
 
 Status: working
-Updated: 2026-12-29 05:43 UTC
+Updated: 2026-12-29 16:51 UTC
 Paths: `docs/design/typing.md` (section 6), `std/core/commands.mos`, `std/ui/{views,buttons,overlays}.mos`, `crates/mosaic_abi`, `crates/mosaic_check`, `crates/mosaic_ir`, `crates/mosaic_scene` (`input`, `access`, `dump`), `crates/mosaic_interp`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_js`, `crates/mosaic_prove`, `crates/mosaic_fuzz`, and the specification
 
-Step 2b of `typing.md`: `command: c` and `commands: list` as arguments of every view. It stands on `local/carry-next`. `MOS_INTERFACE` is 36.
+Step 2b of `typing.md`: `command: c` and `commands: list` as arguments of every view. It stands on `local/both-next`. `MOS_INTERFACE` is 36.
 
 ## How it is made
 
@@ -41,6 +41,7 @@ A constant `none` leaves nothing of this behind. Without such a handler, the sce
 - *`MenuItem`* runs the command before the menu closes, in the same turn.
 - *`shortcut.browser`* is only said if the app names `web` (or `macos`) in `targets`. Without `targets` it would be said in every program.
 - *Letters that a `Select`, a `Menu` or the years of a calendar search with* are only typed ones now. They took Ctrl+S for an S before, and no command would have heard it.
+- *An `IconButton` whose command has no icon* shows an empty one of the usual size. An `if` around the icon would cost every page with an icon button about 150 bytes.
 - *New messages*: `command.run`, `command.unheard`, `shortcut.twice`, `shortcut.browser`, and the problem `Shortcut` of the scene for two views with the same keys of which only the place in the tree says which one counts.
 
 ## Done
@@ -65,3 +66,5 @@ A constant `none` leaves nothing of this behind. Without such a handler, the sce
 None.
 
 ## For others
+
+None.
