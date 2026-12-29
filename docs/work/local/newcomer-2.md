@@ -1,6 +1,6 @@
 # Somebody new, the second time
 Status: working
-Updated: 2026-12-29 17:41 UTC
+Updated: 2026-12-29 18:44 UTC
 Paths: the report, docs/guide, crates/mosaic_check/src, crates/mosaic_tools/src, crates/mosaic_locale/src/number.rs, std/ui/{buttons,charts,fields}.mos, std/core/numbers.mos, crates/mosaic_js/runtime/src/locale.js, crates/mosaic_interp/src/tools/action.rs
 
 ## Done
@@ -48,6 +48,5 @@ Larger things, with a proposal each:
 - **`files.save_as` in a test** gives `false` and nothing can be read back. A `FakeFiles` in `std.test`, like `TestClock`. Until then a service of one's own `for files` works, which chapter 14 could show.
 - **Fields in a `Flow`.** `NumberField` and `Switch` take the whole line: 750 pixels for one digit. A field for a number could hug by default where the parent is a `Flow`.
 - **Shadows of a toast.** `audit` counts text under the shadow of a toast as too little contrast in the dark (4.21:1). The rule for open layers should hold for `Toasts`, too.
-- **Lines of a `Chart`.** If `format` rounds, the same words stand beside several lines: 8 °C, 8 °C, 7 °C. The step could grow until all words are different.
 - **`mosaic docs undo`** names `History.undo` without a word about `History`.
 - **`view.key`** proposes to give a struct an `id`, although a unique field such as `name` is there.

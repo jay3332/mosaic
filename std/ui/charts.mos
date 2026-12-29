@@ -364,7 +364,7 @@ export component Chart {
   property names: List<Words>
   /// Lines for what changes over time, bars for amounts.
   property kind: ChartKind = .lines
-  /// The words for a value, also beside the lines. If it rounds, lines that are close together get the same words.
+  /// The words for a value.
   property format: (float) -> Words = short_number
   /// From the lowest line to the highest.
   property plot_height: px = 220px
