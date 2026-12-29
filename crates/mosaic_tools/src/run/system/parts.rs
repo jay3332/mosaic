@@ -247,7 +247,11 @@ mod tests {
         stream.set_read_timeout(time).unwrap();
         match stream.read(&mut [0]) {
             Ok(0) => {}
-            Err(why) if why.kind() == ErrorKind::ConnectionReset => {}
+            Err(why)
+                if matches!(
+                    why.kind(),
+                    ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+                ) => {}
             other => panic!("it is still open: {other:?}"),
         }
     }

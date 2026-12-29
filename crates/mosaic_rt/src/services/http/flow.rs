@@ -370,13 +370,32 @@ mod tests {
         assert_eq!(asks.head().unwrap_err(), HttpProblem::Offline);
     }
 
+    /// Its length is the one of the body that the program has already.
+    #[test]
+    fn an_answer_without_a_body() {
+        let (address, server) = server(|mut stream| {
+            write(
+                &mut stream,
+                "HTTP/1.1 304 Not Modified\r\nContent-Length: 10\r\nConnection: close\r\n\r\n",
+            );
+        });
+        let mut asks = Asks::new(&address, 10_000.0);
+        assert_eq!(asks.head().unwrap().status, 304);
+        assert_eq!(asks.next(10_000.0), Ok(Vec::new()));
+        server.join().unwrap();
+    }
+
     /// Waits until the other side has closed the connection.
     fn until_closed(mut stream: TcpStream) {
         let time = Some(Duration::from_secs(10));
         stream.set_read_timeout(time).unwrap();
         match stream.read(&mut [0]) {
             Ok(0) => {}
-            Err(why) if why.kind() == ErrorKind::ConnectionReset => {}
+            Err(why)
+                if matches!(
+                    why.kind(),
+                    ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+                ) => {}
             other => panic!("it is still open: {other:?}"),
         }
     }
