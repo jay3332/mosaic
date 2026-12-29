@@ -1,7 +1,7 @@
 # Large tables
 
 Status: working
-Updated: 2026-12-29 00:43 UTC
+Updated: 2026-12-29 01:40 UTC
 Paths: `std/ui/lists.mos`, `docs/design/additions.md`, `docs/design/cores.md`, `docs/guide/06-lists.md`, `skills/mosaic/references/components.md` and its copy in `editors/agents`
 
 Entry 2 of [what is still missing](../../design/additions.md#what-is-still-missing). Written and tried in the interpreter. Nothing was compiled, and no browser has shown it.
@@ -21,7 +21,7 @@ A component in a cell loses its state when its row is scrolled far away, as in e
 
 ## How it was tested
 
-On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). In C it is still to run.
+On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). In C, `mosaic_c`, `mosaic_rt` and `mosaic_tui` (Try 52423726002).
 
 On the small machine (2 cores, Debian 12), with a finished command `mosaic` and `std/ui/lists.mos` as a module of a program. It needed nothing newer than that build.
 
