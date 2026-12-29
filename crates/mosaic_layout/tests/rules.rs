@@ -237,9 +237,11 @@ fn a_limit_in_percent_needs_a_height_that_is_given() {
         let mut given = Scene::new(kind, 100.0, 200.0, plain());
         given.add(Canvas, limited.clone());
         assert_eq!(given.run()[1][3], 100.0, "{kind:?}");
-        let mut hugs = Scene::hugging(kind, 100.0, plain());
-        hugs.add(Canvas, limited.clone());
-        assert_eq!(hugs.run()[1][3], 300.0, "{kind:?}");
+        // The outermost view always has a height that is given.
+        let mut hugs = Scene::new(Column, 100.0, 200.0, plain());
+        let inner = hugs.add(kind, sized(AUTO, HUG));
+        hugs.arena.add(Some(inner), Canvas, limited.clone());
+        assert_eq!(hugs.run()[2][3], 300.0, "{kind:?}");
     }
     // A cell always has a height.
     let mut cell = Scene::hugging(Box, 100.0, plain());

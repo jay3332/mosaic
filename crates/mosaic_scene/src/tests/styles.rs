@@ -393,7 +393,9 @@ fn a_limit_is_a_length_or_something_else() {
         }
     }
     let mut world = World::new(200.0, 100.0);
-    let hugs = wide().p(PropId::MaxWidthSize, Value::Extent(Extent::Hug));
+    let hugs = column()
+        .p(PropId::Width, Value::Extent(Extent::Px(300.0)))
+        .p(PropId::MaxWidthSize, Value::Extent(Extent::Hug));
     let node = world.add(column().with([hugs.with([block(70.0, 10.0, BLUE)])]));
     assert_eq!(world.at(world.child(node, 0))[2], 70.0);
 }
