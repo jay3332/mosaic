@@ -667,6 +667,7 @@ impl<'a> Mono<'a> {
             func,
             reference: old.reference,
             impls: Vec::new(),
+            card: old.card,
             verify: old.verify,
             keep: None,
         });

@@ -421,7 +421,7 @@ kernel half(n: uint8) -> int {
     error(
         "kernel.target",
         "There is no such kind of processor",
-        "After `impl` stands `portable`, `simd`, `avx2`, `sse4`, `neon` or `wasm_simd`.",
+        "After `impl` stands `portable`, `simd`, `avx2`, `sse4`, `neon` or `wasm_simd`, with code of its own, or `gpu` without any: what a graphics card runs is made from the reference.",
         r#"
 kernel double(n: int) -> int {
   reference = n * 2
@@ -432,8 +432,7 @@ kernel double(n: int) -> int {
         r#"
 kernel double(n: int) -> int {
   reference = n * 2
-  impl portable = n + n
-  verify solver
+  impl gpu
 }
 "#,
     ),
@@ -511,7 +510,7 @@ kernel double(n: uint8) -> int {
     error(
         "kernel.verify",
         "There is no such way to verify",
-        "The ways are `verify exhaustive`, `verify solver` and `verify sampled(n)`, where `n` says how many inputs are tried.",
+        "The ways are `verify exhaustive`, `verify solver` and `verify sampled(n)`, where `n` says how many inputs are tried. Behind it, `within 2` says how far numbers from a graphics card may be off.",
         r#"
 kernel double(n: uint8) -> int {
   reference = int(n) * 2
@@ -524,6 +523,24 @@ kernel double(n: uint8) -> int {
   reference = int(n) * 2
   impl portable = int(n) + int(n)
   verify sampled(100)
+}
+"#,
+    ),
+    error(
+        "kernel.within",
+        "Nothing says how far numbers from a graphics card may be off",
+        "Graphics cards don't all round `float` and `float32` in the same way, so a kernel with `impl gpu` that computes with them says how many units in the last place of a `float32` a result may be off: `verify sampled(10000) within 2`. Whole numbers, `bool` and colors are the same on every card.",
+        r#"
+kernel light(red: float32, green: float32) -> float32 {
+  reference = red * 0.3 + green * 0.7
+  impl gpu
+}
+"#,
+        r#"
+kernel light(red: float32, green: float32) -> float32 {
+  reference = red * 0.3 + green * 0.7
+  impl gpu
+  verify sampled(10000) within 2
 }
 "#,
     ),
