@@ -9,6 +9,7 @@ use mosaic_ir::{
     TyId,
 };
 
+use super::opened::{Opened, Spot};
 use super::value::bit;
 use super::{Aside, Dest, Fun, Key, Problem, Var, tidy};
 use crate::analysis::target;
@@ -103,9 +104,17 @@ impl<'p> Shape<'p> {
             "" => "it".to_owned(),
             name => names::local(name),
         };
-        let all = (0..self.params.len())
+        let all: Vec<String> = (0..self.params.len())
             .map(|p| names.unique(of(p)))
             .collect();
+        for (name, _) in all
+            .iter()
+            .zip(&self.params)
+            .filter(|(_, how)| **how == Param::Part)
+        {
+            names.reserve(&format!("{name}_at"));
+            names.reserve(&format!("{name}_count"));
+        }
         (names, all)
     }
 
@@ -125,6 +134,15 @@ impl<'p> Shape<'p> {
                 Param::Lent => format!("{}{name}", cx.param_ty(needs, ty)),
                 Param::Given => format!("{} {name}", cx.ty(needs, ty)),
                 Param::Changed => format!("{} *{name}", cx.ty(needs, ty)),
+                Param::Part => {
+                    let Repr::List(item) = cx.layouts.get(ty).repr else {
+                        unreachable!("only a list has parts");
+                    };
+                    format!(
+                        "const {} *{name}_at, uint32_t {name}_count",
+                        cx.ty(needs, item)
+                    )
+                }
             });
         }
         let result = if self.is_async {
@@ -546,6 +564,13 @@ impl<'p> Fun<'_, 'p> {
             let ty = self.locals[id].ty;
             let layout = self.cx.layouts.get(ty);
             let key = Key::Local(id);
+            if shape.params[p] == Param::Part {
+                let (at, count) = (format!("{name}_at"), format!("{name}_count"));
+                self.opened
+                    .push(Opened::part(Spot::from(id), at.clone(), count.clone()));
+                out.extend([(id, at), (id, count)]);
+                continue;
+            }
             let place = if is_async {
                 let c_type = self.cx.ty(&mut self.needs, ty).to_owned();
                 self.choices.framed.insert(key);

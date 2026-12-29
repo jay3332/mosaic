@@ -493,7 +493,8 @@ A `Worker` shares no memory with the page, and that is fine: values don't change
 - *Long lists* go in pieces, so sending them doesn't hold up the page, and each worker gets a list once. This is for lists of more than 1,000 items, however large these are. Other values go each time.
 - *Cancelling* ends the worker after a second, or at once if another work needs its place. The questions to a `blob:` address aren't there.
 - *Without workers* there is no line in the console.
-- Lists of numbers are still arrays of numbers, and are copied. Pieces of one `map`, kernels on the GPU and isolation aren't there.
+- Lists of numbers are still arrays of numbers, and are copied. Kernels on the GPU and isolation aren't there.
+- *Pieces* are there for each loop that only makes a list (`map`, `filter`, `flat_map`, `compact_map`, and loops written like that), wherever it stands in a work, but not inside another loop. There are no generators: the worker leaves the work at the loop, others do the pieces, and then the work runs once more from its beginning and gets the finished lists. Works are pure, so it comes to the same place. If the loop is the whole work, the page puts the lists together, and nothing runs twice. The same pass as for native programs finds the loops (`crates/mosaic_ir/src/pieces.rs`).
 
 **What comes out.** HTML and CSS: nothing. JavaScript: `work.js`, only in programs that use `in_background`, with the functions that works can reach and the parts of the runtime that these need. `app.js` grows by ~0.7 kB with brotli.
 
@@ -1090,7 +1091,7 @@ Those that would find real mistakes, not those that show that it works.
 | 10 | C: `keep`, `cancel:`, functions for C | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_c`, `mosaic_rt`, `mosaic_interp`, chapter 18 | 4 | medium |
 | 11 | **Threads natively.** First on paper and measured: the notes of the way back, the table `mos_core`, C in the middle. Then the second version of code and core, arenas, `longjmp` | `mosaic_c` with its runtime, `mosaic_rt` (`look.rs`, `locale.rs`, `images.rs`), `mosaic_fuzz` | 2 | large |
 | 12 | Lists of numbers as typed arrays. *Built for `Bytes`*; the others stay arrays, because short lists would get slower | `mosaic_js` with its runtime | | large |
-| 13 | **Workers**, with pieces where the work is one `map`. *Built, without the pieces, and before step 12* | `mosaic_js` with its runtime, `mosaic_cli` | 2, 12 | large |
+| 13 | **Workers**, with pieces where the work is one `map`. *Built, with pieces of loops anywhere in a work* | `mosaic_js` with its runtime, `mosaic_cli` | 2, 12 | large |
 | 14 | `mos_split`: `map` and its relatives, then `sorted`. *Built*, but for kernels | `mosaic_c` with its runtime, `mosaic_ir` (`SPLITS`), `mosaic_compute` | 11 | medium |
 | 15 | C on the web | `mosaic_package`, `mosaic_cli`, `mosaic_js` | 4, 13 | large |
 | 16 | `isolated`, `SharedArrayBuffer`, pieces everywhere on the web | `mosaic_package`, `mosaic_cli`, `mosaic_js` | 13 | medium |

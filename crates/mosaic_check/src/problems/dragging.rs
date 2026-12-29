@@ -12,7 +12,7 @@ use super::Look;
 use crate::hash::Set;
 
 /// Events that come with moving or by themselves, so that a handler for them is no other way to do something.
-const NO_WAY: [EventId; 10] = [
+const NO_WAY: [EventId; 11] = [
     EventId::Drag,
     EventId::PointerMove,
     EventId::PointerCancel,
@@ -21,6 +21,7 @@ const NO_WAY: [EventId; 10] = [
     EventId::Disappear,
     EventId::Resize,
     EventId::Scroll,
+    EventId::Pull,
     EventId::Focus,
     EventId::Blur,
 ];

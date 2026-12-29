@@ -742,6 +742,12 @@ pub(crate) extern "C" fn mos_found_scroll(of: u32, x: f64, y: f64, at: At) {
     touch(of, at, |hands, node| hands.scroll(node, point(x, y)));
 }
 
+/// `found.pull(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_found_pull(of: u32, by: f64, at: At) {
+    touch(of, at, |hands, node| hands.pull(node, by as f32));
+}
+
 /// `found.find(…)`
 ///
 /// # Safety

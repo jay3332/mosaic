@@ -62,6 +62,7 @@ Before the first one, a program with the part `ENTER` (it has `enter`, `exit` or
 | `double_click` | `on('dblclick', onDoubleClick)` |
 | `context_menu`, `long_press` | `on('contextmenu', onContextMenu)`, and those of the next line |
 | `pointer_…`, `drag`, gestures | `on('pointerdown', onPointerDown)`, `pointermove` `onPointerMove`, `pointerup` `onPointerUp`, `pointercancel` `onPointerCancel` |
+| `carry`, `grip` | those of `click`, `key`, `context_menu` and `pointer_…`, `on('mousedown', onMouseDown)`, `on('dragstart', onDragStart)` |
 | `hover` | `pointerover` `onPointerOver`, `pointerout` `onPointerOut` |
 | `focus`, `blur` | `focusin` `onFocusIn`, `focusout` `onFocusOut` |
 | `key`, `submit`, `focus_group`, layers, `increment`, a `click` on something that isn't a `<button>` | `keydown` `onKeyDown` |
@@ -376,6 +377,23 @@ serveWorks([work]);
 - A worker that can't do something says `0`, whatever the reason. Then the work runs in the page, once more, and stops there with the right words at the right place. If a worker never begins (a policy, an old browser, no file), there are none from then on. Nobody is told.
 - A cancelled work that runs may go on for a second, because another worker would need the lists again. Then its worker is ended.
 
+**Pieces.** Several workers do one long loop together if it only makes a list. The generator writes both ways:
+
+```js
+// work.js
+if (mayCut(7, rows.length)) out = out.concat(inPieces(7, flags, 0, rows.length, [rows], piece));
+else for (const row of rows) out.push(…);
+```
+
+- `inPieces` does the first items at once, for up to 4 ms. That says how long the others will take. If sending them would save time, it throws `cutting`, and the worker tells the page what the loop needs. The page makes up to four pieces for each worker (`splitWork`).
+- When all pieces are there, the page joins them if the loop is the whole work. If not, the work runs once more, and `mayCut` and `inPieces` count the loops: those that are done give their list at once. So what stands before a loop runs again, and `inPieces` takes that time into account.
+- A worker remembers how long an item of a loop took. One that takes less than 10 ms altogether isn't tried again.
+- If a piece stops or can't run, all others are dropped, and the work runs in the page. So the first stop counts, and the lines before it come first.
+- Of a list that the loop goes through, each worker gets only its parts, and `crew._cuts` keeps these, so that they are the same lists the next time. Whatever else the loop reads goes to each worker once.
+- `app.js` has the loops only as they were (`uncut`). Lines with `//?CUT` are only there if a work of the program has such a loop.
+- Only finished pages have pieces. In development `map` is a call with a function, and a function can't go to a worker.
+- With `Workers::Cut`, tests cut every loop that can be cut, however short it is.
+
 ## 8. Contexts, services, surroundings, sizes
 
 An owner that *follows* something has a bit of its own for it.
@@ -451,8 +469,10 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `change`, `submit` | `_change`, `_submit` | the text |
 | `increment`, `decrement` | `_more`, `_less` | |
 | `wheel` | `onWheel(n0, w => …)` | the `Wheel` |
-| `drop` | `onDrop(n0, items => …)` | |
+| `drop` of files and text | `onDrop(n0, items => …)` | the `List<DropItem>` |
+| `drop` of what is carried | `takes(n0, 5, 7, (item, before) => …)` | see below |
 | `change` of a `Scroll` | `onScroll(n0, p => …)` | the `ScrollPosition` |
+| `pull` of a `Scroll` | `onPull(n0, p => …)` | the `Pull` |
 | `resize`, `appear`, `disappear` | `watchSize`, `mount`, `gone` | |
 
 If only a part of `Pointer` is used, take that part: `placeOf(e, n0)`, `e.shiftKey`.
@@ -474,6 +494,21 @@ mayClaim(n0);                                      // if one of them calls `clai
 *Presses.* With a finger, a view without `long_press` that listens to `context_menu` gets that after half a second. After a drag, a long press or a claimed press there is no `click`. With the part `TURNED` positions are those in the view before it was turned or scaled.
 
 *Disabled* views and what is in them get no events. Removed nodes don't either.
+
+*Carrying.* Types are numbers, the same for the same type. A view with `carry` tells what it carries now:
+
+```js
+const carry = carries(n0, 5, 2, settle);           // Row(carry: task)
+carry(task);                                       // and in _u whenever it is another one, undefined for none
+takes(n1, 5, 7, (task, before) => …);              // on drop(task: Task, before: Row?). 0 in place of 7 without `before`
+noteItems(r0, [[5, 5, true], [5, 7, false]]);      // a `for` whose items carry something
+setGrip(n2, true, 0);                              // grip: true
+```
+
+- The third argument of `carries` and `setGrip` says that keys pick something up here: 1, or 2 if the view has the focus only for that, and then the function sets its `tabindex`. It is 0 for a view with a grip in it. `settle` is `motion.settle` of the theme.
+- A handler with a condition gets one more argument, and `takes` and `onDrop` a last one that is `true`: with `true` it only answers whether it takes that, and otherwise it does it.
+- `noteItems` comes right after `spot`, for each `for` whose block can carry what goes before or into a target of the program: the number of the type that is dropped, that of the items, and whether each item surely carries one. If it isn't sure, views that are handed over may.
+- `carry.js` says how it works. A program has the part `CARRY` if it calls one of these.
 
 ## 10. Focus, keys, text fields
 

@@ -1,7 +1,7 @@
 # `@allow(code, "why")`
 
-Status: working
-Updated: 2026-12-28 07:29 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: crates/mosaic_syntax, crates/mosaic_check/src/{allow,codes/annotations}.rs, crates/mosaic_prove/src/check, crates/mosaic_tools/src/diff, editors, spec chapters 2, 3 and 7
 
 On top of `local/argument-warnings`, which stands on `local/joins-syntax`.
@@ -16,6 +16,8 @@ On top of `local/argument-warnings`, which stands on `local/joins-syntax`.
 - `try.yml` has `-f update=true`: a run writes the expected texts anew and gives them as a patch, for machines that can't compile.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 Not finished yet.
 

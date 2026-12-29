@@ -427,6 +427,42 @@ test('Scroll: events and stick_to_end', async () => {
   el.firstChild.firstChild.style.height = '500px', await frames(4), same(el.scrollTop, 400);
   el.scrollTop = 100, await frames(3), el.firstChild.firstChild.style.height = '700px', await frames(4), same(el.scrollTop, 100), taken();
 });
+test('Scroll: a finger pulls it beyond its start', async () => {
+  const touch = (el, type, ...at) => {
+    const touches = at.map(([x, y], i) => new Touch({ identifier: i, target: el, clientX: x, clientY: y }));
+    return el.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches, targetTouches: touches, changedTouches: touches }));
+  };
+  const said = p => log.push(`${Math.round(p.$distance)}${p.$let_go ? ' and let go' : ''}`);
+  for (const height of [50, 1000]) {
+    const [el] = page(`<div style="height:100px;overflow:auto"><p style="margin:0;height:${height}px"></p></div>`, o => m.onPull(o._n, said)).children, inside = el.firstChild;
+    const top = () => Math.round(inside.getBoundingClientRect().top - el.getBoundingClientRect().top);
+    // Not before the finger has gone some way, and then as far as the scene says: 100 * (1 - 1 / (50 * 0.55 / 100 + 1)).
+    touch(inside, 'touchstart', [10, 10]), same(touch(inside, 'touchmove', [10, 15]), true), same(taken(), []);
+    same(touch(inside, 'touchmove', [10, 70]), false), same([taken(), top()], [['22'], 22]);
+    // Something new moves along, once the finger moves on.
+    const word = el.appendChild(document.createElement('p')), high = () => Math.round(word.getBoundingClientRect().top - inside.getBoundingClientRect().bottom);
+    word.style.cssText = 'margin:0;height:1px', touch(inside, 'touchmove', [10, 71]), same(high(), 0), same(taken().length, 1), word.remove();
+    touch(inside, 'touchmove', [10, 20]), same([taken(), top()], [['0'], 0]);
+    touch(inside, 'touchmove', [10, 70]), touch(inside, 'touchend'), same(taken(), ['22', '22 and let go']);
+    // Caught on its way back, it goes on from there, and not from the start.
+    await pause(30), touch(inside, 'touchstart', [10, 10]), touch(inside, 'touchmove', [10, 21]);
+    const [caught] = taken().map(Number);
+    if (!(caught > 1 && caught < 24 && Math.abs(top() - caught) < 2)) throw Error(`caught at ${caught}, which is seen at ${top()}`);
+    touch(inside, 'touchend'), same(taken(), [`${caught} and let go`]);
+    await pause(400), same([taken(), top()], [[], 0]);
+    // Taken away.
+    touch(inside, 'touchstart', [10, 10]), touch(inside, 'touchmove', [10, 70]), touch(inside, 'touchcancel'), same(taken(), ['22', '0 and let go']), await pause(400);
+    // Sideways, up, or with two fingers it is about something else.
+    for (const to of [[[90, 30]], [[10, -40]]]) touch(inside, 'touchstart', [10, 10]), same(touch(inside, 'touchmove', ...to), true), touch(inside, 'touchend');
+    same(taken(), []);
+    if (height < 100) continue;
+    // What is scrolled goes back to the start first.
+    el.scrollTop = 40, touch(inside, 'touchstart', [10, 10]), same(touch(inside, 'touchmove', [10, 40]), true), same(taken(), []);
+    el.scrollTop = 0, touch(inside, 'touchmove', [10, 50]), touch(inside, 'touchmove', [10, 100]), same([taken(), top()], [['22'], 22]);
+    // And it scrolls on where the browser doesn't any more.
+    touch(inside, 'touchmove', [10, 20]), same([taken(), el.scrollTop], [['0'], 30]), touch(inside, 'touchend'), same(taken(), []);
+  }
+});
 test('keys that nobody used scroll: around the focus, else inside of it, else what was pressed last, else the front layer or the window', async () => {
   listen();
   const area = (id, inside, more = '') => `<div id=${id} class=Sy style="overflow:hidden auto;height:200px;width:300px${more}">${inside}</div>`, high = '<p style="height:1000px;margin:0">x</p>';
@@ -571,7 +607,7 @@ test('lazy lists: what has the focus or is pressed stays, however far away, in i
   await frames(2);
   const five = row(5), nine = row(9), { height } = five.getBoundingClientRect(), all = el.scrollHeight;
   five.focus(), send(nine, 'pointerdown'), taken(), el.scrollTop = 12000, await frames(3);
-  same([five.isConnected, nine.isConnected, document.activeElement === five, texts().slice(0, 2)], [true, true, true, ['5 0 0'.replace('0', '5'), '9 9 0']]);
+  same([five.isConnected, nine.isConnected, document.activeElement === five, texts().filter(text => /^[59] /.test(text))], [true, true, true, ['5 5 0', '9 9 0']]);
   same([shown()[0], Math.round(top(5)), Math.round(top(9)), el.scrollHeight], ['499 499 0', 10 + 5 * 24 - 12000, 10 + 9 * 24 - 12000, all]);
   send(nine, 'pointerup'), five.blur(), el.scrollTop = 12100, await frames(3), same([five.isConnected, nine.isConnected], [false, false]);
   const last = row(500);

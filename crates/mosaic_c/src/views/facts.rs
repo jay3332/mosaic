@@ -1,5 +1,7 @@
 //! What the uses of components in the whole program need of them.
 
+use std::collections::BTreeSet;
+
 use mosaic_abi::{EventId, PropId};
 use mosaic_base::Idx;
 use mosaic_ir::{
@@ -22,6 +24,8 @@ pub(crate) struct Facts {
     /// Code looks at values of the theme, or whether it is a dark one.
     pub sees_theme: bool,
     pub named: Named,
+    /// What is dropped on the views of the program.
+    pub targets: BTreeSet<(i32, i32)>,
 }
 
 /// Which views somebody can look for with `focus.to`. Nothing, when no code does it. An `id` belongs to the component that writes it, so the root
@@ -163,6 +167,7 @@ pub(crate) fn facts(cx: &Cx, exports: Option<&Exports>) -> Facts {
         find.look(*comp, std::iter::empty());
     }
     let mut facts = find.1;
+    facts.targets = super::carry::targets(program);
     facts.sees_theme = program.comps.iter_enumerated().any(|(id, comp)| {
         let is_dark = |kind: &CellKind| matches!(kind, CellKind::Environment(n) if n == "dark");
         comp.cells.iter().any(|c| is_dark(&c.kind)) || super::codes::uses_of(cx, id).theme
