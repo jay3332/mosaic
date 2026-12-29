@@ -97,6 +97,8 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 - *Whole* 52440317130: in Web, `works_do_the_same_in_workers` failed because it counted pieces, whose number depends on the time. It counts lists now. The other two failures were repaired before. *Whole* 52447904835 runs on deb91a294, without `on pull`.
 - **Reserved: `local/leave-works`** (`mosaic_c/runtime/src/work.c` and what generated C needs for it): a native work that runs and that nobody waits for any more is left at its next loop or call, and what it had made is freed. It changes nothing in `mosaic.h`; if it had to, it would wait for `carry` and take 35.
 - **Reserved: `local/lent-arguments`** (`mosaic_ir`, `mosaic_c`): step 5 of `low-level.md`, arguments that a function only reads are lent to it in native code.
+- **`CI` runs only for the shared branch, and *Whole* doesn't run all of it.** So nobody had seen that 14 page tests of the runtime (`node crates/mosaic_js/runtime/tests/run.mjs`) failed. All were expectations of before: what a removed view does last comes in the next round, `Bytes` are a `Uint8Array`. They are up to date (05:35 UTC, all 13 files pass). Lint, the C runtime (4 builds) and the skills pass too, and three programs of the guide are corrected. Please run `run.mjs` when you change `runtime/src`: it takes a minute.
+- Found with random programs and corrected: a `layout` on pages counted the height that it gave a child, also where the child's padding, `min_height` or `max_height` made another one; in tests of pages, Tab skipped what stood in the place of a view that had the focus.
 - `local/list-counts`: I'll try `pure` 951541 and 971362 again when it is in.
 
 ## Where the two lines met
