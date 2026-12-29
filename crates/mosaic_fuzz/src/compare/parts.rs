@@ -406,9 +406,17 @@ fn with_own_traits(case: &Case, number: usize) -> Case {
         .filter(|id| *id >= program.fixed)
         .collect();
     for id in names {
-        if !matches!(program.name(id), "compare" | "describe") {
-            program.names[id as usize] = format!("{}_v{number}", program.name(id)).into();
+        let name = program.name(id);
+        if matches!(name, "compare" | "describe") {
+            continue;
         }
+        // As names are written, or the checker warns about each program.
+        let own = if name.starts_with(char::is_uppercase) {
+            format!("{name}V{number}")
+        } else {
+            format!("{name}_v{number}")
+        };
+        program.names[id as usize] = own.into();
     }
     case
 }

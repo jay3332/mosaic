@@ -695,9 +695,10 @@ impl Lexer<'_> {
             let whole = self.span(start, self.pos + member);
             diagnostic = diagnostic.fix(FixStatus::Likely, format!("write `{text}`"), whole, text);
         } else if c == '\\' {
-            let rest = &self.text[self.pos..];
-            let rest = rest.split(['\r', '\n']).next().unwrap_or("").trim_start();
-            diagnostic = diagnostic.note(if rest.is_empty() || rest.starts_with("//") {
+            // Only up to what follows: a long line can have many of them.
+            let rest = self.text[self.pos..].trim_start_matches([' ', '\t']);
+            let is_last = rest.is_empty() || rest.starts_with(['\r', '\n']);
+            diagnostic = diagnostic.note(if is_last || rest.starts_with("//") {
                 "A statement continues on the next line when that line starts with an operator."
             } else {
                 "A function without a name is written `x => x.count`."
