@@ -176,6 +176,15 @@ When works have threads of their own (step 11 of [cores.md](cores.md#19-order-of
 
 **Kernels in a row become one.** `b.over(a.over(xs))` is one loop over `b(a(x))` if nothing else reads the list in between, neither has other versions, and at most one of them can stop. Otherwise another item could stop first. This needs no card and helps in turns too: six kernels over 1.7 million pixels took 19 ms instead of 51 with `-O2`, and 5.7 instead of 46 with AVX2.
 
+This is built, as `mosaic_ir/src/opt/rows.rs`, for programs in release. What it adds to the rules above:
+
+- It also looks through a `let` with a name for the list, if the statement behind it is the only one that reads it.
+- The lists of both have to be known to have the right counts. That is so if the other lists of `b` are some of those that `a` gets, or if `a` gets one list and can't stop: then the new kernel says about the counts what `b` would have said.
+- Either both have `impl gpu` or neither, and none of them has `within`, because its limit is for the result of one kernel.
+- On pages the versions of a kernel don't matter, because only references run there.
+
+Six kernels in a row over 1.7 million `float32`, on one core of the processor here: 3.6 ms before, 0.9 with this (29 December 2026).
+
 **Natively**, a chain is what an async function of a C library is today: a block with all that it needs, `run` on another thread, `done` in a turn. Its first 0.2 ms run in the turn, so that a short list needs no thread: 4,000 chains over 64 items took 0.5 to 0.7 ms, and with a thread for each 70 to 83. In tests, all of it runs in the turn. As many chains run at once as there are cores without one, and the others wait in their order. A hundred at once, with a thread for each, were done after 106 to 144 ms on 8 processors, and with 7 at a time after 39.
 `mosaic_c` writes a constant for each kernel: its loop for a part of a list, how many words an item has, and the text for the card of this system.
 
@@ -201,7 +210,7 @@ A thread of `mosaic_rt`, "kernels", owns the card with a device of its own. It w
 
 **While developing**, 1,000 items of each list are computed on the processor too, and a difference that `verify` doesn't allow stops the program with the kernel, the item and both values. `MOSAIC_KERNELS=processor`, `card` or `both` is for tests: `both` compares every item. `mosaic run` and `mosaic test` compute the references, which is what a kernel means.
 
-**What is built** (29 December 2026, steps 3 and 4, [card-kernels.md](../work/local/card-kernels.md)). Works have threads of their own now, so natively there are no chains and no pass: the thread of the work asks "kernels" and waits. Each `over` sends its lists and gets its result. Not built yet: lists that stay on the card between two calls (step 7), kernels in a row as one (step 2), pages (step 5), and the card of a window before its first picture. Items with `uint8`, `bool` and enums are there (step 6).
+**What is built** (29 December 2026, steps 3 and 4, [card-kernels.md](../work/local/card-kernels.md)). Works have threads of their own now, so natively there are no chains and no pass: the thread of the work asks "kernels" and waits. Each `over` sends its lists and gets its result. Not built yet: lists that stay on the card between two calls (step 7), pages (step 5), and the card of a window before its first picture. Items with `uint8`, `bool` and enums are there (step 6).
 
 ### Scenes
 
@@ -241,7 +250,7 @@ Step 1 needs `in_background` in both generators, which `local/background-3` is b
 | | Then this works | Files and lines | Whose files |
 |---|---|---|---|
 | 1 | Kernels don't hold up a window or a page any more | `mosaic_ir/src/works.rs` 350 new. `mosaic_c`: `code/chain.rs`, `runtime/{include/mosaic/kernel.h,src/chain.c}` 290 new; `code/{function,kernel}.rs`, `base.{h,c}` 60. `mosaic_js`: `code/chain.rs`, `runtime/src/chain.js` 150 new; `code/mod.rs`, `runtime.rs` 10 | Mac, cloud |
-| 2 | Kernels in a row are one. Can be built at any time | `mosaic_ir/src/opt/fuse.rs` 350 new; `opt.rs` 10 | Mac |
+| 2 | **Built.** Kernels in a row are one | `mosaic_ir/src/opt/rows.rs` 380 new; `opt.rs` 10 | Mac |
 | 3 | **Built.** `impl gpu` and `within` can be written. Together with `impl cuda` | `mosaic_syntax`, `mosaic_check/src/kernels.rs`, `mosaic_ir`, `mosaic_prove`, `editors` 330; chapter 17 | Mac, `mosaic_prove` cloud |
 | 4 | **Built**, without chains. Native programs compute on the card. Needs 1, 3, `local/vulkan` and `local/effects-6` | `mosaic_rt/src/kernels.rs` 280 new; its `Cargo.toml` and `stop.rs`, `mosaic.h`, `mosaic_c/src/whole/{card,library}.rs`, `code/chain.rs` 130; `mosaic_shell/src/gpu.rs`, `mosaic_ir/src/card.rs` 30; `mosaic_compute` 120 | Cloud, Mac, `mosaic_compute` ours |
 | 5 | Pages do, with lists of numbers and colors | `mosaic_compute/web/webgpu.js`, only moved; `runtime/src/chain.js` 110; `mosaic_js/src/{output,code/chain}.rs` 50 | Ours, cloud |
