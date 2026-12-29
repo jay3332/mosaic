@@ -163,9 +163,10 @@ fn describe(scene: &mut Scene, ix: u32) -> Option<()> {
             values.push((prop, numbers.clone()));
         }
     });
-    let scale = [scene.nodes[ix].look.scale];
+    let look = &scene.nodes[ix].look;
+    let (scale, opacity) = ([look.scale], [look.opacity]);
     let mut all: Vec<(PropId, &[f32])> = values.iter().map(|(p, v)| (*p, &**v)).collect();
-    all.push((PropId::Scale, &scale));
+    all.extend([(PropId::Scale, &scale[..]), (PropId::Opacity, &opacity)]);
     scene.spaces.as_mut()?.keeper.describe(number, &all);
     mark(scene, ix);
     Some(())

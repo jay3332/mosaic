@@ -78,6 +78,8 @@ named_enum! {
         Group = "Group",
         /// A shape in space, made of a material.
         Mesh = "Mesh",
+        /// A light in space.
+        Lamp = "Lamp",
     }
 }
 
@@ -85,7 +87,7 @@ impl NodeKind {
     /// Whether it is a thing in space. Those stand only in a [`NodeKind::SceneView`] and in each other, and layout
     /// doesn't know them.
     pub const fn is_thing(self) -> bool {
-        matches!(self, Self::Group | Self::Mesh)
+        matches!(self, Self::Group | Self::Mesh | Self::Lamp)
     }
 }
 
@@ -500,6 +502,8 @@ props! {
     Parallel = "parallel": Numbers, Paint;
     /// The light from all around.
     Environment = "environment": Numbers, Paint;
+    /// Which light a lamp gives, and where it shines to.
+    Beam = "beam": Numbers, Paint;
 }
 
 impl PropId {

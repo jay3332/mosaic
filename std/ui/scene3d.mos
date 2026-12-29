@@ -1,7 +1,7 @@
 //! Things in space: `import scene3d.{Scene3D, Mesh, Camera}`. X goes to the right, Y up and Z toward the viewer.
 //! Lengths have no unit.
 
-/// Things in space, seen by a camera. What is in it is a [Mesh], a [Group] or a component that shows one.
+/// Things in space, seen by a camera. What is in it is a [Mesh], a [Light], a [Group] or a component that shows one.
 export component Scene3D {
   /// What it shows, for people who can't see it. `.decorative` if it says nothing.
   property label: Label
@@ -50,7 +50,7 @@ export struct Camera {
   /// To the right in the picture.
   computed right: float3 = float3(turn.cos(), 0, -turn.sin())
   /// Up in the picture.
-  computed up: float3 = float3(-turn.sin() * tilt.sin(), tilt.cos(), -turn.cos() * tilt.sin())
+  computed up: float3 = toward.cross(right)
 }
 
 /// Half of what a camera sees along the shorter side.
@@ -130,10 +130,12 @@ export intrinsic component ScenePart {
   property roll: deg = 0deg
   /// How large it is, with 1 as its normal size.
   property scale: float = 1
+  /// Of all of it together, so what is inside doesn't show through.
+  property opacity: Ratio = 100%
   property id: string = ""
 }
 
-/// Things that are placed, turned and made larger together.
+/// Things that are placed, turned, made larger and faded together.
 export intrinsic component Group {
   property children: ScenePart
 }
@@ -147,7 +149,7 @@ export intrinsic component Mesh {
   property children: ScenePart? = none
 }
 
-/// What a [Mesh] is. Its middle lies at `at`, unless `origin` says otherwise.
+/// What a [Mesh] is. Its middle lies at `at`, unless `origin` says otherwise. For a rod and for triangles, `at` is the 0 of their places.
 export enum Shape {
   /// `radius` makes its edges round.
   case box(width: float, height: float, depth: float, radius: float = 0)
@@ -159,14 +161,19 @@ export enum Shape {
   case cone(radius: float, height: float)
   /// Its height includes the round ends.
   case capsule(radius: float, height: float)
+  /// A cylinder from one place to another.
+  case rod(from: float3, to: float3, radius: float)
   /// Lies flat and looks up.
   case plane(width: float, depth: float)
   /// Stands and looks to the front.
   case panel(width: float, height: float)
-  /// Lies flat and looks up.
-  case disc(radius: float)
+  /// Lies flat and looks up. With a `hole` it is a flat ring.
+  case disc(radius: float, hole: float = 0)
   /// A donut that lies flat, with a tube of this thickness.
   case ring(radius: float, thickness: float)
+  /// `corners` has three numbers of `points` for each triangle, against the clock as seen from outside. A triangle with a number that no
+  /// point has isn't there.
+  case triangles(points: List<float3>, corners: List<int>)
 }
 
 /// How a surface looks. Only numbers, so that it can be compared, and be the result of a function.
@@ -188,6 +195,8 @@ export struct Material {
 
   /// Light takes the color on its way through, and reflections stay.
   static func glass(color: Color = .white) -> Material = Material(color, roughness: 0.05, cover: .glass)
+  /// Nothing but the shadows that fall on it, for a floor that isn't seen.
+  const shadow: Material = Material(cover: .shadow)
 }
 
 /// How a [Material] covers what is behind it.
@@ -196,6 +205,54 @@ export enum Cover {
   case auto
   /// [Material.glass]
   case glass
+  /// [Material.shadow]
+  case shadow
+}
+
+/// A lamp besides the one of the environment. Of what things accept it has `at` and `id`.
+export component Light {
+  property kind: LightKind = .sun
+  /// Where it shines to, from `at`. Straight down if both are the same place.
+  property look_at: float3 = .zero
+  /// A darker one shines less.
+  property color: Color = .white
+  /// Whether things keep its light from what is behind them.
+  property shadows: bool = true
+
+  Lamp(beam: Beam(kind, look_at: look_at, color: color, shadows: shadows))
+}
+
+/// What kind of lamp a [Light] is.
+export enum LightKind {
+  /// Equally strong everywhere.
+  case sun
+  /// To all sides. A white thing at the distance `reach` is white. Without `fades` it is as strong everywhere.
+  case point(reach: float, fades: bool = true)
+  /// In a cone that is so wide.
+  case spot(angle: deg, reach: float)
+}
+
+/// What a [Light] says.
+struct Beam {
+  kind: LightKind
+  look_at: float3
+  color: Color
+  shadows: bool
+}
+
+/// What [Light] is made of.
+intrinsic component Lamp {
+  property beam: Beam
+}
+
+export extend float3 {
+  /// At a right angle to both.
+  func cross(other: float3) -> float3 =
+    float3(y * other.z - z * other.y, z * other.x - x * other.z, x * other.y - y * other.x)
+  /// The `turn` of something that looks in this direction.
+  computed turn: deg = x.atan2(z)
+  /// The `tilt` of something that looks in this direction.
+  computed tilt: deg = y.atan2((x * x + z * z).sqrt())
 }
 
 test "the camera is as near as shows everything" {
@@ -232,5 +289,7 @@ test "the camera's directions are at right angles to each other" {
       let (one, other) = (directions[a], directions[(a + 1) % 3])
       expect one.dot(other).abs() < 0.000001 && (one.length - 1).abs() < 0.000001
     }
+    // The angles of a direction are those of a camera that is there.
+    expect (Camera(camera.toward.turn, camera.toward.tilt).toward - camera.toward).length < 0.000001
   }
 }

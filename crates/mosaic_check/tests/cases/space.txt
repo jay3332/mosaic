@@ -150,7 +150,6 @@ component Page { Scene3D(label: "A tower") { Group { Mesh(.sphere(radius: 1)) } 
 import scene3d.{Mesh, Scene3D}
 component Page { Scene3D(label: "A tower") { Cluster { Mesh(.sphere(radius: 1)); Whirl() } } }
 >> name.unknown 2:46 `Cluster`: there is no name `Cluster` here
->> name.unknown 2:82 `Whirl`: there is no name `Whirl` here
 
 ## flat views among things
 import scene3d.{Group, Mesh, Scene3D}
@@ -321,8 +320,6 @@ component A {
 >>   fix (likely): say it with the material: 7:30 `background: #ff0000` -> `material: Material(#ff0000)`
 >> space.argument 8:30 `width`: `Mesh` is a thing in space, which has no `width`
 >>   note: its shape says how large it is, such as `.box(width: 2, height: 1, depth: 1)`
->> space.argument 8:43 `opacity`: `Mesh` is a thing in space, which has no `opacity`
->>   note: the color of its material says it: `Material(.white.faded(50%))`
 >> space.argument 9:30 `emissive`: `Mesh` has no property `emissive`
 >>   fix (likely): say it with the material: 9:30 `emissive: #ff0000` -> `material: Material(glow: #ff0000)`
 >> space.argument 10:30 `pad`: `Mesh` is a thing in space, which has no `pad`
@@ -340,7 +337,7 @@ component A {
 >> space.argument 12:36 `animate`: `Cube` is a thing in space, which has no `animate`
 >>   note: things in space don't move by themselves yet
 >> space.argument 13:19 `weight`: `Cube` has no property `weight`
->>   note: it has `size`, `at`, `turn`, `tilt`, `roll`, `scale` and `id`
+>>   note: it has `size`, `at`, `turn`, `tilt`, `roll`, `scale`, `opacity` and `id`
 
 ## events, gestures and states of things
 import scene3d.{Mesh, Scene3D}
@@ -460,3 +457,45 @@ component Cube { Msh(.box(width: 1, height: 1, depth: 1)) }
 component Page { Scene3D(label: "A cube") { Cube() } }
 component Other { Column { Cube() } }
 >> name.unknown 2:18 `Msh`: there is no name `Msh` here
+
+## lights are things that only have a place
+import scene3d.{Light, LightKind, Material, Mesh, Scene3D}
+component Lamp { property is_on: bool; Light(.point(reach: 3), color: if is_on { .white } else { .black }) }
+component A {
+  property kind: LightKind
+  Scene3D(label: "A ball") {
+    Mesh(.sphere(radius: 1), opacity: 50%, material: .shadow)
+    Light(.sun, at: float3(1, 2, 3), look_at: .zero, id: "sun")
+    Light(kind, turn: 40deg)
+    Light(.spot(angle: 40deg, reach: 2), scale: 2, opacity: 50%, shadow: false)
+    Lamp(is_on: true, at: float3(0, 2, 0))
+    Light(.sun, intensity: 3, target: .zero)
+  }
+}
+>> warning import.unused 1:35 `Material`: nothing in this module uses `Material`
+>>   fix (certain): remove `Material` from the import: 1:35 `Material, ` -> ``
+>> space.argument 8:17 `turn`: `Light` has no property `turn`
+>>   note: a light shines from `at` to `look_at`, so it has no angles
+>> space.argument 9:42 `scale`: `Light` is a thing in space, which has no `scale`
+>>   note: it has `kind`, `look_at`, `color`, `shadows`, `at` and `id`
+>> space.argument 9:52 `opacity`: `Light` is a thing in space, which has no `opacity`
+>>   note: a darker `color` shines less, and the `reach` of its kind says how far it goes
+>> space.argument 9:66 `shadow`: `Light` is a thing in space, which has no `shadow`
+>>   fix (likely): use `shadows`: 9:66 `shadow` -> `shadows`
+>> space.argument 11:17 `intensity`: `Light` has no property `intensity`
+>>   note: a darker `color` shines less, and the `reach` of its kind says how far it goes
+>> space.argument 11:31 `target`: `Light` has no property `target`
+>>   fix (likely): use `look_at`: 11:31 `target` -> `look_at`
+
+## a shape of triangles and one with places
+import scene3d.{Mesh, Scene3D, Shape}
+const roof = Shape.triangles([float3(0, 0, 0), float3(1, 0, 0), float3(0, 1, 0)], [0, 1, 2])
+component A {
+  Scene3D(label: "A roof") {
+    Mesh(roof)
+    Mesh(.rod(from: .zero, to: float3(0, 1, 0), radius: 0.1), alpha: 50%)
+    Mesh(.disc(1, hole: 0.5))
+  }
+}
+>> space.argument 6:63 `alpha`: `Mesh` has no property `alpha`
+>>   fix (likely): use `opacity`: 6:63 `alpha` -> `opacity`

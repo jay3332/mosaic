@@ -58,6 +58,25 @@ enum Instead {
     Says(&'static str),
 }
 
+/// The same for lights, before the others.
+const LIGHTS: [(&[&str], Instead); 4] = [
+    (&["shadow", "casts_shadow"], Instead::Name("shadows")),
+    (
+        &["target", "direction", "to", "toward"],
+        Instead::Name("look_at"),
+    ),
+    (
+        &["turn", "tilt", "roll", "rotate", "rotation"],
+        Instead::Says("a light shines from `at` to `look_at`, so it has no angles"),
+    ),
+    (
+        &["opacity", "strength", "intensity", "brightness"],
+        Instead::Says(
+            "a darker `color` shines less, and the `reach` of its kind says how far it goes",
+        ),
+    ),
+];
+
 /// The words for the same, and what there is instead of them.
 const INSTEAD: [(&[&str], Instead); 15] = [
     (
@@ -114,10 +133,7 @@ const INSTEAD: [(&[&str], Instead); 15] = [
         Instead::Material("metal"),
     ),
     (&["roughness"], Instead::Material("roughness")),
-    (
-        &["opacity", "alpha", "transparency"],
-        Instead::Says("the color of its material says it: `Material(.white.faded(50%))`"),
-    ),
+    (&["alpha", "transparency"], Instead::Name("opacity")),
     (
         &[
             "pad",
@@ -394,7 +410,10 @@ impl<'a> Body<'_, 'a> {
             .filter(|n| !is_given(sig, args, *n))
             .map(Symbol::as_str);
         let close = similar(text, free).filter(|_| !is_flat);
-        let instead = INSTEAD.iter().find(|(words, _)| words.contains(&text));
+        // Only lights shine somewhere.
+        let of_lights = LIGHTS.iter().filter(|_| has("look_at") && has("shadows"));
+        let mut all = of_lights.chain(&INSTEAD);
+        let instead = all.find(|(words, _)| words.contains(&text));
         diagnostic = match (close, instead.map(|(_, instead)| instead)) {
             (Some(better), _) => diagnostic.fix(
                 FixStatus::Likely,

@@ -37,7 +37,7 @@ fn compile(project: &Project, level: OptLevel) -> Program {
 
 /// `App` of a program with the names of `scene3d`.
 fn start(source: &str, size: Size) -> Session {
-    let names = "Camera, Environment, Group, Material, Mesh, Scene3D, ScenePart";
+    let names = "Camera, Environment, Group, Light, Material, Mesh, Scene3D, ScenePart";
     let source = format!("import scene3d.{{{names}}}\n{source}");
     let program = compile(&Project::single("main.mos", source), OptLevel::Release);
     let setup = Setup {
@@ -163,12 +163,14 @@ fn what_is_not_said_has_its_default() {
         "cylinder(1, 1)",
         "cone(1, 1)",
         "capsule(1, 3)",
+        "rod(float3(-1, 0, 0), float3(1, 1, 0), 0.2)",
         "plane(1, 1)",
         "panel(1, 1)",
         "disc(1)",
         "ring(1, 0.3)",
+        "triangles([float3(0, 0, 0), float3(1, 0, 0), float3(0, 1, 0)], [0, 1, 2])",
     ];
-    let all = "at: .zero, turn: 0deg, tilt: 0deg, roll: 0deg, scale: 1, origin: none, material: Material()";
+    let all = "at: .zero, turn: 0deg, tilt: 0deg, roll: 0deg, scale: 1, opacity: 100%, origin: none, material: Material()";
     let row = |more: &str| {
         let scene = "Scene3D(.decorative, size: 40px, background: #000000)";
         let scenes = shapes.map(|shape| format!("{scene} {{ Mesh(.{shape}{more}) }}"));
@@ -176,7 +178,7 @@ fn what_is_not_said_has_its_default() {
     };
     let (short, long) = (row(""), row(&format!(", {all}")));
     let source = format!("component App {{ Column(align: .start) {{ {short}; {long} }} }}");
-    let picture = start(&source, Size::new(360.0, 80.0)).picture();
+    let picture = start(&source, Size::new(440.0, 80.0)).picture();
     keep("defaults", &picture);
     for (left, shape) in (0..).step_by(40).zip(shapes) {
         let places = (0..40).flat_map(|y| (left..left + 40).map(move |x| (x, y)));
@@ -301,4 +303,162 @@ component App { Scene3D("A tower", size: 200px) { Tower(floors: 2) } }"#;
         "Mesh #floor 1 in space",
     ];
     assert_eq!(inside, expected, "{tree}");
+}
+
+/// Without a light around them, things show what each light gives them.
+#[test]
+fn lights_shine_on_things() {
+    let source = r#"
+component Lit {
+  property lamp: ScenePart
+  Scene3D(.decorative, camera: front, size: 40px, background: #000000, environment: Environment(.even(#000000), lamp: 0)) {
+    Mesh(.panel(4, 4), material: Material(roughness: 1))
+    lamp
+  }
+}
+component App {
+  state is_blue = false
+  Column(align: .start) {
+    Row {
+      Lit(Light(.sun, at: float3(0, 0, 5)))
+      Lit(Light(.point(reach: 3), at: float3(0, 0, 3)))
+      Lit(Light(.point(reach: 3), at: float3(0, 0, 6)))
+      Lit(Light(.point(reach: 3, fades: false), at: float3(0, 0, 6)))
+      Lit(Light(.spot(angle: 10deg, reach: 3), at: float3(0, 0, 3)))
+      Lit(Light(.spot(angle: 10deg, reach: 3), at: float3(0, 0, 3), look_at: float3(3, 0, 0)))
+      Lit(Light(.sun, at: float3(0, 0, 5), color: if is_blue { #0000ff } else { #ff0000 }))
+    }
+    Button(on click => is_blue = true) { "Blue" }
+  }
+}"#;
+    let mut session = start(&format!("{FRONT}{source}"), Size::new(280.0, 200.0));
+    let picture = session.picture();
+    keep("lights", &picture);
+    // Each scene in the middle and in a corner: its red and its blue.
+    let of = |picture: &Pixmap, i: i32| {
+        [(20, 20), (2, 2)].map(|(x, y)| {
+            let [red, _, blue, _] = picture.get(i * 40 + x, y).to_le_bytes();
+            (red, blue)
+        })
+    };
+    let [sun, near, far, even, spot, aside, red] = [0, 1, 2, 3, 4, 5, 6].map(|i| of(&picture, i));
+    let is_bright = |seen: (u8, u8)| seen.0 > 200 && seen.1 > 200;
+    assert!(sun.into_iter().all(is_bright), "{sun:?}");
+    assert!(is_bright(near[0]), "{near:?}");
+    // Twice as far away it is a quarter of the light.
+    assert!(far[0].0 < near[0].0 - 40 && far[0].0 > 60, "{far:?}");
+    assert!(is_bright(even[0]), "{even:?}");
+    assert!(is_bright(spot[0]) && spot[1] == (0, 0), "{spot:?}");
+    assert_eq!(aside[0], (0, 0));
+    assert!(red[0].0 > 200 && red[0].1 < 40, "{red:?}");
+    click(&mut session, "Blue");
+    let blue = of(&session.picture(), 6);
+    assert!(blue[0].1 > 200 && blue[0].0 < 40, "{blue:?}");
+}
+
+/// A floor of only shadows shows what is behind the scene, but for the shadow. It isn't a part of everything that the camera sees.
+#[test]
+fn a_shadow_falls_on_a_floor_that_is_not_seen() {
+    let source = r#"
+component App {
+  state has_shadows = true
+  Column(align: .start) {
+    Scene3D(.decorative, camera: Camera(tilt: 90deg, shows: 2, look_at: .zero), size: 200px, background: #ffffff, environment: Environment(.even(#000000), lamp: 0)) {
+      Mesh(.plane(20, 20), material: .shadow)
+      Mesh(.sphere(0.5), at: float3(0, 1, 0), material: Material(#ff0000, roughness: 1))
+      Light(.sun, at: float3(-2, 2, 0), shadows: has_shadows)
+    }
+    Button(on click => has_shadows = false) { "None" }
+  }
+}"#;
+    let mut session = start(source, Size::new(200.0, 300.0));
+    let row = |session: &mut Session, name: &str| {
+        let picture = session.picture();
+        keep(name, &picture);
+        [10, 100, 160].map(|x| picture.get(x, 100))
+    };
+    let [free, ball, shadow] = row(&mut session, "shadow");
+    assert_eq!(free, WHITE);
+    let [r, g, b, _] = shadow.to_le_bytes();
+    assert!(
+        r < 200 && r.abs_diff(g) < 3 && g.abs_diff(b) < 3,
+        "{shadow:x}"
+    );
+    click(&mut session, "None");
+    assert_eq!(row(&mut session, "no shadow"), [WHITE, ball, WHITE]);
+}
+
+/// A rod goes from place to place, a disc can have a hole, and triangles have the corners that are said.
+#[test]
+fn shapes_with_places() {
+    let source = r#"
+component Flat {
+  property shape: Shape
+  property tilt: deg = 0deg
+  Scene3D(.decorative, camera: front, size: 200px, background: #ffffff) {
+    Mesh(shape, tilt: tilt, material: Material(#ff0000, lit: false))
+  }
+}
+component App {
+  Row {
+    Flat(.rod(float3(-0.8, 0, 0), float3(0, 0, 0), 0.1))
+    Flat(.disc(0.8, hole: 0.4), tilt: -90deg)
+    Flat(.triangles([float3(0, 0, 0), float3(0.8, 0, 0), float3(0, 0.8, 0)], [0, 1, 2, 0, 1, 7]))
+  }
+}"#;
+    let source = format!("import scene3d.{{Shape}}\n{FRONT}{source}");
+    let mut session = start(&source, Size::new(600.0, 200.0));
+    let picture = session.picture();
+    keep("places", &picture);
+    // 94px for each length of 1.
+    let rod = [(20, 100), (30, 100), (95, 100), (105, 100), (60, 85)];
+    let rod = rod.map(|(x, y)| picture.get(x, y));
+    assert_eq!(rod, [WHITE, RED, RED, WHITE, WHITE]);
+    let disc = [(300, 100), (330, 100), (345, 100), (370, 100), (380, 100)];
+    let disc = disc.map(|(x, y)| picture.get(x, y));
+    assert_eq!(disc, [WHITE, WHITE, RED, RED, WHITE]);
+    let triangle = [
+        (510, 90),
+        (560, 95),
+        (510, 40),
+        (560, 40),
+        (490, 90),
+        (510, 110),
+    ];
+    let triangle = triangle.map(|(x, y)| picture.get(x, y));
+    assert_eq!(triangle, [RED, RED, RED, WHITE, WHITE, WHITE]);
+}
+
+/// A group fades as one: what is behind its front doesn't show through it.
+#[test]
+fn a_group_fades_as_one() {
+    let source = r#"
+component App {
+  state part = 50%
+  Column(align: .start) {
+    Scene3D(.decorative, camera: front, size: 200px, background: #ffffff) {
+      Group(opacity: part) {
+        Mesh(.panel(1, 1), material: Material(#0000ff, lit: false))
+        Mesh(.panel(0.5, 0.5), at: float3(0, 0, 0.1), material: Material(#ff0000, lit: false))
+      }
+    }
+    Button(on click => part = 0%) { "Fade" }
+  }
+}"#;
+    let mut session = start(&format!("{FRONT}{source}"), Size::new(200.0, 300.0));
+    let shown = |session: &mut Session| {
+        let picture = session.picture();
+        [(100, 100), (135, 100)].map(|(x, y)| picture.get(x, y).to_le_bytes())
+    };
+    let [[r, g, b, _], [r2, g2, b2, _]] = shown(&mut session);
+    assert!(
+        r > 250 && g > 100 && g < 200 && g.abs_diff(b) < 3,
+        "{r} {g} {b}"
+    );
+    assert!(
+        b2 > 250 && r2 > 100 && r2 < 200 && r2.abs_diff(g2) < 3,
+        "{r2} {g2} {b2}"
+    );
+    click(&mut session, "Fade");
+    assert_eq!(shown(&mut session), [[255; 4]; 2]);
 }

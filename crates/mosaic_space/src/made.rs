@@ -5,14 +5,27 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
-use mosaic_3d::{Background, Cover, Environment, Light, Material, Mesh, Shape, Vec3, vec3};
+use mosaic_3d::{
+    Background, Cover, Environment, Light, Material, Mesh, Parts, Place, Shape, Vec3, vec3,
+};
 
 use crate::numbers::Numbers;
 
-const SHAPES: [&str; 9] = [
-    "box", "sphere", "cylinder", "cone", "capsule", "plane", "panel", "disc", "ring",
+const SHAPES: [&str; 11] = [
+    "box",
+    "sphere",
+    "cylinder",
+    "cone",
+    "capsule",
+    "rod",
+    "plane",
+    "panel",
+    "disc",
+    "ring",
+    "triangles",
 ];
-const COVERS: [&str; 2] = ["auto", "glass"];
+const COVERS: [&str; 3] = ["auto", "glass", "shadow"];
+const LIGHTS: [&str; 3] = ["sun", "point", "spot"];
 const SURROUNDINGS: [&str; 3] = ["studio", "sky", "even"];
 
 /// What a mesh is made of when nothing says so: `Material()` in the library.
@@ -53,8 +66,83 @@ impl<T> Kept<T> {
     }
 }
 
-pub(crate) fn shape(mut n: Numbers) -> Mesh {
+/// What a thing with a shape is for the renderer.
+#[derive(Clone)]
+pub(crate) struct Form {
+    pub mesh: Arc<Mesh>,
+    /// Where the mesh is in the thing, and how large. Many things of different sizes share one this way, and are painted at once.
+    pub own: Place,
+    /// Its places count from where the thing is, and not from its middle.
+    pub is_placed: bool,
+}
+
+/// Makes a shape, or takes one that is there.
+pub(crate) fn form(numbers: Numbers, kept: &mut Kept<Mesh>) -> Form {
+    let mut n = numbers;
     let name = n.case(&SHAPES);
+    if name == "rod" {
+        let (from, to) = (n.place(), n.place());
+        let own = Place::rod(from, to, n.length());
+        let unit = [case(&SHAPES, "cylinder"), 1.0, 1.0];
+        return Form {
+            mesh: kept.get(&unit, |n| Arc::new(shape(n))),
+            own,
+            is_placed: true,
+        };
+    }
+    let (a, b, c, radius) = (n.length(), n.length(), n.length(), n.length());
+    // What has no thickness has no directions at right angles to it that could be scaled.
+    let scale = match name {
+        "box" if radius == 0.0 => vec3(a, b, c),
+        "sphere" => Vec3::splat(a),
+        "cylinder" => vec3(a, b, a),
+        _ => Vec3::ZERO,
+    };
+    let is_shared = scale.is_finite() && scale.smallest() > 0.0;
+    let unit = [case(&SHAPES, name), 1.0, 1.0, 1.0, 0.0];
+    let own = Place {
+        scale: if is_shared { scale } else { Vec3::ONE },
+        ..Place::ORIGIN
+    };
+    let of = if is_shared { &unit[..] } else { numbers.0 };
+    Form {
+        mesh: kept.get(of, |n| Arc::new(shape(n))),
+        own,
+        is_placed: name == "triangles",
+    }
+}
+
+/// The number of a case.
+fn case(all: &[&str], name: &str) -> f32 {
+    let found = all.iter().position(|one| *one == name);
+    found.unwrap_or(all.len()) as f32
+}
+
+/// The triangles between places, without those that name a place that isn't there.
+fn triangles(mut n: Numbers) -> Mesh {
+    let count = n.count();
+    let positions: Vec<Vec3> = (0..count).map(|_| n.place()).collect();
+    let count = n.count();
+    let corners: Vec<f32> = (0..count).map(|_| n.next()).collect();
+    let is_there = |i: &f32| *i >= 0.0 && (*i as usize) < positions.len();
+    let (whole, _) = corners.as_chunks::<3>();
+    let whole = whole.iter().filter(|t| t.iter().all(is_there));
+    let indices: Vec<u32> = whole.flatten().map(|i| *i as u32).collect();
+    let is_empty = indices.is_empty();
+    let parts = Parts {
+        positions,
+        indices,
+        ..Parts::default()
+    };
+    let mesh = (!is_empty).then(|| Mesh::new(parts).ok()).flatten();
+    mesh.unwrap_or_else(|| Mesh::plane(0.0, 0.0))
+}
+
+fn shape(mut n: Numbers) -> Mesh {
+    let name = n.case(&SHAPES);
+    if name == "triangles" {
+        return triangles(n);
+    }
     let (a, b) = (n.length(), n.length());
     match name {
         "box" => Mesh::rounded(a, b, n.length(), n.length()),
@@ -63,7 +151,7 @@ pub(crate) fn shape(mut n: Numbers) -> Mesh {
         "cone" => Mesh::cone(0.0, a, b),
         "capsule" => Mesh::capsule(a, b),
         "panel" => Mesh::panel(a, b),
-        "disc" => Mesh::disc(a, 0.0),
+        "disc" => Mesh::disc(a, b.min(a)),
         "ring" => Mesh::torus(a, b * 0.5),
         _ => Mesh::plane(a, b),
     }
@@ -78,6 +166,7 @@ pub(crate) fn material(mut n: Numbers) -> Material {
     let (color, cover) = match cover {
         // All light goes through it, and takes as much of the color as there is.
         "glass" => (Vec3::ONE.mix(color, opacity).with(0.0), Cover::Glass),
+        "shadow" => (color.with(opacity), Cover::Shadow),
         _ if opacity < 1.0 => (color.with(opacity), Cover::Partly),
         _ => (color.with(1.0), Cover::Whole),
     };
@@ -90,8 +179,44 @@ pub(crate) fn material(mut n: Numbers) -> Material {
         cover,
         both_sides,
         plain: !lit,
-        casts_shadow: lit,
+        casts_shadow: lit && cover != Cover::Shadow,
         ..Material::default()
+    }
+}
+
+/// The strength of a light in which something white is white.
+const WHOLE: f32 = std::f32::consts::PI;
+
+/// The light of a lamp that is at a place in what it is in.
+pub(crate) fn light(mut n: Numbers, at: Vec3) -> Light {
+    let light = match n.case(&LIGHTS) {
+        "point" => {
+            let reach = n.length();
+            let light = Light::point(WHOLE);
+            if n.flag() {
+                Light {
+                    strength: WHOLE * reach * reach,
+                    ..light
+                }
+            } else {
+                light.without_fading()
+            }
+        }
+        "spot" => {
+            let (angle, reach) = (n.length(), n.length());
+            Light::spot(Vec3::ZERO, (angle * 0.5).min(89.0), WHOLE * reach * reach)
+        }
+        _ => Light {
+            shape: Shape::Sun { size: 1.5 },
+            ..Light::sun(Vec3::ZERO, WHOLE)
+        },
+    };
+    let way = n.place() - at;
+    let (color, opacity) = n.color();
+    Light {
+        direction: way.normalized_or(-Vec3::Y),
+        shadows: n.flag(),
+        ..light.colored(color * opacity)
     }
 }
 
@@ -171,12 +296,18 @@ mod tests {
         assert_eq!(cases("Shape"), SHAPES);
         assert_eq!(cases("Cover"), COVERS);
         assert_eq!(cases("Surroundings"), SURROUNDINGS);
+        assert_eq!(cases("LightKind"), LIGHTS);
     }
 
     #[test]
     fn shapes_are_as_large_as_they_say() {
-        let size = |numbers: &[f32]| shape(Numbers(numbers)).bounds().size().array();
-        let same = |numbers: &[f32], wanted: [f32; 3]| {
+        let mut kept = Kept::default();
+        let mut size = |numbers: &[f32]| {
+            let form = form(Numbers(numbers), &mut kept);
+            let bounds = form.mesh.bounds().transformed(&form.own.matrix());
+            bounds.size().array()
+        };
+        let mut same = |numbers: &[f32], wanted: [f32; 3]| {
             let got = size(numbers);
             let far = (0..3).map(|i| (got[i] - wanted[i]).abs());
             assert!(far.fold(0.0, f32::max) < 1e-5, "{numbers:?}: {got:?}");
@@ -186,15 +317,23 @@ mod tests {
         same(&[2.0, 1.0, 3.0], [2.0, 3.0, 2.0]);
         same(&[3.0, 1.0, 3.0], [2.0, 3.0, 2.0]);
         same(&[4.0, 1.0, 3.0], [2.0, 3.0, 2.0]);
-        same(&[5.0, 2.0, 3.0], [2.0, 0.0, 3.0]);
-        same(&[6.0, 2.0, 3.0], [2.0, 3.0, 0.0]);
-        same(&[7.0, 2.0], [4.0, 0.0, 4.0]);
+        same(&[5.0, 1.0, 1.0, 0.0, 1.0, 5.0, 0.0, 0.5], [1.0, 4.0, 1.0]);
+        same(&[6.0, 2.0, 3.0], [2.0, 0.0, 3.0]);
+        same(&[7.0, 2.0, 3.0], [2.0, 3.0, 0.0]);
+        same(&[8.0, 2.0, 0.0], [4.0, 0.0, 4.0]);
+        same(&[8.0, 2.0, 1.0], [4.0, 0.0, 4.0]);
         // The tube is 0.5 thick, half of it outside of the radius.
-        same(&[8.0, 2.0, 0.5], [4.5, 0.5, 4.5]);
+        same(&[9.0, 2.0, 0.5], [4.5, 0.5, 4.5]);
         // Something can have no height, but not less than that.
         same(&[0.0, 1.0, -2.0, 1.0, 0.0], [1.0, 0.0, 1.0]);
+        // Three points, a triangle of them, and one with a point that isn't there.
+        let points = [0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 3.0, 0.0];
+        let corners = [6.0, 0.0, 1.0, 2.0, 0.0, 1.0, 3.0];
+        let all = [&[10.0, 3.0][..], &points, &corners].concat();
+        same(&all, [2.0, 3.0, 0.0]);
+        same(&[10.0, 9.0, 1.0], [0.0; 3]);
         for senseless in [f32::NAN, f32::INFINITY, 1e30] {
-            let mesh = shape(Numbers(&[0.0, senseless, 1.0, 1.0]));
+            let mesh = form(Numbers(&[0.0, senseless, 1.0, 1.0]), &mut Kept::default()).mesh;
             assert!(mesh.vertices().iter().all(|v| v.at.is_finite()));
         }
         assert_eq!(shape(Numbers(&[])).bounds().size(), Vec3::ZERO);
@@ -218,8 +357,33 @@ mod tests {
         assert_eq!(red_glass.cover, Cover::Glass);
         let data = numbers(&|n| n[11] = 0.0);
         assert!(data.plain && !data.casts_shadow);
+        let floor = numbers(&|n| n[13] = 2.0);
+        assert!(floor.cover == Cover::Shadow && !floor.casts_shadow);
         let lamp = numbers(&|n| (n[7], n[10]) = (1.0, 0.5));
         assert_eq!(lamp.glow, vec3(0.5, 0.0, 0.0));
+    }
+
+    #[test]
+    fn lights() {
+        let from = vec3(0.0, 5.0, 0.0);
+        let white = [1.0; 4];
+        let numbers = |kind: &[f32], to: [f32; 3]| [kind, &to, &white, &[1.0]].concat();
+        let sun = light(Numbers(&numbers(&[0.0], [0.0; 3])), from);
+        assert_eq!((sun.direction, sun.strength), (-Vec3::Y, WHOLE));
+        // Nowhere is down.
+        let down = light(Numbers(&numbers(&[0.0], from.array())), from);
+        assert_eq!(down.direction, -Vec3::Y);
+        let near = light(Numbers(&numbers(&[1.0, 2.0, 1.0], [0.0; 3])), from);
+        assert!(near.fades && near.shadows && near.strength == 4.0 * WHOLE);
+        let even = light(Numbers(&numbers(&[1.0, 2.0, 0.0], [0.0; 3])), from);
+        assert!(!even.fades && even.strength == WHOLE);
+        let spot = light(Numbers(&numbers(&[2.0, 40.0, 1.0], [5.0, 5.0, 0.0])), from);
+        assert!(matches!(spot.shape, Shape::Spot { outer: 20.0, .. }));
+        assert_eq!(spot.direction, Vec3::X);
+        // Half of a color is half of its light.
+        let mut half = numbers(&[0.0], [0.0; 3]);
+        half[7] = 0.5;
+        assert_eq!(light(Numbers(&half), from).color, Vec3::splat(0.5));
     }
 
     #[test]
