@@ -321,7 +321,9 @@ impl<'p> Gen<'p> {
                 let text = self.key(key_ty);
                 self.call("setBy", vec![map, text, key, value], Span::default())
             }
-        } else if spot.fields.is_empty() {
+        } else if self.is_whole(spot.ty, &spot.fields) {
+            // Nothing of the old value is read, which would check its position.
+            let value = self.replaced(js::Expr::Undefined, spot.ty, &spot.fields, value);
             let to = match (spot.get, spot.checked) {
                 // `xs[at(xs, i)] = value`
                 (js::Expr::Index(parts, false), js::Expr::Call(_)) if !is_checked => {
@@ -345,6 +347,20 @@ impl<'p> Gen<'p> {
             kind: js::tree::StmtKind::Expr(set),
             at: self.at,
         });
+    }
+
+    /// Whether a path leads to all that there is in a value: each struct on the way has only this field.
+    fn is_whole(&self, ty: TyId, path: &[u32]) -> bool {
+        let mut ty = ty;
+        path.iter().all(|&field| {
+            let count = match self.types.get(ty) {
+                Ty::Struct(id, _) => self.program.structs[*id].fields.len(),
+                Ty::Tuple(parts) => parts.len(),
+                _ => return false,
+            };
+            ty = part(self.program, ty, &PlaceStep::Field(field));
+            count == 1
+        })
     }
 
     /// A struct or tuple like another one, with another value for one field.
