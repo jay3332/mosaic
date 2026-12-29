@@ -865,12 +865,14 @@ impl<'p> Gen<'p> {
 
     /// Whether reading a cell of the current instance runs code of the program.
     fn is_computed(&self, cell: CellId) -> bool {
-        self.body.cells.comp().is_some_and(|comp| {
-            matches!(
-                self.program.comps[comp].cells[cell].kind,
-                CellKind::Computed(_)
-            )
-        })
+        self.body
+            .cells
+            .comp()
+            .is_some_and(|comp| match self.program.comps[comp].cells[cell].kind {
+                CellKind::Computed(_) => true,
+                CellKind::Let(_) => self.body.cells.is_lazy(cell),
+                _ => false,
+            })
     }
 
     /// The cell's variable.

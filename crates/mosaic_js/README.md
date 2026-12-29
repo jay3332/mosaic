@@ -89,6 +89,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 |---|---|
 | `view/mod.rs` | `Frame`: the statements of one block, sorted into `first`, `make`, `update` and `last` |
 | `view/component.rs` | Instances, blocks and their properties |
+| `view/lets.rs` | `let`s of blocks, and which of them are only computed when a view asks |
 | `view/uses.rs` | Calls of components, and what a call gives to the root of the component |
 | `view/attrs.rs`, `view/meaning.rs` | Nodes: classes and values of styles; attributes, ARIA, focus, links |
 | `view/html.rs` | Templates, and variables for the nodes in them |
