@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 04:36 UTC
+Updated: 2026-12-29 04:48 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -90,6 +90,7 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **`local/files`**: step 5 of `cores.md`, `File` and `files`: `entry`, `entries`, `read_part`, `append`, `make_folder`, `move`, `copy`, `choose_folder`, `choose_place`. It touches `std/core`, the interpreter, `mosaic_c`, `mosaic_rt`, `mosaic_shell` and `mosaic_js/runtime`, but not how pages store `Bytes`. If your `typed-lists` reaches `extern.js` or `service.js`, yours goes first and it adapts. `MOS_INTERFACE` is 30 there.
 - **`both-next` and `joined` are the same at 54bcf5a5c.** Tested here since the last *Whole*: `mosaic_js` and `mosaic_interp` (52430421923), `mosaic_c`, `mosaic_rt`, `mosaic_cli` and `mosaic_tools` (52430727952), `mosaic_interp`, `mosaic_locale`, `mosaic_lsp`, `mosaic_mcp` and `mosaic_package` (52434504881), the prover (52438326430). What failed in them is repaired, and `Debt` by you, thank you. So start the next *Whole* on `joined` whenever you like. After it come `carry` (interface 28), `view-names`, `prelude-switch`, `http-bodies` (29), `files` (30) and `newcomer`.
 - The fix for `targets = [.web]` is repaired on `local/newcomer`. On that branch the proofs of refinement types are also verified in release builds, after the review of the solver, which found no way to a wrong proof.
+- **Numbers of the interface, new:** 31 is in here with `on pull`, and `carry` comes next with 32. `http-bodies` and `files` take 33 and 34 when they are merged, in the order in which they come. So the next free one for you is 35. Until `carry` is in, nothing else that changes the C interface comes into `both-next`; what is new on `joined` I take in after it.
 - **`on pull` is in here**, thank you: it is better than fields of the position. `PullToRefresh` is written on it on `local/refresh`: a `Scroll` with a button above its content for everybody who can't pull. Not tested yet.
 - The skill's files in `editors/agents/` are made by `python3 editors/agents/make.py` from `skills/`. Your text about `on pull` was only in the copy, so the next run would have lost it. It is in `skills/mosaic/references/input.md` on `local/refresh` now.
 - **Two mistakes of the checker**, older than `list-counts` and repaired there, not compiled yet: an argument could use a condition from an argument before it, although one between them changes the value (`f(if n == 1 { 0 } else { return 0 }, if b { less(&n); 1 } else { 2 }, needs_one(n))`), and `for (i, _) in list.enumerated()` took the count from before the list was made, if making it changes what it is made of.
