@@ -1300,7 +1300,7 @@ static bool run_line(char *line) {
     if (*what == 'a') {
       int status = atoi(word(&line));
       mos_str body = mos_str_utf8(line, strlen(line));
-      r.tag = 0, r.as.ok = (mos_response){status, mos_dict_new(0), mos_str_to_bytes(body), MOS_EMPTY};
+      r.tag = 0, r.as.ok = (mos_response){status, mos_dict_new(0), mos_str_to_bytes(body), MOS_EMPTY, 0};
       mos_str_drop(body);
     }
     finish(p, &r);

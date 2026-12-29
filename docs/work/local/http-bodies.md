@@ -1,7 +1,7 @@
 # Bodies of requests and answers
 
 Status: working
-Updated: 2026-12-29 16:44 UTC
+Updated: 2026-12-29 17:30 UTC
 Paths: std/core/services.mos (`Body`, `Request`, `Response`, `http`), `http.exchange` in mosaic_interp, mosaic_tools, mosaic_c, mosaic_rt and mosaic_js, `body/sent.rs` in mosaic_check, docs/design/cores.md section 10, chapter 15 of `spec`
 
 The first half of step 8 of [cores.md](../../design/cores.md#10-http).
@@ -49,10 +49,15 @@ The state after the review, with the command of Tool run 52483932391 (`5f61307da
 - The reviewer's 28 requests, and an answer of 58 kB that is 60 MB: numbers 2, 3, 4, 5, 6, 8 and 10 are gone, by what the program prints and what the server has seen.
 - With an older command, numbers 2, 3, 4, 5, 6 and 10 each give other lines than the two programs want, so the tests fail without the repairs.
 
+Try 52569617386 (`21ec890eb`, `mosaic_c mosaic_rt mosaic_tools`): two targets of `mosaic_c` failed, everything else passed. Both are corrected, and no run has tested that yet:
+
+- `core`: a test in C didn't fill in the new field `took`.
+- `golden`: in C, functions outside of components couldn't call `http.send`, because `http` is written in Mosaic now and uses `system`. A service that only uses functions of the runtime library needs no instance now (`crates/mosaic_c/src/services.rs`, with a test). This holds for `http.get` and `http.post`, too, which use `system` on `both-next` already.
+
 Runs of `5f61307da`, whose mistakes are corrected since:
 
 - Try 52478770595 (`mosaic_check mosaic_interp mosaic_js`): only `golden` of the checker failed, at "views that are carried and nobody takes". It failed on `local/joined`, too, and `both-next` has repaired it.
-- Try 52482337431 (`mosaic_c mosaic_rt mosaic_tools mosaic_bind`): four mistakes. Two were in tests: a proxy in front of `localhost`, and bytes that were dropped as a text. One test expected one fix where there are two now. The fourth was real: `http` used `clock`, so a function that sends something needed a component. Clippy only found a line in `lent.rs`, which `both-next` has corrected.
+- Try 52482337431 (`mosaic_c mosaic_rt mosaic_tools mosaic_bind`): four mistakes. Two were in tests: a proxy in front of `localhost`, and bytes that were dropped as a text. One test expected one fix where there are two now. The fourth was real, and removing `clock` from `http` didn't correct it: see the next run. Clippy only found a line in `lent.rs`, which `both-next` has corrected.
 - Try 52484496038 (`mosaic_rt` on macOS): the same mistake with bytes. The new code compiles there.
 - Try 52485170963 (`mosaic_rt` on Windows): the new code compiles there. The tests can't be linked with Microsoft's linker, because they lack the part of the runtime that is in C.
 
