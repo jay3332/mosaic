@@ -1,7 +1,7 @@
 # Bodies of requests and answers
 
 Status: working
-Updated: 2026-12-29 01:59 UTC
+Updated: 2026-12-29 04:07 UTC
 Paths: std/core/services.mos (`Body`, `Request`, `Response`, `http`), `http.exchange` in mosaic_interp, mosaic_tools, mosaic_c, mosaic_rt and mosaic_js, `body/sent.rs` in mosaic_check, docs/design/cores.md section 10, chapter 15 of `spec`
 
 The first half of step 8 of [cores.md](../../design/cores.md#10-http).
@@ -17,7 +17,14 @@ The first half of step 8 of [cores.md](../../design/cores.md#10-http).
 
 ## How it was tested
 
-- With the `mosaic` of last night: the library's code for bodies as a program of its own, with a server in Mosaic in place of `http.exchange`. All tests of `library/bodies.mos` pass, and `tests/http/bodies.mos` prints what `bodies.txt` says, which a Python script had computed.
+Of commit `bab599082`, with the command of Tool run 52441289039:
+
+- `library/bodies.mos`: 6 tests, with forms, names with quotes and `ö`, the boundary, wrong bytes, fakes.
+- `tests/http/bodies.mos` in the interpreter with the network of the command and a server on 127.0.0.1: all 17 lines are those of `bodies.txt`, which a Python script had computed. They cover bytes that aren't UTF-8 both ways, empty bodies, forms, types by the case and by the program, JSON, and an error with 80 kB.
+- The tests of the changed examples: album 2, chat 6, compass 103, conduit 72, glow 137, sqlime 85, uptime 143. The site, chapters 11 and 14 of the guide, the two changed files of the skill and the weather tutorial have no problems.
+- The fixes for `answer.body` and for texts in place of a `Body`, by eye.
+
+Not run yet: native programs, pages, and the tests of the crates.
 
 ## Questions
 
