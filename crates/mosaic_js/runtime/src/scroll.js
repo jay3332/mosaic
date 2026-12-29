@@ -39,7 +39,7 @@ export const onScroll = (el, f) => {
  */
 export const onPull = (el, f) => {
   // `start` is where the finger was when there was nothing left to scroll. Without one, this isn't about pulling.
-  let start, from, ours, by = 0, moves = [];
+  let start, from, ours, pointer, by = 0, moves = [];
   const say = (distance, letGo) => turn(f, { $distance: distance, $let_go: letGo });
   const show = to => {
     by = to;
@@ -65,6 +65,7 @@ export const onPull = (el, f) => {
     return !el.hasAttribute('data-held');
   };
   el.style.overscrollBehaviorY = 'none';
+  el.addEventListener('pointerdown', e => { pointer = e.pointerId }, { capture: true, passive: true });
   el.addEventListener('touchstart', e => {
     const { clientX: x, clientY: y } = e.touches[0];
     if (e.touches.length > 1) return;
@@ -79,7 +80,11 @@ export const onPull = (el, f) => {
     start ??= y;
     const beyond = y - start;
     if (!by && !ours && (beyond <= 0 || Math.abs(x - from[0]) > y - from[1])) return;
-    if (e.cancelable) e.preventDefault(), ours = true;
+    if (e.cancelable) {
+      e.preventDefault();
+      // What was pressed isn't any more, as when the browser scrolls.
+      if (!ours) ours = true, e.target.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, composed: true, pointerId: pointer, pointerType: 'touch' }));
+    }
     // Once the browser has left it to this, it doesn't scroll any more.
     if (ours && beyond < 0) el.scrollTop = -beyond;
     const view = el.clientHeight, to = beyond > 0 ? view * (1 - 1 / (beyond * GIVES / view + 1)) : 0;
