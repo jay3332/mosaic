@@ -52,7 +52,11 @@ impl World {
             Request::Entries(path) if path.starts_with('/') => {
                 let entries = std::fs::read_dir(path.as_str()).map(|all| {
                     let entry = |file: std::fs::DirEntry| {
-                        let about = std::fs::metadata(file.path()).ok()?;
+                        // As in a program: a link that leads nowhere is there too.
+                        let place = file.path();
+                        let about = (std::fs::metadata(&place))
+                            .or_else(|_| std::fs::symlink_metadata(&place))
+                            .ok()?;
                         let name = file.file_name().to_string_lossy().into_owned();
                         let since = about.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
                         let (is_folder, size) = (about.is_dir(), about.len());
