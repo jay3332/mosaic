@@ -139,15 +139,10 @@ export component PointerMenu {
   consume desk
   property is_apple: bool
 
-  /// Leaves out what makes no sense now, and lines that would stand alone.
-  computed parts: List<List<Command>> = (if desk.menu_has_elements { for_elements } else { for_board })
-    .map(part => part.filter(c => c == .paste || c == .grid || desk.editor.can(c)))
-    .filter(part => !part.is_empty)
-
   if let at = desk.menu {
     Box(offset_x: 1px * at.x, offset_y: 1px * at.y, size: 1px) {
       Menu(label: "Commands", width: 240px, on close => desk.close_menu()) {
-        for (i, part) in parts.enumerated() key part[0].label {
+        for (i, part) in desk.menu_parts.enumerated() key part[0].label {
           if i > 0 { MenuLine() }
           for command in part key command.label {
             Entry(
@@ -173,18 +168,3 @@ export component PointerMenu {
     }
   }
 }
-
-const for_elements: List<List<Command>> = [
-  [.cut, .copy, .paste, .copy_words],
-  [.copy_style, .paste_style],
-  [.group, .ungroup, .toggle_fit, .bind_text, .unbind_text, .wrap_text],
-  [.to_back, .backward, .forward, .to_front],
-  [.align_left, .center_level, .align_right],
-  [.align_top, .center_upright, .align_bottom],
-  [.spread_level, .spread_upright],
-  [.flip_level, .flip_upright],
-  [.edit_line, .duplicate, .lock],
-  [.delete],
-]
-
-const for_board: List<List<Command>> = [[.paste], [.select_all, .unlock_all, .fit_all], [.grid]]
