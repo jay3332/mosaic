@@ -528,6 +528,8 @@ func e(x: Answer) -> int = match x { case True => 1  case False => 0 }
 func f(x: bool) -> int = match x { case True | False => 1 }
 func g(x: int) -> int = match x { case True => 1  case _ => 0 }
 func h(x: bool) -> int { if let True = x { return 1 } return 0 }
+func i(x: bool?) -> int { let False = x else { return 1 } return 0 }
+func j(x: bool) { let True = x print(True) }
 >> naming.case 1:20 `True`: case names are written in snake_case, unlike `True`
 >> naming.case 1:31 `False`: case names are written in snake_case, unlike `False`
 >> syntax.keyword 2:41 `True`: `True` is written `true`
@@ -551,8 +553,10 @@ func h(x: bool) -> int { if let True = x { return 1 } return 0 }
 >> syntax.keyword 7:48 `False`: `False` is written `false`
 >>   fix (certain): write `false`: 7:48 `False` -> `false`
 >> match.pattern_type 8:40 `True`: `True` is written `true`, and an `int` is never `true`
->> match.always 9:33 `True`: this matches every `bool`, so there is nothing to test
->>   note: `let … = …` alone gives names to a value
+>> syntax.keyword 9:33 `True`: `True` is written `true`
+>>   fix (certain): write `true`: 9:33 `True` -> `true`
+>> syntax.keyword 10:31 `False`: `False` is written `false`
+>>   fix (certain): write `false`: 10:31 `False` -> `false`
 
 ## is
 enum Shape { case circle(int), case dot }
