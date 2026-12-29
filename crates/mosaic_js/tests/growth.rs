@@ -184,8 +184,8 @@ fn whole(components: &str) -> String {
     format!("app Growth {{\n title = \"Growth\"\n {window}\n}}\n{components}")
 }
 
-/// What the steps of a build cost.
-fn steps(components: &str) -> Vec<(&'static str, u64)> {
+/// What the steps of a build cost, for each of these levels.
+fn steps(components: &str, levels: &[(&'static str, OptLevel)]) -> Vec<(&'static str, u64)> {
     let project = Project::single("app.mos", whole(components));
     let (mut checked, checking) = work(|| check(&project));
     let shown = checked.diagnostics.iter().filter(|found| found.is_error());
@@ -194,7 +194,7 @@ fn steps(components: &str) -> Vec<(&'static str, u64)> {
     assert!(shown.is_empty(), "{shown}");
     start(&project, &mut checked).unwrap_or_else(|found| panic!("{}", found.message));
     let mut out = vec![("check", checking)];
-    for (name, level) in [("dev", OptLevel::Dev), ("release", OptLevel::Release)] {
+    for &(name, level) in levels {
         let program = mono_with(checked.program.clone(), &MonoOptions::app());
         let passes = OptOptions {
             level,
@@ -214,14 +214,17 @@ fn steps(components: &str) -> Vec<(&'static str, u64)> {
 #[test]
 fn work_grows_with_the_program() {
     const MORE: usize = 60;
-    for (shape, least, components) in [
-        ("shared", MORE, shared as fn(usize) -> String),
-        ("choice", MORE, choice),
-        ("apart", MORE, apart),
-        // A condition of a view names each call that fills it, up to 256 of them. Until then every call makes the condition of all others longer.
-        ("filled", 260, filled),
+    const BOTH: &[(&str, OptLevel)] = &[("dev", OptLevel::Dev), ("release", OptLevel::Release)];
+    for (shape, least, components, levels) in [
+        ("shared", MORE, shared as fn(usize) -> String, BOTH),
+        ("choice", MORE, choice, BOTH),
+        ("apart", MORE, apart, BOTH),
+        // A condition of a view names each call that fills it, up to 256 of them for development. Until then every call makes the condition of all others
+        // longer. A release names up to 4,096, because it has to be right, and refuses this shape long before.
+        ("filled", 260, filled, &BOTH[..1]),
     ] {
-        let [once, twice, four] = [0, 1, 3].map(|times| steps(&components(least + MORE * times)));
+        let [once, twice, four] =
+            [0, 1, 3].map(|times| steps(&components(least + MORE * times), levels));
         for (((name, once), (_, twice)), (_, four)) in once.into_iter().zip(twice).zip(four) {
             // What is always the same doesn't count: twice as many more have to cost twice as much more.
             let (first, second) = (twice - once, four - twice);
