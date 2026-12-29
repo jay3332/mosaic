@@ -25,13 +25,23 @@ void mcu_run(int width, int height);
 typedef struct board_touch {
   int16_t x, y; // px from the top left corner
   uint8_t what; // MCU_…
+  uint32_t key; // only for MCU_KEY: a character that was typed, or one of the keys below
 } board_touch;
-enum { MCU_DOWN, MCU_MOVE, MCU_UP };
+enum { MCU_DOWN, MCU_MOVE, MCU_UP, MCU_KEY };
+// Keys, for boards that have some. MCU_NEXT, MCU_BEFORE and MCU_ENTER are enough to reach and press everything: a knob that is turned and pressed.
+enum {
+  MCU_ENTER = 13,      // presses what has the focus
+  MCU_NEXT = 9,        // the focus goes on
+  MCU_BEFORE = 11,     // and back
+  MCU_ESCAPE = 27,     // closes what is open
+  MCU_BACKSPACE = 8, MCU_DELETE = 127,
+  MCU_KEY_UP = 28, MCU_KEY_DOWN, MCU_KEY_LEFT, MCU_KEY_RIGHT, // scroll, or what the view with the focus does with them
+};
 
 uint32_t board_ms(void); // since the start
 // These pixels are finished: 5 bits of red, 6 of green, 5 of blue. They are only lent for the call.
 void board_lines(int x, int y, int width, int height, const uint16_t *pixels);
-// Waits until somebody touches the display, or until `until` in ms. False if nothing was touched.
+// Waits until somebody touches the display or a key, or until `until` in ms. False if nothing was touched.
 bool board_wait(board_touch *touch, uint32_t until);
 // Says why the program ends. There is nobody to go back to.
 _Noreturn void board_stop(const char *code, const char *message, size_t bytes);

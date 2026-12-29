@@ -85,3 +85,30 @@ fn ports() {
     assert_eq!(ran.code, Some(2));
     assert!(ran.err.contains("`--port` is for pages"), "{}", ran.err);
 }
+
+/// A window would open for the rest, so that is tried in `mosaic_preview`.
+#[test]
+fn what_a_device_has_not() {
+    let folder = Folder::package(APP);
+    let fails = |words: &[&str], says: &str| {
+        let words = [&["run", "--target", "device"], words].concat();
+        let mut command = folder.command(&words);
+        for name in ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"] {
+            command.env_remove(name);
+        }
+        let ran = command.output().expect("the program");
+        let told = String::from_utf8_lossy(&ran.stderr);
+        assert_eq!(ran.status.code(), Some(2), "{told}");
+        assert!(told.contains(says), "{told}");
+    };
+    fails(&["--port", "4400"], "`--port` is for pages");
+    fails(&["--dark"], "a device has one look");
+    fails(&["--size", "320"], "Give both sides");
+    fails(
+        &["--hidden"],
+        "`--hidden` runs a program as it is in a window",
+    );
+    if cfg!(target_os = "linux") {
+        fails(&["--size", "128x64"], "`mosaic render --target device`");
+    }
+}

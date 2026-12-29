@@ -8,6 +8,7 @@
 //! | [`trouble`] | Mistakes, in words for what lies over the program |
 //! | [`world`] | This computer, as programs see it |
 //! | [`browser`] | Gives a page to browsers, made by the generator for the web |
+//! | [`device`] | Shows a program as a small device does, with the C that runs there |
 //! | [`live`] | Tools look at the program and use it, while a person does |
 //! | [`window`], [`terminal`] | Connect that to `mosaic_shell` and to `mosaic_tui` |
 //! | [`hidden`] | Runs a program that only tools see |
@@ -17,6 +18,7 @@
 
 mod access;
 mod browser;
+mod device;
 mod hidden;
 mod interrupt;
 mod line;
@@ -59,11 +61,13 @@ pub enum Target {
     Terminal,
     /// In a browser.
     Web,
+    /// In a window, as the display of a small device shows it.
+    Device,
 }
 
 impl Target {
     /// As they are written after `--target`.
-    pub const NAMES: &'static [&'static str] = &["native", "web", "terminal"];
+    pub const NAMES: &'static [&'static str] = &["native", "web", "terminal", "device"];
 
     /// The one with this name.
     pub fn named(name: &str) -> Option<Self> {
@@ -71,6 +75,7 @@ impl Target {
             "native" => Self::Native,
             "web" => Self::Web,
             "terminal" => Self::Terminal,
+            "device" => Self::Device,
             _ => return None,
         })
     }
@@ -81,6 +86,7 @@ impl Target {
             Self::Native => "native",
             Self::Web => "web",
             Self::Terminal => "terminal",
+            Self::Device => "device",
         }
     }
 }
@@ -138,6 +144,9 @@ pub fn run(run: Run) -> Result<Exit, Failure> {
     let (target, why) = target(&run, &source::targets(&workspace))?;
     if target == Target::Web {
         return browser::run(&run, workspace, &subject);
+    }
+    if target == Target::Device && run.port.is_none() {
+        return device::run(&run, workspace, &subject, start);
     }
     if run.port.is_some() {
         return Err(Failure::usage("`--port` is for pages").hint("Add `--target web`."));
@@ -209,6 +218,7 @@ fn prepare(
             Target::Native => "window",
             Target::Terminal => "terminal",
             Target::Web => "page",
+            Target::Device => "device",
         }
         .to_owned(),
         ..source::hello(&workspace, &subject)

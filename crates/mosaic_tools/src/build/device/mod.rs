@@ -1,6 +1,7 @@
 //! A program for a chip: C files for the project of a board, and pictures of it on a computer without one.
 
 mod assets;
+mod playing;
 #[cfg(test)]
 mod tests;
 
@@ -27,7 +28,10 @@ use super::{Content, Ended, Options, Said, checked, level, native, wrong};
 use crate::answer::Failure;
 use crate::files::describe;
 use crate::fonts::Fonts;
+use crate::stage::Extent;
 use crate::workspace::Workspace;
+
+pub use playing::Playing;
 
 /// The files of a project, and what there is to say about it.
 struct Project {
@@ -107,7 +111,8 @@ fn project(
     }))
 }
 
-/// A program for a device that runs on this computer, without a board.
+/// A program for a device that runs on this computer, without a board. Two are the same if nothing has changed that matters to it.
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Played {
     program: PathBuf,
     /// What isn't as good as it could be, one sentence each.
@@ -119,14 +124,21 @@ pub struct Played {
 /// # Errors
 /// When the tool can't do its work. What is wrong with the program is the inner error, and always [`Ended::Wrong`].
 pub fn play(path: &Path) -> Result<Result<Played, Ended>, Failure> {
-    let workspace = Workspace::open(path)?;
-    let project = match checked(&workspace) {
-        Ok(checked) => project(&workspace, &checked, None)?,
+    play_workspace(&Workspace::open(path)?)
+}
+
+/// The same for a program whose files are open.
+///
+/// # Errors
+/// As for [`play`].
+pub fn play_workspace(workspace: &Workspace) -> Result<Result<Played, Ended>, Failure> {
+    let project = match checked(workspace) {
+        Ok(checked) => project(workspace, &checked, None)?,
         Err(found) => Err(found),
     };
     let project = match project {
         Ok(project) => project,
-        Err(found) => return Ok(Err(wrong(&workspace, found))),
+        Err(found) => return Ok(Err(wrong(workspace, found))),
     };
     let cache = Loader::default().cache.join("build");
     let step = progress::begin(What::Compiling);
@@ -137,7 +149,29 @@ pub fn play(path: &Path) -> Result<Result<Played, Ended>, Failure> {
             program,
             notes: project.notes,
         })),
-        Err(error) => native::wrong(error.into()).map(|found| Err(wrong(&workspace, found))),
+        Err(error) => native::wrong(error.into()).map(|found| Err(wrong(workspace, found))),
+    }
+}
+
+/// How large displays of small devices often are.
+const DISPLAY: (u32, u32) = (320, 240);
+
+/// How many pixels a display has: what somebody asks for, or the usual size.
+///
+/// # Errors
+/// When no display can have that size.
+pub fn display(asked: Option<Extent>) -> Result<(u32, u32), Failure> {
+    // As much as the runtime can paint in one line, and count in 16 bits.
+    let fits = |x: f32| x.fract() == 0.0 && (1.0..=5000.0).contains(&x);
+    match asked.map(|size| (size.width, size.height)) {
+        None => Ok(DISPLAY),
+        Some((width, Some(height))) if fits(width) && fits(height) => {
+            Ok((width as u32, height as u32))
+        }
+        Some(_) => {
+            let failure = Failure::usage("a display has whole pixels, 5000 at most on each side");
+            Err(failure.hint("Give both sides, such as `--size 320x240`."))
+        }
     }
 }
 
@@ -150,10 +184,58 @@ pub enum Step {
     Move(i32, i32),
     /// It leaves the display.
     Up(i32, i32),
+    /// A key: a character, or one of those in [`key`]. 20 ms pass before this too.
+    Key(u32),
     /// Milliseconds pass.
     Wait(u32),
     /// Somebody looks.
     Look,
+}
+
+impl Step {
+    /// As `device/computer/board.c` reads it. Nothing for looking, which has files.
+    fn argument(self) -> Option<String> {
+        Some(match self {
+            Self::Down(x, y) => format!("down:{x},{y}"),
+            Self::Move(x, y) => format!("move:{x},{y}"),
+            Self::Up(x, y) => format!("up:{x},{y}"),
+            Self::Key(key) => format!("key:{key}"),
+            Self::Wait(ms) => format!("wait:{ms}"),
+            Self::Look => return None,
+        })
+    }
+}
+
+/// The keys that aren't characters, as `device/board.h` numbers them.
+pub mod key {
+    /// Presses what has the focus.
+    pub const ENTER: u32 = 13;
+    /// The focus goes on.
+    pub const NEXT: u32 = 9;
+    /// The focus goes back.
+    pub const BEFORE: u32 = 11;
+    /// Closes what is open.
+    pub const ESCAPE: u32 = 27;
+    /// Takes away the last letter.
+    pub const BACKSPACE: u32 = 8;
+    /// Delete.
+    pub const DELETE: u32 = 127;
+    /// The four arrows.
+    pub const UP: u32 = 28;
+    #[allow(missing_docs)]
+    pub const DOWN: u32 = 29;
+    #[allow(missing_docs)]
+    pub const LEFT: u32 = 30;
+    #[allow(missing_docs)]
+    pub const RIGHT: u32 = 31;
+}
+
+/// Why a program has ended that has said this.
+fn said_by(said: &str, otherwise: &str) -> Failure {
+    Failure::tool(match said.trim() {
+        "" => format!("on the device, the program ended: {otherwise}"),
+        said => format!("on the device, the program {said}"),
+    })
 }
 
 /// What a device shows.
@@ -263,18 +345,12 @@ impl Played {
         command.args([width.to_string(), height.to_string()]);
         let mut looks = 0;
         for step in steps {
-            let argument = match step {
-                Step::Down(x, y) => format!("down:{x},{y}"),
-                Step::Move(x, y) => format!("move:{x},{y}"),
-                Step::Up(x, y) => format!("up:{x},{y}"),
-                Step::Wait(ms) => format!("wait:{ms}"),
-                Step::Look => {
-                    command.arg(format!("tree:{looks}.txt"));
-                    looks += 1;
-                    format!("picture:{}.bmp", looks - 1)
-                }
-            };
-            command.arg(argument);
+            if let Some(argument) = step.argument() {
+                command.arg(argument);
+                continue;
+            }
+            command.args([format!("tree:{looks}.txt"), format!("picture:{looks}.bmp")]);
+            looks += 1;
         }
         let said = folder.join("said.txt");
         command.stdin(Stdio::null()).stdout(Stdio::null());
@@ -295,11 +371,7 @@ impl Played {
         };
         if !status.success() {
             let said = fs::read_to_string(&said)?;
-            let message = match said.trim() {
-                "" => format!("the program ended on the device: {status}"),
-                said => format!("on the device, the program {said}"),
-            };
-            return Ok(Err(Failure::tool(message)));
+            return Ok(Err(said_by(&said, &status.to_string())));
         }
         let mut all = Vec::new();
         for look in 0..looks {

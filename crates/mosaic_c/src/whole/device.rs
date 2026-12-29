@@ -334,8 +334,10 @@ impl<'a> Walk<'a> {
             notes.push("Nothing is stored: after a restart, the program begins anew.".to_owned());
         }
         if calls("MOS_NODE_TEXT_INPUT") {
-            notes
-                .push("Text fields can be seen, but there is no keyboard to type with.".to_owned());
+            notes.push(
+                "Only a board that sends keys can type into text fields, and only at their end."
+                    .to_owned(),
+            );
         }
         notes
     }

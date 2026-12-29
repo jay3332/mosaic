@@ -27,7 +27,7 @@ use crate::tell;
 use crate::trouble::Trouble;
 
 /// Room for programs that are nested as deeply as the parser allows, as in `mosaic_cli`.
-const STACK: usize = 128 << 20;
+pub const STACK: usize = 128 << 20;
 
 /// How many problems lie over the program. Whoever has more corrects these first.
 const SHOWN: usize = 20;
@@ -199,7 +199,11 @@ fn trouble(workspace: &Workspace, refusal: &Refusal) -> Trouble {
 }
 
 /// Waits until files are different, and gives whether the program is. Meanwhile it does what somebody orders.
-fn has_changed(workspace: &mut Workspace, watcher: &mut Watcher, orders: &Receiver<Order>) -> bool {
+pub fn has_changed(
+    workspace: &mut Workspace,
+    watcher: &mut Watcher,
+    orders: &Receiver<Order>,
+) -> bool {
     let order = Cell::new(None);
     let changed = watcher.wait(None, &|| {
         order.set(orders.try_recv().ok());

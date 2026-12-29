@@ -37,6 +37,7 @@ component Home {
 | `mosaic build --target ios` | A project for Xcode with the finished program in it, for the simulator, your phone and the App Store. On a Mac |
 | `mosaic build --target android` | An `.apk` to try and an `.aab` for Google Play. Needs the NDK of Android Studio |
 | `mosaic build --target terminal` | One file that runs in a terminal, with nothing else needed |
+| `mosaic build --target device` | The C of the program for the project of a small board: see [below](#on-a-small-device) |
 | `mosaic build` | All targets of the `app` that can be built on this computer |
 
 An installed `mosaic` makes pages, and programs for the system that it runs on, for which it needs a C compiler. For other systems and phones, Rust builds a part of it first: install it with `cargo install --git https://github.com/jay3332/mosaic mosaic_cli`.
@@ -60,6 +61,20 @@ If you must know on what you are running, `system.platform()` says so. You need 
 ## In a terminal
 
 Every Mosaic program also runs in a terminal, over a slow connection too: `mosaic run --target terminal`. Eight pixels are one column there and sixteen one line. Colors and lines stay, shadows go away. A terminal also has a theme of its own, `terminal_theme`: see [chapter 8](08-look.md#your-own-theme). If your program can be used with the keyboard alone, it is ready for this.
+
+## On a small device
+
+A microcontroller has no system, little memory, and often a small display that somebody touches. `mosaic build --target device` writes a folder with C for one: the program, its letters and icons, and everything below them. It becomes a part of the project of your board, whatever that is made with. `device/board.h` in this folder says what the board has to bring: the time, a way to send finished lines to the display, and what was touched. No real board has been tried yet.
+
+You need no board to begin:
+
+```sh
+mosaic run counter.mos --target device --size 320x240
+```
+
+A window shows what the display would, with its 16 bits for each pixel. The same C as on the board paints it, so GCC or Clang has to be installed. The mouse is the finger. Tab, Shift+Tab, Enter, Escape, the arrows and letters are what a board with buttons, a knob or a keyboard can send. When you save a change, the program begins anew with it. `mosaic render --target device` makes a picture instead.
+
+A device can do less than a computer. Pictures, `blur`, `rotate`, a `draw`, `http` and files are errors there, each with its place in your program. Of a text field, only the end can be changed.
 
 ## Small or fast
 

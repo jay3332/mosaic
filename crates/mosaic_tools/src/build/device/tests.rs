@@ -4,7 +4,9 @@
 //! touched at the same places. Then every view must stand at the same place, and the pictures must have the same colors as far as 16 bits have them.
 
 use mosaic_base::json::Json;
-use mosaic_scene::{Button, Input, Modifiers, NodeId, Point, PointerAction, PointerKind};
+use mosaic_scene::{
+    Button, Input, Key, Modifiers, NamedKey, NodeId, Point, PointerAction, PointerKind,
+};
 
 use super::*;
 use crate::Answer;
@@ -35,6 +37,9 @@ enum Act {
     Tap(i32, i32),
     /// Moves the content up by so many px.
     Scroll(i32),
+    /// Tab and Enter.
+    Next,
+    Enter,
 }
 
 impl Act {
@@ -46,6 +51,8 @@ impl Act {
                 Step::Move(160, 200 - by),
                 Step::Up(160, 200 - by),
             ],
+            Self::Next => vec![Step::Key(key::NEXT)],
+            Self::Enter => vec![Step::Key(key::ENTER)],
         }
     }
 
@@ -77,6 +84,24 @@ impl Act {
                     precise: true,
                     modifiers: Modifiers::default(),
                 });
+            }
+            Self::Next | Self::Enter => {
+                session.advance(20.0).expect("it runs");
+                let named = match self {
+                    Self::Next => NamedKey::Tab,
+                    _ => NamedKey::Enter,
+                };
+                let key = Key {
+                    named,
+                    ..Key::default()
+                };
+                for is_down in [true, false] {
+                    let (time, key) = (session.now(), key.clone());
+                    session.input(match is_down {
+                        true => Input::Key { time, key },
+                        false => Input::KeyUp { time, key },
+                    });
+                }
             }
         }
     }
@@ -184,7 +209,9 @@ fn same(file: &str, all: &[&[Act]]) {
         }
         assert!(
             wrong.is_empty(),
-            "{file} {acts:?}: other colors at {wrong:?}"
+            "{file} {acts:?}: {} other colors, from {:?}",
+            wrong.len(),
+            wrong[0]
         );
         assert!(
             letters_wrong <= LETTERS,
@@ -200,6 +227,12 @@ fn a_counter_is_the_same_on_a_device() {
         "counter.mos",
         &[&[], &[more], &[less, less, less], &[more, more, less]],
     );
+    // The same without a finger, for a board that has only keys. The ring shows where they are.
+    let (next, enter) = (Act::Next, Act::Enter);
+    same(
+        "counter.mos",
+        &[&[next], &[next, next, enter, enter], &[next, enter, next]],
+    );
 }
 
 #[test]
@@ -212,6 +245,8 @@ fn settings_are_the_same_on_a_device() {
             &[Act::Scroll(330)],
             &[Act::Scroll(500)],
             &[end],
+            // Enter in the dialog, whose first control is the one that does nothing. Only keys got there.
+            &[end, Act::Tap(60, 200), Act::Next],
             // The dialog that asks before an account is deleted.
             &[end, Act::Tap(60, 200)],
         ],
@@ -297,4 +332,162 @@ fn an_app_with_more_than_a_display() {
         &format!("{two}{home}"),
         &[("it has one display, and this app has 2 windows", 1)],
     );
+}
+
+/// Plays a program whose main file has this in it.
+#[track_caller]
+fn played(main: &str) -> Played {
+    let folder = TestFolder::package(main);
+    match play(folder.path()).expect("there is a C compiler") {
+        Ok(played) => played,
+        Err(ended) => panic!("{}", ended.text(crate::style::Style::default())),
+    }
+}
+
+const NAMES: &str = "app Names { window Main { Home() } }
+component Home {
+  state name = \"\"
+  state done = 0
+  Column(gap: 8px, pad: 12px) {
+    TextField(value: bind name, label: \"Name\", on submit => done += 1)
+    Text(\"$name, $done\")
+  }
+}
+";
+
+#[test]
+fn keys_type_into_a_field() {
+    let program = played(NAMES);
+    let look = |typed: &str| {
+        let mut steps = vec![Step::Key(key::NEXT)];
+        steps.extend(typed.chars().map(|c| Step::Key(u32::from(c))));
+        steps.push(Step::Look);
+        program.run(320, 240, &steps).expect("it runs").remove(0)
+    };
+    let (none, ada) = (look(""), look("Ada"));
+    assert_ne!(none.display, ada.display);
+    assert_ne!(ada.display, look("Adam").display);
+    // The second one has two bytes.
+    assert_eq!(ada, look("Adaä\u{8}"));
+    assert_eq!(none, look("\u{8}A\u{8}\u{8}"));
+    assert_ne!(ada, look("Ada\r"));
+    assert_eq!(look("Ada\r"), look("Ad\ra"));
+}
+
+#[test]
+fn keys_reach_what_is_out_of_sight() {
+    let rows = "app Rows { window Main { Home() } }
+component Home {
+  state last = 0
+  Column {
+    Text(\"Row $last\")
+    Scroll(fill: 1fr) {
+      for i in 1..20 {
+        Button(on click => last = i) { \"Choose $i\" }
+      }
+    }
+  }
+}
+";
+    let program = played(rows);
+    let look = |steps: &[Step]| {
+        let steps = [steps, &[Step::Look]].concat();
+        program.run(320, 240, &steps).expect("it runs").remove(0)
+    };
+    let top = |seen: &Seen, button: usize| {
+        let mut buttons = seen.views.iter().filter(|view| view.kind == "Row");
+        buttons.nth(button).expect("there are 20").place[1]
+    };
+    let first = look(&[]);
+    assert!(top(&first, 14) > 240 * 64, "the last ones aren't in sight");
+    let at_15 = look(&[Step::Key(key::NEXT); 15]);
+    assert!(
+        (0..240 * 64).contains(&top(&at_15, 14)),
+        "{:?}",
+        at_15.views
+    );
+    // Back from the first one is the last one.
+    let last = look(&[Step::Key(key::BEFORE)]);
+    assert!((0..240 * 64).contains(&top(&last, 19)), "{:?}", last.views);
+    assert_eq!(last, look(&[Step::Key(key::NEXT); 20]));
+    assert!(top(&look(&[Step::Key(key::DOWN)]), 0) < top(&first, 0));
+    let both = [Step::Key(key::DOWN), Step::Key(key::UP)];
+    assert_eq!(first, look(&both));
+}
+
+/// Lets a program go on until it waits for something else than this time.
+fn rest(playing: &mut Playing, now: u32) {
+    let begun = Instant::now();
+    loop {
+        let next = playing.pass(now);
+        if playing.is_resting() && next.is_none_or(|next| next > now) {
+            return;
+        }
+        assert!(begun.elapsed() < PATIENCE, "it never rests");
+        assert_eq!(playing.end().map(|end| end.message), None);
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn a_device_that_is_used_shows_the_same() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/settings.mos");
+    let Ok(Ok(program)) = play(&path) else {
+        panic!("it can't run on a device");
+    };
+    let steps = [
+        Step::Down(160, 200),
+        Step::Move(160, 100),
+        Step::Move(160, -2000),
+        Step::Up(160, -2000),
+        Step::Down(60, 200),
+        Step::Up(60, 200),
+        Step::Key(key::NEXT),
+    ];
+    let mut playing = program.start(WIDTH, HEIGHT, || {}).expect("it runs");
+    rest(&mut playing, 0);
+    assert!(playing.is_changed() && !playing.is_changed());
+    let mut now = 0;
+    for step in steps {
+        now += 20;
+        playing.touch(step);
+        rest(&mut playing, now);
+    }
+    rest(&mut playing, now + 1000);
+    let all = [&steps[..], &[Step::Wait(1000), Step::Look]].concat();
+    let expected = program.run(WIDTH, HEIGHT, &all).expect("it runs").remove(0);
+    assert_eq!(playing.seen().display, expected.display);
+    assert_eq!(playing.size(), (WIDTH, HEIGHT));
+}
+
+#[test]
+fn a_program_that_stops_says_why() {
+    let program = played(
+        "app Stops { window Main { Home() } }
+component Home {
+  state all = [1]
+  Button(on click => all[7] = 2) { \"Stop\" }
+}
+",
+    );
+    let mut playing = program.start(200, 100, || {}).expect("it runs");
+    rest(&mut playing, 0);
+    let shown = playing.seen();
+    playing.touch(Step::Key(key::NEXT));
+    playing.touch(Step::Key(key::ENTER));
+    let begun = Instant::now();
+    let end = loop {
+        playing.pass(20);
+        if let Some(end) = playing.end() {
+            break end;
+        }
+        assert!(begun.elapsed() < PATIENCE, "it goes on");
+        thread::sleep(Duration::from_millis(1));
+    };
+    assert!(
+        end.message
+            .starts_with("on the device, the program stops: "),
+        "{end:?}"
+    );
+    assert_eq!(playing.seen().display.len(), shown.display.len());
 }

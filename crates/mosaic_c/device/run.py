@@ -82,7 +82,7 @@ def built(name, chip, out, options):
     gcc = tool("arm-none-eabi-gcc", "ARM_GCC")
     folder = out / f"{name}-{chip}"
     folder.mkdir(exist_ok=True)
-    steps = ",".join('{%s,{%d,%d,%d}}' % (f'"{n}"' if n else 0, x, y, what) for n, what, x, y in program["steps"])
+    steps = ",".join('{%s,{%d,%d,%d,0}}' % (f'"{n}"' if n else 0, x, y, what) for n, what, x, y in program["steps"])
     flags = [*CHIPS[chip][1], "-mthumb", options.level, "-std=gnu11", "-ffunction-sections", "-fdata-sections", "-ffp-contract=off", "-fno-builtin-malloc",
              "-fno-tree-loop-distribute-patterns",  # `memset` isn't a call of itself
              "-DMCU_ALONE", "-DMOS_CHUNK=1024", f"-I{CORE}/include", f"-I{HERE}", f"-DMCU_LINES={options.lines}", *options.define]

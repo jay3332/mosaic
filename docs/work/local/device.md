@@ -86,5 +86,5 @@ The study had 50 kB and 192 kB on a Cortex-M4F, with letters chosen by hand. The
   a second error at its component beside the right one.
 - `random`, `oklch`, `stick_to_end`, `axis` and texts of numbers and dates are what the examples miss most.
 - The played board needs GCC or Clang. With MSVC, `mosaic render --target device` says that it can't.
-- A window (`mosaic run --target device`), the speed of a display, real boards, the count of memory and `float32`.
+- The speed of a display, real boards, the count of memory and `float32`. The window, `mosaic run --target device`, is built: see [device-run.md](device-run.md), which goes on from here.
 - A run with the address and race sanitizers, in CI.
