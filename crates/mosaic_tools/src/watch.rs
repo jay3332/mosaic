@@ -791,16 +791,21 @@ mod tests {
         }
     }
 
-    /// Only Linux and macOS say that somebody has it open. macOS puts what has happened to a file into one message, also what was before. So a
-    /// file that was closed a moment ago and is open again can seem to be closed. It is told too early then, and once more later.
+    /// Only Linux and macOS say that somebody has it open. macOS puts what has happened to a file into one message, also what was some time
+    /// before. So one that was closed not long ago and is open again seems to be closed there, and this takes a new one each time.
     #[test]
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn a_file_is_told_when_it_is_closed() {
         let folder = TestFolder::new(&[("a.mos", "0")]);
         let mut watcher = Watcher::for_sources(vec![folder.path().to_owned()]);
-        let is_shown = (0..50).any(|_| {
+        let is_shown = (0..50).any(|n| {
+            let name = match cfg!(target_os = "macos") {
+                true => format!("b{n}.mos"),
+                false => "a.mos".to_owned(),
+            };
+            let place = folder.join(&name);
             let writer = |begun: Instant| {
-                let mut file = fs::File::create(folder.join("a.mos")).unwrap();
+                let mut file = fs::File::create(&place).unwrap();
                 file.write_all(b"one").unwrap();
                 thread::sleep(Duration::from_millis(100));
                 file.write_all(b"two").unwrap();
@@ -812,16 +817,15 @@ mod tests {
                     writer(Instant::now())
                 });
                 let changed = watcher.wait(None, &|| true);
-                let found = fs::read(folder.join("a.mos")).unwrap();
+                let found = fs::read(&place).unwrap();
                 let is_in_time = writer.join().unwrap();
-                assert_eq!(names(&folder, &changed), ["a.mos"]);
-                let is_whole = found == b"onetwo";
-                assert!(!is_in_time || is_whole || cfg!(target_os = "macos"));
+                assert_eq!(names(&folder, &changed), [name.as_str()]);
+                assert!(!is_in_time || found == b"onetwo");
                 thread::sleep(PAUSE);
                 watcher.changes();
-                folder.write("a.mos", "0");
+                folder.write(&name, "0");
                 watcher.changes();
-                is_in_time && is_whole
+                is_in_time
             })
         });
         assert!(is_shown);

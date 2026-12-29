@@ -27,9 +27,15 @@ Point 2 of [the report of `race`](https://github.com/jay3332/mosaic/blob/local/r
 ## How it was tested
 On Linux, on the state of 29 December: all 28 tests of `mosaic_watch`, those of `watch` and `workspace` in `mosaic_tools` (34, one of them new: names in a folder), and those of the preview about files that are watched.
 
-On macOS (run 52625784887): all 27 of `mosaic_watch` pass, also `another_folder_takes_the_name_of_a_place`, which failed on 25 December. Of `mosaic_tools` 350 pass and `a_file_is_told_when_it_is_closed` failed. That test asked for more than macOS gives, see below. It is corrected and being tried again.
+On macOS (runs 52625784887 and 52628608480): all 27 of `mosaic_watch` pass, also `another_folder_takes_the_name_of_a_place`, which failed on 25 December, and all of `mosaic_tools` but `a_file_is_told_when_it_is_closed`. That one asked for more than macOS gives, see below, and is corrected.
 
-**A limit of macOS.** It puts what has happened to a file into one message, also what was a moment before. So a file that was closed and is open again can seem to be closed, and a program that writes it in pieces with pauses of more than 30 ms is then built once too early, and once more when the file is complete.
+On Windows (run 52625788315): all 26 of `mosaic_watch` and all of `watch` pass. 24 others of `mosaic_tools` failed there. They had never run on Windows, and have nothing to do with this. Corrected here, since this branch runs them:
+
+- `mosaic diff` said of every package that it "isn't in the repository around it", because Git writes the folder in another way than the rest (21 tests).
+- A program for a device couldn't be linked for this computer (2).
+- A test wrote a file with a name that Windows doesn't allow (1).
+
+**A limit of macOS.** It puts what has happened to a file into one message, also what was some time before. So only a new file, or one that wasn't written for a while, is known to be open. A program that writes one again in pieces, with pauses of more than 30 ms, causes a build that comes too early, and another one when the file is complete. Without this branch that is so on macOS for all files.
 
 ## Questions
 None yet.

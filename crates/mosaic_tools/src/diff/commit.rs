@@ -80,6 +80,17 @@ impl Drop for Folder {
     }
 }
 
+/// A folder around `inside`, written as it is there. Windows has several names for a folder, such as `\\?\C:\shop` and `C:/shop`, and Git
+/// may say another one.
+fn as_in(inside: &Path, folder: &Path) -> PathBuf {
+    let Ok(real) = fs::canonicalize(folder) else {
+        return folder.to_owned();
+    };
+    let is_it = |at: &&Path| fs::canonicalize(at).is_ok_and(|at| at == real);
+    let found = inside.ancestors().find(is_it).map(Path::to_owned);
+    found.unwrap_or(real)
+}
+
 impl Before {
     /// What a package was at a commit: `HEAD`, `main`, `v1.0.0`, `HEAD~2`, or the beginning of its number. With `within`, only with what
     /// was in that folder.
@@ -95,7 +106,7 @@ impl Before {
             why => Failure::usage(format!("{} isn't in a Git repository", now.name()))
                 .hint(why.to_owned()),
         })?;
-        let top = fs::canonicalize(&top).unwrap_or_else(|_| PathBuf::from(&top));
+        let top = as_in(&now.package().folder, Path::new(&top));
         let commit = format!("{name}^{{commit}}");
         let id = git(&top)
             .args([
