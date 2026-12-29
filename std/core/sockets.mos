@@ -1,0 +1,488 @@
+//! Connections that stay open, over which a program and a server send each other messages: WebSockets.
+//!
+//! ```mosaic
+//! import std.sockets.{Socket, socket}
+//!
+//! component Page {
+//!   provide socket = Socket("wss://chat.example/rooms/5") { Room() }
+//! }
+//!
+//! component Room {
+//!   consume socket
+//!   state lines: List<string> = []
+//!   mount {
+//!     while let text = await socket.next() { lines.push(text) }
+//!   }
+//!   Column {
+//!     if !socket.connected { "No connection. What you write is sent later." }
+//!     for line in lines { Text(line) }
+//!     Button("Wave", on click => socket.send("hello"))
+//!   }
+//! }
+//! ```
+
+import core.services.{Instant, clock, random, system}
+import core.tasks.{first, until}
+
+/// Why a socket has no connection.
+export enum SocketError {
+  /// The server can't be reached, or the connection broke.
+  case offline
+  /// The server has closed the connection and said why, with a code such as 1001, or it has refused to open one, with a status of HTTP such as 403.
+  case closed(code: int, reason: string)
+  /// Anything else, such as an address that isn't one.
+  case failed(message: string)
+
+  /// For people.
+  computed message: Words = match self {
+    case offline => "No connection to the server"
+    case closed(code, reason) =>
+      if reason == "" { "The server has closed the connection ($code)" } else { reason }
+    case failed(m) => m
+  }
+}
+
+/// A connection to a server that stays open. `provide socket = Socket("wss://…") { … }` gives one to the views inside, and closes it when they go away.
+///
+/// It connects by itself, and again whenever the connection breaks: after about 1 s, then 2, 4, 8 and 16 s, and then every 30 s, or as soon as the system
+/// says that the network is back. It is over for good if the server closes it with the code 1000, 1008 or one from 4000 on, or refuses with a status from
+/// 400 to 499 other than 408 and 429. Browsers don't tell that status, so there it tries again.
+export service socket {
+  consume wire, clock, random, system
+  /// Whether messages go through now.
+  state connected: bool = false
+  /// Why it isn't connected, or why it is over. `none` while it connects for the first time.
+  state problem: SocketError? = none
+  /// What was given to `send` and hasn't left yet.
+  state unsent: ByteSize = 0b
+  /// Sends a text. It never fails and never waits: without a connection, messages stay in a queue, and go out in their order when there is one. Nobody
+  /// knows whether the last message before a break has arrived, so if that matters, let the server answer. When the socket is over, it does nothing.
+  func send(text: string)
+  /// Sends bytes, in the same queue as the texts.
+  func send_bytes(data: Bytes)
+  /// The next message, which is waited for if there is none. `none` when the socket is over for good, after all messages that came before.
+  ///
+  /// Messages wait until they are asked for. Several callers get one each, in the order in which they have asked. If the message has bytes, they are read
+  /// as UTF-8, and what isn't that becomes U+FFFD.
+  async func next() -> string?
+  /// The same for bytes. A message with a text gives its UTF-8.
+  async func next_bytes() -> Bytes?
+  /// Goes on when everything that was given to `send` has left, or when the socket is over.
+  async func sent()
+
+  // All that a socket does is here, so that `Socket` and `TestSocket` do the same. They only differ in who is at the other end: `dial` and those after it.
+
+  /// What was given to `send`. The first `gone` of them have left.
+  private state outgoing: List<Message> = []
+  private state gone = 0
+  /// What has come. The first `taken` of them were given to the program, and the others have the size `waiting`.
+  private state incoming: List<Message> = []
+  private state taken = 0
+  private state waiting: ByteSize = 0b
+  /// Nothing comes and nothing leaves any more, unless the address changes.
+  private state is_over = false
+
+  private async func dial(line: int, url: string, protocols: List<string>) -> News =
+    await wire.connect(line, url, protocols)
+  private async func hear(line: int) -> News = await wire.receive(line)
+  private async func say(line: int, message: Message) {
+    match message {
+      case text(text) => await wire.send(line, text)
+      case bytes(data) => await wire.send_bytes(line, data)
+    }
+  }
+  private func hang_up(line: int) { wire.close(line) }
+  private async func network() { await wire.online() }
+
+  private func put(message: Message) {
+    if is_over { return }
+    outgoing.push(message)
+    unsent += message.size
+  }
+
+  private async func take() -> Message? {
+    await until(() => taken < incoming.count || is_over)
+    let message = incoming.get(taken)?
+    // Its place goes later, together with others.
+    incoming[taken] = .text("")
+    taken += 1
+    waiting -= message.size
+    if taken >= 32 && taken * 2 > incoming.count {
+      incoming = incoming.slice(taken)
+      taken = 0
+    }
+    return message
+  }
+
+  /// Connects to the address, and to the next one when it changes.
+  private async func stay(url: () -> string, protocols: () -> List<string>, hello: () -> string) {
+    while true {
+      let address = url()
+      await first(() => keep(address, protocols, hello), () => until(() => url() != address))
+      // If it is over for good, it still is until then.
+      await until(() => url() != address)
+      outgoing = []
+      gone = 0
+      unsent = 0b
+      incoming = []
+      taken = 0
+      waiting = 0b
+      problem = none
+      is_over = false
+    }
+  }
+
+  /// Connects again and again, until it is over for good.
+  private async func keep(address: string, protocols: () -> List<string>, hello: () -> string) {
+    var pause = 1s
+    while true {
+      let lasted = await talk(address, protocols(), hello)
+      if is_over { return }
+      if lasted >= 10s { pause = 1s }
+      // Many programs lose their connection at the same moment, and shouldn't all come back at the same one.
+      let some = pause * (0.5 + random.float() / 2.0)
+      await first(() => clock.sleep(some), () => network())
+      pause = min(pause * 2.0, 30s)
+    }
+  }
+
+  /// One connection, from its start to its end. Gives how long it was there.
+  private async func talk(address: string, protocols: List<string>, hello: () -> string) -> Duration {
+    let line = wire.new_line()
+    // Also if this is cancelled, at any moment.
+    defer {
+      connected = false
+      hang_up(line)
+    }
+    let answer = await dial(line, address, protocols)
+    if answer.what != .open {
+      end(answer)
+      return 0s
+    }
+    connected = true
+    problem = none
+    let began = clock.now()
+    let greeting = hello()
+    end(await first(() => listen(line), () => speak(line, greeting)))
+    return clock.now() - began
+  }
+
+  /// Notes why there is no connection any more, and whether there will be another one.
+  private func end(news: News) {
+    problem = match news.what {
+      case refused if news.is_final => .closed(news.code, news.text)
+      case refused => .failed("The server answered with an error (${news.code})")
+      // Nobody has said this code: it stands for a connection that broke.
+      case closed if news.code != 1006 => .closed(news.code, news.text)
+      case failed | impossible => .failed(news.text)
+      case _ => .offline
+    }
+    if news.is_final {
+      is_over = true
+      outgoing = []
+      gone = 0
+      unsent = 0b
+    }
+  }
+
+  private async func listen(line: int) -> News {
+    while true {
+      // A browser reads on by itself, and would fill the memory.
+      let is_browser = system.platform() == "web"
+      if !is_browser { await until(() => waiting <= room) }
+      let news = await hear(line)
+      if is_browser && waiting > room && (news.what == .text || news.what == .bytes) {
+        return News(.impossible, text: "messages came faster than the program took them")
+      }
+      match news.what {
+        case text => keep_for_later(.text(news.text))
+        case bytes => keep_for_later(.bytes(news.data))
+        case _ => return news
+      }
+    }
+  }
+
+  private func keep_for_later(message: Message) {
+    incoming.push(message)
+    waiting += message.size
+  }
+
+  private async func speak(line: int, hello: string) -> News {
+    if hello != "" { await say(line, .text(hello)) }
+    while true {
+      await until(() => gone < outgoing.count)
+      // Many at once, because each of them waits until it has left.
+      let some = outgoing.slice(gone, min(gone + 256, outgoing.count))
+      await some.map_async(
+        async message => {
+          await say(line, message)
+          gone += 1
+          unsent -= message.size
+        },
+        at_once: some.count,
+      )
+      if gone * 2 > outgoing.count {
+        outgoing = outgoing.slice(gone)
+        gone = 0
+      }
+    }
+  }
+}
+
+/// How much may wait for the program before it stops reading from the network.
+const room = 16mb
+
+/// A WebSocket: `provide socket = Socket("wss://chat.example/rooms/5") { … }`.
+///
+/// Nobody is told who asks for the connection, because browsers can't send headers with it. A token belongs into `hello`, and not into the address, which
+/// servers write into their logs: `Socket(url, hello: "token $token")`.
+export service Socket for socket {
+  /// The address, with `wss://` or `ws://` in front. If it changes, the old connection is closed, what waits in both directions is dropped, and the new
+  /// one begins.
+  property url: string
+  /// Names of protocols that the program knows, the best one first. The server chooses one of them.
+  property protocols: List<string> = []
+  /// The first message of each connection, in front of all others: who this is, and what it has already. It is what the property says at the moment of
+  /// connecting, and a change of it alone sends nothing.
+  property hello: string = ""
+
+  func send(text: string) { put(.text(text)) }
+  func send_bytes(data: Bytes) { put(.bytes(data)) }
+  async func next() -> string? {
+    let message = await take()?
+    return message.read()
+  }
+  async func next_bytes() -> Bytes? {
+    let message = await take()?
+    return message.data()
+  }
+  async func sent() { await until(() => unsent == 0b) }
+
+  mount { await stay(() => url, () => protocols, () => hello) }
+}
+
+/// A `socket` in a test, together with the server at its other end. It does all that `Socket` does. But after a break it waits for `accept`, and not for
+/// some seconds, so a test needs no clock for it.
+///
+/// ```mosaic
+/// import std.sockets.{socket}
+/// import std.test.{TestSocket}
+///
+/// test "what is written without a connection is sent later" {
+///   let server = TestSocket()
+///   let view = render Room() with { socket: server }
+///   server.arrive("welcome")
+///   expect view.text.contains("welcome")
+///   server.drop()
+///   view.find(.button, "Wave").click()
+///   expect server.sent_texts == []
+///   server.accept()
+///   expect server.sent_texts == ["hello"]
+/// }
+/// ```
+export service TestSocket for socket {
+  /// As the one of `Socket`.
+  property hello: string = ""
+  /// Every text that the server got, the oldest first, with each `hello`.
+  state sent_texts: List<string> = []
+  /// All bytes that the server got.
+  state sent_bytes: List<Bytes> = []
+  /// How many times it was connected.
+  state connections: int = 0
+
+  /// The server sends a text. Without a connection, it does so when there is one.
+  func arrive(text: string) {
+    coming.push(News(.text, text: text))
+    settle()
+  }
+  /// The server sends bytes.
+  func arrive_bytes(data: Bytes) {
+    coming.push(News(.bytes, data: data))
+    settle()
+  }
+  /// The connection breaks, and the server can't be reached until `accept`.
+  func drop() {
+    is_there = false
+    close(1006)
+  }
+  /// The server can be reached again, and the network is back: a socket that isn't over connects.
+  func accept() {
+    is_there = true
+    refusal = 0
+    returns += 1
+    settle()
+  }
+  /// The server closes the connection. After 1000, 1008 and the codes from 4000 on, the socket is over for good. After others, it connects with `accept`.
+  func close(code: int, reason: string = "") {
+    if is_open {
+      is_open = false
+      coming.push(News(.closed, code: code, text: reason))
+    }
+    settle()
+  }
+  /// The server refuses connections until `accept`, with a status such as 403. A socket that has no connection tries to get one, and finds out.
+  func refuse(status: int) {
+    refusal = status
+    returns += 1
+    settle()
+  }
+  /// The program goes on with that before the test does.
+  private intrinsic func settle()
+
+  private state is_there = true
+  private state is_open = false
+  private state refusal = 0
+  /// What the server has sent, and the program hasn't heard yet.
+  private state coming: List<News> = []
+  /// How many times the network has come back.
+  private state returns = 0
+
+  private async func dial(line: int, url: string, protocols: List<string>) -> News {
+    if refusal != 0 { return News(.refused, code: refusal) }
+    if !is_there { return News(.offline) }
+    connections += 1
+    is_open = true
+    return News(.open)
+  }
+  private async func hear(line: int) -> News {
+    await until(() => !coming.is_empty)
+    return coming.remove(0)
+  }
+  private async func say(line: int, message: Message) {
+    match message {
+      case text(text) => sent_texts.push(text)
+      case bytes(data) => sent_bytes.push(data)
+    }
+  }
+  private func hang_up(line: int) { is_open = false }
+  private async func network() {
+    let before = returns
+    await until(() => returns != before)
+  }
+
+  func send(text: string) { put(.text(text)) }
+  func send_bytes(data: Bytes) { put(.bytes(data)) }
+  async func next() -> string? {
+    let message = await take()?
+    return message.read()
+  }
+  async func next_bytes() -> Bytes? {
+    let message = await take()?
+    return message.data()
+  }
+  async func sent() { await until(() => unsent == 0b) }
+
+  mount { await stay(() => "", () => [], () => hello) }
+}
+
+/// What is sent and what comes.
+enum Message {
+  case text(string)
+  case bytes(Bytes)
+
+  computed size: ByteSize = 1b * data().count
+  func data() -> Bytes = match self {
+    case text(text) => text.to_bytes()
+    case bytes(data) => data
+  }
+  func read() -> string = match self {
+    case text(text) => text
+    case bytes(data) => readable(data)
+  }
+}
+
+/// Bytes as a text. What isn't UTF-8 becomes U+FFFD, one for as many bytes as could have been the start of a character, as everywhere on the web.
+func readable(data: Bytes) -> string {
+  if let text = string.from_bytes(data) { return text }
+  var parts: List<string> = []
+  var (from, at) = (0, 0)
+  while at < data.count {
+    let (size, is_good) = character(data, at)
+    if !is_good {
+      parts.push(string.from_bytes(data.slice(from, at)) ?? "")
+      parts.push("\u{fffd}")
+      from = at + size
+    }
+    at += size
+  }
+  parts.push(string.from_bytes(data.slice(from)) ?? "")
+  return parts.join("")
+}
+
+/// How many bytes belong to the character that begins at a place, and whether it is one.
+func character(data: Bytes, at: int) -> (int, bool) {
+  let lead = int(data[at])
+  if lead < 128 { return (1, true) }
+  if lead < 0xc2 || lead > 0xf4 { return (1, false) }
+  let size = if lead < 0xe0 { 2 } else if lead < 0xf0 { 3 } else { 4 }
+  for i in 1..<size {
+    // Longer forms than needed, halves of pairs, and what comes after the last character aren't allowed.
+    let least = if i == 1 && lead == 0xe0 { 0xa0 } else if i == 1 && lead == 0xf0 { 0x90 } else { 0x80 }
+    let most = if i == 1 && lead == 0xed { 0x9f } else if i == 1 && lead == 0xf4 { 0x8f } else { 0xbf }
+    let next = int(data.get(at + i) ?? 0)
+    if next < least || next > most { return (i, false) }
+  }
+  return (size, true)
+}
+
+/// What has happened to a connection. (abi)
+enum What {
+  /// It is there.
+  case open
+  /// Nobody answers.
+  case offline
+  /// The server doesn't want it: the status is the `code`.
+  case refused
+  /// Something else is wrong, which the `text` says. It may work the next time.
+  case failed
+  /// The same, but it never will.
+  case impossible
+  /// A message.
+  case text
+  case bytes
+  /// It is over, with a `code` and a reason. 1006 says that it broke.
+  case closed
+}
+
+/// (abi)
+struct News {
+  what: What
+  code: int = 0
+  text: string = ""
+  data: Bytes = []
+
+  /// Whether there is no sense in trying again.
+  computed is_final: bool = match what {
+    case refused => code >= 400 && code < 500 && code != 408 && code != 429
+    case closed => code == 1000 || code == 1008 || code >= 4000
+    case impossible => true
+    case _ => false
+  }
+}
+
+/// Single connections, as every platform has them. The program chooses a number for each, so that it can close one of which it hasn't heard yet.
+service wire {
+  private state last = 0
+  func new_line() -> int {
+    last += 1
+    return last
+  }
+  /// `open`, `offline`, `refused`, `failed` or `impossible`.
+  async func connect(line: int, url: string, protocols: List<string>) -> News {
+    let scheme = url.slice(0, url.index_of("://") ?? 0).lower()
+    if scheme != "wss" && scheme != "ws" {
+      return News(.impossible, text: "The address must begin with wss:// or ws://")
+    }
+    return await open(line, url, protocols)
+  }
+  async intrinsic func open(line: int, url: string, protocols: List<string>) -> News
+  /// `text`, `bytes` or `closed`. Only one call at a time. What comes meanwhile waits, natively at the server if it is more than a little.
+  async intrinsic func receive(line: int) -> News
+  /// Goes on when the message has left the program, which is never if the connection is over before.
+  async intrinsic func send(line: int, text: string)
+  async intrinsic func send_bytes(line: int, data: Bytes)
+  /// Closes with the code 1000, if it is still open, and forgets the number.
+  intrinsic func close(line: int)
+  /// Goes on when the network comes back. Where the system doesn't say it, never.
+  async intrinsic func online()
+}

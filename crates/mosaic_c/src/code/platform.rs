@@ -40,6 +40,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("system.language", "mos_system_language", SEES),
     ("system.platform", "mos_system_platform", SEES),
     ("window.open_url", "mos_window_open_url", ACTS),
+    ("wire.close", "mos_socket_close", ACTS),
     ("zone_now", "mos_clock_now", SEES),
     ("zone_offset", "mos_clock_utc_offset", SEES),
     ("zone_offset_in", "mos_zone_offset", SEES),
@@ -72,6 +73,11 @@ const LATER: &[(&str, &str, &str)] = &[
     ("share.send", "mos_share_send", "uint8_t"),
     ("storage.changed", "mos_storage_changed", "uint8_t"),
     ("window.closing", "mos_window_closing", "uint8_t"),
+    ("wire.online", "mos_socket_online", "uint8_t"),
+    ("wire.open", "mos_socket_open", "mos_socket_news"),
+    ("wire.receive", "mos_socket_receive", "mos_socket_news"),
+    ("wire.send", "mos_socket_send", "uint8_t"),
+    ("wire.send_bytes", "mos_socket_send_bytes", "uint8_t"),
 ];
 
 impl Cx<'_> {

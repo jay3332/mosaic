@@ -95,6 +95,10 @@ pub(super) const TABLE: &Table = &[
         Now(|cx, a| look(cx, a, |scene, node| testing::describe(scene, node).value)),
     ),
     ("testrandom.float", Now(random)),
+    (
+        "testsocket.settle",
+        Now(|cx, _| cx.settle_now().map(|()| Value::Void)),
+    ),
     ("testview.by_id", Now(by_id)),
     (
         "testview.close",

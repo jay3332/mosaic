@@ -750,6 +750,7 @@ dependencies = [
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_shell",
+ "mosaic_socket",
  "mosaic_text",
  "mosaic_tui",
  "objc2",
@@ -805,6 +806,18 @@ dependencies = [
  "objc2-quartz-core",
  "objc2-ui-kit",
  "raw-window-handle",
+ "windows-sys",
+]
+
+[[package]]
+name = "mosaic_socket"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "libc",
+ "mosaic_socket",
+ "objc2",
+ "objc2-foundation",
  "windows-sys",
 ]
 
@@ -867,6 +880,7 @@ dependencies = [
  "mosaic_prove",
  "mosaic_rt",
  "mosaic_scene",
+ "mosaic_socket",
  "mosaic_syntax",
  "mosaic_text",
  "mosaic_tui",

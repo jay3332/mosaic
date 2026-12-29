@@ -146,6 +146,8 @@ mos_painted mos_found_shown(mos_found of, mos_at at);
 double mos_test_clock_now(const mos_inst *clock);
 void mos_test_clock_advance(const mos_inst *clock, double ms, mos_at at);
 void mos_test_clock_skip(const mos_inst *clock, double ms, mos_at at);
+// Lets the program go on until it is idle, unless it runs already.
+void mos_test_settle(mos_at at);
 void mos_test_clock_sleep(mos_op *op, const mos_inst *clock, double ms);
 void mos_test_clock_frame(mos_op *op, const mos_inst *clock);
 double mos_test_random(const mos_inst *random);

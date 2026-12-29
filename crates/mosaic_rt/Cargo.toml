@@ -20,6 +20,7 @@ runtime = [
     "dep:mosaic_ir",
     "dep:mosaic_paint",
     "dep:mosaic_scene",
+    "dep:mosaic_socket",
     "dep:mosaic_text",
     "locale",
 ]
@@ -69,6 +70,7 @@ mosaic_image = { path = "../mosaic_image", default-features = false, optional = 
 mosaic_text = { path = "../mosaic_text", default-features = false, optional = true }
 mosaic_scene = { path = "../mosaic_scene", default-features = false, optional = true }
 mosaic_shell = { path = "../mosaic_shell", default-features = false, optional = true }
+mosaic_socket = { workspace = true, optional = true }
 mosaic_tui = { path = "../mosaic_tui", optional = true }
 # Only for what runs shaders of programs.
 mosaic_gpu = { path = "../mosaic_gpu", optional = true }
