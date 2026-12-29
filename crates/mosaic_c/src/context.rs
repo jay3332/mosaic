@@ -143,7 +143,7 @@ pub struct Cx<'p> {
     /// Who calls whom, and who takes what over.
     pub analysis: Analysis,
     /// Works in the background that run on another thread, by their functions.
-    pub(crate) apart: HashMap<FuncId, crate::background::Apart>,
+    pub(crate) apart: HashMap<FuncId, crate::background::Work>,
     /// The loops that several threads do together. See [`crate::background::pieces`].
     pub(crate) pieces: HashSet<FuncId>,
     /// What the works call that run on other threads.

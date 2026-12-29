@@ -2,7 +2,7 @@
 
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    Const, Expr, ExprKind, Iter, LocalId, Pattern, PatternVar, Place, PlaceRoot, Quantifier, Stmt,
+    Const, Expr, ExprKind, FuncBody, Iter, LocalId, Pattern, PatternVar, Place, PlaceRoot, Program, Quantifier, Stmt,
     StmtKind, TyId, TypeTable,
 };
 
@@ -183,11 +183,15 @@ impl<'p> Fun<'_, 'p> {
             self.waits += 1;
         }
         let alive = self.alive();
+        let look = std::mem::take(&mut self.look);
         let ((), aside) = self.inside(|f| {
             f.scopes.push(Scope {
                 loops: Some(alive.clone()),
                 ..Scope::default()
             });
+            if look {
+                f.line("MOS_LOOK();");
+            }
             start(f);
             body(f);
             f.leave();
@@ -235,10 +239,13 @@ impl<'p> Fun<'_, 'p> {
         is_plain: bool,
         waits: bool,
     ) {
+        // Nobody knows how many rounds it has.
+        let look = self.looks;
         if is_plain && !waits {
             let alive = self.alive();
             let (test, aside) =
                 self.inside(|f| f.complete(TypeTable::BOOL, |f| f.wanted(cond, Want::Lent)));
+            self.look = look;
             if aside.is_empty() && !aside.is_dead {
                 self.set_alive(&alive);
                 let body = self.loop_body(false, |_| {}, |f| f.eval_to(body, &Dest::None));
@@ -265,6 +272,9 @@ impl<'p> Fun<'_, 'p> {
                 loops: Some(alive.clone()),
                 ..Scope::default()
             });
+            if look {
+                f.line("MOS_LOOK();");
+            }
             f.choose(
                 tests,
                 Box::new(|f| f.eval_to(body, &Dest::None)),
@@ -348,6 +358,7 @@ impl<'p> Fun<'_, 'p> {
         };
         let wanted = plan.as_ref().map_or(Vec::new(), super::sure::Plan::lists);
         let opened = self.open(&[body], waits, &wanted);
+        self.look = self.looks && (int.bits() == 64 || takes_long(self.cx.program, body));
         let write = |f: &mut Self| {
             if exclusive || greatest < int.range().1 {
                 let (place, head) = f.declare(&name, key, c_type);
@@ -497,6 +508,7 @@ impl<'p> Fun<'_, 'p> {
         };
         let layout = self.cx.layouts.get(of.ty);
         let opened = self.open(&[body], waits, &[]);
+        self.look = self.looks && takes_long(self.cx.program, body);
         let (names, run) = (Names::Of(pattern), |f: &mut Self| {
             f.eval_to(body, &Dest::None)
         });
@@ -903,6 +915,41 @@ impl<'p> Fun<'_, 'p> {
             );
         }
     }
+}
+
+/// Whether a round of a loop can take long: it has a loop in it, or calls something. All others have at most 2^31 short rounds, and the C compiler can
+/// do several at once, which it couldn't if each looked.
+fn takes_long(program: &Program, body: &Expr) -> bool {
+    struct Search<'p>(&'p Program, bool);
+    impl Visitor for Search<'_> {
+        fn expr(&mut self, e: &Expr) {
+            self.1 |= match &e.kind {
+                ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => match &self.0.funcs[*func].body {
+                    FuncBody::Intrinsic(name) => {
+                        let name = name.as_str();
+                        let is_short = ["int", "uint", "float", "char.", "color."];
+                        let is_short = is_short.iter().any(|start| name.starts_with(start));
+                        !is_short && !matches!(name, "list.at" | "list.count" | "list.push")
+                    }
+                    _ => true,
+                },
+                ExprKind::CallValue(..) => true,
+                _ => false,
+            };
+            if !self.1 {
+                read::walk_expr(self, e);
+            }
+        }
+        fn stmt(&mut self, s: &Stmt) {
+            self.1 |= matches!(s.kind, StmtKind::While(..) | StmtKind::For { .. });
+            if !self.1 {
+                read::walk_stmt(self, s);
+            }
+        }
+    }
+    let mut search = Search(program, false);
+    search.expr(body);
+    search.1
 }
 
 /// The locals that an expression reads.

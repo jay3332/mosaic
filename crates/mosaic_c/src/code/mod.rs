@@ -199,6 +199,10 @@ pub struct Fun<'c, 'p> {
     /// Operations whose checks may be done before the loop that is being written: see `sure.rs`.
     sure: Option<std::collections::HashSet<*const Expr>>,
     has_defer: bool,
+    /// A work on another thread can reach it, so its loops look whether anybody waits for that.
+    looks: bool,
+    /// The loop that is written next looks in each round.
+    look: bool,
     /// Inside of a `defer`, where a `return` isn't allowed and the scopes around it are being ended.
     ending: bool,
 }
@@ -247,6 +251,8 @@ impl<'c, 'p> Fun<'c, 'p> {
             given: 0,
             sure: None,
             has_defer,
+            looks: false,
+            look: false,
             ending: false,
         }
     }

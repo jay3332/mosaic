@@ -380,6 +380,8 @@ pub(super) fn lower_shape<'p>(
 ) -> Made {
     let uses = Uses::of(&cx.calls, of);
     let mut fun = Fun::new(cx, host, &uses, shape.locals, body, shape.ret);
+    // Not on lanes: those only compute, one item after the other.
+    fun.looks = (shape.func).is_some_and(|func| cx.in_works.contains(&func) && !cx.has_lanes(func));
     if shape.is_async {
         return super::task::lower(fun, shape, body);
     }

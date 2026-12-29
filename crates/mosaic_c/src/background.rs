@@ -122,7 +122,7 @@ fn has_threads(options: &Options) -> bool {
 /// The works that run on another thread, by the functions that do them: what goes in and comes out is data, and everything that they reach is made for
 /// several threads. Tests run them in place, so that they are the same each time.
 /// Also gives all functions that they reach.
-pub(crate) fn apart(cx: &Cx) -> (HashMap<FuncId, Apart>, HashSet<FuncId>) {
+pub(crate) fn apart(cx: &Cx) -> (HashMap<FuncId, Work>, HashSet<FuncId>) {
     let (mut all, mut reached) = (HashMap::default(), HashSet::default());
     if !has_threads(cx.options) {
         return (all, reached);
@@ -138,9 +138,9 @@ pub(crate) fn apart(cx: &Cx) -> (HashMap<FuncId, Apart>, HashSet<FuncId>) {
         let mut captures = f.locals.iter().take(f.captures as usize);
         if cx.can_come_out(f.ret)
             && captures.all(|local| cx.can_go_in(local.ty))
-            && let Some((apart, funcs)) = can_be_apart(cx, func)
+            && let Some((work, funcs)) = can_be_apart(cx, func)
         {
-            all.insert(func, apart);
+            all.insert(func, work);
             reached.extend(funcs);
         }
     }
@@ -162,7 +162,7 @@ pub(crate) fn pieces(cx: &Cx) -> HashSet<FuncId> {
         .filter(|func| {
             cx.is_data(cx.program.funcs[*func].ret)
                 && can_be_shared(cx, *func)
-                && can_be_apart(cx, *func).is_some_and(|(apart, _)| apart == Apart::Computes)
+                && can_be_apart(cx, *func).is_some_and(|(work, _)| work.apart == Apart::Computes)
         })
         .collect()
 }
@@ -171,12 +171,20 @@ pub(crate) fn pieces(cx: &Cx) -> HashSet<FuncId> {
 /// Everything that a work calls is made for threads, except that a handle only does one thing at a time.
 pub(crate) fn can_be_shared(cx: &Cx, func: FuncId) -> bool {
     let f = &cx.program.funcs[func];
-    let calls = cx.apart.values().any(|apart| *apart == Apart::Calls);
+    let calls = (cx.apart.values()).any(|work| work.apart == Apart::Calls);
     let mut captures = f.locals.iter().take(f.captures as usize);
     cx.in_works.contains(&func)
         && !f.is_async
         && !cx.has_instance(func)
         && captures.all(|local| cx.is_data(local.ty) || !calls && cx.layouts.is_function(local.ty))
+}
+
+/// A work that runs on another thread.
+pub(crate) struct Work {
+    pub apart: Apart,
+    /// The constants that it reaches and that are made when they are needed first: that happens before it begins, on the thread of the window. Otherwise
+    /// two works could make one at the same time, and one that is left would take it along.
+    pub constants: Vec<GlobalId>,
 }
 
 /// How a work runs on another thread.
@@ -209,7 +217,7 @@ impl Visitor for Works<'_> {
 }
 
 /// By what it reaches, which this gives too.
-fn can_be_apart(cx: &Cx, work: FuncId) -> Option<(Apart, HashSet<FuncId>)> {
+fn can_be_apart(cx: &Cx, work: FuncId) -> Option<(Work, HashSet<FuncId>)> {
     if cx.has_instance(work) {
         return None;
     }
@@ -234,7 +242,11 @@ fn can_be_apart(cx: &Cx, work: FuncId) -> Option<(Apart, HashSet<FuncId>)> {
     } else {
         Apart::Computes
     };
-    Some((apart, reach.funcs))
+    let mut constants: Vec<GlobalId> = (reach.globals.into_iter())
+        .filter(|id| cx.is_made_later(*id))
+        .collect();
+    constants.sort_unstable();
+    Some((Work { apart, constants }, reach.funcs))
 }
 
 /// Everything that a work can call.

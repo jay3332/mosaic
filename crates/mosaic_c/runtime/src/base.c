@@ -9,9 +9,22 @@
 const mos_type mos_plain1 = {1, NULL, NULL}, mos_plain2 = {2, NULL, NULL}, mos_plain4 = {4, NULL, NULL};
 const mos_type mos_plain8 = {8, NULL, NULL}, mos_plain16 = {16, NULL, NULL};
 
+#if defined(MOS_THREADS)
+// Stands in front of blocks from `malloc`, so that a work finds those that it has made: see own.h.
+typedef struct head {
+  size_t place, unused; // two, because `malloc` aligns for two
+} head;
+static void note_large(head *h);
+static bool forget_large(head *h);
+MOS_PER_THREAD mos_own *mos_mine;
+#endif
+
 #if defined(MOS_COUNT_BLOCKS)
 // Test builds count blocks, and check that each is given back with the size it was made with.
 typedef struct {
+#if defined(MOS_THREADS)
+  head head;
+#endif
   size_t size;
   uint64_t mark;
 } block_head;
@@ -20,6 +33,12 @@ int64_t mos_blocks, mos_block_bytes, mos_blocks_made;
 #if defined(MOS_THREADS)
 #define COUNT(what, by) __atomic_fetch_add(&what, by, __ATOMIC_RELAXED)
 void mos_thread_ends(void) {}
+static void free_head(head *h) {
+  block_head *b = (block_head *)(void *)h;
+  COUNT(mos_blocks, -1), COUNT(mos_block_bytes, -(int64_t)b->size);
+  b->mark = 0;
+  free(b);
+}
 #else
 #define COUNT(what, by) (what += (by))
 #endif
@@ -30,12 +49,18 @@ void *mos_alloc(size_t size) {
   if (!b) mos_stop_memory();
   b->size = size, b->mark = MARK;
   COUNT(mos_blocks, 1), COUNT(mos_blocks_made, 1), COUNT(mos_block_bytes, (int64_t)size);
+#if defined(MOS_THREADS)
+  note_large(&b->head);
+#endif
   return b + 1;
 }
 void mos_free(void *block, size_t size) {
   block_head *b = (block_head *)block - 1;
   if (b->mark != MARK) mos_stop_text("runtime.block", "a block was freed twice, or never made", 0);
   if (b->size != size) mos_stop_text("runtime.block", "a block was freed with another size", 0);
+#if defined(MOS_THREADS)
+  if (!forget_large(&b->head)) mos_stop_text("runtime.block", "a work freed a block that it hasn't made", 0);
+#endif
   b->mark = 0;
   COUNT(mos_blocks, -1), COUNT(mos_block_bytes, -(int64_t)size);
   free(b);
@@ -47,39 +72,80 @@ void *mos_realloc(void *block, size_t old_size, size_t size) {
   mos_free(block, old_size);
   return to;
 }
-#elif !defined(MOS_PLAIN_MALLOC)
+#else
+#if defined(MOS_THREADS)
+static void *large_new(size_t size) {
+  head *h = malloc(sizeof *h + size);
+  if (MOS_UNLIKELY(!h)) mos_stop_memory();
+  note_large(h);
+  return h + 1;
+}
+static void free_head(head *h) { free(h); }
+static void large_free(void *block) {
+  head *h = (head *)block - 1;
+  forget_large(h);
+  free(h);
+}
+static void *large_resized(void *block, size_t size) {
+  head *h = (head *)block - 1;
+  forget_large(h);
+  h = realloc(h, sizeof *h + size);
+  if (MOS_UNLIKELY(!h)) mos_stop_memory();
+  note_large(h);
+  return h + 1;
+}
+#else
+static void *large_new(size_t size) {
+  void *block = malloc(size);
+  if (MOS_UNLIKELY(!block)) mos_stop_memory();
+  return block;
+}
+static void large_free(void *block) { free(block); }
+static void *large_resized(void *block, size_t size) {
+  block = realloc(block, size);
+  if (MOS_UNLIKELY(!block)) mos_stop_memory();
+  return block;
+}
+#endif
+#if !defined(MOS_PLAIN_MALLOC)
 #include "pools.h"
 #else
 #if defined(MOS_THREADS)
 void mos_thread_ends(void) {}
 #endif
-void *mos_alloc(size_t size) {
-  void *block = malloc(size);
-  if (MOS_UNLIKELY(!block)) mos_stop_memory();
-  return block;
-}
+void *mos_alloc(size_t size) { return large_new(size); }
 void *mos_realloc(void *block, size_t old_size, size_t size) {
   MOS_UNUSED(old_size);
-  block = realloc(block, size);
-  if (MOS_UNLIKELY(!block)) mos_stop_memory();
-  return block;
+  return large_resized(block, size);
 }
 void mos_free(void *block, size_t size) {
   MOS_UNUSED(size);
-  free(block);
+  large_free(block);
 }
+#endif
 #endif
 
 void *mos_alloc_aside(size_t size) {
 #if defined(MOS_COUNT_BLOCKS)
   MOS_UNUSED(size);
   return NULL;
-#elif !defined(MOS_PLAIN_MALLOC)
-  return size > LARGEST ? calloc(1, size) : NULL; // small ones are from pools
+#else
+#if !defined(MOS_PLAIN_MALLOC)
+  if (size <= LARGEST) return NULL; // small ones are from pools
+#endif
+#if defined(MOS_THREADS)
+  head *h = calloc(1, sizeof *h + size); // of no work
+  if (h) h->place = SIZE_MAX;
+  return h ? h + 1 : NULL;
 #else
   return calloc(1, size);
 #endif
+#endif
 }
+
+#if defined(MOS_THREADS)
+#include "own.h"
+#endif
 
 // Stopping -----------------------------------------------------------------------------------------------------------
 
@@ -88,14 +154,30 @@ static bool stopping;
 MOS_PER_THREAD jmp_buf *mos_trying;
 #endif
 MOS_PER_THREAD const char *mos_stack_end;
+#if defined(MOS_THREADS)
+void mos_stack_ends(const char *end) { __atomic_store_n(&mos_stack_end, end, __ATOMIC_RELAXED); }
+#else
 void mos_stack_ends(const char *end) { mos_stack_end = end; }
+#endif
 
 #if defined(MOS_THREADS)
 MOS_PER_THREAD bool mos_is_main;
 MOS_PER_THREAD mos_stop_kept *mos_stop_keeps;
 
+void mos_keep_marked(uint32_t *owners) {
+  if (mos_mine) count_lent(mos_mine, owners, 1);
+#if defined(MOS_WRONG_COUNTS) // for the test that has to fail
+  else __atomic_store_n(owners, mos_owners(owners) + 1, __ATOMIC_RELAXED);
+#else
+  else __atomic_fetch_add(owners, 1, __ATOMIC_RELAXED);
+#endif
+}
 bool mos_left_marked(uint32_t *owners) {
   if (mos_owners(owners) == MOS_STATIC) return false;
+  if (mos_mine) {
+    count_lent(mos_mine, owners, -1);
+    return false; // whoever lent it has it still
+  }
 #if defined(MOS_WRONG_COUNTS)
   uint32_t n = mos_owners(owners);
   __atomic_store_n(owners, n - 1, __ATOMIC_RELAXED);
@@ -106,6 +188,12 @@ bool mos_left_marked(uint32_t *owners) {
   // What the others did with it is over before it is freed.
   (void)__atomic_load_n(owners, __ATOMIC_ACQUIRE); // not a fence, which the thread sanitizer doesn't know
   return true;
+}
+
+void mos_leave(void) {
+  mos_trying = NULL; // what is tried is over, too
+  mos_stop_keeps->is_left = true;
+  longjmp(mos_stop_keeps->goal, 1);
 }
 #endif
 
@@ -118,6 +206,9 @@ void mos_start(const mos_app *app) {
 }
 
 void mos_stop(const char *code, const char *message, size_t bytes, mos_at at) {
+#if defined(MOS_THREADS)
+  MOS_LOOK(); // nobody waits for this stop
+#endif
 #if !defined(__wasm__)
   if (mos_trying) longjmp(*mos_trying, 1);
 #endif

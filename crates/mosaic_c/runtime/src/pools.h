@@ -24,6 +24,12 @@ typedef struct MOS_ALIASES rest {
   struct rest *other;
   char *end;
 } rest;
+// All that a thread has.
+typedef struct pool {
+  spare *spares[LARGEST / STEP + 1], *full[LARGEST / STEP + 1];
+  uint32_t counts[LARGEST / STEP + 1];
+  char *chunk, *end;
+} pool;
 _Static_assert(sizeof(batch) <= STEP && sizeof(rest) <= STEP, "blocks are too small");
 static MOS_PER_THREAD uint32_t spare_count[LARGEST / STEP + 1]; // about: never less than there are
 static MOS_PER_THREAD spare *full[LARGEST / STEP + 1];         // a second batch, so that a thread at the border doesn't go to the store each time
@@ -34,56 +40,81 @@ static bool store_is_busy;
 static bool try_store(void) { return !__atomic_test_and_set(&store_is_busy, __ATOMIC_ACQUIRE); }
 static void leave_store(void) { __atomic_clear(&store_is_busy, __ATOMIC_RELEASE); }
 
+// These need the store. It is that of all threads, or that of a work.
+static void give_batch(batch **to, size_t of, spare *all) {
+  if (!all) return;
+  batch *b = (batch *)(void *)all;
+  b->other = to[of];
+  __atomic_store_n(&to[of], b, __ATOMIC_RELAXED); // others look at it without the store
+}
+static void give_rest(rest **to, char *from, char *end) {
+  if (from == end) return;
+  rest *r = (rest *)(void *)from;
+  r->other = *to, r->end = end, *to = r;
+}
+static batch **work_store(void);
+static rest **work_rests(void);
+static void got_batch(size_t of, spare *all);
+static void got_chunk(void);
+
 static MOS_COLD void batch_is_full(size_t of) {
   if (full[of]) {
     if (!try_store()) return; // with the next block that is freed
-    batch *b = (batch *)(void *)full[of];
-    b->other = store[of];
-    __atomic_store_n(&store[of], b, __ATOMIC_RELAXED); // others look at it without the store
+    give_batch(mos_mine ? work_store() : store, of, full[of]);
     leave_store();
   }
   full[of] = spares[of], spares[of] = NULL, spare_count[of] = 0;
 }
 
+static spare *take_batch(batch **from, size_t of) {
+  if (!__atomic_load_n(&from[of], __ATOMIC_RELAXED) || !try_store()) return NULL;
+  batch *b = from[of];
+  if (b) __atomic_store_n(&from[of], b->other, __ATOMIC_RELAXED);
+  leave_store();
+  return (spare *)(void *)b;
+}
 // More free blocks of a size, or null.
 static spare *another_batch(size_t of) {
   spare *s = full[of];
   full[of] = NULL;
-  if (!s && __atomic_load_n(&store[of], __ATOMIC_RELAXED) && try_store()) {
-    batch *b = store[of];
-    if (b) __atomic_store_n(&store[of], b->other, __ATOMIC_RELAXED);
-    leave_store();
-    s = (spare *)(void *)b;
+  if (!s && mos_mine) s = take_batch(work_store(), of);
+  if (!s) {
+    s = take_batch(store, of);
+    if (s && mos_mine) got_batch(of, s);
   }
   spare_count[of] = s ? BATCH : 0;
   return s;
 }
 
-void mos_thread_ends(void) {
+static void give_pool(batch **to, rest **rests_to) {
   while (!try_store()) {} // nobody has it for longer than a few instructions
   for (size_t of = 1; of <= LARGEST / STEP; of++) {
-    spare *mine[2] = {spares[of], full[of]};
-    for (int i = 0; i < 2; i++) {
-      batch *b = (batch *)(void *)mine[i];
-      if (!b) continue;
-      b->other = store[of];
-      __atomic_store_n(&store[of], b, __ATOMIC_RELAXED);
-    }
+    give_batch(to, of, spares[of]), give_batch(to, of, full[of]);
     spares[of] = full[of] = NULL, spare_count[of] = 0;
   }
-  if (chunk != chunk_end) {
-    rest *r = (rest *)(void *)chunk;
-    r->other = rests, r->end = chunk_end, rests = r;
-  }
+  give_rest(rests_to, chunk, chunk_end);
   chunk = chunk_end = NULL;
   leave_store();
 }
+void mos_thread_ends(void) { give_pool(store, &rests); }
 
-static bool take_rest(size_t size) {
+static pool put_aside(void) {
+  pool p = {.chunk = chunk, .end = chunk_end};
+  memcpy(p.spares, spares, sizeof spares), memcpy(p.full, full, sizeof full), memcpy(p.counts, spare_count, sizeof spare_count);
+  memset(spares, 0, sizeof spares), memset(full, 0, sizeof full), memset(spare_count, 0, sizeof spare_count);
+  chunk = chunk_end = NULL;
+  return p;
+}
+static void put_back(const pool *p) {
+  memcpy(spares, p->spares, sizeof spares), memcpy(full, p->full, sizeof full), memcpy(spare_count, p->counts, sizeof spare_count);
+  chunk = p->chunk, chunk_end = p->end;
+}
+
+static bool take_rest(rest **from, size_t size) {
   if (!try_store()) return false;
-  rest *r = rests;
+  rest *r = *from;
   bool fits = r && (size_t)(r->end - (char *)r) >= size;
-  if (fits) rests = r->other, chunk = (char *)r, chunk_end = r->end;
+  if (fits) *from = r->other, chunk = (char *)r, chunk_end = r->end;
   leave_store();
   return fits;
 }
@@ -109,13 +140,21 @@ static MOS_COLD void *from_chunk(size_t size) {
     }
 #if defined(MOS_THREADS)
     chunk = chunk_end = NULL;
-    if (!take_rest(size))
+    if (!(mos_mine && take_rest(work_rests(), size)))
 #endif
     {
-      chunk = malloc(chunk_size);
-      if (!chunk) mos_stop_memory();
-      chunk_end = chunk + chunk_size;
-      if (chunk_size < LARGEST_CHUNK) chunk_size *= 2;
+#if defined(MOS_THREADS)
+      if (!take_rest(&rests, size))
+#endif
+      {
+        chunk = malloc(chunk_size);
+        if (!chunk) mos_stop_memory();
+        chunk_end = chunk + chunk_size;
+        if (chunk_size < LARGEST_CHUNK) chunk_size *= 2;
+      }
+#if defined(MOS_THREADS)
+      if (mos_mine) got_chunk();
+#endif
     }
   }
   void *block = chunk;
@@ -134,9 +173,7 @@ void *mos_alloc(size_t size) {
 #endif
     return s;
   }
-  void *block = malloc(size);
-  if (MOS_UNLIKELY(!block)) mos_stop_memory();
-  return block;
+  return large_new(size);
 }
 
 void mos_free(void *block, size_t size) {
@@ -148,7 +185,7 @@ void mos_free(void *block, size_t size) {
     if (MOS_UNLIKELY(++spare_count[of] >= BATCH)) batch_is_full(of);
 #endif
   } else {
-    free(block);
+    large_free(block);
   }
 }
 
@@ -160,7 +197,5 @@ void *mos_realloc(void *block, size_t old_size, size_t size) {
     mos_free(block, old_size);
     return to;
   }
-  block = realloc(block, size);
-  if (MOS_UNLIKELY(!block)) mos_stop_memory();
-  return block;
+  return large_resized(block, size);
 }
