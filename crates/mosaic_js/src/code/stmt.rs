@@ -97,6 +97,7 @@ impl<'p> Gen<'p> {
                     None => self.bind(pattern, &subject, value.ty),
                     Some(or_else) => {
                         let test = self.test(pattern, &subject, value.ty);
+                        self.own_taken(pattern, value);
                         if let Some(test) = test {
                             let (or_else, ()) = self.apart(|g| g.into(or_else, Dest::Discard));
                             self.out

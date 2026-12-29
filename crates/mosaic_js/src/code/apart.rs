@@ -456,7 +456,6 @@ pub(crate) fn address() -> js::Expr {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::js::Vars;
     use crate::runtime::Parts;
 
     /// Functions of those modules that do need the page.
