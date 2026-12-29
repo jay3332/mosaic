@@ -1,0 +1,180 @@
+//! What is typed into a field for a password is in no answer, wherever the program takes it.
+
+use mosaic_live::{Program, Question};
+
+use super::{ALL, far, stage, tried};
+use crate::stage::{Attempt, Play, Stage, Steps, Subject, Surroundings};
+use crate::why::Updates;
+use crate::{Answer, Workspace};
+
+const WORD: &str = "hunter2";
+
+/// A program that gives a password to everybody it knows.
+const PROGRAM: &str = include_str!("login.mos");
+
+/// Everything that a program says about itself, as others read it.
+fn everything(program: &mut impl Program) -> String {
+    let question = Question {
+        look: Some(ALL),
+        state: Some(String::new()),
+        notes: true,
+        since: Some(0),
+        ..Question::default()
+    };
+    program.ask(&question).unwrap().text().0
+}
+
+/// None of the password is there: neither all of it nor what was typed on the way.
+fn is_clean(what: &str, text: &str) {
+    for part in [WORD, "hunt", "\"hun\"", "\"h\"", "unter2", "2retnuh"] {
+        assert!(!text.contains(part), "{what} has {part}: {text}");
+    }
+}
+
+/// What `mosaic try` says, and all that can be asked after it.
+fn after(actions: &str) -> (String, String) {
+    let steps = Steps::read(actions).unwrap();
+    let answer = tried(PROGRAM, actions);
+    let text = answer.text(Default::default());
+    is_clean("the answer", &text);
+    is_clean("JSON", &answer.json().to_string());
+    let mut far = far(PROGRAM);
+    far.act_all(&steps, true);
+    let mut stage = stage(PROGRAM);
+    stage.session().trace();
+    for told in &steps.all {
+        let _ = stage.session().act(&told.action);
+    }
+    let all = everything(&mut stage);
+    is_clean("the program", &all);
+    is_clean("its tree", &format!("{:?}", stage.tree()));
+    (text, all)
+}
+
+#[test]
+fn a_password_that_is_typed_at_once() {
+    let (text, all) = after("type \"Password\" \"hunter2\"");
+    assert!(text.contains("> type \"Password\" •••\n"), "{text}");
+    assert!(text.contains("form.word: \"\" -> •••"), "{text}");
+    // What isn't secret is told as always.
+    let (other, _) = after("type \"Name\" \"Ada\"");
+    assert!(other.contains("> type \"Name\" \"Ada\"\n"), "{other}");
+    assert!(all.contains("\"secret\""), "{all}");
+}
+
+#[test]
+fn a_password_that_is_typed_key_by_key() {
+    let keys: Vec<String> = WORD.chars().map(|key| format!("press {key}")).collect();
+    let (text, _) = after(&format!("focus \"Password\"; {}", keys.join("; ")));
+    assert_eq!(text.matches("> press •••\n").count(), WORD.len(), "{text}");
+    // Keys that type nothing are told.
+    let (text, _) = after("type \"Password\" \"hunter2\"; press left; press backspace");
+    assert!(
+        text.contains("> press left\n") && text.contains("> press backspace\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_password_that_somebody_looks_at() {
+    let (text, _) = after(
+        "type \"Password\" \"hunter2\"; click button \"Show the password\"; press end; press 3",
+    );
+    assert!(text.contains("> press •••\n"), "{text}");
+}
+
+/// The program keeps it, prints it, asks for it, shows it, and empties the field.
+#[test]
+fn a_password_that_goes_everywhere() {
+    let (text, all) = after("type \"Password\" \"hunter2\"; click button \"Log in\"");
+    assert!(text.contains("\"Welcome, •••!\""), "{text}");
+    assert!(all.contains("logs in with •••"), "{all}");
+    assert!(all.contains("https://example.com/login?word=•••"), "{all}");
+    let (text, _) = after("type \"Password\" \"hunter2\"; press enter; click button \"Tell\"");
+    assert!(text.contains("•••"), "{text}");
+    let (text, _) = after("type \"Password\" \"hunter2\"; click button \"Break\"");
+    assert!(text.contains("no user has •••"), "{text}");
+}
+
+/// Somebody selects it, and types it once more where everybody can see it.
+#[test]
+fn a_password_that_is_selected() {
+    let (text, _) = after(
+        "type \"Password\" \"hunter2\"; click button \"Show the password\"; focus \"Password\"; shortcut a; \
+         press shift+left; type \"Copy\" \"hunter2\"",
+    );
+    assert!(text.contains("> type \"Copy\" •••\n"), "{text}");
+    assert!(text.contains("App.copy: \"\" -> •••"), "{text}");
+}
+
+/// Nobody finds out what it is by asking whether something is it.
+#[test]
+fn waiting_says_nothing_about_a_password() {
+    for guess in ["hunter2", "hunter3", "•••••••", "••••••", "hunt"] {
+        let actions = format!(
+            "type \"Password\" \"hunter2\"; click button \"Tell\"; wait text \"{guess}\" 100ms"
+        );
+        let answer = tried(PROGRAM, &actions);
+        let refused = answer.steps[2].refused.as_deref().unwrap_or_default();
+        assert!(refused.starts_with("nothing says"), "{guess}: {refused}");
+    }
+}
+
+#[test]
+fn a_state_that_gets_a_password() {
+    let (text, _) =
+        after("set App.form {\"name\": \"\", \"word\": \"hunter2\"}; click button \"Tell\"");
+    assert!(text.contains("> set App.form •••\n"), "{text}");
+    let (text, _) = after("set App.said \"hello\"");
+    assert!(text.contains("> set App.said \"hello\"\n"), "{text}");
+}
+
+#[test]
+fn an_action_that_nobody_gets_to() {
+    let steps =
+        Steps::read("click \"Nowhere\"; type \"Password\" \"hunter2\"; type \"Later\" \"hunter2\"");
+    let mut attempt = Attempt::on(stage(PROGRAM));
+    attempt.act_all(&steps.unwrap(), false);
+    let answer = attempt.end();
+    assert_eq!(answer.left, ["type \"Password\" •••", "type \"Later\" •••"]);
+    is_clean("the answer", &answer.text(Default::default()));
+}
+
+/// `mosaic why --updates`, and commands that do something before anybody looks.
+#[test]
+fn other_commands_with_actions() {
+    let mut workspace = Workspace::in_memory("app");
+    workspace.set_modules(&[("a.mos", PROGRAM)]);
+    let subject = Subject::find(&workspace, "App").unwrap();
+    let actions = "type \"Password\" \"hunter2\"; click button \"Log in\"";
+    let steps = Steps::read(actions).unwrap();
+    let updates = Updates::of(&workspace, &subject, &Surroundings::default(), &steps).unwrap();
+    is_clean("why", &updates.text(Default::default()));
+    is_clean("why", &updates.json().to_string());
+    let around = Surroundings {
+        after: actions.to_owned(),
+        ..Surroundings::default()
+    };
+    let mut stage = Stage::of(Play::new(&workspace, &subject, &around).unwrap()).unwrap();
+    is_clean("render", &stage.play().around.describe());
+    is_clean("render", &everything(&mut stage));
+}
+
+/// Another version of the program goes on, and a password from before is still one.
+#[test]
+fn a_password_outlives_an_edit() {
+    let mut stage = stage(PROGRAM);
+    let steps = Steps::read("type \"Password\" \"hunter2\"; click button \"Log in\"").unwrap();
+    for told in &steps.all {
+        stage.session().act(&told.action).unwrap();
+    }
+    let mut workspace = Workspace::in_memory("app");
+    let text = PROGRAM
+        .replace("\"Tell\"", "\"Say\"")
+        .replace("input: .password, ", "");
+    workspace.set_modules(&[("a.mos", &text)]);
+    stage.reload(&workspace).unwrap();
+    let all = everything(&mut stage);
+    assert!(all.contains("Welcome, •••!"), "{all}");
+    is_clean("the program", &all);
+}

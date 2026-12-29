@@ -96,10 +96,6 @@ impl Secrets {
 
     /// A text without passwords.
     pub fn hide<'a>(&self, text: &'a str) -> Cow<'a, str> {
-        // A field that hides its text says how long it is.
-        if !text.is_empty() && text.chars().all(|c| c == '•') {
-            return Cow::Borrowed(HIDDEN);
-        }
         if self.is_empty() || text.is_empty() {
             return Cow::Borrowed(text);
         }
@@ -386,7 +382,6 @@ mod tests {
                 "GET https://a.b/?q=•••&x=1",
             ),
             ("xhunter2x", "x•••x"),
-            ("•••••••", "•••"),
             ("Hunter", "Hunter"),
             ("", ""),
         ] {

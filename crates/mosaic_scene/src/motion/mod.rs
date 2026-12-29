@@ -396,7 +396,7 @@ pub(crate) fn reduced(scene: &mut Scene) {
 }
 
 impl Scene {
-    /// Which views move, or are about to. A caret that blinks and bars that fade aren't among them: nobody waits for those.
+    /// Which views move, or are about to. A caret that blinks and scroll bars that fade aren't among them.
     pub fn in_motion(&self) -> InMotion {
         let mut all = InMotion::default();
         for &ix in &self.motion.active {

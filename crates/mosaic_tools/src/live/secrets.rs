@@ -117,13 +117,14 @@ fn has_field(session: &mut Session, view: NodeId) -> bool {
     session.is_secret(view) || inside.into_iter().any(|view| has_field(session, view))
 }
 
-/// Whether an action has given a state a password. Ask after it was done.
-pub(super) fn sets_secret(session: &Session, action: &Action) -> bool {
-    let Action::Set(_, Given::Json(value)) = action else {
-        return false;
+/// Whether an action has a password in it, whatever it is typed into or set. Ask after it was done.
+pub(super) fn has_secret(session: &Session, action: &Action) -> bool {
+    let text = match action {
+        Action::Type(_, text) => text.clone(),
+        Action::Set(_, Given::Json(value)) => value.to_string(),
+        _ => return false,
     };
-    let value = value.to_string();
-    session.secrets().hide(&value) != value.as_str()
+    session.secrets().hide(&text) != text.as_str()
 }
 
 /// Does something with a session as [`Session::act`] does it, and says also how the action is written for others.
@@ -133,7 +134,7 @@ pub(crate) fn act_aloud(
 ) -> (Result<(), mosaic_interp::Trap>, String) {
     let types = types_secret(session, action);
     let done = session.act(action);
-    let text = match types || sets_secret(session, action) {
+    let text = match types || has_secret(session, action) {
         true => without_text(action),
         false => None,
     };

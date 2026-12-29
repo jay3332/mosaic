@@ -5,6 +5,7 @@ use super::{Attempt, Steps, Tried};
 use crate::stage::{Play, Stage, Subject, Surroundings};
 use crate::{Answer, Workspace};
 
+mod secrets;
 mod wait;
 
 fn stage(text: &str) -> Stage {

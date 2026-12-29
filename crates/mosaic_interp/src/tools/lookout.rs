@@ -9,10 +9,10 @@
 //!
 //! - what moves for ever, like a spinner,
 //! - a timer or a frame in code that never comes to its end, like a clock: `while true { await clock.sleep(1s) }`,
-//! - a timer that is due after the time is over.
+//! - a timer that is due after the time is over, unless its code has come back to it while somebody waited.
 //!
-//! Code that can end is waited for, also if it goes on for long, like `while is_running { … }`. A caret that blinks and bars that fade
-//! are nothing that goes on, and a program that listens for changes of a file isn't busy.
+//! Code that can end is waited for, also if it goes on for long, like `while is_running { … }`. Scroll bars that are about to go away
+//! go on until they are gone. A caret that blinks is nothing that goes on, and a program that listens for changes of a file isn't busy.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -234,7 +234,7 @@ impl Lookout {
             }
         };
         let is_hopeless = match self.is_alone {
-            true => !going.iter().any(|one| one.may_bring(now, self.end)),
+            true => !going.iter().any(Going::may_bring),
             false => {
                 let is_long = |since: f64| now - since >= QUIET;
                 self.gives_up && self.quiet.is_some_and(is_long)
@@ -251,7 +251,8 @@ impl Lookout {
     /// Whether somebody who waits for nothing to go on waits for this.
     fn waits_for(&self, one: &Going, now: f64) -> bool {
         let comes = !(self.is_alone && matches!(one.what, Goes::Answer(_)));
-        comes && !one.is_endless && one.due.is_none_or(|due| now + due <= self.end)
+        let is_soon = one.due.is_none_or(|due| now + due <= self.end);
+        comes && !one.is_endless && (is_soon || one.times > 0)
     }
 
     /// What goes on, and whether code waits for changes outside.
@@ -360,10 +361,9 @@ impl Going {
         !(self.is_endless && matches!(self.what, Goes::Motion(..)))
     }
 
-    /// Whether it can bring something before a time, in a program that never gets an answer.
-    fn may_bring(&self, now: f64, end: f64) -> bool {
-        let is_in_time = self.due.is_none_or(|due| now + due <= end);
-        self.does_something() && is_in_time && !matches!(self.what, Goes::Answer(_))
+    /// Whether it can bring something in a program that never gets an answer.
+    fn may_bring(&self) -> bool {
+        self.does_something() && !matches!(self.what, Goes::Answer(_))
     }
 }
 

@@ -65,6 +65,7 @@ pub(crate) use self::drive::Usual;
 pub(crate) use self::events::FocusWish;
 pub use self::keep::{CellRole, CellState, InstanceState, Lost, Restored, Snapshot};
 pub use self::open::{Awaits, Open};
+pub(crate) use self::secrets::is_secret;
 pub use self::secrets::{HIDDEN, Secrets};
 pub(crate) use self::spent::Counter;
 pub use self::spent::{IsOwn, Spent, Took};

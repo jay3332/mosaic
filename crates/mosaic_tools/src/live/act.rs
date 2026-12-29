@@ -180,7 +180,7 @@ fn try_to(
     };
     *is_secret = secrets::types_secret(session, &action);
     let done = session.act(&action);
-    *is_secret |= secrets::sets_secret(session, &action);
+    *is_secret |= secrets::has_secret(session, &action);
     let Err(trap) = done else {
         return None;
     };

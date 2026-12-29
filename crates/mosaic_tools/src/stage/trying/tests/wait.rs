@@ -24,7 +24,7 @@ component App {
     }
   }
   async func load() {
-    if (await http.get(\"https://example.com/rows\")) is .ok(answer) { rows = answer.status }
+    if let .ok(answer) = await http.get(\"https://example.com/rows\") { rows = answer.status }
   }
 
   Column {
@@ -33,7 +33,7 @@ component App {
     Button(\"Load\", on click => load())
     Text(text)
     Text(\"$left seconds\")
-    if rows is some(number) { Text(\"$number rows\") }
+    if let number = rows { Text(\"$number rows\") }
   }
 }
 ";
@@ -61,7 +61,7 @@ fn last(text: &str, actions: &str) -> String {
 #[test]
 fn a_text_comes_and_goes() {
     let came = last(PROGRAM, "click \"Save\"; wait text \"Saved\"");
-    assert_eq!(came, "\"Saved\" came after 340ms: text \"Saved at 12:40\"");
+    assert_eq!(came, "\"Saved\" came after 340ms: Text \"Saved at 12:40\"");
     let there = last(PROGRAM, "click \"Save\"; wait text \"Saving\"");
     assert_eq!(there, "\"Saving\" is there already");
     let gone = last(PROGRAM, "click \"Save\"; wait gone \"Saving\"");
@@ -100,7 +100,7 @@ fn a_text_that_does_not_come() {
     assert_eq!(
         asked,
         "can't be done: nothing says \"rows\", and nothing goes on that could change it. Nobody answers on a stage \
-         `GET https://example.com/rows` at a.mos:20:17"
+         `GET https://example.com/rows` at a.mos:20:32"
     );
 }
 
@@ -119,7 +119,7 @@ fn nothing_goes_on() {
         steps[1][..2],
         [
             "idle already",
-            "has no answer on a stage: `GET https://example.com/rows` at a.mos:20:17"
+            "has no answer on a stage: `GET https://example.com/rows` at a.mos:20:32"
         ]
     );
 }
@@ -145,8 +145,9 @@ component App {
 ";
     let steps = lines(text, "wait 300ms; wait idle; wait text \"4 seconds\"");
     assert_eq!(steps[1][0], "idle already");
-    assert_eq!(steps[1][1], "never ends: a timer every 1s at a.mos:6:7");
-    assert!(steps[1][2].starts_with("never ends: the motion"));
+    assert_eq!(steps[1][1], "never ends: a timer every 1s at a.mos:6:13");
+    // Nothing moves on a stage, so the spinner isn't named.
+    assert_eq!(steps[1].len(), 2, "{:?}", steps[1]);
     assert_eq!(steps[2][0], "\"4 seconds\" came after 3.7s");
     // What comes later than somebody waits isn't waited for either.
     let text = text
@@ -157,7 +158,7 @@ component App {
         steps[0][..2],
         [
             "idle already",
-            "comes later: a timer of 30s with 30s left at a.mos:6:7"
+            "comes later: a timer of 30s with 30s left at a.mos:6:13"
         ]
     );
 }
