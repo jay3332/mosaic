@@ -38,7 +38,7 @@ export const rangeOf = el => {
 };
 export const isSameRange = (a, b) => a.$start === b.$start && a.$end === b.$end && a.$caret_first === b.$caret_first;
 /** Where a place of the program is in the text on the screen: never behind its end, nor inside of what people see as one character. The end of a range is behind that. */
-export const placeIn = (el, place, isEnd) => {
+export const offsetIn = (el, place, isEnd) => {
   let at = 0;
   for (const g of graphemes(el.value)) {
     const size = sizeIn(el, g);
@@ -49,7 +49,7 @@ export const placeIn = (el, place, isEnd) => {
   return at;
 };
 export const selectIn = (el, start, end, first) => {
-  const from = placeIn(el, start), to = end > start ? placeIn(el, end, true) : from;
+  const from = offsetIn(el, start), to = end > start ? offsetIn(el, end, true) : from;
   el.setSelectionRange(from, to, first && from < to ? 'backward' : 'forward');
 };
 /** Shows the text and the selection of the program. */
