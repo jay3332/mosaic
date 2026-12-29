@@ -106,6 +106,11 @@ impl<'p> Gen<'p> {
                     let on = self.call("onScroll", vec![n, f], node.span);
                     self.once(vec![Stmt::expr(on)]);
                 }
+                if let Some(f) = self.handler_for(&node.handlers, EventId::Pull) {
+                    let n = self.node_var(&host.scroller);
+                    let on = self.call("onPull", vec![n, f], node.span);
+                    self.once(vec![Stmt::expr(on)]);
+                }
             }
             _ => {}
         }

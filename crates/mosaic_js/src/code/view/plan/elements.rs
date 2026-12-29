@@ -4,8 +4,8 @@ use std::collections::HashSet;
 
 use mosaic_abi::{EventId, PropId, Role};
 use mosaic_base::{Idx, IndexVec};
-use mosaic_ir::CompId;
 use mosaic_ir::style::{Layer, Style};
+use mosaic_ir::{Attr, CompId};
 
 use super::super::element::{self, Element};
 use super::{NodeIx, Plan, What};
@@ -58,6 +58,45 @@ impl<'p> Plan<'p> {
         })
     }
 
+    /// Where keys pick something up: grips, and views with `carry` that have none in them. They can have the focus.
+    fn decide_picks(
+        &self,
+        facts: &mut IndexVec<NodeIx, element::Facts>,
+        children: &IndexVec<NodeIx, Vec<NodeIx>>,
+    ) -> IndexVec<NodeIx, u8> {
+        let has_carry = |attrs: &[Attr]| attrs.iter().any(|attr| attr.prop == PropId::Carry);
+        let carries: IndexVec<NodeIx, bool> = (self.nodes.iter())
+            .map(|of| {
+                let mut calls = of.calls.iter().map(|id| &self.uses[*id].usage.outer);
+                has_carry(&of.node.attrs) || calls.any(|attrs| has_carry(attrs))
+            })
+            .collect();
+        let has_grip = |id: NodeIx| {
+            let mut seen = HashSet::new();
+            let mut waiting = children[id].clone();
+            while let Some(id) = waiting.pop() {
+                // One in a layer isn't always there, and what is carried by itself has its own.
+                if facts[id].is_layer || carries[id] || !seen.insert(id) {
+                    continue;
+                }
+                if facts[id].is_grip {
+                    return true;
+                }
+                waiting.extend(children[id].iter().copied());
+            }
+            false
+        };
+        let picks: Vec<bool> = (self.nodes.indices())
+            .map(|id| facts[id].is_grip || carries[id] && !has_grip(id))
+            .collect();
+        (facts.iter_mut().zip(picks))
+            .map(|(facts, picks)| {
+                let is_new = picks && !std::mem::replace(&mut facts.takes_focus, true);
+                u8::from(picks) + u8::from(is_new)
+            })
+            .collect()
+    }
+
     pub(super) fn decide_elements(&mut self) {
         let mut facts = IndexVec::new();
         for (id, of) in self.nodes.iter_enumerated() {
@@ -85,6 +124,7 @@ impl<'p> Plan<'p> {
             .iter()
             .map(|of| self.flat(&of.children))
             .collect();
+        let picks = self.decide_picks(&mut facts, &children);
         // What is anywhere in it.
         let mut has_focus = vec![false; self.nodes.len()];
         let mut has_layer = vec![false; self.nodes.len()];
@@ -160,6 +200,7 @@ impl<'p> Plan<'p> {
         }
         for id in self.nodes.indices() {
             let element = &mut self.nodes[id].element;
+            element.picks = picks[id];
             element.focus_inside = has_focus[id.index()];
             element.has_leaving = (children[id].iter()).any(|child| facts[*child].has_exit);
         }

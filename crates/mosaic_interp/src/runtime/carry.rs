@@ -282,11 +282,10 @@ impl Runtime {
         view: &Rc<NodeView>,
         handler: usize,
     ) -> Result<Option<NodeId>, Trap> {
-        let let_go = self.last_drop.take();
         let Some((_, _, takes)) = view.takers().into_iter().nth(handler) else {
             return Ok(None);
         };
-        let Some(LetGo { key, value }) = let_go else {
+        let Some(LetGo { key, value }) = self.last_drop.take() else {
             return Ok(None);
         };
         let found = self.lists_in(window, view, takes.what, takes.what);
@@ -302,6 +301,8 @@ impl Runtime {
                 return Ok(Some(place.item));
             }
         }
+        // A lazy list may make it only for the next layout, and then the scene asks again.
+        self.last_drop = Some(LetGo { key, value });
         Ok(None)
     }
 

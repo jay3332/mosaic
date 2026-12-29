@@ -92,6 +92,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     t.line(&format!("{name}({var}, {with_nodes});"));
                 }
                 Piece::For(each) => {
+                    self.forget_items(t, each);
                     let kind = if each.lazy { "lazy" } else { "each" };
                     t.line(&format!(
                         "mos_{kind}_remove(&{var}->{}, {with_nodes});",

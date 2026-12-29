@@ -260,11 +260,11 @@ impl<'p> Gen<'p> {
     }
 
     /// The motion of the theme for transitions that don't say their own.
-    fn usual_motion(&mut self, name: &str) -> js::Expr {
-        let token = if name == "_exit" {
-            "motion.exit"
-        } else {
-            "motion.enter"
+    pub(super) fn usual_motion(&mut self, name: &str) -> js::Expr {
+        let token = match name {
+            "_exit" => "motion.exit",
+            "_carry" => "motion.settle",
+            _ => "motion.enter",
         };
         let program = self.program;
         let value = crate::css::named_token(program, token)

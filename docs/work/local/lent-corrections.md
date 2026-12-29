@@ -1,7 +1,7 @@
 # Corrections after reading the lent places
 
-Status: working
-Updated: 2026-12-28 12:00 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: crates/mosaic_syntax/src/parser, crates/mosaic_check/src (binary, finite, types, case_numbers, body), crates/mosaic_ir/src/mono/binary.rs, crates/mosaic_c/src/code/externs/c.rs, spec chapters 4, 6 and 18
 
 On top of `local/lent` (ff2bf4f14). Twelve mistakes were found by reading that branch and running programs with its command. All are corrected here, and so are two places in the C text.
@@ -26,6 +26,8 @@ Written, not compiled yet, except for `mosaic_syntax`:
 In C: the cases of an enum of a header are asked with `_Static_assert` whether they are constants that fit in its type. Before, a variable was accepted, and a number that was too large was cut. A case can be an expression such as `A | B`, which got the cast only for `A`. The size of a type was written as a number that no `int` holds; that can't happen any more after 5.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 - `cargo check -p mosaic_syntax --tests` passes.
 - With the command of `local/lent`, programs for each of the twelve show the mistake. The new tests need a new command.

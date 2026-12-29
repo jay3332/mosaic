@@ -146,6 +146,7 @@ export const insertBlock = (r, b, before) => {
   placeNodes(b, parentOf(r), before);
   // The marker comes after what was found in the page.
   if (adopting._nodes && r._at) r._at = lastOf(b).nextSibling;   //?ADOPT
+  if (adopting._nodes && r._at && r._sure) r._at._forBefore = r;   //?CARRY
   now._at &&= r;                                               //?ORDER
   enter(b);                                                    //?ENTER
 };

@@ -1,7 +1,7 @@
 # The state of the additions, and the small ones that were missing
 
-Status: working
-Updated: 2026-12-28 14:45 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: `docs/design/additions.md`, `crates/mosaic_syntax`, `crates/mosaic_check`, `crates/mosaic_lsp`, `std/core/numbers.mos`, `std/core/input.mos`, `std/ui/fields.mos`, and the specification, guide, skill and tests for these
 
 ## Done
@@ -19,6 +19,8 @@ Paths: `docs/design/additions.md`, `crates/mosaic_syntax`, `crates/mosaic_check`
 - 1: `k.types("n")`, and nothing else of it.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 - Compiled here: only `mosaic_syntax` with its tests. `mosaic_check`, `mosaic_lsp` and the test files of `mosaic_interp` and `mosaic_js` were not compiled, and **no test in Rust has run**. The expected texts of the new cases and goldens were written by hand.
 - The new functions of the library ran in programs of their own with a finished command. The new syntax ran in its long form only.

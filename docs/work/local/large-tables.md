@@ -1,7 +1,7 @@
 # Large tables
 
-Status: working
-Updated: 2026-12-29 01:40 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: `std/ui/lists.mos`, `docs/design/additions.md`, `docs/design/cores.md`, `docs/guide/06-lists.md`, `skills/mosaic/references/components.md` and its copy in `editors/agents`
 
 Entry 2 of [what is still missing](../../design/additions.md#what-is-still-missing). Written and tried in the interpreter. Nothing was compiled, and no browser has shown it.
@@ -20,6 +20,8 @@ Entry 2 of [what is still missing](../../design/additions.md#what-is-still-missi
 A component in a cell loses its state when its row is scrolled far away, as in every lazy column. The documentation of `Table` says so.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). In C, `mosaic_c`, `mosaic_rt` and `mosaic_tui` (Try 52423726002).
 

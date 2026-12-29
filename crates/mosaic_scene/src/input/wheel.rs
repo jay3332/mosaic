@@ -106,6 +106,28 @@ impl Scene {
         from.is_some_and(|from| self.can_scroll_from(ix, from, by))
     }
 
+    /// Whether somebody wants to know that a finger pulls this scroll beyond its start, which moving in this direction does.
+    pub(super) fn can_pull(&self, ix: u32, by: Point) -> bool {
+        let node = &self.nodes[ix];
+        node.listens(EventId::Pull)
+            && by.y < 0.0
+            && node.layout.axis != Axis::Horizontal
+            && node.scroll().is_some_and(|scroll| scroll.offset.y <= 0.0)
+    }
+
+    /// Tells how far a scroll is pulled beyond its start, if somebody wants to know. A finger that was taken away has pulled it by nothing.
+    fn tell_pull(&mut self, ix: u32, counts: bool, let_go: bool) {
+        let node = &self.nodes[ix];
+        if !node.listens(EventId::Pull) {
+            return;
+        }
+        let distance = node
+            .scroll()
+            .filter(|_| counts)
+            .map_or(0.0, |scroll| (-scroll.pull.y).max(0.0));
+        self.raise(ix, EventId::Pull, EventData::Pull { distance, let_go });
+    }
+
     /// The same from where it will be when it doesn't move anymore.
     fn can_go_on(&self, ix: u32, by: Point) -> bool {
         self.can_scroll_from(ix, motion::aim(self, ix), by)
@@ -161,17 +183,26 @@ impl Scene {
         if content.width <= view.width {
             beyond.x = 0.0;
         }
-        if content.height <= view.height {
+        // Whoever wants to know that it is pulled wants that of a short list too, and where nothing else moves.
+        let is_heard = beyond.y < 0.0 && self.nodes[ix].listens(EventId::Pull);
+        if content.height <= view.height && !is_heard {
             beyond.y = 0.0;
         }
+        let was = self.nodes[ix].scroll().map(|scroll| scroll.pull.y);
         self.drop_wish(ix);
         self.set_offset(ix, to);
-        if !self.reduced_motion {
+        if !self.reduced_motion || is_heard {
             let pull = Point {
                 x: pull_for(beyond.x, view.width),
                 y: pull_for(beyond.y, view.height),
             };
             self.set_pull(ix, pull);
+        } else {
+            self.set_pull(ix, Point::default());
+        }
+        let is = self.nodes[ix].scroll().map(|scroll| scroll.pull.y);
+        if was != is {
+            self.tell_pull(ix, true, false);
         }
         beyond
     }
@@ -187,17 +218,21 @@ impl Scene {
         })
     }
 
-    /// The last finger has let go. `velocity` is that of the offset.
-    pub(super) fn let_scroll_go(&mut self, ix: u32, velocity: Point) {
+    /// The last finger has let go, or was taken away. `velocity` is that of the offset.
+    pub(super) fn let_scroll_go(&mut self, ix: u32, velocity: Point, is_cancelled: bool) {
         let Some(scroll) = self.nodes[ix].scroll() else {
             // What is inside a text field goes on in the same way.
             return motion::fling(self, ix, velocity);
         };
+        let is_pulled = scroll.pull.y < 0.0;
         let side = |v: f32, view: f32, content: f32| if content > view { v } else { 0.0 };
         let velocity = Point {
             x: side(velocity.x, scroll.viewport.width, scroll.content.width),
             y: side(velocity.y, scroll.viewport.height, scroll.content.height),
         };
+        if is_pulled {
+            self.tell_pull(ix, !is_cancelled, true);
+        }
         motion::fling(self, ix, velocity);
     }
 

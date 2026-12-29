@@ -56,6 +56,7 @@ const EVENTS: &[(&str, &str)] = &[
     ("disappear", "disappear"),
     ("scroll", "scroll"),
     ("wheel", "wheel"),
+    ("pull", "pull"),
     ("drag", "drag"),
     ("drop", "drop"),
     ("resize", "resize"),

@@ -1,7 +1,7 @@
 # `std.tasks`: the first of several, a limit, and waiting until something holds
 
-Status: working
-Updated: 2026-12-28 08:34 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: std/core/tasks.mos, crates/mosaic_interp/src/{exec/first,task}.rs, crates/mosaic_js/runtime/src/task.js, crates/mosaic_c/runtime/src/task.c, crates/mosaic_check/src/{library,suggest}
 
 Steps 1 to 3 of [async.md 10](../../design/async.md#10-how-it-is-built), on top of `local/bits`.
@@ -15,6 +15,8 @@ Steps 1 to 3 of [async.md 10](../../design/async.md#10-how-it-is-built), on top 
 - Messages for `waitUntil`, `Promise.race`, `withTimeout`, `asyncio`, `debounce`, `AbortController`, `clearTimeout`, `Task<T>` in a state, and `task.abort()`. `within(5s, load(1))` gets a certain fix, `() => load(1)`, where `await` was proposed before.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 The runtime for C: 4,000 random programs with `first` in `first`, and 4,000 with `until`, against models, with five builds of gcc, here. One planted mistake (the newest goes on first) was found. Runs on GitHub aren't finished yet.
 

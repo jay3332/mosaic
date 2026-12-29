@@ -1,6 +1,6 @@
 # Routes of lists, files, redirects and the site
 
-Status: working
+Status: ready
 Updated:
 Paths: `for` around routes in `mosaic_syntax`, `mosaic_check/src/apps/{routes,site}.rs`, `mosaic_check/src/body/view/routes.rs`, `App` in `mosaic_ir`, routes in `mosaic_interp`, `mosaic_c` and `mosaic_js`, `mosaic_tools/src/build/web.rs`, `std/core/{url,services}.mos`
 
@@ -22,6 +22,8 @@ Not there:
 - With step 8: the map of the site, `robots.txt`, 404, the check of links, `Redirect` without a script. With step 12: `route.language`.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 - `cargo check -p mosaic_syntax --tests`: clean. Its goldens for routes were written by hand and haven't run.
 - `python3 spec/check_grammar.py`: no problems. `python3 spec/diagnostics.py`: no code of this step is without a rule or a text.

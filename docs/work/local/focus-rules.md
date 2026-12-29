@@ -1,6 +1,6 @@
 # Rules about the focus
 
-Status: working
+Status: ready
 Updated:
 Paths: crates/mosaic_scene/src/input, crates/mosaic_rt/src/{runtime.rs,services}, crates/mosaic_c/runtime/include, crates/mosaic_js/{src/code/view,runtime/src/focus.js}, crates/mosaic_interp/src/runtime/events.rs, crates/mosaic_check/src/problems/focus.rs
 
@@ -22,5 +22,7 @@ Paths: crates/mosaic_scene/src/input, crates/mosaic_rt/src/{runtime.rs,services}
 Still to do: `blur` of a field that is removed with the focus while the component with the handler stays (169).
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). `crates/mosaic_interp/tests/library/focus.mos` runs in all three. In C, `mosaic_c`, `mosaic_rt` and `mosaic_tui` (Try 52423726002).

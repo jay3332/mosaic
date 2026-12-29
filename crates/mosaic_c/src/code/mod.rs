@@ -854,6 +854,11 @@ impl<'c, 'p> Fun<'c, 'p> {
 
     /// Reads a local.
     pub(crate) fn read_local(&mut self, id: LocalId, e: &Expr) -> Val {
+        if self.vars[id].is_none()
+            && let Some(list) = self.part_as_list(id, self.locals[id].ty)
+        {
+            return list;
+        }
         let var = self.var(id);
         let ty = self.locals[id].ty;
         let fx = Fx {
