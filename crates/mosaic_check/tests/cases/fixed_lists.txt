@@ -216,7 +216,6 @@ func concat(xs: int[2]) -> int[3] = xs.concat([4])
 func zip(xs: int[3], ys: List<int>) -> int[3] = if ys.count > 5 { xs.zip(ys).map((x, y) => x + y) } else { xs }
 func range() -> int[3] = 0..<3
 func range_with_end() -> int[3] = (1..3).map(x => x * 2)
-func letters() -> char[3] = 'a'..'c'
 func kept(b: bool, xs: int[3]) -> int[3] { let ys = if b { xs } else { xs.reversed() }; return ys }
 func first_of(n: int, xs: int[3]) -> int[3] { let ys = match n { case 0 => xs, case _ => List.filled(3, n) }; return ys }
 func any(xs: List<int>, n: int) -> int[3] {
@@ -259,3 +258,52 @@ func on_one_way(xs: int[3], b: bool) -> int[4] { var ys: List<int> = xs; if b { 
 func other(xs: int[3], more: List<int>) -> int[4] { var ys: List<int> = xs; ys.append(more); return ys }
 func some(xs: int[3]) -> int[3] { var ys: List<int> = xs; ys.remove_where(y => y > 2); return ys }
 func field(row: Row) -> int[2] { var r = row; if r.cells.count != 2 { return [1, 2] }; r.cells.push(3); return r.cells }
+
+## a change that is checked later and comes first
+type Below = int where self < 3
+func takes(first: int, xs: int[2]) -> int = xs.count
+func two(xs: int[2]) -> int = xs.count
+func last<T>(a: T, b: T) -> T = b
+func last_of<T>(a: T, b: T, c: T) -> T = c
+func one(xs: int[3], b: bool) -> int {
+  var ys: List<int> = xs
+  return last(if b { ys.pop(); 1 } else { 2 }, takes(ys.remove(at: 0), ys))
+}
+func between(xs: int[3], b: bool) -> int {
+  var ys: List<int> = xs
+  return last_of(ys.remove(at: 0), if b { ys.pop(); 1 } else { 2 }, two(ys))
+}
+func positions(xs: int[3]) -> List<Below> {
+  var ys: List<int> = xs
+  var out: List<Below> = []
+  for (i, _) in ys.concat([ys.remove(at: 0)]).enumerated() { out.push(i) }
+  return out
+}
+
+## counts in a loop that changes the list
+type Filled = List<int> where self.count > 0
+func some(xs: Filled) -> int = xs.count
+func two(xs: int[2]) -> int = xs.count
+func right(xs: List<int>, n: int) -> int {
+  var ys = xs
+  var sum = 0
+  for i in 0..<n {
+    ys.push(i)
+    sum += some(ys)
+    if ys.count == 3 { ys.pop(); sum += two(ys) }
+  }
+  return sum
+}
+func wrong(xs: int[2], n: int) -> int {
+  var ys: List<int> = xs
+  var sum = 0
+  for i in 0..<n {
+    sum += two(ys)
+    ys.push(i)
+  }
+  while ys.count > 0 {
+    ys.pop()
+    sum += some(ys)
+  }
+  return sum
+}

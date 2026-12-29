@@ -15,7 +15,7 @@ pub(crate) const ITEMS: &str = "[,]";
 /// What stands behind it in the name of an operation isn't written in messages.
 pub(crate) const HIDDEN: char = '\0';
 
-/// The operations of `a..<b` and `a..b`, lists of all numbers or characters from the first one on.
+/// The operations of `a..<b` and `a..b`, lists of all numbers from the first one on.
 pub(crate) const RANGE: &str = "[..<]";
 pub(crate) const RANGE_WITH_END: &str = "[..]";
 
@@ -305,6 +305,8 @@ pub struct Terms {
     results: HashSet<Term>,
     /// The counts of lists that were asked for.
     counts: HashMap<Term, Term>,
+    /// For the numbers of facts about counts, that of the fact each was worked out from.
+    origins: HashMap<u32, u32>,
     facts: u32,
 }
 
@@ -878,6 +880,16 @@ impl Terms {
             open.pop();
         }
         roots.iter().map(|root| done[root]).collect()
+    }
+
+    /// The fact with the number `fact` was worked out from another one.
+    pub(super) fn comes_from(&mut self, fact: u32, from: u32) {
+        self.origins.insert(fact, from);
+    }
+
+    /// The number of the fact that another one was worked out from.
+    pub(super) fn origin(&self, fact: u32) -> Option<u32> {
+        self.origins.get(&fact).copied()
     }
 
     /// A number for a new fact.

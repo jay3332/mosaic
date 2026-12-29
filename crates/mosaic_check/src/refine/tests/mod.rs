@@ -255,7 +255,7 @@ fn a_list_that_changes_keeps_what_is_known_about_its_count() {
             Some(terms.count_and(count, more))
         });
         if let Some(grown) = grown {
-            facts.assume(terms, grown);
+            facts.assume_count(terms, grown);
         }
     };
     // Nothing is known, and an item that changes says nothing new.

@@ -30,6 +30,30 @@ struct Fact {
     /// Facts are numbered as they are found, so the ones that two branches share are recognized.
     number: u32,
     known: Known,
+    moved: Option<Moved>,
+}
+
+/// A fact says what the count of a list is after a change, or was before it, and not what a condition or an assignment says.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Moved {
+    /// The number of the fact that it was worked out from. If that doesn't hold, neither does this one.
+    from: Option<u32>,
+}
+
+/// What the count of a list is after a change, for [`Facts::assume_count`].
+#[derive(Clone, Copy, Debug)]
+pub struct NewCount {
+    condition: Term,
+    moved: Moved,
+}
+
+/// Why a fact from before some code doesn't hold there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ended {
+    /// The code runs again after what it changes itself.
+    InLoop,
+    /// Something was checked later that runs before the code.
+    Before,
 }
 
 /// The facts at a place in the program, which is the environment of the rules in chapter 4 of the specification.
@@ -98,7 +122,7 @@ impl Facts {
     }
 
     /// The list at `part` changes, so everything about it ends, but not what its count is after that: `grow` gives the new one for the old one,
-    /// or nothing if nobody knows. `list` is the path to it. Gives the condition that says so, for [`Facts::assume`] when the change is
+    /// or nothing if nobody knows. `list` is the path to it. Gives what says so, for [`Facts::assume_count`] when the change is
     /// done. If the list only keeps its count, which `grows` says, there is one only if something is known about it.
     pub fn resize(
         &mut self,
@@ -107,8 +131,8 @@ impl Facts {
         part: &Part,
         grows: bool,
         grow: impl FnOnce(&mut Terms, Term) -> Option<Term>,
-    ) -> Option<Term> {
-        let (was, is_known) = self.count_before(terms, list, part);
+    ) -> Option<NewCount> {
+        let (was, is_known, moved) = self.count_before(terms, list, part);
         if !is_known && !grows {
             self.forget(terms, part);
             return None;
@@ -119,12 +143,24 @@ impl Facts {
         let grown = grown.map(|count| terms.replace(&[count], &HashMap::from([(own, was)]))[0]);
         self.forget(terms, part);
         let count = grown.filter(|c| !terms.is_about(*c, std::slice::from_ref(part), false))?;
-        Some(terms.compare(Compare::Eq, own, count))
+        let condition = terms.compare(Compare::Eq, own, count);
+        Some(NewCount { condition, moved })
+    }
+
+    /// The change that [`Facts::resize`] was told about is done.
+    pub fn assume_count(&mut self, terms: &mut Terms, count: NewCount) {
+        let NewCount { condition, moved } = count;
+        if !matches!(terms.node(condition), Node::Bool(true)) {
+            self.add_moved(terms, Known::True(condition), Some(moved));
+        }
     }
 
     /// What the count of a list is that is about to change, written without the list. What is known about it goes on with that.
-    /// Says too whether something is.
-    fn count_before(&mut self, terms: &mut Terms, list: Term, part: &Part) -> (Term, bool) {
+    /// Says too whether something is, and what that comes from.
+    fn count_before(&mut self, terms: &mut Terms, list: Term, part: &Part) -> (Term, bool, Moved) {
+        let origin = |fact: &Fact| Moved {
+            from: Some(fact.number),
+        };
         // So many conditions about the count of one list aren't worth it.
         const MOST: usize = 16;
         let part = std::slice::from_ref(part);
@@ -143,27 +179,29 @@ impl Facts {
                 continue;
             }
             return match fact.known {
-                Known::Same(..) => (terms.count(count), true),
-                Known::True(_) => (count, true),
+                Known::Same(..) => (terms.count(count), true, origin(fact)),
+                Known::True(_) => (count, true, origin(fact)),
             };
         }
         // Another list, which has as many items as this one had.
         let old = terms.fresh(Kind::Other, None);
         let was = terms.count(old);
         let conditions = self.list.iter().rev().filter_map(|fact| match fact.known {
-            Known::True(condition) if terms.within([condition]).contains(&own) => Some(condition),
+            Known::True(condition) if terms.within([condition]).contains(&own) => {
+                Some((condition, origin(fact)))
+            }
             _ => None,
         });
-        let conditions: Vec<Term> = conditions.take(MOST).collect();
+        let conditions: Vec<(Term, Moved)> = conditions.take(MOST).collect();
         let mut is_known = false;
-        for condition in conditions {
+        for (condition, moved) in conditions {
             let about_old = terms.replace(&[condition], &HashMap::from([(own, was)]))[0];
             if !terms.is_about(about_old, part, false) {
-                self.assume(terms, about_old);
+                self.add_moved(terms, Known::True(about_old), Some(moved));
                 is_known = true;
             }
         }
-        (was, is_known)
+        (was, is_known, Moved { from: None })
     }
 
     /// Two names stand for the same value, and what is known about each of them stays. `value` is a variable of function number `function`. If
@@ -174,7 +212,11 @@ impl Facts {
             if self.later != usize::MAX {
                 let number = terms.next_fact();
                 let known = Known::Same(place, value);
-                self.before.push(Fact { number, known });
+                self.before.push(Fact {
+                    number,
+                    known,
+                    moved: None,
+                });
             }
             return;
         }
@@ -206,26 +248,46 @@ impl Facts {
         self.later = function;
     }
 
-    /// Ends the facts that `old` has too and that are about one of these parts, or about a state if `states`. Gives the name in the
-    /// first one that has changed.
+    /// Ends the facts that `old` has too and that are about one of these parts, or about a state if `states`, with the counts that were worked
+    /// out from them. Gives the name in the first one that has changed.
     pub fn end_old(
         &mut self,
         terms: &Terms,
         old: &Facts,
         changed: &[Part],
         states: bool,
+        why: Ended,
     ) -> Option<Term> {
         let mut gone = None;
+        let changed_in = |known: Known| match known {
+            Known::True(condition) => terms.changed_in(condition, changed, states),
+            Known::Same(place, value) => terms
+                .changed_in(place, changed, states)
+                .or_else(|| terms.changed_in(value, changed, states)),
+        };
+        let find_old = |number: u32| {
+            let at = old.list.binary_search_by_key(&number, |f| f.number);
+            at.ok().map(|at| &old.list[at])
+        };
         self.list.retain(|fact| {
-            let is_old = old.list.binary_search_by_key(&fact.number, |f| f.number);
-            if is_old.is_err() {
-                return true;
-            }
-            let ended = match fact.known {
-                Known::True(condition) => terms.changed_in(condition, changed, states),
-                Known::Same(place, value) => terms
-                    .changed_in(place, changed, states)
-                    .or_else(|| terms.changed_in(value, changed, states)),
+            let ended = match (find_old(fact.number), fact.moved) {
+                (Some(_), _) => changed_in(fact.known),
+                (None, None) => None,
+                (None, Some(moved)) => {
+                    // Several changes one after the other each come from the one before.
+                    let mut from = moved.from;
+                    let from = loop {
+                        let Some(number) = from else { break None };
+                        if let Some(fact) = find_old(number) {
+                            break Some(fact);
+                        }
+                        from = terms.origin(number);
+                    };
+                    let ended = from.and_then(|from| changed_in(from.known));
+                    // A loop changes the list like this each time. In front of the code, nobody knows which of two changes comes first.
+                    let is_open = why == Ended::Before;
+                    ended.or_else(|| is_open.then(|| changed_in(fact.known)).flatten())
+                }
             };
             gone = gone.or(ended);
             ended.is_none()
@@ -371,7 +433,18 @@ impl Facts {
     }
 
     fn add(&mut self, terms: &mut Terms, known: Known) {
+        self.add_moved(terms, known, None);
+    }
+
+    fn add_moved(&mut self, terms: &mut Terms, known: Known, moved: Option<Moved>) {
         let number = terms.next_fact();
-        self.list.push(Fact { number, known });
+        if let Some(from) = moved.and_then(|moved| moved.from) {
+            terms.comes_from(number, from);
+        }
+        self.list.push(Fact {
+            number,
+            known,
+            moved,
+        });
     }
 }

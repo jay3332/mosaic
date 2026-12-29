@@ -954,8 +954,8 @@ What is true for another reason, for example by a product of two variables or th
   - of `xs.map(f)`, `xs.reversed()`, `xs.sorted()`, `xs.sorted(by: f)` and `xs.enumerated()`, `xs.count`,
   - of `xs.concat(ys)`, the sum of both; of `xs.zip(ys)`, the lesser one,
   - of `xs[a..<b]`, `b - a`; of `xs.take(n)`, `xs.drop(n)` and `xs.slice(a, b)`, what is left between the positions after they are moved into 0 to `xs.count`,
-  - of `a..<b`, `max(b - a, 0)`, and of `a..b` one more before the `max`, for characters and integers with at most 32 bits,
-  - of an `if` or `match`, that of the branch that is chosen.
+  - of `a..<b`, `max(b - a, 0)`, and of `a..b` one more before the `max`, for integers with at most 32 bits,
+  - of an `if` with an `else`, and of a `match` with at most 8 arms and no guard, that of the branch that is chosen. If a branch always leaves, nothing is known.
   Counts are added and subtracted here without stopping.
 - After a change in its place, the `count` of a list is known from what was known about it before: it is the same after `xs[i] = e`, after a change of a part of `xs[i]`, after `xs[a..<b] = ys` and after `xs.swap(i, j)`, one more after `push` and `insert`, one less after `remove(at: i)`, one less but not below 0 after `pop`, and `ys.count` more after `append(ys)` and `insert_all(ys, at: i)`. After every other mutating function, and at the start of a loop that changes the list, nothing is known about it.
 - In a place, `xs[i] = e`, `xs[i] += e` and changes of a part of `xs[i]` are allowed, and so is `xs.swap(i, j)`, although `xs` has a refinement type: they keep the count. This holds for `T[n]` itself, and not for a type that has another condition on top of it.

@@ -18,8 +18,8 @@ use crate::comps::{Change, InstanceKind};
 use crate::consts::PendingProof;
 use crate::hash::Map;
 use crate::refine::{
-    Around, Compare, Facts, Kind, Misfit, Number, Part, Range, Stability, Term, Terms, Verdict,
-    fits,
+    Around, Compare, Facts, Kind, Misfit, NewCount, Number, Part, Range, Stability, Term, Terms,
+    Verdict, fits,
 };
 
 /// The facts at the place that is being checked.
@@ -339,7 +339,8 @@ impl<'a> Body<'_, 'a> {
                 let [list] = &args[..] else {
                     return;
                 };
-                let list = self.reader().term(list);
+                // Making the list can change what it was made of.
+                let list = self.value_term(list);
                 let count = self.c.terms.count(list);
                 (*var, self.c.terms.int(0), count, Compare::Lt)
             }
@@ -376,15 +377,15 @@ impl<'a> Body<'_, 'a> {
             }
             _ => {
                 if let Some(same) = self.item_changes(place) {
-                    self.flow.facts.assume(&mut self.c.terms, same);
+                    self.flow.facts.assume_count(&mut self.c.terms, same);
                 }
             }
         }
     }
 
     /// A place that isn't a whole variable gets a value that nothing is known about. If it is in an item of a list, that list keeps its count:
-    /// gives the condition that says so.
-    fn item_changes(&mut self, place: &Place) -> Option<Term> {
+    /// gives what says so.
+    fn item_changes(&mut self, place: &Place) -> Option<NewCount> {
         let part = self.part_at(place)?;
         let fields = place.path.iter();
         let fields = fields.take_while(|step| matches!(step, PlaceStep::Field(_)));
@@ -476,7 +477,7 @@ impl<'a> Body<'_, 'a> {
         let (terms, grows) = (&mut self.c.terms, more != 0 || is_added);
         let facts = &mut self.flow.facts;
         if let Some(same) = facts.resize(terms, list, &part, grows, grow) {
-            facts.assume(terms, same);
+            facts.assume_count(terms, same);
         }
     }
 
@@ -500,7 +501,7 @@ impl<'a> Body<'_, 'a> {
         let same = self.item_changes(place);
         self.flow.facts.set(&mut self.c.terms, target, value);
         if let Some(same) = same {
-            self.flow.facts.assume(&mut self.c.terms, same);
+            self.flow.facts.assume_count(&mut self.c.terms, same);
         }
     }
 

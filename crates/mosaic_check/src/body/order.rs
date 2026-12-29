@@ -11,7 +11,7 @@ use mosaic_ir::{Conversion, Expr, ExprKind, RefinedId};
 use super::Body;
 use super::changes::Changes;
 use super::proof::only_in_first_round;
-use crate::refine::{Facts, Term, fits};
+use crate::refine::{Ended, Facts, Term, fits};
 
 /// A value that was shown to be one of a refinement type.
 pub(super) struct Proved {
@@ -27,13 +27,6 @@ pub(super) struct Proved {
 pub(super) struct Begin {
     facts: Facts,
     proved: usize,
-}
-
-/// Why a fact doesn't hold where it was used.
-#[derive(Clone, Copy)]
-enum Ended {
-    InLoop,
-    Before,
 }
 
 /// Parts of an expression, which run one after the other as they are written, whatever the order in which they are checked.
@@ -168,7 +161,10 @@ impl Body<'_, '_> {
         for i in which {
             let proved = &mut self.flow.proved[i];
             let terms = &mut self.c.terms;
-            let Some(gone) = proved.facts.end_old(terms, old, &changed, changes.states) else {
+            let gone = proved
+                .facts
+                .end_old(terms, old, &changed, changes.states, why);
+            let Some(gone) = gone else {
                 continue;
             };
             let (id, span) = (proved.id, proved.span);

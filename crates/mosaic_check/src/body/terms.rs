@@ -482,7 +482,6 @@ impl Reader<'_, '_> {
         // The distance of two of them always fits into the numbers that counts are added in.
         let is_small = match self.c.kind_of(start.ty) {
             Kind::Int(int) => int.range().0 >= -(1 << 32) && int.range().1 <= 1 << 32,
-            Kind::Char => true,
             _ => false,
         };
         if !items.is_empty() || !is(value, out) || !adds_each || !is_small {
