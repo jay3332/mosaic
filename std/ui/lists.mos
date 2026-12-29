@@ -2580,7 +2580,7 @@ component Mails {
 }
 
 component Debt {
-  property room: px
+  property room: px = 260px
   RowGroup(width: room) {
     ListRow(title: "Milk and bread", text: "For Ana and Ben") {
       Text("€99,999.99", id: "sum", font: font.title.numeric)
