@@ -55,6 +55,8 @@ pub(crate) struct Place<'p> {
     /// The scope of the place where it is shown.
     scope: usize,
     cells: Vec<(Id, CellId)>,
+    /// The code of its `let`s that handlers or lambdas name.
+    lets: Vec<usize>,
     contents: Vec<Content>,
     is_gone: bool,
     /// Only for instances.
@@ -221,6 +223,8 @@ pub struct Screen<'p> {
     pub(crate) ending: Vec<(PlaceId, Vec<usize>)>,
     /// Instances and nodes that wait for their first layout.
     pub(crate) fresh: Vec<Content>,
+    /// See [`names_in_functions`](views::names_in_functions).
+    pub(crate) named: std::cell::OnceCell<std::collections::BTreeSet<Id>>,
     /// The time of the clock of the test.
     pub(crate) time: f64,
 }

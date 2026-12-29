@@ -20,6 +20,7 @@ views from first to last, each completely before the next; (6) `watch`es remembe
 **Ending** what was removed. This waits until the views are up to date. What was removed first ends first, and in it, contents last to first and before the thing itself: for each instance its tasks are cancelled, newest first, then `disappear` is sent for its nodes that handle it, then `defer`s of a finished `mount` run.
 
 So **no code that can change a cell runs while views are updated**. A block shows what its condition says, from its first view to its last, and a proof such as `if left < 10 { Few(left: left) }` holds for all of it.
+It also holds for the handlers of the block: in `if left < 10 { let few: Small = left; Button(on click => { left = 100; need(few) }) }`, `few` is still what the views were updated with last. The `let`s of a block that is gone keep their last values.
 
 ## 2 Cells
 
@@ -27,7 +28,8 @@ So **no code that can change a cell runs while views are updated**. A block show
 |---|---|
 | `Prop` | set by the parent when it updates |
 | `State` | written by functions of the instance |
-| `Computed`, `Let` | computed when read and stale. A change is passed on only when the new value differs |
+| `Computed` | computed when read and stale. A change is passed on only when the new value differs |
+| `Let` | If a handler or lambda names it (`Component::kept`): set when its block instance is made, and when views are updated, before the views of the block. Functions read this value without looking whether it is out of date. Any other is only read by views, and is like `Computed` |
 | `Async` | `loading`, then `failed` or `ready`. Runs again when a cell in `call.deps` has a different value than when the last run started, or on `reload()`. The old run is cancelled and the cell is `loading` again; `LastValue` keeps the last ready value |
 | `Context`, `Service` | follows the provider's cell |
 | `Item`, `Bound`, `SlotParam` | set by whoever makes or updates the block instance |

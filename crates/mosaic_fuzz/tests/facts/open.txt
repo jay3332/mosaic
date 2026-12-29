@@ -2,19 +2,3 @@ What the checker still gets wrong about refinement types: it accepts these progr
 type. The numbers are those of docs/work/findings, where 9-10.3 stands in chapter-9-10.md. A `-` is for what was
 found later. Behind it stands the way in which random programs come upon it, as in `Ways` of src/facts/mod.rs. Whoever corrects one takes
 out its programs, and with the last program of a way the random programs of tests/facts.rs have that way too.
-
-=== - view_names
-type Small = int where self < 10
-component App {
-  state left = 5
-  state said = 0
-  Column {
-    if left < 10 {
-      let few: Small = left
-      Button(on click => { left = 100; said = few }) { "Refill" }
-    }
-    Text("$said")
-  }
-}
-test "0" { (render App()).find(.button, "Refill").click() }
-

@@ -52,6 +52,8 @@ pub enum FuncValue {
         types: Vec<(Id, Type)>,
         /// The component or service around it.
         this: Option<usize>,
+        /// The block of a view around it. Its names aren't captured: they are cells.
+        block: Option<usize>,
     },
     /// A function of the module, or of a component with its instance.
     Named(usize, Option<usize>),
