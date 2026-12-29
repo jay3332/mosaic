@@ -169,7 +169,7 @@ fn sets_out_of_json() {
     );
 }
 
-/// `T.from(x)` stops the program when the condition of `T` does. Only for values from outside, the condition isn't true then.
+/// Where the condition of a type stops, it isn't true.
 #[test]
 fn conditions_that_stop() {
     let ran = same(
@@ -177,14 +177,11 @@ fn conditions_that_stop() {
         type Half = int where 100 / self > 2
         func half(n: int) -> Half? = Half.from(n)
         func some() -> List<Half?> = [half(1), half(80), half(-5)]
-        func stops() -> List<Half?> = [half(1), half(0)]
+        func zero() -> List<Half?> = [half(1), half(0)]
         func outside() -> string = match json.decode<List<Half>>("[1, 0]") { case ok(_) => "all"  case error(e) => "${e.path}: ${e.message}" }
     "#,
     );
-    let codes: Vec<bool> = (ran.iter())
-        .map(|ran| matches!(&ran.end, End::Stop { code, .. } if code == "int.divide_by_zero"))
-        .collect();
-    assert_eq!(codes, [false, true, false]);
+    assert!(ran.iter().all(|ran| matches!(ran.end, End::Value(_))));
 }
 
 /// A stop says the same as the interpreter, and names the same line.
@@ -225,10 +222,18 @@ func five() {
         .collect();
     let right = [
         ("program.panic", 3, "no 3"),
-        ("list.index", 5, "2 is outside of a list with 2 items"),
+        (
+            "list.index",
+            5,
+            "position 2 is outside of a list with 2 items",
+        ),
         ("int.divide_by_zero", 6, "division by 0"),
         ("int.overflow", 13, "the result is too large for its type"),
-        ("list.index", 19, "7 is outside of a list with 2 items"),
+        (
+            "list.index",
+            19,
+            "position 7 is outside of a list with 2 items",
+        ),
     ];
     assert_eq!(
         lines,

@@ -259,6 +259,7 @@ impl<'p> Fun<'_, 'p> {
     /// A value that isn't a part of a local, so that it stays when the local changes.
     pub fn apart(&mut self, val: Val, ty: TyId, id: LocalId) -> Val {
         let is_part = val.root == Some(id) && !matches!(val.own, Own::Has(_));
+        self.keep_captures(val, |_, root| root == id);
         if is_part { self.hold(val, ty) } else { val }
     }
 

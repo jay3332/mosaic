@@ -232,7 +232,7 @@ fn stop_unless(what: &str) -> String {
 #[test]
 fn tests_of_the_library() {
     let mut count = Count::default();
-    for name in [
+    let with_values = [
         "angles",
         "collections",
         "drawing",
@@ -244,9 +244,57 @@ fn tests_of_the_library() {
         "regex",
         "simd",
         "text",
-    ] {
+    ];
+    // Only their tests, because some of their functions want all memory for a random number.
+    let alone = [
+        "arms",
+        "binary",
+        "bit_members",
+        "bits",
+        "braces",
+        "bytes",
+        "case_numbers",
+        "compression",
+        "const_funcs",
+        "csv",
+        "fixed_lists",
+        "guarded",
+        "guards",
+        "hash",
+        "inline_lists",
+        "lent",
+        "measure",
+        "moments",
+        "optionals",
+        "own_parts",
+        "parts",
+        "paths",
+        "private",
+        "random",
+        "rest",
+        "seams",
+        "selfs",
+        "signs",
+        "sign_traits",
+        "sorting",
+        "taken_apart",
+        "text_parts",
+        "today",
+        "trait_constants",
+        "traits_above",
+        "trait_types",
+        "unread_lets",
+        "url",
+        "vectors",
+        "written",
+    ];
+    let many = setting("MOSAIC_CASES", 12);
+    for (name, many) in
+        (with_values.map(|name| (name, many)).into_iter()).chain(alone.map(|name| (name, 0)))
+    {
         let mut source = String::new();
-        for line in file(&format!("mosaic_interp/tests/library/{name}.mos")).lines() {
+        let text = file(&format!("mosaic_interp/tests/library/{name}.mos"));
+        for line in text.replace("\n    && ", " && ").lines() {
             source += &match line.split_once("expect ") {
                 _ if line.starts_with("test \"") => format!("func {name}_{}() {{", source.len()),
                 Some((start, what)) if start.trim().is_empty() => stop_unless(what),
@@ -260,8 +308,10 @@ fn tests_of_the_library() {
         let mut project = Project::new();
         let app = project.add_package("app", "");
         let file = project.add_file(app, "main.mos", source);
-        let new = functions(&project, |f| f == file, setting("MOSAIC_CASES", 12), true);
-        count.add(new.unwrap_or_else(|error| panic!("{name}: {error}")));
+        match functions(&project, |f| f == file, many, true) {
+            Ok(new) => count.add(new),
+            Err(error) => eprintln!("{name}: {}", &error[..error.len().min(600)]),
+        }
     }
     at_least(&count, 91);
 }

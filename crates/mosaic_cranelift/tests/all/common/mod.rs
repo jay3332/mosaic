@@ -44,13 +44,7 @@ pub struct Ran {
 }
 
 /// Stops that the core in C describes with other words than the interpreter. This list only gets shorter.
-const OTHER_WORDS: [&str; 5] = [
-    "float.digits",
-    "float.to_int",
-    "int.divide_by_zero",
-    "int.shift",
-    "list.index",
-];
+const OTHER_WORDS: [&str; 1] = ["int.divide_by_zero"];
 
 impl Ran {
     /// Whether machine code did the same as the interpreter: the value, what was printed, and the code, line and message of a stop.

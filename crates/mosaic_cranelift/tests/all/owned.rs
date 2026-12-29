@@ -296,7 +296,7 @@ impl Maker {
                 )
             }
             8 => format!(
-                "{} = wrapping_add({}, {})",
+                "{} = ({}).wrapping_add({})",
                 self.place('n'),
                 self.expr('n', d),
                 self.expr('n', d)

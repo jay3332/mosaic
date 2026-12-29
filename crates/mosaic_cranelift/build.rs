@@ -13,6 +13,7 @@ const REAL: &[&str] = &[
     "mos_unicode_upper",
     "mos_unicode_lower",
     "mos_unicode_graphemes",
+    "mos_unicode_cells",
     "mos_unicode_is_letter",
     "mos_oklch",
     "mos_color_lightness",

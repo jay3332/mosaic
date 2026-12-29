@@ -206,11 +206,15 @@ impl<'p> Fun<'_, 'p> {
         self.store(Num::I32, place, Arg::Int(1));
         self.store(Num::Ptr, place.plus(8), kind);
         self.store(Num::Ptr, place.plus(16), code);
+        let mut borrowed = Vec::new();
         for ((ty, at), val) in self.low.captures(func).0.into_iter().zip(vals) {
             let to = place.plus(at);
+            if !keeps && val.root.is_some() && val.own == Own::Lent {
+                borrowed.push((val, ty));
+            }
             match (keeps, val.at) {
                 (true, _) => self.put(to, val, ty),
-                // It is only called until this operation is done, and nothing that it borrows changes before that.
+                // It is only called until this operation is done. What it borrows can change before that, see `keep_captures`.
                 (false, At::Num(arg)) => {
                     let num = self.low.types.num(ty).expect("a number");
                     self.store(num, to, arg);
@@ -222,10 +226,28 @@ impl<'p> Fun<'_, 'p> {
             }
         }
         if !keeps {
+            self.borrowed.insert(piece, borrowed);
             return Ok(Val::num(Arg::Var(piece)));
         }
         let call = Self::core(Core::mosc_fn_new, vec![Arg::Var(piece)]);
         let value = self.owned(e.ty, Op::Call(call));
         Ok(self.fresh(value))
+    }
+
+    /// Gives a second owner to what a function value on the stack borrows from locals that change while it is used. Otherwise a list would be
+    /// changed in place, and the function would see that, though it has the values from before.
+    pub fn keep_captures(&mut self, val: Val, changes: impl Fn(&Self, LocalId) -> bool) {
+        let At::Num(Arg::Var(piece)) = val.at else {
+            return;
+        };
+        let Some(borrowed) = self.borrowed.remove(&piece) else {
+            return;
+        };
+        let (change, stay): (Vec<_>, Vec<_>) = (borrowed.into_iter())
+            .partition(|(val, _)| val.root.is_some_and(|root| changes(self, root)));
+        self.borrowed.insert(piece, stay);
+        for (val, ty) in change {
+            self.hold(val, ty);
+        }
     }
 }

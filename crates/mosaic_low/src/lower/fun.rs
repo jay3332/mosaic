@@ -143,6 +143,8 @@ pub(super) struct Fun<'l, 'p> {
     learned: HashSet<LocalId>,
     /// Pieces of the stack that nobody uses.
     unused: HashMap<(LayoutId, u32, bool), Vec<VarId>>,
+    /// What function values on the stack borrow from locals: the piece with the value, and its captures.
+    pub borrowed: HashMap<VarId, Vec<(Val, TyId)>>,
     /// The type of the result, and where it goes if it is no number.
     pub result: Option<(TyId, Option<Place>)>,
 }
@@ -172,6 +174,7 @@ impl<'l, 'p> Fun<'l, 'p> {
             stays,
             learned: HashSet::new(),
             unused: HashMap::new(),
+            borrowed: HashMap::new(),
             result: None,
         }
     }

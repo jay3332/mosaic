@@ -194,11 +194,12 @@ impl<'p> Fun<'_, 'p> {
                 vals.push(val);
                 continue;
             }
-            let is_changed = val.root.is_some_and(|root| {
-                parts[i + 1..]
-                    .iter()
-                    .any(|(later, _)| !is_simple(later) && self.changes(later).local(root))
-            });
+            let changes = |f: &Self, root| {
+                (parts[i + 1..].iter())
+                    .any(|(later, _)| !is_simple(later) && f.changes(later).local(root))
+            };
+            self.keep_captures(val, changes);
+            let is_changed = val.root.is_some_and(|root| changes(self, root));
             vals.push(if is_changed {
                 self.hold(val, e.ty)
             } else {
