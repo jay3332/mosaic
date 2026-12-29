@@ -81,7 +81,7 @@ Text with braces holds strings and `Span`s, which have a color, a font, a link o
 component Found {
   Text {
     "The "
-    Span("dispossessed", background: color.selection, radius: 2px)
+    Span("dispossessed", background: color.selection, radius: radius.xs)
     " return, says "
     Span("Le Guin", font: font.body.semibold)
     "."

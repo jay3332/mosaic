@@ -212,3 +212,6 @@ func badge(text: string, tint: Color = accent) -> View = Box(background: tint) {
 const a = -(-2147483647 - 1)
 const b = (-2147483648).abs()
 const c: int8 = -(-127 - 1)
+>> const.stops 1:11 `-(-2147483647 - 1)`: the constant `a` can't be computed, because a result doesn't fit in its type
+>> const.stops 2:11 `(-2147483648).abs()`: the constant `b` can't be computed, because a result doesn't fit in its type
+>> const.stops 3:17 `-(-127 - 1)`: the constant `c` can't be computed, because a result doesn't fit in its type

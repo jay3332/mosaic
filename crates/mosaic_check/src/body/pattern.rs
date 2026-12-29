@@ -377,13 +377,24 @@ impl<'a> Body<'_, 'a> {
         if matches!(names.role, Role::Bind(_)) || self.enum_case(ty, name.name).is_some() {
             return None;
         }
-        let message = format!("`{}` is written `{value}`", name.name);
-        self.report(Diagnostic::error("syntax.keyword", name.span, message).fix(
-            FixStatus::Certain,
-            format!("write `{value}`"),
-            name.span,
-            value.to_string(),
-        ));
+        let below = self.c.below_optionals(self.c.underlying(ty));
+        let is_bool = matches!(self.c.kind(self.c.underlying(below)), Ty::Bool);
+        let diagnostic = if is_bool || self.c.has_error(ty) {
+            let message = format!("`{}` is written `{value}`", name.name);
+            Diagnostic::error("syntax.keyword", name.span, message).fix(
+                FixStatus::Certain,
+                format!("write `{value}`"),
+                name.span,
+                value.to_string(),
+            )
+        } else {
+            let shown = self.show(ty);
+            let word = name.name;
+            let message =
+                format!("`{word}` is written `{value}`, and a `{shown}` is never `{value}`");
+            Diagnostic::error("match.pattern_type", name.span, message)
+        };
+        self.report(diagnostic);
         Some(match self.c.kind(self.c.underlying(ty)) {
             Ty::Bool => (Pattern::Const(Const::Bool(value)), PatKind::Bool(value)),
             _ => (Pattern::Any, PatKind::Any),

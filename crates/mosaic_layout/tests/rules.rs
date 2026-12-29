@@ -237,9 +237,13 @@ fn a_limit_in_percent_needs_a_height_that_is_given() {
         let mut given = Scene::new(kind, 100.0, 200.0, plain());
         given.add(Canvas, limited.clone());
         assert_eq!(given.run()[1][3], 100.0, "{kind:?}");
-        // The outermost view always has a height that is given.
-        let mut hugs = Scene::new(Column, 100.0, 200.0, plain());
-        let inner = hugs.add(kind, sized(AUTO, HUG));
+        // Whatever stands in a column of a given height has one too. In a row that is only what is stretched.
+        let mut hugs = Scene::new(Row, 100.0, 200.0, plain());
+        let at_start = LayoutStyle {
+            align_self: Some(Align::Start),
+            ..sized(px(50.0), AUTO)
+        };
+        let inner = hugs.add(kind, at_start);
         hugs.arena.add(Some(inner), Canvas, limited.clone());
         assert_eq!(hugs.run()[2][3], 300.0, "{kind:?}");
     }
