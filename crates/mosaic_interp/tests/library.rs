@@ -1585,6 +1585,11 @@ fn keys_that_are_let_go() {
 }
 
 #[test]
+fn keys_of_commands() {
+    check("shortcuts.mos", include_str!("library/shortcuts.mos"), "");
+}
+
+#[test]
 fn values_in_storage() {
     // It says why it can't use something.
     let said =

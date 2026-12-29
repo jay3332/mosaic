@@ -95,7 +95,7 @@ impl Host for Fake {
             f(scene, node, event, data);
             self.event = Some(f);
         }
-        event == EventId::Key && self.uses.contains(&node)
+        event.is_answered() && self.uses.contains(&node)
     }
 
     fn may_drop(&mut self, _: &mut Scene, target: NodeId, _: usize, _: Option<NodeId>) -> bool {

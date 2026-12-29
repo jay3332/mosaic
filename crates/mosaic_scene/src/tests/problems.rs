@@ -813,6 +813,22 @@ fn reached_by_keyboard() {
 }
 
 #[test]
+fn commands_with_the_same_keys() {
+    let button = |name: &str, keys: &str| {
+        let button = LIGHT.button(name).on(EventId::Shortcut);
+        button.p(PropId::CommandKeys, string(keys))
+    };
+    let mut world = plain([
+        button("Save", "Mod+S"),
+        button("Open", "Mod+O"),
+        button("Without", ""),
+        button("Also without", ""),
+        button("Send", "Mod+S"),
+    ]);
+    expect("keys", &mut world, &[(Kind::Shortcut, "Send")]);
+}
+
+#[test]
 fn space_that_is_empty() {
     let mut world = plain([
         // Between two others.

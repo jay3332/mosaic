@@ -1,0 +1,237 @@
+//! Which views are asked whether one of their commands has a key, and in which order.
+
+use mosaic_abi::{EventId, NodeKind, PropId};
+
+use super::super::{Spec, block, column, row, view};
+use super::{Stage, hears, yes};
+use crate::{Input, Key, Modifiers, NamedKey, Value};
+
+const RED: u32 = 0xff00_00ff;
+
+/// A view with `commands`.
+fn many() -> Spec {
+    block(20.0, 20.0, RED).on(EventId::Shortcut)
+}
+
+/// A view with a `command`, as the checker makes it.
+fn one(keys: &str) -> Spec {
+    hears(many(), &[EventId::Click]).p(PropId::CommandKeys, Value::Str(keys.into()))
+}
+
+fn stop() -> Spec {
+    block(20.0, 20.0, RED).p(PropId::Focusable, yes())
+}
+
+fn field() -> Spec {
+    view(NodeKind::TextInput).size(80.0, 20.0)
+}
+
+/// A key that types `text` alone.
+fn letter(text: &str, modifiers: Modifiers) -> Key {
+    Key {
+        named: NamedKey::Character,
+        text: text.into(),
+        base: text.to_lowercase().into(),
+        modifiers,
+        command: modifiers.control,
+        ..Key::default()
+    }
+}
+
+fn save() -> Key {
+    let control = Modifiers {
+        control: true,
+        ..Modifiers::default()
+    };
+    letter("s", control)
+}
+
+fn focus(stage: &mut Stage, name: &str) {
+    let node = stage.node(name);
+    stage.scene.focus(Some(node), false);
+    stage.host.take();
+}
+
+/// Who is asked for a key, by name.
+fn asked(stage: &mut Stage, key: Key) -> String {
+    stage.host.take();
+    stage.press_key(key);
+    let log = stage.log();
+    let asked = log.iter().filter_map(|line| line.strip_suffix(" shortcut"));
+    asked.collect()
+}
+
+#[test]
+fn from_the_focus_outward_then_as_in_the_tree() {
+    // a [b, c [d, e, f [g]], h]
+    let inner = column()
+        .on(EventId::Shortcut)
+        .with([stop(), many(), row().with([many()])]);
+    let mut stage = Stage::new(column().on(EventId::Shortcut).with([many(), inner, many()]));
+    assert_eq!(asked(&mut stage, save()), "abcegh");
+    focus(&mut stage, "d");
+    assert_eq!(asked(&mut stage, save()), "cegabh");
+    // The first one that has it ends it.
+    let first = stage.node("e");
+    stage.host.uses.push(first);
+    assert_eq!(asked(&mut stage, save()), "ce");
+    assert!(stage.press_key(save()));
+    stage.remove("e");
+    stage.check();
+    assert_eq!(asked(&mut stage, save()), "cgabh");
+}
+
+#[test]
+fn commands_of_a_row_need_the_focus_in_it() {
+    // a [b [c], d [e], f, g]
+    let line = || stop().on(EventId::Click).with([many()]);
+    let mut stage = Stage::new(column().with([line(), line(), stop(), many()]));
+    assert_eq!(asked(&mut stage, save()), "g");
+    focus(&mut stage, "d");
+    assert_eq!(asked(&mut stage, save()), "eg");
+    focus(&mut stage, "f");
+    assert_eq!(asked(&mut stage, save()), "g");
+}
+
+#[test]
+fn views_that_get_no_keys() {
+    let off = |prop| row().p(prop, yes()).with([many()]);
+    // a [b [c], d [e], f, g]. The last is disabled because its command is.
+    let last = one("Mod+S").p(PropId::Disabled, yes());
+    let own = many().p(PropId::Disabled, yes());
+    let mut stage =
+        Stage::new(column().with([off(PropId::Disabled), off(PropId::Inert), own, last]));
+    assert_eq!(asked(&mut stage, save()), "g");
+    // Behind something modal.
+    let layer = view(NodeKind::Layer).p(PropId::Modal, yes());
+    stage.put(layer.with([many()]));
+    stage.check();
+    assert_eq!(asked(&mut stage, save()), "i");
+}
+
+#[test]
+fn after_everything_else_that_has_the_key() {
+    let mut stage = Stage::new(column().on(EventId::Key).with([stop(), many()]));
+    focus(&mut stage, "b");
+    stage.press_key(save());
+    assert_eq!(stage.log(), ["a key", "c shortcut"]);
+    let outer = stage.node("a");
+    stage.host.uses.push(outer);
+    assert_eq!(asked(&mut stage, save()), "");
+    // Tab moves the focus, and Enter presses what has it.
+    stage.host.uses.clear();
+    assert_eq!(
+        asked(
+            &mut stage,
+            Key {
+                named: NamedKey::Tab,
+                ..Key::default()
+            }
+        ),
+        ""
+    );
+    let mut stage = Stage::new(column().with([stop().on(EventId::Click), many()]));
+    focus(&mut stage, "b");
+    assert_eq!(
+        asked(
+            &mut stage,
+            Key {
+                named: NamedKey::Enter,
+                ..Key::default()
+            }
+        ),
+        ""
+    );
+    assert_eq!(
+        asked(
+            &mut stage,
+            Key {
+                named: NamedKey::F5,
+                ..Key::default()
+            }
+        ),
+        "c"
+    );
+}
+
+#[test]
+fn letters_belong_to_the_field_that_has_the_focus() {
+    let mut stage = Stage::new(column().with([field(), many(), stop()]));
+    let plain = || letter("e", Modifiers::default());
+    let alt = |text: &str| Key {
+        text: text.into(),
+        ..letter(
+            "e",
+            Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        )
+    };
+    focus(&mut stage, "b");
+    assert_eq!(asked(&mut stage, plain()), "");
+    assert_eq!(asked(&mut stage, save()), "c");
+    // With Option or AltGr, some keys write a sign, and others nothing.
+    assert_eq!(asked(&mut stage, alt("€")), "");
+    assert_eq!(asked(&mut stage, alt("")), "c");
+    assert_eq!(asked(&mut stage, alt("e")), "c");
+    focus(&mut stage, "d");
+    assert_eq!(asked(&mut stage, plain()), "c");
+}
+
+#[test]
+fn escape_closes_what_is_in_front() {
+    let mut stage = Stage::new(column().with([many()]));
+    let escape = || Key {
+        named: NamedKey::Escape,
+        ..Key::default()
+    };
+    assert_eq!(asked(&mut stage, escape()), "b");
+    let layer = view(NodeKind::Layer).on(EventId::Dismiss);
+    stage.put(layer.with([many()]));
+    stage.check();
+    assert_eq!(asked(&mut stage, escape()), "");
+}
+
+#[test]
+fn a_press_leaves_the_focus_in_a_field() {
+    // a [b, c, d, e, f]
+    let off = one("").p(PropId::Disabled, yes());
+    let button = stop().on(EventId::Click);
+    let views = [field(), one("Mod+S"), off, button.clone(), one("")];
+    let mut stage = Stage::new(column().with(views));
+    focus(&mut stage, "b");
+    stage.click(5.0, 25.0);
+    assert_eq!(
+        (stage.log(), stage.focused()),
+        (vec!["c click".into()], "b")
+    );
+    stage.click(5.0, 45.0);
+    assert_eq!((stage.log(), stage.focused()), (vec![], "b"));
+    stage.click(5.0, 65.0);
+    assert_eq!(stage.focused(), "e");
+    // Without a field, it takes the focus like others.
+    stage.click(5.0, 85.0);
+    assert_eq!(stage.focused(), "f");
+}
+
+/// What is being composed is written before the command runs, and not taken back.
+#[test]
+fn a_press_ends_what_is_composed() {
+    let text = field().slot(PropId::Value, 0).on(EventId::Change);
+    let mut stage = Stage::new(column().with([text, one("Mod+S")]));
+    focus(&mut stage, "b");
+    let composed = Input::Compose {
+        text: "x".into(),
+        over: None,
+        selection: None,
+    };
+    stage.input(composed);
+    stage.host.take();
+    stage.click(5.0, 25.0);
+    assert_eq!(stage.focused(), "b");
+    assert_eq!(stage.log().last().map(String::as_str), Some("c click"));
+    // Typing goes on behind it.
+    stage.input(Input::Text("y".into()));
+    assert_eq!(stage.log(), ["b change"]);
+}
