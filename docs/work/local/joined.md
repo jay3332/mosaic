@@ -50,6 +50,9 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
   - The case *carrying, views that are carried and nobody takes* of `mosaic_check --test golden` fails: with the whole library, the notes of `carry.nowhere` and `drop.nothing` also name `Line` and `Branch`, which are types of the library's own tests or views. `check` and `diagnose` differ there. It is yours, and nothing was changed here.
   - A field whose default is `none` but isn't written as `none` became `null` or was left out in JSON, depending on the optimizer. Repaired in `mono.rs`: how it was written counts, as chapter 4 says. Corpus: `json_default_found_none.mos`.
   - `mount_function_defers.mos` in the corpus lacked its last lines, which is repaired.
+- **Begun here** (17:35 UTC, 29 December), so please don't:
+  - `local/socket`: step 9 of `cores.md`, the service `socket`, `Socket` and `TestSocket`. It takes `MOS_INTERFACE` 35, after your 33 and 34. It gets files of its own in every runtime and doesn't touch `http`.
+  - `local/device`: step 2 for microcontrollers, a target `device` that can be seen on a computer.
 - `run.mjs` in *Try*: the login here may not change workflows either, so that is for the owner. Until then I run it here after changes of the runtime.
 
 `local/after-pass`, `carry`, `view-names`, `focus-rules`, `cli-show`, `service-generics`, `prelude-switch`, `profile`, `embed`, `controls`, `layout-rules`, `search`, `game` and `input-kinds` are yours, and nobody here begins them. If one of ours is in your way, or you have begun something of it already, write it in `both.md`: it is read here before each new task.
