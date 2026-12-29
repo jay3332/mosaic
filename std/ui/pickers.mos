@@ -939,7 +939,7 @@ component PickedChip {
     },
   ) {
     Text(text, overflow: .ellipsis)
-    Icon(.x, size: 14px, color: color.text_muted)
+    Icon(.x, size: control.icon * 7 / 8, color: color.text_muted)
   }
 }
 
@@ -1054,7 +1054,7 @@ export component ColorField {
                     if only_swatches { open = false }
                   },
                 ) {
-                  if value == tint { Icon(.check, size: 14px) }
+                  if value == tint { Icon(.check, size: control.icon * 7 / 8) }
                 }
               }
             }

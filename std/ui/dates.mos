@@ -253,7 +253,7 @@ component MonthView {
           Text(title, font: font.label.semibold, overflow: .ellipsis, live: .polite)
           Icon(
             .chevron_down,
-            size: 14px,
+            size: control.icon * 7 / 8,
             color: color.text_muted,
             rotate: if shows_years { 180deg } else { 0deg },
             animate: motion.quick,
@@ -495,7 +495,7 @@ component DateCell {
     Text(text, overflow: .ellipsis)
     if marked {
       Box(
-        size: 4px,
+        size: control.icon / 4,
         radius: radius.full,
         // Where a day is one line high, as in a terminal, it stands beside the number.
         align_self: if control.height < least_day { .end } else { .bottom },

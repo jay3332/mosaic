@@ -100,7 +100,7 @@ func series_color(index: int) -> Color =
 /// The color of a series, beside its name.
 component SeriesMark {
   property index: int
-  Box(size: 8px, radius: radius.xs, background: series_color(index))
+  Box(size: control.icon / 2, radius: radius.xs, background: series_color(index))
 }
 
 /// Straight lines from point to point.
@@ -166,20 +166,22 @@ struct ChartPlace {
   size: Size
   count: int
   named: bool
+  /// How high a line of its numbers and names is.
+  line: px
   /// Only for a `draw`, which measures from the left. A `layout` measures from the start.
   direction: TextDirection = .left_to_right
 
   /// So much is free at both sides, for the dot on the last value.
   const side: px = 4px
   /// Half of a number stands above the highest line.
-  const above: px = 8px
-  computed below: px = if named { 24px } else { 8px }
+  computed above: px = line / 2
+  computed below: px = if named { line * 3 / 2 } else { line / 2 }
   computed bottom: px = size.height - below
   computed slot: px = (size.width - ChartPlace.side * 2) / max(count, 1)
   func x(index: int) -> px =
     if direction is .right_to_left { size.width - from_start(index) } else { from_start(index) }
   func from_start(index: int) -> px = ChartPlace.side + slot * (float(index) + 0.5)
-  func y(part: float) -> px = ChartPlace.above + (bottom - ChartPlace.above) * (1.0 - part)
+  func y(part: float) -> px = above + (bottom - above) * (1.0 - part)
 }
 
 draw ChartPlot(
@@ -191,21 +193,18 @@ draw ChartPlot(
   marked: int?,
 ) {
   func paint(canvas: Canvas, size: Size) {
-    let place = ChartPlace(size, count: count, named: !names.is_empty, direction: direction)
+    let place =
+      ChartPlace(size, count: count, named: !names.is_empty, line: font.caption.line, direction: direction)
     if let i = marked {
       if kind is .bars {
         canvas.fill_rect(
-          Rect(place.x(i) - place.slot / 2, ChartPlace.above, place.slot, place.bottom - ChartPlace.above),
+          Rect(place.x(i) - place.slot / 2, place.above, place.slot, place.bottom - place.above),
           color.hover,
           radius: radius.xs,
         )
       } else {
         let x = place.x(i).rounded() + 0.5px
-        canvas.line(
-          Point(x, ChartPlace.above),
-          Point(x, place.bottom),
-          Stroke(1px, color.line_strong.faded(70%)),
-        )
+        canvas.line(Point(x, place.above), Point(x, place.bottom), Stroke(1px, color.line_strong.faded(70%)))
       }
     }
     for mark in scale.marks { rule(canvas, place, mark, color.line) }
@@ -286,7 +285,7 @@ draw ChartPlot(
     while i < shown.count {
       canvas.text(
         shown[i],
-        at: Point(place.x(i), place.bottom + 20px),
+        at: Point(place.x(i), place.bottom + font.caption.line * 5 / 4),
         font: font.caption,
         color: color.text_muted,
         align: .center,
@@ -327,28 +326,28 @@ draw ChartPlot(
 }
 
 /// Numbers beside a chart, each with its middle at its value, and none wider than `most`.
-layout ChartNumbers(parts: List<float>, named: bool, most: px) {
+layout ChartNumbers(parts: List<float>, named: bool, line: px, most: px) {
   func arrange(children: Children, limits: Limits) -> Size {
     let width = min(children.map(c => c.natural_width).fold(0px, (a, b) => max(a, b)), most)
-    let place = ChartPlace(Size(width, limits.height), count: 1, named: named)
+    let place = ChartPlace(Size(width, limits.height), count: 1, named: named, line: line)
     for (i, child) in children.enumerated() {
       let wide = min(child.natural_width, width)
-      child.place(x: width - wide, y: place.y(parts[i]).rounded() - 8px, width: wide)
+      child.place(x: width - wide, y: place.y(parts[i]).rounded() - line / 2, width: wide)
     }
     return Size(width, limits.height)
   }
 }
 
 /// Puts what is in it beside a value of a chart, on the side with more room.
-layout BesideValue(index: int, count: int, kind: ChartKind) {
+layout BesideValue(index: int, count: int, line: px, kind: ChartKind) {
   func arrange(children: Children, limits: Limits) -> Size {
-    let place = ChartPlace(Size(limits.width, 0px), count: count, named: false)
+    let place = ChartPlace(Size(limits.width, 0px), count: count, named: false, line: line)
     let x = place.x(index)
     let away = if kind is .bars { place.slot / 2 + 4px } else { 12px }
     for child in children {
       let width = min(child.natural_width, limits.width)
       let at = if x * 2 <= limits.width { x + away } else { x - away - width }
-      child.place(x: at.clamp(0px, limits.width - width), y: ChartPlace.above, width: width)
+      child.place(x: at.clamp(0px, limits.width - width), y: place.above, width: width)
     }
     return Size(limits.width, 0px)
   }
@@ -424,11 +423,12 @@ export component Chart {
       gap: space.sm,
       align: .stretch,
       hidden: true,
-      height: plot_height + if names.is_empty { 16px } else { 32px },
+      height: plot_height + font.caption.line * if names.is_empty { 1 } else { 2 },
     ) {
       ChartNumbers(
         parts: scale.marks.map(m => scale.part(m)),
         named: !names.is_empty,
+        line: font.caption.line,
         // There is always room for the chart itself.
         most: window.width * 0.5,
         font: font.caption.numeric,
@@ -446,7 +446,7 @@ export component Chart {
           Text("No values yet", align_self: .center, font: font.small, color: color.text_muted)
         }
         if let i = marked {
-          BesideValue(index: i, count: count, kind: kind) {
+          BesideValue(index: i, count: count, line: font.caption.line, kind: kind) {
             ChartPanel(name: name_of(i), series: series, index: i, format: format)
           }
         }

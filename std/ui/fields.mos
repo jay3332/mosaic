@@ -49,7 +49,7 @@ component Below {
       live: .polite,
       enter: .expand,
     ) {
-      Icon(.circle_exclamation_point, size: 14px, offset_y: 1px)
+      Icon(.circle_exclamation_point, size: control.icon * 7 / 8, offset_y: 1px)
       // A word longer than the line breaks.
       Text(error, fill: true, min_width: 0px)
     }
@@ -231,7 +231,7 @@ export component TextArea {
       use Outline(wrong: error != ""),
       pad_x: space.md,
       // Its first line is as far from the outline as the line of a `TextField`.
-      pad_y: max((control.height - 20px) / 2 - 1px, 0px),
+      pad_y: max((control.height - font.small.line) / 2 - 1px, 0px),
       on pointer_down => focus.to("input"),
     ) {
       TextInput(
@@ -241,7 +241,7 @@ export component TextArea {
         hint: if error == "" { hint } else { error },
         placeholder: placeholder,
         multiline: true,
-        min_height: 20px * rows,
+        min_height: font.small.line * rows,
         placeholder_color: color.text_muted,
         color: color.text,
         caret_color: color.accent,
@@ -322,13 +322,14 @@ component Mark {
   computed fill_strong = if wrong { color.danger_strong } else { color.accent_strong }
   computed edge = if on { fill } else if wrong { color.text_danger } else { color.line_strong }
   /// The edge of a circle closes in to a dot.
-  computed thickness = if on && round { 5px } else { 1px }
+  computed thickness = if on && round { control.icon * 5 / 16 } else { 1px }
+  // Terminals draw a circle in one cell, and a square with something at both sides of its mark.
+  computed height = if round { min(control.track - 6px, control.icon * 9 / 8) } else { control.icon * 9 / 8 }
   // As high as a line of the words beside it.
-  Box(height: 20px, align: .center) {
+  Box(height: font.small.line, align: .center) {
     Box(
-      // Terminals draw a circle in one cell, and a square with something at both sides of its mark.
-      width: if round { control.track - 6px } else { control.mark },
-      height: if round { control.track - 6px } else { 18px },
+      width: if round { height } else { control.mark },
+      height: height,
       align: .center,
       // However round a theme is, a square doesn't become a circle, which would be one choice out of many.
       radius: if round { radius.full } else { min(radius.xs, 5px) },
@@ -427,11 +428,11 @@ export component Checkbox {
 
   func mark() -> View = Mark(on: value || mixed, over: over, wrong: error != "") {
     if mixed {
-      Icon(.minus, size: 14px, stroke_width: 3.0)
+      Icon(.minus, size: control.icon * 7 / 8, stroke_width: 3.0)
     } else if value {
       Icon(
         .check,
-        size: 14px,
+        size: control.icon * 7 / 8,
         stroke_width: 3.0,
         enter: Transition(scale: 0.4, opacity: 0%, motion: motion.quick),
       )
@@ -517,7 +518,7 @@ component SwitchTrack {
   property held: bool
   computed knob = control.track - space.xxs * 2
   Box(
-    width: control.track + 16px,
+    width: control.track + control.icon,
     height: control.track,
     pad: space.xxs,
     radius: radius.full,
@@ -537,7 +538,7 @@ component SwitchTrack {
       background: color.on_accent,
       shadow: shadow.sm,
       animate: motion.settle,
-      offset_x: if !on { 0px } else if held { 12px } else { 16px },
+      offset_x: if !on { 0px } else if held { control.icon - 4px } else { control.icon },
     )
   }
 }
@@ -1216,7 +1217,7 @@ export component CodeField {
     on label_click => focus.to("input"),
   ) {
     // Codes run from left to right in all languages.
-    Box(direction: .left_to_right, max_width: 52px * length) {
+    Box(direction: .left_to_right, max_width: font.title.size * 13 / 7 * length) {
       Row(gap: space.sm, hidden: true) {
         for i in 0..<length key i {
           Box(
