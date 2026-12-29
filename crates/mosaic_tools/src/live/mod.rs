@@ -27,6 +27,7 @@ pub use running::{App, Meant, Running, failure, is_number, open};
 use views::Views;
 
 use crate::position::{MARK, line_col};
+use crate::report;
 
 /// Where a program comes from, as far as it matters for what is said about it.
 #[derive(Clone, Copy)]
@@ -76,12 +77,12 @@ impl Origin<'_> {
             Code::Interrupted => "this doesn't end, or needs far too long".to_owned(),
             _ => trap.message().to_owned(),
         };
-        // Something without a place in the program has an empty one.
-        let span = trap.span().filter(|span| *span != Span::default());
+        let place = report::stop_place(self.sources, trap, |span| self.is_own(span));
+        let (span, hint) = place.unzip();
         Stop {
             code: trap.code().name().to_owned(),
             message,
-            hint: None,
+            hint: hint.flatten(),
             place: span.map(|span| self.place(span)),
             line: span.map_or(String::new(), |span| self.line(span)),
         }

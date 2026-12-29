@@ -75,7 +75,7 @@ mod views;
 
 pub use context::Cx;
 pub use runtime::{Look, Options, Runtime, Translate, Warning, WindowInfo};
-pub use trap::{Code, Item, Items, Trap};
+pub use trap::{Asked, Code, Given, Item, Items, Trap};
 pub use value::{Closure, Fields, List, Map, Set, Value};
 
 pub use mosaic_scene::Str;
