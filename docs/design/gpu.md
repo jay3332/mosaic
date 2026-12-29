@@ -151,7 +151,7 @@ A program does the same as in the interpreter: that goes before everything else.
 ### Kernels
 
 **Which ones.** A kernel gets to a card if it says `impl gpu` and a work uses it: `await in_background(() => …)`. In a turn, `over` runs on the processor and gives its list at once. So a program shows what is in it, and where `impl gpu` can't work, the checker says why.
-Results with whole numbers, `bool`, `Color` and enums without parts are the same bits on every card. With `float32` or `float`, a kernel needs `verify … within n`, because most cards round in another way. The parser knows neither `impl gpu` without a body nor `within` yet (step 3).
+Results with whole numbers, `bool`, `Color` and enums without parts are the same bits on every card. With `float32` or `float`, a kernel needs `verify … within n`, because most cards round in another way. Both can be written since step 3.
 
 **A work with kernels becomes an async function.** Both generators can write those, with `await` in loops, branches and arguments. A pass at the end of `mosaic_ir`, `works`, makes one of each work that gets to an `over` by plain calls. All others stay what `in_background` makes of them.
 
@@ -176,6 +176,15 @@ When works have threads of their own (step 11 of [cores.md](cores.md#19-order-of
 
 **Kernels in a row become one.** `b.over(a.over(xs))` is one loop over `b(a(x))` if nothing else reads the list in between, neither has other versions, and at most one of them can stop. Otherwise another item could stop first. This needs no card and helps in turns too: six kernels over 1.7 million pixels took 19 ms instead of 51 with `-O2`, and 5.7 instead of 46 with AVX2.
 
+This is built, as `mosaic_ir/src/opt/rows.rs`, for programs in release. What it adds to the rules above:
+
+- It also looks through a `let` with a name for the list, if the statement behind it is the only one that reads it.
+- The lists of both have to be known to have the right counts. That is so if the other lists of `b` are some of those that `a` gets, or if `a` gets one list and can't stop: then the new kernel says about the counts what `b` would have said.
+- Either both have `impl gpu` or neither, and none of them has `within`, because its limit is for the result of one kernel.
+- On pages the versions of a kernel don't matter, because only references run there.
+
+Six kernels in a row over 1.7 million `float32`, on one core of the processor here: 3.6 ms before, 0.9 with this (29 December 2026).
+
 **Natively**, a chain is what an async function of a C library is today: a block with all that it needs, `run` on another thread, `done` in a turn. Its first 0.2 ms run in the turn, so that a short list needs no thread: 4,000 chains over 64 items took 0.5 to 0.7 ms, and with a thread for each 70 to 83. In tests, all of it runs in the turn. As many chains run at once as there are cores without one, and the others wait in their order. A hundred at once, with a thread for each, were done after 106 to 144 ms on 8 processors, and with 7 at a time after 39.
 `mosaic_c` writes a constant for each kernel: its loop for a part of a list, how many words an item has, and the text for the card of this system.
 
@@ -194,12 +203,16 @@ A thread of `mosaic_rt`, "kernels", owns the card with a device of its own. It w
 - *The end.* The program tells the thread to close the card and its `VkInstance`, and waits for at most 1 s. Then it writes out what was printed, and ends without the driver's own cleaning up (`_exit`).
 
 **Lists.** In C, a list whose items have only fields with 32 bits is what a card reads, so it is sent as it lies there. Others are written word by word (step 6). In a page, each `List` of numbers or of structs of numbers becomes one typed array, by its type, when it goes to a kernel (lists themselves stay arrays there, except for `Bytes`; step 12 of `cores.md`): a kernel over a million structs then takes 31 ms on the processor instead of 224.
-**What stays on the card.** Inside of a chain there are no lists, so nothing comes back. Between two chains the thread keeps what it has sent and got, as one more owner of these lists. Whoever changes one of them gets a copy, as always, and nothing else in the program pays. It gives a list up when nobody else has it, and all of them after a second without work. Later, a loop with nothing in it but a chain goes to the card as a whole.
+**What stays on the card, as it is built** (step 7, 29 December 2026). The thread of the work holds the lists that it has sent and got, and not the thread "kernels": owners of blocks stay with one thread that way, and a work that is left needs nothing special. `mos_holds` has up to 8 lists with 256 MB together, each from 64 kB on, and a number for each that the card's thread knows it by. Before each call the work gives up those that nobody else has, and all of them when it ends. If three in a row weren't used again, only one in 16 is still tried, because a list that is kept has to be copied by who changes it. Lists whose items aren't words with 32 bits are sent each time. A list of 4 million `int` with 100 kernels one after the other, twice: 1.30 s before, 0.85 with this. The result still comes back after each call.
+
+**What stays on the card, as it was planned.** Inside of a chain there are no lists, so nothing comes back. Between two chains the thread keeps what it has sent and got, as one more owner of these lists. Whoever changes one of them gets a copy, as always, and nothing else in the program pays. It gives a list up when nobody else has it, and all of them after a second without work. Later, a loop with nothing in it but a chain goes to the card as a whole.
 **What was learned about speed** isn't kept. A kernel is measured while it runs, and a try on the card never costs more than the card could have saved until then.
 
 **In pages**, `yield* chain(…)` runs the loops in slices of 8 ms. If the first slice shows that the rest takes longer than 30 ms, WebGPU gets the work. A slice goes on with a message, because timers and frames stand still while another tab is in front. A page without WebGPU stays with the loops. A lost card starts the chain again: nobody has seen anything of it.
 
 **While developing**, 1,000 items of each list are computed on the processor too, and a difference that `verify` doesn't allow stops the program with the kernel, the item and both values. `MOSAIC_KERNELS=processor`, `card` or `both` is for tests: `both` compares every item. `mosaic run` and `mosaic test` compute the references, which is what a kernel means.
+
+**What is built** (29 December 2026, steps 3 and 4, [card-kernels.md](../work/local/card-kernels.md)). Works have threads of their own now, so natively there are no chains and no pass: the thread of the work asks "kernels" and waits. Each `over` sends its lists and gets its result. Not built yet: pages (step 5), and the card of a window before its first picture. Items with `uint8`, `bool` and enums are there (step 6).
 
 ### Scenes
 
@@ -239,12 +252,12 @@ Step 1 needs `in_background` in both generators, which `local/background-3` is b
 | | Then this works | Files and lines | Whose files |
 |---|---|---|---|
 | 1 | Kernels don't hold up a window or a page any more | `mosaic_ir/src/works.rs` 350 new. `mosaic_c`: `code/chain.rs`, `runtime/{include/mosaic/kernel.h,src/chain.c}` 290 new; `code/{function,kernel}.rs`, `base.{h,c}` 60. `mosaic_js`: `code/chain.rs`, `runtime/src/chain.js` 150 new; `code/mod.rs`, `runtime.rs` 10 | Mac, cloud |
-| 2 | Kernels in a row are one. Can be built at any time | `mosaic_ir/src/opt/fuse.rs` 350 new; `opt.rs` 10 | Mac |
-| 3 | `impl gpu` and `within` can be written. Together with `impl cuda` | `mosaic_syntax`, `mosaic_check/src/kernels.rs`, `mosaic_ir`, `mosaic_prove`, `editors` 330; chapter 17 | Mac, `mosaic_prove` cloud |
-| 4 | Native programs compute on the card. Needs 1, 3, `local/vulkan` and `local/effects-6` | `mosaic_rt/src/kernels.rs` 280 new; its `Cargo.toml` and `stop.rs`, `mosaic.h`, `mosaic_c/src/whole/{card,library}.rs`, `code/chain.rs` 130; `mosaic_shell/src/gpu.rs`, `mosaic_ir/src/card.rs` 30; `mosaic_compute` 120 | Cloud, Mac, `mosaic_compute` ours |
+| 2 | **Built.** Kernels in a row are one | `mosaic_ir/src/opt/rows.rs` 380 new; `opt.rs` 10 | Mac |
+| 3 | **Built.** `impl gpu` and `within` can be written. Together with `impl cuda` | `mosaic_syntax`, `mosaic_check/src/kernels.rs`, `mosaic_ir`, `mosaic_prove`, `editors` 330; chapter 17 | Mac, `mosaic_prove` cloud |
+| 4 | **Built**, without chains. Native programs compute on the card. Needs 1, 3, `local/vulkan` and `local/effects-6` | `mosaic_rt/src/kernels.rs` 280 new; its `Cargo.toml` and `stop.rs`, `mosaic.h`, `mosaic_c/src/whole/{card,library}.rs`, `code/chain.rs` 130; `mosaic_shell/src/gpu.rs`, `mosaic_ir/src/card.rs` 30; `mosaic_compute` 120 | Cloud, Mac, `mosaic_compute` ours |
 | 5 | Pages do, with lists of numbers and colors | `mosaic_compute/web/webgpu.js`, only moved; `runtime/src/chain.js` 110; `mosaic_js/src/{output,code/chain}.rs` 50 | Ours, cloud |
-| 6 | Items with `uint8`, `bool` and enums get to the card | `mosaic_c/src/code/chain.rs` 80; `mosaic_compute` 60 | Cloud, ours |
-| 7 | A list is sent once for many chains | `mosaic_rt/src/kernels.rs` 80; `chain.js` 30 | Cloud |
+| 6 | **Built** with 4. Items with `uint8`, `bool` and enums get to the card | `mosaic_c/src/code/chain.rs` 80; `mosaic_compute` 60 | Cloud, ours |
+| 7 | **Built** natively. A list is sent once for many calls | `mosaic_rt/src/kernels.rs` 80; `chain.js` 30 | Cloud |
 | 8 | Pages are fast with lists of structs, on the processor and on the card | `mosaic_js` with its runtime, large: step 12 of `cores.md`, with structs | Cloud |
 | 9 | Native programs show scenes. Needs `local/space` | `mosaic_c/src/views/numbers.rs`, `mosaic_rt/src/space.rs` 280 new; `views/{nodes,style}.rs`, `whole/library.rs`, `mosaic_rt/src/{scene_api,convert,events}.rs`, `mosaic.h` 170 | Cloud |
 | 10 | Pages show them | `mosaic_space_web` (a new crate), `runtime/src/space.js`, `mosaic_js/src/code/view/numbers.rs` 570 new; `css/{form,layout,web}.rs`, `code/view/element.rs` 100; `mosaic_tools/src/build/web.rs` 60 | Ours, cloud, tools the seventh |

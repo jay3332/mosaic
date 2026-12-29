@@ -1,6 +1,6 @@
 //! The program that is shown: checked, and without what the component doesn't reach.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -129,7 +129,7 @@ pub struct Play {
     pub(super) places: Rc<HashMap<String, PathBuf>>,
     /// The folders of the modules, if this is a test.
     pub(super) folders: Rc<HashMap<FileId, PathBuf>>,
-    /// Services that have no implementation of their own, each with those that there are.
+    /// Services that are used and have no implementation of their own, each with those that there are.
     open_services: Vec<(String, Vec<String>)>,
 }
 
@@ -242,6 +242,7 @@ impl Play {
         let path = |file: &FileId| workspace.sources().file(*file).path.clone();
         let left_out = key.left_out.iter().map(path).collect();
         let (program, component) = take(&script.checked.program, subject, shown, around)?;
+        let open_services = open_services(&script.checked.program, &program);
         let mut play = Self {
             program: Rc::new(program),
             setup: Setup {
@@ -268,7 +269,7 @@ impl Play {
             ),
             folders: Rc::new(folders),
             assets: script.checked.assets.clone(),
-            open_services: open_services(&script.checked.program),
+            open_services,
         };
         play.surround();
         Ok(play)
@@ -581,17 +582,23 @@ fn go_to(program: &mut Program, address: &str) {
     }
 }
 
-fn open_services(program: &Program) -> Vec<(String, Vec<String>)> {
+/// `shown` is what the subject needs of the program. The library has services that hardly any program uses.
+fn open_services(program: &Program, shown: &Program) -> Vec<(String, Vec<String>)> {
+    let used = shown.comps.iter().flat_map(|comp| &comp.consumes);
+    let used: HashSet<_> = used.map(|id| shown.services[*id].name).collect();
     let open = program
         .services
         .iter_enumerated()
-        .filter(|(_, service)| service.default.is_none());
+        .filter(|(_, service)| service.default.is_none() && used.contains(&service.name));
     let named = open.map(|(id, service)| {
         let all = program.comps.iter();
         let all = all.filter(|c| c.implements.as_ref().is_some_and(|i| i.service == id));
+        let mut all: Vec<_> = all.collect();
+        // The first one is taken where nobody chooses, and nothing gives it values: `TestSocket` can be made, and `Socket` needs an address.
+        all.sort_by_key(|c| c.props.iter().any(|prop| prop.default.is_none()));
         (
             service.name.to_string(),
-            all.map(|c| c.name.to_string()).collect(),
+            all.iter().map(|c| c.name.to_string()).collect(),
         )
     });
     named.collect()

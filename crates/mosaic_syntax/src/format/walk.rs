@@ -92,6 +92,12 @@ impl<'a> Walker<'a> {
         self.nth(0)
     }
 
+    pub fn next_span(&self) -> mosaic_base::Span {
+        self.tokens
+            .get(self.at)
+            .map_or_else(Default::default, |t| t.span)
+    }
+
     #[inline]
     pub fn nth(&self, n: usize) -> T {
         self.tokens.get(self.at + n).map_or(T::Eof, |t| t.kind)

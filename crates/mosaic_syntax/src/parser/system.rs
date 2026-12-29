@@ -266,7 +266,9 @@ impl Parser<'_> {
         let mut reference = None;
         let mut impls = Vec::new();
         let mut known = HashSet::new();
+        let mut gpu = None;
         let mut verify = None;
+        let mut within = None;
         let mut keep = None;
         self.members("`reference`, `impl`, `verify`, `keep if` or `}`", |p, _| {
             let span = p.tok.span;
@@ -281,6 +283,13 @@ impl Parser<'_> {
                 T::Impl => {
                     p.bump();
                     let name = p.name("`impl`", Case::Snake, "instruction set");
+                    // Made from the reference, so it has nothing after it.
+                    if name.name == "gpu" && !p.at(T::Eq) && !(p.at(T::LBrace) && p.same_line()) {
+                        if gpu.replace(name).is_some() {
+                            p.twice(name.span);
+                        }
+                        return;
+                    }
                     let body = p.kernel_body();
                     if !name.name.is_empty() && !known.insert(name.name) {
                         p.twice(name.span);
@@ -291,6 +300,10 @@ impl Parser<'_> {
                     p.bump();
                     if verify.replace(p.expr_after("`verify`")).is_some() {
                         p.twice(span);
+                    }
+                    if p.word() == "within" && p.same_line() {
+                        p.bump();
+                        within = Some(p.expr_after("`within`"));
                     }
                 }
                 T::Keep => {
@@ -321,7 +334,9 @@ impl Parser<'_> {
             ret,
             reference,
             impls,
+            gpu,
             verify,
+            within,
             keep,
         }
     }

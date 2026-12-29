@@ -129,6 +129,108 @@ fn works_run_beside_the_window() {
     }
 }
 
+/// Kernels with `impl gpu` give and stop the same on the graphics card, if there is one, and all but the one that stops are really computed there.
+#[test]
+#[ignore = "builds the library for the command line, which takes a minute"]
+fn kernels_on_the_card() {
+    for (name, options) in [
+        ("card", Options::release(Target::host(), Optimize::Speed)),
+        ("card_develop", Options::develop(Target::host())),
+    ] {
+        let program = checked("card.mos", include_str!("whole/card.mos"));
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("whole_{name}"));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let file = folder.join("card.exe");
+        let whole = Whole {
+            options: &options,
+            component: None,
+            fronts: &[Front::Line],
+            library: Library::Source(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")),
+            extra: &[],
+            link: &[],
+            links: &Links::default(),
+            cache: &Path::new(env!("CARGO_TARGET_TMPDIR")).join("whole_cache"),
+            program: &file,
+        };
+        whole::build(program.1, program.0.sources(), &whole).expect("it is built");
+        for mode in ["processor", "card", "both", "auto"] {
+            let done = Command::new(&file).env("MOSAIC_KERNELS", mode).output();
+            let done = done.expect("it runs");
+            // A command keeps its output for others, and `print` isn't for them.
+            let errors = String::from_utf8_lossy(&done.stderr);
+            let right = "284698 787110 16586 2330 -172243 247 222481 704358";
+            assert!(errors.contains(right), "{name} {mode}: {errors}");
+            let kept = "kept 45539 -414795 775865 -505157 176725 586104 true 228603";
+            assert!(errors.contains(kept), "{name} {mode}: {errors}");
+            assert!(
+                errors.contains("int.divide_by_zero"),
+                "{name} {mode}: {errors}"
+            );
+            if errors.contains("there is no card") {
+                left_out("a graphics card for kernels");
+            } else {
+                let notes: Vec<_> = errors.matches("isn't done by the card").collect();
+                let forced = usize::from(mode == "card" || mode == "both");
+                assert_eq!(notes.len(), forced, "{name} {mode}: {errors}");
+            }
+        }
+    }
+}
+
+/// Drivers ask to be told when the program ends, and may do so while they are being opened. Then they are told before us, so a program that ends in this
+/// moment has to wait for them first. `slow_driver.c` is one that takes long and says when it goes wrong.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_program_ends_while_a_card_is_opened() {
+    let options = Options::release(Target::host(), Optimize::Speed);
+    let program = checked("ends.mos", include_str!("whole/ends.mos"));
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("whole_ends");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let file = folder.join("ends");
+    let whole = Whole {
+        options: &options,
+        component: None,
+        fronts: &[Front::Line],
+        library: Library::Source(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")),
+        extra: &[],
+        link: &[],
+        links: &Links::default(),
+        cache: &Path::new(env!("CARGO_TARGET_TMPDIR")).join("whole_cache"),
+        program: &file,
+    };
+    whole::build(program.1, program.0.sources(), &whole).expect("it is built");
+    let driver = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/whole/slow_driver.c");
+    let made = Command::new("cc")
+        .args(["-shared", "-fPIC", "-O1", "-o"])
+        .arg(folder.join("libvulkan.so.1"))
+        .arg(driver)
+        .status();
+    assert!(made.expect("a compiler for C").success());
+    for (end, is_well) in [("return", true), ("stop", false)] {
+        // As many rounds as there are arguments. It depends on the computer how many take as long as opening a card is thought to.
+        let mut rounds = 8;
+        let (done, said) = loop {
+            let done = Command::new(&file)
+                .args(vec![end; rounds])
+                .env("LD_LIBRARY_PATH", &folder)
+                .env("MOSAIC_KERNELS", "auto")
+                .output()
+                .expect("it runs");
+            let said = String::from_utf8_lossy(&done.stderr).into_owned();
+            assert!(said.contains("worked true"), "{said}");
+            if said.contains("driver: ") {
+                break (done, said);
+            }
+            rounds *= 2;
+            assert!(rounds < 10_000, "nobody wants the card");
+        };
+        let driver: Vec<_> = said.lines().filter(|l| l.starts_with("driver: ")).collect();
+        let right = ["driver: opening", "driver: open", "driver: closed"];
+        assert_eq!(driver, right, "{said}");
+        assert_eq!(done.status.success(), is_well, "{said}");
+    }
+}
+
 /// Every level makes another program, which does and shows the same.
 #[test]
 #[ignore = "builds the library with the windows, which takes minutes"]
@@ -233,6 +335,7 @@ fn only_what_is_used() {
     let of_core = [
         "chunk_size",
         "everywhere",
+        "held",
         "maybe_most",
         "mos_turn",
         "nowhere",

@@ -227,6 +227,7 @@ fn kernel(verify: Verify, keep: Option<f64>) -> mosaic_ir::Program {
         func,
         reference,
         impls: Vec::new(),
+        card: None,
         verify,
         keep,
     });

@@ -5,6 +5,7 @@
 
 mod memory;
 mod pictures;
+mod socket;
 
 use std::any::Any;
 use std::fmt;
@@ -18,6 +19,7 @@ pub(crate) use pictures::enlarged;
 pub use pictures::{
     compare_picture, decode_picture, has_same_picture, picture_from, picture_of_values,
 };
+pub use socket::{SocketCall, SocketNews};
 
 use crate::foreign::Name;
 use crate::value::Image;
@@ -72,6 +74,11 @@ pub trait Platform: Any {
 
     /// Puts text on the clipboard. False if that isn't possible.
     fn copy_text(&mut self, text: &str) -> bool;
+
+    /// Closes a connection of a socket with the code 1000, or gives up connecting. Its number means nothing any more.
+    fn close_socket(&mut self, line: i32) {
+        let _ = line;
+    }
 
     /// Changes the title of a window.
     fn set_title(&mut self, window: u32, title: &str) {
@@ -255,6 +262,8 @@ pub enum Request {
     /// Shows the second window of the app below the prompt, until [`Platform::leave_prompt`]. The answer is [`Answer::Agreed`], and `false` where
     /// there is no prompt.
     ShowAtPrompt,
+    /// Something with a connection of a socket. The answer is [`Answer::Socket`].
+    Socket(SocketCall),
     /// Calls an `async` function of a foreign library. The answer is [`Answer::Foreign`].
     Foreign {
         /// Which one.
@@ -285,6 +294,8 @@ pub enum Answer {
     Shared(Sharing),
     /// Text, if there is some.
     Text(Option<Str>),
+    /// What has happened to a connection.
+    Socket(SocketNews),
     /// What a foreign function gave, as for [`Platform::foreign`].
     Foreign(Result<Value, Trap>),
 }

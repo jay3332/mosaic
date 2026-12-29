@@ -58,6 +58,7 @@ Writing works there: `write_text` gives `true`, and `storage.problem` is `none`.
   table.header[Service][What it is for],
   [`TestStorage(fails: p)`], [A `storage` of its own. With a `fails` it can't keep anything, for this reason. `fail(p)` changes that, and `values` is what is stored],
   [`TestClipboard(allowed: b)`], [A `clipboard` of its own, which refuses every text if `allowed` is `false`. `text` is what is on it],
+  [`TestSocket(hello: s)`], [A `socket` together with its server (#sec("async-sockets"))],
   [`TestCli(reads: s, at_terminal: b, called_with: l)`], [From `std.cli`, a `cli` with this input and these arguments. `written` and `complaints` are what was written (#sec("apps-cli"))],
   [`TestNotifications(allowed: b)`], [`ask` and `show` give `allowed`. `shown` lists what was shown],
 )

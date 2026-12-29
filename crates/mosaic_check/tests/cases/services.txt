@@ -1293,3 +1293,22 @@ component App {
 }
 >> effect.not_pure 8:23 `next`: `sounds.next` has effects, so it can't be called in pure code
 >>   note: a `state` can keep the result, set by `mount`, `watch` or a handler
+
+## a socket is imported, and somebody has to provide it
+import std.sockets.{Socket, socket}
+component Room {
+  consume socket
+  Text("${socket.unsent}")
+  mount { while let text = await socket.next() { socket.send(text) } }
+}
+component Page { provide socket = Socket("wss://a.example", hello: "me") { Room() } }
+app Right { window Main { Page() } }
+test "nobody provides one" { let _ = render Room() }
+component Wrong { provide socket = Socket() { Room() } }
+func not_imported(other: SocketError) { }
+>> service.missing 9:38 `render Room()`: `Room` needs the service `socket`, and nothing provides it
+>>   3:11 `socket`: it is needed here
+>>   sockets.mos `socket`: it has functions without a body, so it needs an implementation
+>>   note: give it one: `with { socket: TestSocket() }`
+>> call.arguments 10:43 `)`: `Socket` also needs `url: string`
+>>   sockets.mos `url`: declared here

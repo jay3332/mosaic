@@ -753,3 +753,29 @@ fn makes_libraries() {
         );
     }
 }
+
+/// What a board's project needs: the program, its letters, the runtime and what to fill in.
+#[test]
+fn makes_files_for_a_device() {
+    let folder = Folder::package(APP);
+    let text = folder.run(&["build", "--target", "device"]).ended(0);
+    assert!(text.starts_with("device dist/device\n"), "{text}");
+    for path in ["program/assets.c", "device/board.h", "device/paint.c"] {
+        assert!(!folder.read(&format!("dist/device/{path}")).is_empty());
+    }
+    let text = folder.run(&["build", "--target", "device", "--lib"]);
+    assert!(text.ended(2).contains("`--lib`"));
+}
+
+#[test]
+fn what_a_device_cant_do_is_an_error() {
+    let app = "app Small {\n  window Main { Box(blur: 4px, size: 9px) }\n}\n";
+    let folder = Folder::package(app);
+    let text = folder.run(&["build", "--target", "device"]).ended(1);
+    assert!(
+        text.contains("a device can't do this: it can't do `blur`"),
+        "{text}"
+    );
+    assert!(text.contains("src/main.mos:2:"), "{text}");
+    assert!(!folder.path().join("dist/device").exists());
+}
