@@ -1,7 +1,7 @@
 # Keys that are let go, and whether anybody is looking
 
-Status: working
-Updated: 2026-12-28 12:31 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: `crates/mosaic_scene/src/input`, `crates/mosaic_interp/src/runtime/windows.rs`, `crates/mosaic_js/runtime/src/{focus,env,hands}.js`, `crates/mosaic_js/src/code/view/surroundings.rs`, `crates/mosaic_c/runtime/src/inst.c`, `crates/mosaic_rt/src/turns.rs`, `crates/mosaic_rt/src/front`, `crates/mosaic_shell/src/event.rs`, `crates/mosaic_preview/src/shown.rs`, `crates/mosaic_prove/src/exec/cells.rs`, `std/core/test.mos`
 
 [Section 14 of the additions](../../design/additions.md#14-is-anybody-looking-and-keys-that-are-let-go), both halves: `on key_up` with `view.hold` and `view.release`, and `window.visible` and `window.active` with `view.hide` and `view.show`. Everything is written, and nearly nothing has been compiled.
@@ -29,6 +29,8 @@ Paths: `crates/mosaic_scene/src/input`, `crates/mosaic_interp/src/runtime/window
 - **Tests**: `hide` and `show` change both facts in one turn. Each window of a test has its own.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 Nearly not at all: this machine can't compile the crates. `mosaic_abi` and `mosaic_syntax` passed `cargo check` for the first half; the second changes nothing in crates that can be checked here. `key_up.mos` and `looking.mos` were only tried with an older `mosaic`, with other names or a service in place of what is new.
 

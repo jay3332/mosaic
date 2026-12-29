@@ -1,7 +1,7 @@
 # The package `game`, step 1, and a template for a game
 
-Status: working
-Updated: 2026-12-28 21:22 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: packages/game, crates/mosaic_tools/{src/new.rs,templates/game.mos}, docs/work/local/game.md
 
 By the ninth machine, on top of `local/lent`. **Taken from the design:** step 1 of [reach.md 5](../../design/reach.md#5-games), without `canvas.sprites`, which belongs to the compiler. The design names no folder, so this is in `packages/game`.
@@ -26,6 +26,8 @@ Two answers for section 9 and the text of the design, both only for the interpre
 - A pattern for an event of a component without events said "it has ; `_` matches the rest".
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 On the ninth machine, with the command of the run for `local/lent` (`19d7ad42a`), at the commit of this report:
 
