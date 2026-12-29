@@ -208,6 +208,7 @@ impl Page<'_, '_, '_> {
             text,
             views,
             too_much,
+            unsaid: self.web.unsaid.borrow().iter().copied().collect(),
         }
     }
 

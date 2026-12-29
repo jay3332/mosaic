@@ -34,6 +34,8 @@
 //! - If themes have different `motion.enter` or `motion.exit`, transitions without a motion of their own have that of the first theme.
 //! - A style can have so many conditions that depend on each other and on nothing else that no rules can be written for it. [`Sheet::too_much`] says for
 //!   which views that is so.
+//! - A style can depend on whether each of several views, as a `for` makes them, has another one in it that may not be there. That would be `:has` in
+//!   `:has`, which CSS doesn't have. [`Sheet::unsaid`] says for which views that is so.
 //! - A view can be given very many views at different places in a program. A sheet that people read leaves out some rules for it then, and names it at the start:
 //!   it would have many megabytes otherwise.
 //! - Where themes set with `theme:` are in each other, tokens are always those of the nearest one. But a rule for `dark`, or for a token whose *kind* of value
@@ -269,6 +271,8 @@ pub struct Sheet {
     pub views: IndexVec<ViewId, ViewCss>,
     /// Views whose style has more conditions at once than rules can be written for. The sheet isn't right for these.
     pub too_much: Vec<ViewId>,
+    /// Views whose style depends on what no selector can say. The sheet isn't right for these either.
+    pub unsaid: Vec<ViewId>,
 }
 
 /// What the elements of a view need. For a view that a call makes, only what the call adds.
