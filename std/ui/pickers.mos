@@ -674,11 +674,12 @@ export component ChipField<T: Equatable> {
   property limit: int = 50
   /// One was added or taken away. `value: bind labels` stores them.
   event change(value: List<T>)
+  consume clock
   consume focus
   state typed = ""
   state open = false
   state at = 0
-  /// The text has heard `blur` and keeps the keyboard.
+  /// The text has just heard `blur`, and may keep the keyboard.
   state stays = false
   state scrolled = 0px
   state list_height = 0px
@@ -801,8 +802,10 @@ export component ChipField<T: Equatable> {
           typed = ""
         }
         open = false
-        // A command that is about to run asks for this too, and the text keeps the keyboard.
-        stays = self.focused
+        // Before a command runs, `focus` comes right after this, before any time passes: then the text has kept the keyboard.
+        stays = true
+        await clock.sleep(0s)
+        stays = false
       },
     ) {
       for (i, option) in value.enumerated() key i {
