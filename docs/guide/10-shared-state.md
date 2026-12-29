@@ -201,11 +201,10 @@ component OpenNote {
 }
 
 test "a note is opened" {
-  var opened = ""
   let files = TestFiles(["notes/milk.txt": "Buy milk".to_bytes()], chosen: ["notes/milk.txt"])
-  let view = render OpenNote(on open(name, text) => opened = "$name: $text") with { files }
+  let view = render OpenNote() with { files }
   view.find(.button, "Open a note…").click()
-  expect opened == "milk.txt: Buy milk"
+  expect view.events == [.open("milk.txt", "Buy milk")]
 }
 ```
 
