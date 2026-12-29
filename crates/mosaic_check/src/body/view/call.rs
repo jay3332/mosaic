@@ -502,7 +502,7 @@ impl<'a> Body<'_, 'a> {
         // The default of a slot can come from a `command`. Without one, there is nothing in it.
         for prop in self.taken_from_command(call) {
             if call.types[prop] == TypeTable::VIEW && !call.own.iter().any(|v| v.prop == prop) {
-                values[prop] = Some(self.empty_slot(call.given.name));
+                values[prop] = Some(self.empty_slot(TypeTable::VIEW, call.given.name));
             }
         }
         if let Some((at, value)) = slot {

@@ -482,8 +482,7 @@ pub fn link_with(output: &Output, whole: &Whole, compiler: &Compiler) -> Result<
         target,
         level,
         whole.fronts,
-        has_card,
-        has_kernels,
+        (has_card, has_kernels),
         whole.options,
         whole.cache,
     )?;
