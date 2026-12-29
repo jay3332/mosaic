@@ -45,6 +45,8 @@ pub(crate) struct Lang {
     pub own_site: Option<FuncId>,
     /// `feed.write`, whose addresses are those of `url.full`.
     pub feed_write: Option<FuncId>,
+    /// What the arguments `command` and `commands` of views call.
+    pub commands: Option<Commands>,
     /// `facts.is_open`, which wants the name of a time zone.
     pub facts_is_open: Option<FuncId>,
     /// The files that the program has at addresses of its own, and what is in them.
@@ -86,6 +88,31 @@ pub(crate) struct Lang {
     /// Style types by name.
     pub enums: Map<Symbol, EnumId>,
     pub structs: Map<Symbol, StructId>,
+}
+
+/// Functions for the commands of a view, in `core.commands`.
+#[derive(Clone, Copy)]
+pub(crate) struct Commands {
+    /// Does the first of some commands that has a key, and says whether there is one.
+    pub hears: FuncId,
+    /// Does a command after a click.
+    pub clicked: FuncId,
+    /// Whether it can't be done now.
+    pub is_off: FuncId,
+    /// Its keys for assistive technology.
+    pub spoken: FuncId,
+}
+
+impl Commands {
+    fn of(module: &Module) -> Option<Self> {
+        let func = |name: &str| module.func(Symbol::new(name));
+        Some(Self {
+            hears: func("hears")?,
+            clicked: func("clicked")?,
+            is_off: func("is_off")?,
+            spoken: func("spoken")?,
+        })
+    }
 }
 
 impl Checker<'_> {
@@ -177,6 +204,9 @@ impl Checker<'_> {
         if let Some(module) = modules.find(|module| module.is_std && module.path == "core.feed") {
             lang.feed_write = module.func(Symbol::new("write"));
         }
+        let mut modules = self.modules.iter();
+        let commands = modules.find(|module| module.is_std && module.path == "core.commands");
+        lang.commands = commands.and_then(Commands::of);
         let mut modules = self.modules.iter();
         if let Some(module) = modules.find(|module| module.is_std && module.path == "core.facts") {
             lang.facts_is_open = module.func(Symbol::new("is_open"));

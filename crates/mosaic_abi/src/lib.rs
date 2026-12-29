@@ -457,6 +457,9 @@ props! {
     Carry = "carry": I32, Meaning;
     /// A press on it picks up the innermost view around it that carries something.
     Grip = "grip": Bool, Meaning;
+    /// The keys of its command for assistive technology, as `Mod+Shift+S`: `Mod` is the shortcut key, Command on Apple's systems and Control
+    /// elsewhere. `""` is a command without keys. Unset, the view has no command.
+    CommandKeys = "command_keys": Str, Meaning;
 }
 
 impl PropId {
@@ -557,6 +560,8 @@ named_enum! {
         KeyUp = "key_up",
         /// A finger pulls a scroll beyond its start, or lets go of it there.
         Pull = "pull",
+        /// A key that nothing else has used, for the commands of the view. Programs write `command` and `commands` for it.
+        Shortcut = "shortcut",
     }
 }
 

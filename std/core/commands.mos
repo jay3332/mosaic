@@ -81,7 +81,8 @@ func name_of(key: NamedKey, is_apple: bool) -> string = match key {
   case .character | .other => ""
 }
 
-/// Something that a program can do. `CommandPalette` finds it by typing, and a program can ask `command.fits(k)` for each key.
+/// Something that a program can do. `Button(command: save)` does it with a click and with its keys, `commands: [save, find]` on any view
+/// with their keys, and `CommandPalette` finds it by typing.
 export struct Command {
   /// What it does, beginning with a verb.
   title: Words
@@ -102,4 +103,46 @@ export struct Command {
 
   /// Whether a key is one of its shortcuts.
   func fits(k: Key) -> bool = (keys?.fits(k) ?? false) || more_keys.any(s => s.fits(k))
+}
+
+// The compiler writes calls of these for the arguments `command` and `commands` of views.
+
+/// Does the first command that has a key. Says whether there is one, also if it can't be done now.
+func hears(commands: List<Command>, k: Key) -> bool needs {} {
+  for command in commands {
+    if !command.fits(k) { continue }
+    // Who holds down one of these waits for something else.
+    let is_held = k.repeated && (k.is(.enter) || k.is(.space))
+    if !command.disabled && !is_held { command.run() }
+    return true
+  }
+  return false
+}
+
+/// Does a command after a click on its view.
+func clicked(command: Command) needs {} {
+  if !command.disabled { command.run() }
+}
+
+func is_off(command: Command) -> bool = command.disabled
+
+/// The keys of a command for assistive technology: `Mod+Shift+S`, where `Mod` stands for the shortcut key.
+func spoken(command: Command) -> string {
+  let keys = command.keys else { return "" }
+  let key = match keys.named {
+    case .character => if keys.text == "+" { "Plus" } else { keys.text.upper() }
+    case .escape => "Escape"
+    case .delete => "Delete"
+    case .up => "ArrowUp"
+    case .down => "ArrowDown"
+    case .left => "ArrowLeft"
+    case .right => "ArrowRight"
+    case .page_up => "PageUp"
+    case .page_down => "PageDown"
+    case .insert => "Insert"
+    case .menu => "ContextMenu"
+    case _ => name_of(keys.named, false)
+  }
+  let held = [(keys.command, "Mod"), (keys.alt, "Alt"), (keys.shift, "Shift")]
+  return held.filter(h => h.0).map(h => h.1).concat([key]).join("+")
 }

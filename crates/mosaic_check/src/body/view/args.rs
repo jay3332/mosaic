@@ -13,6 +13,7 @@ use super::super::arguments::name_them;
 use super::super::infer::Given;
 use super::block::is_path;
 use super::carry::is_drop;
+use super::command::Commanded;
 use crate::checker::Checker;
 use crate::comps::{Change, EventSig, InstanceKind, ViewSig, ViewTarget};
 use crate::decl::{Def, OtherId, ParamSig};
@@ -40,6 +41,8 @@ pub(super) struct Use<'a> {
     pub handlers: Vec<Handled<'a>>,
     /// Handlers for `key` with a condition. If there is no other one, the first of them stands in `handlers`, too.
     pub guarded: Vec<&'a ast::Handler>,
+    /// What it says with `command` and `commands`.
+    pub commands: Commanded,
     pub templates: Vec<&'a ast::Use>,
     pub rules: Vec<(&'a ast::Expr, &'a [ast::Style])>,
     /// An argument was reported, which can be the one that is missing.
@@ -124,6 +127,7 @@ impl<'a> Body<'_, 'a> {
             universal: Vec::new(),
             handlers: Vec::new(),
             guarded: Vec::new(),
+            commands: Commanded::default(),
             templates: Vec::new(),
             rules: Vec::new(),
             is_wrong: false,

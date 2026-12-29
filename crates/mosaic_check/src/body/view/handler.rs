@@ -23,6 +23,21 @@ pub(crate) struct Handling<'s, 'a> {
     pub last: Option<&'a ast::Handler>,
     /// The last parameter of the event says that somebody only asks whether a condition holds.
     pub is_asked: bool,
+    /// What the view does first with a click.
+    pub command: Option<&'s Expr>,
+}
+
+/// What is known of the function of a handler before its code.
+pub(super) struct Made<'m> {
+    /// Of the event.
+    pub name: &'m str,
+    /// Of what the event brings, which are its parameters.
+    pub types: &'m [TyId],
+    pub ret: TyId,
+    pub is_async: bool,
+    pub must_wait: bool,
+    pub brings: Option<Brings>,
+    pub span: Span,
 }
 
 impl<'a> Body<'_, 'a> {
@@ -39,63 +54,84 @@ impl<'a> Body<'_, 'a> {
         handling: Handling<'_, 'a>,
     ) -> FuncId {
         let Handling {
-            guarded, last: ast, ..
+            guarded,
+            last: ast,
+            command,
+            ..
         } = handling;
-        let (comp, block) = self.here();
-        let name = event.sig.name;
         let first = guarded.first().copied().or(ast);
         let span = first.map_or_else(
-            || bound.map_or(Span::default(), |b| b.span),
+            || {
+                let command = command.map(|command| command.span);
+                bound.map(|b| b.span).or(command).unwrap_or_default()
+            },
             |h| h.event.span,
         );
         let waits = ast.map(|h| Waits::of(&h.body)).unwrap_or_default();
         let can_wait = waits.waits || waits.spawns;
         let gives = !guarded.is_empty() || is_key && (!can_wait || waits.returns);
-        let id = self.new_handler(comp, name, span);
-        let ret = if gives {
-            TypeTable::BOOL
-        } else {
-            TypeTable::VOID
+        let made = Made {
+            name: event.sig.name.as_str(),
+            types,
+            ret: if gives {
+                TypeTable::BOOL
+            } else {
+                TypeTable::VOID
+            },
+            is_async: can_wait && !gives,
+            must_wait: waits.waits && guarded.is_empty(),
+            brings: Some(brings(event, types, first)),
+            span,
         };
-        let is_async = can_wait && !gives;
+        self.made_handler(made, |b| {
+            if !guarded.is_empty() {
+                return b.first_that_uses(event, types, handling, span);
+            }
+            b.handler_params(event, types, ast);
+            let mut stmts = Vec::new();
+            if let Some(bound) = bound {
+                b.store(bound, types[0], &mut stmts);
+            }
+            stmts.extend(command.and_then(|command| b.click_of_command(command)));
+            match ast {
+                Some(ast) if ast.passed_on => {
+                    let code = b.pass_on(event, types, is_key, ast);
+                    b.sequence(stmts, Some(code), span)
+                }
+                Some(ast) => b.handler_code(ast, is_key, gives, waits.returns, stmts),
+                None => b.sequence(stmts, None, span),
+            }
+        })
+    }
+
+    /// Makes the function of a handler. `code` begins with a local for each parameter.
+    pub(super) fn made_handler(
+        &mut self,
+        made: Made<'_>,
+        code: impl FnOnce(&mut Self) -> Expr,
+    ) -> FuncId {
+        let (comp, block) = self.here();
+        let params = made.types.len();
+        let id = self.new_handler(comp, made.name, made.span);
         let func = &mut self.c.program.funcs[id];
         func.owner = Some((comp, block));
-        func.params = types.len() as u32;
-        func.defaults = vec![None; types.len()];
-        func.ret = ret;
-        func.is_async = is_async;
+        func.params = params as u32;
+        func.defaults = vec![None; params];
+        func.ret = made.ret;
+        func.is_async = made.is_async;
 
         // It runs later, when states can have other values.
         let facts = self.flow.fork();
         let outer = self.func.replace(id);
         let role = self.role.take();
         let needs_wrong = std::mem::take(&mut self.needs_wrong);
-        self.enter(Ret::Known(ret), is_async);
+        self.enter(Ret::Known(made.ret), made.is_async);
         let frame = self.frame();
-        frame.must_wait = waits.waits && guarded.is_empty();
-        frame.params = types.len() as u32;
-        frame.handler = Some(brings(event, types, first));
+        frame.must_wait = made.must_wait;
+        frame.params = params as u32;
+        frame.handler = made.brings;
         self.states_changed();
-        let code = self.apart(|b| {
-            b.scoped(|b| {
-                if !guarded.is_empty() {
-                    return b.first_that_uses(event, types, handling, span);
-                }
-                b.handler_params(event, types, ast);
-                let mut stmts = Vec::new();
-                if let Some(bound) = bound {
-                    b.store(bound, types[0], &mut stmts);
-                }
-                match ast {
-                    Some(ast) if ast.passed_on => {
-                        let code = b.pass_on(event, types, is_key, ast);
-                        b.sequence(stmts, Some(code), span)
-                    }
-                    Some(ast) => b.handler_code(ast, is_key, gives, waits.returns, stmts),
-                    None => b.sequence(stmts, None, span),
-                }
-            })
-        });
+        let code = self.apart(|b| b.scoped(code));
         let frame = self.leave();
         self.flow.back(facts);
         self.func = outer;
@@ -111,7 +147,7 @@ impl<'a> Body<'_, 'a> {
         id
     }
 
-    fn new_handler(&mut self, comp: CompId, event: Symbol, span: Span) -> FuncId {
+    fn new_handler(&mut self, comp: CompId, event: &str, span: Span) -> FuncId {
         let name = format!("{}.on_{event}", self.c.comps[comp].name);
         let names = self.scope.names.clone();
         let info = FuncInfo::made(self.env.module, Owner::Component(comp), names);
