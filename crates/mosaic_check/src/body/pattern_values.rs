@@ -162,14 +162,7 @@ impl<'a> Body<'_, 'a> {
         let count = types.iter().filter(|t| **t != TypeTable::VOID).count();
         if count != args.len() && args.len() == 2 && self.is_dropped_file(id, case) {
             self.report(
-                Diagnostic::error("match.payload", p.span, dropped::ONE_PART)
-                    .note(dropped::READS)
-                    .fix(
-                        FixStatus::Likely,
-                        "take the file",
-                        args[0].span.to(args[1].span),
-                        "file",
-                    ),
+                Diagnostic::error("match.payload", p.span, dropped::ONE_PART).note(dropped::READS),
             );
             self.bind_unknown(p, names);
             return (Pattern::Any, PatKind::Any);

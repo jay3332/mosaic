@@ -2,7 +2,7 @@
 import { noBytes } from './bytes.js';
 import { foldersAbove, altered, hasPath, fileResult, finish, inside, isFolder, later, noFile, pathOf } from './outside.js';
 import { changing, fileChanged, fileError, chosenHere, inFolder, isGiven, removeFile, settled, stepsOf, withFile, wroteFile } from './service.js';
-import { turnTime, wait } from './task.js';
+import { wait } from './task.js';
 import { compareText } from './text.js';
 import { share } from './value.js';
 
@@ -256,7 +256,7 @@ export function* testAlter(change, from, to) {
     if (change === 1) inside._folders.delete(p);
   }
   for (const [p, data] of [...inside._files].filter(([p]) => isIn(p))) {
-    inside._files.set(there(p), data), inside._times.set(there(p), change === 1 ? inside._times.get(p) : turnTime());
+    inside._files.set(there(p), data), inside._times.set(there(p), change === 1 ? inside._times.get(p) : inside._passed);
     if (change === 1) inside._files.delete(p);
   }
   altered();

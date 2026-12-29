@@ -469,6 +469,8 @@ impl<'a> Body<'_, 'a> {
                 let is_title = matches!(word, "set_title" | "setTitle" | "title" | "name");
                 if service == "window" && is_title {
                     diagnostic = diagnostic.note(TITLE);
+                } else if better == Some("read_part") {
+                    // It takes more than a path, and the note says what.
                 } else if let Some(better) = better.or_else(|| similar(word, names.iter().copied()))
                 {
                     diagnostic = diagnostic.fix(

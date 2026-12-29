@@ -18,7 +18,8 @@ func why(e: FileError) -> string = match e {
 }
 
 func about(file: File) -> string {
-  let time = file.changed.map(at => " at ${at.ms}") ?? ""
+  // Which one it is depends on the clock of the system.
+  let time = if file.changed == none { "" } else { ", dated" }
   return if file.is_folder { "${file.path}/" } else { "${file.path} ${file.size / 1b}$time" }
 }
 
@@ -180,8 +181,9 @@ test "a file that another program changes" {
 
 test "what somebody chooses" {
   let all = TestFiles(["a.txt": [], "b/c.txt": [1]], chosen: ["b", "b/c.txt", "new.txt", "a.txt"])
-  expect (await all.choose()).map(about) == ["b/c.txt 1 at 0"]
+  expect (await all.choose()).map(about) == ["b/c.txt 1, dated"]
   expect (await all.choose(many: true)).map(file => file.path) == ["b/c.txt", "a.txt"]
+  expect (await all.choose()).first?.changed == Instant(0.0)
   expect (await all.choose_folder())?.path == "b"
   expect (await all.choose_place("x.txt"))?.path == "new.txt"
   let nobody = TestFiles()

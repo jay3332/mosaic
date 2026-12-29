@@ -1,7 +1,7 @@
 // What the services have in tests in place of the outside: storage, files and the clipboard are in memory, and nobody answers.
 import { joinBytes, noBytes } from './bytes.js';
 import { stop } from './stop.js';
-import { task, turnTime, wait, wake } from './task.js';
+import { task, wait, wake } from './task.js';
 import { fromBytes, toBytes } from './text.js';
 import { turn } from './tree.js';
 import { share } from './value.js';
@@ -104,7 +104,7 @@ export function* testWrite(path, data, overwrite) {
   if (isFolder(path)) return yield later(noFile(path));
   if (file !== undefined) return yield later({ _tag: 1, _0: { _tag: 2, _0: `"${file}" is a file, not a folder` } });
   inside._files.set(path, typeof data === 'string' ? toBytes(data) : share(data));
-  inside._times.set(path, turnTime());
+  inside._times.set(path, inside._passed);
   for (const folder of foldersAbove(path)) inside._folders.add(folder);
   altered();
   return yield later(fileResult());

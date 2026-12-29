@@ -731,7 +731,7 @@ fn the_lock_keeps_the_commit() {
     // Somebody moves the tag.
     folder.write(
         "charts/src/charts.mos",
-        "export const version: string = \"moved\"\n",
+        "export const version: string = \"after the move\"\n",
     );
     folder.commit("charts", &[]);
     folder.git("charts", &["tag", "--force", "v1.0.0"]);
@@ -748,7 +748,7 @@ fn the_lock_keeps_the_commit() {
             .map(|file| loaded.project.sources().file(file));
         files.into_iter().any(|file| file.text.contains(text))
     };
-    assert!(has(&loaded, "\"1.0.0\"") && !has(&loaded, "\"moved\""));
+    assert!(has(&loaded, "\"1.0.0\"") && !has(&loaded, "\"after the move\""));
 
     // A wrong hash is an error, whether the files are in the cache or not.
     let lock = fs::read_to_string(folder.at("app/mosaic.lock")).unwrap();

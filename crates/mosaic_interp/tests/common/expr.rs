@@ -588,6 +588,7 @@ impl Lower {
             Some(ast::Unit::Px) => (value, self.named("px")),
             Some(ast::Unit::Deg) => (value, self.named("deg")),
             Some(ast::Unit::Percent) => (value / 100.0, self.named("Ratio")),
+            Some(ast::Unit::B) => (value, self.named("ByteSize")),
             Some(unit) => {
                 let ms = match unit {
                     ast::Unit::Ms => 1.0,

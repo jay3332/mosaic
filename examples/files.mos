@@ -18,8 +18,8 @@ export component App {
 
   /// The first lines of a file, however large it is.
   async func start_of(file: File?) -> Result<string, FileError> {
-    let file = file else { return .ok("") }
-    if file.is_folder { return .ok("") }
+    let file = file else { return .error(.not_found) }
+    if file.is_folder { return .error(.not_found) }
     let part = await files.read_part(file.path, to: 64kb, whole_lines: true)?
     return string.from_bytes(part).ok_or(.failed("This isn't a text"))
   }
