@@ -1,7 +1,7 @@
 # Kernels on the graphics card in pages
 
 Status: working
-Updated: 2026-12-29 21:26 UTC
+Updated: 2026-12-29 21:29 UTC
 Branch: `local/page-kernels`, from `local/joined`
 Paths: `crates/mosaic_js/src/code/{card,apart,intrinsics}.rs`, `crates/mosaic_js/runtime/src/{card,apart}.js`, `crates/mosaic_js/tests/{workers.rs,browser/cards.mjs,programs/cards.mos}`, `crates/mosaic_js/runtime/tests/card.node.mjs`, `docs/design/gpu.md`
 
@@ -24,6 +24,7 @@ The pieces of a loop were joined where they lie, so a work that ran a third time
 
 - `workers.rs`, `kernels_on_a_card`: seven programs in Chromium, whose WebGPU computes with the processor. They print the same as without a card, in release, in development, and with every kernel and loop given away; also with no card, one that is lost at the third step, and one without memory.
 - `card.node.mjs`: when a list goes to the card, with a clock of the test.
+- All tests of `mosaic_js` that need no pictures passed: its own, `golden`, `left_out`, `needed`, `runtime`, `workers`, `again`, `leaving`, `foreign`, `fuzz`, `random`, `pages`, `places`.
 
 ## To decide
 
@@ -35,4 +36,4 @@ The pieces of a loop were joined where they lie, so a work that ran a third time
 - Safari and Firefox: nobody has tried them. Where a worker has no WebGPU, the processor computes as before.
 - While developing, nothing compares the lists of the card with the processor. Native programs do.
 - A kernel for which the card has failed once stays with the processor in that worker, also for shorter lists.
-- What a page gains on a real card isn't measured yet.
+- What a page gains on a real card isn't measured: no browser here gave a page the real one. A software card was 1.5 to 2 times slower than the processor, so pages refuse those.
