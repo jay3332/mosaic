@@ -1,6 +1,6 @@
 //! The functions of a frame: making it, bringing it up to date, and taking it away.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use mosaic_base::Idx;
 use mosaic_ir::{CellId, FuncId};
@@ -35,6 +35,8 @@ pub(super) struct Writer<'v, 'c, 'p> {
     pub spot: Option<usize>,
     /// Functions and tables that the others need.
     pub before: String,
+    /// The functions for what layers carry, by the names of the layers.
+    pub brings: BTreeMap<String, String>,
     pub needs: Needs,
     pub problems: Vec<Problem>,
 }
@@ -47,6 +49,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             at,
             spot: plan.frames[at].block.and_then(|block| plan.spot_of[block]),
             before: String::new(),
+            brings: BTreeMap::new(),
             needs: Needs::default(),
             problems: Vec::new(),
         }

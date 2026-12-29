@@ -248,6 +248,19 @@ fn structs_are_the_same_in_c() {
         id
     );
     same!(out, abi::Handler, "mos_handler", event, call);
+    same!(out, abi::Take, "mos_take", what, before, is_asked, call);
+    same!(out, abi::Places, "mos_places", what, before, is_sure);
+    same!(
+        out,
+        abi::Item,
+        "mos_item",
+        frame,
+        list,
+        pos,
+        hash,
+        nodes,
+        node
+    );
     same!(out, abi::PathCommand, "mos_path_command", tag, points);
     same!(out, abi::Opt<abi::Rect>, "mos_opt_rect", value, has);
     same!(

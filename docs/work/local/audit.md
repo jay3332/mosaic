@@ -1,7 +1,7 @@
 # `mosaic audit`
 
-Status: working
-Updated: 2026-12-28 13:18 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: `crates/mosaic_tools/src/audit`, `crates/mosaic_cli/src/commands/audit.rs`, `crates/mosaic_scene/src/input`, `docs/guide/19-shipping.md`, `docs/design/tools.md`
 
 Step 4 of [standards.md](../../design/standards.md#6-steps), without what needs a browser.
@@ -15,6 +15,8 @@ Step 4 of [standards.md](../../design/standards.md#6-steps), without what needs 
 - `Scene::tab_stops` and `Scene::is_covered`.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 - Tool 52298369905 built the first version. With it, here: `mail`, `todo`, `checkout`, `chat`, `conduit` and `syncups`, 0.7 to 24 seconds each. What was wrong with that is corrected since, and not built yet.
 

@@ -139,6 +139,7 @@ What takes time runs on another thread: files, HTTP, decoding of pictures. The r
 | `core.rs` | the functions of the core, and strings and lists for it |
 | `scene_api.rs`, `styles.rs`, `nodes.rs`, `canvas.rs` | what the program does with its views |
 | `host.rs`, `events.rs` | what the scene asks of the program |
+| `carry.rs` | what views carry and take, and which items a target has |
 | `turns.rs` | windows, input, frames, timers and results, always in the same order |
 | `ops.rs` | what goes on while the program does something else |
 | `foreign.rs` | async functions of foreign libraries, on threads of their own |

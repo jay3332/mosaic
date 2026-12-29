@@ -1,7 +1,7 @@
 # Mistakes in what is new since Christmas
 
-Status: working
-Updated: 2026-12-28 13:48 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: crates/mosaic_syntax/src/parser, crates/mosaic_check/src (body, refine/look, case_numbers, types), crates/mosaic_fuzz/tests/facts/open.txt, crates/mosaic_fuzz/src/mistake, spec chapter 4
 
 On top of `local/both` (afc97644d). Found with programs that were checked, run and corrected by the command of nearly the same state, and with about 1000 changed copies of them. No crash, and no text that `fmt` changes when run twice.
@@ -16,6 +16,8 @@ Written, not compiled yet, except for `mosaic_syntax`:
 4. Two mistakes of the random programs weren't mistakes any more (`enum Alpha { case a = 1 }` and `out a: string`). They are written as on `local/joined`.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 - `cargo check -p mosaic_syntax --tests` passes. Its golden tests didn't run.
 - The command from before accepts the wrong programs of 1 and shows the mistakes of 2 and 3.

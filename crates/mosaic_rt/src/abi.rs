@@ -606,6 +606,72 @@ pub struct Handler {
     pub call: unsafe extern "C" fn(cx: *mut c_void, data: *const c_void) -> bool,
 }
 
+/// What [`Bring`] gives a value to, with the hash of its key.
+pub type Brought = unsafe extern "C" fn(with: *mut c_void, value: *const c_void, hash: u32) -> bool;
+/// `bring` of `mos_node_carry`
+pub type Bring = unsafe extern "C" fn(cx: *mut c_void, to: Brought, with: *mut c_void) -> bool;
+
+/// `mos_take`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Take {
+    /// The number of the type of what is carried, or -1 for files and text from other programs.
+    pub what: i32,
+    /// That of the item behind the new place, or 0.
+    pub before: i32,
+    /// It has a condition.
+    pub is_asked: bool,
+    /// Runs it, or only `asks` whether its condition holds.
+    pub call: unsafe extern "C" fn(
+        cx: *mut c_void,
+        value: *const c_void,
+        before: *const c_void,
+        asks: bool,
+    ) -> bool,
+}
+
+/// `mos_places`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Places {
+    /// The numbers of a target.
+    pub what: i32,
+    /// See [`Take`].
+    pub before: i32,
+    /// The items carry it, and not only maybe.
+    pub is_sure: bool,
+}
+
+/// `mos_item`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Item {
+    /// The item.
+    pub frame: *mut c_void,
+    /// The frame that has the `for`.
+    pub list: *mut c_void,
+    /// The place of the `for` in it.
+    pub pos: u32,
+    /// Of the key, or 0.
+    pub hash: u32,
+    /// How many outermost nodes it has.
+    pub nodes: u32,
+    /// The last of them.
+    pub node: u32,
+}
+
+impl Item {
+    /// Before it is known.
+    pub const NONE: Self = Self {
+        frame: ptr::null_mut(),
+        list: ptr::null_mut(),
+        pos: 0,
+        hash: 0,
+        nodes: 0,
+        node: 0,
+    };
+}
+
 /// `mos_range`
 #[repr(C)]
 #[derive(Clone, Copy)]

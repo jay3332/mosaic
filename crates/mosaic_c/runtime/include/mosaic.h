@@ -289,6 +289,31 @@ void mos_node_splice(mos_node node, uint32_t at, uint32_t taken, uint32_t put);
 // The views in it are now those of these items, in order. After mos_node_splice, once they are there.
 void mos_node_exist(mos_node node, const uint32_t *items, uint32_t count);
 
+// What views carry to other places, and what takes it. The library finds the views and the places, and asks the program for the values. Types are told
+// apart by numbers, and 0 is none.
+//
+// `carry`: `bring` calls `to(with, value, hash)` with a pointer to the value and the hash of its key, and gives what that gives. It calls nothing for
+// `none`. `what` is 0 as long as that is the value; when it changes, this is called again. `cx` is the frame that the value is from.
+typedef bool mos_brought(void *with, const void *value, uint32_t hash);
+typedef bool mos_bring(void *cx, mos_brought *to, void *with);
+void mos_node_carry(mos_node node, int32_t what, mos_bring *bring, void *cx);
+// `on drop`: `value` points to what was carried, and `before` to that of the item behind the new place, or is null. `what` is -1 for files and text from
+// other programs, a mos_drop_items. With a condition, `call` says whether it holds, and does nothing else if it `asks`. Can be called several times.
+typedef struct mos_take {
+  int32_t what, before;
+  bool is_asked;
+  bool (*call)(void *cx, const void *value, const void *before, bool asks);
+} mos_take;
+void mos_node_takes(mos_node node, const mos_take *takes, uint32_t count, void *cx);
+// A `for` whose views are children of the node, and whose items carry what goes between those of a target, always or maybe. `count` is that of its
+// mos_each, by which mos_node_items_end finds it before it is taken away; the `for` is at `pos` of the frame `f`, and at `at` in the source.
+typedef struct mos_places {
+  int32_t what, before;
+  bool is_sure;
+} mos_places;
+void mos_node_items(mos_node node, const uint32_t *count, void *f, uint32_t pos, const mos_places *places, uint32_t places_count, mos_at at);
+void mos_node_items_end(const uint32_t *count);
+
 // `draw`. Called while painting, and only looks at the program.
 typedef struct mos_canvas mos_canvas;
 void mos_node_draw(mos_node node, void (*paint)(void *cx, mos_canvas *canvas, mos_size size), void *cx);

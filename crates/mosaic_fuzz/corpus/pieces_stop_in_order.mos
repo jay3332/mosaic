@@ -1,0 +1,22 @@
+// If several pieces of a loop stop, the first in the order of the list counts, with the lines before it. See `pieces_print_in_order.mos`.
+
+func divided(xs: List<int>) -> List<int> = xs.map(x => {
+  print("at $x")
+  return 60 / (x - 5) / (x - 8)
+})
+
+func main() {
+  let xs = (0..<9).map(i => i)
+  print("begin ${xs.count}")
+  // Items 5 and 8 both divide by zero.
+  print("${divided(xs).count} never")
+}
+
+// prints "begin 9"
+// prints "at 0"
+// prints "at 1"
+// prints "at 2"
+// prints "at 3"
+// prints "at 4"
+// prints "at 5"
+// stops with int.divide_by_zero
