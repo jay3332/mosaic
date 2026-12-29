@@ -20,7 +20,7 @@ pub(crate) type Marker = u32;
 pub(crate) struct Beside {
     /// Itself, if it is there once at most. What is said about such a view there is said about this one.
     pub own: Option<Marker>,
-    /// Those that are never there together with it.
+    /// Those that are never there together with it, by number.
     pub apart: Vec<Marker>,
 }
 
@@ -321,7 +321,7 @@ impl When {
                         let all = Self(vec![all.to_vec()]);
                         own = own.and(&if term.holds { all } else { all.not() });
                     }
-                    Fact::Content(id, ..) if beside.apart.contains(id) => {
+                    Fact::Content(id, ..) if beside.apart.binary_search(id).is_ok() => {
                         if term.holds {
                             own = Self::never();
                         }
@@ -338,6 +338,19 @@ impl When {
         out
     }
 
+    /// What says something about the view around, about another one instead.
+    pub fn in_other(&self, this: Marker, other: Marker) -> Self {
+        let mut out = self.clone();
+        for term in out.0.iter_mut().flatten() {
+            if let Fact::Parent(id, _) = &mut term.fact
+                && *id == this
+            {
+                *id = other;
+            }
+        }
+        out
+    }
+
     /// Without what can't be: two views in one that are never there together. `are_apart` says so of two views in the first one. `this` is the view that the
     /// conditions are about.
     pub fn possible(&self, this: Marker, are_apart: &AreApart<'_>) -> Self {
@@ -350,6 +363,61 @@ impl When {
     pub fn facts(&self) -> impl Iterator<Item = &Fact> {
         self.0.iter().flatten().map(|term| &term.fact)
     }
+
+    /// The views in this one that the condition is about, by number.
+    pub fn children(&self) -> Vec<Marker> {
+        let ids = self.facts().filter_map(|fact| match fact {
+            Fact::Content(id, ..) => Some(*id),
+            _ => None,
+        });
+        let mut ids: Vec<Marker> = ids.collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+}
+
+/// Conditions with numbers in place of the views that something is said about beyond the one that they are about, in the order in which these come. What is
+/// said about the view around is only compared with more about that one. So with the same numbers, conditions can hold together and exclude each other in
+/// the same way.
+pub(crate) fn numbered(whens: &[&When]) -> Vec<When> {
+    fn inside(all: &All, numbers: &mut HashMap<Marker, Marker>) -> Nested {
+        let mut out = All::with_capacity(all.len());
+        for term in all {
+            let mut number = |id: Marker| {
+                let next = numbers.len() as Marker;
+                *numbers.entry(id).or_insert(next)
+            };
+            let fact = match &term.fact {
+                Fact::Switch(Switch { owner, what }) => Fact::Switch(Switch {
+                    owner: number(*owner),
+                    what: *what,
+                }),
+                Fact::Content(id, once, all) => {
+                    Fact::Content(number(*id), *once, inside(all, numbers))
+                }
+                Fact::Parent(id, all) => Fact::Parent(number(*id), inside(all, numbers)),
+                other => other.clone(),
+            };
+            let holds = term.holds;
+            out.push(Term { fact, holds });
+        }
+        out.into()
+    }
+    let mut numbers = HashMap::new();
+    let mut term = |term: &Term| match &term.fact {
+        // It is in one view only.
+        Fact::Parent(_, all) => Term {
+            fact: Fact::Parent(0, inside(all, &mut numbers)),
+            holds: term.holds,
+        },
+        _ => term.clone(),
+    };
+    let mut list = |all: &All| all.iter().map(&mut term).collect();
+    let whens = whens.iter();
+    whens
+        .map(|when| When(when.0.iter().map(&mut list).collect()))
+        .collect()
 }
 
 /// Whether the last two views are never in the first one together.
@@ -438,7 +506,7 @@ fn split(all: &All, has_theme: bool) -> (All, All) {
 }
 
 /// More sets of conditions than this aren't looked at.
-const MOST_SETS: usize = 1500;
+pub(crate) const MOST_SETS: usize = 1500;
 
 /// Whether there are more sets than [`sets`] has found.
 pub(crate) const fn is_cut(sets: &[Set]) -> bool {
@@ -451,7 +519,7 @@ pub(crate) const fn may_be_cut(conditions: usize) -> bool {
 }
 
 /// Conditions that hold together.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Set {
     /// Their numbers, in order.
     pub on: Vec<usize>,

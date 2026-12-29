@@ -2,7 +2,7 @@
 //! gets nothing, unless something else in there asks for a width.
 
 use mosaic_abi::{NodeKind, PropId};
-use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::{Attr, BlockId, CompId, CompUse, Const, Expr, ExprKind, Node, Program, View};
 
 use super::paths::{Path, path_of_node, paths_of_call};
@@ -56,7 +56,7 @@ fn together<'p>(all: &[Asks<'p>], in_line: bool) -> Asks<'p> {
 struct Hugs<'a, 'p> {
     program: &'p Program,
     axis: Axis,
-    asking: &'a [Asking],
+    asking: &'a Asking,
     of: CompId,
 }
 
@@ -192,10 +192,11 @@ impl<'p> Hugs<'_, 'p> {
         }
     }
 
-    /// The component that uses its size, on the way to a root view.
-    fn asked(&self, way: &Path<'p>) -> Option<&Asking> {
-        let mut all = self.asking.iter().filter(|one| one.axis == self.axis);
-        all.find(|one| way.calls(one.of))
+    /// Where a component on the way to a root view uses its size.
+    fn asked(&self, way: &Path<'p>) -> Option<Span> {
+        let all = way.called().map(|comp| (comp, self.axis));
+        let first = all.filter(|one| self.asking.contains_key(one)).min()?;
+        self.asking.get(&first).copied()
     }
 }
 
@@ -212,12 +213,12 @@ impl Checker<'_> {
     /// Finds components that ask for their size where nothing gives them one. `sized` are those whose root view a call says something about.
     pub(super) fn without_size(
         &self,
-        asking: &[Asking],
+        asking: &Asking,
         sized: &Set<(CompId, Axis)>,
         found: &mut Vec<Diagnostic>,
     ) {
         for axis in [Axis::X, Axis::Y] {
-            if !asking.iter().any(|one| one.axis == axis) {
+            if !asking.keys().any(|(_, used)| *used == axis) {
                 continue;
             }
             for (of, comp) in self.program.comps.iter_enumerated() {
@@ -239,7 +240,7 @@ impl Checker<'_> {
         of: CompId,
         axis: Axis,
         node: &Node,
-        asking: &[Asking],
+        asking: &Asking,
         found: &mut Vec<Diagnostic>,
     ) {
         let program = &self.program;
@@ -266,7 +267,7 @@ impl Checker<'_> {
         let (word, large) = (axis.word(), if axis == Axis::X { "wide" } else { "high" });
         for usage in hugs.inside(node).empty {
             let ways = paths_of_call(program, of, usage);
-            let Some(one) = ways.first().and_then(|way| hugs.asked(way)) else {
+            let Some(used) = ways.first().and_then(|way| hugs.asked(way)) else {
                 continue;
             };
             let at = self.name_at(usage.span);
@@ -283,7 +284,7 @@ impl Checker<'_> {
             )
             .label(around, format!("this is only as {large} as what is in it"))
             .label(
-                one.at,
+                used,
                 format!("it uses `self.{word}` here, so it is as {large} as there is space"),
             );
             found.push(match size {
