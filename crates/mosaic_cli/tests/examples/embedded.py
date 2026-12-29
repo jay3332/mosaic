@@ -92,6 +92,7 @@ def swift(system, out):
 
 def android(out):
     folder = program("android", "android", out)
+    run("rustup", "target", "add", "aarch64-linux-android", "x86_64-linux-android")
     adb = Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb"
     # A version that the plugin for Android knows, whichever is installed.
     start = out / "gradle-start"

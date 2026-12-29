@@ -278,7 +278,7 @@ fn build_here(path: &Path, options: &Options) -> Result<Ended, Failure> {
     }))
 }
 
-/// The library of a package for this system.
+/// The library of a package, for this system or for phones.
 fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Result<Ended, Failure> {
     match options.target.as_deref() {
         Some("web") => {
@@ -300,18 +300,15 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
             return Err(Failure::usage("a library can't be made for a terminal")
                 .hint("Without `--target`, `--lib` makes one for this system."));
         }
-        Some(other) if other != env::consts::OS => {
+        Some(other) if other != env::consts::OS && other != "android" => {
             let hint = match other {
-                "android" => {
-                    "A page in a `WebView` does it on phones: the guide has \"Into a program for Android\"."
-                }
                 "ios" => {
                     "A page in a `WKWebView` does it on phones: the guide has \"Into a program with SwiftUI\"."
                 }
                 _ => "Run the same command there, without `--target`.",
             };
             let message = format!(
-                "a library can only be made for the system that this runs on, and not for `{other}`"
+                "a library can only be made for the system that this runs on and for Android, and not for `{other}`"
             );
             return Err(Failure::usage(message).hint(hint));
         }
@@ -331,14 +328,20 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
         Ok(checked) => checked,
         Err(found) => return Ok(wrong(workspace, found)),
     };
-    let usual = || usual_folder(workspace).join("lib");
-    let _part = progress::part("lib");
+    let system = options.target.as_deref().unwrap_or(env::consts::OS);
+    // They are for different programs, so one build leaves the others.
+    let target = match system {
+        "android" => "lib-android",
+        _ => "lib",
+    };
+    let usual = || usual_folder(workspace).join(target);
+    let _part = progress::part(target);
     let place = options.out.clone().unwrap_or_else(usual);
-    match library::build(workspace, &checked, options, &place)? {
+    match library::build(workspace, &checked, options, system, &place)? {
         Ok(content) => Ok(Ended::Built(Built {
             name: workspace.name(),
             made: vec![Made {
-                target: "lib",
+                target,
                 folder: place,
                 files: content.files,
                 notes: content.notes,

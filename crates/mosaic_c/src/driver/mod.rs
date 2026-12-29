@@ -75,6 +75,8 @@ pub struct Built {
     pub card: Option<Card>,
     /// Whether it has the part for kernels on graphics cards.
     pub kernels: bool,
+    /// The classes in Java that belong to a library for Android.
+    pub classes: Vec<crate::Class>,
 }
 
 /// One file to compile.
@@ -218,6 +220,7 @@ impl Build<'_> {
             linked,
             card: self.output.card,
             kernels: self.output.kernels,
+            classes: Vec::new(),
         })
     }
 

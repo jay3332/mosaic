@@ -27,16 +27,15 @@ android {
   kotlinOptions { jvmTarget = "17" }
 }
 
+// As the guide has it.
+val mosaic by tasks.registering(Exec::class) {
+  workingDir = rootDir
+  commandLine("mosaic", "build", "mosaic", "--lib", "--target", "android", "--out", "app/build/mosaic")
+}
+
 dependencies {
-  implementation("androidx.webkit:webkit:1.12.1")
+  implementation(files("build/mosaic/books.aar").builtBy(mosaic))
   implementation(platform("androidx.compose:compose-bom:2024.12.01"))
   implementation("androidx.compose.foundation:foundation")
   implementation("androidx.activity:activity-compose:1.9.3")
 }
-
-// As the guide has it.
-val mosaic by tasks.registering(Exec::class) {
-  workingDir = rootDir
-  commandLine("mosaic", "build", "mosaic", "--target", "web", "--out", "app/src/main/assets/review")
-}
-tasks.named("preBuild") { dependsOn(mosaic) }

@@ -79,6 +79,8 @@ Packaging makes an executable, `.app` with ad-hoc signature, `.exe` with icon an
 
 `mosaic build --lib` gives a static or shared library with a C header: create a view for an exported component, set properties, receive events through function pointers, and either let it own a window, or drive it by hand: send input, ask for a frame, get pixels. Whoever drives it also gets the accessibility tree, the text field with the caret, the pointer and the natural size, and Tab leaves it at its ends. A native child view, as a control of the system, isn't there yet.
 
+For Android, `--lib --target android` puts the same library into an `.aar`, for `arm64-v8a` and `x86_64`, with a class for each component. `MosaicView` is a `View` that drives an instance by hand with the functions of `view.h`: it is written in Java (`crates/mosaic_bundle/android/java/mosaic/library`), because every app can use that and nothing has to be added. The compiler writes the classes of the components, structs and enums, and the C between Java and the header; what is the same in every library is in `mosaic/java.h`. Values cross as boxes, and structs and lists as `Object[]`, so the C knows no names of classes, and R8 may shorten them. All classes are in a package named after the library, `mosaic.books`, so two libraries in one app don't meet.
+
 ## Development
 
 `mosaic run` uses the interpreter with hot reload. Release builds are compared with it: the same recorded events must give the same trees, text and pictures.
