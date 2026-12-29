@@ -9,7 +9,7 @@ fn start(source: String) -> Session {
     let project = Project::single("main.mos", source);
     let program = super::compile(&project);
     let setup = Setup {
-        component: Some("Shown".to_owned()),
+        component: Some("Buttons".to_owned()),
         size: Size::new(400.0, 400.0),
         tokens: super::theme::tokens(&program, false),
         ..Setup::default()
@@ -25,7 +25,7 @@ fn two_with_the_same_keys() {
     let clash = |views: &str| {
         let mut session = start(format!(
             r#"
-component Shown {{
+component Buttons {{
   state log = ""
   computed save = Command("Save", keys: Shortcut("s"), run: () => log += "save ")
   computed other = Command("Save", keys: Shortcut("s"), run: () => log += "other ")
@@ -64,7 +64,7 @@ component Shown {{
 #[test]
 fn an_icon_button_shows_the_keys() {
     let source = r#"
-component Shown {
+component Buttons {
   IconButton(command: Command("Star", icon: .star, keys: Shortcut("j"), run: () => print("star")))
 }
 "#;
