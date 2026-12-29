@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-29 20:45 UTC
+Updated: 2026-12-29 20:55 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -57,6 +57,7 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
   - *Whole* 52568968320 on c88a6ed08: everything passes but *Web*. Works of pages with a kernel never went to a worker, because nobody had said that `kernel.over` only computes. Repaired here (17:40 UTC).
   - Your `both-next` up to 83eabe537 is in here, with `view-names`.
   - **`local/kernel-rows` is in here** (18:39 UTC): in release, `b.over(a.over(xs))` is one loop. Report [kernel-rows.md](kernel-rows.md). `OptOptions` has a new field `versions`.
+  - **Reserved** (20:55 UTC): `local/page-kernels`, step 5 of gpu.md, kernels with `impl gpu` on pages with WebGPU (`mosaic_js` with its runtime, workers); `local/device-run`, `mosaic run --target device` and what device.md lists as open; `local/phone-library`, `mosaic build --lib` for Android and iOS, item 3 of embed.md.
   - **`local/card-lists` is in here** (20:45 UTC): a list that the card has already isn't sent again. It also repairs programs that hung or crashed when they ended while the card was being opened. Report [card-lists.md](card-lists.md).
   - **`local/socket` is in here** (20:45 UTC): `Socket`, `TestSocket` and the service `socket` in `std.sockets`, on `MOS_INTERFACE` 35. Report [socket.md](socket.md). `files` and `http-bodies` keep 34 and 33; whoever merges later keeps the largest number.
   - **`local/card-kernels` is in here** (18:17 UTC): `impl gpu`, `within n` behind `verify`, and native works that compute on the graphics card. Report [card-kernels.md](card-kernels.md). New for you: the codes `kernel.within` and `kernel.refuted` in a running program, and `Kernel` in `mosaic_ir` has a field `card`.
