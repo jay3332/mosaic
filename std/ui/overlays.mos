@@ -879,6 +879,186 @@ layout Endings(gap: px) {
   }
 }
 
+/// Asks before unsaved work is lost: when somebody closes the window, and when they go to another page of the app. Write it anywhere in the
+/// form or the editor that it is about. It takes no room.
+///
+/// ```mosaic
+/// UnsavedChanges(when: draft != note.text, on save => save(draft))
+/// ```
+///
+/// There are three answers: go on editing, discard the changes, or save them. Whoever saves leaves as soon as `when` is false. So a save may
+/// take a while, and one that fails leaves the question where it is. Without `on save` there are only the first two.
+///
+/// On the web, a browser asks in its own words when somebody closes the tab, and the question here is only for other pages of the app. Phones
+/// end programs without a word, so a long text is better kept in `storage` too.
+export component UnsavedChanges {
+  /// Whether there is something to lose, such as `draft != saved`.
+  property when: bool
+  /// The question. By itself, it is "Save your changes?" or "Discard your changes?".
+  property title: Words = ""
+  /// What it means, or why a save has failed.
+  property text: Words = "If you leave now, they are lost."
+  /// It is being saved. The button shows that.
+  property busy: bool = false
+  /// Save them, and make `when` false when that is done.
+  event save?()
+  consume router, window
+  state asks = false
+  /// Where they wanted to go. `none` is out of the window.
+  state way: Leaving? = none
+
+  func leave() {
+    asks = false
+    if let place = way { router.leave(place) } else { window.close() }
+  }
+
+  // Nothing is lost any more, so whoever wanted to go goes.
+  watch when {
+    if asks && !when { leave() }
+  }
+
+  if when {
+    Asking(
+      title: if title != "" { title } else if save != none { "Save your changes?" } else { "Discard your changes?" },
+      text: text,
+      answers: answers(),
+      is_open: asks,
+      on ask(place) {
+        way = place
+        asks = true
+      },
+      on close => asks = false,
+    )
+  }
+
+  func answers() -> View {
+    Button(use Danger, on click => leave()) { "Discard" }
+    if save != none {
+      Button(use Primary, busy: busy, on click => save()) { "Save" }
+    }
+  }
+}
+
+/// Keeps the window and the page as long as it is there, and shows the question.
+component Asking {
+  property title: Words
+  property text: Words
+  property answers: View
+  property is_open: bool
+  event ask(way: Leaving?)
+  event close()
+  consume router, window
+  mount {
+    while true {
+      await window.closing()
+      ask(none)
+    }
+  }
+  mount {
+    while true { ask(await router.leaving()) }
+  }
+
+  if is_open {
+    Dialog(title: title, cancel: "Keep editing", actions: answers, on close => close()) { text }
+  }
+}
+
+component Letter {
+  property can_save: bool = true
+  property works: bool = true
+  property is_slow: bool = false
+  consume router
+  state draft = ""
+  state kept = ""
+  state saving = false
+
+  func keep() {
+    if is_slow {
+      saving = true
+    } else if works {
+      kept = draft
+    }
+  }
+
+  Column(gap: space.md) {
+    Text("At ${router.path}")
+    TextField("Letter", value: bind draft)
+    Button(on click => router.push("/letters")) { "All letters" }
+    if can_save {
+      UnsavedChanges(when: draft != kept, busy: saving, on save => keep())
+    } else {
+      UnsavedChanges(when: draft != kept)
+    }
+    Button(
+      on click {
+        kept = draft
+        saving = false
+      },
+    ) { "It is saved" }
+    Text("Kept: $kept")
+  }
+}
+
+test "nothing is asked when there is nothing to lose" {
+  let view = render Letter()
+  expect view.close()
+  view.find(.button, "All letters").click()
+  expect view.text.contains("At /letters") && !view.has(.dialog)
+}
+
+test "another page waits for the answer" {
+  let view = render Letter()
+  view.find(.text_field).type("Dear Ana")
+  view.find(.button, "All letters").click()
+  expect view.has(.dialog, "Save your changes?") && view.text.contains("At /")
+  expect !view.text.contains("At /letters")
+  view.find(.button, "Keep editing").click()
+  expect !view.has(.dialog) && !view.text.contains("At /letters")
+  // It asks again, and nothing is kept when they are discarded.
+  view.find(.button, "All letters").click()
+  view.find(.button, "Discard").click()
+  expect !view.has(.dialog) && view.text.contains("At /letters")
+  expect !view.text.contains("Kept: Dear Ana")
+}
+
+test "saving goes on to where somebody wanted to go" {
+  let view = render Letter()
+  view.find(.text_field).type("Dear Ana")
+  view.find(.button, "All letters").click()
+  view.find(.button, "Save").click()
+  expect !view.has(.dialog) && view.text.contains("At /letters")
+  expect view.text.contains("Kept: Dear Ana")
+}
+
+test "a slow save leaves when it is done, and one that fails doesn't leave" {
+  let slow = render Letter(is_slow: true)
+  slow.find(.text_field).type("Dear Ana")
+  slow.find(.button, "All letters").click()
+  slow.find(.button, "Save").click()
+  expect slow.has(.dialog) && !slow.text.contains("At /letters")
+  let fails = render Letter(works: false)
+  fails.find(.text_field).type("Dear Ana")
+  fails.find(.button, "All letters").click()
+  fails.find(.button, "Save").click()
+  expect fails.has(.dialog) && !fails.text.contains("At /letters")
+}
+
+test "the window stays until there is an answer" {
+  let view = render Letter(can_save: false)
+  view.find(.text_field).type("Dear Ana")
+  expect !view.close()
+  expect view.has(.dialog, "Discard your changes?") && !view.has(.button, "Save")
+  view.find(.button, "Keep editing").click()
+  expect !view.has(.dialog) && !view.close()
+}
+
+test "it takes no room" {
+  let view = render Letter()
+  let before = view.find(.button, "It is saved").bounds.y
+  view.find(.text_field).type("Dear Ana")
+  expect view.find(.button, "It is saved").bounds.y == before
+}
+
 /// A panel that slides in from an edge, for details and longer tasks. Show it with `if`. For details that stand beside the content where
 /// there is room, use a `DetailLayout`.
 ///
