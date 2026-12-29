@@ -7,6 +7,7 @@ use super::routes::{Place, fits};
 use crate::checker::Checker;
 
 /// An address of a link, as it is written.
+#[derive(Clone)]
 pub(crate) struct Link {
     pub address: String,
     /// The literal with its quotes.

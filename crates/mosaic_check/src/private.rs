@@ -9,6 +9,7 @@ use crate::comps::services::member_name;
 use crate::comps::{Sort, Written};
 use crate::decl::{ExtendId, ModuleId, Structural};
 use crate::members::Env;
+use crate::shared::added;
 
 const JSON_KEYS: &str = "the keys of a map in JSON are strings, integers or enums without payloads";
 
@@ -76,7 +77,7 @@ impl<'a> Checker<'a> {
 
     /// Looks for all `extend Token: Codable { }`, before anything asks which types have it.
     pub fn codable_structs(&mut self) {
-        for block in (0..self.extends.len()).map(|i| ExtendId(i as u32)) {
+        for block in added!(self.extends) {
             let extend = &self.extends[block];
             let Some((of, _)) = &extend.implements else {
                 continue;

@@ -52,6 +52,9 @@ are three kinds of checks, all made by `mosaic_check::look`:
 - After each change, the whole package is checked on another thread, with the code of the library that it uses. This gives the diagnostics of all
   files. A check that is out of date is stopped, unless the last complete one is older than 1.5 s. When it is there, requests use it as well.
 
+What programs see of the library from outside is found once. Every check begins with a copy of it (`Look::is_kept`), unless somebody has changed
+the library.
+
 References and renaming need every file with the name in it, and check just those if the whole package isn't checked yet.
 
 **Broken code.** Parser and checker go on after mistakes, so nearly everything works in code that is half written. Completion puts a name that

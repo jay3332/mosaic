@@ -29,6 +29,9 @@ pub struct Look<'a> {
     pub stop: Option<&'a AtomicBool>,
     /// If [`Look::files`] says nothing, only the code of the library that the program uses is checked, as by [`crate::diagnose`].
     pub only_used: bool,
+    /// What programs see of the library is taken from an earlier look in this process, if that wasn't changed. The result is the same, sooner,
+    /// for some memory. This is for somebody who looks again and again.
+    pub is_kept: bool,
 }
 
 /// What [`look`] gives.
@@ -212,11 +215,8 @@ pub const LOOK_STACK: usize = 256 << 20;
 /// this, because the allocator keeps its memory ready.
 pub fn look_on_this_thread(project: &Project, look: &Look) -> Option<Looked> {
     project.parse_all();
-    let mut checker = Checker::new(project, *look);
-    if look.only_used && look.files.is_none() {
-        checker.used.turn_on();
-    }
-    checker.run()
+    let used = Used::new(look.only_used && look.files.is_none());
+    Checker::new(project, *look, used).run()
 }
 
 impl Checker<'_> {

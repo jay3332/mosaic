@@ -47,6 +47,7 @@ impl Analysis {
                 code,
                 at: None,
                 stop: Some(stop),
+                is_kept: true,
                 ..Look::default()
             },
         )?;
@@ -65,6 +66,7 @@ impl Analysis {
                 code: Some(at),
                 at: Some(at),
                 stop: Some(stop),
+                is_kept: true,
                 ..Look::default()
             },
         )?;
@@ -162,6 +164,7 @@ impl Background {
                     let look_at = Look {
                         stop: Some(&job.stop),
                         only_used: true,
+                        is_kept: true,
                         ..Look::default()
                     };
                     let is_stopped = job.stop.load(Ordering::Relaxed);

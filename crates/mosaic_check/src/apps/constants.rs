@@ -9,6 +9,7 @@ use crate::checker::Checker;
 use crate::effects::Effect;
 
 /// Something that must be constant.
+#[derive(Clone)]
 pub(super) struct Constant {
     pub effects: Vec<Effect>,
     /// What it is, for messages: `a setting`.
@@ -19,6 +20,7 @@ pub(super) struct Constant {
 }
 
 /// Where the value of a [`Constant`] goes.
+#[derive(Clone)]
 pub(super) enum Goal {
     Nowhere,
     Setting(Symbol, Code),

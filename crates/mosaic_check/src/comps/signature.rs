@@ -19,6 +19,7 @@ use crate::hash::Map;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
 use crate::members::Env;
 use crate::shaders::pixel_of;
+use crate::shared::added;
 use crate::syms::sym;
 use crate::text::is_inside;
 use crate::types::TypeScope;
@@ -29,7 +30,7 @@ pub(super) type Members = Map<Symbol, (InstanceName, Span)>;
 impl<'a> Checker<'a> {
     /// Resolves what everything with instances declares.
     pub fn component_signatures(&mut self) {
-        for id in (0..self.others.len()).map(|i| OtherId(i as u32)) {
+        for id in added!(self.others) {
             let (module, def) = (self.others[id].module, self.others[id].def);
             let sig = match &self.others[id].item.kind {
                 ItemKind::Component(ast)

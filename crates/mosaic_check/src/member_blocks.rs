@@ -7,18 +7,19 @@ use crate::decl::{
 };
 use crate::functions::intrinsic_name;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
-use crate::signatures::{has_self, ids};
+use crate::shared::added;
+use crate::signatures::has_self;
 use crate::syms::sym;
 use crate::trait_types::ExtendHead;
 use crate::types::TypeScope;
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
-use mosaic_ir::{EnumId, FuncBody, FuncId, GenericParam, Local, StructId, Ty, TyId, TypeTable};
+use mosaic_ir::{FuncBody, FuncId, GenericParam, Local, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, ItemKind, TypeKind, TypeMember};
 use std::sync::Arc;
 
 impl<'a> Checker<'a> {
     pub(crate) fn blocks(&mut self) {
-        for id in ids!(self.structs, StructId) {
+        for id in added!(self.structs) {
             let place = self.structs[id];
             let ty = self.struct_type(id);
             let block = self.extends.push(Extend {
@@ -48,7 +49,7 @@ impl<'a> Checker<'a> {
             }
             self.block_members(block, &place.ast.members, Some(place.def), place.exported);
         }
-        for id in ids!(self.enums, EnumId) {
+        for id in added!(self.enums) {
             let place = self.enums[id];
             let Some(ast) = place.ast else {
                 continue;
@@ -85,7 +86,7 @@ impl<'a> Checker<'a> {
             self.block_members(block, &ast.made, Some(place.def), place.exported);
             self.block_members(block, &ast.members, Some(place.def), place.exported);
         }
-        for module in ids!(self.modules, ModuleId) {
+        for module in added!(self.modules) {
             let ast = self.modules[module].ast;
             for item in &ast.items {
                 if let ItemKind::Extend(extend) = &item.kind {
