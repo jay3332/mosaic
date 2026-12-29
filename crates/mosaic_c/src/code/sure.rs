@@ -69,6 +69,8 @@ impl Plan {
 struct Search<'a, 'b, 'p> {
     fun: &'a Fun<'b, 'p>,
     changed: Changed,
+    /// States stay as they are, but for what the loop does with them itself.
+    is_calm: bool,
     plan: Plan,
 }
 
@@ -100,6 +102,9 @@ impl Search<'_, '_, '_> {
 
     /// Whether a local is a list from before the loop that keeps its number of items.
     fn is_list(&self, spot: &Spot) -> bool {
+        if !self.is_calm && spot.local().is_none() {
+            return false;
+        }
         if self.fun.opened_part(spot).is_some() {
             return true;
         }
@@ -123,7 +128,7 @@ impl Search<'_, '_, '_> {
                 i32::MIN => "INT32_MIN".into(),
                 n => n.to_string(),
             })),
-            ExprKind::Local(_) | ExprKind::Field(..) => {
+            ExprKind::Local(_) | ExprKind::Cell(_) | ExprKind::Field(..) => {
                 if let ExprKind::Local(id) = &e.kind
                     && let Some(at) = self.plan.names.iter().position(|(name, _)| name == id)
                 {
@@ -131,7 +136,8 @@ impl Search<'_, '_, '_> {
                 }
                 let spot = Spot::of(e)?;
                 let (place, _) = self.fun.spot(&spot)?;
-                (!self.changed.has(&spot)).then_some(Reach::One(place))
+                let stays = self.is_calm || spot.local().is_some();
+                (stays && !self.changed.has(&spot)).then_some(Reach::One(place))
             }
             ExprKind::Call(..) => {
                 let (list, _) = self
@@ -302,6 +308,7 @@ impl<'p> Fun<'_, 'p> {
         let mut search = Search {
             fun: self,
             changed,
+            is_calm: self.is_calm(&[start, end, body]),
             plan: Plan::default(),
         };
         if let Some(id) = local {

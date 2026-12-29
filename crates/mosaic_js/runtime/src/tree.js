@@ -84,7 +84,12 @@ export const walk = (o, bit, visit) => {
     o._path &= ~bit;
     visit(o);
     // Not `forEach`: what is visited later may be replaced by then.
-    for (let i = 0; o._in && i < o._in.length; i++) walk(o._in[i], bit, visit);
+    for (let i = 0; o._in && i < o._in.length; i++) {
+      const services = top._services;                          //?SCOPE
+      walk(o._in[i], bit, visit);
+      // A service that was made meanwhile stands before everything but other services. What was just visited has moved on, and isn't visited again.
+      if (o === top && i >= services) i += top._services - services;   //?SCOPE
+    }
     // An update flags what is below, and with that `o` again. A `watch` can flag what comes before.
     if (bit & VIEWS) o._path &= ~(VIEWS | BELOW);              //?ORDER
   }
