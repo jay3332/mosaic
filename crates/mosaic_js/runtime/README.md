@@ -12,7 +12,7 @@ tests/        node tests/run.mjs [part of a file name] [part of a test name]
 dom/          a small DOM for test blocks in Node: see the README of the crate
 ```
 
-Six modules have no section below, only comments: `again.js` hands the state of a page to the one that takes its place after a change, only in `mosaic run`, `locale.js` writes numbers, dates, units and lists in the language of somebody, `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs, `outside.js` what services do in tests, where nothing is outside.
+Seven modules have no section below, only comments: `part.js` makes components into elements for other pages, only with the part `GUEST`, `again.js` hands the state of a page to the one that takes its place after a change, only in `mosaic run`, `locale.js` writes numbers, dates, units and lists in the language of somebody, `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs, `outside.js` what services do in tests, where nothing is outside.
 
 `node build.mjs` writes the examples into `bench/web/apps/mosaic`. `cd bench/web; node run.mjs --no-build --out <folder> --variants mosaic,vanilla` checks and measures them.
 
@@ -39,6 +39,8 @@ Six modules have no section below, only comments: `again.js` hands the state of 
 *Statements.* Each `export`, and each `const` or `function` that only its own module uses, is one statement that needs only the names in it. Take those that generated code uses, and what they use in turn. All names are different, so everything goes into one scope. The order of the modules in `names.js` works.
 
 *Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` and `ENDS` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM`, `HOLD` and `LOST`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `UNDO` from `LAYER`, `SHARED`, `STATE` and views of a platform; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`; `LINK` from `ROUTER` and `OPENS`.
+
+*Words.* With `GUEST`, components live in shadow roots, about which a document knows little. Some words in the middle of lines are others then, such as `document.activeElement`: `names.js` and `runtime.rs` have the table, `part.js` what they become. So write `document.activeElement` and `document.addEventListener(type, …)` as everywhere else. What looks at the whole page has to be known to the test in `src/code/view/guest.rs`.
 Any other line is always valid, whichever parts are left out.
 
 *Constants.* `ALL` is the sum of `VIEWS` (1), `WATCHES` (2, with `WATCH`) and `ASYNCS` (4, with `ASYNC`). Write in constants that are used once or are short.
