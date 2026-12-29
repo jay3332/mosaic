@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use mosaic_base::Idx;
+use mosaic_base::{BitSet, Idx};
 use mosaic_ir::{CellId, CompId, FuncId, ServiceId, TyId};
 
 use crate::code::view::Size;
@@ -42,6 +42,8 @@ pub(super) struct Scope {
     pub(super) services: RefCell<HashMap<ServiceId, Var>>,
     /// The bits that stand for them.
     pub(super) followed: RefCell<HashMap<ServiceId, u32>>,
+    /// `let`s that are functions.
+    pub(super) lazy: RefCell<BitSet>,
     /// See `take_seen`.
     pub(super) seen: RefCell<BTreeSet<CellId>>,
 }
@@ -181,6 +183,17 @@ impl Cells {
     /// Says how a cell is read from now on.
     pub fn bind(&self, id: CellId, read: js::Expr) {
         self.scope().cells.borrow_mut()[id.index()].read = read;
+    }
+
+    /// The same for a `let` that is computed when it is read.
+    pub(in crate::code) fn bind_lazy(&self, id: CellId, read: js::Expr) {
+        self.scope().lazy.borrow_mut().insert(id.index());
+        self.bind(id, read);
+    }
+
+    /// Whether a `let` is computed when it is read.
+    pub(in crate::code) fn is_lazy(&self, id: CellId) -> bool {
+        self.scope().lazy.borrow().contains(id.index())
     }
 
     /// Says which bits stand for a cell.

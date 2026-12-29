@@ -342,6 +342,14 @@ test('computed cells run again only when what they read has changed', () => {
   turn(() => { a = 2, mark(o, 1), log.push(sum()), a = 3, log.push(sum()) }), same(taken(), ['sum', 20, 'sum', 30, 'sum', [30, 30, 2]]);
 });
 
+test('a value that nobody asks for is not computed', () => {
+  let n = 1;
+  const share = m.whenAsked(() => { log.push('share'); return m.div(10, n - 3) });
+  same([taken(), share(), share(), taken()], [[], -5, -5, ['share']]);
+  n = 3, share(true), same(taken(), []), n = 5, share(true);
+  same([share(), share(), taken()], [5, 5, ['share']]);
+});
+
 test('contexts and services reach what is below, and services live as long as their provider', () => {
   let set, count, hide, holder, svc;
   program(up => {
