@@ -47,7 +47,7 @@ service FakeHttp for http {
 }
 ```
 
-Three stand-ins are there already, for what only goes wrong on other people's devices: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`.
+Three stand-ins are there already, for what only goes wrong on other people's devices: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`. `TestFiles(["a.txt": "one".to_bytes()], chosen: ["a.txt"])` is a disk with files, and somebody who chooses some.
 
 ```mosaic
 component CopyLink {
