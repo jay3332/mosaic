@@ -625,7 +625,7 @@ fn the_runtime_is_no_ones_in_the_source_map() {
 fn only_what_carries_has_the_code_for_it() {
     let shown = |views: &str| {
         let source = format!(
-            "import std.input.{{DropItem}}\nimport std.ui.{{Tree, TreeItem}}\ncomponent Main {{\n state names: List<string> = [\"a\", \"b\"]\n state open = false\n {views}\n}}"
+            "import std.input.{{DropItem}}\nimport std.ui.{{Table, TableColumn, Tree, TreeItem}}\ncomponent Main {{\n state names: List<string> = [\"a\", \"b\"]\n state open = false\n {views}\n}}"
         );
         build(&source)
     };
@@ -653,9 +653,13 @@ fn only_what_carries_has_the_code_for_it() {
             "Tree(label: \"Files\", items: names.map(n => TreeItem(id: n, title: n)), on select(_) {{}}, {more})"
         ))
     };
-    let still = tree("");
-    for name in ["carrying", "takes", "noteItems", "carries"] {
-        assert!(!has(&still, name), "{name}");
+    let table = shown(
+        "Table(label: \"Names\", rows: names, key: n => n, columns: [TableColumn(\"Name\", text: n => n)])",
+    );
+    for still in [tree(""), table] {
+        for name in ["carrying", "takes", "noteItems", "carries"] {
+            assert!(!has(&still, name), "{name}");
+        }
     }
     assert!(has(&tree("on move(id, _, _) => names = [id]"), "carrying"));
 }

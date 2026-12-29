@@ -156,7 +156,7 @@ export component Queue {
 
 The others make room, a long list scrolls when you come near its edge, and what is let go in the wrong place goes back. A finger holds the row for half a second, or moves the `Grip` at once. With the keyboard, Enter on the `Grip` picks it up, or Alt with Up or Down in a row. Then the arrow keys look for a place, Enter puts it down, and Escape takes it back. A screen reader says where it is.
 
-A `Tree` does this by itself as soon as it has an `on move`.
+A `Tree` and a `Table` do this by themselves as soon as they have an `on move`.
 
 ## Keyboard
 

@@ -26,7 +26,8 @@ The work has four steps. Built and tested are the checker, the scene, the interp
 
 - **C**: `mosaic_rt/src/carry.rs` finds targets, items and the view that takes over, as the interpreter does. The generator (`mosaic_c/src/views/carry.rs`) writes a function that gives the value of `carry`, one for each `on drop`, and a table for each `for` whose items may be carried.
 - **`Tree`** has `on move(id, into, before)`: between two items, or onto the name of a folder. Never into itself, nor into another tree.
-- **What nobody carries costs nothing.** For a release, `carry: none` and handlers for a type that no view carries are left out (`mosaic_ir/src/opt/views.rs`). So a `Tree` without `on move` has nothing of it.
+- **`Table`** has `on move(row, before)`, also with many rows. Its rows can be carried while no column sorts them, and not in the list that it becomes on phones.
+- **What nobody carries costs nothing.** For a release, `carry: none` and handlers for a type that no view carries are left out (`mosaic_ir/src/opt/views.rs`). So a `Tree` or a `Table` without `on move` has nothing of it.
 - **The board** uses `carry` in place of its own sums, and its columns scroll. The guide (chapter 9) and the skill show it.
 
 **Where the design doesn't fit what is built, and what was decided**
@@ -55,7 +56,7 @@ The work has four steps. Built and tested are the checker, the scene, the interp
 - The hidden button "Move" for assistive technology on pages, which the design has beside a view without a `Grip`. A `Grip` does the same.
 - `AssistAction::Move` isn't offered to the assistive technology of the systems: its name there would need a word in the language of the program. Pressing a grip does the same everywhere. A view with `carry` that has neither a role nor a label isn't an item for assistive technology.
 - A terminal has the same scene, so the interpreter should carry there already. A test in `mosaic_scene/src/tests/cells.rs` is written, and has not run.
-- `move` of `Table`. It waits for the long tables of `local/profile`.
+- The rows of a `Table` that is shown as a list, where there is little room, can't be carried.
 
 ## How it was tested
 
