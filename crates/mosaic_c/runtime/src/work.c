@@ -36,14 +36,24 @@ mos_task *mos_test_work(mos_inst *owner, const mos_work_kind *kind, mos_fn *give
 // On another thread ---------------------------------------------------------------------------------------------------
 #include <setjmp.h>
 
-enum { WAITS, HAS_RUN, HAS_STOPPED };
+// While a thread works for one, the window can tell it that nobody waits any more.
+typedef struct looker {
+  const char **end; // its `mos_stack_end`
+  const char *before;
+  struct looker *next;
+} looker;
+
+enum { WAITS, HAS_RUN, HAS_STOPPED, WAS_LEFT };
 struct mos_apart {
   mos_work work;
   const mos_work_kind *kind;
   mos_fn *fn;
   uint32_t size;      // of this block
   uint8_t state;      // written by the thread, and read here when it has arrived
-  bool is_cancelled;  // written here, and read by the thread before it begins
+  bool is_cancelled;  // written here
+  bool is_busy;       // the lock of the next one
+  looker *lookers;
+  mos_own *own;       // what it has made, until that is kept or dropped
   mos_stop_kept stop;
   mos_strs printed;
   mos_pack lines; // the first is its own, and the others are those of its handles; none if it calls no foreign functions
@@ -51,6 +61,7 @@ struct mos_apart {
 };
 
 static MOS_PER_THREAD mos_strs *prints; // of the work or piece that this thread does
+static MOS_PER_THREAD mos_apart *doing;  // the work, also of a piece
 
 void mos_say(mos_str line) {
   if (prints) mos_strs_push(prints, mos_str_keep(line));
@@ -107,28 +118,72 @@ static void drop_fn(mos_apart *a) {
   if (mos_left(a->fn)) mos_fn_free(a->fn);
 }
 
+static void lock_lookers(mos_apart *a) {
+  while (__atomic_test_and_set(&a->is_busy, __ATOMIC_ACQUIRE)) {} // for a few instructions
+}
+static void leave_lookers(mos_apart *a) { __atomic_clear(&a->is_busy, __ATOMIC_RELEASE); }
+static void look_out(mos_apart *a, looker *me) {
+  *me = (looker){&mos_stack_end, mos_stack_end, NULL};
+  lock_lookers(a);
+  me->next = a->lookers, a->lookers = me;
+  if (a->is_cancelled) mos_stack_ends(MOS_ALL_STACK);
+  leave_lookers(a);
+}
+static void look_away(mos_apart *a, looker *me) {
+  lock_lookers(a);
+  looker **at = &a->lookers;
+  while (*at != me) at = &(*at)->next;
+  *at = me->next;
+  leave_lookers(a);
+  mos_stack_ends(me->before); // from here on nobody else writes it
+}
+
+// Takes back everything that it has done: for one that was left, or that stopped when nobody waited any more.
+static void undo(mos_apart *a) {
+  if (a->work.line_count) mos_foreign_leave(a->work.lines[0]);
+  a->printed = (mos_strs)&mos_no_items;
+  mos_own_drop(a->own);
+}
+
+// Not inline: nothing that a stop could spoil stays in registers.
+static __attribute__((noinline)) void do_work(mos_apart *a) {
+  if (setjmp(a->stop.goal) == 0) {
+    a->kind->run(a->fn, a->result);
+    a->state = HAS_RUN;
+  } else {
+    a->state = a->stop.is_left ? WAS_LEFT : HAS_STOPPED;
+  }
+}
 static void run_apart(mos_work *work) {
   mos_apart *a = (mos_apart *)(void *)work;
   if (__atomic_load_n(&a->is_cancelled, __ATOMIC_RELAXED)) return;
   mos_strs *before = prints; // there is one if the system gave no thread and this runs in place
   mos_stop_kept *outer = mos_stop_keeps;
-  prints = &a->printed, mos_stop_keeps = &a->stop;
+  jmp_buf *trying = mos_trying;
+  mos_apart *around = doing;
+  looker me;
+  prints = &a->printed, mos_stop_keeps = &a->stop, mos_trying = NULL, doing = a;
   if (a->work.line_count) mos_work_line = a->work.lines[0];
-  if (setjmp(a->stop.goal) == 0) {
-    a->kind->run(a->fn, a->result);
-    drop_fn(a);
-    a->state = HAS_RUN;
-  } else {
-    // What it had made stays behind: nobody knows who has it. The program stops too, unless nobody waits any more.
-    a->state = HAS_STOPPED;
-  }
-  prints = before, mos_stop_keeps = outer, mos_work_line = 0;
+  a->own = mos_own_begin(NULL);
+  look_out(a, &me);
+  do_work(a);
+  look_away(a, &me);
+  mos_own_rest();
+  if (a->state == HAS_RUN) mos_own_keep(a->own);
+  else if (a->state == WAS_LEFT) undo(a);
+  // One that has stopped goes on here only if the program doesn't: that is known when it arrives.
+  if (a->state != HAS_STOPPED) drop_fn(a);
+  prints = before, mos_stop_keeps = outer, mos_trying = trying, doing = around, mos_work_line = 0;
   if (!mos_is_main) mos_thread_ends();
 }
 
 static void apart_done(mos_work *work, mos_op *op) {
   mos_apart *a = (mos_apart *)(void *)work;
   if (a->work.line_count) mos_foreign_drop_left();
+  if (a->state == HAS_STOPPED) {
+    if (op) mos_own_keep(a->own);
+    else undo(a), drop_fn(a);
+  }
   if (op) MOS_EACH(mos_str, line, a->printed) mos_print(*line);
   mos_strs_drop(a->printed);
   mos_pack_end(&a->lines);
@@ -141,13 +196,18 @@ static void apart_done(mos_work *work, mos_op *op) {
 }
 
 void mos_apart_cancel(mos_task *task) {
-  __atomic_store_n(&((mos_apart_task *)task)->apart->is_cancelled, true, __ATOMIC_RELAXED);
+  mos_apart *a = ((mos_apart_task *)task)->apart;
+  lock_lookers(a);
+  __atomic_store_n(&a->is_cancelled, true, __ATOMIC_RELAXED);
+  for (looker *one = a->lookers; one; one = one->next) __atomic_store_n(one->end, MOS_ALL_STACK, __ATOMIC_RELAXED);
+  leave_lookers(a);
   mos_op_dropped(task);
 }
 
 mos_task *mos_background_apart(const mos_work_kind *kind, mos_fn *given, bool (*mark)(const void *fn)) {
   mos_pack_start(&to_wait);
   if (mark) mark(given);
+  mos_mark(given); // so that the work counts its owners like those of everything else that it gets
   mark_rest();
   uint32_t size = (uint32_t)sizeof(mos_apart) + kind->task.result_size;
   mos_apart *a = mos_alloc(size);
@@ -194,6 +254,10 @@ typedef struct split {
   uint32_t next;        // the piece that nobody has begun yet
   uint32_t stopped;     // the first one that has stopped, or `count`. Those behind it needn't run
   part *parts;
+  mos_apart *apart; // the work that it belongs to
+  mos_own *own;     // of the thread that began it
+  mos_own *helped;  // of all threads that have ended
+  bool is_left;     // nobody waits for the work any more
 } split;
 
 bool mos_may_split(mos_pieces *p, int64_t count) {
@@ -216,9 +280,12 @@ static __attribute__((noinline)) void do_piece(split *s, uint32_t n) {
   mos_stop_kept kept, *outer = mos_stop_keeps;
   jmp_buf *trying = mos_trying; // of the thread that began this, which has to come back to its own function
   uint64_t start = mos_help_time();
-  prints = &p->printed, mos_stop_keeps = &kept, mos_trying = NULL;
+  prints = &p->printed, mos_stop_keeps = &kept, mos_trying = NULL, kept.is_left = false;
   if (setjmp(kept.goal) == 0) {
     s->work(s, n);
+  } else if (kept.is_left) {
+    __atomic_store_n(&s->is_left, true, __ATOMIC_RELAXED);
+    __atomic_store_n(&s->stopped, 0, __ATOMIC_RELAXED); // no other one has to begin
   } else {
     p->code = kept.code, p->message = kept.message, p->bytes = kept.bytes, p->at = kept.at;
     uint32_t known = __atomic_load_n(&s->stopped, __ATOMIC_RELAXED);
@@ -240,8 +307,23 @@ static bool do_pieces(split *s, bool is_help) {
     do_piece(s, n);
   }
 }
+// Does pieces with an `mos_own` for that time, also on the thread that began: what is marked for the helpers is lent to it, too.
+static bool work_together(split *s, bool is_help) {
+  mos_own *own = mos_own_begin(s->own);
+  bool is_done = do_pieces(s, is_help);
+  mos_own_rest();
+  mos_own_helped(own, &s->helped);
+  return is_done;
+}
 static bool help_with_pieces(mos_help *help) {
-  bool is_done = do_pieces((split *)(void *)help, true);
+  split *s = (split *)(void *)help;
+  mos_apart *before = doing;
+  looker me;
+  doing = s->apart;
+  look_out(doing, &me);
+  bool is_done = work_together(s, true);
+  look_away(doing, &me);
+  doing = before;
   mos_thread_ends();
   return is_done;
 }
@@ -251,15 +333,20 @@ static void mark_all(void) {
   mark_rest();
   if (to_mark) mos_free(to_mark, mark_room * sizeof *to_mark), to_mark = NULL, mark_room = 0;
 }
-// Does all `count` pieces, on several threads if there are some.
+// Does all `count` pieces, on several threads if there are some. Between marking what they get and `mos_own_unmark`, only this may run code of the program.
 static void run_split(split *s, uint32_t count) {
+  s->apart = doing, s->own = mos_mine, s->helped = NULL;
   s->help.run = help_with_pieces;
   s->count = s->stopped = count, s->next = 0;
   s->parts = mos_alloc(count * sizeof *s->parts);
   for (uint32_t n = 0; n < count; n++) s->parts[n] = (part){.printed = (mos_strs)&mos_no_items};
   if (count > 1) mos_help_start(&s->help, count - 1);
-  do_pieces(s, false);
+  work_together(s, false);
   if (count > 1) mos_help_end(&s->help);
+  mos_own_join(&s->helped);
+  if (!s->is_left) return;
+  for (uint32_t n = 0; n < count; n++) free(s->parts[n].message);
+  mos_leave();
 }
 
 // Says what the pieces before a stop have said, and stops.
@@ -314,6 +401,7 @@ mos_list *mos_in_pieces(mos_pieces *p, int64_t first, int64_t last, mos_fn *give
   mark_all();
   s.size = (uint32_t)(can && size < left ? size : left);
   run_split(&s, (uint32_t)((left + s.size - 1) / s.size));
+  mos_own_unmark();
   if (s.stopped < s.count) {
     if (mos_left(made)) mos_list_free(made, type);
     stop_as(&s);
@@ -397,7 +485,9 @@ mos_list *mos_sort_apart(mos_list *given, const mos_type *type, mos_sort_level *
     if (!is_done) memcpy(spare, before, size), s.from = spare, s.to = items, s.width = 2;
     mos_free(before, size);
   }
+  mos_own_unmark();
   for (; s.width < n; s.width *= 2) {
+    MOS_LOOK();
     level(cx, s.from, s.to, s.width, 0, n);
     char *done = s.to;
     s.to = s.from, s.from = done;
