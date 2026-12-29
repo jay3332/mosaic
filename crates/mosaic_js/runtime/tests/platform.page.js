@@ -24,10 +24,25 @@ const routed = start => {
   const { addEventListener: real } = globalThis;
   if (routed.last) removeEventListener('popstate', routed.last);
   globalThis.addEventListener = (type, f) => real(type, routed.last = f);
-  program(up => { o = child(up), o._n = document.createElement('div'), list = m.visited(), m.followHistory(o, () => list, v => { list = v, mark(o, 1) }); return o });
+  program(up => { o = child(up), o._n = document.createElement('div'), list = m.visited(), m.followHistory(o, () => list, v => { if (!routed.holds) list = v, mark(o, 1) }); return o });
   globalThis.addEventListener = real;
   return { list: () => list, go: l => turn(() => { list = l, mark(o, 1) }) };
 };
+test('a page that is kept stays in the history of the browser', async () => {
+  const { list, go } = routed('/start'), all = ['/start', '/a', '/b'];
+  go(all.slice(0, 2)), go(all);
+  try {
+    // Back, two back, and forward: each time the browser returns.
+    routed.holds = true;
+    for (const by of [-1, -2]) history.go(by), await pause(80), same([list(), history.state, location.pathname], [all, all, '/b'], by);
+    // The program goes back all the same, and later forward again.
+    routed.holds = false, go(all.slice(0, 2)), await until(() => location.pathname === '/a'), await pause(20);
+    routed.holds = true, history.forward(), await pause(80), same([list(), history.state, location.pathname], [all.slice(0, 2), all.slice(0, 2), '/a']);
+    routed.holds = false;
+    const length = history.length;
+    go(all), await until(() => location.pathname === '/b'), await pause(20), same([history.state, history.length], [all, length]);
+  } finally { routed.holds = false }
+});
 test('the history of the browser follows the list of the service, and the other way round', async () => {
   const from = location.href, first = m.currentPlace();
   const { list, go } = routed(first), length = history.length;

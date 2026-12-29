@@ -10,6 +10,8 @@ use crate::{Program, ServiceId};
 pub enum FromOutside {
     /// `router.push(path)`: a person follows a link to a place in the program ([`mosaic_abi::Address::Inside`]), or opens the program with one.
     Push,
+    /// `router.visit(places)`: a person goes back or forward with the buttons of a browser.
+    Visit,
     /// `time_zone.travelled()`: this place has other clocks now, as in another time zone.
     Travelled,
 }
@@ -19,6 +21,7 @@ impl FromOutside {
     pub const fn names(self) -> (&'static str, &'static str) {
         match self {
             Self::Push => ("router", "router.push"),
+            Self::Visit => ("router", "router.visit"),
             Self::Travelled => ("time_zone", "time_zone.travelled"),
         }
     }

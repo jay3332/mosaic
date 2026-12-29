@@ -35,6 +35,7 @@ finish                  waits for files, pictures and servers
 resize 800x600@2        px and the pixels in each of them
 dark on|off
 picture FILE            writes the window as a PNG file
+close                   what the button of the window does; the program may want to ask before that
 done                    writes what the program asked of the system since the last time
 ";
 
@@ -107,6 +108,7 @@ fn step(window: &mut Headless, line: &str) -> Result<(), String> {
         "key" => key(window, rest)?,
         "wait" => window.wait(rest.parse().map_err(|_| "how long?")?),
         "finish" => window.wait_for_others(),
+        "close" => window.close(),
         "resize" => window.resize(size_of(rest).ok_or("resize 800x600@2")?),
         "dark" => window.change_appearance(|appearance| appearance.dark = rest != "off"),
         "picture" => {

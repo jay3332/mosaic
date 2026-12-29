@@ -12,17 +12,33 @@ export const scrollPosition = el => ({
   $content: { $width: el.scrollWidth, $height: el.scrollHeight },
   $goal: 0, $name: '', $align: 0,
 });
-export const onScroll = (el, f) => el.addEventListener('scroll', () => {
-  const place = scrollPosition(el), known = el._quiet;
-  el._told = place, el._quiet = undefined;
-  // The program has given this place, which another `Scroll` has told.
-  if (known !== el.scrollLeft + ' ' + el.scrollTop) turn(f, place);
-}, { passive: true });
+const numbersOf = ({ $offset: o, $viewport: v, $content: c }) => [o.$x, o.$y, v.$width, v.$height, c.$width, c.$height].join();
+/** `change`: calls `f` when something is different from what the program knows, which takes all of it for 0 at first. */
+export const onScroll = (el, f) => {
+  const tell = el._tell = (how = turn) => {
+    const place = scrollPosition(el);
+    // Without a box it keeps its place until it is there again.
+    if (!el.getClientRects().length || numbersOf(place) === (el._told ? numbersOf(el._told) : '0,0,0,0,0,0')) return;
+    el._told = place;
+    how(f, place);
+  };
+  el.addEventListener('scroll', () => tell(), { passive: true });
+  // After the turn that makes it, when it is laid out and at the place where it begins.
+  now._later.push([() => {
+    el._follow?.();
+    tell((f, place) => f(place));
+  }]);
+  onGrowth(el, () => tell(turnInFrame));
+};
 /** Calls `f` when an element that scrolls, or something directly in it, has another size. Where the content scrolls itself, there can be new children. Gives a function that ends it. */
 export const onGrowth = (el, f) => {
   const sizes = new ResizeObserver(f), each = (nodes, how) => nodes.forEach(n => { if (n.nodeType === 1) sizes[how](n) });
   each([el, ...el.children], 'observe');
-  const list = new MutationObserver(list => list.forEach(r => (each(r.removedNodes, 'unobserve'), each(r.addedNodes, 'observe'))));
+  const list = new MutationObserver(list => {
+    list.forEach(r => (each(r.removedNodes, 'unobserve'), each(r.addedNodes, 'observe')));
+    // What is gone has no new size. An element that is observed anew is told of in any case.
+    if (list.some(r => r.removedNodes.length)) each([el], 'unobserve'), each([el], 'observe');
+  });
   list.observe(el, { childList: true });
   return () => { sizes.disconnect(), list.disconnect() };
 };
@@ -117,7 +133,9 @@ export const placeScroll = el => {
     at = [el.scrollLeft, el.scrollTop, sizes()];
     el._look?.();
     const now = at[0] + ' ' + at[1];
-    if (now !== before) moved = true, el._quiet = wish && !wish[0] ? now : undefined;
+    if (now !== before) moved = true;
+    // The program knows this place, which another `Scroll` has told, but not the sizes.
+    if (wish && !wish[0] && el._told) el._told = { ...el._told, $offset: scrollPosition(el).$offset };
     if (found?.[1]) stop();
     else end ||= onGrowth(el, () => turnInFrame(go));
   };

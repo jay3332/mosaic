@@ -254,6 +254,17 @@ impl App for Terminal {
     fn event(&mut self, cx: &mut Shell, event: Event) -> bool {
         let is_used = match event {
             Event::CloseRequested => {
+                let now = cx.now();
+                if let Some(shown) = &mut self.shown
+                    && {
+                        shown.pass(now);
+                        !shown.may_close(false)
+                    }
+                {
+                    cx.request_frame();
+                    self.after(cx);
+                    return true;
+                }
                 self.close(cx);
                 return true;
             }

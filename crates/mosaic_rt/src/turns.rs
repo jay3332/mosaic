@@ -322,6 +322,36 @@ pub(crate) fn storage_problem() {
     }
 }
 
+/// Somebody wants to close a window. True if that may be done. If not, something in it waits with `window.closing()`, and has heard of it now, in
+/// a turn for each. With the first window all others close too, so those count as well.
+///
+/// `by_program` is for `window.close()`: the program doesn't ask itself about the window that it closes.
+#[cfg(any(feature = "desktop", feature = "terminal", feature = "headless"))]
+pub(crate) fn may_close(window: usize, by_program: bool) -> bool {
+    let is_last = window == 0
+        || with(|rt| {
+            let mut windows = rt.windows.iter().enumerate();
+            windows.all(|(at, other)| at == window || !other.is_open())
+        });
+    tell_closing(|of| (is_last || of == window) && !(by_program && of == window))
+}
+
+/// Lets go on what waits with `window.closing()` in some of the windows. True if nothing did.
+#[cfg(any(
+    feature = "desktop",
+    feature = "terminal",
+    feature = "headless",
+    feature = "test"
+))]
+pub(crate) fn tell_closing(is_meant: impl Fn(usize) -> bool) -> bool {
+    let told = with(|rt| rt.ops.take_closing(is_meant));
+    let is_free = told.is_empty();
+    for ticket in told {
+        ops::finish(ticket, ops::Answer::Changed);
+    }
+    is_free
+}
+
 /// Changes whether a window can be seen or has the keyboard, and tells the program, which is a turn. Nothing has the keyboard that can't be seen.
 fn sight(window: usize, change: impl FnOnce(&mut Window)) {
     let changed = with(|rt| {

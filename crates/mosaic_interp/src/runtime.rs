@@ -165,6 +165,8 @@ pub struct Runtime {
     ready_outside: VecDeque<Rc<Task>>,
     /// Those that wait with `until`, the ones that have waited longest first.
     held: Vec<Rc<Task>>,
+    /// Those that keep a window open with `window.closing`, with its number, in the order in which they began to wait.
+    closing: Vec<(Rc<Task>, u32)>,
     /// How many of them have gone on since the turn began to settle.
     let_go: u32,
     wanted_focus: Option<(Option<Str>, Option<Rc<Scope>>)>,
@@ -409,6 +411,7 @@ impl Runtime {
             ready: VecDeque::new(),
             ready_outside: VecDeque::new(),
             held: Vec::new(),
+            closing: Vec::new(),
             let_go: 0,
             wanted_focus: None,
             time: 0.0,

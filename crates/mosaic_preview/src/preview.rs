@@ -305,6 +305,14 @@ impl Preview {
         self.session.component().is_some()
     }
 
+    /// Whether the window with this number may be closed. If not, the program knows now that somebody wants it. `by_program` if it does so itself.
+    pub fn may_close(&mut self, number: u32, by_program: bool) -> bool {
+        let mut may = true;
+        self.run(|session| may = session.may_close(number, by_program));
+        self.settle();
+        may
+    }
+
     /// Closes the window with this number. If it is the first one, the program ends.
     pub fn close(&mut self, number: u32) {
         self.run(|session| session.runtime().close(number));

@@ -15,18 +15,30 @@ export const site = {
 export const currentPlace = () => (location.pathname.slice(site._path.length) || '/') + location.search + location.hash;
 /** The first value of `router.history`. */
 export const visited = () => Array.isArray(history.state) ? history.state : [currentPlace()];
-/** `o` is the instance of the service, `read` and `write` give and set its `history`. */
-export const followHistory = (o, read, write) => {
+/**
+ * `o` is the instance of the service, `read` gives its `history`, and `visit` wants to set it: the program may keep the page, and ask first. Then the browser goes
+ * back to where it was.
+ */
+export const followHistory = (o, read, visitAll) => {
   // Without any, the place is "/".
   const wanted = () => read().length ? read().slice() : ['/'], visit = (how, list) => {
     // A place that is no address of this site is only in the list.
     try { history[how](list, '', site._path + list.at(-1)) } catch { history[how](list, '') }
   };
-  let known = wanted(), waiting;
+  const isSame = (a, b) => a.length === b.length && a.every((place, i) => place === b[i]);
+  // `refused` is what the program has kept the browser from. Its entries are still there.
+  let known = wanted(), waiting, refused;
   visit('replaceState', known);
   const sync = () => {
     const list = wanted(), last = list.length - 1;
-    if (waiting) return;
+    if (waiting || isSame(known, list)) return;
+    const by = list.length - known.length, isThere = refused && by > 0 && isSame(refused, list);
+    refused = undefined;
+    if (isThere) {
+      waiting = true;
+      known = list;
+      return history.go(by);
+    }
     let same = 0;
     while (same < known.length && same < list.length && known[same] === list[same]) same++;
     const back = known.length - same;
@@ -52,8 +64,15 @@ export const followHistory = (o, read, write) => {
     }
     // Without a state, the browser has added a place itself, or replaced the last one by the same: only what is behind the # has changed.
     if (!history.state) history.replaceState([...known.at(-1) === currentPlace() ? known.slice(0, -1) : known, currentPlace()], '');
-    known = visited();
-    turn(write, known.slice());
+    const before = known, to = known = visited();
+    turn(visitAll, to.slice());
+    // It has another list now, and `sync` has seen that, or it wants to stay.
+    if (known !== to || isSame(wanted(), to)) return;
+    known = before;
+    if (before.length === to.length) return visit('replaceState', before);
+    refused = to;
+    waiting = true;
+    history.go(before.length - to.length);
   });
 };
 /**

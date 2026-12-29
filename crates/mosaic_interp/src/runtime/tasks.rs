@@ -265,6 +265,11 @@ impl Runtime {
                 self.held.push(task.clone());
                 Pending::Until(holds)
             }
+            Wait::Closing => {
+                let window = self.window_of_caller();
+                self.closing.push((task.clone(), window));
+                Pending::Closing
+            }
             Wait::Operation(request, finish) => {
                 let id = OperationId(number);
                 self.platform.start(id, request)?;
@@ -282,6 +287,9 @@ impl Runtime {
             Pending::Until(_) => self
                 .held
                 .retain(|task| task.state.get() != State::Cancelled),
+            Pending::Closing => self
+                .closing
+                .retain(|(task, _)| task.state.get() != State::Cancelled),
             Pending::Frame { .. } => self
                 .frame_waiters
                 .retain(|task| task.state.get() != State::Cancelled),

@@ -387,6 +387,7 @@ mod tests {
                     "List.map_async",
                     "first_of",
                     "until_holds",
+                    "next_turn",
                     "in_background",
                     "claim",
                 ]

@@ -1,6 +1,6 @@
 # What a program asks the system for
 
-**This is designed, and not built.** What the shells can do for it is there on all systems: [`desktops-2`](../work/local/desktops-2.md).
+**This is designed, and not built**, except for [what comes before a window closes](#before-a-window-closes). What the shells can do for it is there on all systems: [`desktops-2`](../work/local/desktops-2.md).
 
 **One rule.** A program asks by using something: a name, a handler or a setting. The compiler sees that, and only then is anything listened to, connected or asked. There is no permission to declare, and a program that uses none of this pays nothing.
 
@@ -58,6 +58,53 @@ They follow the rules of [`on stop`](../../spec/src/chapters/14-execution.typ), 
 - They aren't `async`, because a system waits only 2 to 30 seconds. What they start with `files` is finished before the system goes on. Anything else they start goes on after waking, or not at all.
 - `on leave` may not run: a phone ends programs in the background without a word, and a browser does so with pages. So whoever wants to lose nothing saves in `on sleep`, too. The warning `app.leave_alone` says that if the targets have phones or pages and only `on leave` is there.
 - Nothing can keep the system awake or stop a logout. `UnsavedChanges` asks before a window closes.
+
+## Before a window closes
+
+**This is built.** Two functions that wait. While something waits in one of them, the window or the page stays, and what waits hears that somebody wanted to leave:
+
+| | |
+| --- | --- |
+| `await window.closing()` | Ends when somebody wants to close the window of the component that calls |
+| `await router.leaving() -> Leaving` | Ends when somebody wants to go to another page, with the `path` |
+| `window.close()` | Closes. What waits in this window isn't asked |
+| `router.leave(way)` | Goes there. Nobody is asked |
+
+```mosaic
+component Holder {
+  consume router, window
+  state asks = false
+  state way: Leaving? = none
+  mount { while true { await window.closing(); way = none; asks = true } }
+  mount { while true { way = await router.leaving(); asks = true } }
+  if asks {
+    Dialog(title: "Discard the changes?", on close => asks = false) {
+      Button(on click => if let to = way { router.leave(to) } else { window.close() }) { "Discard" }
+    }
+  }
+}
+```
+
+A form writes `if changed { Holder() }`, and that is all: nothing has to be switched off again.
+
+**Why no `window.holds(true)`.** A switch is one for the whole program, so two forms switch it off for each other, and a component that is removed leaves it on. A call that waits belongs to its instance: it ends with it, and as many can wait as there are. The question also has an owner, the code behind the `await`. And a program that never waits pays nothing in the shell or on a page, where a listener for `beforeunload` alone makes going back slower.
+
+**On each platform**
+
+| | What happens while something waits |
+| --- | --- |
+| Windows of a desktop, and the window of the interpreter | The button of the window, its key and "Close" of the system are told to the program, and the window stays |
+| Terminal | The same for Ctrl+C |
+| Pages | The browser asks in its own words, since it allows nothing else. The program hears nothing, and the call goes on waiting. When the program calls `window.close()`, the browser doesn't ask |
+| Phones | Nobody can stop a closing, so the call waits forever. Only the back key of Android is asked for. Keep a draft in `storage` |
+| A library in another program | The other program owns the window, so it decides |
+| Log out, switch off, a failure of the program | Isn't held |
+
+**Several windows.** A window asks only what waits in it. If the program ends with it, because it is the first one or the last one, what waits in the others is asked, too. Then `window.close()` also asks these: it answers only for its own window. A question may appear in a window behind others, which isn't brought to the front yet.
+
+**The router** is the same everywhere, since it is written in Mosaic. What a browser has done already when the user presses "back" is taken back with `history.go`, and carried out again by `leave`. A change behind the `?` or the `#` isn't another page. Whether something holds is looked at when the turn of the wish is over. So a handler may save, set `changed = false` and call `push`, in this order or another.
+
+**In tests**, `view.close()` is somebody who closes the window: `false` if something wanted to ask. The view stays, so that the test can look at the question.
 
 ## Messages with an answer
 

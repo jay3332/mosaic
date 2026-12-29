@@ -943,7 +943,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 
 1. **HTTP bodies** (small): `text`, `bytes` and `form` in both directions. Today a program can't send a picture.
 2. **Large tables** (medium): `Table` makes all rows. Lazy rows, a head that stays, arrow keys. No new syntax.
-3. **`UnsavedChanges(when: changed, on save => …)`** (small): asks before a window closes or a route changes. Browsers show only their own question.
+3. **`UnsavedChanges(when: changed, on save => …)`** (small): asks before a window closes or a route changes. Browsers show only their own question. What it needs is there: [`window.closing()` and `router.leaving()`](asks-the-system.md#before-a-window-closes).
 4. **Real files** (medium): `files.entries(folder)` with name, size, date and whether it is a folder; make, move, copy; choose a folder; the path of a chosen file, so that "Save" writes to it.
 5. **Notifications** (small): `at:` a time. A timer on a phone needs it. Buttons, answers and `to:` a route are designed in [`asks-the-system.md`](asks-the-system.md).
 6. **Arrow keys by place in a `.both` group** (small): Down in a grid of photos goes to the next one sideways today. One paragraph in chapter 13.

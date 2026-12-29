@@ -1,0 +1,33 @@
+// Chapter 13, "Wheel and scrolling": a `Scroll` tells once that its content is smaller and that this has moved it, and nothing when nothing has changed.
+// The sizes aren't whole pixels.
+component App {
+  state count = 10
+  state other = 0
+  Column {
+    Row {
+      Button(on click => count -= 6) { "less" }
+      Button(on click => other += 1) { "other $other" }
+    }
+    Scroll(
+      id: "rows",
+      height: 60px,
+      width: 100px,
+      on change(p) => print("${p.offset.y} ${p.content.height} ${p.at_end}"),
+    ) {
+      for i in 0..<count key i { Box(width: .fill, height: 20.5px) }
+    }
+  }
+}
+
+test "script" {
+  let view = render App() at (200px, 200px)
+  view.find(.button, "other 0").click()
+  view.by_id("rows").scroll(by: Point(0px, 100px))
+  view.find(.button, "less").click()
+  view.find(.button, "other 1").click()
+}
+
+// prints "0px 205px false"
+// prints "100px 205px false"
+// prints "22px 82px true"
+// ends
