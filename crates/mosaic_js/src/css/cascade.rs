@@ -1108,7 +1108,8 @@ fn initial(name: &str) -> &'static str {
         | "--edge-x"
         | "--edge-y"
         | "--fade"
-        | "white-space" => "inherit",
+        | "white-space"
+        | "white-space-collapse" => "inherit",
         "mix-blend-mode" | "align-items" | "justify-items" | "align-content"
         | "justify-content" | "word-break" => "normal",
         "transform-origin" | "object-position" => "50%",

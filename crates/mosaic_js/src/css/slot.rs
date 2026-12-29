@@ -60,6 +60,8 @@ pub enum Format {
     Rows,
     /// How much wider an icon is drawn, for a `bool` that says whether it can be mirrored.
     Flip,
+    /// `white-space-collapse` for a text that has something behind it.
+    Spaces,
     /// Time, easing and delay.
     Motion,
     /// The same of a part of `Motions`.
@@ -195,6 +197,13 @@ impl Reading {
                 .to_string(),
             Format::Rows => value::rows(e),
             Format::Flip => if value::boolean(e) { FLIPPED } else { "1" }.into(),
+            Format::Spaces => {
+                let text = value::string(e);
+                if !text.contains(' ') {
+                    return None;
+                }
+                spaces(has_own_spaces(text)).into()
+            }
             Format::Motion => Motion::new(e).text(),
             Format::PartMotion(part) => Motions::new(e, None).of(*part).text(),
         })
@@ -243,6 +252,13 @@ impl Reading {
             Format::MostColumns => format!("{v}>0?Math.min({v},{n}):{n}", n = value::NO_LIMIT),
             Format::Rows => call("rowsText", ""),
             Format::Flip => format!("{v}?'{FLIPPED}':1"),
+            Format::Spaces => {
+                format!(
+                    "/{OWN_SPACES}/.test({v})?'{}':'{}'",
+                    spaces(true),
+                    spaces(false)
+                )
+            }
             Format::Motion => call("motionText", ""),
             Format::PartMotion(part) => call("motionText", &format!(",{}", *part as u8)),
         }
@@ -263,6 +279,24 @@ const fn figures(tabular: bool) -> &'static str {
 
 const fn ligatures(on: bool) -> &'static str {
     if on { "normal" } else { "none" }
+}
+
+/// Finds a text that would be another one if a browser left out spaces at the ends of lines, because it also does that at both ends of the text,
+/// and makes one of several and of a tab.
+const OWN_SPACES: &str = r"^ | $|\t| [ \n]|\n ";
+
+/// The same as [`OWN_SPACES`].
+fn has_own_spaces(text: &str) -> bool {
+    let has = |part| text.contains(part);
+    text.starts_with(' ') || text.ends_with(' ') || ["\t", "  ", " \n", "\n "].into_iter().any(has)
+}
+
+const fn spaces(are_kept: bool) -> &'static str {
+    if are_kept {
+        "preserve"
+    } else {
+        "preserve-breaks"
+    }
 }
 
 /// Something about a value that decides which rules apply.

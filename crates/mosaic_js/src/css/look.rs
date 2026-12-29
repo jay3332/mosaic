@@ -371,6 +371,13 @@ fn span(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
         look.set("position", "relative");
         look.set("bottom", raise);
     }
+    // It isn't behind spaces that hang past the end of a line. Whether lines end at spaces at all is still up to the text around.
+    let ends =
+        state.has(PropId::Background) && state.case(PropId::Wrap) != Some(TextWrap::Off as u8);
+    let spaces = ends.then(|| state.text(PropId::Text, Format::Spaces));
+    if let Some(spaces) = spaces.flatten() {
+        look.set("white-space-collapse", spaces);
+    }
     // Each line has a whole background with all of its corners.
     if !has_plain_background(state) || state.has(PropId::RadiusTopStart) {
         look.set("-webkit-box-decoration-break", "clone");
