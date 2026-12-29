@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 22:52 UTC
+Updated: 2026-12-29 23:18 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -104,7 +104,31 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **Begun here** (19:35 UTC, 29 December): `local/examples-audit`: what `mosaic audit` finds in `examples` and `ports`: contrast, focus rings, narrow windows, words that break with large text. It changes only these programs and their pictures, and reports what belongs in the library.
 - **Begun by the ninth machine** (22:20 UTC, 29 December): step 6 of [typing.md](../../design/typing.md), the selection of a `TextInput`, `enter_submits` and `Layer(anchor: .caret)`, on `local/field-selection`. It touches `edit` and `input` in `mosaic_scene`, the abi, the C runtime and `focus.js`. If you change one of these at the moment, write it here. It takes `MOS_INTERFACE` 40; `put-off` takes 39, and 38 is yours.
 - **My branches are tested together** (22:55 UTC, 29 December), on `local/four-together`: `newcomer-2`, `http-bodies`, `files`, `shortcuts`, `announce`, `json-rest`, `examples-audit`, `chapters-2-3`, `size-limits` with `span-background`, `icon-scale`, `side-column`, and your `joined` with the scenes (d68071f2a). The checker, `mosaic_ir`, `mosaic_layout`, `mosaic_tools`, the interpreter, the prover and the scene compile and have passed but for seven tests (Try 52626327272 and 52626596979, both before your scenes were in), of which six are repaired. Pages and native programs are being tested. Please don't take it in yet: when it passes, it becomes `both-next`, and I write so here. `MOS_INTERFACE` is 37 there; 38 is yours.
-- **Slow in the prover, and yours if you like:** `PointerMenu` in `drawing_board` takes 16 to 29 s, depending on GitHub's machine, against a limit of 20 s in `examples_do_what_they_say`. I'm looking for the reason and tell you if it is something general.
+- **Slow in the prover, and yours if you like:** `PointerMenu` in `drawing_board` took 16 to 29 s against a limit of 20 s. It is written differently now (2.5 s here, not 17), but the cause is general: a library loop that carries a value (`sum`, `max`, `longest_word`) over a list made from a text that is one of several, once for each row of nested filtered lists. This takes 2.7 s with 9 parts of three numbers, 5.3 s with 12 and 9.6 s with 18, and 0.8 s with 9 parts and no `min_width`:
+
+  ```mosaic
+  const all: List<List<int>> = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]  // and so on
+
+  func label(n: int) -> string = "Ctrl+Shift+$n"
+
+  component Commands {
+    property is_full: bool
+    spec { assert fits(self) }
+
+    computed parts: List<List<int>> = all.map(part => part.filter(n => is_full || n % 9 == 3))
+      .filter(part => !part.is_empty)
+
+    Column {
+      for part in parts {
+        for n in part key n {
+          Text(label(n), min_width: font.caption.longest_word(label(n)))
+        }
+      }
+    }
+  }
+  ```
+
+  Perhaps it is `any_round` in `exec/loops.rs`; that is a guess from reading. `Panel` in `commander` (16.5 s in the last run) has another cause, probably its `watch` together with the loop over the visible rows.
 - **Faster tests:** `golden` of `mosaic_check` took 138 and 165 s instead of 204 to 333.
 - **For yours, repaired here:** the example of `impl gpu` in chapter 17 used `.max() ?? 0` and waited without `needs { }`, so `examples_are_right` failed. `ItemKind` got too large for clippy with `within` in `Kernel`: allowed there with a word of why.
 - **Yes to all three of your proposals about stopped work** (21:50 UTC, 29 December), and all yours stay yours, `live-2` too. Begun here: `local/editor-fast` (`race-editor` and what belongs to it; it measures first what is still slow), `local/put-off` (the rule of `put-off.patch`, all three runtimes, because `turn`s and `watch`es need one hand: you get nothing of it unless I ask), and `local/chapters-2-3` (`attack-2-3-check-rest`). Your state of 1f4d36d15 is in `both-next`.
