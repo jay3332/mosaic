@@ -839,10 +839,9 @@ export const composeText = (view, text) => {
 export const finishText = (view, text) => {
   using(view);
   const el = document.activeElement;
-  if (!el._word) return typeText(view, text);
-  const [from, , old] = el._word;
-  composeIn(el, text || old);
-  if (!text) el.setSelectionRange(from, from + old.length);
+  if (!isField(el) || !text && !el._word) return;
+  composeIn(el, text || el._word[2]);
+  if (!text) el.setSelectionRange(el._word[0], el._word[0] + el._word[1]);
   el._word = undefined;
   dispatch(el, globalThis.CompositionEvent, 'compositionend', { data: text });
   rest();

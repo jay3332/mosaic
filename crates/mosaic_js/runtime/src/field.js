@@ -37,18 +37,19 @@ export const rangeOf = el => {
   return { $start: start, $end: start + sizeIn(el, value.slice(from, to)), $caret_first: from < to && el.selectionDirection === 'backward' };
 };
 export const isSameRange = (a, b) => a.$start === b.$start && a.$end === b.$end && a.$caret_first === b.$caret_first;
-/** Where a place of the program is in the text on the screen. It is never inside of what people see as one character, and never behind the end. */
-export const placeIn = (el, place) => {
+/** Where a place of the program is in the text on the screen: never behind its end, nor inside of what people see as one character. The end of a range is behind that. */
+export const placeIn = (el, place, isEnd) => {
   let at = 0;
   for (const g of graphemes(el.value)) {
-    place -= sizeIn(el, g);
-    if (place < 0) break;
+    const size = sizeIn(el, g);
+    if (isEnd ? place <= 0 : place < size) break;
+    place -= size;
     at += g.length;
   }
   return at;
 };
 export const selectIn = (el, start, end, first) => {
-  const from = placeIn(el, start), to = Math.max(placeIn(el, end), from);
+  const from = placeIn(el, start), to = end > start ? placeIn(el, end, true) : from;
   el.setSelectionRange(from, to, first && from < to ? 'backward' : 'forward');
 };
 /** Shows the text and the selection of the program. */
@@ -58,6 +59,7 @@ export const showRange = el => {
     el._set = true;                                             //?HISTORY
   }
   const { $start: start, $end: end, $caret_first: first } = el._range;
+  // `setSelectionRange` scrolls in some browsers.
   if (!isSameRange(el._range, rangeOf(el))) selectIn(el, start, end, first);
   // The browser tells later that this is selected, which the program knows.
   el._is = rangeOf(el);

@@ -253,8 +253,8 @@ void mos_set_icon(mos_node node, uint32_t slot, const mos_icon *value);
 
 // Handlers. The library calls `call` with what a node was made to listen with, and then mos_settle: that is a turn.
 // `data` depends on the event: mos_pointer for clicks and pointers, bool for hover, mos_drag, mos_wheel, mos_key, mos_size for
-// resize, mos_scroll_position, mos_pull, mos_drop_items for drop, mos_str for change, mos_text_range for
-// selection_change, and null for the rest. True means that a key was used. Typing in a field with a selection is one turn with both, `change` last.
+// resize, mos_scroll_position, mos_pull, mos_drop_items for drop, mos_str for change, mos_text_range for selection_change, and
+// null for the rest. True means that a key was used. Typing in a field with a selection is one turn with both, `change` last.
 typedef struct mos_handler {
   uint32_t event; // MOS_ON_…
   bool (*call)(void *cx, const void *data);

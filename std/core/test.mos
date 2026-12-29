@@ -57,7 +57,7 @@ export extend<E> TestView<E> {
   ///   view.find(.text_field, "Name").focus()
   ///   view.compose("に")
   ///   view.finish("日本")
-  ///   expect view.events.last == .change("日本")
+  ///   expect view.events == [.change("に"), .change("日本")]
   /// }
   /// ```
   intrinsic func compose(text: string)
