@@ -2,7 +2,7 @@
 
 Status: working
 
-Updated: 2026-12-29 16:43 UTC
+Updated: 2026-12-29 16:45 UTC
 
 Paths: `std/core/{services,input,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_rt/src/services/{disk,files,watch}.rs`, `crates/mosaic_js/runtime/src/files.js`, `crates/mosaic_interp/src/platform`, `crates/mosaic_tools/src/run/system`, and all who use `DropItem.file`
 
@@ -38,6 +38,7 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 - *Names that aren't UTF-8* have U+FFFD in their path, and the program can still use that path. If two names would be the same, one gets another U+FFFD.
 - *Times in tests* are those of the system of the test, not of a `TestClock`, and folders have none. They begin at 0 in `mosaic test` and on pages, and at a moment of 2023 in finished programs. On pages folders never have one.
 - *Only files and folders can be used.* Pipes, sockets and devices are `failed` at once, because opening a pipe could stop all work with files for ever. In a program of the command line, `read` and `read_bytes` take them, as in `tool <(sort a.txt)` and `tool /dev/stdin`. That happens on a thread of its own, for which neither other files nor the end of the program wait.
+- *Names of devices on Windows*, such as `con` and `nul.txt`, are refused in the same way on every version of it. Some versions open the device, and `con` waits for the keyboard.
 - *Unfinished files* have a random name `.mosaic-….new`, and are made only where nothing is, also no link. A copy is made in a folder with such a name that only its owner can look into, and has a random name in there too: where others can write, they could put a folder of their own in the place of the first one, but don't know the second name.
 - *A private file is private from the start.* A copy, and a file that is written again, has its permissions before it has its name. A copied folder has its name for a moment with permissions for its owner alone, and gets its own ones then: a program that is stopped there leaves it like this.
 - *What a stopped program leaves of a copy* stays, and `entries` doesn't show it. Nobody can surely know that its program is gone, for example on a disk that several computers or containers share. The specification and the documentation of `copy` say so.
