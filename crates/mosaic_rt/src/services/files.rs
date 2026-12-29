@@ -97,7 +97,7 @@ fn read_open(
     mut file: fs::File,
     aside: fn(usize) -> Option<Aside>,
 ) -> io::Result<Content<Vec<u8>>> {
-    let too_large = || io::Error::other("The file is larger than 2 GB");
+    let too_large = || io::Error::other(disk::LARGER);
     // Some that aren't on a disk say 0, and any can change meanwhile.
     let expected = usize::try_from(file.metadata()?.len()).unwrap_or(usize::MAX);
     if expected > MOST {
@@ -127,8 +127,12 @@ fn read_open(
 
 /// The same for one that is text.
 fn read_text(path: &Path) -> Result<Content<String>, FileProblem> {
+    text_in(read(path, Aside::text)?)
+}
+
+fn text_in(content: Content<Vec<u8>>) -> Result<Content<String>, FileProblem> {
     let no_text = || FileProblem::Failed("The file isn't text in UTF-8".to_owned());
-    match read(path, Aside::text)? {
+    match content {
         Content::Copied(bytes) => String::from_utf8(bytes)
             .map(Content::Copied)
             .map_err(|_| no_text()),
@@ -189,6 +193,20 @@ pub(crate) fn chosen_place(path: &Path) -> Entry {
     })
 }
 
+/// A pipe or a device that somebody has given to a program of the command line, as in `tool <(sort a.txt)` or `tool /dev/stdin`.
+fn given_pipe(path: &Result<PathBuf, FileProblem>) -> Option<PathBuf> {
+    let path = path.as_ref().ok()?;
+    (crate::front::is_line() && disk::is_stream(path)).then(|| path.clone())
+}
+
+/// Reads a pipe on a thread of its own. It can wait as long as nobody writes, and neither other files nor the end of the program wait with it.
+fn start_beside(op: *mut Op, job: impl FnOnce() -> Answer + Send + 'static) {
+    #[cfg(not(target_family = "wasm"))]
+    crate::ops::start(op, "pipe", move |_| job());
+    #[cfg(target_family = "wasm")]
+    start_in_order(op, job);
+}
+
 /// `files.read`
 ///
 /// # Safety
@@ -197,6 +215,10 @@ pub(crate) fn chosen_place(path: &Path) -> Entry {
 pub unsafe extern "C" fn mos_files_read(op: *mut Op, path: TextRef) {
     // SAFETY: the caller promises it.
     let path = place(unsafe { borrow(path) });
+    if let Some(pipe) = given_pipe(&path) {
+        let read = move || text_in(Content::Copied(disk::stream(&pipe)?));
+        return start_beside(op, move || Answer::FileText(read()));
+    }
     start_in_order(op, move || {
         Answer::FileText(path.and_then(|path| read_text(&path)))
     });
@@ -210,6 +232,10 @@ pub unsafe extern "C" fn mos_files_read(op: *mut Op, path: TextRef) {
 pub unsafe extern "C" fn mos_files_read_bytes(op: *mut Op, path: TextRef) {
     // SAFETY: the caller promises it.
     let path = place(unsafe { borrow(path) });
+    if let Some(pipe) = given_pipe(&path) {
+        let read = move || Ok(Content::Copied(disk::stream(&pipe)?));
+        return start_beside(op, move || Answer::FileBytes(read()));
+    }
     start_in_order(op, move || {
         Answer::FileBytes(path.and_then(|path| read(&path, Aside::bytes)))
     });

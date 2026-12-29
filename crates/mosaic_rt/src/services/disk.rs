@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
 use std::hash::{BuildHasher, Hasher, RandomState};
-use std::io::{self, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -38,6 +38,7 @@ const A_FOLDER: &str = "this is a folder";
 const NO_FILE: &str = "this is neither a file nor a folder";
 const NO_FOLDER: &str = "this isn't a folder";
 const IN_A_FILE: &str = "only a folder can have files in it";
+pub(crate) const LARGER: &str = "The file is larger than 2 GB";
 const TOO_LARGE: &str = "a part of a file can have 2 GB at most";
 /// So many bytes can be in a list.
 pub(crate) const MOST: u64 = i32::MAX as u64;
@@ -166,7 +167,7 @@ pub(super) fn new_file(place: &Path, is_private: bool) -> io::Result<File> {
     options.open(place)
 }
 
-/// The same for a folder, which is always private at first.
+/// Makes a folder that isn't there yet. Only its owner can look into it.
 fn new_folder(place: &Path) -> io::Result<()> {
     let mut builder = DirBuilder::new();
     #[cfg(unix)]
@@ -279,6 +280,21 @@ fn check(place: &Path) -> Result<(), Problem> {
 pub(crate) fn open(place: &Path) -> Result<File, Problem> {
     check(place)?;
     Ok(File::open(place)?)
+}
+
+/// Whether there is something that gives bytes and is no file, such as a pipe.
+pub(crate) fn is_stream(place: &Path) -> bool {
+    fs::metadata(place).is_ok_and(|about| !about.is_dir() && !about.is_file())
+}
+
+/// All that comes out of it, which can take as long as the program runs.
+pub(crate) fn stream(place: &Path) -> Result<Vec<u8>, Problem> {
+    let mut bytes = Vec::new();
+    File::open(place)?.take(MOST + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MOST {
+        return Err(failed(LARGER));
+    }
+    Ok(bytes)
 }
 
 /// `files.read_part`: what is there at this moment, also in a file that grows.
@@ -567,83 +583,113 @@ pub(crate) fn copy(from: &Path, to: &Path, make: Make) -> Result<(), Problem> {
     copy_to(&fs::canonicalize(from)?, to, false)
 }
 
-/// Copies to a name beside the right one first, so nobody finds half of it there.
+/// Copies to another place first, so nobody finds half of it at the right one. That place is in a folder of its own beside it, where nobody else can
+/// put a link, and has a name that nobody else can find out.
 fn copy_to(from: &Path, to: &Path, is_move: bool) -> Result<(), Problem> {
     let about = fs::symlink_metadata(from)?;
     let is_folder = about.is_dir();
-    let (new, ()) = make_beside(to, |new| copy_one(from, new, &about, is_move))?;
-    let filled = if is_folder {
-        copy_inside(from, &new, about, is_move)
-    } else {
+    let (around, ()) = make_beside(to, new_folder)?;
+    let new = beside(&around.join("new"));
+    let copied = copy_all(from, &new, &about, is_move).and_then(|()| {
+        // Windows doesn't open folders, and has neither such permissions nor a time that has to be kept for them.
+        let folder = is_folder.then(|| File::open(&new).ok()).flatten();
+        put(&new, to, is_folder)?;
+        // One that is only for reading can't be put elsewhere.
+        if let Some(folder) = folder {
+            if is_move {
+                keep_time(&folder, Some(&about));
+            }
+            // Where that isn't allowed, a folder for its owner alone is better than none.
+            let _ = folder.set_permissions(about.permissions());
+        }
         Ok(())
-    };
-    let copied = filled.and_then(|()| put(&new, to, is_folder));
-    Ok(copied.inspect_err(|_| {
-        let _ = if is_folder {
-            fs::remove_dir_all(&new)
-        } else {
-            fs::remove_file(&new)
-        };
-    })?)
-}
-
-/// Copies a link, a file, or a folder without what is in it. Nothing may be there yet.
-fn copy_one(from: &Path, to: &Path, about: &Metadata, is_move: bool) -> io::Result<()> {
-    if about.is_symlink() {
-        copy_link(from, to)
-    } else if about.is_dir() {
-        new_folder(to)
-    } else if about.is_file() {
-        copy_file(from, to, about, is_move)
-    } else {
-        Err(io::Error::other(NO_FILE))
+    });
+    if copied.is_err() {
+        remove_all(&new);
     }
+    // When it isn't empty, something in it is somebody else's.
+    let _ = fs::remove_dir(&around);
+    Ok(copied?)
 }
 
-fn copy_file(from: &Path, to: &Path, about: &Metadata, is_move: bool) -> io::Result<()> {
-    let mut old = File::open(from)?;
-    let new = new_file(to, true)?;
-    let mut fill = move || {
-        let mut buffer = BufWriter::with_capacity(256 << 10, &new);
-        io::copy(&mut old, &mut buffer)?;
-        buffer.flush()?;
-        keep_time(&new, is_move.then_some(about));
-        // As in `replace`.
-        let _ = new.set_permissions(about.permissions());
-        if is_move { new.sync_all() } else { Ok(()) }
-    };
-    fill().inspect_err(|_| {
-        let _ = fs::remove_file(to);
-    })
+/// Removes what was copied, also folders that are only for reading already.
+fn remove_all(place: &Path) {
+    let is_folder = |place: &Path| fs::symlink_metadata(place).is_ok_and(|about| about.is_dir());
+    if !is_folder(place) {
+        let _ = fs::remove_file(place);
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut left = vec![place.to_owned()];
+        while let Some(folder) = left.pop() {
+            let _ = fs::set_permissions(&folder, fs::Permissions::from_mode(0o700));
+            let inside = fs::read_dir(&folder).into_iter().flatten().flatten();
+            left.extend(
+                inside
+                    .map(|file| file.path())
+                    .filter(|path| is_folder(path)),
+            );
+        }
+    }
+    let _ = fs::remove_dir_all(place);
 }
 
-/// Copies what is in a folder, and gives the new one the permissions of the old one at the end.
-fn copy_inside(from: &Path, to: &Path, about: Metadata, is_move: bool) -> io::Result<()> {
-    let mut left = vec![(from.to_owned(), to.to_owned(), about)];
-    let mut folders = Vec::new();
-    while let Some((from, to, about)) = left.pop() {
+/// Copies a file, a link, or a folder with what is in it. The folder itself doesn't get the permissions of the old one yet.
+fn copy_all(from: &Path, to: &Path, about: &Metadata, is_move: bool) -> io::Result<()> {
+    copy_one(from, to, about, is_move)?;
+    let mut left = Vec::new();
+    if about.is_dir() {
+        left.push((from.to_owned(), to.to_owned()));
+    }
+    let mut inner = Vec::new();
+    while let Some((from, to)) = left.pop() {
         for file in fs::read_dir(&from)? {
             let name = file?.file_name();
             let (from, to) = (from.join(&name), to.join(&name));
             let about = fs::symlink_metadata(&from)?;
-            copy_one(&from, &to, &about, is_move).map_err(|why| match why.kind() {
-                ErrorKind::AlreadyExists => {
-                    io::Error::other("two names in the folder are the same on the other disk")
-                }
-                _ => why,
-            })?;
+            copy_one(&from, &to, &about, is_move)?;
             if about.is_dir() {
-                left.push((from, to, about));
+                inner.push((to.clone(), about));
+                left.push((from, to));
             }
         }
-        folders.push((to, about));
     }
-    // Only now, because nothing can be put into a folder that is only for reading. The inner ones come first.
-    for (to, about) in folders.into_iter().rev() {
+    // Only now, because nothing can be put into a folder that is only for reading. What is in another one comes first.
+    for (to, about) in inner.into_iter().rev() {
         if is_move && let Ok(folder) = open_for_time(&to) {
             keep_time(&folder, Some(&about));
         }
         fs::set_permissions(&to, about.permissions())?;
+    }
+    Ok(())
+}
+
+/// Copies a link, a file, or a folder without what is in it.
+fn copy_one(from: &Path, to: &Path, about: &Metadata, is_move: bool) -> io::Result<()> {
+    if fs::symlink_metadata(to).is_ok() {
+        // `a` and `A` can be two files on one disk and one on the other.
+        return Err(io::Error::other(
+            "two names in the folder are the same on the other disk",
+        ));
+    }
+    if about.is_symlink() {
+        return copy_link(from, to);
+    }
+    if about.is_dir() {
+        return new_folder(to);
+    }
+    if !about.is_file() {
+        return Err(io::Error::other(NO_FILE));
+    }
+    fs::copy(from, to)?;
+    // One that is only for reading can't be opened for this on Windows.
+    if let Ok(file) = open_for_time(to) {
+        keep_time(&file, is_move.then_some(about));
+        if is_move {
+            file.sync_all()?;
+        }
     }
     Ok(())
 }

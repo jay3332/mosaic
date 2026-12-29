@@ -388,10 +388,29 @@ fn pipes_and_the_like_are_refused() {
             tell.send(all.map(why)).unwrap();
         }
     });
+    let refused = "this is neither a file nor a folder";
     for _ in 0..3 {
         let all = told.recv_timeout(Duration::from_secs(20)).unwrap();
-        assert_eq!(all, ["this is neither a file nor a folder"; 5]);
+        assert_eq!(all, [refused; 5]);
     }
+    // A folder with one can't be copied, and nothing of it stays.
+    let names = || {
+        let all = fs::read_dir(&folder.0).unwrap();
+        let mut names: Vec<_> = all.map(|file| file.unwrap().file_name()).collect();
+        names.sort();
+        names
+    };
+    folder.write("a/b/file", "");
+    fs::rename(folder.at("socket"), folder.at("a/b/socket")).unwrap();
+    assert_eq!(why(folder.copy("a", "to")), refused);
+    assert_eq!(names(), ["a", "pipe"]);
+    // Whoever knows what it is can read it until nobody writes any more.
+    assert!(is_stream(&pipe) && !is_stream(&folder.0) && !is_stream(&folder.at("a/b/file")));
+    std::thread::scope(|scope| {
+        let read = scope.spawn(|| stream(&pipe));
+        fs::write(&pipe, "through a pipe").unwrap();
+        assert_eq!(read.join().unwrap().unwrap(), b"through a pipe");
+    });
     assert_eq!(entry(&pipe, "pipe").unwrap().size, 0);
     remove(&pipe).unwrap();
     assert!(!pipe.exists() && !folder.at("to").exists());
@@ -436,6 +455,40 @@ fn unfinished_files_have_names_that_nobody_knows() {
     new_file(&folder.at("private"), true).unwrap();
     let mode = fs::metadata(folder.at("private")).unwrap().permissions();
     assert_eq!(mode.mode() & 0o777, 0o600);
+}
+
+/// Attributes such as the tags of the Finder, and the streams that a file can have on Windows.
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn what_files_have_besides_comes_along() {
+    let folder = Folder::new("besides");
+    folder.write("one", "1");
+    folder.write("a/two", "2");
+    #[cfg(windows)]
+    let (set, get) = (
+        |path: &str| fs::write(folder.at(&format!("{path}:tag")), "red").unwrap(),
+        |path: &str| fs::read_to_string(folder.at(&format!("{path}:tag"))).unwrap(),
+    );
+    #[cfg(target_os = "macos")]
+    let xattr = |words: &[&str], path: &str| {
+        let mut command = std::process::Command::new("xattr");
+        let ran = command.args(words).arg(folder.at(path)).output().unwrap();
+        String::from_utf8(ran.stdout).unwrap().trim().to_owned()
+    };
+    #[cfg(target_os = "macos")]
+    let (set, get) = (
+        |path: &str| drop(xattr(&["-w", "org.example.tag", "red"], path)),
+        |path: &str| xattr(&["-p", "org.example.tag"], path),
+    );
+    set("one");
+    set("a/two");
+    folder.copy("one", "copied").unwrap();
+    folder.copy("a", "b").unwrap();
+    move_by_copy(&folder.at("one"), &folder.at("moved"), false).unwrap();
+    move_by_copy(&folder.at("a"), &folder.at("c"), true).unwrap();
+    for path in ["copied", "b/two", "moved", "c/two"] {
+        assert_eq!(get(path), "red", "{path}");
+    }
 }
 
 /// While a private folder is copied, it is as private.
@@ -516,6 +569,15 @@ fn links_and_permissions() {
     );
     let into = folder.copy("a", "a/up/a/x");
     assert_eq!(why(into), "a folder can't be copied into itself");
+
+    // Somebody was faster with the name, and nothing stays of a copy with a folder that is only for reading.
+    folder.write("c/d/one", "1");
+    mode("c/d", 0o500);
+    let moved = move_by_copy(&folder.at("c"), &folder.at("copied"), true);
+    assert_eq!(moved, Err(Problem::AlreadyExists));
+    mode("c/d", 0o700);
+    let names = entries(&folder.0, ".").unwrap().len();
+    assert_eq!(fs::read_dir(&folder.0).unwrap().count(), names);
 
     // Without permission.
     mode("a", 0o500);

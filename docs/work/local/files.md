@@ -2,7 +2,7 @@
 
 Status: working
 
-Updated: 2026-12-29 05:27 UTC
+Updated: 2026-12-29 05:30 UTC
 
 Paths: `std/core/{services,input,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_rt/src/services/{disk,files,watch}.rs`, `crates/mosaic_js/runtime/src/files.js`, `crates/mosaic_interp/src/platform`, `crates/mosaic_tools/src/run/system`, and all who use `DropItem.file`
 
@@ -37,10 +37,10 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 30.
 - *`copy`* follows a link that it is given, and keeps links in folders. A copy has the time of now, and what was moved has its old time.
 - *Names that aren't UTF-8* have U+FFFD in their path, and the program can still use that path. If two names would be the same, one gets another U+FFFD.
 - *Times in tests* are those of the system of the test, not of a `TestClock`, and folders have none. On pages folders never have one.
-- *Only files and folders can be used.* Pipes, sockets and devices are `failed` at once, also `/dev/stdin` when it is a pipe, because opening a pipe could stop all work with files for ever. A program of the command line has `cli.input()` for that.
-- *Unfinished files* have a random name `.mosaic-….new`, are made only where nothing is, also no link, and only their owner can read them until they have the permissions of the old file or folder.
+- *Only files and folders can be used.* Pipes, sockets and devices are `failed` at once, because opening a pipe could stop all work with files for ever. In a program of the command line, `read` and `read_bytes` take them, as in `tool <(sort a.txt)` and `tool /dev/stdin`. That happens on a thread of its own, for which neither other files nor the end of the program wait.
+- *Unfinished files* have a random name `.mosaic-….new`, and are made only where nothing is, also no link. A copy is made in a folder with such a name that only its owner can look into, and has a random name in there too: where others can write, they could put a folder of their own in the place of the first one, but don't know the second name.
 - *What a stopped program leaves of a copy* stays, and `entries` doesn't show it. Nobody can surely know that its program is gone, for example on a disk that several computers or containers share. The specification and the documentation of `copy` say so.
-- *A copy has the content, the permissions and, when moved, the time.* What macOS and Windows keep besides, such as tags of the Finder, isn't copied. Their functions for whole files would follow a link at the new name.
+- *What files have besides on macOS and Windows*, such as tags of the Finder, comes along with `copy` and with `move` to another disk. That of folders doesn't, because the standard library of Rust can't do it.
 - *On pages others see a folder while it is copied.* I know of no way that all browsers have to give a folder another name when it is complete. A file has its content in one step.
 - *A long copy* holds up the other files of the program, because they stand in one line.
 - *Android*: chosen files are copies in the cache of the app. What is written to `choose_place` is copied to its place.

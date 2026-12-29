@@ -330,7 +330,8 @@ export struct File {
 /// Files. On the web these live in the browser's private storage for the site, but for those that a person has chosen.
 /// A path such as `notes/today.txt` starts in the folder of the app.
 export service files {
-  /// All of a file as text. Bytes that aren't UTF-8 are an error: those are for `read_bytes`.
+  /// All of a file as text. Bytes that aren't UTF-8 are an error: those are for `read_bytes`. A program of the command line can read a pipe too, such
+  /// as `/dev/stdin`, until nobody writes into it any more.
   async intrinsic func read(path: string) -> Result<string, FileError>
   /// All of a file, whatever is in it.
   async intrinsic func read_bytes(path: string) -> Result<Bytes, FileError>
@@ -382,7 +383,7 @@ export service files {
   /// Copies a file, or a folder with all that is in it, and makes the folders above it. Nothing is overwritten, as with `move`.
   ///
   /// It has another name until it is complete, but on the web a folder can be seen while it grows. A program that is ended in the middle leaves behind
-  /// what it has copied: a file or folder `.mosaic-….new`, which `entries` doesn't show.
+  /// what it has copied, in a folder `.mosaic-….new` beside it, which `entries` doesn't show.
   async func copy(from: string, to: string) -> Result<void, FileError> = await alter(2, from, to)
   /// Waits until somebody else has written, made or removed this file: another program, or on the web another page of the site. What this
   /// program writes isn't a change. It compares with the file as this program last read or wrote it, so nothing is lost that happens between

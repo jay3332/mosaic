@@ -112,7 +112,7 @@ If somebody writes something wrong, `cli.parse` has already said so, with the ne
 
 `print` without `cli` is for you while you look for a mistake. It writes beside the output, so that it doesn't get into the result.
 
-Paths for `files` begin in the folder in which the program was started.
+Paths for `files` begin in the folder in which the program was started. `files.read` also takes what a shell gives in place of a file, as in `names <(sort a.txt)`.
 
 ## Ask with a view
 

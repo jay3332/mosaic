@@ -300,6 +300,12 @@ impl System {
         }
     }
 
+    /// A pipe that somebody has given to a program of the command line, as in `tool <(sort a.txt)`. Only its paths begin where somebody is.
+    fn given_pipe(&self, path: &str) -> Option<PathBuf> {
+        let is_line = self.is_for_others();
+        files::pipe(&self.files_in, path).filter(|_| is_line)
+    }
+
     fn wait_for_file(&self, id: OperationId, path: &str, given: Option<(u64, Option<f64>)>) {
         let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
         let tell = move |id| {
@@ -412,7 +418,13 @@ impl Platform for System {
                 self.requests.insert(id, under_way.clone());
                 self.on_thread(Some(id), move || Found::Http(http::send(&call, &under_way)));
             }
-            Request::ReadFile(path) => self.with_file(id, &path, Work::Read),
+            Request::ReadFile(path) => match self.given_pipe(&path) {
+                // Nobody waits for whoever writes into it, but this read.
+                Some(pipe) => {
+                    self.on_thread(Some(id), move || Found::File(files::read_pipe(&pipe)))
+                }
+                None => self.with_file(id, &path, Work::Read),
+            },
             Request::WriteFile {
                 path,
                 data: bytes,

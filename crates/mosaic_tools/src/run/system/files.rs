@@ -77,6 +77,18 @@ pub(super) fn given(entry: Entry) -> FileEntry {
     }
 }
 
+/// A pipe or a device at this path, if it is one.
+pub(super) fn pipe(folder: &Path, path: &str) -> Option<PathBuf> {
+    place(folder, path)
+        .ok()
+        .filter(|place| disk::is_stream(place))
+}
+
+/// All that comes out of it, which can take as long as the program runs.
+pub(super) fn read_pipe(place: &Path) -> Done {
+    Done::Bytes(disk::stream(place).map_err(failure))
+}
+
 /// Writes a file where somebody has chosen to save it, in one step.
 ///
 /// # Errors
@@ -110,8 +122,7 @@ pub fn chosen_place(path: &Path) -> FileEntry {
 fn read(place: &Path) -> Result<Vec<u8>, Problem> {
     let mut file = disk::open(place)?;
     if file.metadata()?.len() > disk::MOST {
-        // As finished programs say it.
-        return Err(Problem::Failed("The file is larger than 2 GB".to_owned()));
+        return Err(Problem::Failed(disk::LARGER.to_owned()));
     }
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes)?;
