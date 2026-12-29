@@ -228,6 +228,8 @@ impl Made {
         let mut command = self.command();
         command
             .env("MOSAIC_SCRIPT", &path)
+            // Its files are in here, too, where there is such a place.
+            .env("XDG_DATA_HOME", self.folder.join("data"))
             .env("NO_PROXY", "127.0.0.1,localhost");
         let done = Self::output(&mut command)?;
         let errors = String::from_utf8_lossy(&done.stderr);

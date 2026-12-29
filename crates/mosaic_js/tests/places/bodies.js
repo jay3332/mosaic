@@ -4,8 +4,26 @@
 const { chromium } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
 const packed = path.join(__dirname, '../../../mosaic_interp/tests/http/packed.gz');
 const types = { html: 'text/html', js: 'text/javascript', css: 'text/css' };
-let origin;
+let origin, isClosed = false;
+const x = count => Buffer.alloc(count, 'x');
+// Answers that come in parts, with a pause behind each: the length that is said, and what is sent.
+const inParts = {
+  events: [, [Buffer.from('id: 1\ndata: Gr\xc3', 'latin1'), Buffer.from('\xbc\xc3\x9fe\n\n: still here\n\nevent: b', 'latin1'), '\r\ndata: 1\r', '\ndata: 2\r\n\r\ndata: never']],
+  lines: [, ['{"a": 1}\n{"a"', ': 2}']],
+  cut: [10, ['xxx', 'xx']],
+  film: [3e6, [x(1.5e6), x(1.5e6)]],
+  'cut-film': [3e6, [x(1.5e6)]],
+  silent: [, ['x']],
+};
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+const send = async (response, name) => {
+  const [length, parts] = inParts[name];
+  response.writeHead(200, length && { 'Content-Length': length });
+  for (const part of parts) response.write(part), await pause(50);
+  // One is never closed by the server, and others break.
+  if (name !== 'silent') length > parts.join('').length ? response.destroy() : response.end();
+};
 const server = http.createServer((request, response) => {
   const parts = [];
   request.on('data', part => parts.push(part)).on('end', () => {
@@ -18,8 +36,16 @@ const server = http.createServer((request, response) => {
     if (name === 'broken') return answer(500, 'a' + 'ä'.repeat(40000));
     if (name === 'trailer') return response.writeHead(200, { 'Content-Type': 'text/plain', Trailer: 'X-T' }).write('hello'), response.addTrailers({ 'X-T': 'trailer' }), response.end();
     if (name === 'packed') return answer(200, fs.readFileSync(packed), { 'Content-Encoding': 'gzip' });
+    if (name === 'led') return answer(302, 'moved', { Location: '/lines' });
     if (name.startsWith('lead/')) return answer(+name.slice(5), 'moved', { Location: '/seen' });
     const seen = `${request.method}, ${type ?? 'nothing'}, ${Buffer.concat(parts).length} bytes`;
+    if (inParts[name]) return void send(response, name);
+    if (name === 'on') {
+      isClosed = false, response.writeHead(200);
+      const timer = setInterval(() => response.write('x'), 5);
+      return void response.on('close', () => { isClosed = true, clearInterval(timer) });
+    }
+    if (name === 'closed') return answer(200, `${isClosed}`);
     if (name === 'seen') return answer(200, seen, { 'X-Seen': seen });
     const file = fs.existsSync(name) && fs.statSync(name).isFile() ? name : 'index.html';
     // The page asks where it comes from.
