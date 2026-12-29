@@ -246,7 +246,7 @@ impl Scene {
         let leaves = self.input.focus.leaves && self.front_modal().is_none();
         if count == 0 {
             if leaves {
-                self.leave_by_tab();
+                self.leave_focus();
             }
             return false;
         }
@@ -264,7 +264,7 @@ impl Scene {
             (None, None) => 1,
         };
         if leaves && !(1..=count).contains(&to) {
-            self.leave_by_tab();
+            self.leave_focus();
             return false;
         }
         self.focus_by_key(order[(to + count - 1) % count].ix);
@@ -272,7 +272,7 @@ impl Scene {
     }
 
     /// Nothing has the focus, and Tab begins at an end when it comes back.
-    fn leave_by_tab(&mut self) {
+    pub(super) fn leave_focus(&mut self) {
         self.give_focus(None, false);
         self.input.focus.place = None;
     }

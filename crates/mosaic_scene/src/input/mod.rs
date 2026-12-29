@@ -211,6 +211,7 @@ impl Scene {
                 None => return false,
             },
             Input::WindowFocus(on) => self.window_focus(on),
+            Input::LeaveFocus => self.leave_focus(),
             Input::WindowShown(on) => {
                 if !on {
                     // Nobody presses them for what can't be seen.
