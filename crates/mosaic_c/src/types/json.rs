@@ -269,7 +269,7 @@ impl Cx<'_> {
             self.layouts.field_name(*rest, 0),
         );
         Some(Others {
-            ty: self.layouts.field_ty(*rest, 0),
+            ty: self.layouts.base(self.layouts.field_ty(*rest, 0)),
             place: format!("{of}->{field}.{values}"),
         })
     }
