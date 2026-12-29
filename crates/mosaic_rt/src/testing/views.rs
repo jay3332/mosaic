@@ -527,6 +527,22 @@ pub(crate) extern "C" fn mos_test_show(view: u32, at: At) {
     tell(window_of(view), Input::WindowShown(true), at);
 }
 
+/// `view.close()`: whether nothing keeps the window open.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_close(view: u32, at: At) -> bool {
+    let window = window_of(view);
+    let ask = || {
+        leave_test()?;
+        do_what_is_left()?;
+        let mut is_free = true;
+        busy(|| is_free = turns::tell_closing(|of| of == window));
+        state(|state| state.windows[window].is_stale = true);
+        do_what_is_left()?;
+        Ok(is_free)
+    };
+    ask().unwrap_or_else(|trap: Trap| trap.stop(at))
+}
+
 /// `view.shortcut(…)`
 ///
 /// # Safety

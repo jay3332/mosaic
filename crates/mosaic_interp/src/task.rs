@@ -75,6 +75,8 @@ pub(crate) enum Pending {
     Work(u64),
     /// This function has to give `true`: `until`.
     Until(Rc<Closure>),
+    /// Somebody has to want to close its window: `window.closing`.
+    Closing,
     /// The next frame of the display.
     Frame {
         /// The time of the call.

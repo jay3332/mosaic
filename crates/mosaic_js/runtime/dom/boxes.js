@@ -152,7 +152,7 @@ const inRow = (flow, v, x, y, width, height) => {
   for (const [c, v2] of v['flex-direction'] === 'row-reverse' ? flow.toReversed() : flow) {
     const w = own.get(c);
     if (wraps && at > x && at + w > x + width) line += high + gap, at = x, high = 0;
-    const box = place(c, at, line, w, v2['align-self'] === 'stretch' && !wraps ? height : undefined);
+    const box = place(c, at, line, w, across(v2, v) === 'stretch' && !wraps ? height : undefined);
     at += box.w + gap, high = Math.max(high, box.h), widest = Math.max(widest, at - gap - x);
   }
   if (!wraps) for (const [c, own] of flow) shift(c, start(v['justify-content'], width, widest), start(across(own, v), Math.max(high, height || 0), boxes.get(c).h));

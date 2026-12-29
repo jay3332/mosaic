@@ -132,7 +132,8 @@ impl Scene {
             || !self.unsure.is_empty()
             || !self.resized.is_empty()
             || !self.redraw.is_empty()
-            || !self.pictures.wanted.is_empty();
+            || !self.pictures.wanted.is_empty()
+            || self.has_scroll_news();
         [
             waiting.then_some(self.now),
             host.wake_at(),

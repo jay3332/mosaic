@@ -1,0 +1,22 @@
+// Chapter 13, "Wheel and scrolling": a `Scroll` says where it is after its first layout, also when that is at the start.
+component App {
+  state place: ScrollPosition = .start
+  state count = 10
+  Column {
+    Button(on click => count += 5) { "more" }
+    Scroll(height: 60px, width: 100px, position: bind place) {
+      for i in 0..<count key i { Box(width: .fill, height: 20px) }
+    }
+    Text("${place.viewport.height} ${place.content.height} ${place.at_start} ${place.at_end}", id: "said")
+  }
+}
+test "script" {
+  let view = render App() at (200px, 200px)
+  print(view.by_id("said").text)
+  view.find(.button).click()
+  print(view.by_id("said").text)
+}
+
+// prints "60px 200px true false"
+// prints "60px 300px true false"
+// ends

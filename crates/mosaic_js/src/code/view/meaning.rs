@@ -1,6 +1,6 @@
 //! Attributes: what a view is and says to assistive technology, whether it can have the focus, and where it leads.
 
-use mosaic_abi::{Address, NodeKind, PropId};
+use mosaic_abi::{Address, NodeKind, PropId, Sticky};
 use mosaic_base::Span;
 use mosaic_ir::Ty;
 use mosaic_ir::style::{Layer, Source, Style, StyleValue};
@@ -473,8 +473,14 @@ impl<'p> Gen<'p> {
         self.piece(bits, stmts);
     }
 
-    /// `autofocus` and `focus_group`
+    /// `autofocus` and `focus_group`, and what can cover the view with the focus
     fn focus(&mut self, style: &Style, layer: &Layer<'p>, host: &Host) {
+        self.views.has_heads |= match element::constant(style, PropId::Sticky) {
+            Some(sticky) => {
+                matches!(self.fixed(sticky), js::Expr::Num(n) if n == f64::from(Sticky::Top as u8))
+            }
+            None => element::has(style, PropId::Sticky),
+        };
         match self.found(style, layer, PropId::Autofocus) {
             None | Some(Found::Constant(js::Expr::Bool(false))) => {}
             Some(found) => {

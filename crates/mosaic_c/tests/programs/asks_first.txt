@@ -1,0 +1,6 @@
+close
+wait 100
+close
+click 50,20
+click 50,20
+close

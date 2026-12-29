@@ -1,0 +1,23 @@
+// A struct with one field is replaced as a whole when the field gets a value: nothing of it is read, but its position is checked all the same.
+struct Inner { names: Set<string> }
+struct Outer { inner: Inner }
+
+component App {
+  state list = [Outer(Inner([])), Outer(Inner(["a"]))]
+  state at = 0
+  Column {
+    Button(on click {
+      list[at].inner.names = ["x", "$at"]
+      print(json.encode(list))
+      at += 1
+    }) { "set" }
+    "${list.count}"
+  }
+}
+
+test "script" {
+  let view = render App()
+  view.find(.button).click()
+  view.find(.button).click()
+  view.find(.button).click()
+}

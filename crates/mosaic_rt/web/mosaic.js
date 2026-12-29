@@ -348,6 +348,10 @@ export async function start(canvas, source) {
     if (e.data) wasm.mos_page_text(...give(e.data));
   });
   listen(window, "focus blur", (e) => wasm.mos_page_focus(e.type === "focus"));
+  // While the program waits with `window.closing()`, the browser asks the person.
+  listen(window, "beforeunload", (event) => {
+    if (wasm.mos_page_stays()) event.preventDefault();
+  });
   listen(document, "visibilitychange", () => wasm.mos_page_shown(!document.hidden));
   listen(canvas, "dragenter dragover", (e) => {
     e.preventDefault();

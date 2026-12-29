@@ -66,7 +66,10 @@ fn every_function_is_there() {
             .0;
         before.rsplit([' ', '*']).next()
     });
-    let names: Vec<&str> = names.collect();
+    // Programs for the command line have a library of their own.
+    let names: Vec<&str> = names
+        .filter(|name| cfg!(feature = "command-line") || *name != "mos_main_line")
+        .collect();
     assert!(names.len() > 100, "{names:?}");
     let list: Vec<String> = names
         .iter()

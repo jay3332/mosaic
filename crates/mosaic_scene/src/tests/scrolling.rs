@@ -351,8 +351,9 @@ fn says_when_it_scrolled() {
         viewport: Size::new(100.0, 50.0),
         content: Size::new(100.0, 200.0),
     };
-    // It is where everybody expects it to be.
+    // Its sizes are news, also at 0. After that, nothing has changed.
     world.check();
+    assert_eq!(told(&mut world), [at(0.0)]);
     world.check();
     assert_eq!(told(&mut world), []);
     // Once in a frame, however often it moved.
@@ -407,10 +408,10 @@ fn where_a_scroll_starts() {
         world.set(node, 0, Value::Extent(Extent::Px(50.0)));
     }
     world.check();
-    assert_eq!(told(&mut world), [(at_end, 150.0)]);
+    assert_eq!(told(&mut world), [(at_start, 0.0), (at_end, 150.0)]);
     world.check();
     assert_eq!(told(&mut world), []);
-    // Later, each change of its size is told, also at 0.
+    // Later, each change of its size is told too.
     world.set(at_start, 0, Value::Extent(Extent::Px(60.0)));
     world.check();
     assert_eq!(told(&mut world), [(at_start, 0.0)]);

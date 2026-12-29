@@ -87,6 +87,7 @@ pub(super) const TABLE: &Table = &[
         Later(|_, _| wait(Request::AskToNotify, agreed)),
     ),
     ("notifications.show", Later(notify)),
+    ("next_turn", Later(|_, _| Ok(Wait::Done(Value::Void)))),
     (
         "random.float",
         Now(|cx, _| Ok(cx.platform().random().into())),
@@ -123,6 +124,7 @@ pub(super) const TABLE: &Table = &[
             cx.platform().close_window(window);
         }),
     ),
+    ("window.closing", Later(|_, _| Ok(Wait::Closing))),
     ("window.open_url", Now(open_url)),
 ];
 
