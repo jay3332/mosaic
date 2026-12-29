@@ -429,7 +429,10 @@ test('a screen that stays on', async () => {
   } } });
   const see = hidden => { isHidden = hidden, hidden && locks.at(-1).dispatchEvent(new Event('release')), document.dispatchEvent(new Event('visibilitychange')) };
   let end, o;
-  const wait = () => new Promise(done => turn(() => { end = done, o = m.child(m.top), m.start(o, function* () { done(yield* m.keepAwake()) }) }));
+  const wait = () => new Promise(done => {
+    program(up => { end = done, o = child(up), o._n = document.createElement('div'); return o });
+    turn(() => start(o, function* () { done(yield* m.keepAwake()) }()));
+  });
   let answer = wait();
   await pause(5), same(log.splice(0), ['asked']);
   // The browser ends it with the page out of sight, and it is asked again.

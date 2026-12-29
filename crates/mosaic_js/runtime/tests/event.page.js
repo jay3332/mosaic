@@ -550,7 +550,7 @@ test('a window that fills the screen', async () => {
   document.exitFullscreen = async () => change(null);
   console.warn = line => said.push(line.split(':')[0]);
   page('<p></p>', p => { o = p, m.follow(o, m.sightOf(o), 4, 1), o._u = () => log.push(m.sight._full) }), taken();
-  const fill = on => new Promise(done => turn(() => m.start(o, function* () { done([yield* m.fillScreen(on), ...taken()]) })));
+  const fill = on => new Promise(done => turn(() => m.start(o, function* () { done([yield* m.fillScreen(on), ...taken()]) }())));
   same([await fill(true), await fill(true), await fill(false)], [[true, true], [true], [true, false]]);
   // Escape, without the program.
   await fill(true), change(null), same(taken(), [false]);
