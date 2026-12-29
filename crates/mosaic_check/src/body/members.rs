@@ -97,6 +97,9 @@ pub(super) enum Object<'a> {
 
 /// For whoever gives a name to what is saved.
 const SAVE_AS: &str = "`files.save_as(\"notes.txt\", text.to_bytes())` lets a person choose where it is saved, and `files.write(path, text)` writes into the folder of the app";
+/// What stands for opening a file, or going through its lines.
+const PARTS: &str = "nothing has to be opened: `await files.read_part(path, from: at, to: at + 4mb, whole_lines: true)?` gives whole lines, and the next part begins at `at + 1b * part.count`";
+const ENTRIES: &str = "`entries` gives a `File` for each, with its `name`, `path` and `is_folder`";
 /// For whoever looks for a function that sets it.
 const TITLE: &str =
     "a component says the title of its window with `page(title: …)`, and it follows the state";
@@ -445,12 +448,26 @@ impl<'a> Body<'_, 'a> {
                     ("router", "pop" | "go_back" | "goBack") => Some("back"),
                     ("focus", "set" | "request" | "focus") => Some("to"),
                     ("clock", "wait" | "delay") => Some("sleep"),
-                    ("files", "load" | "open") => Some("read"),
+                    ("files", "load") => Some("read"),
                     ("files", "save") => Some("write"),
+                    ("files", "lines" | "read_lines" | "open" | "stream") => Some("read_part"),
+                    ("files", "list" | "read_dir" | "list_dir" | "ls") => Some("entries"),
+                    ("files", "stat" | "info" | "exists" | "size") => Some("entry"),
+                    ("files", "rename") => Some("move"),
+                    ("files", "mkdir" | "create_folder") => Some("make_folder"),
+                    ("files", "delete") => Some("remove"),
+                    ("files", "watch") => Some("changed"),
                     ("random", "next" | "random") => Some("float"),
                     _ => None,
                 };
                 let better = elsewhere.filter(|better| names.contains(better));
+                if service == "files" {
+                    diagnostic = match better {
+                        Some("read_part") => diagnostic.note(PARTS),
+                        Some("entries") => diagnostic.note(ENTRIES),
+                        _ => diagnostic,
+                    };
+                }
                 let is_title = matches!(word, "set_title" | "setTitle" | "title" | "name");
                 if service == "window" && is_title {
                     diagnostic = diagnostic.note(TITLE);
@@ -459,6 +476,8 @@ impl<'a> Body<'_, 'a> {
                 {
                     // `files.save(text, name: "notes.txt")`: what is written into a path has no name.
                     diagnostic = diagnostic.note(SAVE_AS);
+                } else if better == Some("read_part") {
+                    // It takes more than a path, and the note says what.
                 } else if let Some(better) = better.or_else(|| similar(word, names.iter().copied()))
                 {
                     diagnostic = diagnostic.fix(

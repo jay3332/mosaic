@@ -177,6 +177,46 @@ export component App {
 
 ![A greeting in the middle of the window](greeting.png)
 
+## Files
+
+`files` reads and writes files. A program finds them by their paths, or somebody chooses them:
+
+```mosaic
+component OpenNote {
+  event open(name: string, text: string)
+  consume files
+  state problem = ""
+
+  async func choose() {
+    let file = (await files.choose(types: ["txt", "md"])).first else { return }
+    match await files.read(file.path) {
+      case ok(text) => open(file.name, text)
+      case error(e) => problem = "${file.name}: ${e.message}"
+    }
+  }
+
+  Column(gap: space.sm) {
+    Button(on click => await choose()) { "Open a note…" }
+    if problem != "" { Callout(text: problem, tone: .danger) }
+  }
+}
+
+test "a note is opened" {
+  let files = TestFiles(["notes/milk.txt": "Buy milk".to_bytes()], chosen: ["notes/milk.txt"])
+  let view = render OpenNote() with { files }
+  view.find(.button, "Open a note…").click()
+  expect view.events == [.open("milk.txt", "Buy milk")]
+}
+```
+
+- **A `File` is not what is in it.** It has a `path`, a `name`, a `size`, the time when it was `changed`, and `is_folder`. Nothing is read before you ask for it, so somebody can choose a film of 8 GB. `on drop(items: List<DropItem>)` gives a `.file(file)` of the same kind.
+- `files.entries("notes")` lists what is in a folder, and `files.entry(path)` tells what is at a path. `make_folder`, `move` and `copy` do what they say. The last two never overwrite something: then they give `.error(.already_exists)`.
+- `files.choose_folder()` asks for a folder. `files.choose_place("note.txt")` asks where a file is to be, and then you write to its path, also the next time that somebody presses "Save". In Safari and Firefox it is always `none`, because pages can't write there. `files.save_as` works everywhere, and is a download on the web.
+- **Large files** are read in parts: `files.read_part(path, from: at, to: at + 4mb, whole_lines: true)`. No line is cut, and the next part begins at `at + 1b * part.count`. `files.append` writes at the end.
+- `await files.changed(path, since: file)` ends when the file isn't as it was then. With that and `read_part`, a program can follow a log that grows.
+
+On the web, a path belongs to a storage of the browser that only your site sees, except for what somebody has chosen. In a test, `TestFiles` is a disk in memory. `chosen` are the paths that somebody chooses in it.
+
 ## A value for a part of the screen
 
 Sometimes all views in one place should know something, but not the whole program: that they are in a narrow list, or which language is spoken here. You could hand it through every component on the way. A **context** saves you that:

@@ -215,7 +215,7 @@ pub const MODULES: [Public; 30] = [
     },
     Public {
         name: "files",
-        about: "Answers of the service `files` and of `storage`",
+        about: "What the services `files` and `storage` give",
         files: &[],
         main: "core.services",
     },
@@ -361,42 +361,37 @@ pub const MODULES: [Public; 30] = [
     },
 ];
 
-/// The module of each name that isn't in the one of its file, and of those that the checker makes.
-const ELSEWHERE: [(&str, &str); 27] = [
-    // core.types
-    ("Point", "drawing"),
-    ("Size", "drawing"),
-    ("Rect", "drawing"),
-    ("Direction", "input"),
-    ("TextDirection", "style"),
-    ("Bytes", "binary"),
-    ("clamp", "num"),
-    ("Fidelity", "app"),
-    ("Optimize", "app"),
-    ("in_background", "threads"),
-    // core.style
-    ("FillRule", "drawing"),
-    // core.services
-    ("Instant", "time"),
-    ("Body", "http"),
-    ("HttpError", "http"),
-    ("Method", "http"),
-    ("Request", "http"),
-    ("Response", "http"),
-    ("FileError", "files"),
-    ("StorageProblem", "files"),
-    ("ShareResult", "app"),
-    ("Leaving", "app"),
-    ("Problem", "app"),
-    // core.sockets
-    ("TestSocket", "test"),
-    // ui.pickers
-    ("search", "text"),
-    ("match_score", "text"),
-    // Made by the checker.
-    ("Component", "test"),
-    ("ViewFacts", "test"),
-    ("Words", "locale"),
+/// The module of each name that isn't in the one of its file: the file, the name and the module. No file has what the checker makes.
+const ELSEWHERE: [(&str, &str, &str); 29] = [
+    ("core.types", "Point", "drawing"),
+    ("core.types", "Size", "drawing"),
+    ("core.types", "Rect", "drawing"),
+    ("core.types", "Direction", "input"),
+    ("core.types", "TextDirection", "style"),
+    ("core.types", "Bytes", "binary"),
+    ("core.types", "clamp", "num"),
+    ("core.types", "Fidelity", "app"),
+    ("core.types", "Optimize", "app"),
+    ("core.types", "in_background", "threads"),
+    ("core.style", "FillRule", "drawing"),
+    ("core.services", "Instant", "time"),
+    ("core.services", "Body", "http"),
+    ("core.services", "HttpError", "http"),
+    ("core.services", "Method", "http"),
+    ("core.services", "Request", "http"),
+    ("core.services", "Response", "http"),
+    ("core.services", "File", "files"),
+    ("core.services", "FileError", "files"),
+    ("core.services", "StorageProblem", "files"),
+    ("core.services", "ShareResult", "app"),
+    ("core.services", "Leaving", "app"),
+    ("core.services", "Problem", "app"),
+    ("core.sockets", "TestSocket", "test"),
+    ("ui.pickers", "search", "text"),
+    ("ui.pickers", "match_score", "text"),
+    ("", "Component", "test"),
+    ("", "ViewFacts", "test"),
+    ("", "Words", "locale"),
 ];
 
 /// Items that the file of a module has under one name, and the module under another: the module, the name in the file, and that in the module.
@@ -635,7 +630,8 @@ pub(crate) fn home_of(file: &str, name: &str) -> Option<Home> {
     if BEHIND_WORDS.contains(&name) && WORDS_IN.contains(&file) {
         return Some(Home::Behind);
     }
-    if let Some((_, module)) = ELSEWHERE.iter().find(|(other, _)| *other == name) {
+    let mut elsewhere = ELSEWHERE.iter();
+    if let Some((.., module)) = elsewhere.find(|(of, other, _)| (*of, *other) == (file, name)) {
         return Some(Home::Module(module));
     }
     let mut modules = MODULES.iter();
@@ -654,7 +650,7 @@ static HOMES: LazyLock<BTreeMap<String, Vec<Home>>> = LazyLock::new(|| {
     };
     PRELUDE.iter().for_each(|name| add(name, Home::Prelude));
     BEHIND_WORDS.iter().for_each(|name| add(name, Home::Behind));
-    for (name, module) in ELSEWHERE {
+    for (_, name, module) in ELSEWHERE {
         add(name, Home::Module(module));
     }
     let project = Project::new();

@@ -273,16 +273,12 @@ fn answer(answer: &Answer) -> Json {
             one("bytes", result(done, bytes, file_failure))
         }
         Answer::Done(done) => one("done", result(done, |()| Json::Null, file_failure)),
-        Answer::Names(done) => {
-            let names = |names: &Vec<Str>| list(names.iter().map(|name| (&**name).into()));
-            one("names", result(done, names, file_failure))
+        Answer::Entry(done) => one("entry", result(done, file_entry, file_failure)),
+        Answer::Entries(done) => {
+            let entries = |files: &Vec<FileEntry>| list(files.iter().map(file_entry));
+            one("entries", result(done, entries, file_failure))
         }
-        Answer::Files(files) => one(
-            "files",
-            list(files.iter().map(|(name, kind, content)| {
-                list([(&**name).into(), (&**kind).into(), hex(content).into()])
-            })),
-        ),
+        Answer::Files(files) => one("files", list(files.iter().map(file_entry))),
         Answer::Agreed(agreed) => one("agreed", (*agreed).into()),
         Answer::Changed => one("changed", Json::Null),
         Answer::Shared(how) => one(
@@ -326,15 +322,13 @@ fn read_answer(json: &Json) -> Option<Answer> {
             Answer::Bytes(read_result(value, bytes, read_file_failure)?)
         }
         "done" => Answer::Done(read_result(value, |_| Some(()), read_file_failure)?),
-        "names" => Answer::Names(read_result(
+        "entry" => Answer::Entry(read_result(value, read_file_entry, read_file_failure)?),
+        "entries" => Answer::Entries(read_result(
             value,
-            |names| all(names, text),
+            |files| all(files, read_file_entry),
             read_file_failure,
         )?),
-        "files" => Answer::Files(all(value, |file| match file.as_arr()? {
-            [name, kind, content] => Some((text(name)?, text(kind)?, from_hex(content.as_str()?)?)),
-            _ => None,
-        })?),
+        "files" => Answer::Files(all(value, read_file_entry)?),
         "agreed" => Answer::Agreed(value.as_bool()?),
         "changed" => Answer::Changed,
         "shared" => Answer::Shared(match value.as_str()? {

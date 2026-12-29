@@ -3,6 +3,9 @@
 //! What takes time happens on threads, which never touch the program: their results wait in [`Platform::finished`], and whoever shows the
 //! program is woken. What only the front end can do, such as using the clipboard, waits on the [`Desk`] between the two.
 
+/// The files of programs in the interpreter are those of finished programs.
+#[path = "../../../../mosaic_rt/src/services/disk.rs"]
+mod disk;
 mod files;
 mod http;
 mod socket;
@@ -28,6 +31,8 @@ use mosaic_interp::{Str, Trap};
 use mosaic_ir::Program;
 use mosaic_scene::{ImageRef, Picture};
 use mosaic_socket::News;
+
+pub use self::files::{chosen, chosen_place, save};
 
 use self::files::{Done, Watch, Work};
 use self::http::{Call, Reply, UnderWay};
@@ -289,13 +294,41 @@ impl System {
         });
     }
 
+    /// Only folders among the program's own things are for nobody else.
+    fn is_for_others(&self) -> bool {
+        !self.files_in.starts_with(&self.folder)
+    }
+
+    fn make_folder(&self) -> disk::Make {
+        if self.is_for_others() {
+            |path| std::fs::create_dir_all(path)
+        } else {
+            storage::make_folder
+        }
+    }
+
+    /// A pipe that somebody has given to a program of the command line, as in `tool <(sort a.txt)`. Only its paths begin where somebody is.
+    fn given_pipe(&self, path: &str) -> Option<PathBuf> {
+        let is_line = self.is_for_others();
+        is_line.then(|| files::pipe(&self.files_in, path)).flatten()
+    }
+
+    fn wait_for_file(&self, id: OperationId, path: &str, given: Option<(u64, Option<f64>)>) {
+        let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
+        let tell = move |id| {
+            if to_here.send((Some(id), Found::Changed)).is_ok() {
+                wake();
+            }
+        };
+        self.watch.wait(&self.files_in, path, given, id, tell);
+    }
+
     /// Does something with a file, after everything that was asked for before.
     fn with_file(&mut self, id: OperationId, path: &Str, work: Work) {
         let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
         let (folder, path) = (self.files_in.clone(), path.to_string());
         let watch = self.watch.clone();
-        // Only folders among the program's own things are for nobody else.
-        let is_for_others = !folder.starts_with(&self.folder);
+        let is_for_others = self.is_for_others();
         let job: Job = Box::new(move || {
             if is_for_others
                 && matches!(work, Work::Write { .. })
@@ -391,24 +424,58 @@ impl Platform for System {
                 self.requests.insert(id, under_way.clone());
                 self.on_thread(Some(id), move || Found::Http(http::send(&call, &under_way)));
             }
-            Request::ReadFile(path) => self.with_file(id, &path, Work::Read),
+            Request::ReadFile(path) => match self.given_pipe(&path) {
+                // Nobody waits for whoever writes into it, but this read.
+                Some(pipe) => {
+                    self.on_thread(Some(id), move || Found::File(files::read_pipe(&pipe)))
+                }
+                None => self.with_file(id, &path, Work::Read),
+            },
             Request::WriteFile {
                 path,
                 data: bytes,
                 overwrite,
+                time: _,
             } => self.with_file(id, &path, Work::Write { bytes, overwrite }),
-            Request::FileChanged(path) => {
-                let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
-                self.watch.wait(&self.files_in, &path, id, move |id| {
-                    if to_here.send((Some(id), Found::Changed)).is_ok() {
-                        wake();
-                    }
-                });
+            Request::ReadPart {
+                path,
+                from,
+                to,
+                whole_lines,
+            } => {
+                let part = Work::Part {
+                    from,
+                    to,
+                    whole_lines,
+                };
+                self.with_file(id, &path, part);
+            }
+            Request::AppendFile {
+                path,
+                data: bytes,
+                time: _,
+            } => {
+                let make = self.make_folder();
+                self.with_file(id, &path, Work::Append { bytes, make });
+            }
+            Request::AlterFiles {
+                how,
+                from,
+                to,
+                time: _,
+            } => {
+                let (to, make) = (to.to_string(), self.make_folder());
+                self.with_file(id, &from, Work::Alter { how, to, make });
+            }
+            Request::FileChanged(path) => self.wait_for_file(id, &path, None),
+            Request::FileDiffers(path, size, time) => {
+                self.wait_for_file(id, &path, Some((size, time)));
             }
             // Nobody else changes what a program keeps while it is developed.
             Request::StoredChanged(_) => {}
             Request::RemoveFile(path) => self.with_file(id, &path, Work::Remove),
-            Request::ListFolder(path) => self.with_file(id, &path, Work::List),
+            Request::Entry(path) => self.with_file(id, &path, Work::Entry),
+            Request::Entries(path) => self.with_file(id, &path, Work::Entries),
             Request::Socket(call) => {
                 let sockets = (self.sockets)
                     .get_or_insert_with(|| Sockets::new(self.to_here.clone(), self.wake.clone()));
@@ -425,6 +492,8 @@ impl Platform for System {
             request @ (Request::ReadInput
             | Request::ShowAtPrompt
             | Request::ChooseFiles { .. }
+            | Request::ChooseFolder
+            | Request::ChoosePlace(_)
             | Request::SaveAs(..)
             | Request::Share { .. }
             | Request::Foreign { .. }) => self.desk.wish(Wish::Ask(id, request)),
@@ -451,8 +520,10 @@ impl Platform for System {
                 })),
                 Found::File(Done::Bytes(bytes)) => Answer::Bytes(bytes),
                 Found::File(Done::Nothing(done)) => Answer::Done(done),
-                Found::File(Done::Names(names)) => {
-                    Answer::Names(names.map(|names| names.iter().map(|n| Str::new(n)).collect()))
+                Found::File(Done::Entry(entry)) => Answer::Entry(entry.map(files::given)),
+                Found::File(Done::Entries(entries)) => {
+                    let given = |all: Vec<_>| all.into_iter().map(files::given).collect();
+                    Answer::Entries(entries.map(given))
                 }
                 Found::Agreed(done) => Answer::Agreed(done),
                 Found::Changed => Answer::Changed,
@@ -618,6 +689,7 @@ mod tests {
                 path: "a.txt".into(),
                 data: text.clone(),
                 overwrite: true,
+                time: 0.0,
             };
             system.start(OperationId(2 * number), write).unwrap();
             let read = Request::ReadFile("a.txt".into());

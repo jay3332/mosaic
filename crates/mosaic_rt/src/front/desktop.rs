@@ -25,6 +25,8 @@ enum Waiting {
     /// A text field.
     Paste,
     Files(Ticket),
+    /// Where a file is to be.
+    Place(Ticket),
     Save(Ticket, Vec<u8>),
     /// Whether somebody will see it.
     Notification(Ticket),
@@ -309,6 +311,30 @@ impl Program {
                 );
                 self.waiting.push((request, 0, Waiting::Files(ticket)));
             }
+            Wish::Pick {
+                ticket,
+                name,
+                is_folder,
+            } => {
+                let request = cx.open_dialog(
+                    self.views.first().map(|view| view.window),
+                    Dialog {
+                        kind: if is_folder {
+                            DialogKind::Folder
+                        } else {
+                            DialogKind::Save
+                        },
+                        name,
+                        ..Dialog::default()
+                    },
+                );
+                let what = if is_folder {
+                    Waiting::Files(ticket)
+                } else {
+                    Waiting::Place(ticket)
+                };
+                self.waiting.push((request, 0, what));
+            }
             Wish::SaveAs { ticket, name, data } => {
                 let request = cx.open_dialog(
                     self.views.first().map(|view| view.window),
@@ -373,13 +399,17 @@ impl Program {
             Waiting::Files(ticket) => ops::work("files", move || {
                 arrive(Arrival::Answer(
                     ticket,
-                    Answer::Files(files::read_all(&paths)),
+                    Answer::Files(files::chosen(&paths)),
                 ));
             }),
+            Waiting::Place(ticket) => {
+                let place = paths.first().map(|path| files::chosen_place(path));
+                finish(ticket, Answer::Files(place.into_iter().collect()));
+            }
             Waiting::Save(ticket, data) => match paths.into_iter().next() {
                 None => finish(ticket, Answer::Done(false)),
                 Some(path) => ops::work("files", move || {
-                    let done = files::replace(&path, &data)
+                    let done = services::disk::replace(&path, &data, true)
                         .inspect_err(|why| {
                             let line = format!("{}: {why}", path.display());
                             crate::stop::warn("files.not_saved", &line);
@@ -640,7 +670,7 @@ impl App for Program {
                         files,
                         text,
                     } => ops::work("files", move || {
-                        let files = files::read_all(&files);
+                        let files = files::chosen(&files);
                         arrive(Arrival::Drop(place, point(position), files, text));
                     }),
                 }

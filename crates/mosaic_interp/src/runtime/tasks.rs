@@ -187,32 +187,44 @@ impl Runtime {
         self.check_owner(task)
     }
 
-    /// Lets the task go on that has waited longest of those whose `until` holds. False if there is none.
-    pub(super) fn let_one_go(&mut self) -> Result<bool, Trap> {
+    /// The place in `held` of the task that has waited longest of those whose `until` holds.
+    fn next_to_go(&mut self) -> Result<Option<usize>, Trap> {
         for at in 0..self.held.len() {
             let holds = match &*self.held[at].pending.borrow() {
                 Some(Pending::Until(holds)) => holds.clone(),
                 _ => continue,
             };
-            if !self
+            if self
                 .call_closure(&holds, &mut [], &mut Outside::Nothing)?
                 .as_bool()
             {
-                continue;
+                return Ok(Some(at));
             }
-            if self.let_go == MOST_LET_GO {
-                return Err(self.endless(
-                    "tasks that wait with `until` let each other go on, again and again",
-                ));
-            }
-            self.let_go += 1;
-            self.has_worked = true;
-            let task = self.held.remove(at);
-            task.pending.take();
-            self.resume(&task, Some(Value::Void))?;
-            return Ok(true);
         }
-        Ok(false)
+        Ok(None)
+    }
+
+    /// Whether [`Self::let_one_go`] would find one.
+    pub(super) fn may_let_one_go(&mut self) -> Result<bool, Trap> {
+        Ok(self.next_to_go()?.is_some())
+    }
+
+    /// Lets the task go on that has waited longest of those whose `until` holds. False if there is none.
+    pub(super) fn let_one_go(&mut self) -> Result<bool, Trap> {
+        let Some(at) = self.next_to_go()? else {
+            return Ok(false);
+        };
+        if self.let_go == MOST_LET_GO {
+            return Err(
+                self.endless("tasks that wait with `until` let each other go on, again and again")
+            );
+        }
+        self.let_go += 1;
+        self.has_worked = true;
+        let task = self.held.remove(at);
+        task.pending.take();
+        self.resume(&task, Some(Value::Void))?;
+        Ok(true)
     }
 
     /// Notes what a task waits for outside of the program.

@@ -4,6 +4,9 @@
 //! rest is done at once.
 
 pub(crate) mod clock;
+pub(crate) mod disk;
+#[cfg(test)]
+mod disk_tests;
 pub(crate) mod files;
 pub(crate) mod folder;
 pub(crate) mod http;
@@ -51,6 +54,12 @@ pub(crate) enum Wish {
         ticket: Ticket,
         types: Vec<String>,
         many: bool,
+    },
+    /// The user chooses a folder, or says where a file with this name is to be.
+    Pick {
+        ticket: Ticket,
+        name: String,
+        is_folder: bool,
     },
     SaveAs {
         ticket: Ticket,
@@ -103,7 +112,9 @@ pub(crate) fn shared_text(text: &str, url: &str) -> String {
 pub(crate) fn refuse(wish: &Wish) {
     match wish {
         Wish::Paste(ticket) => finish(*ticket, Answer::Text(None)),
-        Wish::Choose { ticket, .. } => finish(*ticket, Answer::Files(Vec::new())),
+        Wish::Choose { ticket, .. } | Wish::Pick { ticket, .. } => {
+            finish(*ticket, Answer::Files(Vec::new()));
+        }
         Wish::Copy { ticket, .. }
         | Wish::SaveAs { ticket, .. }
         | Wish::AskToNotify(ticket)
@@ -350,6 +361,21 @@ pub unsafe extern "C" fn mos_files_choose(op: *mut Op, types: *const List<TextRe
         ticket,
         types,
         many,
+    });
+}
+
+/// `files.choose_folder` and `files.choose_place`
+///
+/// # Safety
+/// `name` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_files_pick(op: *mut Op, name: TextRef, is_folder: bool) {
+    // SAFETY: the caller promises it.
+    let name = unsafe { borrow(name) }.to_owned();
+    wish_for(op, |ticket| Wish::Pick {
+        ticket,
+        name,
+        is_folder,
     });
 }
 

@@ -19,7 +19,7 @@ use mosaic_shell::{
 
 use mosaic_text::FontDb;
 use mosaic_tools::live::Trace;
-use mosaic_tools::run::system::Wish;
+use mosaic_tools::run::system::{Wish, chosen, chosen_place, save};
 use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::{Exit, Failure};
 
@@ -38,6 +38,8 @@ enum Waiting {
     /// Somebody pastes into a text field in the window with this number.
     Paste(u32),
     Files(OperationId),
+    /// Where a file is to be.
+    Place(OperationId),
     Save(OperationId, Vec<u8>),
 }
 
@@ -363,6 +365,23 @@ impl Windows {
                 let request = cx.open_dialog(first, dialog);
                 self.waiting.push((request, Waiting::Files(id)));
             }
+            Wish::Ask(id, Request::ChooseFolder) => {
+                let dialog = Dialog {
+                    kind: DialogKind::Folder,
+                    ..Dialog::default()
+                };
+                let request = cx.open_dialog(first, dialog);
+                self.waiting.push((request, Waiting::Files(id)));
+            }
+            Wish::Ask(id, Request::ChoosePlace(name)) => {
+                let dialog = Dialog {
+                    kind: DialogKind::Save,
+                    name: name.to_string(),
+                    ..Dialog::default()
+                };
+                let request = cx.open_dialog(first, dialog);
+                self.waiting.push((request, Waiting::Place(id)));
+            }
             Wish::Ask(id, Request::SaveAs(name, data)) => {
                 let dialog = Dialog {
                     kind: DialogKind::Save,
@@ -401,11 +420,15 @@ impl Windows {
                 }
             }
             Waiting::Files(id) => {
-                shown.answer(id, Answer::Files(world::read_all(paths)), now);
+                shown.answer(id, Answer::Files(chosen(paths)), now);
+            }
+            Waiting::Place(id) => {
+                let place = paths.first().map(|path| chosen_place(path));
+                shown.answer(id, Answer::Files(place.into_iter().collect()), now);
             }
             Waiting::Save(id, data) => {
                 let is_saved = paths.first().is_some_and(|path| {
-                    let done = world::write(path, &data);
+                    let done = save(path, &data);
                     done.inspect_err(|why| tell::note(&format!("{}: {why}", path.display())))
                         .is_ok()
                 });

@@ -876,7 +876,7 @@ component A {
 component Names { property all: Load<List<string>, string>; Column { for name in all { Text(name) } } }
 component Page {
   consume files
-  async computed names = files.list("/")
+  async computed names = names_of("/")
   async computed text = files.read("a.txt")
   Column {
     for name in names { Text(name) }
@@ -889,6 +889,9 @@ component Page {
     "${names.length} ${names.map(n => n.count).count}"
     for name in names.value ?? [] { Text(name) }
   }
+}
+async func names_of(folder: string) -> Result<List<string>, FileError> needs { files } {
+  return match await files.entries(folder) { case ok(all) => .ok(all.map(file => file.name)), case error(e) => .error(e) }
 }
 >> type.not_iterable 1:82 `all`: `for` can't go through a `Load<List<string>, string>`
 >>   note: it is loading, loaded or failed: `match all { case loading => …, case ready(all) => …, case failed(e) => … }` handles each of them

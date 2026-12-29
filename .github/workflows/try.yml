@@ -4,6 +4,7 @@ name: Try
 # - a push whose newest message ends with `[test mosaic_media mosaic_solver]`
 # - `gh workflow run try.yml --ref local/look-media -f crates='mosaic_media mosaic_solver'`, also for other systems.
 #   `-f skip='gallery::sizes'` leaves tests out that are known to fail, or need more memory than there is. Say so in the report
+#   `-f library=true` runs only the tests in the crates themselves: on Windows, the programs in C of `mosaic_rt` can't be linked
 #   `-f update=true` writes the expected texts of the parser, the checker, JavaScript, C and `mosaic bind` anew. They are in the artifact `expected`,
 #   as a patch: read every line before you keep it
 on:
@@ -16,6 +17,9 @@ on:
         required: true
       skip:
         description: Names of tests that don't run, with spaces between them
+      library:
+        description: Whether only the tests in the crates themselves run, and not those in their folder `tests`
+        type: boolean
       update:
         description: Whether expected texts are written anew
         type: boolean
@@ -87,7 +91,13 @@ jobs:
           echo "MOSAIC_BROWSER=1" >> "$GITHUB_ENV"
       - if: inputs.update
         run: printf 'UPDATE=1\nUPDATE_GOLDEN=1\nMOSAIC_BLESS=1\n' >> "$GITHUB_ENV"
-      - run: cargo test $PARTS $FEATURES --no-fail-fast $SKIP
+      - run: cargo test $PARTS $FEATURES ${{ inputs.library && '--lib' || '' }} --no-fail-fast $SKIP
+      # What the runtime of pages says about itself, as in CI. The bundler comes from the benchmarks.
+      - if: always() && runner.os == 'Linux' && contains(env.PARTS, 'mosaic_js')
+        timeout-minutes: 10
+        run: |
+          npm ci --prefix bench/web
+          NAMES=1 node crates/mosaic_js/runtime/tests/run.mjs
       - if: always() && inputs.update
         run: git diff -- crates > expected.patch
       - if: always() && inputs.update

@@ -493,7 +493,7 @@ void mos_settle(void) {
 }
 
 #if defined(MOS_TESTS)
-bool mos_test_is_settled(void) { return !(ending_count || mos_tasks_ready() || queue.count || later.count); }
+bool mos_test_is_settled(void) { return !(ending_count || mos_tasks_ready() || queue.count || later.count || mos_test_may_go()); }
 #endif
 
 bool mos_mounted(void) {

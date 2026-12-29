@@ -12,7 +12,7 @@ tests/        node tests/run.mjs [part of a file name] [part of a test name]
 dom/          a small DOM for test blocks in Node: see the README of the crate
 ```
 
-Six modules have no section below, only comments: `again.js` hands the state of a page to the one that takes its place after a change, only in `mosaic run`, `locale.js` writes numbers, dates, units and lists in the language of somebody, `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs, `outside.js` what services do in tests, where nothing is outside.
+Seven modules have no section below, only comments: `files.js` has parts of files, folders, and what the person gives to the page, `again.js` hands the state of a page to the one that takes its place after a change, only in `mosaic run`, `locale.js` writes numbers, dates, units and lists in the language of somebody, `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs, `outside.js` what services do in tests, where nothing is outside.
 
 `node build.mjs` writes the examples into `bench/web/apps/mosaic`. `cd bench/web; node run.mjs --no-build --out <folder> --variants mosaic,vanilla` checks and measures them.
 
@@ -591,7 +591,7 @@ n0._motion = settle;                               // animate
 |---|---|
 | `http.exchange`, of which `http.send` is made | `yield* send(request)`: `$body` is bytes in both directions, `$most` says how many are wanted, and every status is an answer |
 | `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away. `storage.problem` is the cell `storageHere()`, read with `follow`: `undefined`, 0 for `.full` or 1 for `.refused` |
-| `files` | `yield* readText readBytes removeFile listFiles`; `yield* writeFile(path, data, overwrite)`; `yield* fileChanged(path)`, of which pages tell each other through a `BroadcastChannel`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
+| `files` | `yield* readText readBytes removeFile fileEntry fileEntries`; `yield* writeFile(path, data, overwrite)`; `yield* appendFile(path, data)`; `yield* readPartOf(path, from, to, whole)`; `yield* alterFiles(change, from, to)`; `yield* fileDiffers(path, isKnown, size, time)`: pages tell each other what they have written through a `BroadcastChannel`; `yield* openFiles(types, many)` and `yield* pickPlace(name, isFolder)`, lists of `File`; `saveFile(name, data)`. What the person has chosen or dropped is in `chosenHere`, and has paths such as `chosen/3/cat.png` |
 | `cli` | `noWords() notInLine() writeLine(text) noEnd()`, `yield* noInput()`: a page has no command line |
 | `clipboard` | `yield* readClipboard()`, `yield* writeClipboard(text)`, which gives whether it worked |
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end, which also tells of a new day. `zoneOffset(zone, ms)` is for the clocks of another place, in `std.facts` |

@@ -379,7 +379,9 @@ fn answer_wishes() {
                 (ticket, Answer::Done(true))
             }
             Wish::Paste(ticket) => (ticket, Answer::Text(state(|state| state.clipboard.clone()))),
-            Wish::Choose { ticket, .. } => (ticket, Answer::Files(Vec::new())),
+            Wish::Choose { ticket, .. } | Wish::Pick { ticket, .. } => {
+                (ticket, Answer::Files(Vec::new()))
+            }
             Wish::SaveAs { ticket, .. }
             | Wish::AskToNotify(ticket)
             | Wish::Notify { ticket, .. } => (ticket, Answer::Done(false)),

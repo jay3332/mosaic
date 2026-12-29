@@ -7,6 +7,8 @@ use std::{fs, io};
 use mosaic_base::json::Json;
 use mosaic_interp::platform::StorageProblem;
 
+use super::disk;
+
 /// The texts of a program, in one file that people can read.
 #[derive(Debug, Default)]
 pub(super) struct Storage {
@@ -86,26 +88,11 @@ pub(super) fn make_folder(path: &Path) -> io::Result<()> {
 }
 
 /// Writes a file in one step: whoever reads it finds the old content or the new one.
-pub(super) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(folder) = path.parent() {
         make_folder(folder)?;
     }
-    // A link stays one, and so do the permissions of the file that it leads to.
-    let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(format!(".{}.new", std::process::id()));
-    let new = path.with_file_name(name);
-    let write = || {
-        fs::write(&new, bytes)?;
-        if let Ok(old) = fs::metadata(path) {
-            // Where that isn't allowed, a file with the usual ones is better than none.
-            let _ = fs::set_permissions(&new, old.permissions());
-        }
-        fs::rename(&new, path)
-    };
-    write().inspect_err(|_| {
-        let _ = fs::remove_file(&new);
-    })
+    disk::replace(path, bytes, false).map(drop)
 }
 
 #[cfg(test)]

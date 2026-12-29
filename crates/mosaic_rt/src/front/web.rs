@@ -16,6 +16,7 @@ use super::surface::Surface;
 use crate::abi::{self, Op};
 use crate::ops::{self, Answer, Answered, Arrival, HttpProblem, Sharing, Ticket, arrive, finish};
 use crate::runtime::{Main, at_work, with};
+use crate::services::disk::Entry;
 use crate::services::http::{Call, Reply};
 use crate::services::storage::Problem;
 use crate::services::{self, Wish};
@@ -127,7 +128,7 @@ struct Page {
     /// When the scene wants its next frame.
     next: Cell<Option<f64>>,
     /// Files that are on their way, for the call that comes after them.
-    files: RefCell<Vec<(String, Vec<u8>)>>,
+    files: RefCell<Vec<Entry>>,
 }
 
 static PAGE: Main<std::cell::LazyCell<Page>> = Main::new(std::cell::LazyCell::new(Page::default));
@@ -363,6 +364,8 @@ fn fulfill(wish: Wish) {
             let request = wait_for(Waiting::Files(ticket));
             page!(choose(request, types.as_ptr(), types.len(), many));
         }
+        // A page can't show folders of the computer, or write to it.
+        Wish::Pick { ticket, .. } => finish(ticket, Answer::Files(Vec::new())),
         Wish::SaveAs { ticket, name, data } => {
             page!(save(name.as_ptr(), name.len(), data.as_ptr(), data.len()));
             finish(ticket, Answer::Done(true));
@@ -750,7 +753,8 @@ extern "C" fn mos_page_done(request: u32, yes: bool) {
 /// One of the files for the call that comes next.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_file(name: *mut u8, name_length: usize, data: *mut u8, length: usize) {
-    let file = (taken_text(name, name_length), taken(data, length));
+    let (name, data) = (taken_text(name, name_length), taken(data, length));
+    let file = crate::services::files::page::give(name, data);
     PAGE.files.borrow_mut().push(file);
 }
 

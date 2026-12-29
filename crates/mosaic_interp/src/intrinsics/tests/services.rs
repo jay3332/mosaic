@@ -45,6 +45,18 @@ fn case(n: u32, payload: Vec<Value>) -> Value {
     Value::Enum(n, payload.into())
 }
 
+/// A file as programs see it, from the time 0.
+fn file(path: &str, size: i64) -> Value {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    Value::structure([
+        path.into(),
+        name.into(),
+        Value::Int(size),
+        Value::structure([Value::Float(0.0)]),
+        false.into(),
+    ])
+}
+
 #[test]
 fn files() {
     let mut world = library(|_| {});
@@ -67,9 +79,34 @@ fn files() {
         Ok(Value::ok(Value::bytes(vec![b'h', 0xc3, 0xa9])))
     );
     assert_eq!(
-        call("files.list", &["notes".into()]),
-        Ok(Value::ok(strs(&["a.txt"])))
+        call("files.entries", &["notes/".into()]),
+        Ok(Value::ok(vec![file("notes/a.txt", 3)].into()))
     );
+    assert_eq!(
+        call("files.entry", from_ref(&path)),
+        Ok(Value::ok(file("notes/a.txt", 3)))
+    );
+    let part = [path.clone(), Value::Int(1), Value::Int(9), false.into()];
+    assert_eq!(
+        call("files.read_part", &part),
+        Ok(Value::ok(Value::bytes(vec![0xc3, 0xa9])))
+    );
+    assert_eq!(
+        call("files.append", &["b".into(), Value::bytes(vec![7])]),
+        Ok(Value::ok(Value::Void))
+    );
+    for (how, from, to, result) in [
+        (0, "x/y", "", Value::ok(Value::Void)),
+        (1, "b", "x/y/c", Value::ok(Value::Void)),
+        (2, "x/y/c", "b", Value::ok(Value::Void)),
+        (2, "b", "x/y/c", Value::error(case(3, vec![]))),
+    ] {
+        let args = [Value::Int(how), from.into(), to.into()];
+        assert_eq!(call("files.alter", &args), Ok(result));
+    }
+    let differs = ["b".into(), true.into(), Value::Int(3), Value::Float(0.0)];
+    assert_eq!(call("files.differs", &differs), Ok(Value::Void));
+    assert_eq!(call("files.pick", &["".into(), true.into()]), Ok(strs(&[])));
     assert_eq!(
         call(
             "files.write_bytes",
@@ -107,31 +144,37 @@ fn files() {
 
 #[test]
 fn chosen_files() {
-    let file = |name: &str| (Str::new(name), Str::new("image/png"), vec![1, 2]);
+    let given = |name: &str| (Str::new(name), Str::new("image/png"), vec![1, 2]);
     let mut world = library(|memory| {
-        memory.choose_files(vec![file("a.png"), file("b.png")]);
-        memory.choose_files(vec![file("a.png"), file("b.png")]);
+        memory.choose_files(vec![given("a.png"), given("b.png")]);
+        memory.choose_files(vec![given("a.png"), given("b.png")]);
+        memory.choose_place("some/folder");
         memory.decide(true);
     });
-    let item = |name: &str| case(1, vec![name.into(), Value::bytes(vec![1, 2])]);
     let mut args = [strs(&[]), Value::Bool(true)];
     assert_eq!(
         wait_for(&mut world, "files.choose", &mut args),
-        Ok(vec![item("a.png"), item("b.png")].into())
+        Ok(vec![file("chosen/1/a.png", 2), file("chosen/2/b.png", 2)].into())
     );
     let mut args = [strs(&[]), Value::Bool(false)];
     assert_eq!(
         wait_for(&mut world, "files.choose", &mut args),
-        Ok(vec![item("a.png")].into())
+        Ok(vec![file("chosen/3/a.png", 2)].into())
     );
+    let place = wait_for(&mut world, "files.pick", &mut ["a".into(), false.into()]);
+    let place = place.unwrap().as_list().iter().next().unwrap();
+    assert_eq!(place.as_struct()[0], Value::str("some/folder"));
+    assert_eq!(place.as_struct()[1], Value::str("folder"));
     memory(&mut world)
         .change_file("a.txt", Some(b"by others".to_vec()))
         .unwrap();
     memory(&mut world).change_stored("key", Some("by others"));
-    for (function, name) in [("files.changed", "a.txt"), ("storage.changed", "key")] {
-        let changed = wait_for(&mut world, function, &mut [name.into()]);
-        assert_eq!(changed, Ok(Value::Void));
-    }
+    let unknown = Value::Float(f64::NEG_INFINITY);
+    let mut args = ["a.txt".into(), false.into(), Value::Int(0), unknown];
+    let changed = wait_for(&mut world, "files.differs", &mut args);
+    assert_eq!(changed, Ok(Value::Void));
+    let changed = wait_for(&mut world, "storage.changed", &mut ["key".into()]);
+    assert_eq!(changed, Ok(Value::Void));
     let mut message = ["Done".into(), "".into()];
     assert_eq!(
         wait_for(&mut world, "notifications.show", &mut message),

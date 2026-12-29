@@ -1,4 +1,4 @@
-// All tests of the runtime: `node run.mjs [part of a file name] [part of a test name]`.
+// All tests of the runtime: `node run.mjs [part of a file name] [part of a test name]`. With NAMES=1 it also says which ones passed.
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -11,9 +11,10 @@ import { sockets } from './sockets.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), [file = '', name = ''] = process.argv.slice(2), files = readdirSync(here).filter(f => f.includes(file));
 let failures = 0;
-const report = (where, { n, failed }) => {
+const report = (where, { n, failed, passed = [] }) => {
   console.log(`${failed.length ? 'FAILED' : 'ok'}  ${where}: ${n - failed.length} of ${n}`);
   failed.forEach(f => console.log('  ' + f));
+  if (process.env.NAMES) passed.forEach(name => console.log('  passed: ' + name));
   failures += failed.length;
 };
 

@@ -9,21 +9,12 @@ use std::time::Duration;
 
 use crate::abi::{self, FileDone, FileError, FileResult, FileValue, Op, TextRef};
 use crate::core::{Aside, give_bytes, give_list, give_new, mos_finished};
-use crate::events::drop_items;
+use crate::events::give_file;
 use crate::runtime::with;
+use crate::services::disk::{Entry, Problem as FileProblem};
 
 /// Tells operations apart whose addresses are used again.
 pub(crate) type Ticket = u64;
-
-/// Why something with a file wasn't possible.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum FileProblem {
-    NotFound,
-    Denied,
-    Failed(String),
-    /// Something is there that may not be overwritten.
-    AlreadyExists,
-}
 
 /// What was in a file.
 #[derive(Debug)]
@@ -80,12 +71,13 @@ pub(crate) enum Answer {
     Http(Result<Answered, HttpProblem>),
     FileText(Result<Content<String>, FileProblem>),
     FileBytes(Result<Content<Vec<u8>>, FileProblem>),
-    FileNames(Result<Vec<String>, FileProblem>),
+    FileEntry(Result<Entry, FileProblem>),
+    FileEntries(Result<Vec<Entry>, FileProblem>),
     FileDone(Result<(), FileProblem>),
     /// Somebody else has changed what was waited for.
     Changed,
-    /// Files that the user has chosen, with their names.
-    Files(Vec<(String, Vec<u8>)>),
+    /// Files, or a folder, that the user has chosen.
+    Files(Vec<Entry>),
     /// Something of a service that only some programs have. The others don't need to know how it is given.
     Other(Give),
 }
@@ -110,12 +102,7 @@ pub(crate) enum Arrival {
     StorageProblem,
     /// Files, or a text, that were dropped here.
     #[cfg(any(feature = "desktop", target_family = "wasm"))]
-    Drop(
-        usize,
-        mosaic_scene::Point,
-        Vec<(String, Vec<u8>)>,
-        Option<String>,
-    ),
+    Drop(usize, mosaic_scene::Point, Vec<Entry>, Option<String>),
 }
 
 struct Inbox {
@@ -487,12 +474,30 @@ fn http_result(result: &Result<Answered, HttpProblem>) -> abi::HttpResult {
     }
 }
 
-/// A file with its name, as programs get it.
-pub(crate) fn dropped_file((name, data): &(String, Vec<u8>)) -> mosaic_scene::DropItem {
-    mosaic_scene::DropItem::File {
-        name: mosaic_scene::Str::new(name),
-        data: data.as_slice().into(),
-    }
+/// A file as views get it.
+pub(crate) fn dropped_file(file: &Entry) -> mosaic_scene::DropItem {
+    mosaic_scene::DropItem::File(mosaic_scene::FileEntry {
+        path: mosaic_scene::Str::new(&file.path),
+        name: mosaic_scene::Str::new(&file.name),
+        size: file.size,
+        changed: file.changed,
+        is_folder: file.is_folder,
+    })
+}
+
+/// Files as a list for the program.
+fn give_files(files: &[Entry]) -> *mut abi::List<abi::File> {
+    give_list(files.iter().map(give_entry))
+}
+
+fn give_entry(file: &Entry) -> abi::File {
+    give_file(
+        &file.path,
+        &file.name,
+        file.size,
+        file.changed,
+        file.is_folder,
+    )
 }
 
 /// Gives a result to an operation that waits. It must have the type that its function promises.
@@ -538,12 +543,21 @@ pub(crate) fn finish(ticket: Ticket, answer: Answer) {
                 }
             }),
         ),
-        Answer::FileNames(result) => done(
-            op,
-            file_result(result, |names| {
-                give_list(names.iter().map(|name| give_new(name)))
-            }),
-        ),
+        Answer::FileEntry(result) => {
+            let value = match &result {
+                Ok(file) => abi::FileEntryValue {
+                    ok: give_entry(file),
+                },
+                Err(problem) => abi::FileEntryValue {
+                    error: file_error(problem),
+                },
+            };
+            let tag = result.is_err().into();
+            done(op, abi::FileEntry { tag, value });
+        }
+        Answer::FileEntries(result) => {
+            done(op, file_result(result, |files| give_files(&files)));
+        }
         Answer::FileDone(result) => {
             let nothing = FileError {
                 tag: 0,
@@ -558,10 +572,7 @@ pub(crate) fn finish(ticket: Ticket, answer: Answer) {
             );
         }
         Answer::Other(Give(give)) => give(op),
-        Answer::Files(files) => {
-            let items: Vec<_> = files.iter().map(dropped_file).collect();
-            done(op, drop_items(&items));
-        }
+        Answer::Files(files) => done(op, give_files(&files)),
     }
     crate::host::turn_is_over();
 }

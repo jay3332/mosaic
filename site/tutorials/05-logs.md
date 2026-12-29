@@ -624,12 +624,10 @@ component Start {
   }
 
   async func choose() {
-    if let .file(name, data) = (await files.choose()).first {
-      if let text = string.from_bytes(data) {
-        open(name, text)
-      } else {
-        problem = "$name isn't a text"
-      }
+    let file = (await files.choose()).first else { return }
+    match await files.read(file.path) {
+      case ok(text) => open(file.name, text)
+      case error(_) => problem = "${file.name} can't be read as a text"
     }
   }
 
@@ -648,7 +646,7 @@ component Start {
 
 - `files` is a service like `focus` ([Services that come with Mosaic](../../docs/guide/10-shared-state.md#services-that-come-with-mosaic)).
 - Reading takes time and can go wrong. So there is an `await`, and a `match` with both cases ([Ask a server](../../docs/guide/11-async.md#ask-a-server)). What went wrong stands below the field, and the path is still in it.
-- `files.choose` opens the dialog of the system. It gives bytes, because people may also choose a picture. `string.from_bytes` gives nothing if they aren't a text.
+- `files.choose` opens the dialog of the system. It gives a list of `File`s with a `name` and a `path`, and nothing is read yet. People may also choose a picture. `files.read` gives an error then, because that isn't a text.
 
 Now try it with a log of your own. Write its whole path, without `~` for your home folder. On a Mac there is `/var/log/install.log`, and on many Linux systems `/var/log/dpkg.log`. Their lines usually have no levels, so each is an entry of its own. To see an error, save the four lines from the beginning in a file.
 
@@ -1029,12 +1027,10 @@ component Start {
   }
 
   async func choose() {
-    if let .file(name, data) = (await files.choose()).first {
-      if let text = string.from_bytes(data) {
-        open(name, text)
-      } else {
-        problem = "$name isn't a text"
-      }
+    let file = (await files.choose()).first else { return }
+    match await files.read(file.path) {
+      case ok(text) => open(file.name, text)
+      case error(_) => problem = "${file.name} can't be read as a text"
     }
   }
 
@@ -1052,13 +1048,9 @@ component Start {
   }
 }
 
-service TestFiles for files {
-  property texts: Map<string, string>
-  async func read(path: string) -> Result<string, FileError> = texts[path].ok_or(.not_found)
-}
-
 test "opens a file" {
-  let view = render App() with { files: TestFiles(texts: ["/shop.log": "06:58:12 INFO Shop opened"]) }
+  let files = TestFiles(["/shop.log": "06:58:12 INFO Shop opened".to_bytes()])
+  let view = render App() with { files }
   view.find(.text_field, "Path").type("/shop.log")
   view.press(.enter)
   expect view.text.contains("Shop opened")
@@ -1072,7 +1064,7 @@ test "says when there is no such file" {
 }
 ```
 
-- `TestFiles` has a `read` like the real `files`, and answers from a map. `with { files: … }` puts it in the place of the real one for this test ([Without a network](../../docs/guide/14-tests.md#without-a-network)).
+- `TestFiles` can do what the real `files` can, with files from a map. `with { files }` puts it in the place of the real one for this test ([Without a network](../../docs/guide/14-tests.md#without-a-network)).
 - The tests of the viewer need no files, because `Viewer` never asks for any. They need `read_log`, which is new in the import. They press keys and look for what people see.
 - The last one of them opens 10,000 entries, goes to the end, and counts the rows. If `EntryList` ever makes all of them, or loses the chosen one, this test says so.
 

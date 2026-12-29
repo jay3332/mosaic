@@ -141,8 +141,8 @@ static void put_color(mos_color c) {
   mos_str_drop(s);
 }
 MOS_LIST(mos_stops, mos_stop_at, mos_plain16)
-static const mos_type drop_item = {sizeof(mos_drop_item), NULL, NULL}; // only for empty lists
-MOS_LIST(mos_drop_items, mos_drop_item, drop_item)
+static const mos_type file_type = {sizeof(mos_file), NULL, NULL}; // only for lists that are given away
+MOS_LIST(mos_file_list, mos_file, file_type)
 static void put_stops(mos_stops stops) {
   MOS_EACH(mos_stop_at, s, stops) put(" "), put_color(s->color), put(" "), put_number(s->at);
   put(")");
@@ -693,7 +693,7 @@ double mos_child_natural_width(mos_child child) { return MOS_UNUSED(child), 100;
 
 typedef struct waiting {
   mos_op *op;
-  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_LIST, FILE_CHOOSE, YES, SHARED, THERE, CHANGED } what;
+  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_ENTRY, FILE_ENTRIES, FILE_CHOOSE, YES, SHARED, THERE, CHANGED } what;
   mos_str a, b;
   double since; // for a frame
   struct waiting *next;
@@ -737,6 +737,7 @@ static mos_dict dict(mos_dict *slot) {
   if (!*slot) *slot = mos_dict_new(0);
   return *slot;
 }
+static mos_file file_of(mos_str path, mos_str text) { return (mos_file){mos_str_keep(path), mos_str_keep(path), text->bytes, {0, false}, false}; }
 static void finish_one(waiting **p) {
   waiting *w = *p;
   const mos_str *found = w->a && w->what >= FILE_TEXT ? mos_dict_get(dict(&files), w->a) : NULL;
@@ -776,15 +777,21 @@ static void finish_one(waiting **p) {
       finish(p, &r);
       break;
     }
-    case FILE_LIST: {
-      mos_file_names r = {.tag = 0};
-      r.as.ok = mos_strs_new(0);
-      MOS_ENTRIES(mos_dict, e, dict(&files)) if (mos_str_starts_with(e->key, w->a)) mos_strs_push(&r.as.ok, mos_str_keep(e->key));
+    case FILE_ENTRY: {
+      mos_file_entry r = {.tag = 1};
+      if (found) r.tag = 0, r.as.ok = file_of(w->a, *found);
+      finish(p, &r);
+      break;
+    }
+    case FILE_ENTRIES: {
+      mos_file_entries r = {.tag = 0};
+      r.as.ok = mos_file_list_new(0);
+      MOS_ENTRIES(mos_dict, e, dict(&files)) if (mos_str_starts_with(e->key, w->a)) mos_file_list_push(&r.as.ok, file_of(e->key, e->value));
       finish(p, &r);
       break;
     }
     case FILE_CHOOSE: {
-      mos_drop_items none = mos_drop_items_new(0);
+      mos_file_list none = mos_file_list_new(0);
       finish(p, &none);
       break;
     }
@@ -913,10 +920,15 @@ void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data, bool overwr
   mos_str_drop_some(text);
 }
 void mos_files_remove(mos_op *op, mos_str path) { later(op, FILE_REMOVE, path, NULL); }
-void mos_files_changed(mos_op *op, mos_str path) { MOS_UNUSED(path), later(op, CHANGED, NULL, NULL); }
+void mos_files_part(mos_op *op, mos_str path, int64_t from, int64_t to, bool whole_lines) { MOS_UNUSED(from), MOS_UNUSED(to), MOS_UNUSED(whole_lines), later(op, FILE_BYTES, path, NULL); }
+void mos_files_append(mos_op *op, mos_str path, mos_bytes data) { mos_files_write_bytes(op, path, data, true); }
+void mos_files_entry(mos_op *op, mos_str path) { later(op, FILE_ENTRY, path, NULL); }
+void mos_files_change(mos_op *op, int32_t what, mos_str from, mos_str to) { MOS_UNUSED(what), MOS_UNUSED(from), MOS_UNUSED(to), later(op, THERE, NULL, NULL); }
+void mos_files_changed(mos_op *op, mos_str path, bool is_known, int64_t size, double time) { MOS_UNUSED(path), MOS_UNUSED(is_known), MOS_UNUSED(size), MOS_UNUSED(time), later(op, CHANGED, NULL, NULL); }
 void mos_next_turn(mos_op *op) { later(op, CHANGED, NULL, NULL); }
 void mos_storage_changed(mos_op *op, mos_str key) { MOS_UNUSED(key), later(op, CHANGED, NULL, NULL); }
-void mos_files_list(mos_op *op, mos_str folder) { later(op, FILE_LIST, folder, NULL); }
+void mos_files_entries(mos_op *op, mos_str folder) { later(op, FILE_ENTRIES, folder, NULL); }
+void mos_files_pick(mos_op *op, mos_str name, bool is_folder) { MOS_UNUSED(name), MOS_UNUSED(is_folder), later(op, FILE_CHOOSE, NULL, NULL); }
 void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types), MOS_UNUSED(many), later(op, FILE_CHOOSE, NULL, NULL); }
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data) { printf("  saves %.*s: %u bytes\n", FAKE_TEXT(name), data->head.count), later(op, YES, NULL, NULL); }
 void mos_notifications_ask(mos_op *op) { printf("  may it show notifications?\n"), later(op, YES, NULL, NULL); }

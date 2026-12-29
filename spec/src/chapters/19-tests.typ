@@ -43,7 +43,7 @@ A stop of the program (#sec("execution-stopping")) fails the test too, with its 
   table.header[Service][In a test],
   [`clock`], [`TestClock()`: stands still at `Instant(0.0)`, in UTC],
   [`random`], [`TestRandom()`],
-  [`storage`, `files`, `clipboard`], [work in memory, and are empty at the start of the test. `choose` gives an empty list and `save_as` gives `false`],
+  [`storage`, `files`, `clipboard`], [work in memory, and are empty at the start of the test. `choose` gives an empty list, `choose_folder` and `choose_place` give `none`, and `save_as` gives `false`. Folders have no `changed`],
   [`notifications`, `share`], [nothing happens. The functions of `notifications` give `false`, and `share.send` gives `.cancelled`],
   [`http`], [none: a call is the failure #code-ref("test.outside"). The message suggests a fake],
   [`window`], [nothing happens. A window is visible and active until the test hides it, and others that are rendered don't change that],
@@ -59,6 +59,7 @@ Writing works there: `write_text` gives `true`, and `storage.problem` is `none`.
   [`TestStorage(fails: p)`], [A `storage` of its own. With a `fails` it can't keep anything, for this reason. `fail(p)` changes that, and `values` is what is stored],
   [`TestClipboard(allowed: b)`], [A `clipboard` of its own, which refuses every text if `allowed` is `false`. `text` is what is on it],
   [`TestSocket(hello: s)`], [A `socket` together with its server (#sec("async-sockets"))],
+  [`TestFiles(m, chosen: l)`], [A `files` of its own, with the data in `m` at the paths in it. The paths in `l` are what the user chooses. `change(path, data)` writes as another program would, and removes the file if `data` is `none`],
   [`TestCli(reads: s, at_terminal: b, called_with: l)`], [From `std.cli`, a `cli` with this input and these arguments. `written` and `complaints` are what was written (#sec("apps-cli"))],
   [`TestNotifications(allowed: b)`], [`ask` and `show` give `allowed`. `shown` lists what was shown],
 )

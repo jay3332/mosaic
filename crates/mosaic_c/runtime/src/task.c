@@ -185,22 +185,29 @@ mos_task *mos_until(const mos_work_kind *kind, mos_fn *given) {
 
 enum { MOST_LET_GO = 10000 }; // in one turn
 
-bool mos_let_go(void) {
-  static uint32_t turn, count;
+// The task that has waited longest of those whose function gives `true` now.
+static mos_task *next_to_go(void) {
   for (mos_task *t = held.first; t; t = t->ready_next) {
     bool holds = false;
     ((until_wait *)t)->kind->run(((until_wait *)t)->holds, &holds);
-    if (!holds) continue;
-    if (turn != mos_turn) turn = mos_turn, count = 0;
-    if (count++ == MOST_LET_GO) mos_stop_text("turn.endless", "tasks that wait with `until` let each other go on, again and again", 0);
-    until_cancel(t);
-    finish(t);
-    return true;
+    if (holds) return t;
   }
-  return false;
+  return NULL;
+}
+
+bool mos_let_go(void) {
+  static uint32_t turn, count;
+  mos_task *t = next_to_go();
+  if (!t) return false;
+  if (turn != mos_turn) turn = mos_turn, count = 0;
+  if (count++ == MOST_LET_GO) mos_stop_text("turn.endless", "tasks that wait with `until` let each other go on, again and again", 0);
+  until_cancel(t);
+  finish(t);
+  return true;
 }
 
 #if defined(MOS_TESTS)
+bool mos_test_may_go(void) { return next_to_go(); }
 void mos_test_start(mos_task *(*run)(void)) {
   body_starts = true;
   body = run();

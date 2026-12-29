@@ -27,6 +27,7 @@ mod control;
 mod convert;
 mod crosswise;
 mod css;
+mod dropped;
 mod expr;
 mod flexible;
 mod follow;

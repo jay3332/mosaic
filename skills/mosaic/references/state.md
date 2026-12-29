@@ -281,10 +281,14 @@ test "keeps the list after closing" {
 
 ## The system
 
-These are services too: `storage` keeps small values between runs, `files.choose(types: ["png"])` and `files.save_as(name, text.to_bytes())` open the system's dialogs, and there are `clipboard`, `notifications`, `share` and `random`.
+These are services too: `storage` keeps small values between runs, `files` reads and writes files, and there are `clipboard`, `notifications`, `share` and `random`.
 - `await clipboard.write_text(text)` and `await notifications.ask()` give a `bool`. Browsers allow both only right after a press, so nothing else may be awaited before them in the handler. Say "Copied" only after a `true`.
 - A new field in something that `storage.save` keeps needs a default. What doesn't fit any more is `none` for `load`, and the next `save` puts it under `"key.old"`.
 - `storage.problem` is `none`, `.full` or `.refused`. A program whose texts matter shows it: `if storage.problem != none { Text("Your changes can't be saved on this device.") }`.
+- A `File` has `path`, `name`, `size`, `changed: Instant?` and `is_folder`, and not its data. `files.choose(types: ["png"], many: true)` gives a `List<File>`, `choose_folder()` and `choose_place("note.txt")` a `File?`, and `on drop(items: List<DropItem>)` items such as `.file(file)`. Then `await files.read(file.path)` or `read_bytes`. `files.save_as(name, text.to_bytes())` saves once, everywhere: `choose_place` is `none` in Safari and Firefox.
+- `files.entries(folder)` lists a folder as `List<File>`, and `files.entry(path)` is one of them. There is no `files.list`. `make_folder`, `move` and `copy` also make the folders above. `move` and `copy` never overwrite.
+- Large files: `files.read_part(path, from: at, to: at + 4mb, whole_lines: true)?` until the part is empty, with `at += 1b * part.count`. `files.append(path, data)` writes at the end.
 - `files.write(path, text, overwrite: false)` only makes a new file, and gives `.error(.already_exists)` otherwise.
-- `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count.
+- Tests: `TestFiles(["a.txt": "one".to_bytes()], chosen: ["a.txt"])`.
+- `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count. `files.changed(path, since: file)` ends when size or time are others than in `file`, at once if they are already.
 - `share.send(…)` gives `.shared`, `.copied` or `.cancelled`. After `.copied`, say so: nothing else is seen.

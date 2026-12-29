@@ -88,12 +88,12 @@ export component Window {
 
   async func open() {
     let chosen = await files.choose(types: ["excalidraw", "json"])
-    if let .file(_, data) = chosen.first { let _ = take_file(data) }
+    if let file = chosen.first { let _ = await take_file(file) }
   }
 
   /// Whether it was a drawing.
-  func take_file(data: Bytes) -> bool {
-    let hidden = desk.open(string.from_bytes(data) ?? "") else {
+  async func take_file(file: File) -> bool {
+    let hidden = desk.open((await files.read(file.path)).or("")) else {
       toasts.show("Couldn't load: this isn't a drawing", tone: .danger)
       return false
     }
@@ -107,9 +107,9 @@ export component Window {
   }
 
   /// Nobody is asked before a file that is dropped, so this says how to get the old drawing back.
-  func drop(data: Bytes) {
+  async func drop(file: File) {
     let had_some = !desk.board.all.is_empty
-    if take_file(data) && had_some {
+    if await take_file(file) && had_some {
       toasts.show("Content replaced. ${if is_apple { "⌘Z" } else { "Ctrl+Z" }} to undo")
     }
   }
@@ -139,7 +139,7 @@ export component Window {
       height = size.height / 1px
     },
     on drop(items: List<DropItem>) {
-      if let .file(_, data) = items.first { drop(data) }
+      if let .file(file) = items.first { await drop(file) }
     },
   ) {
     Surface(is_apple: is_apple, is_narrow: is_narrow, covered: covered)
