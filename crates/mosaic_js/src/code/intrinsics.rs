@@ -67,6 +67,12 @@ impl<'p> Gen<'p> {
         if let Some(known) = self.read_growing(e, &name, args) {
             return known;
         }
+        if let Some(piece) = name.strip_prefix(mosaic_ir::pieces::MAY) {
+            return self.may_cut(piece, args, self.at);
+        }
+        if name == mosaic_ir::pieces::DO {
+            return self.in_pieces(args, self.at);
+        }
         let types: Vec<TyId> = args.iter().map(|arg| arg.ty).collect();
         let parts: Vec<_> = (args.iter().enumerate())
             .map(|(i, arg)| {

@@ -18,7 +18,6 @@ mod known;
 mod maps;
 mod names;
 mod parallel;
-mod pieces;
 pub mod services;
 mod sorts;
 pub mod target;

@@ -4,9 +4,11 @@
 //! at the program. When the script for workers is there, [`unfit`] looks at what is really in it: only parts of the runtime that need no page, and only names
 //! of the browser that are known to be the same in a worker. A work that has something else runs in the page, as before.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use mosaic_base::{Span, Symbol};
+use mosaic_base::{Idx, Span, Symbol};
+use mosaic_ir::pieces::{self, Cut};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
     Expr, ExprKind, Func, FuncBody, FuncId, GlobalId, Program, Stmt, StmtKind, Ty, TyId,
@@ -14,12 +16,13 @@ use mosaic_ir::{
 
 use super::expr::Want;
 use super::{Gen, Order, Slot};
-use crate::Workers;
 use crate::js;
 use crate::js::tree::Binding;
-use crate::js::walk::{Visit, read};
+use crate::js::tree::StmtKind as Js;
+use crate::js::walk::{Visit, VisitMut, read, write};
 use crate::js::{Item, Script, Var};
-use crate::runtime::{self, Runtime};
+use crate::runtime::{self, Part, Runtime};
+use crate::{Options, Workers};
 
 /// The file with the script for workers.
 pub(crate) const WORKER: &str = "work.js";
@@ -32,7 +35,19 @@ const EVERYWHERE: &[&str] = &[
 ];
 
 /// Functions of other modules that need none either.
-const ALSO: &[&str] = &["once", "print"];
+const ALSO: &[&str] = &[
+    "once",
+    "print",
+    "mayCut",
+    "inPieces",
+    "cutting",
+    "CUT_ALL",
+    "joinLists",
+    "takeLong",
+    "isLong",
+    "putBack",
+    "grown",
+];
 
 /// Names of the browser that mean the same in a worker.
 const GLOBALS: &[&str] = &[
@@ -70,6 +85,7 @@ const GLOBALS: &[&str] = &[
     "Uint8Array",
     "Uint8ClampedArray",
     "WeakMap",
+    "WeakSet",
     "console",
     "decodeURIComponent",
     "encodeURIComponent",
@@ -77,17 +93,174 @@ const GLOBALS: &[&str] = &[
     "isNaN",
     "parseFloat",
     "parseInt",
+    "performance",
     "undefined",
 ];
 
+/// The program with its loops cut that several workers can do together, for the same loops as in native programs, but only in finished pages: before that, a
+/// `map` calls a function value, which can't go to a worker. What the page itself runs isn't cut, see [`uncut`].
+pub fn cut<'p>(program: Cow<'p, Program>, options: &Options) -> Cow<'p, Program> {
+    if options.workers == Workers::Never {
+        return program;
+    }
+    struct Works(Vec<FuncId>);
+    impl Visitor for Works {
+        fn expr(&mut self, e: &Expr) {
+            if let ExprKind::Background(id, _) = e.kind {
+                self.0.push(id);
+            }
+            walk::walk_expr(self, e);
+        }
+    }
+    let mut works = Works(Vec::new());
+    walk::walk_program(&mut works, &program);
+    if works.0.is_empty() {
+        return program;
+    }
+    let mut program = program.into_owned();
+    let all = options.workers == Workers::Cut;
+    pieces::cut(&mut program, works.0, Cut::Outer, all);
+    Cow::Owned(program)
+}
+
+/// Takes the pieces out of a script again: the page does whole loops.
+pub(super) fn uncut(script: &mut Script, runtime: &Runtime, works: &Works) {
+    struct Whole(Var);
+    impl VisitMut for Whole {
+        fn stmts(&mut self, stmts: &mut Vec<js::Stmt>) {
+            let is_cut = |s: &js::Stmt| {
+                matches!(&s.kind, Js::If(js::Expr::Call(call), ..)
+                    if matches!(call.callee, js::Expr::Var(var) if var == self.0))
+            };
+            if stmts.iter().any(is_cut) {
+                let all = std::mem::take(stmts);
+                for mut s in all {
+                    match s.kind {
+                        Js::If(_, _, whole) if is_cut(&s) => stmts.extend(whole),
+                        kind => {
+                            s.kind = kind;
+                            stmts.push(s);
+                        }
+                    }
+                }
+            }
+            write::stmts(self, stmts);
+        }
+    }
+    let Some(var) = runtime.known("mayCut") else {
+        return;
+    };
+    for item in &mut script.items {
+        Whole(var).expr(&mut item.value);
+    }
+    struct Named(HashSet<Var>);
+    impl Visit for Named {
+        fn expr(&mut self, e: &js::Expr) {
+            if let js::Expr::Var(var) = e {
+                self.0.insert(*var);
+            }
+            read::expr(self, e);
+        }
+    }
+    // Nobody but workers calls the functions for pieces.
+    let mut named = Named(script.exports.iter().map(|(var, _)| *var).collect());
+    script.items.iter().for_each(|item| named.expr(&item.value));
+    named.stmts(&script.start);
+    let works: HashSet<Var> = works.0.iter().map(|(_, var)| *var).collect();
+    (script.items).retain(|item| !works.contains(&item.var) || named.0.contains(&item.var));
+}
+
 impl<'p> Gen<'p> {
+    /// Whether to do a loop in pieces: `mayCut(3, xs.length)`.
+    pub(super) fn may_cut(&mut self, piece: &str, args: &'p [Expr], at: Span) -> js::Expr {
+        let piece = FuncId::new(piece.parse().expect("the number of a function"));
+        if !self.can_cut(piece) {
+            return js::Expr::Bool(false);
+        }
+        let n = self.number_of_work(piece);
+        let [first, count] = self.range_of_pieces(args);
+        let count = match first {
+            js::Expr::Num(0.0) => count,
+            first => js::Expr::binary(js::tree::Binary::Sub, count, first),
+        };
+        self.runtime.parts.add(Part::CUT);
+        self.call("mayCut", vec![js::Expr::int(n as i64), count], at)
+    }
+
+    /// Does it: `inPieces(3, 1, 0, xs.length, [xs], work)`. The number after that of the loop says more about it, see `inPieces`.
+    pub(super) fn in_pieces(&mut self, args: &'p [Expr], at: Span) -> js::Expr {
+        let ExprKind::Closure(piece, captures) = &args[3].kind else {
+            unreachable!("a piece is always a lambda");
+        };
+        if !self.can_cut(*piece) {
+            // Nobody comes here.
+            return js::Expr::Array(Vec::new());
+        }
+        let n = self.number_of_work(*piece);
+        let func = &self.program.funcs[*piece];
+        let locals = func.locals.iter().take(func.captures as usize);
+        let types: Vec<TyId> = locals.map(|local| local.ty).chain([func.ret]).collect();
+        let nests = types.into_iter().any(|ty| self.nests(ty));
+        // A loop through a list counts it, and the list is what the piece has first.
+        let goes_through = matches!(&args[1].kind, ExprKind::Call(_, _, of)
+            if matches!((of.first().map(|e| &e.kind), captures.first().map(|e| &e.kind)),
+                (Some(ExprKind::Local(a)), Some(ExprKind::Local(b))) if a == b));
+        let flags = u8::from(nests)
+            | u8::from(goes_through) << 1
+            | u8::from(func.name.as_str() == pieces::WHOLE) << 2;
+        let [first, count] = self.range_of_pieces(args);
+        let parts: Vec<_> = captures.iter().map(|e| (e, Want::Keep)).collect();
+        let values = js::Expr::Array(self.values(&parts));
+        let work = self.works.0[n].1.into();
+        let args = vec![
+            js::Expr::int(n as i64),
+            js::Expr::int(flags.into()),
+            first,
+            count,
+            values,
+            work,
+        ];
+        self.call("inPieces", args, at)
+    }
+
+    /// The first item of a loop and the one after the last, by what native programs give to the functions for pieces. Both are constants or locals.
+    fn range_of_pieces(&mut self, args: &'p [Expr]) -> [js::Expr; 2] {
+        let mut values = self.values(&[(&args[0], Want::Read), (&args[1], Want::Read)]);
+        let (last, first) = (values.pop(), values.pop());
+        let (Some(first), Some(last)) = (first, last) else {
+            unreachable!("there are two");
+        };
+        let is_exclusive = matches!(args[2].kind, ExprKind::Const(mosaic_ir::Const::Bool(true)));
+        let end = if is_exclusive {
+            last
+        } else {
+            js::Expr::binary(js::tree::Binary::Add, last, js::Expr::int(1))
+        };
+        [first, end]
+    }
+
+    /// Whether only data goes to a piece and comes out.
+    fn can_cut(&self, piece: FuncId) -> bool {
+        let func = &self.program.funcs[piece];
+        let mut captures = func.locals.iter().take(func.captures as usize);
+        self.options.workers != Workers::Never
+            && !self.stays.contains(&piece)
+            && can_go(self.program, func.ret)
+            && captures.all(|local| can_go(self.program, local.ty))
+    }
+
+    /// The place of a work among those that workers know, which it gets now if it has none.
+    fn number_of_work(&mut self, id: FuncId) -> usize {
+        let found = self.works.0.iter().position(|(of, _)| *of == id);
+        found.unwrap_or_else(|| self.add_work(id))
+    }
+
     /// The steps of a work that can run in a worker: `workApart(0, (rows, word) => …, [rows, word])`. Nothing if it has to stay.
     pub(super) fn work_apart(&mut self, id: FuncId, captures: &'p [Expr]) -> Option<js::Expr> {
         if !self.can_leave(id) {
             return None;
         }
-        let found = self.works.0.iter().position(|(of, _)| *of == id);
-        let n = found.unwrap_or_else(|| self.add_work(id));
+        let n = self.number_of_work(id);
         let nests = {
             let func = &self.program.funcs[id];
             let locals = func.locals.iter().take(func.captures as usize);
@@ -112,6 +285,8 @@ impl<'p> Gen<'p> {
         let program = self.program;
         let func = &program.funcs[id];
         let var = self.var("work");
+        // What it does can add others.
+        let n = self.works.0.len();
         self.works.0.push((id, var));
         let locals = func.locals.iter().take(func.captures as usize);
         let params: Vec<Var> = locals.map(|local| self.var(local.name.as_str())).collect();
@@ -138,7 +313,7 @@ impl<'p> Gen<'p> {
             pure: true,
         };
         self.items.push((Order::Func(id), item));
-        self.works.0.len() - 1
+        n
     }
 
     /// Whether a work can run in a worker, as far as the program says. What it needs of the runtime is only known at the end.
@@ -171,7 +346,7 @@ impl<'p> Gen<'p> {
                 reach.function(&program.funcs[func]);
             }
         }
-        reach.is_free && (reach.is_long || self.options.workers == Workers::Always)
+        reach.is_free && (reach.is_long || self.options.workers != Workers::Long)
     }
 
     /// Whether there can be something with an owner inside of a value.
@@ -367,8 +542,10 @@ impl Reach<'_> {
                 self.waiting.push(self.program.kernels[*kernel].reference);
             }
             FuncBody::Intrinsic(name) => {
-                self.is_free &=
-                    mosaic_ir::intrinsics::info(name.as_str()).pure || name.as_str() == "print";
+                self.is_free &= mosaic_ir::intrinsics::info(name.as_str()).pure
+                    || name.as_str() == "print"
+                    || name.as_str() == pieces::DO
+                    || name.as_str().starts_with(pieces::MAY);
                 let is_small = |ty: TyId| {
                     matches!(
                         self.program.types.get(ty),

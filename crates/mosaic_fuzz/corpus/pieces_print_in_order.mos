@@ -1,0 +1,35 @@
+// Loops that only make a list can be done in pieces, by several threads or web workers. Their items and lines come in the order of the list. `js-apart` cuts
+// every such loop, however short it is.
+
+struct Row { name: string, tags: List<string> }
+
+func halves(xs: List<int>) -> List<int> = xs.filter(x => {
+  if x % 4 == 0 { print("even $x") }
+  return x % 2 == 0
+})
+func texts(rows: List<Row>) -> List<string> = rows.flat_map(row => {
+  print("row ${row.name}")
+  return row.tags.map(tag => "${row.name}$tag")
+})
+func main() {
+  let xs = (0..<9).map(i => i)
+  print("begin ${xs.count}")
+  let even = halves(xs)
+  let rows = even.map(x => Row(name: "$x", tags: List.filled(x % 3, "+")))
+  print(texts(rows).join(" "))
+  let pairs = rows.compact_map(row => if row.tags.is_empty { none } else { (row, row.tags.count) })
+  print("${pairs.count} ${pairs.map(p => p.0.name).join("")} ${even == [0, 2, 4, 6, 8]}")
+}
+
+// prints "begin 9"
+// prints "even 0"
+// prints "even 4"
+// prints "even 8"
+// prints "row 0"
+// prints "row 2"
+// prints "row 4"
+// prints "row 6"
+// prints "row 8"
+// prints "2+ 2+ 4+ 8+ 8+"
+// prints "3 248 true"
+// ends

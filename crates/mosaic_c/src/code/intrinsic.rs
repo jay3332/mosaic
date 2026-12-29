@@ -310,7 +310,7 @@ impl<'p> Fun<'_, 'p> {
                 )
             }
             "kernel.over" => self.over(args, e),
-            crate::pieces::DO => self.in_pieces(args, e),
+            mosaic_ir::pieces::DO => self.in_pieces(args, e),
             crate::sorts::SORT => {
                 let vals = self.operands(&[(&args[0], Want::Own), (&args[1], Want::Lent)]);
                 let cx = self.cx;
@@ -333,7 +333,7 @@ impl<'p> Fun<'_, 'p> {
                     .and(STOPS);
                 self.called(text, e.ty, fx)
             }
-            _ if let Some(number) = name.strip_prefix(crate::pieces::MAY) => {
+            _ if let Some(number) = name.strip_prefix(mosaic_ir::pieces::MAY) => {
                 let piece = FuncId(number.parse().expect("the pass wrote it"));
                 self.may_split(piece, args, e)
             }

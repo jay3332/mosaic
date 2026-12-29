@@ -197,7 +197,7 @@ impl Batch for JavaScript {
             return Ok(self.folder.write("made.mjs", &files[0].text)?);
         }
         let options = Options {
-            workers: Workers::Always,
+            workers: Workers::Cut,
             ..options
         };
         let facts = Facts::of(program, &options);
@@ -208,6 +208,7 @@ impl Batch for JavaScript {
             return Err(Unbuilt::NotYet(stay));
         }
         let (program, mains) = in_works(program, mains);
+        let program = mosaic_js::code::cut(std::borrow::Cow::Owned(program), &options);
         for file in module(&program, &mains, &options)? {
             self.folder.write(&file.path, &file.text)?;
         }

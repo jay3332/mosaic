@@ -52,6 +52,7 @@ use crate::js::tree::{Binding, FuncKind, Let};
 use crate::js::{Item, Script, Stmt, Var};
 use crate::runtime::{self, Runtime};
 use crate::{Entry, Options};
+pub use apart::cut;
 use expr::Dest;
 pub use expr::Want;
 pub use members::{Cells, Outer};
@@ -410,13 +411,15 @@ impl<'p> Gen<'p> {
             worker.imports.clear();
             script.worker = Some(Box::new(worker));
         }
+        apart::uncut(&mut script, &runtime, &works);
         runtime.link(&mut script);
         Ok((script, unfit))
     }
 
     /// The code of the program, and what has to be linked with it.
     pub(crate) fn unlinked(self) -> Result<(Script, Runtime), Vec<Missing>> {
-        let (script, runtime, _) = self.with_works()?;
+        let (mut script, runtime, works) = self.with_works()?;
+        apart::uncut(&mut script, &runtime, &works);
         Ok((script, runtime))
     }
 
@@ -425,6 +428,7 @@ impl<'p> Gen<'p> {
         if !self.missing.is_empty() {
             return Err(self.missing);
         }
+        self.runtime.cuts_all = self.options.workers == crate::Workers::Cut;
         self.add_languages();
         // Other constants can be made of themes.
         self.script.items.splice(0..0, self.views.take_themes());

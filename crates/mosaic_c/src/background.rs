@@ -7,6 +7,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use mosaic_base::{BitSet, Symbol};
+use mosaic_ir::pieces::{self, Cut};
 use mosaic_ir::visit::{Visitor, VisitorMut, read, write};
 use mosaic_ir::{Expr, ExprKind, Func, FuncBody, FuncId, GlobalId, Local, Program, Ty, TyId};
 
@@ -47,7 +48,7 @@ pub(crate) fn lower<'p>(program: Cow<'p, Program>, options: &Options) -> Cow<'p,
     }
     write::walk_program(&mut Lower(funcs), &mut program);
     if has_threads(options) {
-        crate::pieces::cut(&mut program, works, options.cut_all);
+        pieces::cut(&mut program, works, Cut::Nested, options.cut_all);
     }
     Cow::Owned(program)
 }
@@ -154,7 +155,7 @@ pub(crate) fn pieces(cx: &Cx) -> HashSet<FuncId> {
     }
     let mut pieces = Works {
         program: cx.program,
-        name: crate::pieces::DO,
+        name: pieces::DO,
         found: Vec::new(),
     };
     read::walk_program(&mut pieces, cx.program);
