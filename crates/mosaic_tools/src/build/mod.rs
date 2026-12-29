@@ -5,6 +5,7 @@
 //! - [`native_fonts`] puts the fonts of a package beside it.
 //! - [`device`] writes the C for a board, and plays one.
 //! - [`library`] makes one that programs in other languages use.
+//! - [`web_library`] makes elements for pages of others.
 //! - [`parts`] says what takes the space.
 //! - [`script`] says why a page has a script, and refuses one that is too large.
 //! - [`folder`] keeps what a build has made whole: it is all there, or what was there before.
@@ -20,6 +21,7 @@ mod native_fonts;
 mod parts;
 mod script;
 mod web;
+mod web_library;
 
 pub(crate) use native::{FROM_SOURCE, has_source};
 use std::env;
@@ -281,14 +283,7 @@ fn build_here(path: &Path, options: &Options) -> Result<Ended, Failure> {
 /// The library of a package for this system.
 fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Result<Ended, Failure> {
     match options.target.as_deref() {
-        Some("web") => {
-            return Err(
-                Failure::usage("web components and React components can't be made yet").hint(
-                    "Until then, a page in a frame does it: the guide has \"Into a program with React\". Without `--target`, `--lib` makes a library \
-                     for programs that can call C.",
-                ),
-            );
-        }
+        Some("web") => {}
         Some("device") => {
             return Err(
                 Failure::usage("a device has no libraries, only programs").hint(
@@ -331,10 +326,16 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
         Ok(checked) => checked,
         Err(found) => return Ok(wrong(workspace, found)),
     };
-    let usual = || usual_folder(workspace).join("lib");
+    let is_web = options.target.as_deref() == Some("web");
+    let usual = || usual_folder(workspace).join(if is_web { "lib-web" } else { "lib" });
     let _part = progress::part("lib");
     let place = options.out.clone().unwrap_or_else(usual);
-    match library::build(workspace, &checked, options, &place)? {
+    let said = if is_web {
+        web_library::build(workspace, &checked, options, &place)?
+    } else {
+        library::build(workspace, &checked, options, &place)?
+    };
+    match said {
         Ok(content) => Ok(Ended::Built(Built {
             name: workspace.name(),
             made: vec![Made {

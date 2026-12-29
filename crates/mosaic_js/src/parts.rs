@@ -386,9 +386,10 @@ fn not_yet(program: &Program, sources: Option<&SourceMap>) -> Vec<Diagnostic> {
     struct Pictures<'p>(&'p Program, Vec<Span>);
     impl Visitor for Pictures<'_> {
         fn expr(&mut self, e: &Expr) {
-            if let ExprKind::Call(id, ..) = &e.kind
+            if let ExprKind::Call(id, _, values) = &e.kind
                 && let FuncBody::Intrinsic(name) = &self.0.funcs[*id].body
                 && matches!(name.as_str(), "asset" | "asset_address")
+                && matches!(&values[..], [path] if matches!(path.kind, ExprKind::Const(_)))
                 && !self.1.contains(&e.span)
             {
                 self.1.push(e.span);

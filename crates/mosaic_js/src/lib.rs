@@ -13,6 +13,7 @@ pub mod runtime;
 mod site;
 mod small;
 
+pub use code::Missing;
 pub use code::externs::class_of;
 pub use code::needs::Need;
 pub use explain::{Share, explain};

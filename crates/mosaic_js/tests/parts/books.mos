@@ -1,0 +1,84 @@
+import std.ui.{Button}
+
+export component Review {
+  property title: string
+  property stars: int = 0
+  event rate(stars: int)
+  Column(
+    id: "all",
+    gap: space.sm,
+    pad: space.lg,
+    background: color.surface_raised,
+    radius: radius.lg,
+    shadow: shadow.md,
+  ) {
+    Text(title, font: font.title)
+    Text("A quiet town, a clever heroine and a good many wrong matches.", color: color.text_muted)
+    Row(id: "stars", gap: space.xs) {
+      for i in 1..5 {
+        Button(on click => rate(i), id: "star$i") {
+          if i <= stars { "★" } else { "☆" }
+        }
+      }
+    }
+  }
+}
+
+export enum Size { case small, case large }
+
+export struct Book {
+  name: string
+  pages: int?
+}
+
+export type Share = float where self >= 0.0 && self <= 1.0
+
+/// Every kind of value.
+export component BookList {
+  property books: List<Book> = []
+  property is_new: bool
+  property size: Size = .small
+  property share: Share = 0.5
+  property wait: Duration = 1s
+  property copies: int64 = 1
+  property note: string? = none
+  property tags: Set<string> = []
+  property prices: Map<string, float> = [:]
+  property place: (int, string) = (0, "")
+  property count: int = books.count + 1
+  event choose(book: Book, at: int)
+  event click()
+  event play_all()
+  event tell(note: string?)
+  state clicks = 0
+  Column(id: "list") {
+    Text("new $is_new size ${size.name} share $share wait $wait copies $copies count $count", id: "said")
+    Text(
+      "note ${note ?? "none"} tags ${tags.count} prices ${prices.count} place ${place.0}${place.1}",
+      id: "more",
+    )
+    for i in books.indices {
+      Button(
+        on click {
+          clicks += 1
+          choose(books[i], i)
+        },
+      ) { Text("${books[i].name} ${books[i].pages ?? 0}") }
+    }
+    Button(on click, id: "own") { "own" }
+    Button(on click => play_all(), id: "play") { "play" }
+    Button(on click => tell(note), id: "tell") { "tell" }
+    Text("clicks $clicks", id: "clicks")
+  }
+}
+
+/// `Inside` always shows one that is there, which says nothing about what a page asks for.
+export component Pick {
+  property at: int = 0
+  let names = ["one", "two", "three"]
+  Text(names[at], id: "picked")
+}
+
+export component Inside {
+  Pick(at: 1)
+}

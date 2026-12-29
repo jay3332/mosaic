@@ -36,7 +36,7 @@ env:
 jobs:
   test:
     name: Test what was asked for
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.crates != 'trial' || contains(github.event.head_commit.message, '[test ') }}
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[test ') }}
     runs-on: ${{ inputs.system || 'ubuntu-latest' }}
     # For the job, so that a push that asks for nothing doesn't end a run of the one before. Runs for other crates go on beside it.
     concurrency:
@@ -58,7 +58,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld libegl1 libgl1-mesa-dri
       - name: Which crates
         env:
-          ASKED: ${{ inputs.crates || github.event.head_commit.message }}
+          ASKED: ${{ inputs.crates == 'trial' && 'mosaic_js mosaic_check mosaic_tools' || inputs.crates || github.event.head_commit.message }}
           SKIP: ${{ inputs.skip }}
         run: |
           # Only names of crates that are there, whatever else the text says.
@@ -83,12 +83,12 @@ jobs:
           npm install --no-save --prefix crates/mosaic_js playwright
           npx --prefix crates/mosaic_js playwright install --with-deps chromium
           echo "MOSAIC_BROWSER=1" >> "$GITHUB_ENV"
-      - if: inputs.update
+      - if: inputs.update || inputs.crates == 'trial'
         run: printf 'UPDATE=1\nUPDATE_GOLDEN=1\nMOSAIC_BLESS=1\n' >> "$GITHUB_ENV"
       - run: cargo test $PARTS $FEATURES --no-fail-fast $SKIP
-      - if: always() && inputs.update
+      - if: always() && (inputs.update || inputs.crates == 'trial')
         run: git diff -- crates > expected.patch
-      - if: always() && inputs.update
+      - if: always() && (inputs.update || inputs.crates == 'trial')
         uses: actions/upload-artifact@v4
         with:
           name: expected

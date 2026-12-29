@@ -6,6 +6,7 @@ use std::path::Path;
 use mosaic_base::json::Json;
 use mosaic_base::progress::{self, What};
 use mosaic_base::{Diagnostic, Symbol};
+use mosaic_bind::Shipped;
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
 use mosaic_ir::mono::{MonoOptions, mono_with};
@@ -137,25 +138,7 @@ pub fn page(
         let broken = output.broken.iter().map(broken_link);
         return Ok(Err(broken.collect::<Vec<_>>().into()));
     }
-    let left = output.packages.iter().map(|name| name.as_str());
-    let (shipped, paths) = imports.ship(left).map_err(failure)?;
-    let mut files = Vec::new();
-    for file in &output.files {
-        if file.path.ends_with(".map") {
-            let map = without_folders(&file.text, workspace);
-            files.push((file.path.clone(), map.into_bytes()));
-            continue;
-        }
-        if paths.is_empty() || !file.path.ends_with(".js") {
-            files.push((file.path.clone(), file.text.clone().into_bytes()));
-            continue;
-        }
-        let text = mosaic_bind::with_addresses(&file.text, |name| {
-            let to = paths.get(name)?;
-            Some(mosaic_bind::address(&file.path, to))
-        });
-        files.push((file.path.clone(), text.into_bytes()));
-    }
+    let (mut files, shipped) = generated(&output, &imports, workspace)?;
     let script = files.iter().find(|(path, _)| path == "app.js");
     let script = script.map(|(_, bytes)| String::from_utf8_lossy(bytes).into_owned());
     let size = script.as_ref().map_or(0, |script| script.len() as u64);
@@ -232,6 +215,34 @@ pub fn page(
         parts,
         script: about,
     }))
+}
+
+/// The files of a script with the addresses of what it imports, and those that belong to that.
+pub(super) fn generated(
+    output: &mosaic_js::Output,
+    imports: &Imports<'_>,
+    workspace: &Workspace,
+) -> Result<(Vec<(String, Vec<u8>)>, Shipped), Failure> {
+    let left = output.packages.iter().map(|name| name.as_str());
+    let (shipped, paths) = imports.ship(left).map_err(failure)?;
+    let mut files = Vec::new();
+    for file in &output.files {
+        if file.path.ends_with(".map") {
+            let map = without_folders(&file.text, workspace);
+            files.push((file.path.clone(), map.into_bytes()));
+            continue;
+        }
+        if paths.is_empty() || !file.path.ends_with(".js") {
+            files.push((file.path.clone(), file.text.clone().into_bytes()));
+            continue;
+        }
+        let text = mosaic_bind::with_addresses(&file.text, |name| {
+            let to = paths.get(name)?;
+            Some(mosaic_bind::address(&file.path, to))
+        });
+        files.push((file.path.clone(), text.into_bytes()));
+    }
+    Ok((files, shipped))
 }
 
 /// Where the pages of a site are on its server: `/docs/` for `https://ana.example/docs`.

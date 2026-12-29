@@ -681,7 +681,9 @@ fn libraries_need_something_to_give() {
     let message = "exports nothing that other programs can use";
     assert!(ran.err.contains(message), "{}", ran.err);
     let ran = folder.run(&["build", "--lib", "-t", "web"]);
-    assert!(ran.err.contains("can't be made yet"), "{}", ran.err);
+    assert_eq!(ran.code, Some(2), "{}{}", ran.out, ran.err);
+    let message = "exports no component that a page can use";
+    assert!(ran.err.contains(message), "{}", ran.err);
     // It isn't made for this system instead.
     let system = if cfg!(target_os = "linux") {
         "windows"
@@ -697,6 +699,46 @@ fn libraries_need_something_to_give() {
     folder.write("src/main.mos", "export func f() -> int = \"no\"\n");
     let ran = folder.run(&["build", "--lib"]);
     assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+}
+
+/// A package for npm with an element for each component, and what isn't in it is said.
+#[test]
+fn makes_elements_for_pages() {
+    let folder = Folder::new(&[("my-counter.mos", LIBRARY)]);
+    let ran = folder.run(&["build", "my-counter.mos", "--lib", "-t", "web"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains("<my-counter-counter>"), "{}", ran.out);
+    assert!(ran.out.contains("`twice`"), "{}", ran.out);
+    let read = |path: &str| folder.read(&format!("dist/my-counter/lib-web/{path}"));
+    let script = read("index.js");
+    assert!(script.contains("my-counter-counter"), "{script}");
+    let manifest = read("package.json");
+    for part in [
+        "\"name\": \"my-counter\"",
+        "\"version\": \"0.0.0\"",
+        "\"type\": \"module\"",
+        "\"types\": \"./index.d.ts\"",
+    ] {
+        assert!(manifest.contains(part), "no {part} in {manifest}");
+    }
+    let types = read("index.d.ts");
+    assert!(types.contains("step: number"), "{types}");
+    let place = folder.path().join("dist/my-counter/lib-web");
+    let files = std::fs::read_dir(place).expect("a folder").count();
+    assert_eq!(files, 3, "there is no page");
+}
+
+/// What a part of another page can't have yet is an error with its place, and nothing is written.
+#[test]
+fn says_what_elements_cant_have() {
+    let folder =
+        Folder::package("export component Note {\n  Layer(anchor: .window) { Text(\"a\") }\n}\n");
+    let ran = folder.run(&["build", "--lib", "-t", "web"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+    let said = [&*ran.out, &*ran.err].concat();
+    assert!(said.contains("main.mos:2:3"), "{said}");
+    assert!(said.contains("can't have this yet: `Layer`"), "{said}");
+    assert!(!folder.path().join("dist/lib-web/index.js").exists());
 }
 
 /// As [`makes_programs`], with another library: `MOSAIC_EMBED_LIBRARY`.

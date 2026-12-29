@@ -24,6 +24,7 @@ const ELSEWHERE: &[(&str, &str)] = &[
     ("app.missing", "running or building"),
     ("asset.outside", "the loader"),
     ("export.name", "building a library"),
+    ("export.service", "building a library"),
     ("export.type", "building a library"),
     ("extern.context", "building for a target"),
     ("extern.library", "building for a target"),

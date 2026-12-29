@@ -342,7 +342,8 @@ All exported components of one library on a page, or in a process, are one progr
 A library can have an `app`, which gives the theme and services. Its routes and windows aren't used.
 
 #error-rule("export.type")[When a library is built: a property or event of an exported component has a type that can't cross the border to a language of the library, such as `View` with parameters.]
-#error-rule("export.name")[When a library is built: two exports get the same name.]
+#error-rule("export.name")[When a library is built: two exports get the same name, or a property or event gets a name in a web component that every element has.]
+#error-rule("export.service")[When web components are built: an exported component needs `router`, but a part of another page has no address of its own.]
 
 The C header has the functions above, and others to give an instance a window or a view to live in, or to drive it by hand: send input, ask for a frame, and read pixels.
 
