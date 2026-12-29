@@ -31,7 +31,7 @@ impl Scene {
     }
 
     /// Where a key goes first.
-    fn key_start(&self) -> u32 {
+    pub(super) fn key_start(&self) -> u32 {
         self.focused_ix()
             .or_else(|| self.front_layer())
             .unwrap_or_else(|| self.outermost())
