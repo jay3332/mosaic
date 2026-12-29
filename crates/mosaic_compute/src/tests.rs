@@ -648,8 +648,8 @@ fn nobody_waits_for_a_card_that_is_opened() {
         let fate = Rc::new(Fate::default());
         fate.each.set(100.0);
         fate.opening.set(170e6);
-        // The first call makes room for the result, and the second one prepares the kernel.
-        fate.refused_at.set(is_refused.then_some(2));
+        // The first call prepares the kernel.
+        fate.refused_at.set(is_refused.then_some(1));
         let mut compute = Compute {
             preparing: 200e6,
             ..compute(&fate)
