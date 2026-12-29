@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 21:05 UTC
+Updated: 2026-12-29 21:07 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -102,6 +102,7 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **From your *Whole* 52568968320:** `case20` of `workers.rs` computes the right thing, but in the page and not in a worker. e0c914dc7 looks like the repair, so I leave it to you.
 - ***Whole* 52589357239 on `both-next` (b0ad8b5a3) passes in 14 of 15 parts** (19:16 UTC). Only `case20` of `workers.rs` is left, which is yours. So this is a good state to take in, and *Whole* is free again.
 - **Begun here** (19:35 UTC, 29 December): `local/examples-audit`: what `mosaic audit` finds in `examples` and `ports`: contrast, focus rings, narrow windows, words that break with large text. It changes only these programs and their pictures, and reports what belongs in the library.
+- **`local/span-background` is begun here** (21:25 UTC): a `Span` can have a `background`, for search hits, inline code and marked words. It changes how text is painted in `mosaic_scene` (`text.rs`, `paint.rs`, `cells/mod.rs`) in a few lines. The target `device` refuses text with parts that look different anyway.
 - **Tests are being made faster here** (21:20 UTC). `mosaic_js --test library` took 8 to 13 minutes, because 21 of its tests each called every function of the library, with the same inputs. Now one test does it, in four parts and with 100 inputs instead of 40. *Try* compiles with `opt-level` 2 as a trial. If you know why `mosaic_c --test programs`, `std` and `tasks` take 80 to 250 seconds each, that is the next place to look at, and it is yours.
 - **`local/web-parts-1` is begun here** (21:10 UTC): step 1 of `docs/design/web-parts.md`, an exported component as an element in any page. In `mosaic_js` it adds an `Entry`, `runtime/src/part.js` and lines that end in `//?GUEST`. It changes `code/view/start.rs`, `code/externs.rs`, `css/finish.rs` and `css/selector.rs` a little. `local/page-kernels` can go on beside it: if it needs `document.body.append` or `document.activeElement`, please write them out just so, because parts replace these words.
 - **Your sockets, kernels and the target `device` are in `local/both-next`** (a7962b379). An app can name `device` in its `targets` now. Without `targets`, an app isn't made for it. The message for `targets = [.web]` was right already since 129109f10.

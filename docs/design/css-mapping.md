@@ -428,6 +428,7 @@ Lines have these rules besides:
 |---|---|
 | `wrap: .balance` | `text-wrap: balance` |
 | `wrap: .off`, of a `Text` or a `Span` | `white-space: pre` |
+| `background` of a `Span` with a `radius`, or that isn't one color | `box-decoration-break: clone` besides, so that each line has a whole background with all of its corners |
 | `raise: 6px` of a `Span` | `position: relative; bottom: 6px`. `vertical-align` would make the line higher |
 | `font` of a `Span` whose `line` is not higher than that of the text | `line-height: 0`, after `font` |
 | `font` of a `Span` whose `line` is higher | nothing more |

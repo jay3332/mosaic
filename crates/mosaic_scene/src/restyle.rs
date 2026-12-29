@@ -512,6 +512,10 @@ impl Scene {
         }
         self.find_backdrop(ix);
         self.mark_paint(ix, if moves { Flags::MOVED } else { Flags::REPAINT });
+        if self.nodes[ix].kind == NodeKind::Span {
+            // The text paints what is behind its letters.
+            self.repaint_text(ix);
+        }
         // Something in it may have a layer attached.
         self.layers_stale |= moves && !self.layers.is_empty();
     }

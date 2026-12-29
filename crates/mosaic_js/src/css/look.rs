@@ -371,6 +371,11 @@ fn span(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
         look.set("position", "relative");
         look.set("bottom", raise);
     }
+    // Each line has a whole background with all of its corners.
+    if !has_plain_background(state) || state.has(PropId::RadiusTopStart) {
+        look.set("-webkit-box-decoration-break", "clone");
+        look.set("box-decoration-break", "clone");
+    }
     // A line is as high as that of the text, unless the font of a part has a higher one. For a browser every part has a say, and one in another
     // font stands a little higher or lower. One without a height has none.
     let line = state.part(PropId::Font, Part::FontLine, Format::Px);
@@ -430,7 +435,8 @@ fn longer(kind: NodeKind, state: &State<'_, '_>) -> Longer {
         (Some(width), Some(height)) if limits.iter().all(|prop| !state.has(*prop)) => {
             Longer::Px((width.max(height) as f32).to_bits())
         }
-        _ if matches!(kind, NodeKind::Image | NodeKind::Icon) => Longer::Guessed,
+        // A `Span` has no box that could be asked.
+        _ if matches!(kind, NodeKind::Image | NodeKind::Icon | NodeKind::Span) => Longer::Guessed,
         _ => Longer::Asked,
     }
 }
@@ -459,14 +465,7 @@ fn background(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, setting: &
         return;
     };
     let has_border = EDGES.iter().any(|edge| !state.length(*edge).is_zero());
-    let is_color = |e: &Expr| matches!(case(e), None | Some((0, _)));
-    let can_be_spread = match state.get(PropId::Background) {
-        Some(Val::Const(constant)) => !is_color(constant.expr()),
-        Some(Val::Token(id)) => !state.read.themes.values(*id).iter().all(is_color),
-        Some(Val::Slot { plain, .. }) => !plain,
-        None => false,
-    };
-    if !has_border || !can_be_spread {
+    if !has_border || has_plain_background(state) {
         look.set("background", paint);
         return;
     }
@@ -480,6 +479,17 @@ fn background(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, setting: &
         }
     });
     look.set("background", layers.collect::<Vec<_>>().join(","));
+}
+
+/// Whether the background is certainly one color or nothing, and no gradient or picture.
+fn has_plain_background(state: &State<'_, '_>) -> bool {
+    let is_color = |e: &Expr| matches!(case(e), None | Some((0, _)));
+    match state.get(PropId::Background) {
+        Some(Val::Const(constant)) => is_color(constant.expr()),
+        Some(Val::Token(id)) => state.read.themes.values(*id).iter().all(is_color),
+        Some(Val::Slot { plain, .. }) => *plain,
+        None => true,
+    }
 }
 
 /// Whether a view needs an element of its own for a gradient that goes outward.
