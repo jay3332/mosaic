@@ -173,6 +173,8 @@ A view with `carry: value` can be taken to another place, and brings the value t
 
 #example[A list whose rows people put in another order:
 ```mosaic
+import std.ui.{Base}
+
 struct Song {
   id: int
   title: string
@@ -249,6 +251,9 @@ Nothing runs either when it is cancelled: by Escape, by the system that takes th
 
 #example[A folder takes notes that aren't in it yet, and files from other programs:
 ```mosaic
+import std.input.{DropItem}
+import std.ui.{Base}
+
 struct Note {
   id: int
   folder: string

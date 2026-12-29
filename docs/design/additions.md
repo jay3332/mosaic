@@ -450,7 +450,7 @@ export component Option {
 A view says what it carries, another says what it takes, and the runtime does everything between. **Drag** stays a press that moves (`on drag`). **Carry** is new: a view brings a value to a place, by mouse, finger, pen, keys or a click.
 
 ```mosaic
-import std.ui.{Heading}
+import std.ui.{Grip, Heading}
 
 service board {
   state tasks: List<Task> = []

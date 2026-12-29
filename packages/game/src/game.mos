@@ -99,6 +99,8 @@ const most_steps = 5
 /// A world that goes on by itself and is painted. Ordinary views, such as the score, stand beside it or in a `Box` above it.
 ///
 /// ```mosaic
+/// import std.drawing.{Size}
+///
 /// component Match {
 ///   state world = World()
 ///   Box {
