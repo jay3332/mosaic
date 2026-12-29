@@ -29,6 +29,8 @@ export component Window {
   state height = 800.0
   /// How high the buttons at the top of a phone are.
   state top_row = 58px
+  /// How high the button of the menu is, which stands above the panel.
+  state menu = 42px
   /// Whether the person wants something else than the system.
   computed other_look: Theme? = match desk.shade {
     case light => if dark { light_look } else { none }
@@ -155,7 +157,23 @@ export component Window {
         Toolbar(is_narrow: false)
         Hint(is_apple: is_apple)
       }
-      SideColumn(is_apple: is_apple, room: height - 88.0 - control.height * 2 / 1px)
+      MainMenu(
+        is_apple: is_apple,
+        is_narrow: false,
+        align_self: .top_start,
+        offset_x: space.lg,
+        offset_y: space.lg,
+        on resize(size) => menu = size.height,
+      )
+      if desk.editor.shows_panel {
+        Island(align_self: .top_start, offset_x: space.lg, offset_y: space.lg + menu + space.md) {
+          Scroll(
+            pad: space.md,
+            width: font.label.size * 16,
+            max_height: 1px * max(height - 88.0 - control.height * 2 / 1px, 100.0),
+          ) { Panel(is_apple: is_apple) }
+        }
+      }
       Row(align_self: .bottom_start, gap: space.sm, offset_x: space.lg, offset_y: -space.lg) {
         ZoomButtons(is_apple: is_apple)
         UndoButtons()
@@ -221,24 +239,6 @@ func is_plain(k: Key) -> bool {
     case left => true
     case right => true
     case _ => false
-  }
-}
-
-/// The menu, and the panel below it.
-component SideColumn {
-  consume desk
-  property is_apple: bool
-  /// The most that the panel can take of the height.
-  property room: float
-  Column(align_self: .top_start, align: .start, gap: space.md, offset_x: space.lg, offset_y: space.lg) {
-    MainMenu(is_apple: is_apple, is_narrow: false)
-    if desk.editor.shows_panel {
-      Island {
-        Scroll(pad: space.md, width: font.label.size * 16, max_height: 1px * max(room, 100.0)) {
-          Panel(is_apple: is_apple)
-        }
-      }
-    }
   }
 }
 

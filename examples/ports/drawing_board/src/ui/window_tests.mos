@@ -72,3 +72,14 @@ test "a drawing is still there the next time" {
   let again = render Main() with { clock, storage } at (1280px, 800px)
   expect again.has(.image, board(1))
 }
+
+test "the board can be pressed between the menu and the tools" {
+  let clock = TestClock()
+  let view = render Main() with { clock } at (1280px, 800px)
+  view.type("t")
+  let menu = view.find(.button, "Menu").bounds
+  view.find(.image, board(0)).click(at: Point(menu.x + menu.width + 40px, menu.y + menu.height / 2))
+  view.type("Here")
+  view.press(.escape)
+  expect view.has(.image, board(1))
+}
