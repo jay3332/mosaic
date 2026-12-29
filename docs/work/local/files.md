@@ -2,7 +2,7 @@
 
 Status: working
 
-Updated: 2026-12-29 19:49 UTC
+Updated: 2026-12-29 22:58 UTC
 
 Paths: `std/core/{services,input,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_rt/src/services/{disk,files,watch}.rs`, `crates/mosaic_js/runtime/src/files.js`, `crates/mosaic_interp/src/platform`, `crates/mosaic_tools/src/run/system`, and all who use `DropItem.file`
 
@@ -54,6 +54,8 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 - `try.yml` runs 52473170888 and 52474099667 (`8dc5454ed`) failed. In the first, `mosaic_scene` and `mosaic_tools` passed. What failed is repaired: files in tests of pages asked for a clock that the page didn't have, two fixes led to other mistakes, `examples/files.mos` showed an empty text, the small compiler of the interpreter's tests didn't know `0b`, and a test about packages found its word in the library. In the second, `mosaic_rt` didn't compile.
 - Run 52581893789 (`f0ca0c8c8`): `mosaic_preview`, `mosaic_play` and `mosaic_mcp` passed. `mosaic_c`, `mosaic_rt`, `mosaic_bind`, `mosaic_cli` and `mosaic_prove` failed, and what failed is repaired: the list of files in C had functions with the names of `mos_files_change` and `mos_files_remove` (it is `mos_file_list` now), the small compiler wrote `0b` as a number with a point, the bindings didn't know `TestFiles`, and `commander` stopped at a file of more than 2 GB, whose size it kept as an `int`.
 - Run 52588114334 (`f0ca0c8c8`): `mosaic_check` and `mosaic_js` passed, with their pages in Chromium. `mosaic_interp` failed for `0b` alone. The page tests of the runtime ran for the first time: `event.page.js` and six others passed. `extern.node.mjs` had no `ResizeObserver` in node, which also spoiled what came after it, and `order.json` ended in the middle, so `platform.page.js` wasn't reached. Both are repaired.
+- Run 52630139244 (`1a3d3dd79`), macOS: all of `mosaic_rt` passed, 75 tests and with them `services`, the C program that uses the disk. `what_files_have_besides_comes_along`, `a_private_folder_is_private_from_the_start`, `links_and_permissions` and `moving_to_another_disk` were run.
+- Run 52631594330 (`1a3d3dd79`), Windows: the 50 tests inside of `mosaic_rt` passed. `what_files_have_besides_comes_along` (streams), `files_that_are_only_for_reading` and `names_of_devices` were run.
 - `mosaic test`: `crates/mosaic_interp/tests/library/disk.mos` (7 tests, and what they print is what `disk.txt` says, for the world of a test and for `TestFiles`), `carrying.mos` (11), `darkroom` (4), `commander` (8), `drawing_board` (252), `glow` (137), `jless` (114), `orca` (101), `piano_roll` (298), `puzzles` (131), `sqlime` (85).
 - `docs/guide/check.py`: nothing in the chapters of this part and in the tutorials, and the tests of chapters 10 and 14 and of the tutorial about logs pass.
 - A program with `mosaic run` on a real disk: a part behind 5 GB, a part beyond the end, one of more than 2 GB (refused), a name that isn't UTF-8, links to nothing and to their own folder, a folder into itself (refused), moving a folder with links to another disk, nothing overwritten, and a file that grows while the program waits.
@@ -62,7 +64,8 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 
 **Not confirmed**
 
-- `mosaic_c`, `mosaic_rt`, `mosaic_bind`, `mosaic_cli`, `mosaic_prove` and `mosaic_interp` since the repairs, other browsers than Chromium, and Windows, macOS, iOS and Android.
+- `mosaic_c`, `mosaic_rt`, `mosaic_bind`, `mosaic_cli`, `mosaic_prove` and `mosaic_interp` since the repairs, other browsers than Chromium, and iOS and Android.
+- On Windows, C programs that use files, which can't be linked in the tests yet, and who may read a file (its access list) after it was copied. On macOS, a move to a disk that is really another one: the test does there what such a move does, on one disk.
 - `crates/mosaic_js/runtime/tests/platform.page.js`. Folders, chosen files and handles of a browser are tested only there. `try.yml` runs the page tests of the runtime now too, for `mosaic_js`, in a step of its own.
 - Pipes in a finished program of the command line. The test is there: `builds` in `crates/mosaic_cli/tests/program/command_line.rs`. It compiles the library, so it is ignored in runs, and it can't be done on the small server. The test `runs` does the same with `mosaic run`.
 
