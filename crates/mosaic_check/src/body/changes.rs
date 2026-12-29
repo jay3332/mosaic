@@ -60,11 +60,10 @@ impl Visitor for Finder<'_, '_> {
 
     fn expr(&mut self, e: &Expr) {
         self.found.states |= match &e.kind {
-            // A lambda says itself what it does. Of any other function value, nobody knows it here.
-            ExprKind::Call(func, _, args) if self.c.asks_foreign(*func) => args.iter().any(|arg| {
-                !matches!(arg.kind, ExprKind::Closure(..)) && self.c.may_hold_function(arg.ty)
-            }),
-            ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => self.c.call_changes(*func),
+            ExprKind::Call(func, _, args) => {
+                self.c.call_changes(*func) || self.c.may_call_back(*func, args)
+            }
+            ExprKind::CallMut(func, ..) => self.c.call_changes(*func),
             ExprKind::CallTrait { of, method, .. } => {
                 let func = self.c.program.traits[*of].methods[*method as usize];
                 self.c.call_changes(func)
@@ -86,6 +85,15 @@ impl Visitor for Finder<'_, '_> {
 }
 
 impl Checker<'_> {
+    /// Whether a function of another language gets a function value here that can change states. A lambda says itself what it does. Of any other
+    /// value, nobody knows it here.
+    pub(super) fn may_call_back(&self, func: FuncId, args: &[Expr]) -> bool {
+        self.asks_foreign(func)
+            && args.iter().any(|arg| {
+                !matches!(arg.kind, ExprKind::Closure(..)) && self.may_hold_function(arg.ty)
+            })
+    }
+
     /// Whether a call can change states. The head of a function of a component doesn't say it, but [`Self::look_whether_reads`] may have
     /// found that it only reads them.
     pub(crate) fn call_changes(&self, func: FuncId) -> bool {

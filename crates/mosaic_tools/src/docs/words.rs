@@ -26,7 +26,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "Button",
         "action submit press elevatedbutton filledbutton textbutton",
     ),
-    ("Calendar", "date picker datepicker month"),
+    ("Calendar", "date datepicker month"),
     ("Callout", "alert banner notice information warning"),
     ("Canvas", "paint graphics context"),
     ("Card", "panel tile surface container"),
@@ -39,7 +39,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("Codable", "serializable serialize deserialize save"),
     ("Code", "monospace pre snippet"),
-    ("ColorField", "colorpicker color input swatch palette"),
+    ("ColorField", "colorpicker color picker input swatch palette"),
     (
         "Column",
         "vertical vstack stack flex div below lazyvstack lazycolumn listview listviewbuilder",
