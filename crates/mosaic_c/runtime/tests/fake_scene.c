@@ -142,7 +142,7 @@ static void put_color(mos_color c) {
 }
 MOS_LIST(mos_stops, mos_stop_at, mos_plain16)
 static const mos_type file_type = {sizeof(mos_file), NULL, NULL}; // only for lists that are given away
-MOS_LIST(mos_files, mos_file, file_type)
+MOS_LIST(mos_file_list, mos_file, file_type)
 static void put_stops(mos_stops stops) {
   MOS_EACH(mos_stop_at, s, stops) put(" "), put_color(s->color), put(" "), put_number(s->at);
   put(")");
@@ -785,13 +785,13 @@ static void finish_one(waiting **p) {
     }
     case FILE_ENTRIES: {
       mos_file_entries r = {.tag = 0};
-      r.as.ok = mos_files_new(0);
-      MOS_ENTRIES(mos_dict, e, dict(&files)) if (mos_str_starts_with(e->key, w->a)) mos_files_push(&r.as.ok, file_of(e->key, e->value));
+      r.as.ok = mos_file_list_new(0);
+      MOS_ENTRIES(mos_dict, e, dict(&files)) if (mos_str_starts_with(e->key, w->a)) mos_file_list_push(&r.as.ok, file_of(e->key, e->value));
       finish(p, &r);
       break;
     }
     case FILE_CHOOSE: {
-      mos_files none = mos_files_new(0);
+      mos_file_list none = mos_file_list_new(0);
       finish(p, &none);
       break;
     }

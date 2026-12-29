@@ -147,6 +147,7 @@ const LIBRARY: &[&str] = &[
     "Task",
     "TestClipboard",
     "TestClock",
+    "TestFiles",
     "TestLog",
     "TestNotifications",
     "TestRandom",

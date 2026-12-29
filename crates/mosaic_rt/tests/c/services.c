@@ -53,10 +53,10 @@ static void files_drop(void *items, uint32_t count) {
   for (mos_file *i = items, *end = i + count; i < end; i++) mos_str_drop(i->path), mos_str_drop(i->name);
 }
 static const mos_type file_type = {sizeof(mos_file), files_keep, files_drop};
-MOS_LIST(mos_files, mos_file, file_type)
+MOS_LIST(mos_file_list, mos_file, file_type)
 
 static void drop_str(void *at) { mos_str_drop_some(*(mos_str *)at); }
-static void drop_files(void *at) { mos_files_drop(*(mos_files *)at); }
+static void drop_files(void *at) { mos_file_list_drop(*(mos_file_list *)at); }
 static void drop_error(mos_file_error *e) {
   if (e->tag == 2) mos_str_drop(e->failed);
 }
@@ -82,7 +82,7 @@ static void drop_entry(void *at) {
 static void drop_entries(void *at) {
   mos_file_entries *r = at;
   if (r->tag) drop_error(&r->as.error);
-  else mos_files_drop(r->as.ok);
+  else mos_file_list_drop(r->as.ok);
 }
 static void drop_http(void *at) {
   mos_http_result *r = at;
@@ -101,7 +101,7 @@ OP(bytes_op, mos_file_bytes, drop_bytes)
 OP(entry_op, mos_file_entry, drop_entry)
 OP(entries_op, mos_file_entries, drop_entries)
 OP(done_op, mos_file_done, drop_done)
-OP(files_op, mos_files, drop_files)
+OP(files_op, mos_file_list, drop_files)
 OP(http_op, mos_http_result, drop_http)
 OP(bool_op, bool, NULL)
 OP(how_op, uint8_t, NULL)
@@ -204,7 +204,7 @@ typedef struct {
     mos_file_entry entry;
     mos_file_entries entries;
     mos_file_done done;
-    mos_files files;
+    mos_file_list files;
     mos_http_result http;
     bool yes;
     uint8_t how;
