@@ -409,7 +409,7 @@ impl Program {
             Waiting::Save(ticket, data) => match paths.into_iter().next() {
                 None => finish(ticket, Answer::Done(false)),
                 Some(path) => ops::work("files", move || {
-                    let done = files::replace(&path, &data)
+                    let done = services::disk::replace(&path, &data, true)
                         .inspect_err(|why| {
                             let line = format!("{}: {why}", path.display());
                             crate::stop::warn("files.not_saved", &line);

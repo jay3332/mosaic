@@ -19,7 +19,7 @@ use mosaic_shell::{
 
 use mosaic_text::FontDb;
 use mosaic_tools::live::Trace;
-use mosaic_tools::run::system::{Wish, chosen, chosen_place};
+use mosaic_tools::run::system::{Wish, chosen, chosen_place, save};
 use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::{Exit, Failure};
 
@@ -428,7 +428,7 @@ impl Windows {
             }
             Waiting::Save(id, data) => {
                 let is_saved = paths.first().is_some_and(|path| {
-                    let done = world::write(path, &data);
+                    let done = save(path, &data);
                     done.inspect_err(|why| tell::note(&format!("{}: {why}", path.display())))
                         .is_ok()
                 });

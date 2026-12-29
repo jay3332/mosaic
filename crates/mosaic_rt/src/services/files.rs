@@ -1,62 +1,16 @@
 //! Files, read and changed on another thread, one after the other.
 
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use super::disk::{self, Entry, beside};
+use super::disk::{self, Entry};
 use super::watch;
 use crate::abi::{List, Op, TextRef};
 use crate::core::{Aside, MOST, borrow};
 use crate::ops::{Answer, Content, start_in_order};
 use crate::runtime::with;
 use crate::services::disk::Problem as FileProblem;
-
-/// Writes a file in one step: whoever reads it finds the old content or the new one, also after a crash.
-pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<fs::Metadata> {
-    // A link stays one, and so do the permissions of the file that it leads to.
-    let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    let new = beside(path);
-    let write = || {
-        let mut file = fs::File::create(&new)?;
-        file.write_all(bytes)?;
-        if let Ok(old) = fs::metadata(path) {
-            // Where that isn't allowed, a file with the usual ones is better than none.
-            let _ = file.set_permissions(old.permissions());
-        }
-        file.sync_all()?;
-        file.metadata()
-    };
-    write()
-        .and_then(|about| fs::rename(&new, path).map(|()| about))
-        .inspect_err(|_| {
-            let _ = fs::remove_file(&new);
-        })
-}
-
-/// Writes a file that isn't there yet, also in one step. Of several programs that try it at the same time, one succeeds.
-fn create(path: &Path, bytes: &[u8]) -> io::Result<fs::Metadata> {
-    let fill = |mut file: fs::File| {
-        file.write_all(bytes)?;
-        file.sync_all()?;
-        file.metadata()
-    };
-    let new = beside(path);
-    let made = fs::File::create(&new).and_then(fill);
-    // A second name for the same file is only given when nobody has it.
-    let linked = made.and_then(|about| fs::hard_link(&new, path).map(|()| about));
-    let _ = fs::remove_file(&new);
-    match linked {
-        // Some disks have no second names. There, others can see the file while it is written.
-        Err(why) if why.kind() != io::ErrorKind::AlreadyExists => {
-            let file = fs::File::create_new(path)?;
-            fill(file).inspect_err(|_| {
-                let _ = fs::remove_file(path);
-            })
-        }
-        other => other,
-    }
-}
 
 /// Where a file is. A path without a start is one in the folder of the app, and for a program of the command line where somebody is.
 fn place(path: &str) -> Result<PathBuf, FileProblem> {
@@ -108,23 +62,19 @@ fn changed(path: &Path, about: &fs::Metadata, time: Option<f64>) -> watch::State
 fn write(path: &Path, bytes: &[u8], overwrite: bool, time: Option<f64>) -> Result<(), FileProblem> {
     disk::make_above(path, make_folder())?;
     watch::write(path, || {
-        let written = if overwrite {
-            replace(path, bytes)?
-        } else {
-            create(path, bytes)?
-        };
+        let written = disk::write(path, bytes, overwrite)?;
         Ok(changed(path, &written, time))
     })
 }
 
 /// Reads a whole file, and remembers how it was. A large one goes straight into a block that `aside` gives for as many bytes.
-fn read(path: &Path, aside: fn(usize) -> Option<Aside>) -> io::Result<Content<Vec<u8>>> {
+fn read(path: &Path, aside: fn(usize) -> Option<Aside>) -> Result<Content<Vec<u8>>, FileProblem> {
     #[cfg(target_family = "wasm")]
     if let Some(data) = page::data(path) {
         return Ok(Content::Copied(data));
     }
     let before = watch::state(path);
-    let bytes = fs::File::open(path).and_then(|file| read_open(file, aside));
+    let bytes = disk::open(path).and_then(|file| Ok(read_open(file, aside)?));
     watch::has_read(path, before);
     bytes
 }
@@ -261,8 +211,7 @@ pub unsafe extern "C" fn mos_files_read_bytes(op: *mut Op, path: TextRef) {
     // SAFETY: the caller promises it.
     let path = place(unsafe { borrow(path) });
     start_in_order(op, move || {
-        let read = || Ok(read(&path?, Aside::bytes)?);
-        Answer::FileBytes(read())
+        Answer::FileBytes(path.and_then(|path| read(&path, Aside::bytes)))
     });
 }
 
@@ -316,7 +265,7 @@ pub unsafe extern "C" fn mos_files_remove(op: *mut Op, path: TextRef) {
     start_in_order(op, move || {
         let remove = || {
             let path = path?;
-            watch::write(&path, || Ok(fs::remove_file(&path).map(|()| None)?))
+            watch::write(&path, || disk::remove(&path).map(|()| None))
         };
         Answer::FileDone(remove())
     });
@@ -581,7 +530,7 @@ mod tests {
         fs::remove_file(folder.join(&long)).unwrap();
         assert_eq!(count(), before);
         // What a program has left behind that was stopped in the middle is no file of the app.
-        fs::write(beside(&folder.join("deep/er")), b"x").unwrap();
+        fs::write(disk::beside(&folder.join("deep/er")), b"x").unwrap();
         assert_eq!(list(&folder.join("deep")), ["er"]);
         fs::remove_dir_all(folder).unwrap();
     }
@@ -621,7 +570,7 @@ mod tests {
         // It is told once, and what comes before the next call isn't lost.
         wait();
         assert!(!told(LONG));
-        replace(&path, b"BY OTHERS").unwrap();
+        disk::replace(&path, b"BY OTHERS", false).unwrap();
         assert!(told(SOON));
         read(&path, Aside::bytes).unwrap();
         fs::write(&path, b"between two calls").unwrap();
@@ -709,7 +658,10 @@ mod tests {
         let file = fs::File::create(&path).unwrap();
         if file.set_len(5 << 30).is_ok() {
             let why = read(&path, Aside::bytes).unwrap_err();
-            assert_eq!(why.to_string(), "The file is larger than 2 GB");
+            assert_eq!(
+                why,
+                FileProblem::Failed("The file is larger than 2 GB".to_owned())
+            );
             assert_eq!(chosen(std::slice::from_ref(&path))[0].size, 5 << 30);
         }
         #[cfg(target_os = "linux")]

@@ -30,7 +30,7 @@ use mosaic_interp::{Str, Trap};
 use mosaic_ir::Program;
 use mosaic_scene::{ImageRef, Picture};
 
-pub use self::files::{chosen, chosen_place};
+pub use self::files::{chosen, chosen_place, save};
 
 use self::files::{Done, Watch, Work};
 use self::http::{Call, Reply, UnderWay};

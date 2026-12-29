@@ -335,6 +335,133 @@ fn copying() {
     assert_eq!(why(folder.copy("a", "a/b/a")), itself);
     assert_eq!(why(folder.copy(".", "x")), itself);
     assert_eq!(folder.all(), there);
+    // Outside Windows, this only shows when `x` is there, and it is made for the copy.
+    assert_eq!(why(folder.copy("a", "x/../a/b/a")), itself);
+    let itself = "a folder can't be moved into itself";
+    assert_eq!(why(folder.rename("a", "y/../a/b/a")), itself);
+    let _ = fs::remove_dir(folder.at("x"));
+    let _ = fs::remove_dir(folder.at("y"));
+    assert_eq!(folder.all(), there);
+}
+
+#[test]
+fn a_folder_is_no_file() {
+    let folder = Folder::new("no-file");
+    folder.write("a/one", "1");
+    let (a, one) = (folder.at("a"), folder.at("a/one"));
+    let folder_there = "this is a folder";
+    assert_eq!(why(open(&a).map(drop)), folder_there);
+    assert_eq!(why(append(&a, b"x", make).map(drop)), folder_there);
+    assert_eq!(why(write(&a, b"x", true).map(drop)), folder_there);
+    assert_eq!(why(remove(&a)), folder_there);
+    let exists = Err(Problem::AlreadyExists);
+    assert_eq!(write(&a, b"x", false).map(drop), exists);
+    assert_eq!(folder.all(), "a/ a/one=1");
+    write(&one, b"2", true).unwrap();
+    assert_eq!(folder.all(), "a/ a/one=2");
+    remove(&one).unwrap();
+    assert_eq!(remove(&one), Err(Problem::NotFound));
+    assert_eq!(folder.all(), "a/");
+}
+
+/// Whoever opens a pipe waits for somebody at its other end.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn pipes_and_the_like_are_refused() {
+    let folder = Folder::new("pipes");
+    let pipe = folder.at("pipe");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    let _socket = std::os::unix::net::UnixListener::bind(folder.at("socket")).unwrap();
+    let (tell, told) = std::sync::mpsc::channel();
+    let places = [pipe.clone(), folder.at("socket"), "/dev/null".into()];
+    let to = folder.at("to");
+    std::thread::spawn(move || {
+        for place in places {
+            let all = [
+                open(&place).map(drop),
+                part(&place, 0, 10, false).map(drop),
+                append(&place, b"x", make).map(drop),
+                write(&place, b"x", true).map(drop),
+                copy(&place, &to, make),
+            ];
+            tell.send(all.map(why)).unwrap();
+        }
+    });
+    for _ in 0..3 {
+        let all = told.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(all, ["this is neither a file nor a folder"; 5]);
+    }
+    assert_eq!(entry(&pipe, "pipe").unwrap().size, 0);
+    remove(&pipe).unwrap();
+    assert!(!pipe.exists() && !folder.at("to").exists());
+}
+
+/// In a folder where others can write, they may put something at the names of unfinished files.
+#[cfg(unix)]
+#[test]
+fn unfinished_files_have_names_that_nobody_knows() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let folder = Folder::new("names");
+    folder.write("victim", "precious");
+    folder.write("one", "1");
+    folder.write("a/two", "2");
+    let names = |start: usize| {
+        let name = move |n| format!("shared/.mosaic-{}-{n}.new", std::process::id());
+        (start..start + 2000).map(name)
+    };
+    make(&folder.at("shared")).unwrap();
+    for name in names(0) {
+        symlink(folder.at("victim"), folder.at(&name)).unwrap();
+    }
+    folder.copy("one", "shared/one").unwrap();
+    folder.copy("a", "shared/a").unwrap();
+    write(&folder.at("shared/new"), b"new", false).unwrap();
+    write(&folder.at("shared/new"), b"newer", true).unwrap();
+    for name in names(0) {
+        assert!(fs::symlink_metadata(folder.at(&name)).unwrap().is_symlink());
+        fs::remove_file(folder.at(&name)).unwrap();
+    }
+    assert_eq!(
+        folder.all(),
+        "a/ a/two=2 one=1 shared/ shared/a/ shared/a/two=2 shared/new=newer shared/one=1 victim=precious"
+    );
+    // What is there already is no new file, and neither is what a link leads to.
+    symlink("victim", folder.at("link")).unwrap();
+    symlink("nothing", folder.at("broken")).unwrap();
+    for name in ["link", "broken", "victim"] {
+        let new = new_file(&folder.at(name), true);
+        assert_eq!(new.unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+    }
+    new_file(&folder.at("private"), true).unwrap();
+    let mode = fs::metadata(folder.at("private")).unwrap().permissions();
+    assert_eq!(mode.mode() & 0o777, 0o600);
+}
+
+/// While a private folder is copied, it is as private.
+#[cfg(unix)]
+#[test]
+fn a_private_folder_is_private_from_the_start() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = Folder::new("private");
+    for n in 0..300 {
+        folder.write(&format!("a/{n}"), "secret");
+    }
+    let mode = |path: &Path| Some(fs::metadata(path).ok()?.permissions().mode() & 0o777);
+    fs::set_permissions(folder.at("a"), fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(folder.at("a/0"), fs::Permissions::from_mode(0o640)).unwrap();
+    std::thread::scope(|scope| {
+        let copies = scope.spawn(|| folder.copy("a", "b"));
+        while !copies.is_finished() {
+            for entry in fs::read_dir(&folder.0).unwrap() {
+                let mode = mode(&entry.unwrap().path());
+                assert!(mode.is_none_or(|mode| mode == 0o700), "{mode:?}");
+            }
+        }
+        copies.join().unwrap().unwrap();
+    });
+    assert_eq!(mode(&folder.at("b")), Some(0o700));
+    assert_eq!(mode(&folder.at("b/0")), Some(0o640));
 }
 
 #[cfg(unix)]

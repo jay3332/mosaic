@@ -1,8 +1,6 @@
 //! This computer, as programs see it: `mosaic_tools::run::system`, and what the window and the terminal add to it.
 
-use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use mosaic_interp::Code;
@@ -42,22 +40,6 @@ impl Place {
         };
         System::new(around, program, desk)
     }
-}
-
-/// Writes a file in one step: whoever reads it finds the old content or the new one.
-pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
-    // A link stays one.
-    let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
-    let mut name = path.file_name().unwrap_or_default().to_owned();
-    name.push(format!(".{}.new", std::process::id()));
-    let new = path.with_file_name(name);
-    let done = fs::write(&new, data).and_then(|()| {
-        if let Ok(old) = fs::metadata(path) {
-            fs::set_permissions(&new, old.permissions())?;
-        }
-        fs::rename(&new, path)
-    });
-    done.inspect_err(|_| drop(fs::remove_file(&new)))
 }
 
 /// What is shared, for a system that has no other way than the clipboard.

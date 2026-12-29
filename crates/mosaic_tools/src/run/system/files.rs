@@ -1,7 +1,7 @@
 //! The files that a program reads and writes.
 
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -11,7 +11,7 @@ use mosaic_interp::Str;
 use mosaic_interp::platform::{Alteration, FileEntry, FileFailure};
 
 use super::disk::{self, Entry, Make, Problem};
-use super::storage::{make_folder, write};
+use super::storage::make_folder;
 
 /// Something to do with a file.
 #[derive(Clone, Debug)]
@@ -77,6 +77,14 @@ pub(super) fn given(entry: Entry) -> FileEntry {
     }
 }
 
+/// Writes a file where somebody has chosen to save it, in one step.
+///
+/// # Errors
+/// When the system refuses it.
+pub fn save(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    disk::replace(path, bytes, true).map(drop)
+}
+
 /// What a program gets for files or folders that somebody has chosen or dropped. Those that can't be used are left out.
 pub fn chosen(paths: &[PathBuf]) -> Vec<FileEntry> {
     let look = |path: &PathBuf| disk::entry(path, &disk::shown(path)).ok().map(given);
@@ -98,15 +106,21 @@ pub fn chosen_place(path: &Path) -> FileEntry {
     )
 }
 
-/// Writes a file that isn't there yet.
-fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if let Some(folder) = path.parent() {
-        make_folder(folder)?;
+/// All of a file.
+fn read(place: &Path) -> Result<Vec<u8>, Problem> {
+    let mut file = disk::open(place)?;
+    if file.metadata()?.len() > disk::MOST {
+        // As finished programs say it.
+        return Err(Problem::Failed("The file is larger than 2 GB".to_owned()));
     }
-    let mut file = fs::File::create_new(path)?;
-    file.write_all(bytes).inspect_err(|_| {
-        let _ = fs::remove_file(path);
-    })
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn write(place: &Path, bytes: &[u8], overwrite: bool) -> Result<(), Problem> {
+    disk::make_above(place, make_folder)?;
+    disk::write(place, bytes, overwrite).map(drop)
 }
 
 /// How a file is: when it was changed and how large it is, or nothing if there is none.
@@ -287,14 +301,14 @@ impl<Id: Copy + PartialEq + Send + 'static> Watch<Id> {
 /// Does it. `folder` is where paths begin.
 pub(super) fn work(folder: &Path, path: &str, work: Work) -> Done {
     let place = place(folder, path);
-    let of = |error: io::Error| failure(error.into());
     match work {
-        Work::Read => Done::Bytes(place.and_then(|place| fs::read(place).map_err(of))),
+        Work::Read => Done::Bytes(place.and_then(|place| read(&place).map_err(failure))),
         Work::Write { bytes, overwrite } => {
-            let write = if overwrite { write } else { write_new };
-            Done::Nothing(place.and_then(|place| write(&place, &bytes).map_err(of)))
+            Done::Nothing(place.and_then(|place| write(&place, &bytes, overwrite).map_err(failure)))
         }
-        Work::Remove => Done::Nothing(place.and_then(|place| fs::remove_file(place).map_err(of))),
+        Work::Remove => {
+            Done::Nothing(place.and_then(|place| disk::remove(&place).map_err(failure)))
+        }
         Work::Part {
             from,
             to,
@@ -452,6 +466,17 @@ mod tests {
         );
         assert_eq!(chosen(&[at.join("a/b.txt"), at.join("c")]).len(), 1);
         assert_eq!(&*chosen_place(&at.join("c.txt")).name, "c.txt");
+        let is_folder = FileFailure::Other("this is a folder".to_owned());
+        assert_eq!(
+            work(at, "a", Work::Read),
+            Done::Bytes(Err(is_folder.clone()))
+        );
+        for refused in [put(b"x", true), Work::Remove] {
+            assert_eq!(
+                work(at, "a", refused),
+                Done::Nothing(Err(is_folder.clone()))
+            );
+        }
         assert_eq!(work(at, "a/b.txt", Work::Remove), Done::Nothing(Ok(())));
         assert_eq!(
             work(at, "a/b.txt", Work::Read),

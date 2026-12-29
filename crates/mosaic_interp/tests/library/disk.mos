@@ -55,6 +55,9 @@ component Uses {
     say("new", done(await files.append("log/more/b.txt", "é".to_bytes())))
     say("again", done(await files.append("log/more/b.txt", "!".to_bytes())))
     say("a folder", done(await files.append("log", "!".to_bytes())))
+    say("read a folder", text(await files.read_bytes("log")))
+    say("write a folder", done(await files.write("log", "!")))
+    say("remove a folder", done(await files.remove("log")))
     say("in a file", done(await files.append("log/more/b.txt/c", "!".to_bytes())))
     say("then", (await files.read("log/more/b.txt")).or("?"))
   }
@@ -103,6 +106,7 @@ component Uses {
     say("a similar name", done(await files.copy("x/moved", "x/moved2")))
     say("remove", done(await files.remove("x/moved/one.txt")))
     say("its folder", inside(await files.entries("x/moved")))
+    say("into itself by one that isn't there", done(await files.copy("x", "new/../x/copy2")))
   }
 
   Column {

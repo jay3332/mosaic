@@ -3,10 +3,10 @@
 
 use std::collections::HashMap;
 use std::ffi::OsStr;
-use std::fs::{self, File, Metadata, OpenOptions};
-use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
+use std::fs::{self, DirBuilder, File, Metadata, OpenOptions};
+use std::hash::{BuildHasher, Hasher, RandomState};
+use std::io::{self, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -35,11 +35,12 @@ fn failed(why: &str) -> Problem {
 }
 
 const A_FOLDER: &str = "this is a folder";
+const NO_FILE: &str = "this is neither a file nor a folder";
 const NO_FOLDER: &str = "this isn't a folder";
 const IN_A_FILE: &str = "only a folder can have files in it";
 const TOO_LARGE: &str = "a part of a file can have 2 GB at most";
 /// So many bytes can be in a list.
-const MOST: u64 = i32::MAX as u64;
+pub(crate) const MOST: u64 = i32::MAX as u64;
 
 /// A `File` of the library.
 #[derive(Clone, Debug, PartialEq)]
@@ -132,12 +133,45 @@ pub(crate) fn real(path: PathBuf) -> PathBuf {
 /// What the names of unfinished files begin and end with.
 const UNFINISHED: (&str, &str) = (".mosaic-", ".new");
 
-/// A name for something that takes the place of another, in the same folder. It says nothing of the other, whose name may be as long as names can be.
+/// A name for something unfinished, in the same folder. Nobody can guess it, and it says nothing of the other name, which may be as long as names
+/// can be.
 pub(crate) fn beside(path: &Path) -> PathBuf {
-    static COUNT: AtomicU32 = AtomicU32::new(0);
-    let number = COUNT.fetch_add(1, Ordering::Relaxed);
+    let number = RandomState::new().build_hasher().finish();
     let (start, end) = UNFINISHED;
-    path.with_file_name(format!("{start}{}-{number}{end}", std::process::id()))
+    path.with_file_name(format!("{start}{number:016x}{end}"))
+}
+
+/// Makes something new beside a path, and gives its name too. `make` fails when the name is taken, also by a link.
+fn make_beside<T>(path: &Path, make: impl Fn(&Path) -> io::Result<T>) -> io::Result<(PathBuf, T)> {
+    let mut tries = 0..10;
+    loop {
+        let new = beside(path);
+        match make(&new) {
+            Err(why) if why.kind() == ErrorKind::AlreadyExists && tries.next().is_some() => {}
+            made => return Ok((new, made?)),
+        }
+    }
+}
+
+/// Makes a file that isn't there yet, and doesn't follow a link. Nobody else can open a private one until it gets other permissions.
+pub(super) fn new_file(place: &Path, is_private: bool) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if is_private {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = is_private;
+    options.open(place)
+}
+
+/// The same for a folder, which is always private at first.
+fn new_folder(place: &Path) -> io::Result<()> {
+    let mut builder = DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.recursive(false).create(place)
 }
 
 // Looking
@@ -231,15 +265,20 @@ pub(crate) fn entries(place: &Path, path: &str) -> Result<Vec<Entry>, Problem> {
 
 // Reading
 
-fn open(place: &Path) -> Result<File, Problem> {
-    let is_folder = |about: io::Result<Metadata>| about.is_ok_and(|about| about.is_dir());
-    match File::open(place) {
-        Ok(file) if is_folder(file.metadata()) => Err(failed(A_FOLDER)),
-        Ok(file) => Ok(file),
-        // Windows doesn't open folders.
-        Err(_) if is_folder(fs::metadata(place)) => Err(failed(A_FOLDER)),
-        Err(why) => Err(why.into()),
+/// Whether what is at a place can be used like a file, if there is something. Whoever opens a pipe waits until somebody else does, and all other
+/// work with files would wait too.
+fn check(place: &Path) -> Result<(), Problem> {
+    match fs::metadata(place) {
+        Ok(about) if about.is_dir() => Err(failed(A_FOLDER)),
+        Ok(about) if !about.is_file() => Err(failed(NO_FILE)),
+        _ => Ok(()),
     }
+}
+
+/// Opens a file for reading.
+pub(crate) fn open(place: &Path) -> Result<File, Problem> {
+    check(place)?;
+    Ok(File::open(place)?)
 }
 
 /// `files.read_part`: what is there at this moment, also in a file that grows.
@@ -340,16 +379,73 @@ pub(crate) fn make_above(place: &Path, make: Make) -> Result<(), Problem> {
 /// `files.append`. Gives how the file is then.
 pub(crate) fn append(place: &Path, bytes: &[u8], make: Make) -> Result<Metadata, Problem> {
     make_above(place, make)?;
-    let file = OpenOptions::new().append(true).create(true).open(place);
-    let mut file = file.map_err(|why| {
-        if place.is_dir() {
-            failed(A_FOLDER)
-        } else {
-            why.into()
-        }
-    })?;
+    check(place)?;
+    let mut file = OpenOptions::new().append(true).create(true).open(place)?;
     file.write_all(bytes)?;
     Ok(file.metadata()?)
+}
+
+/// `files.write`, when its folder is there. Gives how the file is then.
+pub(crate) fn write(place: &Path, bytes: &[u8], overwrite: bool) -> Result<Metadata, Problem> {
+    if !overwrite {
+        return Ok(create(place, bytes)?);
+    }
+    check(place)?;
+    Ok(replace(place, bytes, true)?)
+}
+
+/// Writes a file in one step: whoever reads it finds the old content or the new one. One that is `lasting` is there also when the computer stops
+/// right afterwards.
+pub(crate) fn replace(path: &Path, bytes: &[u8], lasting: bool) -> io::Result<Metadata> {
+    // A link to a file stays one, and so do the permissions of the file.
+    let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let old = fs::metadata(path).ok();
+    let (new, mut file) = make_beside(path, |new| new_file(new, old.is_some()))?;
+    let fill = move || {
+        file.write_all(bytes)?;
+        if let Some(old) = old {
+            // Where that isn't allowed, a file for its owner alone is better than none.
+            let _ = file.set_permissions(old.permissions());
+        }
+        if lasting {
+            file.sync_all()?;
+        }
+        file.metadata()
+    };
+    fill()
+        .and_then(|about| fs::rename(&new, path).map(|()| about))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&new);
+        })
+}
+
+/// Writes a file that isn't there yet, also in one step. Of several programs that try it at the same time, one succeeds.
+fn create(path: &Path, bytes: &[u8]) -> io::Result<Metadata> {
+    let fill = |mut file: File| {
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        file.metadata()
+    };
+    let (new, file) = make_beside(path, |new| new_file(new, false))?;
+    // A second name for the same file is only given when nobody has it.
+    let linked = fill(file).and_then(|about| fs::hard_link(&new, path).map(|()| about));
+    let _ = fs::remove_file(&new);
+    match linked {
+        // Some disks have no second names. There, others can see the file while it is written.
+        Err(why) if why.kind() != ErrorKind::AlreadyExists => fill(new_file(path, false)?)
+            .inspect_err(|_| {
+                let _ = fs::remove_file(path);
+            }),
+        other => other,
+    }
+}
+
+/// `files.remove`. Of a link, it isn't what the link leads to.
+pub(crate) fn remove(place: &Path) -> Result<(), Problem> {
+    if fs::symlink_metadata(place).is_ok_and(|about| about.is_dir()) {
+        return Err(failed(A_FOLDER));
+    }
+    Ok(fs::remove_file(place)?)
 }
 
 /// `files.make_folder`
@@ -375,6 +471,24 @@ fn is_inside(place: &Path, folder: &Path) -> bool {
     above
         .find_map(Result::ok)
         .is_some_and(|above| above.starts_with(folder))
+}
+
+/// Makes the folder in which something from elsewhere is to be. A folder can't be in itself, and `new/../folder/x` only tells that it would be when
+/// `new` is there too.
+fn make_room(
+    from: &Path,
+    to: &Path,
+    is_folder: bool,
+    done: &str,
+    make: Make,
+) -> Result<(), Problem> {
+    let check = || match is_folder && is_inside(to, from) {
+        true => Err(failed(&format!("a folder can't be {done} into itself"))),
+        false => Ok(()),
+    };
+    check()?;
+    make_above(to, make)?;
+    check()
 }
 
 /// Whether two paths are one file whose name is only written in another way, on a disk that doesn't tell small letters from capital ones.
@@ -419,10 +533,7 @@ pub(crate) fn rename(from: &Path, to: &Path, make: Make) -> Result<(), Problem> 
         return Ok(fs::rename(from, to)?);
     }
     let is_folder = about.is_dir();
-    if is_folder && is_inside(to, from) {
-        return Err(failed("a folder can't be moved into itself"));
-    }
-    make_above(to, make)?;
+    make_room(from, to, is_folder, "moved", make)?;
     match put(from, to, is_folder) {
         // Another disk.
         Err(why) if why.kind() == ErrorKind::CrossesDevices => move_by_copy(from, to, is_folder),
@@ -451,19 +562,22 @@ pub(crate) fn copy(from: &Path, to: &Path, make: Make) -> Result<(), Problem> {
     if fs::symlink_metadata(to).is_ok() {
         return Err(Problem::AlreadyExists);
     }
-    if about.is_dir() && is_inside(to, from) {
-        return Err(failed("a folder can't be copied into itself"));
-    }
-    make_above(to, make)?;
+    make_room(from, to, about.is_dir(), "copied", make)?;
     // A link is copied as what it leads to.
     copy_to(&fs::canonicalize(from)?, to, false)
 }
 
 /// Copies to a name beside the right one first, so nobody finds half of it there.
 fn copy_to(from: &Path, to: &Path, is_move: bool) -> Result<(), Problem> {
-    let new = beside(to);
-    let is_folder = fs::symlink_metadata(from)?.is_dir();
-    let copied = copy_all(from, &new, is_move).and_then(|()| put(&new, to, is_folder));
+    let about = fs::symlink_metadata(from)?;
+    let is_folder = about.is_dir();
+    let (new, ()) = make_beside(to, |new| copy_one(from, new, &about, is_move))?;
+    let filled = if is_folder {
+        copy_inside(from, &new, about, is_move)
+    } else {
+        Ok(())
+    };
+    let copied = filled.and_then(|()| put(&new, to, is_folder));
     Ok(copied.inspect_err(|_| {
         let _ = if is_folder {
             fs::remove_dir_all(&new)
@@ -473,34 +587,56 @@ fn copy_to(from: &Path, to: &Path, is_move: bool) -> Result<(), Problem> {
     })?)
 }
 
-fn copy_all(from: &Path, to: &Path, is_move: bool) -> io::Result<()> {
-    let mut left = vec![(from.to_owned(), to.to_owned())];
+/// Copies a link, a file, or a folder without what is in it. Nothing may be there yet.
+fn copy_one(from: &Path, to: &Path, about: &Metadata, is_move: bool) -> io::Result<()> {
+    if about.is_symlink() {
+        copy_link(from, to)
+    } else if about.is_dir() {
+        new_folder(to)
+    } else if about.is_file() {
+        copy_file(from, to, about, is_move)
+    } else {
+        Err(io::Error::other(NO_FILE))
+    }
+}
+
+fn copy_file(from: &Path, to: &Path, about: &Metadata, is_move: bool) -> io::Result<()> {
+    let mut old = File::open(from)?;
+    let new = new_file(to, true)?;
+    let mut fill = move || {
+        let mut buffer = BufWriter::with_capacity(256 << 10, &new);
+        io::copy(&mut old, &mut buffer)?;
+        buffer.flush()?;
+        keep_time(&new, is_move.then_some(about));
+        // As in `replace`.
+        let _ = new.set_permissions(about.permissions());
+        if is_move { new.sync_all() } else { Ok(()) }
+    };
+    fill().inspect_err(|_| {
+        let _ = fs::remove_file(to);
+    })
+}
+
+/// Copies what is in a folder, and gives the new one the permissions of the old one at the end.
+fn copy_inside(from: &Path, to: &Path, about: Metadata, is_move: bool) -> io::Result<()> {
+    let mut left = vec![(from.to_owned(), to.to_owned(), about)];
     let mut folders = Vec::new();
-    while let Some((from, to)) = left.pop() {
-        let about = fs::symlink_metadata(&from)?;
-        if about.is_symlink() {
-            copy_link(&from, &to)?;
-        } else if about.is_dir() {
-            fs::create_dir(&to)?;
-            for file in fs::read_dir(&from)? {
-                let name = file?.file_name();
-                left.push((from.join(&name), to.join(&name)));
-            }
-            folders.push((to, about));
-        } else if about.is_file() {
-            fs::copy(&from, &to)?;
-            // One that is only for reading can't be opened for this on Windows.
-            if let Ok(file) = open_for_time(&to) {
-                keep_time(&file, is_move.then_some(&about));
-                if is_move {
-                    file.sync_all()?;
+    while let Some((from, to, about)) = left.pop() {
+        for file in fs::read_dir(&from)? {
+            let name = file?.file_name();
+            let (from, to) = (from.join(&name), to.join(&name));
+            let about = fs::symlink_metadata(&from)?;
+            copy_one(&from, &to, &about, is_move).map_err(|why| match why.kind() {
+                ErrorKind::AlreadyExists => {
+                    io::Error::other("two names in the folder are the same on the other disk")
                 }
+                _ => why,
+            })?;
+            if about.is_dir() {
+                left.push((from, to, about));
             }
-        } else {
-            return Err(io::Error::other(
-                "there is something that is neither a file nor a folder",
-            ));
         }
+        folders.push((to, about));
     }
     // Only now, because nothing can be put into a folder that is only for reading. The inner ones come first.
     for (to, about) in folders.into_iter().rev() {
