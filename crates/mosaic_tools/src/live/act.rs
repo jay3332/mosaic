@@ -4,7 +4,7 @@ use mosaic_interp::tools::{Action, Given, Keys, Session, Target};
 use mosaic_live::{Act, Named, Refused};
 use mosaic_scene::{Modifiers, NamedKey, NodeId, Point, Size};
 
-use super::{Origin, state};
+use super::{Origin, secrets, state};
 
 /// The views that a name can mean, in the order of the screen.
 pub(super) fn find(session: &mut Session, named: &Named) -> Vec<NodeId> {
@@ -141,9 +141,29 @@ fn action_of(act: &Act) -> Result<Action, String> {
     })
 }
 
+/// What came of an action.
+#[derive(Clone, Debug, Default)]
+pub struct Acted {
+    /// Why it wasn't done.
+    pub refused: Option<Refused>,
+    /// What was typed or set is a password.
+    pub is_secret: bool,
+}
+
 /// Does something with the window of a session, and says why if that can't be done. If the program stops because of it, that is said by
 /// itself.
-pub fn act(session: &mut Session, origin: Origin<'_>, act: &Act) -> Option<Refused> {
+pub fn act(session: &mut Session, origin: Origin<'_>, act: &Act) -> Acted {
+    let mut is_secret = false;
+    let refused = try_to(session, origin, act, &mut is_secret);
+    Acted { refused, is_secret }
+}
+
+fn try_to(
+    session: &mut Session,
+    origin: Origin<'_>,
+    act: &Act,
+    is_secret: &mut bool,
+) -> Option<Refused> {
     let refused = |why: String| Refused {
         why,
         ..Refused::default()
@@ -158,7 +178,10 @@ pub fn act(session: &mut Session, origin: Origin<'_>, act: &Act) -> Option<Refus
         Ok(action) => action,
         Err(why) => return Some(refused(why)),
     };
-    let Err(trap) = session.act(&action) else {
+    *is_secret = secrets::types_secret(session, &action);
+    let done = session.act(&action);
+    *is_secret |= secrets::sets_secret(session, &action);
+    let Err(trap) = done else {
         return None;
     };
     if session.stopped().is_some() {

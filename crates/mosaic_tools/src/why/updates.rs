@@ -6,6 +6,7 @@ use mosaic_abi::PropId;
 use mosaic_base::{SourceMap, Span};
 use mosaic_interp::tools::Turn;
 
+use crate::live;
 use crate::stage::{
     self, Changes, Notes, Play, Refusal, Stage, Steps, Subject, Surroundings, Tree, ViewChange,
 };
@@ -92,12 +93,19 @@ impl Updates {
             // This names what is there instead of what somebody wanted to use.
             update.refused = stage.refusal(&told.action);
             if update.refused.is_none() {
-                let refused = stage.session().act(&told.action).err();
-                update.refused = refused
+                let (done, text) = live::act_aloud(stage.session(), &told.action);
+                update.action = text;
+                update.refused = done
+                    .err()
                     .map(|trap| trap.message().lines().next().unwrap_or_default().to_owned());
             }
             let turns = stage.session().take_turns();
             turns.iter().for_each(|turn| update.add(turn));
+            let secrets = stage.session().secrets();
+            for state in &mut update.states {
+                secrets.hide_in(&mut state.from);
+                secrets.hide_in(&mut state.to);
+            }
             update.views(&before, &stage.tree());
             let is_refused = update.refused.is_some();
             all.push(update);

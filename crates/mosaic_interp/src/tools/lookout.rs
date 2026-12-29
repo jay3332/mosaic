@@ -14,7 +14,6 @@
 //! Code that can end is waited for, also if it goes on for long, like `while is_running { … }`. A caret that blinks and bars that fade
 //! are nothing that goes on, and a program that listens for changes of a file isn't busy.
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
 
@@ -105,21 +104,10 @@ pub enum Goes {
 }
 
 /// Whoever waits looks at this together with the program.
-#[derive(Clone, Copy)]
-pub struct Beside<'a> {
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Beside {
     /// So many pictures are on their way, which the program doesn't know.
     pub pictures: usize,
-    /// What others may hear of a text on the window.
-    pub tell: &'a dyn Fn(&str) -> Cow<'_, str>,
-}
-
-impl Default for Beside<'_> {
-    fn default() -> Self {
-        Self {
-            pictures: 0,
-            tell: &|text| Cow::Borrowed(text),
-        }
-    }
 }
 
 /// Finds out when something is there. The times are those of whoever asks, in ms, and only have to go on like those of the program.
@@ -207,7 +195,7 @@ impl Lookout {
     }
 
     /// What came of it, if it is over. Call it after everything that happens.
-    pub fn look(&mut self, session: &mut Session, now: f64, beside: Beside<'_>) -> Option<Waited> {
+    pub fn look(&mut self, session: &mut Session, now: f64, beside: Beside) -> Option<Waited> {
         let time = now - self.began;
         if session.stopped().is_some() {
             return Some(Waited {
@@ -224,8 +212,10 @@ impl Lookout {
         let is_quiet = beside.pictures == 0 && !listens && !going.iter().any(Going::does_something);
         self.quiet = is_quiet.then(|| self.quiet.unwrap_or(now));
         self.look_at = now + PAUSE;
+        // Nobody finds out what a password is by waiting for it.
+        let secrets = session.secrets();
         let mut find = |text: &str| {
-            let said = testing::says(session.scene(), text, beside.tell);
+            let said = testing::says(session.scene(), text, &|said| secrets.hide(said));
             self.look_at += said.looked_at as f64 * FOR_AN_ITEM;
             said
         };
@@ -385,7 +375,7 @@ impl Session {
 
     /// Lets time pass until something is there, or can't come any more. The program is [alone](Lookout::alone), and `lookout` begins at
     /// its time.
-    pub fn wait_for(&mut self, lookout: Lookout, beside: Beside<'_>) -> Waited {
+    pub fn wait_for(&mut self, lookout: Lookout, beside: Beside) -> Waited {
         let mut lookout = lookout.alone();
         loop {
             let now = self.now();

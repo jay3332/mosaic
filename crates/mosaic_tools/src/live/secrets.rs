@@ -1,0 +1,141 @@
+//! What is typed into a field for a password stays in the program: tools hear `•••`, wherever it has gone from there. See
+//! [`Secrets`](mosaic_interp::tools::Secrets).
+
+use mosaic_interp::tools::{Action, Given, HIDDEN, Session};
+use mosaic_live::{Difference, Moment};
+use mosaic_scene::{NamedKey, NodeId};
+
+/// The word of [`STATES`](mosaic_live::STATES) for a field with a password.
+pub(crate) const SECRET: &str = "secret";
+
+/// Takes passwords out of everything that is said about a program.
+pub fn hide(session: &Session, moment: &mut Moment) {
+    let secrets = session.secrets();
+    let hide = |text: &mut String| secrets.hide_in(text);
+    hide(&mut moment.name);
+    for window in &mut moment.windows {
+        hide(&mut window.name);
+        hide(&mut window.title);
+    }
+    if let Some(refused) = &mut moment.refused {
+        hide(&mut refused.why);
+    }
+    if let Some(waited) = &mut moment.waited {
+        waited.open.iter_mut().for_each(|open| hide(&mut open.what));
+    }
+    for view in &mut moment.views {
+        for text in [
+            &mut view.id,
+            &mut view.label,
+            &mut view.text,
+            &mut view.value,
+            &mut view.placeholder,
+            &mut view.hint,
+        ] {
+            hide(text);
+        }
+        if let Some(item) = &mut view.item {
+            hide(&mut item.label);
+        }
+    }
+    for instance in &mut moment.state {
+        // A path has the keys of items.
+        hide(&mut instance.name);
+        hide(&mut instance.path);
+        for cell in &mut instance.cells {
+            hide(&mut cell.value);
+        }
+    }
+    let problems = moment.problems.iter_mut();
+    problems.for_each(|problem| hide(&mut problem.message));
+    let made_up = moment.made_up.iter_mut();
+    made_up.for_each(|(_, value)| hide(value));
+    moment.waits_for.iter_mut().for_each(hide);
+    moment.printed.iter_mut().for_each(hide);
+    for changed in &mut moment.changed {
+        hide(&mut changed.name);
+        hide(&mut changed.path);
+        for part in &mut changed.parts {
+            hide(&mut part.at);
+            match &mut part.kind {
+                Difference::Other { from, to } => {
+                    hide(from);
+                    hide(to);
+                }
+                Difference::New { items, .. } | Difference::Gone { items, .. } => {
+                    items.iter_mut().for_each(hide);
+                }
+            }
+        }
+    }
+    for sent in &mut moment.sent {
+        hide(&mut sent.name);
+        hide(&mut sent.path);
+        hide(&mut sent.event);
+    }
+    let happened = moment.happened.iter_mut();
+    happened.for_each(|happened| hide(&mut happened.what));
+    if let Some(stop) = &mut moment.stop {
+        hide(&mut stop.message);
+        stop.hint.iter_mut().for_each(hide);
+    }
+}
+
+/// How an action is written without what is typed or set by it. Nothing for one that does neither.
+pub(crate) fn without_text(action: &Action) -> Option<String> {
+    Some(match action {
+        Action::Type(None, _) => format!("type {HIDDEN}"),
+        Action::Type(Some(target), _) => format!("type {target} {HIDDEN}"),
+        Action::Press(keys) if keys.named == NamedKey::Character => format!("press {HIDDEN}"),
+        Action::Set(cell, _) => format!("set {cell} {HIDDEN}"),
+        _ => return None,
+    })
+}
+
+/// Whether an action types into a field for a password. Ask before it is done.
+pub(super) fn types_secret(session: &mut Session, action: &Action) -> bool {
+    let views = match action {
+        Action::Type(Some(target), _) => {
+            let mut views = session.find(target);
+            if let mosaic_live::Named::Text(text) = super::named(target).0 {
+                views.extend(session.fields(&text));
+            }
+            views
+        }
+        Action::Type(None, _) => session.scene().focused().into_iter().collect(),
+        Action::Press(keys) if keys.named == NamedKey::Character => {
+            session.scene().focused().into_iter().collect()
+        }
+        _ => return false,
+    };
+    views.into_iter().any(|view| has_field(session, view))
+}
+
+/// Whether a view is a field for a password, or has one inside.
+fn has_field(session: &mut Session, view: NodeId) -> bool {
+    let inside: Vec<NodeId> = session.scene().children(view).collect();
+    session.is_secret(view) || inside.into_iter().any(|view| has_field(session, view))
+}
+
+/// Whether an action has given a state a password. Ask after it was done.
+pub(super) fn sets_secret(session: &Session, action: &Action) -> bool {
+    let Action::Set(_, Given::Json(value)) = action else {
+        return false;
+    };
+    let value = value.to_string();
+    session.secrets().hide(&value) != value.as_str()
+}
+
+/// Does something with a session as [`Session::act`] does it, and says also how the action is written for others.
+pub(crate) fn act_aloud(
+    session: &mut Session,
+    action: &Action,
+) -> (Result<(), mosaic_interp::Trap>, String) {
+    let types = types_secret(session, action);
+    let done = session.act(action);
+    let text = match types || sets_secret(session, action) {
+        true => without_text(action),
+        false => None,
+    };
+    (done, text.unwrap_or_else(|| action.to_string()))
+}

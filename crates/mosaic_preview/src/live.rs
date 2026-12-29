@@ -41,6 +41,8 @@ struct Waiting {
     asked: Asked,
     /// Why nothing was done.
     refused: Option<Refused>,
+    /// What was typed or set is a password.
+    is_secret: bool,
     /// The size that the window is to have before.
     size: Option<Size>,
     /// When there is an answer in any case.
@@ -163,6 +165,7 @@ impl Live {
         let wait = question.wait.as_ref();
         let mut waiting = Waiting {
             refused: None,
+            is_secret: false,
             size: None,
             end: now + wait.map_or(0.0, |wait| wait.within),
             lookout: wait.and_then(|wait| lookout(wait, now)),
@@ -183,7 +186,11 @@ impl Live {
                 waiting.end = waiting.end.max(now + RESIZING);
                 None
             }
-            (Some(act), Some(program)) => program.act(act),
+            (Some(act), Some(program)) => {
+                let acted = program.act(act);
+                waiting.is_secret = acted.is_secret;
+                acted.refused
+            }
         };
         waiting
     }
@@ -202,6 +209,7 @@ impl Live {
             let Waiting {
                 asked,
                 refused,
+                is_secret,
                 waited,
                 ..
             } = self.waiting.remove(at);
@@ -218,7 +226,9 @@ impl Live {
             }
             moment.is_old = trouble.is_some_and(|trouble| !trouble.is_stop);
             moment.refused = moment.refused.or(refused);
+            moment.is_secret = is_secret;
             moment.waited = waited.map(|waited| program.waited(waited));
+            mosaic_tools::live::hide(&program.session, &mut moment);
             asked.answer(Ok(moment));
         }
     }

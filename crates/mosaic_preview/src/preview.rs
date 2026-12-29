@@ -11,12 +11,12 @@ use mosaic_interp::data::Data;
 use mosaic_interp::platform::{Answer, OperationId};
 use mosaic_interp::tools::{Beside, Given, Lookout, Session, Setup, Waited, Wrong};
 use mosaic_interp::{Look, Options, Value};
-use mosaic_live::{Act, Moment, Pixels, Question, Refused};
+use mosaic_live::{Act, Moment, Pixels, Question};
 use mosaic_paint::{IRect, Painter};
 use mosaic_scene::{Ask, DropItem, Frame, Input, Point, Scene, Size, Str, TextInputState};
 use mosaic_shell::{Drop, Event, WindowOptions};
 use mosaic_text::FontDb;
-use mosaic_tools::live::{self, Journal, Origin, Trace, Watched};
+use mosaic_tools::live::{self, Acted, Journal, Origin, Trace, Watched};
 use mosaic_tools::report::count;
 use mosaic_tools::run::system::{Desk, Wish};
 use mosaic_tools::run::watchdog::Watchdog;
@@ -553,10 +553,10 @@ impl Preview {
     }
 
     /// Does something for a tool as a person would in this window, and says why if that can't be done.
-    pub fn act(&mut self, act: &Act) -> Option<Refused> {
+    pub fn act(&mut self, act: &Act) -> Acted {
         let origin = origin(&self.session, &self.sources, self.is_touched());
         let dog = self.around.dog.as_deref();
-        let refused = during(dog, || live::act(&mut self.session, origin, act));
+        let acted = during(dog, || live::act(&mut self.session, origin, act));
         self.paint_all();
         self.settle();
         self.hear_wishes();
@@ -567,7 +567,7 @@ impl Preview {
         // The tool may ask again before anybody could do what the program wants, and must not see them then.
         let closed: Vec<u32> = self.wishes.iter().filter_map(closed).collect();
         closed.into_iter().for_each(|number| self.close(number));
-        refused
+        acted
     }
 
     /// Gives everything its place as of now. The next picture has it too.
@@ -590,7 +590,6 @@ impl Preview {
         }
         let beside = Beside {
             pictures: self.around.trace.pictures().len(),
-            ..Beside::default()
         };
         lookout.look(&mut self.session, now, beside)
     }

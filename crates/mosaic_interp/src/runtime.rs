@@ -20,6 +20,7 @@ mod page;
 mod pixels;
 mod remove;
 mod routes;
+mod secrets;
 mod services;
 mod spent;
 mod tasks;
@@ -64,6 +65,7 @@ pub(crate) use self::drive::Usual;
 pub(crate) use self::events::FocusWish;
 pub use self::keep::{CellRole, CellState, InstanceState, Lost, Restored, Snapshot};
 pub use self::open::{Awaits, Open};
+pub use self::secrets::{HIDDEN, Secrets};
 pub(crate) use self::spent::Counter;
 pub use self::spent::{IsOwn, Spent, Took};
 pub use self::trace::{Change, Ran, Seen, Sent, Turn, Updated, Writer};
@@ -239,6 +241,8 @@ pub struct Runtime {
     keeping: Option<Box<keep::Keeping>>,
     /// Notes what happens, if somebody wants to know.
     recorder: Option<Box<trace::Recorder>>,
+    /// What was in fields for passwords.
+    secrets: secrets::Kept,
 }
 
 /// Makes words for Vulkan of both texts for OpenGL.
@@ -462,6 +466,7 @@ impl Runtime {
             names: None,
             keeping: None,
             recorder: None,
+            secrets: Default::default(),
             platform,
             program,
         };

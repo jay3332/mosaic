@@ -156,6 +156,9 @@ impl Runtime {
             _ => None,
         };
         let mut is_used = false;
+        if let EventData::Text(text) = data {
+            self.typed(view.scope.inst().window, view.id, text);
+        }
         self.turn(event.name(), |rt| {
             if rt.is_traced() {
                 rt.trace_event(view, event.name(), data);

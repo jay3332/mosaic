@@ -16,7 +16,7 @@ use super::sample::sample;
 use crate::context::Outside;
 use crate::data::Data;
 use crate::platform::Platform;
-use crate::runtime::{Restored, Seat, Snapshot, Turn, Usual};
+use crate::runtime::{Restored, Seat, Secrets, Snapshot, Turn, Usual};
 use crate::testing::{self, Act, Item};
 use crate::value::Theme;
 use crate::{Code, Cx, Look, Options, Runtime, Trap, Value};
@@ -519,6 +519,7 @@ impl Session {
         )?;
         let restored = next.runtime.stop_keeping();
         next.runtime.keep_places(snapshot);
+        next.runtime.go_on_hiding(&self.runtime);
         let _ = next.runtime.settle_now();
         if is_traced {
             next.runtime.trace();
@@ -555,6 +556,16 @@ impl Session {
     /// What has happened since the last call or since [`trace`](Self::trace).
     pub fn take_turns(&mut self) -> Vec<Turn> {
         self.runtime.take_turns()
+    }
+
+    /// What was typed into fields for passwords, to keep it out of what others hear.
+    pub fn secrets(&self) -> Secrets {
+        self.runtime.secrets()
+    }
+
+    /// Whether what is typed into a view of the window is a password.
+    pub fn is_secret(&self, node: NodeId) -> bool {
+        self.runtime.is_secret(self.window, node)
     }
 
     /// The program that runs.

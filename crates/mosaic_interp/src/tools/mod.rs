@@ -30,6 +30,6 @@ pub use tree::{Line, difference, show_items};
 pub use variants::{Changes, Dimension, Exploration, Shown, Variant, Variants, variants};
 
 pub use crate::runtime::{
-    CellRole, CellState, Change, InstanceState, IsOwn, Lost, Ran, Restored, Seen, Sent, Snapshot,
-    Spent, Took, Turn, Updated, Writer,
+    CellRole, CellState, Change, HIDDEN, InstanceState, IsOwn, Lost, Ran, Restored, Secrets, Seen,
+    Sent, Snapshot, Spent, Took, Turn, Updated, Writer,
 };

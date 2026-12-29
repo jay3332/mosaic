@@ -22,7 +22,7 @@ use super::seen::ALL;
 use super::{
     File, Film, Notes, Picture, Play, Refusal, Stage, Subject, Surroundings, Tree, TreeLine,
 };
-use crate::live::{act_of, named};
+use crate::live::{SECRET, act_of, named, without_text};
 use crate::workspace::Workspace;
 
 pub use changes::{Changes, Moved, Part, ViewChange};
@@ -277,7 +277,9 @@ impl<P: Program> Attempt<P> {
             lost: Some(lost),
             ..Step::default()
         });
-        step.action.clone_from(&told.text);
+        if step.action.is_empty() {
+            step.action.clone_from(&told.text);
+        }
         if let Some(film) = &mut self.film {
             let end = if step.is_done() {
                 ""
@@ -312,6 +314,9 @@ impl<P: Program> Attempt<P> {
             step.refused = Some(ended.to_owned());
             return Ok(step);
         }
+        if self.types_secret(action, &found) {
+            step.action = without_text(action).unwrap_or_default();
+        }
         if let Some(refused) = refusal::before(action, &found, &self.seen) {
             step.refused = Some(refused);
             return Ok(step);
@@ -329,6 +334,9 @@ impl<P: Program> Attempt<P> {
             since: Some(since),
             ..Question::default()
         })?;
+        if now.is_secret {
+            step.action = without_text(action).unwrap_or_default();
+        }
         if let Some(refused) = &now.refused {
             let covered = refusal::covered(refused, view, &self.seen);
             step.refused = Some(covered.unwrap_or_else(|| refused.why.clone()));
@@ -470,8 +478,58 @@ impl<P: Program> Attempt<P> {
                 }
             }
         }
-        self.tried.left = all.map(|told| told.text.clone()).collect();
+        let left: Vec<&Told> = all.collect();
+        let left = left.into_iter().map(|told| self.left(told));
+        self.tried.left = left.collect();
         Ok(())
+    }
+
+    /// An action that nobody has tried, as it is written. Without its text, if that may be a password: its field may not even be there yet.
+    fn left(&mut self, told: &Told) -> String {
+        let text = match &told.action {
+            Action::Type(..) => {
+                let question = Question {
+                    window: Some(self.seen.moment.window),
+                    find: Found::names(&told.action),
+                    ..Question::default()
+                };
+                let found = self.program.ask(&question);
+                let found = found.map_or(Vec::new(), |moment| moment.found);
+                let found = Found::of(&told.action, found);
+                let is_known =
+                    found.the_one().is_some() && !self.types_secret(&told.action, &found);
+                (!is_known).then(|| without_text(&told.action)).flatten()
+            }
+            _ => None,
+        };
+        text.unwrap_or_else(|| told.text.clone())
+    }
+
+    /// Whether an action types into a field for a password, as far as can be seen.
+    fn types_secret(&self, action: &Action, found: &Found) -> bool {
+        let views = match action {
+            Action::Type(Some(_), _) => [&found.all[..], &found.fields].concat(),
+            Action::Type(None, _) | Action::Press(_) => self
+                .seen
+                .moment
+                .focus
+                .first()
+                .copied()
+                .into_iter()
+                .collect(),
+            _ => return false,
+        };
+        let lines = &self.seen.moment.views;
+        views.iter().any(|view| {
+            let Some(at) = lines.iter().position(|line| line.number == *view) else {
+                return false;
+            };
+            let depth = lines[at].depth;
+            let inside = lines[at + 1..].iter().take_while(|line| line.depth > depth);
+            std::iter::once(&lines[at])
+                .chain(inside)
+                .any(|line| line.states.contains(&SECRET))
+        })
     }
 
     /// What was done until now.

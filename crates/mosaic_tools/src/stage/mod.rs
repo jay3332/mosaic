@@ -327,15 +327,19 @@ impl Stage {
     /// Does what is to be done before anybody looks, and lets what moves because of it come to rest.
     fn prepare(&mut self) -> Result<(), Failure> {
         let steps = Steps::read(&self.play.around.after)?.all;
+        let mut aloud = Vec::new();
         for told in &steps {
-            if let Err(trap) = self.session.act(&told.action) {
+            let (done, text) = live::act_aloud(&mut self.session, &told.action);
+            aloud.push(text);
+            if let Err(trap) = done {
                 if self.session.stopped().is_some() {
                     break;
                 }
                 // The first line says what is wrong, and the others what is on the screen.
                 let mut lines = trap.message().lines();
                 let why = lines.next().unwrap_or_default();
-                let failure = Failure::usage(format!("`{}` can't be done: {why}", told.text));
+                let failure =
+                    Failure::usage(format!("`{}` can't be done: {why}", aloud[aloud.len() - 1]));
                 return Err(lines.fold(failure, Failure::hint));
             }
             if matches!(told.action, Action::Focus(_)) {
@@ -347,6 +351,9 @@ impl Stage {
         }
         if steps.is_empty() {
             return Ok(());
+        }
+        if !steps.iter().map(|told| &told.text).eq(&aloud) {
+            self.play.around.aloud = Some(aloud.join("; "));
         }
         let end = self.session.now() + REST;
         // What moves in a test goes by a clock of its own, and is told where it comes to rest anyway.
@@ -522,6 +529,7 @@ impl Stage {
             moment.printed.clone_from(&self.outside().memory.printed);
             moment.left_out_files.clone_from(&self.play.left_out);
         }
+        live::hide(&self.session, &mut moment);
         moment
     }
 
@@ -680,7 +688,8 @@ impl Program for Stage {
             });
         }
         let origin = origin(&self.play);
-        let refused = act.and_then(|act| live::act(&mut self.session, origin, act));
+        let acted = act.map(|act| live::act(&mut self.session, origin, act));
+        let acted = acted.unwrap_or_default();
         let waited = question.wait.as_ref().and_then(|wait| self.wait(wait));
         if act.is_some() || question.wait.is_some() {
             // Somebody has said now how high it is.
@@ -690,7 +699,9 @@ impl Program for Stage {
             self.close_windows();
         }
         let mut moment = self.answer(question);
-        (moment.refused, moment.waited) = (refused, waited);
+        (moment.refused, moment.is_secret) = (acted.refused, acted.is_secret);
+        moment.waited = waited;
+        live::hide(&self.session, &mut moment);
         if let Some(paint) = &question.paint {
             let scale = paint.scale.unwrap_or(self.play.around.scale);
             let picture = self.picture(scale, paint.down_to);

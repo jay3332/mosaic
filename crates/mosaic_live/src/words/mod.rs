@@ -219,6 +219,8 @@ pub struct Moment {
     pub is_old: bool,
     /// Why [`act`](Question::act) wasn't done.
     pub refused: Option<Refused>,
+    /// What was typed or set by [`act`](Question::act) is a password, so nobody else may hear of it. Views and states have `•••` for it already.
+    pub is_secret: bool,
     /// What came of [waiting](Question::wait) for more than some time.
     pub waited: Option<Waited>,
     /// The views for each name of [`find`](Question::find), in the order of the screen.
@@ -328,7 +330,7 @@ pub struct View {
 }
 
 /// Everything that [`View::states`] can say.
-pub const STATES: [&str; 16] = [
+pub const STATES: [&str; 17] = [
     "checked",
     "unchecked",
     "mixed",
@@ -345,6 +347,7 @@ pub const STATES: [&str; 16] = [
     "inert",
     "leaving",
     "behind",
+    "secret",
 ];
 
 /// What names find a view by.

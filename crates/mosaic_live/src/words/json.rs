@@ -846,6 +846,7 @@ impl Moment {
             fields.add_if(self.is_still, "still", &true);
             fields.add_if(self.is_old, "old", &true);
             fields.add_some("refused", &self.refused);
+            fields.add_if(self.is_secret, "secret", &true);
             fields.add_some("waited", &self.waited);
             fields.add_list("found", &self.found);
             if !self.views.is_empty() {
@@ -911,6 +912,7 @@ impl Moment {
                 "still" => set(&mut out.is_still, value),
                 "old" => set(&mut out.is_old, value),
                 "refused" => set(&mut out.refused, value),
+                "secret" => set(&mut out.is_secret, value),
                 "waited" => set(&mut out.waited, value),
                 "found" => set(&mut out.found, value),
                 "places" => read_places(value).map(|all| places = all),

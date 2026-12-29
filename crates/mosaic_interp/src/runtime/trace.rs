@@ -303,6 +303,8 @@ impl Runtime {
         if identical(&old, &new) {
             return None;
         }
+        self.has_been(scope.plan.comp, cell, &old);
+        self.has_been(scope.plan.comp, cell, &new);
         let cell = &self.program.comps[scope.plan.comp].cells[cell];
         let show = |value: &Value| crate::value::show(&self.program, cell.ty, value);
         Some(Change {
@@ -332,13 +334,18 @@ impl Runtime {
     pub(super) fn trace_event(&self, view: &NodeView, event: &'static str, data: &EventData) {
         let window = view.scope.inst().window;
         let path = self.node_path(view).unwrap_or_default();
+        let is_typed = matches!(data, EventData::Text(_) | EventData::Key(_));
+        let data = match is_typed && self.is_secret(window, view.id) {
+            true => super::HIDDEN.to_owned(),
+            false => describe(data),
+        };
         self.note(|notes| {
             notes.events.push(Seen {
                 window,
                 node: view.id,
                 path,
                 event,
-                data: describe(data),
+                data,
             });
         });
     }

@@ -256,6 +256,7 @@ fn moments_come_back() {
         next: Some(500.0),
         is_still: true,
         is_old: true,
+        is_secret: true,
         refused: Some(Refused {
             why: "it is covered".into(),
             hit: vec![4, 1, 0],
