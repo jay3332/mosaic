@@ -1,4 +1,4 @@
-//! What checking has found out, and the thread that checks whole packages.
+//! What checking has found out, and the threads that check while the server answers.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -6,10 +6,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 
 use mosaic_base::source::SourceFile;
-use mosaic_base::{FileId, Span};
+use mosaic_base::{Diagnostic, FileId, Span};
 use mosaic_check::{
     Checked, Definition, DefinitionId, Here, LOOK_STACK, Look, Meaning, Project, SemanticIndex,
-    look_on_this_thread,
+    first_look, look_on_this_thread,
 };
 use mosaic_ir::{TyId, print};
 
@@ -137,9 +137,25 @@ pub struct Done {
     pub analysis: Option<Arc<Analysis>>,
 }
 
-/// The thread that checks whole packages, one after the other.
+/// What is wrong with the code of a file that has just changed. A check of the whole package says it too, later.
+#[derive(Debug)]
+pub struct Early {
+    /// The number of the package.
+    pub package: u64,
+    /// The number of its changes at that time.
+    pub changes: u64,
+    /// The files as they were then.
+    pub project: Arc<Project>,
+    /// The file.
+    pub file: FileId,
+    /// What [`first_look`] has found.
+    pub found: Vec<Diagnostic>,
+}
+
+/// The threads that check while the server answers: one takes whole packages, one after the other, and one the file that has changed last.
 pub struct Background {
     jobs: Sender<Task>,
+    first: Sender<(FileId, Job)>,
 }
 
 enum Task {
@@ -149,8 +165,11 @@ enum Task {
 }
 
 impl Background {
-    /// Starts it. Results go to `done`, until nobody listens any more.
-    pub fn start(done: impl Fn(Done) -> bool + Send + 'static) -> Self {
+    /// Starts them. Results go to `done` and `early`, until nobody listens any more.
+    pub fn start(
+        done: impl Fn(Done) -> bool + Send + 'static,
+        early: impl Fn(Early) -> bool + Send + 'static,
+    ) -> Self {
         let (jobs, todo): (Sender<Task>, Receiver<Task>) = channel();
         thread::Builder::new()
             .name("checking".into())
@@ -188,7 +207,18 @@ impl Background {
                 }
             })
             .expect("starting a thread");
-        Self { jobs }
+        let (first, todo) = channel();
+        thread::Builder::new()
+            .name("looking first".into())
+            .stack_size(LOOK_STACK)
+            .spawn(move || look_first(&todo, &early))
+            .expect("starting a thread");
+        Self { jobs, first }
+    }
+
+    /// Looks at a file before its package is checked. Of several jobs that wait only the last counts.
+    pub fn look_first(&self, file: FileId, job: Job) {
+        let _ = self.first.send((file, job));
     }
 
     /// Adds a job.
@@ -200,5 +230,27 @@ impl Background {
     /// Takes a check of a whole package that nobody needs any more.
     pub fn free(&self, old: Arc<Analysis>) {
         let _ = self.jobs.send(Task::Free(old));
+    }
+}
+
+fn look_first(todo: &Receiver<(FileId, Job)>, early: &impl Fn(Early) -> bool) {
+    while let Ok(next) = todo.recv() {
+        let (file, job) = todo.try_iter().last().unwrap_or(next);
+        if job.stop.load(Ordering::Relaxed) {
+            continue;
+        }
+        let Some(found) = first_look(&job.project, file, &job.stop) else {
+            continue;
+        };
+        let is_wanted = early(Early {
+            package: job.package,
+            changes: job.changes,
+            project: job.project,
+            file,
+            found,
+        });
+        if !is_wanted {
+            break;
+        }
     }
 }

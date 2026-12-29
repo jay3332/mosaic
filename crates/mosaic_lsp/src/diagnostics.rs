@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use mosaic_base::json::Json;
 use mosaic_base::source::SourceFile;
 use mosaic_base::{Diagnostic, FileId, Severity, Span, obj};
+use mosaic_check::Project;
 
 use crate::documents::{Document, difference};
 use crate::packages::{Package, Packages};
@@ -20,7 +21,8 @@ pub struct Published {
 }
 
 impl Published {
-    /// Takes in the last check of a package, and gives the messages about files in which something is different now.
+    /// Takes in the last check of a package and what was found early since then, and gives the messages about files in which something is
+    /// different now.
     pub fn update(
         &mut self,
         packages: &Packages,
@@ -37,22 +39,18 @@ impl Published {
             package,
             known: HashMap::new(),
         };
-        for diagnostic in package.problems().iter().chain(
-            package
-                .last_full()
-                .iter()
-                .flat_map(|full| &full.checked.diagnostics),
-        ) {
+        for (diagnostic, then) in said(package) {
             let file = diagnostic.span.file;
             if !package.can_edit(file) {
                 continue;
             }
             if let Some(uri) = places.uri(file) {
-                let shown = json(&mut places, diagnostic, client);
+                let shown = json(&mut places, diagnostic, then, client);
                 found.entry(uri).or_default().push(shown);
             }
         }
-        // Every version of an open document hears something, even that nothing is different.
+        // Every version of an open document hears something, even that nothing is different. Who waits for a version wants everything, so it
+        // isn't named before that is there.
         let mut versions: HashMap<&str, i64> = HashMap::new();
         if package.full().is_some() {
             let documents = documents.values();
@@ -120,14 +118,49 @@ impl Published {
     }
 }
 
-/// Where a place of the last check is now, if its file has changed since then.
-fn now(package: &Package, span: Span) -> Span {
-    let project = package.project();
-    let Some(checked) = package.last_full().filter(|_| package.full().is_none()) else {
+/// What is wrong with a package as far as it is known now, each with the files as they were then if they have changed.
+fn said(package: &Package) -> Vec<(&Diagnostic, Option<&Project>)> {
+    let last = package.last_full();
+    let then = last.filter(|_| package.full().is_none());
+    let then = then.map(|last| &*last.project);
+    let mut said: Vec<_> = package.problems().iter().map(|d| (d, then)).collect();
+    let of_all = last.into_iter().flat_map(|last| &last.checked.diagnostics);
+    said.extend(
+        of_all
+            .filter(|d| !is_replaced(package, then, d))
+            .map(|d| (d, then)),
+    );
+    for early in package.early() {
+        said.extend(early.found.iter().map(|d| (d, Some(&*early.project))));
+    }
+    said
+}
+
+/// Whether something that the last check of everything has said is known better by now, because somebody has looked at its file since then: what
+/// can be found early is gone, or is said again. The rest stays until everything is checked.
+fn is_replaced(package: &Package, then: Option<&Project>, d: &Diagnostic) -> bool {
+    let file = d.span.file;
+    let Some(early) = package.early().iter().find(|early| early.file == file) else {
+        return false;
+    };
+    let is_like = |other: &Diagnostic| other.code == d.code && other.message == d.message;
+    if let Some(before) = package.early_of_full(file)
+        && before.found.iter().any(|b| is_like(b) && b.span == d.span)
+    {
+        return true;
+    }
+    let at = now(package, then, d.span);
+    let mut again = early.found.iter();
+    again.any(|e| is_like(e) && now(package, Some(&early.project), e.span) == at)
+}
+
+/// Where a place is now that was found in these files, if they have changed since then.
+fn now(package: &Package, then: Option<&Project>, span: Span) -> Span {
+    let Some(then) = then else {
         return span;
     };
-    let old = &checked.source(span.file).text;
-    let new = &project.sources().file(span.file).text;
+    let old = &then.sources().file(span.file).text;
+    let new = &package.project().sources().file(span.file).text;
     moved(old, new, span)
 }
 
@@ -163,10 +196,15 @@ impl Places<'_> {
     }
 }
 
-fn json(places: &mut Places, diagnostic: &Diagnostic, client: &Client) -> Json {
+fn json(
+    places: &mut Places,
+    diagnostic: &Diagnostic,
+    then: Option<&Project>,
+    client: &Client,
+) -> Json {
     let package = places.package;
     let file = |id: FileId| -> &SourceFile { package.project().sources().file(id) };
-    let place = |span: Span| range(file(span.file), now(package, span));
+    let place = |span: Span| range(file(span.file), now(package, then, span));
     let mut message = diagnostic.message.clone();
     for note in &diagnostic.notes {
         message.push('\n');
@@ -214,7 +252,139 @@ fn json(places: &mut Places, diagnostic: &Diagnostic, client: &Client) -> Json {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use std::thread;
+
+    use mosaic_check::{LOOK_STACK, Look, first_look, look};
+
     use super::*;
+    use crate::analysis::{Analysis, Early};
+    use crate::documents::Place;
+    use crate::library::Library;
+
+    /// A document of one package, and what the client hears about it.
+    struct Told {
+        packages: Packages,
+        document: Document,
+        published: Published,
+        codes: Vec<String>,
+        version: Option<i64>,
+    }
+
+    impl Told {
+        fn new(text: &str) -> Self {
+            let mut packages = Packages::new(Library::Asked, PathBuf::new());
+            let document = Document {
+                uri: "untitled:a".into(),
+                version: 1,
+                text: text.into(),
+                place: Place::Memory,
+            };
+            packages.open(&document);
+            Self {
+                packages,
+                document,
+                published: Published::default(),
+                codes: Vec::new(),
+                version: None,
+            }
+        }
+
+        fn change(&mut self, text: &str) {
+            self.document.version += 1;
+            self.document.text = text.into();
+            self.packages.change(&self.document);
+        }
+
+        fn package(&mut self) -> &mut Package {
+            self.packages.iter_mut().next().expect("it is open")
+        }
+
+        fn look_first(&mut self) -> bool {
+            let package = self.package();
+            let project = package.snapshot();
+            let file = package.take_changed_file().expect("it has changed");
+            let found = thread::scope(|scope| {
+                let looking = thread::Builder::new().stack_size(LOOK_STACK);
+                let work = || first_look(&project, file, &AtomicBool::new(false));
+                let looking = looking.spawn_scoped(scope, work).expect("a thread");
+                looking.join().expect("it can look")
+            });
+            let early = Early {
+                package: package.number,
+                changes: package.changes,
+                project,
+                file,
+                found: found.expect("nothing stops it"),
+            };
+            let is_news = package.set_early(early);
+            self.hear();
+            is_news
+        }
+
+        fn check(&mut self) {
+            let package = self.package();
+            let project = package.snapshot();
+            let checked = look(&project, &Look::default()).expect("nothing stops it");
+            let checked = Arc::new(checked.checked);
+            package.set_full(package.changes, Arc::new(Analysis { project, checked }));
+            self.hear();
+        }
+
+        fn hear(&mut self) {
+            let number = self.package().number;
+            let documents = HashMap::from([(self.document.uri.clone(), self.document.clone())]);
+            let client = Client::default();
+            let messages = self
+                .published
+                .update(&self.packages, number, &documents, &client);
+            for message in messages {
+                let all = message.get("diagnostics").and_then(Json::as_arr);
+                let all = all.unwrap_or_default().iter();
+                let codes = all.filter_map(|d| d.get("code").and_then(Json::as_str));
+                self.codes = codes.map(str::to_owned).collect();
+                self.codes.sort_unstable();
+                self.version = message.get("version").and_then(Json::as_i64);
+            }
+        }
+    }
+
+    #[test]
+    fn mistakes_are_told_before_everything_is_checked() {
+        let mut told = Told::new("func f() -> int = \"a\"\n");
+        told.check();
+        assert_eq!(told.codes, ["type.mismatch"]);
+        assert_eq!(told.version, Some(1));
+        // The new one is there early, and the old one only once. The version waits for the rest.
+        told.change("// Two\nfunc f() -> int = \"a\"\nconst b = c\n");
+        assert!(told.look_first());
+        assert_eq!(told.codes, ["name.unknown", "type.mismatch"]);
+        assert_eq!(told.version, None);
+        told.check();
+        assert_eq!(told.codes, ["name.unknown", "type.mismatch"]);
+        assert_eq!(told.version, Some(2));
+        // Now it is known that both would be found early, so they go early too.
+        told.change("func f() -> int = 1\nconst d: int = 2147483647 + 1\n");
+        assert!(told.look_first());
+        assert_eq!(told.codes, [""; 0]);
+        // This one needs the whole program, so it also stays until that is checked.
+        told.check();
+        let late = told.codes.clone();
+        assert_eq!(late.len(), 1, "{late:?}");
+        told.change("func f() -> int = 1\nconst d: int = 1\nconst b = c\n");
+        assert!(told.look_first());
+        assert_eq!(told.codes.len(), 2, "{:?}", told.codes);
+        assert!(told.codes.contains(&late[0]), "{:?}", told.codes);
+        told.check();
+        assert_eq!(told.codes, ["name.unknown"]);
+        // What comes too late is no news.
+        told.change("const e = 1\n");
+        told.check();
+        assert!(!told.look_first());
+        assert_eq!(told.codes, [""; 0]);
+    }
 
     #[test]
     fn places_move_with_the_text() {
