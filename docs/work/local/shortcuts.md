@@ -10,14 +10,14 @@ Step 2b of `typing.md`: `command: c` and `commands: list` as arguments of every 
 
 The checker (`body/view/command.rs`) makes these out of the two arguments, so that no runtime knows what a `Command` is:
 
-- a handler for the new event `Shortcut`, a function `(k: Key) -> bool` as `key` has it. It runs the first command that has the key, and says whether there was one. The runtimes ask the views in the order of rule 8 until one says `true`,
+- two handlers. One is for the new event `Shortcut`, a function `(k: Key) -> bool` as `key` has it. It runs the first command that has the key, and says whether there was one. The runtimes ask the views in the order of rule 8 until one says `true`. The other, for `HasShortcut`, only says whether there is one,
 - for `command`, a click that runs it before `on click`, `disabled`, `CommandOff`, which says that the command is the reason, and `CommandKeys`, a text such as `Mod+Alt+S` for assistive technology.
 
 A constant `none` leaves nothing of this behind. Without such a handler, the scene looks whether its list is empty, and a page has no line of it.
 
 | Where | What |
 | --- | --- |
-| `std/core/commands.mos` | `hears`, `clicked`, `is_off`, `spoken`, which the checker calls |
+| `std/core/commands.mos` | `hears`, `has`, `clicked`, `is_off`, `spoken`, which the checker calls |
 | `mosaic_check/src/problems/commands.rs` | the four messages |
 | `mosaic_scene/src/input/command.rs` | who hears a key, and the focus that stays |
 | `mosaic_js/runtime/src/command.js` | the same for pages |
@@ -51,12 +51,22 @@ A constant `none` leaves nothing of this behind. Without such a handler, the sce
 
 ## Done
 
+- `command` and `commands` on every view, with the 12 rules of section 6, in the interpreter, in native programs and on pages. The prover knows the events.
+- `command` of `Button`, `IconButton` (its tooltip shows the keys) and `MenuItem`.
+- The label of a shortcut on a page follows the system of the visitor.
+- The messages, the problem for two commands with the same keys, and the question of `mosaic audit` about keys of one letter (2.1.4), which looks for `command` and `commands` too.
+- Chapters 12 and 13, `language.md`, `typing.md`, the guide, the skill, `mosaic explain`.
+
 ## How it was tested
+
+- `crates/mosaic_interp/tests/library/shortcuts.mos`: 24 tests that every runtime runs. The scene has its own in `tests/input/command.rs`, pages in `runtime/tests/event.page.js`, the checker in `tests/cases/commands.txt`.
+- With the command of run 52577191679 (f63b6b8aa): these 24, `commands.mos` of the corpus, the tests of `buttons`, `dates`, `overlays` and `pickers`, all examples and the 106 programs of the guide.
 
 ## Missing
 
 - A command in a row isn't heard any more once the thing with the focus in that row is gone, because keys without a focus don't begin where it was last. That is in `additions.md`, *What is still missing*.
 - `commands` that a use gives a component whose outermost view has a `command` of its own, which it doesn't take as a property: they are heard while that command is `disabled`, too.
+- The popover behind "Actions" of a table with chosen rows closes on `blur`. So a command outside of it closes it when somebody writes in a field in there, by key too.
 - The prover knows that a command may run while its view is there, but doesn't replay it: it says "it needs the event `shortcut`".
 - `mosaic try` with everything (`explore.rs`) presses the buttons of commands, but not the keys of `commands` that have no button.
 - The runtime of pages looks at the whole document everywhere: `focus.to`, Tab, canvases, and commands too. So those of a program in a shadow root aren't found, and two programs on one page hear each other's. That isn't special to commands, and isn't small.
