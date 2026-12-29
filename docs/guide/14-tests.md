@@ -279,7 +279,7 @@ A view that you have found before is gone after it. Find it again.
 
 ## A program with routes
 
-`render` takes a component, and not the `app`. `Router()` shows the routes, so `render Router()` is the whole program, and `router.push` goes to another place. If the window has more around it, make that a component of its own, and render this one.
+`render` takes a component, and not the `app`. `Router()` shows the routes, so `render Router()` is the whole program, and `router.push` goes to another place. If the window has more around it, make that a component of its own, and render this one. `view.open("shop:/books/7")` is an address that [somebody opens from outside](12-screens.md#opened-from-outside).
 
 ```mosaic
 app Shop {

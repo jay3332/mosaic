@@ -957,7 +957,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 11. **Choosing several rows of a `Tree`** (small): built, `chosen: bind picked`.
 12. **HTTP that lasts** (medium): a `Socket` is built (`std.sockets`). Missing is an answer that comes in parts: `await http.send(request, part: bytes => …)`.
 13. **`InputKind`** (small): built. `username`, `given_name`, `family_name`, `organization`, `street`, `city`, `region`, `postal_code`, `country`, and `card_name`, `card_number`, `card_expiry` and `card_code`.
-14. **Addresses that arrive while a program runs** (small): links and files opened by the system. `desktop.rs` drops them. Signing in needs this first.
+14. **Addresses that arrive while a program runs**: links and files opened by the system. *Being built* on `local/arriving`: see [asks-the-system.md](asks-the-system.md#addresses-and-files-that-the-system-opens).
 15. **Shortcuts that are written once** (medium): built, as [`Shortcut` and `Command`](typing.md#6-commands-and-shortcuts). The menu bar of macOS later.
     **Keys without a focus that begin where it was last** ([19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for)) (small): missing in the scene and on pages. A command in a row isn't heard any more once the thing with the focus in that row is gone, until somebody goes into a row again.
 16. **Saying something that isn't on the screen** (small): built, `window.announce(text)` ([report](../work/local/announce.md)).
