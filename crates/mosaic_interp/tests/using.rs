@@ -252,11 +252,6 @@ test "a component" {
 
     let trap = stop(1);
     let callers: Vec<&str> = trap.callers().map(text).collect();
-    let at = |start: &str| callers.iter().position(|call| call.starts_with(start));
-    let order = [
-        at("half(by)"),
-        at("Half(by: n)"),
-        at("view.find(.button).click()"),
-    ];
-    assert!(order.is_sorted() && order[0].is_some(), "{callers:#?}");
+    // First the call, then the component that it happened in, by its name where it is used.
+    assert_eq!(callers, ["half(by)", "Half"]);
 }
