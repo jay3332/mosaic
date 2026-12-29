@@ -22,11 +22,9 @@ New as well: `bigint.rs` and `rational.rs` are compared with decimal digits on p
 
 ### Not repaired
 
-- **Formulas can still double with each level**, in time and memory, before the first step is counted. Both repairs would change the clauses, and with them proofs and examples, so they need runs of the crates that use them.
-  - `Formula::join` copies the parts of an inner `and` into the outer one, also if it is there twice. `mosaic check` takes 1.9 s and 153 MB for 16 lines like `let v2 = v1 + v1 - x` before a `Percent`, and 0.13 s for 16 lines like `let v2 = v1 + 1 - x`. With 31 lines it was 6 s and 322 MB, so something in the checker limits it. Leaving out a part that is there already (the same address) would do.
-  - `disjuncts` in `engine/encode.rs` writes `!(!(f | a) & !(f | b))` out. Nested 18 times it took 10.6 ms, and twice as long for each level more. A shared part could get a proposition of its own. Not seen in a program.
+- Formulas doubled with each level in `Formula::join` and in `engine/encode.rs`. **Repaired** on `local/chapters-2-3`: a shared part is joined, and becomes clauses, only once.
 - `to_f64` gives infinity for some fractions above 2¹⁰²³ with large denominators, such as (17·10³⁰⁷·3⁵⁰ + 1) / 3⁵⁰. Only numbers that are shown or tried go through it.
-- `"1/2/3"` is read as 3/2 instead of being refused.
+- `"1/2/3"` was read as 3/2. **Repaired** on `local/both-next`.
 
 ### Looked at and found right
 

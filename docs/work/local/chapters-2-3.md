@@ -14,6 +14,8 @@ The draft of `local/attack-2-3-check-rest` of 25 December, on today's state. It 
 - **`mosaic explain syntax.brace_line` and `naming.case`** (57) name everything that they are about.
 - **An import from a file that isn't UTF-8** (58) says nothing any more, because the file has its own error. The same goes for warnings about what isn't used.
 
+- **Conditions that double** in the prover, found by [solver-review](solver-review.md): `let b = a + (y + a)` took the conditions of `a` twice, so each line of this kind doubled them. A part that is there already is left out, in formulas and in clauses. The clauses say the same.
+
 ## How it was tested
 
 Not yet.
