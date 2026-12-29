@@ -1,6 +1,6 @@
 # `Bytes` as a `Uint8Array` on pages, other lists stay arrays
 Status: working
-Updated: DATE
+Updated: 2026-12-29 02:53 UTC
 Paths: crates/mosaic_js, crates/mosaic_fuzz (corpus, make/types.rs), docs/design/cores.md
 
 Step 12 of [cores.md 19](../../design/cores.md#19-order-of-building).
@@ -69,13 +69,16 @@ Scripts: of 33 examples, 14 are the same in every byte. The others contain work 
 
 ## How it was tested
 
-TESTS
+- **All suites of `mosaic_js`**: every one passed, `library` with 10 inputs for each function instead of 40, because of the time. Some tests that need a file by hand are ignored, as before. New: bytes in workers (`case10`), long lists in structs and tuples (`case11`), random changes of bytes against arrays (`value.node.mjs`), bytes computed while building. No golden text has changed.
+- **Corpus**: all programs right with `interp`, `js`, `js-dev`, `js-apart`, `page`, `page-dev`, among them the new `bytes_change.mos` and `page_bytes_change.mos`. The parts for C with the sanitizer can't run under the memory limit of this machine.
+- **Random programs**: 5,000 of `pure` (3,000 before the packing, 2,000 after it) and 1,400 of `ui` (600 and 800). 60 of 100 have a list of `uint8`, before 14 of 150. No difference comes from this work. `pure` has only programs that the checker refuses (`const.stops`, `generic.bound`, `refine.unproved`), so they are mistakes of the generator of programs. In `ui`, pages differ from the interpreter with the seeds 54842, 54913, 54938 and 55102: the same four differ in the same way when `mosaic_fuzz` is built from `joined` without this work.
+- `cargo check --workspace --all-features --tests` and `cargo clippy` for `mosaic_js` and `mosaic_fuzz`: no warnings.
 
 ## Open
 
 - `push` to a state, a field or a parameter takes about 30 to 50 ns for each byte instead of about 10.
 - Loops over `Bytes` with `fold`, sorting and very short ones are slower than before (table).
-- **Found, and not from this:** a development page calculates a `computed` that only an unread `let` of a view uses, and stops if that overflows. The interpreter and finished pages never calculate it. No list of bytes is needed for it (seed 54210 of `ui`, before the last merge):
+- **Found, and not from this:** a development page calculates a `computed` that only an unread `let` of a view uses, and stops if that overflows. The interpreter and finished pages never calculate it. No list of bytes is needed for it (seed 54210 of `ui`, before the last merge; `joined` alone does it too). The seeds 54842, 54913, 54938 and 55102 have not been looked into:
 
   ```mosaic
   computed reed = (int.parse("x") ?? vine.fern()) + straw    // fern() gives 2147483647
