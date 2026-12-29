@@ -2,12 +2,16 @@
 
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::const_intrinsics::{JsonNames, json_name};
+use mosaic_ir::json::{JsonForm, JsonForms};
 use mosaic_ir::{Expr, ExprKind, Ty, TyId};
 
 use super::Body;
 
 /// Two names of a type that are one in JSON: the type, both names, and what they become.
 type Same = (Symbol, [Symbol; 2], String);
+
+/// How many parts of a type are looked at. A type can have others in it without an end.
+const MANY: usize = 1000;
 
 impl Body<'_, '_> {
     /// Two fields, or two cases, that have the same name in JSON can't be told apart when it is read.
@@ -38,7 +42,11 @@ impl Body<'_, '_> {
         let found = match *self.c.kind(ty) {
             Ty::Struct(id, _) => {
                 let of = &self.c.program.structs[id];
-                same_of(of.fields.iter().map(|f| f.name), names).map(|same| (of.name, same))
+                // What a `Rest` is called doesn't stand in JSON.
+                let rest = JsonForms::of(&self.c.program).rest_of(&self.c.program, id);
+                let fields = of.fields.iter().enumerate();
+                let fields = fields.filter(|(i, _)| Some(*i) != rest);
+                same_of(fields.map(|(_, f)| f.name), names).map(|same| (of.name, same))
             }
             Ty::Enum(id, _) => {
                 let of = &self.c.program.enums[id];
@@ -55,6 +63,31 @@ impl Body<'_, '_> {
         }
         let parts = self.c.parts_of(ty);
         parts.into_iter().find_map(|p| self.same_in(p, names, seen))
+    }
+
+    /// A struct has one field at most that gets what the others don't know. Gives `false` if it, or one in it, has two, which is reported.
+    pub(super) fn must_have_one_rest(&mut self, ty: TyId, place: Span) -> bool {
+        let forms = JsonForms::of(&self.c.program);
+        let (mut seen, mut waiting) = (Vec::new(), vec![ty]);
+        while let Some(ty) = waiting.pop() {
+            if seen.contains(&ty) || seen.len() >= MANY {
+                continue;
+            }
+            seen.push(ty);
+            let parts = self.c.parts_of(ty);
+            if let Ty::Struct(id, _) = *self.c.kind(ty) {
+                let is_rest = |ty: TyId| forms.form(self.c.kind(ty)) == JsonForm::Rest;
+                let of = &self.c.program.structs[id];
+                let mut rests = of.fields.iter().zip(&parts).filter(|(_, ty)| is_rest(**ty));
+                if let (Some((a, _)), Some((b, _))) = (rests.next(), rests.next()) {
+                    let problem = two_rests(place, of.name, [a.name, b.name]);
+                    self.report(problem);
+                    return false;
+                }
+            }
+            waiting.extend(parts);
+        }
+        true
     }
 }
 
@@ -78,4 +111,13 @@ fn same_name(span: Span, of: Symbol, [a, b]: [Symbol; 2], name: &str) -> Diagnos
         format!("`{a}` and `{b}` of `{of}` would both be `{name}` in JSON"),
     )
     .note("rename one of them, or leave out `names`")
+}
+
+fn two_rests(span: Span, of: Symbol, [a, b]: [Symbol; 2]) -> Diagnostic {
+    Diagnostic::error(
+        "json.two_rests",
+        span,
+        format!("`{a}` and `{b}` of `{of}` would both get the names that no field has"),
+    )
+    .note("remove one of them, or give it the type `Map<string, json.Json>` to have an object with its name")
 }
