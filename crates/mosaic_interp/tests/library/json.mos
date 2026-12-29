@@ -250,7 +250,98 @@ test "a value of any type becomes one of a type" {
   expect json.Json.of([1, 2]) == .list([.number(1.0), .number(2.0)])
 }
 
+struct Prefs {
+  name: string
+  rest: json.Rest = json.Rest()
+  tag_list: List<string> = []
+  size: int? = none
+}
+
+func again(text: string, names: json.Names = .same) -> string = match json.decode<Prefs>(text, names: names) {
+  case ok(prefs) => json.encode(prefs, names: names)
+  case error(e) => "${e.path}: ${e.message}"
+}
+
+test "what a struct doesn't know is kept" {
+  let text = "{\"b\":null,\"size\":2,\"a\":[1,{\"x\":true}],\"name\":\"n\",\"rest\":{\"y\":1.5},\"2\":\"t\",\"1\":\"\",\"__proto__\":{\"c\":{}}}"
+  var prefs = json.decode<Prefs>(text).or(Prefs("wrong"))
+  expect prefs.rest.values.keys == ["b", "a", "rest", "2", "1", "__proto__"]
+  expect prefs.rest.values["rest"]?.get("y") == .number(1.5)
+  prefs.name = "changed"
+  prefs.size = none
+  expect json.encode(prefs) == "{\"name\":\"changed\",\"tag_list\":[],\"b\":null,\"a\":[1,{\"x\":true}],\"rest\":{\"y\":1.5},\"2\":\"t\",\"1\":\"\",\"__proto__\":{\"c\":{}}}"
+  expect json.decode<Prefs>(json.encode(prefs, pretty: true)) == .ok(prefs)
+  expect json.decode<Prefs>("{\"name\":\"n\"}") == .ok(Prefs("n"))
+  expect json.encode(Prefs("n")) == "{\"name\":\"n\",\"tag_list\":[]}"
+}
+
+test "names of what a struct doesn't know stay" {
+  expect again("{\"name\":\"n\",\"tagList\":[\"a\"],\"tag_list\":1,\"other_one\":2}", names: .camel)
+    == "{\"name\":\"n\",\"tagList\":[\"a\"],\"tag_list\":1,\"other_one\":2}"
+  expect again("{\"name\":\"n\",\"tagList\":[\"a\"],\"Name\":1}") == "{\"name\":\"n\",\"tag_list\":[],\"tagList\":[\"a\"],\"Name\":1}"
+}
+
+test "a field counts, and not what the rest has under its name" {
+  let rest = json.Rest(["name": .null, "size": .number(1.0), "tag_list": .null, "tagList": .null])
+  expect json.encode(Prefs("n", rest: rest)) == "{\"name\":\"n\",\"tag_list\":[],\"tagList\":null}"
+  expect json.encode(Prefs("n", rest: rest), names: .camel) == "{\"name\":\"n\",\"tagList\":[],\"tag_list\":null}"
+}
+
+test "names that are there twice, and mistakes" {
+  expect again("{\"b\":\"\\ud83d\",\"name\":1,\"c\":1,\"b\":2,\"name\":\"n\"}") == "{\"name\":\"n\",\"tag_list\":[],\"b\":2,\"c\":1}"
+  expect again("{\"name\":\"n\",\"b\":[1,{\"c\":\"\\ud83d\"}],\"size\":\"x\"}") == "b.1.c: the text has half of a character in it"
+  expect again("{\"size\":\"x\",\"name\":\"n\",\"b\":\"\\ud83d\"}") == "size: expected a number but found a text"
+  expect again("{\"b\":1}") == "name: there is no \"name\""
+  expect again("[]") == ": expected an object but found a list"
+  expect json.decode<Prefs>("{\"name\":\"n\",\"\\ud83d\":1}").value == none
+}
+
+struct Library { themes: List<Prefs>, rest: json.Rest, first: Map<string, Place>, last: Place? }
+enum Place { case nowhere case kept(json.Rest) case inside(theme: Prefs, rest: json.Rest) }
+struct Around { maybe: json.Rest?, all: List<json.Rest>, only: OnlyRest }
+struct OnlyRest { rest: json.Rest }
+
+test "what a struct doesn't know, in other values" {
+  let text = "{\"themes\":[{\"name\":\"a\",\"tag_list\":[],\"x\":1}],\"first\":{\"k\":{\"kept\":{\"name\":2}},\"l\":\"nowhere\"},\"last\":{\"inside\":{\"theme\":{\"name\":\"b\",\"tag_list\":[],\"rest\":3},\"rest\":{\"y\":4}}},\"z\":{\"themes\":[]}}"
+  let library = json.decode<Library>(text).value
+  expect library?.themes[0].rest.values == ["x": .number(1.0)]
+  expect library?.rest.values.keys == ["z"]
+  expect json.encode(library) == text
+  // Anywhere else than as a field it is an object by itself.
+  let around = "{\"maybe\":{\"a\":1},\"all\":[{},{\"maybe\":null}],\"only\":{\"b\":2}}"
+  expect json.encode(json.decode<Around>(around).value) == around
+  expect json.encode(json.decode<Around>("{\"maybe\":null,\"all\":[],\"only\":{},\"x\":1}").value) == "{\"all\":[],\"only\":{}}"
+  expect json.decode<json.Rest>("{\"b\":1,\"a\":null}") == .ok(json.Rest(["b": .number(1.0), "a": .null]))
+  expect json.encode(json.Rest()) == "{}"
+  expect json.decode<json.Rest>("1").value == none
+}
+
+/// Nobody can see here that `T` is one as well.
+struct Leaf<T> { item: T, rest: json.Rest }
+func paged<T: Codable>(item: T) -> string = json.encode(Leaf(item, json.Rest(["a": .null])))
+
+test "two that get the rest" {
+  expect paged(1) == "{\"item\":1,\"a\":null}"
+  expect paged(json.Rest(["b": .null, "rest": .null])) == "{\"rest\":{\"a\":null},\"b\":null}"
+}
+
+test "numbers of the rest are floats" {
+  expect again("{\"name\":\"n\",\"a\":9007199254740993,\"b\":1.0,\"c\":1e3,\"d\":0.1234567890123456789,\"e\":1e400}")
+    == "{\"name\":\"n\",\"tag_list\":[],\"a\":9007199254740992,\"b\":1,\"c\":1000,\"d\":0.12345678901234568,\"e\":null}"
+}
+
 // These are compared for many arguments, by the tests of the generators.
+/// What a struct doesn't know: names in any order and more than once, with values that are right or wrong.
+struct Kept { some_words: string = "-", rest: json.Rest, line_2: int?, more: List<Kept> = [] }
+func kept_json(k: Kept, pretty: bool, names: json.Names) -> string = json.encode(k, pretty: pretty, names: names)
+func kept_back(picks: List<(int, int)>, other: string, value: json.Json, names: json.Names) -> string {
+  let keys = ["some_words", "someWords", "line_2", "line2", "more", "rest", "__proto__", "2", "1", other]
+  let values = ["\"a\"", "1", "null", "\"\\ud83d\"", "[{\"rest\":{},\"2\":2,\"1\":1}]", "{\"x\":[null]}", json.encode(value)]
+  let entries = picks.map(p => json.encode(keys[p.0.modulo(keys.count)]) + ":" + values[p.1.modulo(values.count)])
+  let text = "{" + entries.join(",") + "}"
+  return match json.decode<Kept>(text, names: names) { case ok(x) => json.encode(x, names: names), case error(e) => "${e.path}: ${e.message}" }
+}
+func rest_back(rests: List<json.Rest>, one: json.Rest?) -> bool = json.decode<(List<json.Rest>, json.Rest?)>(json.encode((rests, one))) == .ok((rests, one))
 func any_json(all: List<json.Json>) -> string = json.encode(all)
 func any_back(all: List<json.Json>) -> string = match json.decode<json.Json>(json.encode(all)) { case ok(x) => json.encode(x), case error(e) => "${e.message} ${e.path}" }
 func any_text(s: string) -> string = match json.decode<List<json.Json?>>("[$s, {\"a\": $s}, null]") { case ok(x) => json.encode(x), case error(e) => "wrong ${e.path}" }

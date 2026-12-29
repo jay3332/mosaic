@@ -355,6 +355,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("import", "module include require"),
     ("int.money", "currency price"),
+    (
+        "json.Rest",
+        "unknown extra other additional fields properties keep preserve passthrough flatten extensiondata",
+    ),
     ("json.decode", "parse deserialize read fetchjson"),
     ("json.encode", "stringify serialize write"),
     ("lambda", "closure arrow anonymous function"),
