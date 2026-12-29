@@ -399,7 +399,7 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
         }
         ProblemKind::Shortcut => {
             let item = sight.tree.get(sight.scene.nodes.id(sight.all[found.at].ix));
-            let keys = item.map_or("the same keys", |item| &item.keys);
+            let keys = item.map_or("the same keys", |item| &*item.keys);
             write!(
                 out,
                 "{other} and {me} both have {keys} here, and the one that comes first counts. Give one of them other keys."

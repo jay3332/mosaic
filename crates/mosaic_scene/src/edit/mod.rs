@@ -282,6 +282,11 @@ pub(crate) fn focused(scene: &mut Scene, ix: u32, on: bool) {
     caret::focused(scene, ix, on);
 }
 
+/// Ends what an input method composes in a `TextInput`, which keeps the focus.
+pub(crate) fn settle(scene: &mut Scene, ix: u32) {
+    change::settle(scene, ix);
+}
+
 // What frames call.
 
 /// The start of a frame.

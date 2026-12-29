@@ -137,10 +137,8 @@ impl Scene {
         if !innermost.is_some_and(|ix| self.has_command(ix)) {
             return false;
         }
-        if !self.input.focus.away {
-            // What is being composed is done, as if the focus had moved.
-            edit::focused(self, field, true);
-        }
+        // What is being composed is done, as if the focus had moved.
+        edit::settle(self, field);
         true
     }
 }
