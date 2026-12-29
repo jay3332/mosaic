@@ -7,8 +7,8 @@
 use mosaic_abi::{EventId, PropId};
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    CellKind, Code, Expr, ExprKind, FuncId, Handler, HandlerEvent, Pattern, PatternVar, Stmt,
-    StmtKind, Ty, TyId, TypeTable, UnaryOp,
+    CellKind, Code, Conversion, Expr, ExprKind, FuncId, Handler, HandlerEvent, Pattern, PatternVar,
+    Stmt, StmtKind, Ty, TyId, TypeTable, UnaryOp,
 };
 use mosaic_syntax::ast::Ident;
 
@@ -149,8 +149,11 @@ impl<'a> Body<'_, 'a> {
         let given = call.own.iter().find(|value| value.name == COMMAND);
         let value = given.and_then(|given| own.iter().find(|own| own.prop == given.prop));
         let can_be_none = value.is_some_and(|own| {
-            let kind = &own.value.expr.kind;
-            !matches!(kind, ExprKind::Some(_) | ExprKind::Error)
+            // A command that is there has become an optional.
+            !matches!(
+                own.value.expr.kind,
+                ExprKind::Some(_) | ExprKind::Convert(Conversion::Wrap, _) | ExprKind::Error
+            )
         });
         let mut events = call.sig.events.iter();
         let is_wanted =

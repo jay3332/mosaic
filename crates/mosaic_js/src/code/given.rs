@@ -16,8 +16,8 @@ use std::collections::{HashMap, HashSet};
 use mosaic_base::Idx;
 use mosaic_ir::visit::{Visitor, VisitorMut, each_expr, read, write};
 use mosaic_ir::{
-    Arm, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Expr, ExprKind, Local, Pattern,
-    PatternVar, Program, Prop, Ty, TyId,
+    Arm, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Conversion, Expr, ExprKind,
+    Local, Pattern, PatternVar, Program, Prop, Ty, TyId,
 };
 
 use super::calls::Calls;
@@ -76,9 +76,14 @@ fn may_follow(prop: &Prop) -> bool {
     default.is_some_and(|code| reads_cells(code) && !has_views(code))
 }
 
-/// Whether a default is more than a value that is always the same.
+/// Whether a default is more than a value that is always the same, or something to show, which has a style.
 fn is_code(prop: &Prop) -> bool {
-    may_follow(prop) || prop.default.as_ref().is_some_and(has_views)
+    let default = prop.default.as_ref();
+    may_follow(prop) || default.is_some_and(|code| has_views(code) || is_text_view(code))
+}
+
+fn is_text_view(code: &Code) -> bool {
+    matches!(code.expr.kind, ExprKind::Convert(Conversion::TextView, _))
 }
 
 /// Which properties of which components have such a default, and are left out somewhere.
