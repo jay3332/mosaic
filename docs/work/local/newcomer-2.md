@@ -1,6 +1,6 @@
 # Somebody new, the second time
 Status: working
-Updated: 2026-12-29 05:35 UTC
+Updated: 2026-12-29 16:40 UTC
 Paths: the report, docs/guide, crates/mosaic_check/src, crates/mosaic_tools/src, crates/mosaic_locale/src/number.rs, std/ui/{buttons,charts,fields}.mos, std/core/numbers.mos, crates/mosaic_js/runtime/src/locale.js, crates/mosaic_interp/src/tools/action.rs
 
 ## Done
@@ -29,7 +29,9 @@ What a newcomer meets, first what most of them do and what costs the most time:
 | 17 | `TestClock(at: Date(…))` didn't name `.start()` | A fix (likely) |
 
 ## How it was tested
-Nothing yet by a run.
+- Try 52475000909 for ed80c23c8, with `mosaic_check mosaic_tools mosaic_locale mosaic_interp mosaic_js`: the tests of the library, `mosaic_locale` with its comparison of pages, and clippy pass. Three failures were from here and are repaired: two cases of the checker whose fix led to another error, and a test without a `Column`. Five others were in the branches before.
+- The next one, 52565831318 for 961d6db2f, is on its way, also with `mosaic_cli`.
+- The changed chapters with `docs/guide/check.py`, and the changed files of the library as copies with the command of 29 December, also as pictures at 1x and 2x.
 
 ## Questions
 None.
