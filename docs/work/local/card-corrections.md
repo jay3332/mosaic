@@ -1,0 +1,18 @@
+# Corrections for graphics cards from 25 December
+Status: working
+Updated: 2026-12-29 22:02 UTC
+Paths: `crates/mosaic_compute`, `crates/mosaic_shader`, `crates/mosaic_spirv`
+
+What [`joins.patch`](../unfinished/joins.patch) and `nvidia-rounds` had when the work stopped, on the state of today:
+
+- **Nobody pays twice for opening a card.** Once it is open, the next kernel only counts what it takes to prepare it, also if the card couldn't do what it was opened for.
+- **GLSL for pictures that becomes SPIR-V hides factors as WGSL does**, because one compiler for Vulkan mixes up values in short branches.
+- The tests ask each driver whether it keeps numbers below 2^-126 and rounds as it says, and know which versions of Mesa's software lose signs of zero.
+- A component's default that reads a picture is an error where the default is used: the checker did that already, and has the case now.
+- The tests of kernels don't ask where a run was too long, because that isn't noted.
+
+## Decided
+For HLSL the tests still expect that numbers near zero can become 0: what dxc makes for Vulkan never asks to keep them, whatever the driver can do.
+
+## How it was tested
+Not yet.

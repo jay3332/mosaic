@@ -70,8 +70,10 @@ impl Kernels {
             );
             let before = judge.problems.len();
             for (item, found) in found.chunks(kernel.words()).enumerate() {
-                if let End::Stop(code, span) = &case.expected[item] {
+                let expected = &case.expected[item];
+                if is_stop(expected) {
                     let stop = kernel.stop(found[0]);
+<<<<<<< HEAD
                     let found = stop.as_ref().map(|stop| (stop.reason.name(), stop.span));
                     let expected = if *code == Stop::TooLong.name() && *span == Span::default() {
                         // The interpreter goes on, so only the kernel knows the loop.
@@ -84,6 +86,11 @@ impl Kernels {
                         "{}, item {item}: {found:?} and not {code} at {span:?}",
                         case.name
                     );
+=======
+                    let is_right = expected.stops_like(stop.as_ref());
+                    let name = &case.name;
+                    assert!(is_right, "{name}, item {item}: {stop:?}, not {expected:?}");
+>>>>>>> origin/local/nvidia-rounds
                     judge.stops += 1;
                 } else {
                     judge.compare_words(case, &[item], &kernel.result, found);
