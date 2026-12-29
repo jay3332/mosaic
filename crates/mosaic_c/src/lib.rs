@@ -60,6 +60,8 @@ pub struct Output {
     pub card: Option<whole::Card>,
     /// Whether it has works that run on other threads, if the compiler can do that.
     pub threads: bool,
+    /// Whether it has kernels that a graphics card can compute, and needs the part of the library for that.
+    pub kernels: bool,
 }
 
 /// What other programs need of a library.

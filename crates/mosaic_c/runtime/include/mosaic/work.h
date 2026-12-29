@@ -81,6 +81,8 @@ mos_list *mos_in_pieces(mos_pieces *p, int64_t first, int64_t last, mos_fn *give
 // takes long. `p` only remembers the time.
 typedef void mos_run_part(const void *cx, uint32_t from, uint32_t count);
 void mos_run_apart(mos_pieces *p, mos_run_part *part, const void *cx, uint32_t count);
+// Whether this thread does a work, and not a turn.
+bool mos_is_apart(void);
 
 // `sorted_with` in a work: like `mos_list_sort`, on several threads if it takes long. `mark` marks the items, or is null if they need none. Sorting must do
 // nothing but give the order. If it stops, it does so where `mos_list_sort` would.

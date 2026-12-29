@@ -68,6 +68,8 @@ void mos_say(mos_str line) {
   else mos_print(line);
 }
 
+bool mos_is_apart(void) { return prints; }
+
 static MOS_PER_THREAD struct to_mark {
   const void *block;
   void (*inside)(const void *block);

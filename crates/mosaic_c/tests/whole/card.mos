@@ -1,0 +1,68 @@
+// Kernels with `impl gpu` in works. What this prints is the same wherever they are computed.
+enum Kind { dark, usual, light }
+struct Pixel { red: uint8, green: uint8, blue: uint8, is_seen: bool }
+struct Tone { light: float32, kind: Kind, was: (int, uint32) }
+
+kernel mixed(n: int, seed: int) -> int {
+  reference = {
+    var x = n ^ seed
+    for _ in 0..<200 {
+      x = x ^ (x << 13)
+      x = x ^ (x >> 17)
+      x = x ^ (x << 5)
+    }
+    return x
+  }
+  impl gpu
+}
+
+kernel light(pixel: Pixel) -> uint8 {
+  reference = if pixel.is_seen { uint8.clamped((int(pixel.red) * 77 + int(pixel.green) * 151 + int(pixel.blue) * 28) >> 8) } else { 7 }
+  impl gpu
+}
+
+kernel tone(value: uint8, by: float32) -> Tone {
+  reference = {
+    let light = float32(value) * by / 255.0
+    return Tone(light, if light < 0.25 { .dark } else if light < 0.75 { .usual } else { .light }, (int(value) - 300, uint32(value)))
+  }
+  impl gpu
+  verify sampled(1000) within 2
+}
+
+kernel around(at: int, field: List<int16>) -> int {
+  reference = int(field[at]) + int(field[(at + 1) % field.count])
+  impl gpu
+}
+
+kernel share(a: int, b: int) -> int {
+  reference = a / b
+  impl gpu
+}
+
+func sum(xs: List<int>) -> int {
+  var all = 0
+  for x in xs { all = (all ^ x) % 1000003 * 31 % 1000003 }
+  return all
+}
+
+func work(rounds: int) -> string {
+  let places = (0..<50000).to_list()
+  var numbers = places
+  for round in 0..<rounds { numbers = mixed.over(numbers, round) }
+  let pixels = places.map(n => Pixel(uint8(n % 256), uint8(n / 7 % 256), uint8(n / 3 % 256), n % 5 != 0))
+  let lights = light.over(pixels)
+  let tones = tone.over(lights, 0.9)
+  let dark = tones.filter(t => t.kind == .dark).count
+  let bright = tones.filter(t => t.kind == .light).count
+  let was = sum(tones.map(t => t.was.0 + int(t.was.1)))
+  let near = (tones[40001].light * 1000.0).round()
+  let field = places.map(n => int16(n % 20000 - 10000))
+  let shares = share.over(places, places.map(n => n % 9 - 12))
+  return "${sum(numbers)} ${sum(lights.map(l => int(l)))} ${dark} ${bright} ${was} ${near} ${sum(around.over(places, field))} ${sum(shares)}"
+}
+
+func main() {
+  print(await in_background(() => work(4)))
+  print(await in_background(() => share.over([7, 8, 9], [1, 0, 2]).count))
+}
