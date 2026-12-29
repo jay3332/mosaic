@@ -194,10 +194,7 @@ export component Main {
     // What is in the editor would be lost behind another document.
     if session.draft != none { return }
     focus.to("keys")
-    if let .file(file) = items.first { await take_file(file) }
-  }
-
-  async func take_file(file: File) {
+    let .file(file) = items.first else { return }
     session.is_asking = false
     match await files.read(file.path) {
       case ok(text) => session.show(Document("", name: file.name), text)
@@ -302,7 +299,7 @@ export component Main {
             on read_guide => read_guide(),
             on choose_file {
               let chosen = await files.choose(types: ["md", "markdown", "mdown", "mkdn", "mkd"])
-              if let file = chosen.first { await take_file(file) }
+              await take(chosen.map(file => DropItem.file(file)))
             },
           )
         }
