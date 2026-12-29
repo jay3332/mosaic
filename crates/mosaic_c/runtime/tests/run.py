@@ -21,7 +21,7 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parent
 RUNTIME = TESTS.parent
 ROOT = RUNTIME.parents[2]
-UNITS = ["numbers", "text", "json", "ownership", "keyed", "tasks", "views", "circles", "roots", "edges", "turns", "flow", "places", "threads", "foreign"]
+UNITS = ["numbers", "text", "json", "ownership", "keyed", "tasks", "views", "circles", "roots", "edges", "turns", "flow", "places", "threads", "works", "foreign"]
 CASES = ["order", "stops"]  # one process for each case
 EXAMPLES = ["hello", "counter", "rows", "todo", "compute"]
 STRICT = ["-std=c11", "-Wall", "-Wextra", "-Werror", "-ffp-contract=off"]

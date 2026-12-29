@@ -83,3 +83,25 @@ async func case4() needs { } {
   print("${open_stores()}")
   print("${take(store)} never")
 }
+
+// Left in the middle: what it has opened is closed, once each, and pages before their store.
+async func case6() needs { } {
+  let store = open_store(0)
+  let n = await in_background(() => {
+    var mine = [store]
+    var page = open_page(store)
+    var sum = 0
+    while sum >= 0 {
+      let other = open_store(5)
+      mine.push(other)
+      page = open_page(other)
+      if mine.count > 9 { mine = [store] }
+      sum = (sum + slow_take(other)) % 100
+      if sum == 100 { close_page(page) }
+    }
+    return sum
+  })
+  print("$n never")
+}
+
+func case7() needs { } { print("${open_stores()}") }

@@ -39,7 +39,7 @@ The way in for 1.2 million rows (3.6 million blocks) takes 29 ms of the window's
 
 ## To do
 
-- Leaving a work that runs and that nobody waits for: today it goes on to its end and its result is thrown away. When it stops after it was cancelled, what it had made isn't freed.
+- Done in [leave-works.md](leave-works.md): leaving a work that runs and that nobody waits for.
 - Works with functions of Rust, functions for C, and images; pieces of `map`, `filter` and `sorted`; workers on the web.
 - The window gives a very large value back in one go, not in pieces.
 - When the program ends, it doesn't wait for works that run.

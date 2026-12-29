@@ -35,7 +35,7 @@ pub(super) fn carried(program: &Program, is_library: &dyn Fn(Span) -> bool) -> V
     }
     all.spread_carry();
     all.lonely_grips();
-    all.without_partner();
+    all.without_partner(is_library);
     all.plain();
     all.copies();
     let mut found = all.found;
@@ -282,13 +282,15 @@ impl All<'_> {
         self.program.app.is_none() && self.program.comps[comp].exported
     }
 
-    fn without_partner(&mut self) {
+    fn without_partner(&mut self, is_library: &dyn Fn(Span) -> bool) {
         let program = self.program;
         let taken: Vec<TyId> = self.drops.iter().map(|target| target.item).collect();
         let carried: Vec<TyId> = self.carries.iter().map(|carry| carry.ty).collect();
-        let names = |types: &[TyId]| {
+        // The library carries types of its own, which nobody else can name.
+        let names = |types: &mut dyn Iterator<Item = (Span, TyId)>| {
             let mut names: Vec<String> = Vec::new();
-            for name in types.iter().map(|ty| print::ty(program, *ty)) {
+            for (_, ty) in types.filter(|(span, _)| !is_library(*span)) {
+                let name = print::ty(program, ty);
                 if !names.contains(&name) {
                     names.push(name);
                 }
@@ -306,7 +308,7 @@ impl All<'_> {
             let shown = print::ty(program, carry.ty);
             let message = format!("nothing in the program takes a `{shown}`");
             let mut problem = Diagnostic::warning("carry.nowhere", carry.span, message);
-            problem = match names(&taken) {
+            problem = match names(&mut self.drops.iter().map(|to| (to.handler.span, to.item))) {
                 taken if taken.is_empty() => problem.note(format!(
                     "a view takes it with `on drop(item: {shown}) => …`"
                 )),
@@ -327,7 +329,7 @@ impl All<'_> {
             let shown = print::ty(program, target.item);
             let message = format!("nothing in the program carries a `{shown}`");
             let mut problem = Diagnostic::warning("drop.nothing", at, message);
-            problem = match names(&carried) {
+            problem = match names(&mut self.carries.iter().map(|carry| (carry.span, carry.ty))) {
                 carried if carried.is_empty() => {
                     problem.note(format!("a view with `carry: …` brings a `{shown}`"))
                 }
