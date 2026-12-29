@@ -555,6 +555,8 @@ named_enum! {
         Decrement = "decrement",
         /// A key that a handler of the view has used was let go, or doesn't go to the view any longer.
         KeyUp = "key_up",
+        /// A finger pulls a scroll beyond its start, or lets go of it there.
+        Pull = "pull",
     }
 }
 

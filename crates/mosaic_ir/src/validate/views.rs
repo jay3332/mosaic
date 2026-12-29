@@ -692,6 +692,7 @@ impl<'a> Validator<'a> {
             EventId::Key | EventId::KeyUp => named("Key"),
             EventId::Resize => named("Size"),
             EventId::Scroll => named("ScrollPosition"),
+            EventId::Pull => named("Pull"),
             EventId::Change => params == [TypeTable::STR],
             EventId::Drop => {
                 let types = &self.program.types;

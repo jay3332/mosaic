@@ -127,6 +127,9 @@ export extend Found {
   intrinsic func drop(items: List<DropItem>)
   /// Turns the wheel over it. More than `0px` in `y` is down.
   intrinsic func scroll(by: Point)
+  /// Puts a finger on it, moves it down by this distance, or up if it is below `0px`, and lets go. A `Scroll` with `on pull` that is at its start tells how
+  /// far it is pulled. That is less than the finger moves.
+  intrinsic func pull(by: px)
   /// The view with this role inside of this one, and with this label unless it is left out: the button of a dialog when the page behind it has
   /// one with the same name. Fails the test when there is none, or more than one.
   intrinsic func find(role: Role, label: string = "") -> Found
