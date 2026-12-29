@@ -2,11 +2,11 @@
 
 Status: working
 
-Updated: 2026-12-29 05:38 UTC
+Updated: 2026-12-29 06:42 UTC
 
 Paths: `std/core/{services,input,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_rt/src/services/{disk,files,watch}.rs`, `crates/mosaic_js/runtime/src/files.js`, `crates/mosaic_interp/src/platform`, `crates/mosaic_tools/src/run/system`, and all who use `DropItem.file`
 
-Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 30.
+Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, and 33 is for `local/http-bodies`.
 
 ## Done
 
