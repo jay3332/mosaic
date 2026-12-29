@@ -102,6 +102,14 @@ export struct Wheel {
   modifiers: Modifiers = Modifiers()
 }
 
+/// A finger pulls a `Scroll` down beyond its start.
+export struct Pull {
+  /// How far the content has moved. The further it is, the less it follows the finger. `0px` when the finger has brought it back.
+  distance: px
+  /// The finger has just let go. The content goes back by itself, and nothing more is told about it.
+  let_go: bool = false
+}
+
 /// Keys that don't type a character. `.f1` to `.f12` are those at the top, of which the system may keep some. (abi)
 export enum NamedKey {
   /// The key types `Key.text`.

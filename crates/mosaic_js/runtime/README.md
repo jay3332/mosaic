@@ -470,6 +470,7 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `wheel` | `onWheel(n0, w => …)` | the `Wheel` |
 | `drop` | `onDrop(n0, items => …)` | |
 | `change` of a `Scroll` | `onScroll(n0, p => …)` | the `ScrollPosition` |
+| `pull` of a `Scroll` | `onPull(n0, p => …)` | the `Pull` |
 | `resize`, `appear`, `disappear` | `watchSize`, `mount`, `gone` | |
 
 If only a part of `Pointer` is used, take that part: `placeOf(e, n0)`, `e.shiftKey`.
