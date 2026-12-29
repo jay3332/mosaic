@@ -49,10 +49,12 @@ fn main() {
             .std("c11")
             .opt_level(2)
             .debug(false)
+            .pic(false)
             .include(runtime.join("include"))
             .include(runtime.join("src"))
             .cargo_metadata(false);
         for flag in [
+            "-fPIE",
             "-ffp-contract=off",
             "-fno-math-errno",
             "-fno-trapping-math",

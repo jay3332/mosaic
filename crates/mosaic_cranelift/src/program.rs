@@ -249,7 +249,9 @@ fn link_in(
         .arg(put("program.o", object)?)
         .arg(put("core.a", CORE)?)
         .arg(library)
-        .arg("--as-needed");
+        .arg("--as-needed")
+        // `__tls_get_addr`, for what `library` keeps for each thread.
+        .arg(LOADER);
     for (name, is_needed) in LIBRARIES {
         let mut paths = FOLDERS.iter().map(|folder| Path::new(folder).join(name));
         match paths.find(|path| path.is_file()) {
