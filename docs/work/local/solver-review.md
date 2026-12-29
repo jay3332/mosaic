@@ -1,14 +1,14 @@
 # Review of the solver and of the ranges beside it
 
 Status: ready
-Updated: 2026-12-29 19:17 UTC
+Updated: 2026-12-29 19:18 UTC
 Paths: this report, `crates/mosaic_solver`, `std/core/numbers.mos`, `spec/src/chapters/04-types.typ`, `crates/mosaic_check/tests/cases/refine.txt`, `crates/mosaic_interp/tests/library/numbers.mos`, `crates/mosaic_fuzz/corpus/abs_of_minus_zero.mos`
 
 ## Done
 
 Read completely: `rational`, `bigint`, `verify`, `model`, `proof`, `formula`, `term`, `near`, `delta`, `literal`, `index`, `vars`, `solver`, `simplex` and all of `engine`. Of the callers: `refine/answer.rs`, `question.rs` and `encode.rs` in `mosaic_check`, and the places in `mosaic_prove` that look at an `Outcome`.
 
-**No way was found in which `mosaic_check` or `mosaic_prove` get "proven" for something that is wrong.** One was found for a caller that builds formulas by hand, which neither does.
+**No way was found in which the solver tells `mosaic_check` or `mosaic_prove` "proven" for something that doesn't follow from what they give it.** One was found for a caller that builds formulas by hand, which neither does. Two places where `mosaic_check` gives it a fact that no longer holds are under *Facts that are out of date*.
 
 ### Repaired, each with a test that failed before
 
@@ -60,13 +60,22 @@ If a proof is wrong, the answer becomes *unknown*, and the value is refused. `in
 
 Read completely: `interval`, `constant`, `term`, `facts`, `part`, `look`, `question` and `encode` in `refine`, and `terms`, `changes`, `order` and `proof` in `body`.
 
-**Nothing wrong was found in `interval.rs` itself, nor a fact that is out of date.** One mistake was beside it:
+**Nothing wrong was found in `interval.rs` itself.** One mistake was beside it, and two in the facts, which this review missed at first (below):
 
 | Place | Input | Wrong result |
 | --- | --- | --- |
 | `std/core/numbers.mos`, `px.abs` | `func f() -> Up = 1px / (-0px).abs()` with `type Up = float where self > 0.0` | Accepted, and `f()` is `-Infinity`. The checker computes with 0px, as `float.abs()` gives it, and the library gave -0px |
 
 Repaired in the library, with the same form as in `float.abs()`. `px` is the only unit with an `abs` of its own. The rules of the optimizer keep the sign of zero (`x - 0.0` becomes `x`, `x + 0.0` doesn't), and equal branches are compared by their bits. Tests: "the distance from zero has no sign" in the library, "the distance of -0 from zero" in `refine.txt`, and `abs_of_minus_zero.mos` for the three runtimes.
+
+### Facts that are out of date
+
+Found later, while `local/list-counts` was read. Both are older than that branch: the program from before it accepts them, and gives the wrong values. They are repaired on `local/list-counts`, which hasn't been compiled yet, and not here.
+
+| Place | Input | Wrong result |
+| --- | --- | --- |
+| `body/order.rs`, `prove_again` | `last_of(if n == 1 { same(n) } else { return 0 }, if b { less(&n); 1 } else { 2 }, is_one(n))` | The second argument is checked last and changes `n`. The third was compared with what was known before all arguments, so `n == 1` from the first one stayed, and `is_one` gets 7 as a `type One = int where self == 1` |
+| `body/proof.rs`, `going_through` | `for (i, _) in List.filled(n, less(&n)).enumerated()` | The limit for `i` was read from the `n` after the call. With 3 items and `n == 1` afterwards, 2 is accepted as a `type Zero = int where self == 0` |
 
 ### Stops in conditions
 
@@ -90,6 +99,8 @@ func start(xs: List<int>) -> Start { if xs.count == 0 { return xs }; return [1] 
 - Run 52436911827 of Try (`c1c9e38b`), with the tests and without the repairs: the three tests failed, and the comparisons with paper passed.
 - Run 52440325890 (`129109f1`), with the repairs: all tests of `mosaic_solver` passed but `steps_can_be_without_a_limit`. That one asked `prove_near` for a proof from a fact about a newer variable, which it doesn't look at on purpose, whatever the limit is. The test declares them in the other order now, and compares with an ordinary limit. `clippy` stopped at another crate.
 - The new test of the library fails with the program from before the repair. With the new form of `abs` in a program of its own, the interpreter gives what the file in the corpus says, and the JavaScript that is built for it has the branch for 0.
+- Run 52445323191 on `local/newcomer` (`3f9a4f95`), with all of this and with the check of proofs: all tests of `mosaic_solver`, `mosaic_check` and `mosaic_fuzz`, format and `clippy`.
+- Not yet: `mosaic_interp`, `mosaic_c` and `mosaic_js` with the new `px.abs()`. Two runs are in the queue.
 - *Whole* 52589357239 on b0ad8b5a3 passes in 14 of 15 parts. The failure in the last one, `case20` of `workers.rs`, was there before.
 
 ## Questions
@@ -98,4 +109,5 @@ None.
 
 ## For others
 
+- `local/list-counts` has the repairs of the two facts that are out of date, with a case for each. Until it is joined, `local/newcomer` accepts both programs.
 - `mosaic_check`: the programs that double (above).
