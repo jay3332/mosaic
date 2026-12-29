@@ -303,7 +303,7 @@ impl System {
     /// A pipe that somebody has given to a program of the command line, as in `tool <(sort a.txt)`. Only its paths begin where somebody is.
     fn given_pipe(&self, path: &str) -> Option<PathBuf> {
         let is_line = self.is_for_others();
-        files::pipe(&self.files_in, path).filter(|_| is_line)
+        is_line.then(|| files::pipe(&self.files_in, path)).flatten()
     }
 
     fn wait_for_file(&self, id: OperationId, path: &str, given: Option<(u64, Option<f64>)>) {
