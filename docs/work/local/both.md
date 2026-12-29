@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 00:48 UTC
+Updated: 2026-12-29 01:16 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -30,7 +30,7 @@ Found and corrected while joining:
 - `Plain` is only in programs that use it.
 - Generic structs with an enum or a struct as an argument counted as types with a fixed size in bytes: `size<Two<Kind, string>>()` was accepted, and stopped the compiler later (*Whole* 52388130871, `nothing_makes_it_fail`).
 - What is known about a state ends only at calls that can change it. It lasts through an assignment to another state, also for `computed` values that aren't made of it. Entries of maps, states of services and `forall`s count as the same value when they are read again. The first version of this had a hole, which random programs found the same day.
-- **Five more holes in what the checker knows about values**, found by somebody who read it with fresh eyes. They are in `joined` too, and repaired on `local/profile`, tested on GitHub but for the last correction of (4) (Try 52410324197): (1) a function value that reads a state, handed to a function or in a struct, gave "the same value" after the state had changed; (2) a component's function that calls one with `needs` under another name (`let act = zap; act()`) counted as one that only reads; (3) a parameter of a function that gives a `View` counted as never changing, also after an `await`; (4) a foreign function that is given an existing function didn't end what is known about states; (5) a component's function that asks a foreign one counted as the same value each time. The first three gave a wrong value in a running program. A second reader went through the solver and the rest: 20,817 accepted random functions with arithmetic gave no wrong value against a model in Python, and nothing was found there.
+- **Five more holes in what the checker knows about values**, found by somebody who read it with fresh eyes. They are in `joined` too, and repaired on `local/profile`, tested on GitHub (Try 52420142536): (1) a function value that reads a state, handed to a function or in a struct, gave "the same value" after the state had changed; (2) a component's function that calls one with `needs` under another name (`let act = zap; act()`) counted as one that only reads; (3) a parameter of a function that gives a `View` counted as never changing, also after an `await`; (4) a foreign function that is given an existing function didn't end what is known about states; (5) a component's function that asks a foreign one counted as the same value each time. The first three gave a wrong value in a running program. A second reader went through the solver and the rest: 20,817 accepted random functions with arithmetic gave no wrong value against a model in Python, and nothing was found there.
 - A message says that a loop can change something, so that what was known before it holds only in its first round. Before, it said so only for changes that the text of the loop doesn't show.
 
 ## How it was tested
