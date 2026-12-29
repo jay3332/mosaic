@@ -36,6 +36,7 @@ SETS = [
     ["webp", "runtime"],
     ["gif", "runtime"],
     ["svg", "runtime"],
+    ["kernels"],
     ["desktop"],
     ["desktop", "x11"],
     ["desktop", "wayland"],

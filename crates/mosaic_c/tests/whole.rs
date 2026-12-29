@@ -279,6 +279,7 @@ fn only_what_is_used() {
     let of_core = [
         "chunk_size",
         "everywhere",
+        "held",
         "maybe_most",
         "mos_turn",
         "nowhere",
