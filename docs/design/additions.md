@@ -958,7 +958,8 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 12. **HTTP that lasts** (medium): `await http.send(request, part: bytes => …)`. A socket is an instance of a service, `provide socket = Socket(url) { … }`, with `send`, `next` and `connected`. No handles in states.
 13. **`InputKind`** (small): built. `username`, `given_name`, `family_name`, `organization`, `street`, `city`, `region`, `postal_code`, `country`, and `card_name`, `card_number`, `card_expiry` and `card_code`.
 14. **Addresses that arrive while a program runs** (small): links and files opened by the system. `desktop.rs` drops them. Signing in needs this first.
-15. **Shortcuts that are written once** (medium): `Keys("n")` as a value that shows itself for the system, and one `Command` for menu, palette, tooltip and key. The menu bar of macOS later.
+15. **Shortcuts that are written once** (medium): built, as [`Shortcut` and `Command`](typing.md#6-commands-and-shortcuts). The menu bar of macOS later.
+    **Keys without a focus that begin where it was last** ([19](#19-what-the-web-site-and-a-second-look-at-the-library-asked-for)) (small): missing in the scene and on pages. A command in a row isn't heard any more once the thing with the focus in that row is gone, until somebody goes into a row again.
 16. **Saying something that isn't on the screen** (small): one function that reads a text to a screen reader. `stack` has a line of 0px height for it.
 17. **Full screen, and keeping the screen awake** (small): `window.set_full_screen`, `window.keep_awake`.
 18. **Marks in text** (medium): `background` for a `Span`, and colored parts in a `TextInput` that don't change widths, for code, links and spelling. A colored copy behind a `<textarea>` breaks lines elsewhere (tried).

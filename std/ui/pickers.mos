@@ -200,7 +200,7 @@ component Entries<T: Equatable> {
       } else if k.is(.space) || k.is(.enter) && start != none {
         // In a list that is always open, Enter is a press. A space isn't, because it can be a part of a name that somebody types.
         if let item = items.get(at) { choose(item) }
-      } else if k.is(.character) {
+      } else if k.is(.character) && k.types(k.text) {
         let now = clock.now()
         typed = if now - typed_at < 1s { "$typed${k.text.lower()}" } else { k.text.lower() }
         typed_at = now
@@ -362,7 +362,7 @@ export component Select<T: Equatable> {
       if start != none { return false }
       if k.is(.down) || k.is(.up) {
         start = chosen_at ?? 0
-      } else if k.is(.character) {
+      } else if k.is(.character) && k.types(k.text) {
         start = jump(options.map(name), k.text.lower(), chosen_at ?? -1) ?? chosen_at ?? 0
       } else {
         return false

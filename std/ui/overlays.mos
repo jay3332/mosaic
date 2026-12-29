@@ -270,7 +270,7 @@ component MenuPanel {
             leave()
             return true
           }
-          if k.is(.character) {
+          if k.is(.character) && k.types(k.text) {
             seek(k.text.lower())
             return true
           }

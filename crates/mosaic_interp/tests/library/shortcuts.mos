@@ -306,21 +306,29 @@ test "a command that can't be done keeps its keys, and the others of its view ar
 
 component Writing {
   state text = ""
-  state code = ""
-  state chosen = "apple"
+  state page = ""
+  state chosen: string? = "apple"
+  state found: string? = none
   state log = ""
   state is_open = false
   let new = Command("New", keys: Shortcut.types("n"), run: () => log += "new ")
   computed ask = Command("Ask", keys: Shortcut("d"), run: () => is_open = true)
   Column(commands: [new, ask]) {
     TextInput(text, label: "Plain", on change(t) => text = t)
-    CodeField(code, label: "Code", on change(t) => code = t)
+    TextInput(page, label: "Page", multiline: true, on change(t) => page = t)
     Select(
-      chosen,
       label: "Fruit",
-      options: ["apple", "banana", "melon"],
-      search: true,
-      on change(v) => chosen = v,
+      options: ["apple", "melon", "nut"],
+      name: f => f,
+      value: chosen,
+      on change(f) => chosen = f,
+    )
+    Combobox(
+      label: "Found",
+      options: ["apple", "melon", "nut"],
+      name: f => f,
+      value: found,
+      on change(f) => found = f,
     )
     if is_open {
       Dialog(title: "Really?", on close => is_open = false) {
@@ -332,16 +340,29 @@ component Writing {
   }
 }
 
-test "no letter that is typed is a command, in no field" {
+test "no letter that is typed into a field is a command" {
   let view = render Writing()
   let log = view.by_id("log")
-  view.find(.text_field, "Plain").focus()
-  view.press_text("n")
-  expect view.find(.text_field, "Plain").value == "n"
-  view.find(.text_field, "Code").focus()
-  view.press_text("n")
-  expect view.find(.text_field, "Code").value == "n"
+  for label in ["Plain", "Page", "Found"] {
+    view.find(.text_field, label).focus()
+    view.press_text("n")
+    expect view.find(.text_field, label).value == "n"
+  }
   expect log.text == ""
+}
+
+test "letters find an option of a Select, and shortcuts go through" {
+  let view = render Writing()
+  let log = view.by_id("log")
+  view.find(.combo_box, "Fruit").focus()
+  view.press_text("n")
+  // The list is open at what begins with it, and searches on.
+  view.press_text("n")
+  expect log.text == ""
+  view.press(.enter)
+  expect view.find(.combo_box, "Fruit").text.contains("nut")
+  view.shortcut("d")
+  expect view.has(.dialog)
 }
 
 test "the keys of a dialog that a command has opened belong to the dialog" {
@@ -358,6 +379,7 @@ test "the keys of a dialog that a command has opened belong to the dialog" {
   expect log.text == "new yes "
   view.press(.escape)
   expect !view.has(.dialog)
-  view.press_text("n")
-  expect log.text == "new yes new "
+  view.find(.combo_box, "Fruit").focus()
+  view.shortcut("d")
+  expect view.has(.dialog)
 }
