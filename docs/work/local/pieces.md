@@ -57,4 +57,4 @@ Sorting, beside a copy of the library's source in the program. The numbers are m
 - A sort isn't cut if its order prints or changes something, or if the program has works that call C.
 - `fold`, `any`, `count` and the like go from one item to the next, as designed.
 - Programs from the compiler of Visual C++ use one thread, as for works.
-- A work that is cancelled goes on to its end.
+- Done in [leave-works.md](leave-works.md): a work that is cancelled is left, and so are its pieces and sorts.
