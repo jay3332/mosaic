@@ -301,6 +301,8 @@ Anybody can open such an address: a page can do it as soon as somebody looks at 
 Many services let people sign in on a page of theirs, and then open an address of your program with the answer. The answer is for whoever has asked, and not a place to show, so wait for it:
 
 ```mosaic
+import std.hash.{sha256}
+
 app Shelf {
   id = "com.example.shelf"
   schemes = ["com.example.shelf"]
@@ -334,13 +336,16 @@ component SignIn {
       if answer.get("state") == state { code = answer.get("code") ?? "" }
     }
 
-    let sent = await http.post("https://books.example/token", .form([
-      ("grant_type", .text("authorization_code")),
-      ("client_id", .text("shelf")),
-      ("redirect_uri", .text(back_here)),
-      ("code", .text(code ?? "")),
-      ("code_verifier", .text(secret)),
-    ]))
+    let sent = await http.post(
+      "https://books.example/token",
+      .form([
+        ("grant_type", .text("authorization_code")),
+        ("client_id", .text("shelf")),
+        ("redirect_uri", .text(back_here)),
+        ("code", .text(code ?? "")),
+        ("code_verifier", .text(secret)),
+      ]),
+    )
     status = match sent {
       case ok(_) => "Signed in"
       case error(e) => "That didn't work: ${e.message}"
@@ -377,7 +382,7 @@ app Shelf {
 }
 
 component Lists {
-  consume arrivals, files
+  consume arrivals
   state names: List<string> = []
 
   mount {
@@ -386,7 +391,11 @@ component Lists {
     }
   }
 
-  Column { for name in names key name { Text(name) } }
+  Scroll {
+    Column {
+      for name in names key name { Text(name) }
+    }
+  }
 }
 
 test "shows the lists that are opened" {
