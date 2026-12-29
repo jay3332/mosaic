@@ -1,7 +1,7 @@
 # What a struct doesn't know of a JSON object
 
 Status: working
-Updated:
+Updated: 2026-12-29 17:16 UTC
 Paths: `std/core/json.mos`, `crates/mosaic_{ir,interp,js,c,check}/**/json*`, `crates/mosaic_check/src/body/{asset,content,func_value,texts,type_args}.rs`, `crates/mosaic_fuzz/src/{program.rs,eval/json.rs,make}`, `spec/src/chapters/04-types.typ`
 
 Entry 167 of [`additions.md`](../../design/additions.md), which is corrected: the type of a field says it, and no argument of `decode`.
