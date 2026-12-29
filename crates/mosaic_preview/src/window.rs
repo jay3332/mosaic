@@ -1,5 +1,6 @@
 //! A program in windows: one for each `window` of its `app`, or one for a component.
 
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -98,6 +99,9 @@ struct View {
     name: String,
     /// What the program says about its title and sizes. It can give it another title while it runs.
     title: String,
+    /// The title that it has now, and what stands above the window.
+    says: String,
+    written: String,
     size: Size,
     told: Told,
 }
@@ -215,7 +219,7 @@ impl Windows {
             if let Some(view) = self.views.iter_mut().find(|view| view.name == name) {
                 view.number = number;
                 if view.title != options.title {
-                    cx.set_title(view.window, &options.title);
+                    view.says.clone_from(&options.title);
                     view.title = options.title;
                 }
                 cx.set_limits(view.window, options.min_size, options.max_size);
@@ -233,6 +237,8 @@ impl Windows {
                         window,
                         number,
                         name,
+                        says: title.clone(),
+                        written: title.clone(),
                         title,
                         size,
                         told: Told::default(),
@@ -300,6 +306,14 @@ impl Windows {
         let Some(shown) = &mut self.shown else {
             return;
         };
+        let has_tool = shown.has_tool();
+        for view in &mut self.views {
+            let title = title_of(&view.says, has_tool);
+            if title != view.written {
+                cx.set_title(view.window, &title);
+                view.written = title.into_owned();
+            }
+        }
         let now = cx.now();
         let mut later: Option<f64> = None;
         let mut is_due = false;
@@ -344,9 +358,9 @@ impl Windows {
         let first = self.views.first().map(|view| view.window);
         match wish {
             Wish::Title(number, title) => {
-                let mut views = self.views.iter();
+                let mut views = self.views.iter_mut();
                 if let Some(view) = views.find(|view| view.number == number) {
-                    cx.set_title(view.window, &title);
+                    view.says = title.to_string();
                 }
             }
             Wish::Close(number) => self.ask_to_close(cx, number, true),
@@ -617,6 +631,14 @@ impl App for Windows {
         }
         self.request_frames(cx);
         self.after(cx);
+    }
+}
+
+/// What stands above a window. While a tool uses the program, the person sees that there.
+fn title_of(title: &str, has_tool: bool) -> Cow<'_, str> {
+    match has_tool {
+        true => format!("{title} (used by a tool, Shift+Escape ends that)").into(),
+        false => title.into(),
     }
 }
 

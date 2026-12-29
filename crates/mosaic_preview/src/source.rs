@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mosaic_base::source::is_code_at;
 use mosaic_base::{Diagnostic, FileId, SourceMap, Span};
@@ -70,6 +70,8 @@ pub enum News {
     Trouble(Trouble),
     /// What shows trouble in the window: `problems.mos`. It comes once.
     Problems(Box<Loaded>),
+    /// Somebody has [asked](Order::Look) for it: what comes of the files as they were then has come before this.
+    Looked,
 }
 
 /// What somebody wants done with the files.
@@ -77,6 +79,8 @@ pub enum News {
 pub enum Order {
     /// Make all fixes that are certain.
     Fix,
+    /// Look now whether they have changed, and say so with [`News::Looked`].
+    Look,
 }
 
 /// The way to the thread that knows the files.
@@ -84,9 +88,9 @@ pub enum Order {
 pub struct Orders(Sender<Order>);
 
 impl Orders {
-    pub fn give(&self, order: Order) {
-        // It has ended if nobody watches.
-        let _ = self.0.send(order);
+    /// Gives whether somebody will do it. The thread has ended if nobody watches.
+    pub fn give(&self, order: Order) -> bool {
+        self.0.send(order).is_ok()
     }
 }
 
@@ -121,6 +125,7 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
         } = source;
         let mut watcher = Watcher::for_workspace(&workspace);
         let mut is_first = true;
+        let mut is_asked = false;
         loop {
             let play = subject
                 .after_change(&workspace, what.as_deref())
@@ -149,7 +154,16 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
             {
                 return;
             }
-            while !has_changed(&mut workspace, &mut watcher, &orders_here) {}
+            loop {
+                if std::mem::take(&mut is_asked) && !send(News::Looked) {
+                    return;
+                }
+                let is_other =
+                    has_changed(&mut workspace, &mut watcher, &orders_here, &mut is_asked);
+                if is_other {
+                    break;
+                }
+            }
         }
     };
     let thread = thread::Builder::new().stack_size(STACK).spawn(work);
@@ -212,17 +226,23 @@ fn unshown(workspace: &Workspace, play: &Play) -> Option<Trouble> {
     Some(reported(&report))
 }
 
-/// Waits until files are different, and gives whether the program is. Meanwhile it does what somebody orders.
+/// Waits until files are different, and gives whether the program is. Meanwhile it does what somebody orders. `is_asked` says whether
+/// somebody wanted to know it.
 pub fn has_changed(
     workspace: &mut Workspace,
     watcher: &mut Watcher,
     orders: &Receiver<Order>,
+    is_asked: &mut bool,
 ) -> bool {
     let order = Cell::new(None);
-    let changed = watcher.wait(None, &|| {
+    let mut changed = watcher.wait(None, &|| {
         order.set(orders.try_recv().ok());
         order.get().is_none()
     });
+    if let Some(Order::Look) = order.get() {
+        *is_asked = true;
+        changed = watcher.wait(Some(Duration::ZERO), &|| true);
+    }
     if let Some(Order::Fix) = order.get() {
         match fix(workspace, false) {
             Ok(fixes) => {

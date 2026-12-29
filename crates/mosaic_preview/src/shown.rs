@@ -13,7 +13,7 @@ use mosaic_interp::platform::{Answer, OperationId};
 use mosaic_interp::{Look, tools::Wrong};
 use mosaic_paint::{IRect, Painter};
 use mosaic_scene::{Ask, Frame, Input, PointerAction, PointerKind, Scene, Size};
-use mosaic_shell::{Event, PointerPhase, WindowOptions};
+use mosaic_shell::{Event, Key, Modifiers, NamedKey, PointerPhase, WindowOptions};
 use mosaic_tools::live::Trace;
 use mosaic_tools::run::system::Wish;
 
@@ -21,6 +21,17 @@ use crate::live::Live;
 use crate::preview::{Around, Preview};
 use crate::source::{Loaded, News, Order, Orders};
 use crate::trouble::Trouble;
+
+/// The key with which a person closes the program to tools. It is only that while a tool is there.
+fn ends_tools(key: &Key) -> bool {
+    let Modifiers {
+        shift,
+        control,
+        alt,
+        meta,
+    } = key.modifiers;
+    key.pressed && key.named == NamedKey::Escape && shift && !control && !alt && !meta
+}
 
 /// A program with everything over it. All times are those of the caller's clock, in ms.
 ///
@@ -229,6 +240,12 @@ impl Shown {
                 self.trouble = Some(trouble);
                 self.cover(now);
             }
+            News::Looked => {
+                if let Some(live) = &mut self.live {
+                    live.looked();
+                }
+                self.serve(now);
+            }
             News::Problems(loaded) => {
                 self.problems = Some(*loaded);
                 self.cover(now);
@@ -329,7 +346,9 @@ impl Shown {
         for said in said {
             match said.as_str() {
                 "hide" => self.uncover(),
-                "fix" => self.orders.give(Order::Fix),
+                "fix" => {
+                    self.orders.give(Order::Fix);
+                }
                 "again" => {
                     self.uncover();
                     self.trouble = None;
@@ -399,6 +418,12 @@ impl Shown {
             Event::State(state) => {
                 self.input(Input::WindowShown(!state.hidden || state.covered), now);
                 false
+            }
+            Event::Key(key) if ends_tools(&key) && self.has_tool() => {
+                if let Some(live) = &mut self.live {
+                    live.end_by_person(self.program.as_mut());
+                }
+                true
             }
             event => {
                 let is_press = matches!(&event, Event::Pointer(pointer) if pointer.phase == PointerPhase::Down);
@@ -478,7 +503,12 @@ impl Shown {
         };
         // As long as nothing has come of the files, tools wait for it like everybody.
         if self.program.is_some() || self.trouble.is_some() {
-            live.serve(self.program.as_mut(), self.trouble.as_ref(), now);
+            live.serve(
+                self.program.as_mut(),
+                self.trouble.as_ref(),
+                &self.orders,
+                now,
+            );
             // What they did can have closed a window, and they can have asked about another one.
             let open = self.program.as_ref().map(Preview::windows);
             if let Some(open) = open.filter(|open| open.len() < self.panes.len()) {
@@ -567,14 +597,19 @@ impl Shown {
         if self.pane().is_new {
             return Some(f64::MIN);
         }
-        let for_tools = self.next_for_tools();
+        let for_tools = self.live.as_ref().and_then(Live::next);
         let all = self.both().filter_map(Preview::next).chain(for_tools);
         all.reduce(f64::min)
     }
 
+    /// Whether a tool uses the program, or has until a moment ago. The person has to see that, and can end it with Shift+Escape.
+    pub fn has_tool(&self) -> bool {
+        self.live.as_ref().is_some_and(Live::has_tool)
+    }
+
     /// When a tool wants to know something, also if nothing is seen.
     pub fn next_for_tools(&self) -> Option<f64> {
-        self.live.as_ref().and_then(Live::next)
+        self.live.as_ref().and_then(Live::next_answer)
     }
 
     /// Makes the frame that will be seen at a time, and says what [`paint`](Self::paint) has to paint for it. Nothing if a tool has closed the

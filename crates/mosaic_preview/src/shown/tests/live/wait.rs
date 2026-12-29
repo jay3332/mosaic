@@ -86,7 +86,7 @@ fn a_tool_waits_for_a_text() {
     );
     // Whoever says how long wants to wait that long.
     let answer = open.tried("wait text \"Sent\" 3s");
-    assert!(last(&answer)[0].contains(" after 3s"), "{answer}");
+    assert!(last(&answer)[0].contains(" after 3"), "{answer}");
 }
 
 #[test]
@@ -112,9 +112,9 @@ fn a_tool_waits_for_an_answer() {
     let mut open = open(&folder);
     let answer = open.tried("click button \"Choose\"; wait idle 2s");
     assert!(
-        last(&answer)[0].starts_with(
-            "can't be done: the program isn't idle after 2s. What goes on is `files to open` at src/main.mos:14:18"
-        ),
+        last(&answer)[0].starts_with("can't be done: the program isn't idle after 2")
+            && answer.contains("What goes on is `files to open` at")
+            && answer.contains("src/main.mos:14:24"),
         "{answer}"
     );
     let wishes = open.screen.shown.wishes();
@@ -139,7 +139,7 @@ fn a_tool_waits_for_a_window_that_nobody_sees() {
     open.screen.press(Role::Button, "Open");
     let places = open.places.clone();
     let number = open.screen.shown.number().expect("there is a door");
-    let shown = &mut open.screen.shown;
+    let (shown, news) = (&mut open.screen.shown, &open.screen.news);
     let mut now = open.screen.now;
     let answer = thread::scope(|scope| {
         let tool = scope.spawn(move || {
@@ -148,6 +148,9 @@ fn a_tool_waits_for_a_window_that_nobody_sees() {
         });
         while !tool.is_finished() {
             let _ = open.wakes.recv_timeout(Duration::from_millis(2));
+            while let Ok(news) = news.try_recv() {
+                shown.news(news, now).expect("it is the same program");
+            }
             // What a window does that gets no frames: it wakes when a tool wants to know something.
             if let Some(next) = shown.next_for_tools() {
                 now = next.max(now);

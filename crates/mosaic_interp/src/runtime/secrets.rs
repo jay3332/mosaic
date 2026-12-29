@@ -103,6 +103,11 @@ impl Secrets {
         if self.has_short && self.forms.iter().any(is_short) {
             return Cow::Borrowed(HIDDEN);
         }
+        if text.contains('…')
+            && let Some(cut) = self.without_beginnings(text)
+        {
+            return Cow::Owned(self.hide(&cut).into_owned());
+        }
         let has_long = self.heads.iter().any(|head| text.contains(head.as_str()));
         let has_short = self.has_short && text.contains(['"', '=']);
         if !has_long && !has_short {
@@ -120,6 +125,30 @@ impl Secrets {
             Cow::Owned(text) => Cow::Owned(text.replace("\"•••\"", HIDDEN)),
             out => out,
         }
+    }
+
+    /// The text without the beginnings of passwords in front of a `…`, where a long value was cut.
+    fn without_beginnings(&self, text: &str) -> Option<String> {
+        let mut out = String::new();
+        let mut done = 0;
+        for (at, _) in text.match_indices('…') {
+            let before = &text[done..at];
+            let forms = self
+                .forms
+                .iter()
+                .filter(|form| form.is_long && form.is_whole);
+            let ends = forms.filter_map(|form| {
+                let ends = form.text.char_indices().map(|(end, _)| end).skip(LONG);
+                ends.filter(|end| before.ends_with(&form.text[..*end]))
+                    .last()
+            });
+            if let Some(end) = ends.max() {
+                out.push_str(&before[..before.len() - end]);
+                out.push_str(HIDDEN);
+                done = at;
+            }
+        }
+        (done > 0).then(|| out + &text[done..])
     }
 
     /// The same in place.
@@ -417,6 +446,13 @@ mod tests {
         let mut all = keys.clone();
         all.push("");
         assert_eq!(typed(&all).hide("was password1"), "was •••");
+    }
+
+    #[test]
+    fn what_was_cut_shows_no_part_of_a_password() {
+        let secrets = typed(&["correct horse"]);
+        assert_eq!(secrets.hide("[\"a\", \"correct ho…"), "[\"a\", \"•••…");
+        assert_eq!(secrets.hide("a corridor…"), "a corridor…");
     }
 
     #[test]

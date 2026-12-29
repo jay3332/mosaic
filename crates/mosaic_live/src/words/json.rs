@@ -660,6 +660,7 @@ impl Question {
             fields.add_if(self.notes, "notes", &true);
             fields.add_some("paint", &self.paint);
             fields.add_some("since", &self.since);
+            fields.add_some("log", &self.log);
         });
         out
     }
@@ -681,6 +682,7 @@ impl Question {
                 "notes" => set(&mut out.notes, value),
                 "paint" => set(&mut out.paint, value),
                 "since" => set(&mut out.since, value),
+                "log" => set(&mut out.log, value),
                 _ => None,
             };
             is_read.ok_or_else(|| wrong(name))?;

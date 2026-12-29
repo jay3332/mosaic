@@ -10,7 +10,7 @@ use mosaic_scene::Size;
 use mosaic_tools::live::{Journal, Log, Trace, lookout};
 
 use crate::preview::{Preview, asked_about};
-use crate::source::{Bell, ring};
+use crate::source::{Bell, Order, Orders, ring};
 use crate::tell;
 use crate::trouble::Trouble;
 
@@ -22,6 +22,12 @@ const LOOKS: f64 = 100.0;
 
 /// So long after a tool has gone away, the program still notes what happens, in ms: agents look, let a person do something, and ask then.
 const AFTERWARDS: f64 = 600_000.0;
+
+/// So long after a tool has gone away, the window still says that one is there, in ms.
+const SAID: f64 = 5000.0;
+
+/// So long a tool waits at most for what has come of the files, in ms. A large program needs some time to be checked.
+const LOOKING: f64 = 10_000.0;
 
 /// The time between two pictures on most displays, in ms. What needs more comes late.
 const FRAME: f64 = 1000.0 / 60.0;
@@ -39,6 +45,12 @@ pub struct Live {
     logs_until: Option<f64>,
     /// A tool is there, so everything is noted.
     is_used: bool,
+    /// Until when the window says that a tool is there. Most come and go within a moment, and nobody could read that.
+    said_until: Option<f64>,
+    /// The person doesn't want tools here any more.
+    is_ended: bool,
+    /// A tool has come, and what it asks waits until somebody has looked whether files were changed just now, but not longer than this.
+    looks_until: Option<f64>,
     /// A tool got an answer since the last frame.
     has_answered: bool,
     waiting: Vec<Waiting>,
@@ -92,6 +104,9 @@ impl Live {
             journal: Journal::default(),
             log: Log::default(),
             logs_until: None,
+            said_until: None,
+            is_ended: false,
+            looks_until: None,
             has_answered: false,
             is_used: false,
             waiting: Vec::new(),
@@ -111,13 +126,49 @@ impl Live {
         self.is_used
     }
 
+    /// See [`Shown::has_tool`](crate::shown::Shown::has_tool).
+    pub fn has_tool(&self) -> bool {
+        self.said_until.is_some()
+    }
+
+    /// What has come of the files until a tool came is there.
+    pub fn looked(&mut self) {
+        self.looks_until = None;
+    }
+
+    /// Closes the program to tools, because the person wants that, until it is started again.
+    pub fn end_by_person(&mut self, program: Option<&mut Preview>) {
+        self.is_ended = true;
+        for waiting in self.waiting.drain(..) {
+            waiting.asked.answer(Err(Lost::ByPerson));
+        }
+        while let Some(asked) = self.door.next() {
+            asked.answer(Err(Lost::ByPerson));
+        }
+        (self.said_until, self.looks_until, self.logs_until) = (None, None, None);
+        self.is_used = false;
+        self.trace.listen(false);
+        self.journal.clear();
+        self.log = Log::default();
+        if let Some(program) = program {
+            program.session.stop_tracing();
+        }
+        tell::note("Tools can't look at this program any more until it is started again.");
+    }
+
     /// The size that a tool wants for the window with this number, once.
     pub fn wanted_size(&mut self) -> Option<(u32, Size)> {
         self.wanted_size.take()
     }
 
-    /// When somebody has to look after a question that waits.
+    /// When there is something to do, also if it is only for the person.
     pub fn next(&self) -> Option<f64> {
+        let all = [self.next_answer(), self.said_until, self.looks_until];
+        all.into_iter().flatten().reduce(f64::min)
+    }
+
+    /// When somebody has to look after a question that waits.
+    pub fn next_answer(&self) -> Option<f64> {
         let waiting = self.waiting.iter();
         let next = waiting.map(|waiting| waiting.end.min(waiting.look_at));
         next.reduce(f64::min)
@@ -142,12 +193,27 @@ impl Live {
         &mut self,
         mut program: Option<&mut Preview>,
         trouble: Option<&Trouble>,
+        orders: &Orders,
         now: f64,
     ) {
+        if self.is_ended {
+            while let Some(asked) = self.door.next() {
+                asked.answer(Err(Lost::ByPerson));
+            }
+            return;
+        }
         let is_used = self.door.is_used();
+        if is_used {
+            self.said_until = Some(now + SAID);
+        } else if self.said_until.is_some_and(|until| until <= now) {
+            self.said_until = None;
+        }
         if is_used != self.is_used {
             self.is_used = is_used;
             self.journal.clear();
+            // Somebody may have written a file and ask for what has come of it right after that.
+            let looks = is_used && orders.give(Order::Look);
+            self.looks_until = looks.then_some(now + LOOKING);
         }
         if is_used {
             if self.logs_until.is_none() {
@@ -174,6 +240,11 @@ impl Live {
         if let Some(program) = &mut program {
             program.session.trace();
         }
+        if self.looks_until.is_some_and(|until| now < until) {
+            self.note(program, false);
+            return;
+        }
+        self.looks_until = None;
         while let Some(asked) = self.door.next() {
             // What comes later in the line must not be in the answers to those before it.
             let waiting = self.begin(asked, program.as_deref_mut(), now);
