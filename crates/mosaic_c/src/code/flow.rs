@@ -141,7 +141,16 @@ impl Visitor for Flow<'_> {
 
 /// Whether the body of a loop has a `break` for it.
 pub fn breaks(body: &Expr) -> bool {
-    struct Breaks(bool);
+    jumps(body, |kind| matches!(kind, StmtKind::Break))
+}
+
+/// Whether a loop with this body has a `continue` of its own.
+pub fn continues(body: &Expr) -> bool {
+    jumps(body, |kind| matches!(kind, StmtKind::Continue))
+}
+
+fn jumps(body: &Expr, is_it: fn(&StmtKind) -> bool) -> bool {
+    struct Breaks(bool, fn(&StmtKind) -> bool);
     impl Visitor for Breaks {
         fn expr(&mut self, e: &Expr) {
             if !self.0 {
@@ -150,13 +159,13 @@ pub fn breaks(body: &Expr) -> bool {
         }
         fn stmt(&mut self, s: &Stmt) {
             match s.kind {
-                StmtKind::Break => self.0 = true,
+                _ if (self.1)(&s.kind) => self.0 = true,
                 StmtKind::While(..) | StmtKind::For { .. } => {}
                 _ => read::walk_stmt(self, s),
             }
         }
     }
-    let mut found = Breaks(false);
+    let mut found = Breaks(false, is_it);
     found.expr(body);
     found.0
 }

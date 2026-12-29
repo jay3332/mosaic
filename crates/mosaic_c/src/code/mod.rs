@@ -201,8 +201,8 @@ pub struct Fun<'c, 'p> {
     has_defer: bool,
     /// A work on another thread can reach it, so its loops look whether anybody waits for that.
     looks: bool,
-    /// The loop that is written next looks in each round.
-    look: bool,
+    /// How the loop that is written next does that.
+    look: looping::Look,
     /// Inside of a `defer`, where a `return` isn't allowed and the scopes around it are being ended.
     ending: bool,
 }
@@ -252,7 +252,7 @@ impl<'c, 'p> Fun<'c, 'p> {
             sure: None,
             has_defer,
             looks: false,
-            look: false,
+            look: looping::Look::Never,
             ending: false,
         }
     }

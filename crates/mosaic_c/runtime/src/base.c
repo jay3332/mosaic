@@ -172,7 +172,7 @@ void mos_keep_marked(uint32_t *owners) {
 bool mos_left_marked(uint32_t *owners) {
   if (mos_owners(owners) == MOS_STATIC) return false;
   if (mos_mine) {
-    count_lent(mos_mine, owners, -1);
+    count_lent(mos_mine, owners, UINT32_MAX);
     return false; // whoever lent it has it still
   }
 #if defined(MOS_WRONG_COUNTS)

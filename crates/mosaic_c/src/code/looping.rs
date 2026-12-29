@@ -184,17 +184,29 @@ impl<'p> Fun<'_, 'p> {
         }
         let alive = self.alive();
         let look = std::mem::take(&mut self.look);
+        let count = matches!(look, Look::First | Look::Last).then(|| {
+            let left = self.temp().0;
+            self.declared += 1;
+            self.line(&format!("uint32_t {left} = {ROUNDS};"));
+            format!("if (MOS_UNLIKELY(!--{left})) {{ {left} = {ROUNDS}; MOS_LOOK(); }}")
+        });
         let ((), aside) = self.inside(|f| {
             f.scopes.push(Scope {
                 loops: Some(alive.clone()),
                 ..Scope::default()
             });
-            if look {
+            if look == Look::Always {
                 f.line("MOS_LOOK();");
+            }
+            if let (Look::First, Some(count)) = (look, &count) {
+                f.line(count);
             }
             start(f);
             body(f);
             f.leave();
+            if let (Look::Last, Some(count), false) = (look, &count, f.is_dead) {
+                f.line(count);
+            }
             // The scope of the loop is gone, but the check needs its state.
             if !f.is_dead {
                 f.scopes.push(Scope {
@@ -240,7 +252,11 @@ impl<'p> Fun<'_, 'p> {
         waits: bool,
     ) {
         // Nobody knows how many rounds it has.
-        let look = self.looks;
+        let look = if waits || takes_long(self.cx.program, cond) {
+            self.look_always()
+        } else {
+            self.look_in(body)
+        };
         if is_plain && !waits {
             let alive = self.alive();
             let (test, aside) =
@@ -272,7 +288,7 @@ impl<'p> Fun<'_, 'p> {
                 loops: Some(alive.clone()),
                 ..Scope::default()
             });
-            if look {
+            if look != Look::Never {
                 f.line("MOS_LOOK();");
             }
             f.choose(
@@ -294,6 +310,25 @@ impl<'p> Fun<'_, 'p> {
                 ..aside
             },
         );
+    }
+
+    fn look_always(&self) -> Look {
+        if self.looks {
+            Look::Always
+        } else {
+            Look::Never
+        }
+    }
+
+    /// How a loop with this body looks if nobody knows how many rounds it has.
+    fn look_in(&self, body: &Expr) -> Look {
+        if !self.looks || takes_long(self.cx.program, body) {
+            self.look_always()
+        } else if super::flow::continues(body) {
+            Look::First
+        } else {
+            Look::Last
+        }
     }
 
     fn braces_of_loop(&mut self, head: &str, body: &super::Aside) {
@@ -358,7 +393,12 @@ impl<'p> Fun<'_, 'p> {
         };
         let wanted = plan.as_ref().map_or(Vec::new(), super::sure::Plan::lists);
         let opened = self.open(&[body], waits, &wanted);
-        self.look = self.looks && (int.bits() == 64 || takes_long(self.cx.program, body));
+        self.look = match self.look_in(body) {
+            // At most 2^31 short rounds. The C compiler can do several at once, which it couldn't if they were counted.
+            Look::First | Look::Last if int.bits() < 64 => Look::Never,
+            Look::First | Look::Last if waits => Look::Always,
+            look => look,
+        };
         let write = |f: &mut Self| {
             if exclusive || greatest < int.range().1 {
                 let (place, head) = f.declare(&name, key, c_type);
@@ -508,7 +548,10 @@ impl<'p> Fun<'_, 'p> {
         };
         let layout = self.cx.layouts.get(of.ty);
         let opened = self.open(&[body], waits, &[]);
-        self.look = self.looks && takes_long(self.cx.program, body);
+        self.look = match self.look_in(body) {
+            Look::Always => Look::Always,
+            _ => Look::Never, // no more short rounds than there are items
+        };
         let (names, run) = (Names::Of(pattern), |f: &mut Self| {
             f.eval_to(body, &Dest::None)
         });
@@ -917,8 +960,21 @@ impl<'p> Fun<'_, 'p> {
     }
 }
 
-/// Whether a round of a loop can take long: it has a loop in it, or calls something. All others have at most 2^31 short rounds, and the C compiler can
-/// do several at once, which it couldn't if each looked.
+/// How a loop of a work looks whether anybody still waits for that.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Look {
+    #[default]
+    Never,
+    /// In each round.
+    Always,
+    /// Once in `ROUNDS` rounds, which are counted at their beginning. For short ones, looking each time costs up to 10 %.
+    First,
+    /// The same, counted at their end. It is cheaper, but a `continue` would leave it out.
+    Last,
+}
+const ROUNDS: u32 = 1024;
+
+/// Whether a round of a loop can take long: it has a loop in it, or calls something.
 fn takes_long(program: &Program, body: &Expr) -> bool {
     struct Search<'p>(&'p Program, bool);
     impl Visitor for Search<'_> {
