@@ -6,10 +6,11 @@ use std::ops::Range;
 use std::ptr;
 
 use mosaic_abi::EventId;
-use mosaic_scene::{ArrangeCx, Canvas, EventData, Host, ImageRef, NodeId, Scene, Size};
+use mosaic_scene::{ArrangeCx, Canvas, EventData, Host, ImageRef, Items, NodeId, Scene, Size};
 
 use crate::abi::{self, List};
 use crate::canvas;
+use crate::carry;
 use crate::core::{give_list, mos_free, mos_mounted, mos_resized, mos_settle};
 use crate::events::{self, offer};
 use crate::nodes::{DRAWING, Listener, Number};
@@ -79,12 +80,51 @@ impl Host for Program {
                 return false;
             }
             Self::end_sizing();
-            let used = offer(node, event, data);
+            let used = match data {
+                EventData::Carried(carried) => {
+                    carry::put_down(self.window as u16, node, carried);
+                    false
+                }
+                EventData::Drop(items) => {
+                    carry::take_from_outside(node, items);
+                    // A gesture can hear of it too.
+                    offer(node, event, data)
+                }
+                _ => offer(node, event, data),
+            };
             // SAFETY: the handlers have returned.
             unsafe { mos_settle() };
             turn_is_over();
             used
         })
+    }
+
+    fn may_drop(
+        &mut self,
+        scene: &mut Scene,
+        target: NodeId,
+        handler: usize,
+        from: Option<NodeId>,
+    ) -> bool {
+        let carried = from.and_then(|from| self.node(from));
+        let Some(target) = self
+            .node(target)
+            .filter(|_| from.is_none() || carried.is_some())
+        else {
+            return false;
+        };
+        lent(self.window, scene, || {
+            carry::would_take(target, handler, carried)
+        })
+    }
+
+    fn drop_items(&mut self, scene: &mut Scene, target: NodeId, handler: usize) -> Option<Items> {
+        carry::places_in(self.window as u16, scene, target, handler)
+    }
+
+    fn dropped(&mut self, scene: &mut Scene, target: NodeId, handler: usize) -> Option<NodeId> {
+        let found = carry::candidates(self.window as u16, scene, target, handler);
+        lent(self.window, scene, || carry::shows_let_go(found))
     }
 
     fn arrange(&mut self, cx: &mut ArrangeCx<'_>, node: NodeId, limits: Size) -> Size {

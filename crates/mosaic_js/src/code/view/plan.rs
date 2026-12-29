@@ -175,6 +175,8 @@ pub(in crate::code) struct Plan<'p> {
     pub stand_ins: HashMap<CompId, ViewId>,
     /// Components that something else than a call shows: windows, routes and `render`.
     starts: Vec<CompId>,
+    /// What can be dropped between items: the numbers of its type and of theirs, and each type also with itself, for finding what was dropped.
+    pub dropped: Vec<(i32, i32)>,
 }
 
 /// What is asked for before the plan begins.
@@ -219,6 +221,7 @@ impl<'p> Plan<'p> {
             sized: HashMap::new(),
             stand_ins: HashMap::new(),
             starts,
+            dropped: Vec::new(),
         };
         let mut styles = Styles::for_queries(program);
         plan.collect(&mut styles);
@@ -234,9 +237,26 @@ impl<'p> Plan<'p> {
             plan.sized.insert(comp, sides);
         }
         plan.connect();
+        plan.dropped = plan.find_dropped();
         plan.decide_elements();
         plan.write_styles(options, &wanted);
         plan
+    }
+
+    fn find_dropped(&self) -> Vec<(i32, i32)> {
+        let nodes = self.nodes.iter().flat_map(|of| &of.node.handlers);
+        let calls = self.uses.iter().flat_map(|of| &of.usage.outer_handlers);
+        let mut found = std::collections::BTreeSet::new();
+        for handler in nodes.chain(calls) {
+            if self.program.is_for_carried(handler) {
+                let (what, before) = self.program.numbers(handler.func);
+                found.insert((what, what));
+                if before != 0 {
+                    found.insert((what, before));
+                }
+            }
+        }
+        found.into_iter().collect()
     }
 
     pub fn node_at(&self, node: &Node) -> NodeIx {
@@ -488,6 +508,7 @@ impl<'p> Plan<'p> {
 
     fn write_styles(&mut self, options: &Options, wanted: &Wanted) {
         let program = self.program;
+        let picks = self.nodes.iter().any(|of| of.element.picks > 0);
         let mut sheet = Css::new(
             program,
             css::Options {
@@ -495,7 +516,7 @@ impl<'p> Plan<'p> {
                 can_mirror: wanted.can_mirror,
                 sets_dark: wanted.sets_dark,
                 themes: wanted.themes.clone(),
-                can_claim: wanted.can_claim,
+                can_claim: wanted.can_claim || picks,
                 address: std::rc::Rc::new(crate::output::asset_address),
             },
         );
@@ -581,6 +602,11 @@ impl<'p> Plan<'p> {
             }
             if of.layer.events.contains(EventId::Drag) {
                 sheet.element("drag");
+            }
+            // Keys that carry something have its places announced.
+            if of.element.picks > 0 {
+                sheet.element("carry");
+                sheet.element("away");
             }
         }
         let mut outer = self.uses.iter().filter_map(|of| of.outer.as_ref());

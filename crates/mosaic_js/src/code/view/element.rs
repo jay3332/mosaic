@@ -28,6 +28,7 @@ pub(super) struct Facts {
     pub can_be_disabled: bool,
     is_modal: bool,
     is_multiline: bool,
+    pub is_grip: bool,
     pub is_layer: bool,
     /// People can get to it with a key.
     pub takes_focus: bool,
@@ -216,6 +217,7 @@ impl Facts {
             can_be_disabled: is_set(PropId::Disabled),
             is_modal: is_set(PropId::Modal),
             is_multiline: is_set(PropId::Multiline),
+            is_grip: is_set(PropId::Grip),
             is_layer: node.kind == NodeKind::Layer && !is_set(PropId::HoverOnly),
             takes_focus: takes_text || is_focusable || has_href || events.contains(EventId::Click),
             has_exit: styles().any(|style| has(style, PropId::Exit) || has(style, PropId::Animate)),
@@ -271,6 +273,8 @@ pub(in crate::code) struct Element {
     pub has_leaving: bool,
     /// It is a text that has no letters at times, and is a line high all the same.
     pub can_be_empty: bool,
+    /// Keys pick up something here: 1, or 2 if it only has the focus for that.
+    pub picks: u8,
     is_pressed: bool,
 }
 

@@ -91,7 +91,9 @@ draw Floor(tiles: List<int>) {
 }
 
 export component App {
-  Box(pad: space.xl) { Floor(tiles: [0, 1, 1, 0, 1, 0, 0, 1], width: 96px, height: 48px) }
+  Box(pad: space.xl) {
+    Floor(tiles: [0, 1, 1, 0, 1, 0, 0, 1], width: 96px, height: 48px)
+  }
 }
 ```
 

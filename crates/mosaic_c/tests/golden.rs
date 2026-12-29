@@ -80,6 +80,11 @@ fn made(name: &str, source: &str, is_release: bool) -> String {
         .funcs
         .iter_enumerated()
         .filter(|(_, f)| f.span.file == file && f.captures == 0 && !f.name.as_str().contains('.'))
+        // Others are only called by the program itself, which can do that in another way.
+        .filter(|(_, f)| {
+            !source.starts_with("// exported")
+                || source.contains(&format!("\nexport func {}(", f.name.as_str()))
+        })
         .map(|(id, _)| id)
         .collect();
     let target = Target::parse("x86_64-linux-gnu").expect("a target");

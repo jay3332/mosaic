@@ -1,7 +1,7 @@
 # The order of `&`, `^` and `|`, and members for bits
 
-Status: working
-Updated: 2026-12-28 07:53 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: crates/mosaic_syntax, crates/mosaic_check/src/body/{operands,place}.rs, std/core/bits.mos, editors, spec chapters 2 to 6
 
 Steps 1 and 2 of [operators.md 11](../../design/operators.md#11-order-of-building), on top of `local/allow`.
@@ -15,6 +15,8 @@ Steps 1 and 2 of [operators.md 11](../../design/operators.md#11-order-of-buildin
 - `count_ones`, `leading_zeros`, `trailing_zeros`, `rotate_left`, `rotate_right` and `wrapping` for all whole numbers, `to_bits` and `from_bits` for those with a sign. All of it is Mosaic (`std/core/bits.mos`), so no backend has to know them.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 `bit_members.mos` compares each member with a loop over the bits: all numbers of 8 bits, some of 16, 200 of 32 and 64. It passes with a command that was built before, as a program that extends the types itself. Runs on GitHub aren't finished yet.
 

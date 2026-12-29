@@ -156,6 +156,7 @@ impl<'p> Gen<'p> {
             of.element.tag == "button",
             &|_| false,
         );
+        self.carried(&node.attrs, &of.style, &of.layer, &host);
         self.gestures(&node.gestures, &host.outer);
         self.motions(css, &of.style, &of.layer, &host, id, None);
         self.after_children(node, &of.style, &of.layer, &host);
@@ -275,6 +276,7 @@ impl<'p> Gen<'p> {
             of.element.tag == "button",
             &listens,
         );
+        self.carried(&usage.usage.outer, style, layer, &host);
         self.gestures(&usage.usage.outer_gestures, &outer);
         self.motions(css, style, layer, &host, node, Some(id));
         let inside = self.go_to(around);

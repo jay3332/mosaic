@@ -1,7 +1,7 @@
 # Random programs with types and constants of traits
 
-Status: working
-Updated: 2026-12-28 12:44 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: crates/mosaic_fuzz
 
 By the ninth machine, on top of `local/trait-members`. **Taken from:** "How to know that it is right" of [traits.md](../../design/traits.md#10-order-of-building).
@@ -25,6 +25,8 @@ Left out:
 A seed gives another program than before.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 Not yet. `cargo test -p mosaic_fuzz --test programs traits` looks at the programs alone, and `--test parts traits` compares 64 of them. For more: `mosaic-fuzz run pure --only members --mixing 100 --count 1000`.
 

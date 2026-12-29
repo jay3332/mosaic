@@ -1,7 +1,7 @@
 # What a page says about itself, the files beside the pages, and links that are checked
 
-Status: working
-Updated: 2026-12-28
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: `mosaic_js/src/{output.rs,site,first}`, `page` in `mosaic_js/src/code/view`, `mosaic_check/src/apps/links.rs`, `mosaic_tools/src/build`
 
 Steps 3 and 8 of [the design](../../design/websites.md#21-in-which-order), on top of [the routes](site-routes.md). **None of the Rust here was compiled, and no test has run**: the first run will find mistakes.
@@ -40,6 +40,8 @@ Not there:
 - Forms of a page for several windows and everything else of steps 9 to 13.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 - `rustfmt` reads all changed files. `dup-methods.py` finds nothing new in `mosaic_js`, `mosaic_check` and `mosaic_tools`.
 - `spec/check_grammar.py`: no problems. `spec/diagnostics.py`: `link.broken` has its text and rule.

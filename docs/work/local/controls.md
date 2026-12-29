@@ -1,7 +1,7 @@
 # More controls
 
-Status: working
-Updated: 2026-12-29 01:40 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: std/ui/{pickers,dates,overlays,navigation}.mos, std/core/dates.mos, site/previews/src/{chip_field,date_range_field}.mos
 
 By the ninth machine: a part of entry 21 in [additions.md](../../design/additions.md#what-is-still-missing).
@@ -19,6 +19,8 @@ By the ninth machine: a part of entry 21 in [additions.md](../../design/addition
 - `SidebarLayout(main_places: Row { NavItem(…) … })`: a bar at the bottom where the window is narrow.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). In C, `mosaic_c`, `mosaic_rt` and `mosaic_tui` (Try 52423726002).
 

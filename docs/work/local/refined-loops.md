@@ -1,7 +1,7 @@
 # Refinement types: loops, function values, arguments, traits and `clamp`
 
-Status: working
-Updated: 2026-12-28 13:39 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: crates/mosaic_check (`src/body/{order,changes,proof,terms,infer,loops,convert,type_args}.rs`, `src/refine`, `src/{traits,members,lacking}.rs`), crates/mosaic_fuzz (`src/facts`, `tests/facts`), spec/src/chapters/04-types.typ
 
 By the ninth machine, on `local/both-next`. **None of it was ever compiled**, because `mosaic_check` is too large for this machine.
@@ -27,6 +27,8 @@ Written for the findings of [chapter 4](../findings/chapter-4.md) that were in `
 - `rules` (9-10.3) and `during_updates` weren't part of this.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 - Only `rustfmt` ran over the Rust code, so it can be parsed.
 - With the command from before these changes, the programs of the new cases are accepted where they are wrong, and have no other error. The places and most of the words in `refine.txt` come from similar programs that it refuses. The notes about loops and arguments, the note about traits, `-0`, and "no value fits its condition" are written by hand.

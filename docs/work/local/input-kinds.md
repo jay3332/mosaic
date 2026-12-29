@@ -1,7 +1,7 @@
 # More kinds of input
 
-Status: working
-Updated: 2026-12-29 01:40 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: std/core/style.mos, crates/mosaic_abi/src/lib.rs, and the tables of each platform
 
 By the ninth machine: entry 13 in [additions.md](../../design/additions.md#what-is-still-missing).
@@ -12,6 +12,8 @@ By the ninth machine: entry 13 in [additions.md](../../design/additions.md#what-
 - On canvas pages (`crates/mosaic_rt/web`), kinds that were there before, such as `email` and `name`, get `autocomplete` too. It was `off`.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). In C, `mosaic_c`, `mosaic_rt` and `mosaic_tui` (Try 52423726002).
 
