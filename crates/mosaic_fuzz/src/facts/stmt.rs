@@ -440,7 +440,7 @@ impl Writer {
             self.apart(|w| w.effect(var, ways));
         }
         let mut after = self.facts.clone();
-        self.here.begun = Some(self.tests);
+        self.begins();
         match rounds {
             Some((head, foci)) => {
                 self.line(&head);
@@ -449,7 +449,7 @@ impl Writer {
                     self.facts.push(known);
                 }
                 // What the head says counts as something from before.
-                self.here.begun = Some(self.tests);
+                self.begins();
             }
             None => {
                 let count = self.fresh("round");

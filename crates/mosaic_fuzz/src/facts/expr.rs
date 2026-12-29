@@ -327,7 +327,7 @@ impl Writer {
     fn quantified(&mut self, depth: u32) -> Condition {
         let (before, here) = (self.facts.clone(), self.here.clone());
         self.here.may_change = Some(None);
-        self.here.begun = Some(self.tests);
+        self.begins();
         let (kind, name) = (*self.rng.pick(&["forall", "exists"]), self.fresh("q"));
         let mut head = format!("{kind} {name} in [1, 2]");
         if self.rng.chance(30) {
@@ -600,9 +600,8 @@ impl Writer {
             Known::No => Some(Ways::NONE),
             Known::Yes { .. } if place.is_unsure => Some(Ways::NONE),
             Known::Yes { test, .. }
-                if self.here.begun.is_some_and(|begun| *test <= begun)
-                    && vars.iter().any(|var| self.vars[*var].home == Home::State)
-                    && self.has_holders() =>
+                if *test <= self.ended
+                    && vars.iter().any(|var| self.vars[*var].home == Home::State) =>
             {
                 Some(Ways::NONE)
             }

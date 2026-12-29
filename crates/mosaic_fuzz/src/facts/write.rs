@@ -35,8 +35,6 @@ pub(super) struct Here {
     pub can_leave: bool,
     /// How many loops are around it in the same function.
     pub loops: u32,
-    /// How many tests there were before the body of the innermost loop or quantifier around it, if there is one.
-    pub begun: Option<u32>,
     /// In a `defer`: how many of the values are from around it.
     pub outside: usize,
     /// The statement that leaves the function.
@@ -83,6 +81,9 @@ pub(super) struct Writer {
     /// How many calls may have changed any state or field.
     pub calls: u32,
     pub tests: u32,
+    /// The last test before a loop or quantifier in which the checker may see a call that changes something, though there is none. It ends
+    /// what is known about states, also for what follows.
+    pub ended: u32,
     /// The expression around each expression, and the one that is written now.
     pub parents: Vec<u32>,
     pub expression: u32,
@@ -237,7 +238,6 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
             is_async,
             can_leave: true,
             loops: 0,
-            begun: None,
             outside: 0,
             leave: "return 0".to_string(),
         },
@@ -253,6 +253,7 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         readers: Vec::new(),
         calls: 0,
         tests: 0,
+        ended: 0,
         parents: vec![0],
         expression: 0,
         whole: 0,
@@ -515,9 +516,15 @@ impl Writer {
             || self.layout != Layout::Depot && !place.vars.iter().any(holds_functions)
     }
 
-    /// Whether something in the program holds functions and has a name. In a loop or quantifier, the checker takes each `name.member` of
-    /// it for a call that may change something, wherever it stands.
-    pub fn has_holders(&self) -> bool {
+    /// Here begins the body of a loop or quantifier. If something in the program holds functions and has a name, the checker takes each
+    /// `name.member` of it in there for a call that may change something.
+    pub fn begins(&mut self) {
+        if self.has_holders() {
+            self.ended = self.tests;
+        }
+    }
+
+    fn has_holders(&self) -> bool {
         self.vars.iter().any(|var| var.kind == Kind::Tabs)
             || self
                 .readers
