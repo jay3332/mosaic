@@ -537,6 +537,7 @@ impl Word for Act {
                 fields.add("click", view);
                 fields.add_if(*times != 1, "times", times);
             }
+            Self::ContextMenu(view) => fields.add("context_menu", view),
             Self::Hover(view) => fields.add("hover", view),
             Self::Focus(view) => fields.add("focus", view),
             Self::Type { view, text } => {
@@ -586,6 +587,7 @@ impl Word for Act {
                     Some(_) => return None,
                 },
             },
+            "context_menu" if is_alone => Self::ContextMenu(Word::read(what)?),
             "hover" if is_alone => Self::Hover(Word::read(what)?),
             "focus" if is_alone => Self::Focus(Word::read(what)?),
             "type" => Self::Type {

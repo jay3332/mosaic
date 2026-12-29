@@ -9,7 +9,8 @@ export intrinsic type Found
 export extend<E> TestView<E> {
   /// Events sent to the parent so far, oldest first.
   intrinsic computed events: List<E>
-  /// All text on the screen, line by line.
+  /// All text on the screen, line by line. While a `Dialog` or something else is open that must be finished first, only what is in that: nobody can
+  /// read what is behind it. So close it before you expect that something is not there.
   intrinsic computed text: string
   /// The view with this role, and with this label unless it is left out. Fails the test when there is none, or more than one, and lists what there is.
   intrinsic func find(role: Role, label: string = "") -> Found

@@ -171,7 +171,7 @@ fn says_why_not() {
 #[test]
 fn says_when_nothing_happens() {
     let folder = Folder::package(SHOP);
-    let actions = "click \"Milk\"; press a; focus \"Ask\"; wait 1s";
+    let actions = "click \"Milk\"; context_menu \"Milk\"; press a; focus \"Ask\"; wait 1s";
     let answer = folder.run(&["try", "App", actions]).ended(0);
     check(
         &answer,
@@ -179,6 +179,10 @@ fn says_when_nothing_happens() {
             &[
                 "click \"Milk\"",
                 "nothing changed: neither it nor a view around it handles a click",
+            ],
+            &[
+                "context_menu \"Milk\"",
+                "nothing changed: neither it nor a view around it handles `context_menu`",
             ],
             &[
                 "press a",

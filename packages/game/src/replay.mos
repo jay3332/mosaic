@@ -1,0 +1,44 @@
+//! What a player did, as a value that can be saved.
+
+import game.{Input}
+
+/// The inputs of a session. Together with the world at the start, they are the whole session: [play] with `inputs()` gives the same end, and
+/// `Game(replay: …)` shows it again. It can be saved with `json.encode`.
+///
+/// ```mosaic
+/// Game(world: bind world, on played(inputs) => replay.add(inputs))
+/// ```
+export struct Replay<A: Equatable> {
+  /// How many steps there are in a second.
+  steps: int = 60
+  /// Inputs that stayed the same for some steps are written once.
+  runs: List<Run<A>> = []
+
+  /// How many steps it has.
+  computed count: int = runs.map(r => r.times).sum()
+
+  /// Adds inputs at the end.
+  mutating func add(inputs: List<Input<A>>) {
+    for input in inputs {
+      if !runs.is_empty && runs[runs.count - 1].input == input {
+        runs[runs.count - 1].times += 1
+      } else {
+        runs.push(Run(input: input))
+      }
+    }
+  }
+  /// One for each step.
+  func inputs() -> List<Input<A>> {
+    var all: List<Input<A>> = []
+    for run in runs {
+      for _ in 1..run.times { all.push(run.input) }
+    }
+    return all
+  }
+}
+
+/// The same input for a number of steps.
+export struct Run<A: Equatable> {
+  input: Input<A>
+  times: int = 1
+}

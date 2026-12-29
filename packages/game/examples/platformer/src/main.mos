@@ -1,0 +1,206 @@
+//! A platformer with three levels: run to the flag, take the coins along, and don't touch the thorns.
+
+import game.{Game, TouchButton}
+import game.keys.{Trigger}
+import game.replay.{Replay}
+import levels.{levels}
+import rules.{way_through}
+import world.{Move, World, view}
+
+app Platformer {
+  title = "Platformer"
+  window Main(title: "Platformer", width: 960px, height: 640px) { Start() }
+}
+
+const keys: Map<Move, List<Trigger>> = [
+  .left: [.key(.left), .letter("a")],
+  .right: [.key(.right), .letter("d")],
+  .jump: [.key(.space), .key(.up), .letter("w")],
+]
+const buttons: List<TouchButton<Move>> = [
+  TouchButton(.left, icon: .arrow_left, label: "Left"),
+  TouchButton(.right, icon: .arrow_right, label: "Right"),
+  TouchButton(.jump, icon: .arrow_up, label: "Jump"),
+]
+
+/// A minute and a half is 1:30.0.
+func time_text(steps: int) -> string {
+  let tenths = steps / 6
+  return "${tenths / 600}:${(tenths / 10 % 60).padded(2)}.${tenths % 10}"
+}
+
+export component Start {
+  consume storage
+  /// The level that is played, or `none` in the menu.
+  state level: int? = none
+  /// Goes up with each game, so that a new one begins with nothing of the last.
+  state round: int = 0
+  /// The best time for each level, in steps.
+  state best: Map<int, int> = json.decode<Map<int, int>>(storage.get("best") ?? "{}").or([:])
+
+  func play_level(number: int) {
+    level = number
+    round += 1
+  }
+  func won(number: int, time: int) {
+    if (best[number] ?? time + 1) > time { best[number] = time }
+    storage.set("best", json.encode(best))
+  }
+
+  Box(width: .fill, height: 100%, background: color.surface) {
+    if let number = level {
+      for id in [round] key id {
+        Level(
+          number: number,
+          on won(time) => won(number, time),
+          on again => play_level(number),
+          on next => if number + 1 < levels.count { play_level(number + 1) } else { level = none },
+          on leave => level = none,
+        )
+      }
+    } else {
+      Column(pad: space.xl, gap: space.lg, align: .center, justify: .center, height: .fill) {
+        Heading("Platformer", level: 1)
+        Text("Arrow keys or A and D to run, Space to jump.", color: color.text_muted)
+        Column(gap: space.sm, width: 280px) {
+          for number in levels.indices {
+            Button(on click => play_level(number)) {
+              Text("Level ${number + 1}", fill: true)
+              if let time = best[number] { Text(time_text(time), color: color.text_muted) }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/// One game in one level.
+component Level {
+  property number: int
+  /// Something to watch in place of a game.
+  property replay: Replay<Move>? = none
+  event won(time: int)
+  event again()
+  event next()
+  event leave()
+
+  state world: World = World.new(number)
+  state record: Replay<Move> = replay ?? Replay()
+  /// Shows this again. Until then, somebody plays.
+  state repeats: Replay<Move>? = replay
+  state paused: bool = false
+
+  computed coins: string = if world.found == 1 { "1 coin" } else { "${world.found} coins" }
+
+  watch world.stage {
+    if world.stage == .won && repeats == none { won(world.time) }
+    if world.stage != .running { repeats = none }
+  }
+
+  Box(
+    height: .fill,
+    on key(k) {
+      if !k.is(.escape) || world.stage != .running { return false }
+      paused = !paused
+      return true
+    },
+  ) {
+    Game(
+      world: bind world,
+      area: view,
+      keys: keys,
+      buttons: buttons,
+      paused: paused || world.stage != .running,
+      replay: repeats,
+      label: "Level ${number + 1}",
+      on played(inputs) => if repeats == none { record.add(inputs) },
+      on replayed => repeats = none,
+    )
+    Row(align_self: .top, width: .fill, pad: space.md, gap: space.lg) {
+      Text(if world.lives == 1 { "1 life" } else { "${world.lives} lives" }, font: font.label.numeric)
+      Text(coins, font: font.label.numeric)
+      Text(time_text(world.time), font: font.label.numeric, fill: true)
+      IconButton(icon: .pause, label: "Pause", on click => paused = true)
+    }
+    if world.stage == .won {
+      Dialog(
+        title: "You did it",
+        cancel: "Levels",
+        on close => leave(),
+        actions: Button(use Primary, on click => next()) { "Go on" },
+      ) {
+        Text("${time_text(world.time)}, $coins")
+        Button(on click => watch_it()) { "Watch it" }
+      }
+    } else if world.stage == .lost {
+      Dialog(
+        title: "No lives left",
+        cancel: "Levels",
+        on close => leave(),
+        actions: Button(use Primary, on click => again()) { "Try again" },
+      ) {
+        Text("You came as far as ${(world.hero.box.x / world.map.size.width * 100.0).round()} %.")
+      }
+    } else if paused {
+      Dialog(title: "Paused", on close => paused = false) {
+        Button(use Primary, on click => paused = false) { "Go on" }
+        Button(on click => again()) { "Begin again" }
+        Button(on click => leave()) { "Leave" }
+      }
+    }
+  }
+
+  func watch_it() {
+    world = World.new(number)
+    repeats = record
+  }
+}
+
+test "a level is chosen, played, paused and left" {
+  let clock = TestClock()
+  let view = render Start() with { clock }
+  view.find(.button, "Level 1").click()
+  view.press(.right)
+  clock.advance(1s)
+  expect view.text.contains("0:00.9")
+  view.press(.escape)
+  clock.advance(5s)
+  view.find(.button, "Go on").click()
+  expect view.text.contains("0:00.9")
+  view.press(.escape)
+  view.find(.dialog, "Paused").find(.button, "Leave").click()
+  expect view.has(.button, "Level 3")
+}
+
+test "who falls three times sees how far it went" {
+  let clock = TestClock()
+  let view = render Start() with { clock }
+  view.find(.button, "Level 1").click()
+  view.hold(.right)
+  clock.advance(30s)
+  expect view.has(.dialog, "No lives left")
+  view.find(.button, "Try again").click()
+  expect view.text.contains("3 lives")
+}
+
+test "who wins can watch it again, and it ends in the same way" {
+  let clock = TestClock()
+  var replay: Replay<Move> = Replay()
+  replay.add(way_through(0) ?? [])
+  let view = render Level(number: 0, replay: replay) with { clock }
+  clock.advance(1min)
+  let said = view.find(.dialog, "You did it").text
+  view.find(.button, "Watch it").click()
+  clock.advance(1s)
+  expect !view.has(.dialog)
+  clock.advance(1min)
+  expect view.find(.dialog, "You did it").text == said
+}
+
+test "the best time stays" {
+  let storage = TestStorage()
+  storage.set("best", json.encode([1: 605]))
+  let view = render Start() with { storage }
+  expect view.has(.button, "Level 2 0:10.0")
+}

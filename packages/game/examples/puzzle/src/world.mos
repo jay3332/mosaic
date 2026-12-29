@@ -1,0 +1,145 @@
+//! Boxes that are pushed onto their places. One step of the game is not one move: whoever plays has as long as they like.
+
+import game.{Input, Playable, mixed}
+import game.tiles.{Tiles}
+import levels.{levels}
+
+export enum Move {
+  case left
+  case right
+  case up
+  case down
+  case back
+}
+
+/// A square of the map.
+export struct Square {
+  column: int
+  row: int
+
+  func next(way: Direction) -> Square = match way {
+    case left => with(column: column - 1)
+    case right => with(column: column + 1)
+    case up => with(row: row - 1)
+    case down => with(row: row + 1)
+  }
+}
+
+/// Where everything is. Two boards are the same if nobody could tell them apart, so the boxes are a set.
+export struct Board {
+  player: Square
+  boxes: Set<Square>
+
+  /// After a move, or `none` if something is in the way.
+  func moved(way: Direction, map: Tiles) -> Board? {
+    let to = player.next(way)
+    if map.is_wall(to.column, to.row) { return none }
+    if !boxes.contains(to) { return with(player: to) }
+    let behind = to.next(way)
+    if map.is_wall(behind.column, behind.row) || boxes.contains(behind) { return none }
+    var after = with(player: to)
+    after.boxes.remove(to)
+    after.boxes.insert(behind)
+    return after
+  }
+}
+
+/// For so many steps one sees something slide to its new square.
+const slide = 7
+
+export struct World {
+  level: int
+  board: Board
+  /// The boards before this one, the oldest first.
+  past: List<Board> = []
+  /// The board that is still seen a little, and for how many steps.
+  last: Board
+  sliding: int = 0
+
+  computed map: Tiles = levels[level].map
+  computed moves: int = past.count
+  computed is_done: bool = board.boxes.to_list().all(b => is_place(map, b))
+
+  static func new(level: int) -> World {
+    let map = levels[level].map
+    let board = Board(player: squares(map, "@")[0], boxes: Set.from(squares(map, "oO")))
+    return World(level: level, board: board, last: board)
+  }
+
+  /// Takes the last move back.
+  mutating func go_back() {
+    if let before = past.pop() { go_to(before) }
+  }
+  mutating func go_to(next: Board) {
+    last = board
+    board = next
+    sliding = slide
+  }
+}
+
+func is_place(map: Tiles, square: Square) -> bool = match map.at(square.column, square.row) {
+  case 'x' | 'O' => true
+  case _ => false
+}
+
+/// The squares with one of these characters.
+func squares(map: Tiles, kinds: string) -> List<Square> = kinds
+  .chars()
+  .flat_map(kind => map.places(kind))
+  .map(box => Square(column: (box.x / map.edge).round(), row: (box.y / map.edge).round()))
+
+/// What somebody wants with this input. A tap is a move to its side of the player.
+func way_of(input: Input<Move>, player: Point) -> Direction? {
+  if let tap = input.taps.last {
+    return if tap.distance(player) < 16px { none } else { Direction.between(player, tap) }
+  }
+  return match input.pressed.last {
+    case left => .left
+    case right => .right
+    case up => .up
+    case down => .down
+    case back | none => none
+  }
+}
+
+extend World: Playable {
+  type Action = Move
+
+  mutating func step(input: Input<Move>) {
+    sliding = max(sliding - 1, 0)
+    if input.presses(.back) {
+      go_back()
+      return
+    }
+    if is_done { return }
+    if let way = way_of(input, map.box(board.player.column, board.player.row).center),
+        let next = board.moved(way, map) {
+      past.push(board)
+      go_to(next)
+    }
+  }
+
+  func draw(canvas: Canvas, before: World, part: float) {
+    let map = map
+    for (column, row) in map.covered(Rect(0px, 0px, map.size.width, map.size.height)) {
+      let box = map.box(column, row)
+      if map.is_wall(column, row) {
+        // A little more than the square, so that no line shows between two of them.
+        canvas.fill_rect(Rect(box.x, box.y, box.width + 0.5px, box.height + 0.5px), color.text_muted)
+      } else if is_place(map, Square(column, row)) {
+        canvas.stroke_circle(box.center, radius: 7px, stroke: Stroke(2px, color.accent))
+      }
+    }
+    let left = if sliding == 0 { 0.0 } else { (float(sliding) - part) / float(slide) }
+    let at = (now: Square, was: Square) =>
+      mixed(map.box(now.column, now.row).center, map.box(was.column, was.row).center, left)
+    // At most one box has moved: the one that wasn't there before comes from the square that is empty now.
+    let gone = last.boxes.minus(board.boxes).to_list()
+    for box in board.boxes {
+      let center = at(box, if last.boxes.contains(box) { box } else { gone.first ?? box })
+      let tint = if is_place(map, box) { color.success } else { color.warning }
+      canvas.fill_rect(Rect(center.x - 13px, center.y - 13px, 26px, 26px), tint, radius: 4px)
+    }
+    canvas.fill_circle(at(board.player, last.player), radius: 11px, paint: color.accent)
+  }
+}

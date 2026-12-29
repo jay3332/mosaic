@@ -19,6 +19,7 @@ pub(super) fn target_of(action: &Action) -> Option<&Target> {
     match action {
         Action::Click(target)
         | Action::DoubleClick(target)
+        | Action::ContextMenu(target)
         | Action::Hover(target)
         | Action::Focus(target)
         | Action::Drag(target, _)
@@ -214,15 +215,9 @@ pub(super) fn around(views: &[View], at: usize) -> impl Iterator<Item = &View> {
     .map(|at| &views[at])
 }
 
-/// Whether a click on a view can do something: it takes the focus, or somebody listens.
-fn is_used(view: u64, views: &[View]) -> Option<bool> {
+/// Whether a press on a view can do something: it takes the focus, or somebody listens to one of the events.
+fn is_used(view: u64, events: &[EventId], views: &[View]) -> Option<bool> {
     let at = views.iter().position(|one| one.number == view)?;
-    let events = [
-        EventId::Click,
-        EventId::PointerDown,
-        EventId::PointerUp,
-        EventId::DoubleClick,
-    ];
     let mut around = around(views, at);
     Some(around.any(|view| {
         view.kind == NodeKind::TextInput || events.iter().any(|event| view.events.contains(event))
@@ -343,9 +338,18 @@ fn where_is(view: u64, tree: &Tree) -> Option<String> {
 
 /// Why something that was done with a view had no effect, if that is plain.
 pub(super) fn without_effect(action: &Action, view: Option<u64>, seen: &Seen) -> Option<String> {
-    if let Action::Click(_) | Action::DoubleClick(_) = action {
-        let is_used = is_used(view?, &seen.moment.views)?;
-        return (!is_used).then(|| "neither it nor a view around it handles a click".to_owned());
+    let pressed = match action {
+        Action::Click(_) | Action::DoubleClick(_) => Some(("a click", EventId::Click)),
+        Action::ContextMenu(_) => Some(("`context_menu`", EventId::ContextMenu)),
+        _ => None,
+    };
+    if let Some((what, event)) = pressed {
+        let mut events = vec![event, EventId::PointerDown, EventId::PointerUp];
+        if event == EventId::Click {
+            events.push(EventId::DoubleClick);
+        }
+        let is_used = is_used(view?, &events, &seen.moment.views)?;
+        return (!is_used).then(|| format!("neither it nor a view around it handles {what}"));
     }
     let has_focus = !seen.moment.focus.is_empty();
     let listens = |name: &str| {

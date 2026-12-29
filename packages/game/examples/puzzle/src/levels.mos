@@ -1,0 +1,60 @@
+//! The levels. `@` is where one begins, `o` a box, `x` a place for one, `O` a box that is at a place already, and `#` a wall.
+
+import game.tiles.{Tiles}
+
+export struct Level {
+  map: Tiles
+  /// The fewest moves with which it can be done. A test finds them out.
+  least: int
+}
+
+export const levels: List<Level> = [
+  Level(
+    map: walls("""
+      #######
+      #..x..#
+      #.....#
+      #.o...#
+      #..@..#
+      #######
+      """),
+    least: 6,
+  ),
+  Level(
+    map: walls("""
+      ########
+      #......#
+      #.o##x.#
+      #.@.o.x#
+      #......#
+      ########
+      """),
+    least: 17,
+  ),
+  Level(
+    map: walls("""
+      ########
+      #x..#..#
+      #.o....#
+      #..#o#.#
+      #x.o..@#
+      #x..#..#
+      ########
+      """),
+    least: 26,
+  ),
+  Level(
+    map: walls("""
+      #########
+      #...#...#
+      #.o.x.o.#
+      ##..#..##
+      #.xo@.x.#
+      #.......#
+      #########
+      """),
+    least: 19,
+  ),
+]
+
+func walls(text: string) -> Tiles = Tiles.parse(text, edge: 32px, walls: "#")

@@ -72,7 +72,9 @@ impl TestFolder {
             cache: self.join("cache"),
             ..Loader::default()
         };
-        Dependencies::with(&self.join("app/src"), loader).unwrap()
+        let mut found = Dependencies::with(&self.join("app/src"), loader).unwrap();
+        found.list = self.join("list").to_string_lossy().into_owned();
+        found
     }
 
     /// The answer with short addresses.
@@ -92,6 +94,8 @@ fn folder() -> TestFolder {
     folder.release("charts", "2.0.0", &[("colors", "1.2")]);
     folder.release("charts", "2.1.0", &[("colors", "1.3")]);
     folder.release("charts", "3.0.0", &[]);
+    let about = format!("about = \"Charts\"\ngit = \"{}\"\n", folder.url("charts"));
+    folder.write("list/charts.toml", about);
     folder
 }
 
@@ -215,6 +219,35 @@ fn folders_and_other_sources() {
     assert!(message.contains("needs another name"), "{message}");
     let removed = app.remove(&["charts"]).unwrap();
     assert_eq!(removed.text(PLAIN), "removed charts\n");
+}
+
+/// A name leads to a repository, and `mosaic.toml` has the address.
+#[test]
+fn names_from_the_list() {
+    let folder = folder();
+    let app = folder.dependencies();
+    let added = app.add("charts@2", None).unwrap();
+    let text = folder.text(&added);
+    assert!(
+        text.starts_with("added charts 2.1.0 from …/charts\n"),
+        "{text}"
+    );
+    let manifest = fs::read_to_string(folder.join("app/mosaic.toml")).unwrap();
+    assert!(manifest.contains(&folder.url("charts")), "{manifest}");
+
+    let failure = app.add("chart", None).unwrap_err();
+    assert_eq!(failure.exit, Exit::Usage);
+    assert_eq!(failure.message, "there is no package `chart` in the list");
+    assert_eq!(failure.hints[0], "There is `charts`.");
+    let failure = app.add("charts@latest", None).unwrap_err();
+    assert!(failure.message.contains("isn't a version"), "{failure:?}");
+
+    let without = Dependencies {
+        list: folder.join("nothing").to_string_lossy().into_owned(),
+        ..app
+    };
+    let failure = without.add("charts", None).unwrap_err();
+    assert_eq!(failure.exit, Exit::Failure);
 }
 
 #[test]

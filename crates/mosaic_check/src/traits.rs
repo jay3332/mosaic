@@ -269,6 +269,42 @@ impl Checker<'_> {
         parts.into_iter().any(|p| self.finds_function(p, seen))
     }
 
+    /// The same without making new types. A type parameter may stand for a type with a function in it.
+    pub fn may_hold_function(&self, ty: TyId) -> bool {
+        self.may_find_function(ty, false, &mut Vec::new())
+    }
+
+    /// `is_field` is for the declared types of fields: their parameters stand for arguments that were looked at already.
+    fn may_find_function(&self, ty: TyId, is_field: bool, seen: &mut Vec<(TyId, bool)>) -> bool {
+        if seen.contains(&(ty, is_field)) {
+            return false;
+        }
+        seen.push((ty, is_field));
+        let kind = self.kind(ty);
+        let mut fields: Vec<TyId> = Vec::new();
+        match kind {
+            Ty::Func { .. } | Ty::View => return true,
+            Ty::Param(..) | Ty::SelfTy | Ty::Infer(_) => return !is_field,
+            Ty::Struct(id, _) => {
+                fields.extend(self.program.structs[*id].fields.iter().map(|f| f.ty));
+            }
+            Ty::Enum(id, _) => {
+                let cases = self.program.enums[*id].cases.iter();
+                fields.extend(cases.flat_map(|c| c.payload.iter().map(|(_, ty)| *ty)));
+            }
+            Ty::Refined(id) => fields.push(self.program.refined[*id].base),
+            _ => {}
+        }
+        let mut parts: Vec<TyId> = Vec::new();
+        crate::checker::each_part(kind, &mut |part| parts.push(part));
+        if let Ty::Opaque(id) = kind {
+            parts.extend(&self.opaques[*id].1);
+        }
+        let mut parts = parts.into_iter();
+        parts.any(|part| self.may_find_function(part, is_field, seen))
+            || (fields.into_iter()).any(|field| self.may_find_function(field, true, seen))
+    }
+
     /// The types of everything that a value of a type is made of: its fields, the payloads of its cases, its items.
     pub fn parts_of(&mut self, ty: TyId) -> Vec<TyId> {
         match self.kind(ty).clone() {

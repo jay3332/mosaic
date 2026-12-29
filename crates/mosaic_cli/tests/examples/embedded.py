@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""Builds the programs of the guides `into-*.md` as they stand there, and uses them: the values go in, a press on the fourth star comes out.
+
+    python3 crates/mosaic_cli/tests/examples/embedded.py react|qt|macos|ios|android [folder for pictures and logs]
+
+The blocks of a guide that have the name of a file are taken from it. What a program around them needs besides is in `embedded/`.
+`react` needs npm and the Playwright beside this file, `qt` the headers of Qt 6 and CMake, `macos` and `ios` a Mac with Xcode, and `android` the SDK, a JDK,
+Gradle, and an emulator that adb sees.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[3]
+MOSAIC = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve() / "debug/mosaic"
+BLOCK = re.compile(r"^```\S+ (\S+)\n(.*?)^```$", re.M | re.S)
+
+
+def run(*command, **more):
+    command = [str(part) for part in command]
+    done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **{"timeout": 1500, **more})
+    text = done.stdout.decode(errors="replace")
+    if done.returncode:
+        sys.exit(f"{' '.join(command)} ended with {done.returncode}\n{text[-6000:]}")
+    return text
+
+
+def program(guide, system, out):
+    """A folder with the package in `mosaic`, the files of the guide for this system, and those of the program around them."""
+    folder = out / f"{system}-shop"
+    shutil.rmtree(folder, ignore_errors=True)
+    shutil.copytree(HERE / "embedded" / guide, folder)
+    for name, text in BLOCK.findall((ROOT / f"docs/guide/into-{'swiftui' if guide == 'swift' else guide}.md").read_text(encoding="utf-8")):
+        path = {"react/": "", "qt/": "", "swift/": "", "android/": "app/src/main/java/com/example/shop/"}
+        prefix = next((prefix for prefix in path if name.startswith(prefix)), None)
+        file = folder / (path[prefix] + name.removeprefix(prefix) if prefix else f"mosaic/{name}")
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+    return folder
+
+
+def react(out):
+    folder = program("react", "react", out)
+    print(run(MOSAIC, "build", "mosaic", "--target", "web", "--out", "public/mosaic/review", cwd=folder), end="")
+    run("npm", "install", "--no-audit", "--no-fund", cwd=folder)
+    print(run("node", folder / "look.mjs", HERE, out / "react.png", cwd=folder, timeout=300), end="")
+
+
+def qt(out):
+    folder = program("qt", "qt", out)
+    print(run(MOSAIC, "build", "mosaic", "--lib", cwd=folder), end="")
+    run("cmake", "-B", "build", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_CXX_FLAGS=-Wall -Wextra -Werror", cwd=folder)
+    run("cmake", "--build", "build", cwd=folder)
+    environment = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
+    print(run(folder / "build/shop", out / "qt.png", cwd=folder, env=environment, timeout=60), end="")
+
+
+def swift(system, out):
+    folder = program("swift", system, out)
+    print(run(MOSAIC, "build", "mosaic", "--target", "web", "--out", "review", cwd=folder), end="")
+    app = folder / "Shop.app"
+    is_mac = system == "macos"
+    inside, files = (app / "Contents/MacOS", app / "Contents/Resources") if is_mac else (app, app)
+    for path in (inside, files):
+        path.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(folder / "review", files / "review")
+    shutil.copy(folder / "Info.plist", app / "Contents" if is_mac else app)
+    sdk, target = ("macosx", "arm64-apple-macos12.0") if is_mac else ("iphonesimulator", "arm64-apple-ios15.0-simulator")
+    sources = [folder / name for name in ("MosaicPage.swift", "Review.swift", "Shop.swift")]
+    said = run("xcrun", "-sdk", sdk, "swiftc", "-parse-as-library", "-target", target, *sources, "-o", inside / "Shop")
+    print(said, end="")
+    if is_mac:
+        said = run(inside / "Shop", timeout=120)
+    else:
+        devices = json.loads(run("xcrun", "simctl", "list", "devices", "available", "-j"))["devices"]
+        phones = [phone["udid"] for name, all in sorted(devices.items(), reverse=True) if "iOS" in name for phone in all if "iPhone" in phone["name"]]
+        run("xcrun", "simctl", "bootstatus", phones[0], "-b")
+        run("xcrun", "simctl", "install", phones[0], app)
+        # It ends by itself, but its code isn't told.
+        said = run("xcrun", "simctl", "launch", "--console-pty", phones[0], "com.example.shop", timeout=180)
+    print(said, end="")
+    if "wrong" in said or "done" not in said:
+        sys.exit(f"the program on {system} doesn't do what it should")
+
+
+def android(out):
+    folder = program("android", "android", out)
+    adb = Path(os.environ["ANDROID_HOME"]) / "platform-tools/adb"
+    # A version that the plugin for Android knows, whichever is installed.
+    start = out / "gradle-start"
+    start.mkdir(exist_ok=True)
+    (start / "settings.gradle").write_text("")
+    run("gradle", "wrapper", "--gradle-version", "8.9", cwd=start)
+    # It doesn't run with the newest Java, and GitHub names the others so.
+    java = next((os.environ[name] for name in ("JAVA_HOME_17_X64", "JAVA_HOME_21_X64") if name in os.environ), os.environ.get("JAVA_HOME", ""))
+    environment = {**os.environ, "PATH": f"{MOSAIC.parent}{os.pathsep}{os.environ['PATH']}", "JAVA_HOME": java}
+    print(run(start / "gradlew", "-p", folder, "--console=plain", ":app:assembleRelease", env=environment)[-1500:], end="")
+    package = next(folder.glob("app/build/outputs/apk/release/*.apk"))
+    run(adb, "install", "-r", package)
+    run(adb, "logcat", "-c")
+
+    def seen(wanted):
+        """What is on the screen, as soon as all of this is there."""
+        text = ""
+        for _ in range(30):
+            dump = subprocess.run([adb, "exec-out", "uiautomator", "dump", "/dev/tty"], capture_output=True, timeout=60)
+            text = dump.stdout.decode(errors="replace")
+            if all(part in text for part in wanted):
+                return text
+            time.sleep(2)
+        (out / "android.log").write_text(run(adb, "logcat", "-d"))
+        sys.exit(f"the screen doesn't have {wanted}:\n{text[:6000]}")
+
+    for activity in ("ComposeActivity", "ViewsActivity"):
+        run(adb, "shell", "am", "start", "-W", "-n", f"com.example.shop/.{activity}")
+        screen = seen(["Emma", "2 stars", "RadioButton"])
+        stars = [re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node) for node in re.findall(r"<node[^>]*RadioButton[^>]*>", screen)]
+        if len(stars) != 5:
+            sys.exit(f"{len(stars)} stars in {activity}:\n{screen[:6000]}")
+        left, top, right, bottom = map(int, stars[3].groups())
+        run(adb, "shell", "input", "tap", (left + right) // 2, (top + bottom) // 2)
+        seen(["Emma", "4 stars"])
+        (out / f"android-{activity}.png").write_bytes(subprocess.run([adb, "exec-out", "screencap", "-p"], capture_output=True).stdout)
+        print(f"{activity}: the values went in, and the fourth star came out")
+    (out / "android.log").write_text(run(adb, "logcat", "-d"))
+
+
+def main():
+    system = sys.argv[1]
+    out = Path(sys.argv[2] if len(sys.argv) > 2 else ROOT / "target/embedded").resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    {"react": react, "qt": qt, "android": android}.get(system, lambda out: swift(system, out))(out)
+    print(f"fine: {system}")
+
+
+main()

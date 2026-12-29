@@ -43,7 +43,24 @@ You may write the name of an argument, `per_day: 25`, and should when a number a
 
 Two kinds never mix by accident. `count * 1.5` with an `int` is a mistake, because it isn't clear whether 3 should become 4 or 4.5: write `float(count) * 1.5`, and `.round()`, `.floor()` or `.ceil()` when it has to be a whole number again. Lengths, times and angles stay what they are, and go to the next step: `(50min).rounded(to: 15min)` is 45 minutes, and `width.floor()` a whole number of pixels. Dividing two `int`s gives an `int`: `7 / 2` is 3, and `7 % 2` is the rest, 1.
 
-If a calculation can't have a right result, such as a number that is too large for an `int`, the program stops and says where. It never goes on with a wrong one.
+If a calculation can't have a right result, such as a number that is too large for an `int`, the program stops and says where. It never goes on with a wrong one. An `int` goes up to 2,147,483,647. That is enough for things that are counted, but as cents it is only 21 million euros: for large sums there is `int64`.
+
+A text over several lines stands between `"""` and `"""`. The spaces that all its lines begin with don't count, so it can be indented like the code around it. Each line ends with a line break, also the last one, unless the closing `"""` stands right behind it:
+
+```mosaic
+const with_a_break = """
+  one
+  two
+  """
+const without = """
+  one
+  two"""
+
+test "the last line break" {
+  expect with_a_break == "one\ntwo\n"
+  expect without == "one\ntwo"
+}
+```
 
 ## Lists
 
@@ -190,6 +207,39 @@ export component App {
 | `names.listed()` | `Austen, Butler, and Morrison` |
 
 Don't put these together from pieces, as in `"€${price}"`: the sign stands behind the number in half of Europe. `"$n"` and `day.iso` are right for files, addresses and other programs, which want the same text everywhere.
+
+### One book, two books
+
+For a text with a number, write what fits most numbers, `"$count books"`. The other forms stand in a file of the language that the program is written in, next to `mosaic.toml`:
+
+```mosaic src/main.mos
+export component Main {
+  state count = 1
+
+  Page(title: "Books") {
+    Text("$count books")
+    Button(on click => count += 1) { "One more" }
+  }
+}
+
+test "one book has no s" {
+  let view = render Main()
+  expect !view.text.contains("1 books")
+  view.find(.button, "One more").click()
+  expect view.text.contains("2 books")
+}
+```
+
+```toml languages/en.toml
+"$count books" = { one = "$count book", other = "$count books" }
+```
+
+```toml mosaic.toml
+name = "books"
+version = "1.0.0"
+```
+
+`0 = "No books"` in it is for this one number. An `if count == 1` in the program would do for English, but not for Polish or Arabic, which have more forms. In their files, each language has the ones it needs, and `mosaic languages --add pl` makes such a file.
 
 ## Everything is a value
 

@@ -8,16 +8,17 @@ What agents need that people don't is in the design from the start: answers that
 
 | Command | Does |
 |---|---|
-| `mosaic new <name> [--template app\|phone\|dashboard\|site\|terminal\|library]` | Makes a package that runs, and says the next command. Its name for imports is made from that of the folder: `Mein Café` gives `mein_cafe` |
+| `mosaic new <name> [--template app\|phone\|dashboard\|site\|terminal\|tool\|library]` | Makes a package that runs, and says the next command. Its name for imports is made from that of the folder: `Mein Café` gives `mein_cafe` |
 | `mosaic check [path]` | Reports problems, with fixes. `--strict` adds layout proofs for every component, `--watch` repeats after changes, `--limit 10` or `--limit all` says how many are shown |
 | `mosaic fix [path]` | Applies every fix that is certain. `--all` also those marked likely, `--limit` as for `check` |
 | `mosaic fmt [path]` | Formats. `--check` only reports |
-| `mosaic add <place> [--name …]` | Adds a dependency: a folder, or a Git repository as `github.com/ana/charts` or `github.com/ana/charts@2.1` |
+| `mosaic search <words>` | Finds packages in the [list](#packages-by-name), by their names and what they say about themselves |
+| `mosaic add <place> [--name …]` | Adds a dependency: a folder, a Git repository as `github.com/ana/charts` or `github.com/ana/charts@2.1`, or a name in the list, `charts` or `charts@2` |
 | `mosaic remove <name>…` | Removes dependencies |
 | `mosaic update [name]…` | Takes the newest versions that are compatible. `--newest` also takes others |
 | `mosaic run [path] [--target native\|web\|terminal] [--port …]` | Runs with hot reload: edits appear while state stays. A page is loaded again for that and goes on with its state, its focus and where it was scrolled to, unless only styles have changed, which it takes as it is |
 | `mosaic test [path] [filter]` | Runs `test` blocks: of a package, or of a file or folder in one. `--watch` repeats after changes |
-| `mosaic build [path] [--target …] [--optimize …] [--out …] [--base …] [--develop] [--offline] [--explain-size] [--max-script …] [--lib]` | Makes something to ship. `--explain-size` says what takes the space, and for a page also what each part of the runtime adds to its script, before and after compression, and who asks for it. `--max-script 4kB` builds no page whose `app.js` is larger, and `0` none that has a script at all. The answer says then what in the program needs one, the nearest first. `max_script = "4 kB"` in `mosaic.toml` wants the same of every build but those with `--develop`. `--base` where the page is on its server. `--lib` makes a library of what the package exports, for programs that can call C: a shared one, a static one and the header. Web and React components aren't there yet. `ios` and `android` are built when the app or the command names them, because few have the tools |
+| `mosaic build [path] [--target …] [--optimize …] [--out …] [--base …] [--develop] [--offline] [--explain-size] [--max-script …] [--lib]` | Makes something to ship. `--explain-size` says what takes the space, and for a page also what each part of the runtime adds to its script, before and after compression, and who asks for it. `--max-script 4kB` builds no page whose `app.js` is larger, and `0` none that has a script at all. The answer says then what in the program needs one, the nearest first. `max_script = "4 kB"` in `mosaic.toml` wants the same of every build but those with `--develop`. `--base` where the page is on its server. `--lib` makes a library of what the package exports, for programs that can call C: a shared one, a static one and the header. It is always for the system that the command runs on. Web and React components aren't there yet: the guides [into React](../guide/into-react.md), [SwiftUI](../guide/into-swiftui.md), [Android](../guide/into-android.md) and [Qt](../guide/into-qt.md) say what works. `ios` and `android` are built when the app or the command names them, because few have the tools |
 | `mosaic render <what>` | A PNG of a component |
 | `mosaic tree <what>` | The same as text: every view with its box, role, words and problems |
 | `mosaic try <what> '<actions>'` | Does things to it, then shows what changed |
@@ -27,6 +28,7 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic explore <what>` | Variants side by side, ranked |
 | `mosaic prove [path]` | Specs: proved, refuted with an example, or unknown |
 | `mosaic audit [path]` | Each criterion of WCAG: broken, held, or a question for a person in `audit.md` |
+| `mosaic profile <what> <actions>` | How many steps the start and each action take, in which lines and functions, and what runs again for nothing |
 | `mosaic states <component>` | Which states a component can be in, and what leads from one to another |
 | `mosaic bench [path]` | Budgets, kernels and frame times |
 | `mosaic docs [words]` | Finds and shows documentation of the library and the package |
@@ -108,6 +110,14 @@ also updated colors 1.2.0 to 1.3.0 from https://github.com/ana/colors
  "errors": 0, "warnings": 0, "diagnostics": []}
 ```
 
+### Packages by name
+
+There is no server for packages. The list is a repository, `github.com/jay3332/mosaic-packages`, with one small file for each package, `packages/charts.toml`: `about`, a sentence of at most 200 letters, `git`, the address, and perhaps `words` that somebody may look for. A package gets into it with a pull request. `mosaic search` fetches it at most once in ten minutes, and uses the last one without a network. A package is found if all words are there: in its name, in its `words`, or at the begin of a word of what it says.
+
+`mosaic add charts` takes the address from the list and writes it into `mosaic.toml`. After that, nothing reads the list again. So whoever changes the list can lead new users to another repository, but can't change a program that is there.
+
+`MOSAIC_PACKAGES` names another list: an address, or a folder. For a folder, `mosaic search` also tells what is wrong in its files and ends with code 1, so a list can check what is proposed with `MOSAIC_PACKAGES=. mosaic search`.
+
 ## Seeing: `render` and `tree`
 
 `mosaic render InviteRow --size 390x844,1280x800 --dark both -o out.png` puts every combination in one labeled picture. A window that would be too small to read because of its height comes in columns, and what is empty below the lowest view is left out, with a word about it in the label. Missing properties get sample values made from their types and names. It uses the interpreter and the software renderer, so the result is the same on every machine.
@@ -139,7 +149,7 @@ Problems it reports by itself: content outside its container or the window, over
 
 `mosaic try App 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s'` runs the actions in order in a live instance and prints, for each, events sent, state changed, and the difference in the tree. Time stands still but for `wait`.
 
-Actions: `click`, `double_click`, `hover`, `focus`, `type`, `press`, `shortcut`, `drag`, `scroll`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
+Actions: `click`, `double_click`, `context_menu`, `hover`, `focus`, `type`, `press`, `shortcut`, `drag`, `scroll`, `wait`, `resize`, `back`, `set property value`. A view is named by role and label, by `#id`, or by text, and a number after it takes one of several: `click button "Delete" 2`. An action that can't be done says what there is instead, and ends it.
 
 | Option | Does |
 |---|---|

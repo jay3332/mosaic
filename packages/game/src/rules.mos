@@ -1,0 +1,148 @@
+//! Tries whether a rule of a game holds, and finds ways to an end. For tests: `mosaic prove` can't follow a whole game.
+
+import game.{Input, Playable, play}
+
+/// Plays with `actions` by chance, and gives inputs that lead to a world where `holds` is false. `none` means that nothing was found in these
+/// games, and not that there is nothing.
+///
+/// Parts that aren't needed to break the rule are taken out again, so the inputs are short, but not always the shortest.
+///
+/// ```mosaic
+/// test "health is never below zero" {
+///   expect breaks(World(), actions: Move.cases, holds: world => world.health >= 0) == none
+/// }
+/// ```
+export func breaks<W: Playable>(
+  world: W,
+  actions: List<W.Action>,
+  holds: (W) -> bool,
+  games: int = 20,
+  steps: int = 600,
+  seed: int = 1,
+) -> List<Input<W.Action>>? {
+  var random = Random(seed: seed)
+  for _ in 1..games {
+    let inputs = by_chance(actions, steps, &random)
+    if let count = broken_after(world, inputs, holds) { return shortened(world, inputs.take(count), holds) }
+  }
+  return none
+}
+
+/// Inputs as somebody makes them who presses anything: up to two actions at once, for up to half a second.
+export func by_chance<A: Equatable>(actions: List<A>, steps: int, mutating random: Random) -> List<Input<A>> {
+  var inputs: List<Input<A>> = []
+  var last: List<A> = []
+  while inputs.count < steps {
+    let next = chosen(actions, &random)
+    for i in 1..random.int(1, 30) {
+      inputs.push(Input(held: next, pressed: if i == 1 { next.filter(a => !last.contains(a)) } else { [] }))
+    }
+    last = next
+  }
+  return inputs.take(steps)
+}
+
+func chosen<A: Equatable>(actions: List<A>, mutating random: Random) -> List<A> {
+  var all: List<A> = []
+  if actions.is_empty { return all }
+  for _ in 1..random.int(0, 2) { all.push(actions[random.int(0, actions.count - 1)]) }
+  return all.unique()
+}
+
+/// After how many of the inputs the rule is broken for the first time. 0 is the world as it is.
+func broken_after<W: Playable>(world: W, inputs: List<Input<W.Action>>, holds: (W) -> bool) -> int? {
+  var now = world
+  if !holds(now) { return 0 }
+  for (i, input) in inputs.enumerated() {
+    now.step(input)
+    if !holds(now) { return i + 1 }
+  }
+  return none
+}
+
+/// Leaves out ever smaller parts, as long as the rest breaks the rule too.
+func shortened<W: Playable>(
+  world: W,
+  inputs: List<Input<W.Action>>,
+  holds: (W) -> bool,
+) -> List<Input<W.Action>> {
+  var best = inputs
+  var size = best.count / 2
+  while size > 0 {
+    var at = 0
+    while at < best.count {
+      let rest = best.take(at).concat(best.drop(at + size))
+      if let count = broken_after(world, rest, holds) {
+        best = rest.take(count)
+      } else {
+        at += size
+      }
+    }
+    size /= 2
+  }
+  return best
+}
+
+/// The shortest way from a world to one that is a `goal`: does a level have an end, and how is it reached? `none` if `most` choices one after
+/// the other don't lead there, or if more than `limit` worlds would have to be looked at.
+///
+/// `choices` are what a player can do next: one step, or some that belong together. `alike` says what makes two worlds the same, so that it
+/// doesn't go on from both, and gives `none` for one that isn't worth going on from. The fewer worlds there are, the sooner it ends. In a
+/// puzzle that is mostly the world itself, and in a game with movement a rough position.
+///
+/// ```mosaic
+/// test "the first level can be won" {
+///   let choices = Move.cases.map(m => [Input(pressed: [m])])
+///   expect shortest(level(1), choices, alike: world => world, goal: world => world.is_won) != none
+/// }
+/// ```
+export func shortest<W: Playable, K: Hashable>(
+  world: W,
+  choices: List<List<Input<W.Action>>>,
+  alike: (W) -> K?,
+  goal: (W) -> bool,
+  most: int = 200,
+  limit: int = 100_000,
+) -> List<Input<W.Action>>? {
+  if goal(world) { return [] }
+  // Each world that was found, with the place of the one from which it was reached, and by which choice.
+  var found = [Found(world: world, from: 0, choice: 0)]
+  var seen: Set<K> = []
+  if let key = alike(world) { seen.insert(key) }
+  var begin = 0
+  for _ in 1..most {
+    let end = found.count
+    if begin == end { return none }
+    for from in begin..<end {
+      for (choice, inputs) in choices.enumerated() {
+        let next = play(found[from].world, inputs)
+        let is_goal = goal(next)
+        if !is_goal {
+          let key = alike(next) else { continue }
+          if !seen.insert(key) { continue }
+        }
+        found.push(Found(world: next, from: from, choice: choice))
+        if is_goal { return way_to_last(found, choices) }
+        if found.count > limit { return none }
+      }
+    }
+    begin = end
+  }
+  return none
+}
+
+struct Found<W> {
+  world: W
+  from: int
+  choice: int
+}
+
+func way_to_last<W, A: Equatable>(found: List<Found<W>>, choices: List<List<Input<A>>>) -> List<Input<A>> {
+  var taken: List<int> = []
+  var at = found.count - 1
+  while at > 0 {
+    taken.push(found[at].choice)
+    at = found[at].from
+  }
+  return taken.reversed().flat_map(choice => choices[choice])
+}

@@ -100,8 +100,9 @@ impl Checker<'_> {
         from: ModuleId,
         wanted: Wanted,
     ) -> Option<(&'static str, Def)> {
-        // `cli.parse` is written with the name of the service, so nobody means it with `parse` alone.
-        let is_meant_alone = |module: &&Module| module.path != CLI || name != "parse";
+        // `cli.parse` and `cli.show` are written with the name of the service, so nobody means them with `parse` or `show` alone.
+        let is_meant_alone =
+            |module: &&Module| module.path != CLI || name != "parse" && name != "show";
         let mut modules = self.modules.iter().filter(is_meant_alone);
         modules.find_map(|module| {
             let Reach::Import(path) = reach(&module.path) else {

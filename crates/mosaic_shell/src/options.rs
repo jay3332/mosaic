@@ -215,6 +215,32 @@ pub enum Purpose {
     OneTimeCode,
     /// Name of a person.
     Name,
+    /// Name for signing in.
+    Username,
+    /// First name.
+    GivenName,
+    /// Last name.
+    FamilyName,
+    /// Company.
+    Organization,
+    /// Street and number.
+    Street,
+    /// Town.
+    City,
+    /// State or province.
+    Region,
+    /// Postal code.
+    PostalCode,
+    /// Country.
+    Country,
+    /// Name on a card.
+    CardName,
+    /// Number of a card.
+    CardNumber,
+    /// When a card ends.
+    CardExpiry,
+    /// Digits on the back of a card.
+    CardCode,
 }
 
 /// The text field that has the focus, for input methods and on-screen keyboards.

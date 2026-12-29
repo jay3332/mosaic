@@ -66,6 +66,8 @@ impl<'a> Body<'_, 'a> {
                 name.span,
                 better,
             );
+        } else if names.is_empty() {
+            diagnostic = diagnostic.note("it has no cases at all");
         } else if names.len() <= 12 {
             diagnostic = diagnostic.note(format!(
                 "it has {}; `_` matches the rest",

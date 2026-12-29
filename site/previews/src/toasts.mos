@@ -7,9 +7,13 @@ export component Preview {
   state things = ["Floor lamp", "Record player", "Oak table"]
 
   func sell(thing: string) {
-    let before = things
-    things.remove_where(t => t == thing)
-    toasts.show("$thing is sold", action: "Undo", run: () => things = before)
+    let place = things.index_of(thing) else { return }
+    things.remove(at: place)
+    toasts.show(
+      "$thing is sold",
+      action: "Undo",
+      run: () => things.insert(thing, at: min(place, things.count)),
+    )
   }
 
   Column(pad: space.lg, gap: space.lg) {

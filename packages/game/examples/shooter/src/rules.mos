@@ -1,0 +1,68 @@
+//! What is always true of this game, however it is played.
+
+import game.{Input, play, script}
+import game.replay.{Replay}
+import game.rules.{breaks}
+import world.{Move, Thing, World, area, full_health}
+
+test "a shot breaks a rock, and a large one becomes two" {
+  let small = World.new(1).with(rocks: [Thing(at: Point(120px, 200px), radius: 6px)])
+  let end = play(small, script([([Move.fire], 20)]))
+  expect end.score == 1
+  let large = World.new(1).with(rocks: [Thing(at: Point(120px, 200px), radius: 12px)])
+  let two = play(large, script([([Move.fire], 1), ([], 16)]))
+  expect two.score == 1
+  expect two.rocks.count_where(r => r.at.y > 100px) == 2
+}
+
+test "a rock hurts once, and then not for a while" {
+  let start = World.new(1).with(rocks: [Thing(at: Point(120px, 280px), radius: 10px)])
+  expect play(start, [Input<Move>()]).health == full_health - 1
+  expect play(start, List.filled(80, Input<Move>())).health == full_health - 1
+  expect play(start, List.filled(95, Input<Move>())).health == full_health - 2
+}
+
+test "who holds the key shoots six times in a second" {
+  let start = World.new(1)
+  var world = start
+  var shots = 0
+  for input in script([([Move.fire], 60)]) {
+    let before = world.shots.count
+    world.step(input)
+    if world.shots.count > before { shots += 1 }
+  }
+  expect shots == 6
+}
+
+test "the ship stays in the picture, and health between nothing and all" {
+  let holds = (world: World) => {
+    let box = world.ship_box
+    return world.health in 0..full_health
+      && box.x >= area.x
+      && box.y >= area.y
+      && box.right <= area.right
+      && box.bottom <= area.bottom
+  }
+  expect breaks(World.new(5), actions: Move.cases, holds: holds, games: 10, steps: 1200) == none
+}
+
+test "nothing piles up" {
+  let holds =
+    (world: World) => world.shots.count <= 10 && world.rocks.count <= 60 && world.sparks.count <= 200
+  expect breaks(World.new(6), actions: Move.cases, holds: holds, games: 10, steps: 1800) == none
+}
+
+test "every game ends when nobody does anything" {
+  expect forall seed in 1..10 { play(World.new(seed), List.filled(60 * 90, Input<Move>())).is_over }
+}
+
+test "the same seed and the same inputs give the same game" {
+  let inputs =
+    script([([Move.fire, .left], 90), ([Move.fire, .right], 150), ([Move.fire], 300), ([Move.up], 40)])
+  let end = play(World.new(9), inputs)
+  var replay: Replay<Move> = Replay()
+  replay.add(inputs)
+  let back = json.decode<Replay<Move>>(json.encode(replay)).value?.inputs() ?? []
+  expect play(World.new(9), back) == end
+  expect play(World.new(10), inputs) != end
+}

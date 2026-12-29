@@ -433,7 +433,10 @@ fn all_moves(stage: &mut Stage, limits: &Limits) -> Vec<Move> {
         let mut parts = Vec::new();
         for action in &actions {
             let target = match action {
-                Action::Click(target) | Action::Hover(target) | Action::Focus(target) => target,
+                Action::Click(target)
+                | Action::ContextMenu(target)
+                | Action::Hover(target)
+                | Action::Focus(target) => target,
                 Action::Type(Some(target), _) => target,
                 _ => {
                     parts.push((action.to_string(), None));

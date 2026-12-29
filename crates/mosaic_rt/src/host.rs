@@ -61,6 +61,13 @@ impl Program {
 }
 
 impl Host for Program {
+    fn typing_changed(&mut self, scene: &mut Scene, is_typing: bool) {
+        lent(self.window, scene, || {
+            Self::end_sizing();
+            crate::turns::typing(self.window, is_typing);
+        });
+    }
+
     fn event(&mut self, scene: &mut Scene, node: NodeId, event: EventId, data: &EventData) -> bool {
         let Some(node) = self.node(node) else {
             return false;

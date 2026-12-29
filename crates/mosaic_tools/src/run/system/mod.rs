@@ -412,6 +412,7 @@ impl Platform for System {
                 self.on_thread(Some(id), move || Found::Agreed(notify(&app, &title, &text)));
             }
             request @ (Request::ReadInput
+            | Request::ShowAtPrompt
             | Request::ChooseFiles { .. }
             | Request::SaveAs(..)
             | Request::Share { .. }

@@ -33,6 +33,7 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         Request::Share { text, .. } => ("shared", format!("{text:?}")),
         Request::ReadClipboard => ("read", "the clipboard".to_owned()),
         Request::ReadInput => ("read", "the input".to_owned()),
+        Request::ShowAtPrompt => (asked, "an answer below the prompt".to_owned()),
         Request::Foreign { function, .. } => (
             "called",
             format!("`{}` of {}", function.name, function.source),

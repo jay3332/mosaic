@@ -114,6 +114,13 @@ impl Gen<'_> {
         self.fact_cell(id, name, here)
     }
 
+    /// Reads the fact `typing` of the surroundings.
+    pub(super) fn typing_cell(&mut self, id: CellId, name: &str) -> js::Expr {
+        self.hears_of_focus();
+        let here = self.call("typingHere", Vec::new(), Span::default());
+        self.fact_cell(id, name, here)
+    }
+
     /// A cell for `here`, which the runtime keeps, and the component follows if something depends on it.
     fn fact_cell(&mut self, id: CellId, name: &str, here: js::Expr) -> js::Expr {
         let bit = self.cells().bits(id).map_or(0, |(_, bits)| bits);

@@ -476,6 +476,15 @@ impl<'a> Body<'_, 'a> {
             return Expr::new(ExprKind::Error, called.ret, given.span);
         }
         self.called(func, given);
+        if self.c.asks_foreign(func) {
+            let mut given = called.values.iter();
+            // It calls the functions that it gets.
+            if self.c.may_call_back(func, &called.values)
+                || given.any(|value| self.changes_of(value).states)
+            {
+                self.states_changed();
+            }
+        }
         if callee.sig.name == "types" {
             self.shortcut_given(called.ret, given);
         }

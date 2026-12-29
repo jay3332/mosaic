@@ -14,6 +14,10 @@ fn folder() -> Folder {
             "name = \"charts\"\nversion = \"2.0.0\"\n",
         ),
         ("my charts/src/bars.mos", "export const width = 1\n"),
+        (
+            ".list/sea.toml",
+            "about = \"Maps of the sea\"\ngit = \"https://github.com/ana/sea\"\n",
+        ),
     ])
 }
 
@@ -100,4 +104,43 @@ fn completions_know_the_dependencies() {
         .output()
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&output.stdout), "charts\n");
+}
+
+#[test]
+fn search_finds_packages() {
+    let folder = Folder::new(&[
+        (
+            ".list/charts.toml",
+            "about = \"Line and bar charts\"\ngit = \"https://github.com/ana/charts\"\nwords = [\"plot\"]\n",
+        ),
+        (
+            ".list/sea.toml",
+            "about = \"Maps of the sea\"\ngit = \"https://github.com/ana/sea\"\n",
+        ),
+    ]);
+    let search = |words: &[&str]| {
+        let arguments: Vec<&str> = ["search"].iter().chain(words).copied().collect();
+        folder.run(&arguments)
+    };
+    assert_eq!(
+        search(&["plot"]).ended(0),
+        "charts  Line and bar charts (github.com/ana/charts)\n\nmosaic add charts adds the first one.\n"
+    );
+    let json = search(&["--json"]).json(0);
+    let all = json.at("packages").and_then(Json::as_arr).unwrap();
+    let names: Vec<_> = all
+        .iter()
+        .map(|one| one.at("name").and_then(Json::as_str))
+        .collect();
+    assert_eq!(names, [Some("charts"), Some("sea")]);
+    assert_eq!(
+        search(&["chrats"]).ended(0),
+        "no package has to do with `chrats`\nThere is charts.\n"
+    );
+    folder.write(".list/wrong.toml", "about = 1\n");
+    let text = search(&["sea"]).ended(1);
+    assert!(
+        text.contains("wrong.toml: `about` is missing, or isn't a text"),
+        "{text}"
+    );
 }

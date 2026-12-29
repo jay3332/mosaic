@@ -224,6 +224,7 @@ pub unsafe extern "C" fn mos_guest_open(item: *mut Item) {
             storage_problem: rt.storage_problem as u8,
             visible: true,
             active: true,
+            typing: false,
         }
     });
     let place = turns::open_with(
