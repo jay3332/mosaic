@@ -9,7 +9,7 @@ What [`joins.patch`](../unfinished/joins.patch) and `nvidia-rounds` had when the
 - **GLSL for pictures that becomes SPIR-V hides factors as WGSL does**, because one compiler for Vulkan mixes up values in short branches.
 - The tests ask each driver whether it keeps numbers below 2^-126 and rounds as it says, and know which versions of Mesa's software lose signs of zero.
 - A component's default that reads a picture is an error where the default is used: the checker did that already, and has the case now.
-- The tests of kernels don't ask where a run was too long, because that isn't noted.
+- `nvidia-rounds` has nothing left: the test that it changes last is stricter here already.
 
 ## Decided
 For HLSL the tests still expect that numbers near zero can become 0: what dxc makes for Vulkan never asks to keep them, whatever the driver can do.
