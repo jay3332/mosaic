@@ -737,6 +737,16 @@ fn text_input_has_a_width_of_its_own() {
 }
 
 #[test]
+fn a_scene_has_a_size_of_its_own() {
+    let mut row = Scene::new(Row, 400.0, 500.0, plain());
+    let scene = row.add(SceneView, plain()) as usize;
+    assert_eq!(row.run()[scene][2..], [320.0, 240.0]);
+    // Its picture is there in any size, so it can be as narrow as necessary.
+    row.arena.style_mut(0).width = px(50.0);
+    assert_eq!(row.run()[scene][2..], [50.0, 240.0]);
+}
+
+#[test]
 fn a_layer_is_a_column_without_a_gap() {
     // `gap` is its distance to the anchor.
     let mut layer = Scene::new(

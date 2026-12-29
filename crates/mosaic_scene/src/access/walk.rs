@@ -78,7 +78,7 @@ impl Known {
             }
             let part = match node.kind {
                 NodeKind::Text | NodeKind::Span => paragraph(scene, node),
-                NodeKind::Image | NodeKind::Icon => {
+                NodeKind::Image | NodeKind::Icon | NodeKind::SceneView => {
                     let meaning = &self.fact(scene, at).meaning;
                     meaning.as_ref().map_or(Str::default(), |m| m.label.clone())
                 }

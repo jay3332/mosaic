@@ -46,6 +46,7 @@ pub mod outside;
 pub mod pieces;
 pub mod print;
 pub mod proofs;
+mod scenes;
 pub mod shape;
 pub mod stacks;
 pub mod stops;
@@ -62,6 +63,7 @@ use mosaic_base::index::IndexVec;
 use mosaic_base::{Span, Symbol, define_index};
 
 pub use expr::*;
+pub use scenes::first_scene;
 pub use types::*;
 pub use view::*;
 

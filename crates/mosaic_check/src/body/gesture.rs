@@ -106,7 +106,7 @@ impl<'a> Body<'_, 'a> {
             return false;
         }
         // It is no name of a value either, which this says already.
-        self.unknown.insert(phase);
+        self.unknown.insert(phase, None);
         let end = go.span.end + (after.len() - rest.len()) as u32;
         let between = Span::new(go.span.file, go.span.end, end);
         let unknown = Diagnostic::error("name.unknown", go.span, "there is no name `go` here");

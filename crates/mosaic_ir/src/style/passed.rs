@@ -470,7 +470,7 @@ impl<'a, 'p> Walk<'a, 'p> {
                 continue;
             }
             match program.types.get(ty) {
-                Ty::View => {
+                Ty::View | Ty::ScenePart => {
                     holds = true;
                     break;
                 }

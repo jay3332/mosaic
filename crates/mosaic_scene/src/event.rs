@@ -1,5 +1,7 @@
 //! What goes in and out: raw input from a window, and events for the program.
 
+use mosaic_abi::Around;
+
 use crate::{NodeId, Str};
 
 /// A point or a movement in px.
@@ -366,6 +368,17 @@ pub enum EventData {
     Carried(Carried),
     /// `change`
     Text(Str),
+    /// `measure`
+    Seen(Seen),
+}
+
+/// How much room a scene in space has, and how much of its own space the things in it take.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seen {
+    /// Its box without border and padding.
+    pub size: Size,
+    /// An upright cylinder with everything in it.
+    pub around: Around,
 }
 
 /// A view was let go where its value can go.

@@ -263,6 +263,7 @@ impl<'a> Lower<'a> {
                 return Shape::Error;
             }
             Ty::Rendered(_)
+            | Ty::ScenePart
             | Ty::ViewRef
             | Ty::StateRef(_)
             | Ty::TransitionRef(_)

@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, PropId, ScrollAlign, ScrollGoal};
+use mosaic_abi::{Around, EventId, PropId, ScrollAlign, ScrollGoal};
 use mosaic_base::Span;
 use mosaic_scene::{
     Drag, DropItem, EventData, Key, Modifiers, NodeId, Point, Pointer, PointerKind, Size, Str,
@@ -82,7 +82,7 @@ fn drop_item(item: &DropItem) -> Value {
     }
 }
 
-/// The parameters of a handler. The parts of each are in the order of `std/core/input.mos`.
+/// The parameters of a handler. The parts of each are in the order of `std/core/input.mos` and `std/ui/scene3d.mos`.
 pub(super) fn arguments(data: &EventData) -> Vec<Value> {
     let one = match data {
         // The runtime asks the views for the values.
@@ -115,6 +115,20 @@ pub(super) fn arguments(data: &EventData) -> Vec<Value> {
             Value::List(items.iter().map(drop_item).collect::<Vec<_>>().into())
         }
         EventData::Text(text) => Value::Str(text.clone()),
+        EventData::Seen(seen) => {
+            let Around {
+                middle,
+                radius,
+                height,
+            } = seen.around;
+            let number = |v: f32| Value::Float(v.into());
+            Value::structure([
+                size(seen.size),
+                Value::structure(middle.map(number)),
+                number(radius),
+                number(height),
+            ])
+        }
     };
     vec![one]
 }

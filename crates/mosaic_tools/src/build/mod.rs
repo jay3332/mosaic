@@ -32,7 +32,8 @@ use mosaic_base::progress::{self, Progress};
 use mosaic_base::{Diagnostic, SourceMap, obj};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
-use mosaic_ir::Optimize;
+use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::{Optimize, Program, first_scene};
 pub use parts::Part;
 pub use script::{About, Reason, TooLarge, Used};
 
@@ -356,6 +357,27 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
         })),
         Err(found) => Ok(wrong(workspace, found)),
     }
+}
+
+/// What is wrong with a program that shows things in space, if what these options leave of it does so.
+fn scene_in(program: &Program, only: &MonoOptions, what: &str) -> Option<Diagnostic> {
+    // Most programs have none anywhere, which is seen at once.
+    first_scene(program)?;
+    // What is wrong with the rest is said when it is built.
+    let program = mono_with(program.clone(), only).ok()?;
+    no_scene(&program, what)
+}
+
+/// That these programs can't paint what this one shows in space, if it does.
+pub fn no_scene(program: &Program, what: &str) -> Option<Diagnostic> {
+    let at = first_scene(program)?;
+    let message = format!("{what} can't show things in space yet");
+    let found = Diagnostic::error("program.unsupported", at, message);
+    Some(
+        found.note(
+            "`mosaic run` shows them in a window, and `mosaic render` makes pictures of them",
+        ),
+    )
 }
 
 /// The mistakes in a package.

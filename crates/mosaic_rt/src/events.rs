@@ -78,8 +78,8 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
         ptr::from_ref(value).cast()
     }
     match data {
-        // `carry` knows which handler that is for.
-        EventData::None | EventData::Carried(_) => f(ptr::null()),
+        // `carry` knows which handler that is for. A program with a scene in space isn't built with this yet.
+        EventData::None | EventData::Carried(_) | EventData::Seen(_) => f(ptr::null()),
         EventData::Pointer(p) => f(at(&abi::Pointer {
             position: point(p.position),
             window_position: point(p.window_position),
