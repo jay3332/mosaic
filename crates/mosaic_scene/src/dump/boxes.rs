@@ -330,8 +330,32 @@ pub(super) fn overlaps(sight: &Sight<'_>, out: &mut Vec<Found>) {
     }
 }
 
+/// Whether a part of a view looks different while a layer is open, which hides it or throws a shadow on it.
+pub(super) fn is_behind_layer(sight: &Sight<'_>, n: usize, area: &IRect) -> bool {
+    is_covered(sight, n, area) || is_shaded(sight, n, area)
+}
+
+/// Whether the shadow of a layer in front of a view falls on a part of it.
+pub(super) fn is_shaded(sight: &Sight<'_>, n: usize, area: &IRect) -> bool {
+    let after = sight.all[sight.outermost(n)].end;
+    (after..sight.all.len()).any(|later| {
+        let own = sight.own_box(later);
+        let shadows = sight.node(later).look.shadow.iter();
+        let mut shadows = shadows
+            .flat_map(|all| all.iter())
+            .filter(|shadow| !shadow.inset && shadow.color & 0xff != 0);
+        shadows.any(|shadow| {
+            let by = shadow.spread + shadow.blur.max(0.0) * 1.5;
+            let (width, height) = (own.width + 2.0 * by, own.height + 2.0 * by);
+            let falls = Rect::new(shadow.x - by, shadow.y - by, width, height);
+            let falls = sight.whole_box(later, &falls);
+            width > 0.0 && height > 0.0 && !falls.intersect(area).is_empty()
+        })
+    })
+}
+
 /// Whether something painted after a view hides a part of it, given in pixels of the window: also a layer in front of it.
-pub(super) fn is_covered(sight: &Sight<'_>, n: usize, area: &IRect) -> bool {
+fn is_covered(sight: &Sight<'_>, n: usize, area: &IRect) -> bool {
     (sight.all[n].end..sight.all.len()).any(|later| {
         sight.covers(later) && {
             let own = sight.own_box(later);

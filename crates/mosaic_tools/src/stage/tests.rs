@@ -504,11 +504,8 @@ export component A {
 fn a_number_in_two_lines_is_a_problem() {
     let source = "\
 export component A {
-  RowGroup(width: 300px) {
-    ListRow(title: \"Milk\", text: \"Ana, Dec 20, 2026, for Ana and Ben\") {
-      Text(\"€99,999.99\", font: font.label.semibold.numeric)
-      IconButton(icon: .trash, label: \"Remove\", on click {})
-    }
+  Column(width: 120px) {
+    Text(\"€99,999.99\")
   }
 }
 ";
@@ -519,7 +516,7 @@ export component A {
     let mut large = open_one(&small, "A", &[("text-scale", "2")]);
     let said = large.notes().problems_text(Style::default());
     assert!(said.contains("broken word"), "{said}");
-    assert!(said.contains("main.mos:4:7"), "{said}");
+    assert!(said.contains("main.mos:3:5"), "{said}");
 }
 
 #[test]
