@@ -772,7 +772,7 @@ fn words_that_break_inside() {
         message.starts_with("\"€99,999.99\" in Text \"€99,999.99\" has no room"),
         "{message}"
     );
-    let mut fine = plain([
+    let fine = [
         // Between words, or where a word says that it may break.
         narrow("It is a day"),
         narrow("well-made or not"),
@@ -783,8 +783,10 @@ fn words_that_break_inside() {
         // There is a sign that it goes on.
         narrow("€99,999.99").short(),
         text("€99,999.99"),
-    ]);
-    expect("fine", &mut fine, &[]);
+    ];
+    for (n, spec) in fine.into_iter().enumerate() {
+        expect(&format!("fine {n}"), &mut plain([spec]), &[]);
+    }
 }
 
 /// What is in front of a control says nothing about how it looks when that is gone.
