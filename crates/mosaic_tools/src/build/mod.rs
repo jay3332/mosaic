@@ -300,12 +300,6 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
             return Err(Failure::usage("a library can't be made for a terminal")
                 .hint("Without `--target`, `--lib` makes one for this system."));
         }
-        Some("ios") if !cfg!(target_os = "macos") => {
-            return Err(
-                Failure::usage("a library for iOS can only be made on a Mac")
-                    .hint("It needs the C compiler and the SDK of Xcode."),
-            );
-        }
         Some(other) if ![env::consts::OS, "android", "ios"].contains(&other) => {
             let message = format!(
                 "a library can only be made for the system that this runs on and for phones, and not for `{other}`"

@@ -694,11 +694,6 @@ fn libraries_need_something_to_give() {
     assert!(ran.err.contains(&not), "{}", ran.err);
     let ran = folder.run(&["build", "--lib", "-t", "android"]);
     assert!(ran.err.contains(message), "{}", ran.err);
-    if !cfg!(target_os = "macos") {
-        let ran = folder.run(&["build", "--lib", "-t", "ios"]);
-        assert_eq!(ran.code, Some(2), "{}{}", ran.out, ran.err);
-        assert!(ran.err.contains("only be made on a Mac"), "{}", ran.err);
-    }
     folder.write("src/main.mos", "export func f() -> int = \"no\"\n");
     let ran = folder.run(&["build", "--lib"]);
     assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);

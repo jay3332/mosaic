@@ -1,7 +1,7 @@
 # Libraries for phones
 
 Status: working
-Updated: 2026-12-29 21:45 UTC
+Updated: 2026-12-29 21:55 UTC
 Paths: crates/mosaic_c/src/views/java.rs, crates/mosaic_c/runtime/include/mosaic/java.h, crates/mosaic_bundle/{android/java/mosaic/library,ios,src/android/library.rs,src/macos/library.rs}, crates/mosaic_tools/src/build/library.rs, crates/mosaic_rt/src/services/android.rs, docs/guide/{into-android,into-swiftui}.md, crates/mosaic_cli/tests/examples/embedded.py
 
 On `local/phone-library`, from `local/joined`. Item 3 of the list in [embed.md](embed.md): `mosaic build --lib` for Android and iOS.
@@ -11,7 +11,7 @@ On `local/phone-library`, from `local/joined`. Item 3 of the list in [embed.md](
 - **`mosaic build --lib --target android`** makes `dist/lib-android/<name>.aar`: `libname.so` for `arm64-v8a` and `x86_64`, and a `View` for each exported component with a method for each property and event. Exported functions are static methods of `Library`. With `--develop` it is for the emulator of this computer only. It needs what `--target android` needs for an app: the SDK, the NDK and a JDK. `d8` isn't used.
 - **The view** (`MosaicView.java`) paints, and passes on fingers, pens, mice, the wheel, keys and Tab at both ends, input methods, the clipboard, light and dark, reduced motion, the direction, the language, the size that the content would like for `wrap_content`, and the tree with its actions for TalkBack.
 - **The guide** for Android uses it, instead of a page in a `WebView`. `embedded.py` builds the program of the guide with it.
-- **`mosaic build --lib --target ios`**, on a Mac, makes `dist/lib-ios/<name>.xcframework`: the static library for devices and for the simulator, the header, and a module map with the frameworks that it needs. `mosaic_bundle` writes the folder without `xcodebuild`. `MosaicView.swift` is beside it: a `UIView` for any component, with the same duties as the view for Android. Elsewhere the command says that it needs a Mac, for its C compiler and SDK.
+- **`mosaic build --lib --target ios`**, on a Mac, makes `dist/lib-ios/<name>.xcframework`: the static library for devices and for the simulator, the header, and a module map with the frameworks that it needs. `mosaic_bundle` writes the folder without `xcodebuild`. `MosaicView.swift` is beside it: a `UIView` for any component, with the same duties as the view for Android. It needs the C compiler and the SDK of Xcode, so elsewhere `ios` isn't among the targets, as for apps.
 - **The guide for SwiftUI** has a section for it with a class for `Review`, for UIKit and SwiftUI. The page in a `WKWebView` stays, since it is also the way for macOS. `embedded.py ios` uses the page first and then the library.
 
 ## How it was tested
