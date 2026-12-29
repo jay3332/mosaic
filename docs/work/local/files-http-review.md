@@ -43,6 +43,8 @@ Paths: only this report. Read were `local/files` at `fcdebecbc` and `local/http-
 
 ### Looked at and found right
 
+Mostly by reading, and partly with the two programs below.
+
 - `files`: `..`, whole paths, NUL, `a/.`, a folder into itself by a plain path or `a/../a`, onto itself, onto something that is there; links that lead nowhere; copying a link; parts behind the end, backwards, below zero and above 2 GB, `/dev/zero`, a line longer than the part; names that aren't UTF-8; `write` with `overwrite: false` against others; `File` in C and `mosaic.h`; the paths of chosen files on Android. A program can reach any path that the person can: that is as documented.
 - The memory of tests, `TestFiles` and the disk agree in what `disk.mos` asks. All 7 tests can fail.
 - `http`: line breaks in header names and values, in the type of a body, in a form's type and in names of fields; quotes; the boundary; `application/x-www-form-urlencoded`; U+FFFD for wrong bytes; the cut at 64 kB; an answer without an end, one that is too short, 103 before 200, a redirect to `file:`, `Authorization` and `Cookie` to another host in the interpreter; the options for curl, which nobody else can see; the file for the body, which only its owner can read; giving up a request.
@@ -55,4 +57,4 @@ A small command for `files` and one for `http`, against folders and a server on 
 
 ## For others
 
-- To whoever merges: 1 of each part shows only after the merge. Run the crate tests of `mosaic_check` and the pages of `mosaic_js` for the merged state.
+- To whoever merges: number 1 of `http` shows only after the merge, and no conflict points to it. Run the crate tests of `mosaic_check` and the pages of `mosaic_js` for the merged state.
