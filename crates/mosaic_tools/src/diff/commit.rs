@@ -16,7 +16,7 @@ use mosaic_base::source::is_code;
 
 use crate::answer::Failure;
 use crate::files::{describe, shown};
-use crate::workspace::Workspace;
+use crate::workspace::{Workspace, one_path};
 
 /// Larger files that aren't code are left out: 64 MB.
 const LARGEST: u64 = 64 << 20;
@@ -62,7 +62,7 @@ impl Folder {
             std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
             // One that is there already belongs to somebody else.
             match builder.create(&place) {
-                Ok(()) => return Ok(Self(fs::canonicalize(&place).unwrap_or(place))),
+                Ok(()) => return Ok(Self(one_path(&place))),
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(unwritable(&place, &error)),
             }
@@ -80,17 +80,6 @@ impl Drop for Folder {
     }
 }
 
-/// A folder around `inside`, written as it is there. Windows has several names for a folder, such as `\\?\C:\shop` and `C:/shop`, and Git
-/// may say another one.
-fn as_in(inside: &Path, folder: &Path) -> PathBuf {
-    let Ok(real) = fs::canonicalize(folder) else {
-        return folder.to_owned();
-    };
-    let is_it = |at: &&Path| fs::canonicalize(at).is_ok_and(|at| at == real);
-    let found = inside.ancestors().find(is_it).map(Path::to_owned);
-    found.unwrap_or(real)
-}
-
 impl Before {
     /// What a package was at a commit: `HEAD`, `main`, `v1.0.0`, `HEAD~2`, or the beginning of its number. With `within`, only with what
     /// was in that folder.
@@ -106,7 +95,7 @@ impl Before {
             why => Failure::usage(format!("{} isn't in a Git repository", now.name()))
                 .hint(why.to_owned()),
         })?;
-        let top = as_in(&now.package().folder, Path::new(&top));
+        let top = one_path(Path::new(&top));
         let commit = format!("{name}^{{commit}}");
         let id = git(&top)
             .args([
@@ -195,9 +184,10 @@ impl Before {
         let folders = packages.iter().map(|package| package.folder.as_path());
         let files = self.workspace.sources().iter();
         let files = files.filter_map(|(file, _)| self.workspace.place(file));
+        let allowed: Vec<PathBuf> = allowed.into_iter().map(one_path).collect();
         folders.chain(files).all(|place| {
-            let real = fs::canonicalize(place).unwrap_or_else(|_| place.to_owned());
-            allowed.iter().any(|folder| real.starts_with(folder))
+            let place = one_path(place);
+            allowed.iter().any(|folder| place.starts_with(folder))
         })
     }
 

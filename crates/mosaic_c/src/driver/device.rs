@@ -141,7 +141,8 @@ fn made(
     command.args(if cfg!(target_os = "macos") {
         &["-Wl,-dead_strip"][..]
     } else if cfg!(windows) {
-        &["-Wl,/OPT:REF"][..]
+        // This linker looks for everything first, and only then leaves out what nobody uses.
+        &["-Wl,/OPT:REF,/FORCE:UNRESOLVED"][..]
     } else {
         &["-Wl,--gc-sections", "-lm"]
     });
