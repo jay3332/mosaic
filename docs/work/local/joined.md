@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-29 22:19 UTC
+Updated: 2026-12-29 23:23 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -12,12 +12,12 @@ By the eighth machine. `local/both` with `local/works` (works in the background 
 
 | What | Where | Who, as a proposal |
 | --- | --- | --- |
-| `Scene3D`, steps 1 and 2 | `space`, `space-3d`, `space-size`, `space.patch` | **Eighth, begun**: `local/scenes`. Step 1 is being joined with this state |
-| Large builds for the web, 5,000 components in 4.4 s instead of 179 s | `race-web`, `hard.patch` | **Eighth, begins now**: `local/large-builds`. First it measures whether this state is still slow |
-| The system tells when a file changes | `race-watch`, `race-watch-try`, `watch.patch` | **Eighth**, next: `local/file-watch` |
-| Corrections for graphics cards | `joins.patch`, `nvidia-rounds` | **Eighth**, next: `local/card-corrections`. The code of `nvidia-dashes` and `nvidia-pictures` is in here already; what a reader found in them afterwards is looked at too |
-| Machine code without C | `machine.patch` | **Eighth**, after those. The generator for C stays the main one |
-| Log, `wait`, passwords and titles of a running program | `live-2` | **Eighth**, unless you want it |
+| `Scene3D`, steps 1 and 2 | `space`, `space-3d`, `space-size`, `space.patch` | **Eighth**: `local/scenes`. Step 1 is in here. Lights, shapes, pictures on things, motion and painting on another thread work on the branch |
+| Large builds for the web, 5,000 components in 4.4 s instead of 179 s | `race-web`, `hard.patch` | **Done and in here** (23:20 UTC): 5,000 components in 3.0 s, before 87 s |
+| The system tells when a file changes | `race-watch`, `race-watch-try`, `watch.patch` | **Eighth**: `local/file-watch`, passes on Linux and macOS, last tries on Windows |
+| Corrections for graphics cards | `joins.patch`, `nvidia-rounds` | **Done and in here**: `local/card-corrections`. The code of `nvidia-dashes` and `nvidia-pictures` is in here already; what a reader found in them afterwards is looked at too |
+| Machine code without C | `machine.patch` | **Eighth**, being done: `local/machine-code`. The generator for C stays the main one |
+| Log, `wait`, passwords and titles of a running program | `live-2` | **Eighth**, being done: `local/live-2-now` |
 | The editor server: a mistake is shown after 2 to 10 ms and not after 90 | `race`, `race-editor`, `race-editor-2`, `race-editor-2-unfinished`, `race-editor-boxes`, `race-editor-symbols`, `race-editor-random-1`, `race-editor-mistake` | **Ninth**: nearly all of it is in `mosaic_check`, where your branches are. Measure first, because much there is new since |
 | A value that can't be worked out waits until the views are updated | `put-off.patch`, question 7 of [`for-jay.md`](../for-jay.md) | **Ninth**: it changes the same turns as `after-pass`, and may be partly answered by it. What it needs in C and on pages can come here |
 | The rest of the findings about chapters 2 and 3 | `attack-2-3-check-rest` | **Ninth**: numbers and codes of the checker, not compiled |
@@ -35,6 +35,8 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 
 ### Being done here now, so please don't begin these
 
+- **New in here** (23:20 UTC): `phone-library` (guides for Android and iOS, which pass on GitHub) and `large-builds`. *Whole* 52631032589 on 021bce222 failed in three tests: `std_modules` didn't expect `std.scene3d`, and `computed_paths` allowed too few calls that are too deep for a browser, both repaired here; `PointerMenu` of the drawing board takes the prover 22 s on GitHub, which is `local/drawing-board`.
+- **`local/drawing-board`** (begun 23:20 UTC): the prover with `PointerMenu`, and web builds of that example, which take 100 s because of `meet` in `mosaic_js/src/css/when.rs`. It may touch `mosaic_prove`. If your `solver-review` changes the same, say so.
 - `local/pieces` is in here, step 14 of [cores.md](../../design/cores.md), and waits for the sanitizers of GitHub: loops of works that only add to a list (`map`, `filter`, `compact_map`, `flat_map`) and sorts run on several threads. All native programs sort with a function of the core now, with the same comparisons in the same order. Nothing in `std` changed. `MOS_INTERFACE` is 26.
 - `local/build-progress` is done and in here, with its own report. `--quiet` (`-q`) is a new option of all commands.
 - **`local/holds`**: your two questions. A `Scroll` with `position: bind place` tells its place at the start too, in all runtimes, and what `UnsavedChanges` needs (`window.holds(true)` or the like: shell, `beforeunload`, router, tests), with `MOS_INTERFACE` 27. The view `UnsavedChanges` itself is yours, when that is there.

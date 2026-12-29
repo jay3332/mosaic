@@ -1,5 +1,7 @@
 //! Values of constants go where they are used, if they are used once.
 
+use std::collections::HashMap;
+
 use super::count::{Class, Counts};
 use super::expr;
 use crate::js::tree::{Binding, Expr, Prop, Stmt, StmtKind, Var};
@@ -18,49 +20,62 @@ pub(super) fn constant<'a>(s: &'a Stmt, counts: &Counts) -> Option<(Var, &'a Exp
 
 /// Uses the original instead of other names for a constant, and short constants themselves.
 pub fn copies(stmts: &mut Vec<Stmt>, counts: &mut Counts) {
-    let mut i = 0;
-    while i < stmts.len() {
-        // `h < 20`, after `h` was replaced by its number.
-        if let StmtKind::Let(_, parts) = &mut stmts[i].kind {
-            let values = parts.iter_mut().filter_map(|(_, value)| value.as_mut());
-            values.for_each(expr::compared);
-        }
-        let found = constant(&stmts[i], counts);
-        let value = match found {
-            Some((var, Expr::Var(of))) if counts.is_fixed(*of) => {
-                let of = *of;
-                counts.copy(var, of);
-                Some((var, Expr::Var(of)))
+    let mut values = Values(HashMap::new());
+    stmts.retain_mut(|s| {
+        if let StmtKind::Let(_, parts) = &mut s.kind {
+            for value in parts.iter_mut().filter_map(|(_, value)| value.as_mut()) {
+                // `h < 20`, after `h` was replaced by its number.
+                if matches!(value, Expr::Binary(..)) {
+                    values.expr(value);
+                    expr::compared(value);
+                }
             }
-            Some((var, value @ (Expr::Undefined | Expr::Null | Expr::Bool(_) | Expr::Num(_)))) => {
-                Some((var, value.clone()))
-            }
-            _ => None,
-        };
-        let Some((var, value)) = value else {
-            i += 1;
-            continue;
-        };
-        stmts.remove(i);
-        // Functions that come before it can use it too, when they run later.
-        let mut replace = Replace { var, value };
-        for s in &mut *stmts {
-            replace.stmt(s);
         }
+        let Some((var, value)) = constant(s, counts) else {
+            return true;
+        };
+        let value = values.last(value);
+        match value {
+            Expr::Var(of) if counts.is_fixed(*of) => counts.copy(var, *of),
+            Expr::Undefined | Expr::Null | Expr::Bool(_) | Expr::Num(_) => {}
+            _ => return true,
+        }
+        if *value != Expr::Var(var) {
+            let value = value.clone();
+            values.0.insert(var, value);
+        }
+        false
+    });
+    // All of them on one way through the list, which can have as many as statements. Functions that come before a constant can use it too, when they run
+    // later.
+    if !values.0.is_empty() {
+        stmts.iter_mut().for_each(|s| values.stmt(s));
     }
 }
 
-struct Replace {
-    var: Var,
-    value: Expr,
+/// What is used instead of variables.
+struct Values(HashMap<Var, Expr>);
+
+impl Values {
+    /// What an expression becomes. The value of a variable can be another one.
+    fn last<'e>(&'e self, mut e: &'e Expr) -> &'e Expr {
+        while let Expr::Var(var) = e
+            && let Some(value) = self.0.get(var)
+        {
+            e = value;
+        }
+        e
+    }
 }
 
-impl VisitMut for Replace {
+impl VisitMut for Values {
     fn expr(&mut self, e: &mut Expr) {
-        if *e == Expr::Var(self.var) {
-            *e = self.value.clone();
-        } else {
-            write::expr(self, e);
+        if !matches!(e, Expr::Var(_)) {
+            return write::expr(self, e);
+        }
+        let value = self.last(e);
+        if value != e {
+            *e = value.clone();
         }
     }
 }

@@ -293,9 +293,9 @@ impl<'a, 'p> Flow<'a, 'p> {
                 args.iter().for_each(|arg| self.give(arg, Some(AWAY)));
             }
             ExprKind::CallService(service, method, args) => {
-                let program = self.table.program;
-                let funcs: Vec<FuncId> = implementations(program, *service, *method).collect();
-                self.args(&funcs, 0, args, to, None);
+                let table = self.table;
+                let funcs = implementations(table.program, &table.made_by, *service, *method);
+                self.args(&funcs.collect::<Vec<FuncId>>(), 0, args, to, None);
             }
             // A work runs when this is long over.
             ExprKind::Emit(_, args)

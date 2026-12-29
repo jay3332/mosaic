@@ -67,7 +67,7 @@ pub(crate) struct Border<'c, 'p> {
     /// The structs that cross, each after those in it.
     pub(super) structs: Vec<StructId>,
     /// The enums that cross.
-    enums: Vec<EnumId>,
+    pub(super) enums: Vec<EnumId>,
     /// Properties and events that can't be there.
     pub wrong: Vec<Diagnostic>,
 }

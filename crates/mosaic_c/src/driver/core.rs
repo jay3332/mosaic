@@ -20,6 +20,7 @@ const FILES: &[(&str, &str)] = files! {
     "include/mosaic/fn.h"
     "include/mosaic/foreign.h"
     "include/mosaic/inst.h"
+    "include/mosaic/java.h"
     "include/mosaic/json.h"
     "include/mosaic/lanes.h"
     "include/mosaic/lanes_n.h"
