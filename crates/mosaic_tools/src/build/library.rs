@@ -1,30 +1,37 @@
-//! A library for programs in C, and in everything else that can call C.
+//! A library for programs in C, and in everything else that can call C. For phones, one that an app takes in with a view for each component.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use mosaic_base::Diagnostic;
 use mosaic_base::progress::{self, What};
-use mosaic_c::target::System;
+use mosaic_bundle::{AndroidLibrary, IosLibrary, Package, Program, android_library, ios_library};
+use mosaic_c::driver::Built;
+use mosaic_c::target::{Arch, System};
 use mosaic_c::whole::{self, Front, Whole};
-use mosaic_c::{Exports, Linked, Options as How, Target};
+use mosaic_c::{Exports, Linked, Options as How, Target, java_package};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
 use mosaic_ir::Program;
 use mosaic_ir::mono::MonoOptions;
 
 use super::folder::Folder;
-use super::native::{NOTICES, Ready, links, notices, runtime, take_along, unwritable, wrong};
+use super::native::{
+    NOTICES, Ready, goals, links, notices, put, refused, runtime, take_along, unwritable,
+    uses_network, wrong,
+};
 use super::native_fonts::{How as Fonts, native_files};
 use super::{Content, Options, Said, level, scene_in};
 use crate::answer::Failure;
 use crate::workspace::{Workspace, check_all};
 
-/// Builds what a package exports: a library that is loaded, one that becomes a part of a program, and the header for both.
+/// Builds what a package exports for a system: for this one, a library that is loaded, one that becomes a part of a program, and the header for both.
+/// For Android an `.aar`, and for iOS an `.xcframework`.
 pub fn build(
     workspace: &Workspace,
     checked: &Checked,
     options: &Options,
+    target: &str,
     place: &Path,
 ) -> Result<Said, Failure> {
     let found = mosaic_check::exports(workspace.project(), checked);
@@ -51,77 +58,181 @@ pub fn build(
         return Ok(Err(vec![found]));
     }
     let name = name_in_c(&workspace.name());
+    let is_android = target == "android";
+    let is_phone = is_android || target == "ios";
     let exports = Exports {
         name: name.clone(),
         comps: found.components,
         funcs: found.functions,
-        has_windows: true,
+        has_windows: !is_phone,
+        java: is_android.then(|| java_package(&name)),
     };
-    let host = Target::host();
+    let goals = goals(target, options.develop);
     let mut folder = Folder::new(place)?;
-    let links = links(workspace, host);
     let cache = Loader::default().cache.join("build");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let ready = env::var_os("MOSAIC_EMBED_LIBRARY").filter(|name| !name.is_empty());
+    // It is for this system.
+    let ready = env::var_os("MOSAIC_EMBED_LIBRARY").filter(|name| !name.is_empty() && !is_phone);
     let ready = ready.map(|named| Ready::named(named.into()));
     let library = runtime(ready.as_ref(), &source)?;
     let optimize = options.optimize.as_deref().map(level);
     let optimize = optimize.or(checked.program.app.as_ref().map(|app| app.optimize));
-    let how = if options.develop {
-        How::develop(host)
-    } else {
-        How::release(host, optimize.unwrap_or_default())
-    };
+    // What isn't a part of the result until it is in a package.
+    let work = is_phone.then(|| folder.path().join(".library"));
     // The static one comes last, because its header says what a program with it is linked with too.
-    for linked in [Linked::Shared, Linked::Static] {
-        let how = How {
-            library: Some(linked),
-            ..how.clone()
+    let kinds: &[Linked] = match target {
+        "android" => &[Linked::Shared],
+        "ios" => &[Linked::Static],
+        _ => &[Linked::Shared, Linked::Static],
+    };
+    // The windows of a phone belong to the app.
+    let fronts: &[Front] = if is_phone { &[] } else { &[Front::Window] };
+    let mut made = Vec::new();
+    for goal in &goals {
+        let links = links(workspace, *goal);
+        let how = if options.develop {
+            How::develop(*goal)
+        } else {
+            How::release(*goal, optimize.unwrap_or_default())
         };
-        let whole = Whole {
-            options: &how,
-            component: None,
-            fronts: &[Front::Window],
-            library,
-            extra: &[],
-            link: &[],
-            links: &links,
-            cache: &cache,
-            program: &folder.path().join(file_name(&name, linked, host.system)),
+        let to = match &work {
+            Some(work) => work.join(goal.rust_name()),
+            None => folder.path().to_owned(),
         };
-        let program = checked.program.clone();
-        if let Err(error) = whole::build_library(program, workspace.sources(), &whole, &exports) {
-            return wrong(error).map(Err);
+        fs::create_dir_all(&to).map_err(|e| unwritable(place, &e))?;
+        for linked in kinds {
+            let how = How {
+                library: Some(*linked),
+                ..how.clone()
+            };
+            let file = to.join(file_name(&name, *linked, goal.system));
+            let whole = Whole {
+                options: &how,
+                component: None,
+                fronts,
+                library,
+                extra: &[],
+                link: &[],
+                links: &links,
+                cache: &cache,
+                program: &file,
+            };
+            let program = checked.program.clone();
+            match whole::build_library(program, workspace.sources(), &whole, &exports) {
+                Ok(built) => made.push((*goal, file, built)),
+                Err(error) => return wrong(error).map(Err),
+            }
         }
-    }
-    let made = fs::read_dir(folder.path()).map_err(|e| unwritable(place, &e))?;
-    for file in made {
-        let file = file.map_err(|e| unwritable(place, &e))?;
-        let size = file.metadata().map_err(|e| unwritable(place, &e))?.len();
-        folder.has(&file.file_name().to_string_lossy(), size);
     }
     // The program that calls it can give it any letters.
     let how = Fonts {
         develop: options.develop,
         ..Fonts::default()
     };
-    let _step = progress::begin(What::Assets);
+    let step = progress::begin(What::Assets);
     let taken = native_files(workspace, checked, how, &cache)?;
+    drop(step);
     let mut content = Content {
         notes: taken.notes,
         ..Content::default()
     };
-    if !taken.all.is_empty() {
-        let note = "A program with this library looks for the files in `assets` beside itself.";
-        content.notes.push(note.to_owned());
+    if let Some(work) = work {
+        let step = progress::begin(What::Packing);
+        step.now(if is_android { ".aar" } else { ".xcframework" });
+        let packed = if is_android {
+            let uses_network = uses_network(checked, true);
+            for_android(name, made, taken.all, uses_network, folder.path())
+        } else {
+            take_along(&taken.all, &mut folder)?;
+            if !taken.all.is_empty() {
+                let note =
+                    "The app needs the files in `assets` too: add it to the project as a folder.";
+                content.notes.push(note.to_owned());
+            }
+            for_ios(name, made, folder.path())
+        };
+        put(packed.map_err(|e| refused(&e))?, &mut folder, &mut content);
+        if !is_android {
+            let view = folder.path().join(VIEW);
+            let size = fs::metadata(view).map_err(|e| unwritable(place, &e))?.len();
+            folder.has(VIEW, size);
+        }
+        fs::remove_dir_all(work).map_err(|e| unwritable(place, &e))?;
+    } else {
+        let made = fs::read_dir(folder.path()).map_err(|e| unwritable(place, &e))?;
+        for file in made {
+            let file = file.map_err(|e| unwritable(place, &e))?;
+            let size = file.metadata().map_err(|e| unwritable(place, &e))?.len();
+            folder.has(&file.file_name().to_string_lossy(), size);
+        }
+        if !taken.all.is_empty() {
+            let note = "A program with this library looks for the files in `assets` beside itself.";
+            content.notes.push(note.to_owned());
+        }
+        take_along(&taken.all, &mut folder)?;
     }
-    take_along(&taken.all, &mut folder)?;
+    let front = (!is_phone).then_some(Front::Window);
     folder.write(
         NOTICES,
-        notices(host, Front::Window, [false; 2], &taken.notices).as_bytes(),
+        notices(goals[0], front, [false; 2], &taken.notices).as_bytes(),
     )?;
     content.files = folder.finish()?;
     Ok(Ok(content))
+}
+
+/// The view for all components that is beside a library for iOS.
+const VIEW: &str = "MosaicView.swift";
+
+/// Packs what was built for each processor, with the classes for Java.
+fn for_android(
+    name: String,
+    made: Vec<(Target, PathBuf, Built)>,
+    files: Vec<mosaic_bundle::File>,
+    uses_network: bool,
+    out: &Path,
+) -> Result<Package, mosaic_bundle::Error> {
+    let programs = made.iter().map(|(_, file, _)| Program::read(file));
+    let programs: Vec<_> = programs.collect::<Result<_, _>>()?;
+    // They are the same for each processor.
+    let classes = made.into_iter().next().map(|(_, _, built)| built.classes);
+    let library = AndroidLibrary {
+        package: java_package(&name),
+        name,
+        classes: (classes.into_iter().flatten())
+            .map(|class| (class.name, class.text))
+            .collect(),
+        files,
+        uses_network,
+    };
+    android_library(&library, &programs, out)
+}
+
+/// The same with the header, for Xcode.
+fn for_ios(
+    name: String,
+    made: Vec<(Target, PathBuf, Built)>,
+    out: &Path,
+) -> Result<Package, mosaic_bundle::Error> {
+    let mut library = IosLibrary {
+        name,
+        ..IosLibrary::default()
+    };
+    for (goal, file, built) in made {
+        let system = match goal.system {
+            System::Ios { simulator: true } => mosaic_bundle::System::IosSimulator,
+            _ => mosaic_bundle::System::Ios,
+        };
+        let arch = match goal.arch {
+            Arch::X64 => mosaic_bundle::Arch::X86_64,
+            _ => mosaic_bundle::Arch::Arm64,
+        };
+        let header = file.with_file_name(format!("{}.h", library.name));
+        library.header = fs::read_to_string(&header)
+            .map_err(|error| mosaic_bundle::Error::File(header, error))?;
+        library.needs = built.needs;
+        library.archives.push((system, arch, file));
+    }
+    ios_library(&library, out)
 }
 
 /// What is wrong with a library, which needs nothing that a program would begin with.

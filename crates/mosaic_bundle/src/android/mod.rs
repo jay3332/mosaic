@@ -2,6 +2,7 @@
 
 mod der;
 mod dex;
+mod library;
 mod resources;
 mod rsa;
 mod sign;
@@ -9,6 +10,7 @@ mod xml;
 
 pub use dex::classes_dex;
 pub(crate) use dex::java;
+pub use library::{AndroidLibrary, android_library};
 pub use sign::Signing;
 
 use crate::program::Elf;
@@ -36,6 +38,18 @@ fn abi(arch: Arch) -> &'static str {
     }
 }
 
+fn check_pages(programs: &[&Program]) -> Result<(), Error> {
+    for program in programs {
+        let page = Elf::new(&program.data).map_or(0, |e| e.page());
+        if matches!(program.arch, Arch::Arm64 | Arch::X86_64) && page < PAGE.into() {
+            let why = "is made for pages of 4 kB, and newer phones have 16 kB. Link it with `-z max-page-size=16384`, or with a \
+                       newer NDK";
+            return Err(Error::program(&program.path, why));
+        }
+    }
+    Ok(())
+}
+
 /// Everything that both kinds of packages have.
 struct Contents {
     dex: Vec<u8>,
@@ -50,14 +64,7 @@ struct Contents {
 
 impl Contents {
     fn new(app: &App, programs: &[&Program], options: &Options) -> Result<Contents, Error> {
-        for program in programs {
-            let page = Elf::new(&program.data).map_or(0, |e| e.page());
-            if matches!(program.arch, Arch::Arm64 | Arch::X86_64) && page < PAGE.into() {
-                let why = "is made for pages of 4 kB, and newer phones have 16 kB. Link it with `-z max-page-size=16384`, or with a \
-                           newer NDK";
-                return Err(Error::program(&program.path, why));
-            }
-        }
+        check_pages(programs)?;
         let dex = match &options.android_dex {
             Some(path) => std::fs::read(path).map_err(|e| Error::file(path, e))?,
             None => dex::classes_dex()?,
