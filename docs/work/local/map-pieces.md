@@ -1,6 +1,6 @@
 # Several web workers do one long loop together
-Status: working
-Updated: 2026-12-29 04:46 UTC
+Status: ready
+Updated: 2026-12-29 05:20 UTC
 Paths: crates/mosaic_ir/src/pieces.rs, crates/mosaic_js, crates/mosaic_c (only where the pass is now), crates/mosaic_fuzz, docs/design/cores.md
 
 The rest of step 13 of [cores.md 19](../../design/cores.md#19-order-of-building), on top of [works in web workers](web-workers.md).
@@ -40,7 +40,10 @@ Finished pages in headless Chromium with 4 processors, so 3 workers. "Before" is
 
 ## How it was tested
 
-FINAL
+- **All suites of `mosaic_js`** are right, `library` with 10 inputs each. After the last merge, these ran again: the unit tests, `workers`, `runtime`, `golden`, `left_out`, `needed`, `tests` and the corpus.
+- **`workers.rs`** runs ten works of its own (`programs/pieces.mos`) in the page, in workers, and with every loop cut that can be: lists that grow and shrink, `Bytes`, lines, stops in several pieces, a long list that all pieces read, several works at once. The works of `cases.mos` and `threads.mos` run like that, too. Cancelling ends workers in the middle of a piece, and pieces that wait never begin.
+- **Corpus:** all 120 programs, two of them new (`pieces_print_in_order.mos`, `pieces_stop_in_order.mos`).
+- **Random programs:** 1,500 `pure` and 700 `nested`, of which 440 and 199 could run in workers, with every loop cut, and 300 `ui`. Nothing that they do was different. The checker refused three `pure` ones (seeds 981259, 980128, 980196: `const.stops` and `match.unreachable`), before anything of this work.
 
 - **Whether the random programs would notice:** in a build that joins the lists in the wrong order, 4 of 99 of them and two programs of the corpus were wrong.
 - **Nothing in the tests asks how fast the computer is.** The decision to cut is tested with a clock of the test (`runtime/tests/pieces.node.mjs`). How often lists are sent, and that all workers are gone after a cancel, is tested with every loop cut, or by waiting for it.
