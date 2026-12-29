@@ -123,6 +123,8 @@ func sum(first: int, second: int) -> int = first +
         "Only components take views in braces",
         "Braces after a call hold views, and the names of components start with a capital letter. A function takes everything in its parentheses.",
         r#"
+import std.ui.{Card}
+
 func card(content: View) -> View = Box { content }
 
 component Page {

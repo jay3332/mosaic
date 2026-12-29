@@ -185,11 +185,14 @@ impl List<'_> {
     }
 
     fn rank(&self, analysis: &Analysis, choice: &Choice, in_view: bool) -> i32 {
+        let is_usual = in_view && USUAL_VIEWS.contains(&choice.name.as_str());
         let mut rank = match choice.origin {
             Origin::Member | Origin::Local => 0,
             Origin::Instance => 10,
             Origin::Module => 20,
             Origin::Library => 30,
+            // Everybody uses them, so they come with those that are there without an import.
+            Origin::Importable(_) if is_usual => 30,
             // After those of the package.
             Origin::Importable(_) => 80,
         };
@@ -204,8 +207,13 @@ impl List<'_> {
         if choice.name == "self" && matches!(self.probe.item_around(), Some(ItemKind::Alias(_))) {
             return -100;
         }
+        // Only gestures have a use for it, right behind their own events.
+        if choice.name == "claim" && matches!(self.probe.item_around(), Some(ItemKind::Gesture(_)))
+        {
+            return 12;
+        }
         if choice.name.as_str().starts_with("Test") && self.probe.is_in_test() {
-            rank -= 30;
+            rank = rank.min(30) - 30;
         }
         // What somebody has declared says more about the place than what is there everywhere.
         if choice.kind == ChoiceKind::Fact || choice.name == "self" {
@@ -219,12 +227,17 @@ impl List<'_> {
             return rank + if is_many { -30 } else { 5 };
         }
         if self.is_theme_wanted() && self.is_theme(analysis, choice) {
-            return rank - 60;
+            // An own theme comes before one that is imported from the library for it to extend.
+            let file = choice
+                .definition
+                .map(|id| analysis.definition(id).span.file);
+            let is_of_library = file.is_some_and(|file| self.probe.project.is_std(file));
+            return rank - 60 + if is_of_library { 5 } else { 0 };
         }
-        if choice.origin == Origin::Library {
+        if matches!(choice.origin, Origin::Library | Origin::Importable(_)) {
             rank -= match self.place {
                 Place::Type if USUAL_TYPES.contains(&choice.name.as_str()) => 15,
-                _ if in_view && USUAL_VIEWS.contains(&choice.name.as_str()) => 2,
+                _ if is_usual => 2,
                 _ => 0,
             };
         }

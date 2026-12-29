@@ -267,7 +267,7 @@ fn a_size_that_no_int_holds() {
 #[test]
 fn a_size_without_end() {
     let project = common::project(
-        "import std.binary.{encode, size}\n\
+        "import std.binary.{Bytes, encode, size}\n\
          struct Node { v: uint8; kids: Node[2] }\n\
          struct Ring { next: Ring }\n\
          func a() -> int = size<Node>()\n\

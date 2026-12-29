@@ -237,8 +237,14 @@ fn types_of_traits() {
 fn several_numbers_in_one_value() {
     first_is(&[
         ("func f(a: float3‸) {}", "float3"),
-        ("func f(a: float3) -> float = a.len‸", "length"),
-        ("func f(a: float3) -> float3 = (a * 2).norm‸", "normalized"),
+        (
+            "func f(a: float3) -> float = a.len‸\nimport std.num.{float3}",
+            "length",
+        ),
+        (
+            "func f(a: float3) -> float3 = (a * 2).norm‸\nimport std.num.{float3}",
+            "normalized",
+        ),
     ]);
 }
 
@@ -581,7 +587,7 @@ fn templates_and_settings_are_known() {
     let mut editor = Editor::new();
     let list = editor.complete("component A { Button(use ‸) { \"a\" } }\nimport std.ui.{Button}");
     assert!(list.has("Primary"), "{:?}", list.labels());
-    assert!(list.accept("Hushed").starts_with("import garden.{Hushed}"));
+    assert!(list.accept("Hushed").contains("import garden.{Hushed}"));
     let list = editor.complete("template Loud for Button { set ‸ }\nimport std.ui.{Button}");
     assert!(
         list.has("radius") && list.has("background"),

@@ -197,7 +197,7 @@ import std.ui.{Button}
         assert!(found.starts_with(wanted), "{part}: {found}");
     }
     // The examples can be read as programs.
-    assert!(hover(&mut session, "st‸ate count").contains("```mosaic\ncomponent"));
+    assert!(hover(&mut session, "st‸ate count").contains("\ncomponent"));
     // Here it is a name like any other.
     let found = hover(&mut session, "int = ev‸ent");
     assert!(found.contains("event: int"), "{found}");

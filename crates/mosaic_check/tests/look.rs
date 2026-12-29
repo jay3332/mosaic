@@ -33,11 +33,13 @@ fn at(text: &str) -> Looked {
     looked.expect("nobody stops it")
 }
 
-/// The choices that aren't from the library, as `name kind type`. Without groups of tokens, which are from the library but
+/// The choices that aren't from the library, imported or not, as `name kind type`. Without groups of tokens, which are from the library but
 /// come before the names of the module.
 fn own(looked: &Looked) -> Vec<String> {
     let all = looked.here.choices.iter();
-    let is_own = |c: &&Choice| c.origin != Origin::Library && c.kind != ChoiceKind::Group;
+    let is_own = |c: &&Choice| {
+        !matches!(c.origin, Origin::Library | Origin::Importable(_)) && c.kind != ChoiceKind::Group
+    };
     let all = all.filter(is_own);
     all.map(|choice| show(looked, choice)).collect()
 }
@@ -156,7 +158,7 @@ fn ready_values() {
             .iter()
             .all(|c| c.origin == Origin::Member)
     );
-    let looked = at("component A { Row(gap: «x») { } }");
+    let looked = at("import std.ui.{Base}\ncomponent A { Row(gap: «x») { } }");
     assert_eq!(wanted(&looked).as_deref(), Some("px"));
     let has = |group: &str, name: &str| {
         looked

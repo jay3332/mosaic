@@ -40,9 +40,10 @@ enum After {
 type Names = HashMap<Symbol, Value>;
 
 impl<'a> Look<'a> {
-    /// The theme that an app in the project uses, or the standard one.
+    /// The theme that an app in the project uses, which is `Plain` if it names none. Without an app it is `Base`, which most apps extend.
     pub fn of(project: &'a Project) -> Self {
         let mut themes: HashMap<Symbol, (&'a Theme, FileId)> = HashMap::new();
+        let (plain, base) = (Symbol::new("Plain"), Symbol::new("Base"));
         let mut used = None;
         for file in project.files() {
             for item in &project.parsed(file).module.items {
@@ -52,15 +53,16 @@ impl<'a> Look<'a> {
                     }
                     ItemKind::App(app) => {
                         let theme = app.settings.iter().find(|(name, _)| name.name == "theme");
-                        if let Some(ExprKind::Name(name)) = theme.map(|(_, value)| &value.kind) {
-                            used = Some(*name);
-                        }
+                        used = Some(match theme.map(|(_, value)| &value.kind) {
+                            None => plain,
+                            Some(ExprKind::Name(name)) => *name,
+                            Some(_) => base,
+                        });
                     }
                     _ => {}
                 }
             }
         }
-        let base = Symbol::new("Plain");
         let mut chain = Vec::new();
         let mut next = Some(used.unwrap_or(base));
         while let Some(&(theme, file)) = next.and_then(|name| themes.get(&name)) {
@@ -71,7 +73,7 @@ impl<'a> Look<'a> {
             chain.push((theme, file));
             next = match &theme.base {
                 Some(path) => path.parts.last().map(|name| name.name),
-                None => (theme.name.name != base).then_some(base),
+                None => (theme.name.name != plain).then_some(plain),
             };
         }
         let mut look = Self {
@@ -80,9 +82,11 @@ impl<'a> Look<'a> {
             funcs: HashMap::new(),
         };
         for (theme, file) in chain.into_iter().rev() {
-            // Functions of a theme can call those beside it.
+            // Functions of a theme can call those beside it. `call` knows those without a body, such as `rgb`.
             for item in &project.parsed(file).module.items {
-                if let ItemKind::Func(func) = &item.kind {
+                if let ItemKind::Func(func) = &item.kind
+                    && func.body.is_some()
+                {
                     look.funcs.entry(func.name.name).or_insert(func);
                 }
             }
@@ -546,12 +550,16 @@ mod tests {
     #[test]
     fn colors_are_those_of_the_checker() {
         for theme in [
-            "",
+            "import std.ui.{Base}",
             "theme T: Base { look { dark = true, vividness = 0.1 } }\nimport std.ui.{Base}",
             "theme T: Base { color { accent = #0a5f7a } }\nimport std.ui.{Base}",
             "theme T: Base { look { dark = true } color { accent = #8a8a8a } }\nimport std.ui.{Base}",
         ] {
-            let name = if theme.is_empty() { "Base" } else { "T" };
+            let name = if theme.starts_with("theme") {
+                "T"
+            } else {
+                "Base"
+            };
             let project = Project::single("a.mos", format!("{theme}\napp A {{ theme = {name} }}"));
             let program = mosaic_check::check(&project).program;
             let mut themes = program.themes.iter_enumerated();

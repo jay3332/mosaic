@@ -266,6 +266,8 @@ fn every_name_gets_its_import() {
             _ => false,
         };
         let names = module.names().filter(|name| homes(name).len() == 1);
+        // `show` of `std.cli` is written `cli.show`, since the name alone says too little.
+        let names = names.filter(|name| (module.name, *name) != ("cli", "show"));
         let names: Vec<&str> = names.filter(|name| !comes_along(name)).collect();
         let lines = names.iter().map(|name| using(name, kind(name)));
         let text = lines.collect::<Vec<_>>().join("\n");

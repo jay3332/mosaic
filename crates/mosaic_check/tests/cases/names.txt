@@ -258,15 +258,14 @@ export const limit = 5
 // file: main.mos
 func what(e: Picker.Event) -> int = match e { case .picked(_) => 1 }
 component Picker {
-  event picked(item: Item)
-  Text("a", on click => picked(Item(1)))
+  event picked(dish: Dish)
+  Text("a", on click => picked(Dish(1)))
 }
-// file: items.mos
-export struct Item { n: int }
->> name.unknown 3:22 `Item`: there is no type `Item` here
->>   note: the module `items` of this package exports it, and so does `std.markdown`
->>   fix (likely): import it from `items`: 1:1 `` -> `import items.{Item}\n\n`
->>   fix (likely): import it from `std.markdown`: 1:1 `` -> `import std.markdown.{Item}\n\n`
+// file: dishes.mos
+export struct Dish { n: int }
+>> name.unknown 3:22 `Dish`: there is no type `Dish` here
+>>   note: the module `dishes` exports it
+>>   fix (certain): import it from `dishes`: 1:1 `` -> `import dishes.{Dish}\n\n`
 
 ## a type parameter that nothing declares, in code that is checked in several ways
 func with_one<A>(read: (A) -> int) -> int = 1

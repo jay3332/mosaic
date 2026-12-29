@@ -600,14 +600,15 @@ impl List<'_> {
             let Some(score) = fuzzy::score(typed, entry.searched()) else {
                 continue;
             };
-            // What begins with the typed letters comes before what begins with their other case, and that before what only
-            // has them. Types and components have an upper-case letter, so this says a lot.
+            // The typed word itself comes first. What begins with it comes before what begins with its other case, and that before
+            // what only has its letters. Types and components have an upper-case letter, so this says a lot.
             let far = match entry.searched() {
-                name if name.starts_with(typed) => 0,
-                _ if score >= 500 => 1,
-                _ => 2,
+                name if name == typed => 0,
+                name if name.starts_with(typed) => 1,
+                _ if score >= 500 => 2,
+                _ => 3,
             };
-            let far = far + u8::from(entry.is_unlikely) * 3;
+            let far = far + u8::from(entry.is_unlikely) * 4;
             let quality = if typed.is_empty() { 0 } else { -score };
             found.push(((far, entry.rank, quality), entry));
         }

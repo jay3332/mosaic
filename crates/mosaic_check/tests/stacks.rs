@@ -70,11 +70,11 @@ fn a_view_with_a_theme_has_it_for_all_inside() {
     assert_around(
         "component Page { Column { A(); Column(theme: Small) { Row { B() }; Column(theme: Night) { C() } }; D(theme: Night) } }",
         "\
-A: Base, BaseDark
+A: Plain, PlainDark
 B: Small
 C: Night
 D: Night
-all: Base, BaseDark, Night, Small",
+all: Plain, Night, Small, PlainDark",
     );
 }
 
@@ -96,8 +96,8 @@ fn none_leaves_what_is_around() {
 A: Night, Small
 B: Small, Round
 C: Night
-D: Base, BaseDark
-all: Base, BaseDark, Night, Small, Round",
+D: Plain, PlainDark
+all: Plain, Night, Small, Round, PlainDark",
     );
 }
 
@@ -125,7 +125,7 @@ A: Small
 B: Small, Round
 C: Night, Small, Round
 D: Night, Small, Round
-all: Base, BaseDark, Night, Small, Round",
+all: Plain, Night, Small, Round, PlainDark",
     );
 }
 
@@ -151,8 +151,8 @@ fn views_that_are_given_stand_where_they_are_shown() {
 A: Small
 B: Night
 C: Round
-D: Base, BaseDark
-all: Base, BaseDark, Night, Small, Round",
+D: Plain, PlainDark
+all: Plain, Night, Small, Round, PlainDark",
     );
 }
 
@@ -168,11 +168,11 @@ fn views_that_go_elsewhere_can_be_under_every_theme() {
            }\n\
          }",
         "\
-A: Base, BaseDark, Small
+A: Plain, Small, PlainDark
 B: Small
-C: Base, BaseDark
-D: Base, BaseDark
-all: Base, BaseDark, Small",
+C: Plain, PlainDark
+D: Plain, PlainDark
+all: Plain, Small, PlainDark",
     );
 }
 
@@ -189,11 +189,11 @@ fn a_component_in_itself() {
            Column(theme: Night) { B(); if is_deep { Lost(is_deep: false) } }\n\
          }",
         "\
-A: Base, BaseDark, Small
+A: Plain, Small, PlainDark
 B: Night
-C: Base, BaseDark
-D: Base, BaseDark
-all: Base, BaseDark, Night, Small",
+C: Plain, PlainDark
+D: Plain, PlainDark
+all: Plain, Night, Small, PlainDark",
     );
 }
 
@@ -205,7 +205,7 @@ fn windows() {
         Window::ALL.map(|window| stacks.name(&program, stacks.window(window)))
     };
     let page = "component Page { Text(\"a\") }\n";
-    let none = ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"];
+    let none = ["Plain", "PlainDark", "TerminalTheme", "TerminalThemeDark"];
     assert_eq!(names(page), none);
     let app = "theme Sea: Base { look { hue = 220.0 } }\napp Main { theme = Sea; window Main { Page() } }\nimport std.ui.{Base}\n";
     let [light, dark, ..] = names(&format!("{page}{app}"));
@@ -231,7 +231,7 @@ fn routes() {
     );
     assert_eq!(
         pages("Column { Router() }"),
-        "A: Base, BaseDark\nB: Small\nP: Base, BaseDark"
+        "A: Plain, PlainDark\nB: Small\nP: Plain, PlainDark"
     );
 }
 

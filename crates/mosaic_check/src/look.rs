@@ -339,9 +339,12 @@ impl Checker<'_> {
             let services = self.behind_words.iter();
             let services = services.filter(|_| wanted == Wanted::Need);
             all.extend(services.map(|(name, e)| (*name, e.def, Origin::Library)));
+            let known = &self.modules[module].names;
             for public in self.publics.iter().filter(|p| p.about.name != EVERYTHING) {
                 let origin = Origin::Importable(public.about.name);
-                all.extend(public.names.iter().map(|(name, e)| (*name, e.def, origin)));
+                let others = public.names.iter();
+                let others = others.filter(|(name, _)| !known.contains_key(*name));
+                all.extend(others.map(|(name, e)| (*name, e.def, origin)));
             }
         }
         let mut out = Vec::new();

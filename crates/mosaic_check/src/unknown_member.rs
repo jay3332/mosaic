@@ -6,6 +6,7 @@ use crate::decl::{Def, MemberId, MemberKind, Source};
 use crate::members::{Candidate, Env, Unfit, Written};
 use crate::suggest::{OWN_THEME, Use, foreign, foreign_where};
 use crate::text::{list_of_names, similar};
+use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{TraitId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::Ident;
@@ -186,7 +187,15 @@ impl<'a> Checker<'a> {
             let start = text[..name.span.start as usize].trim_end_matches(is_part);
             let before = Span::new(name.span.file, start.len() as u32, name.span.start);
             let title = format!("use `{}` alone", name.name);
-            self.report(diagnostic.fix(FixStatus::Certain, title, before, ""));
+            let mut edits = vec![Edit {
+                span: before,
+                text: String::new(),
+            }];
+            edits.extend(
+                self.reach_library(env.module, name.name.as_str())
+                    .unwrap_or_default(),
+            );
+            self.report(diagnostic.fix_edits(FixStatus::Certain, title, edits));
             return;
         }
         // `Color.hsl(10, 50%, 50%)`

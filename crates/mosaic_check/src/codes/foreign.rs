@@ -95,7 +95,9 @@ func label(count: int) -> string {
         "Here stands a `=`",
         "Tokens of a theme, settings of an `app` and `set` give something a value, with `=`. A `:` stands before a type, and after the name of an argument.",
         r#"
-theme Sea {
+import std.ui.{Base}
+
+theme Sea: Base {
   space { md: 16px }
 }
 "#,

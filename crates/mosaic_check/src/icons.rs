@@ -172,7 +172,10 @@ mod tests {
             ("\"Person Cyclin\"", "`.person_cycling`"),
             (".zebra", "`mosaic icons zebra`"),
         ] {
-            let code = format!("component Page {{ Icon({icon}, label: \"It\") }}\n");
+            let mut code = format!("component Page {{ Icon({icon}, label: \"It\") }}\n");
+            if icon.starts_with("IconData") {
+                code.insert_str(0, "import std.style.{IconData}\n\n");
+            }
             let project = Project::single("page.mos", code);
             let less = diagnose(&project).diagnostics;
             assert_eq!(less, check(&project).diagnostics);
