@@ -181,7 +181,7 @@ fn same(file: &str, all: &[&[Act]]) {
         for ((depth, kind, place), view) in normal.iter().zip(&seen.views) {
             let say = format!("{file} {acts:?}: {kind} {place:?}, and {view:?}");
             assert_eq!(*depth, view.depth, "{say}");
-            // What holds the whole window is a `Box` there, and nothing of the program.
+            // What holds the whole window is nothing of the program.
             assert!(*depth == 0 || *kind == view.kind, "{say}");
             let Some(place) = place else { continue };
             for (i, normal) in place.iter().enumerate() {
@@ -322,6 +322,136 @@ fn what_a_device_cant_do_has_a_place() {
         ),
         &[("it has no files, so `files.read` can't work", 4)],
     );
+    // By the name that is written there, and once for each place, though the function and its service both ask for it.
+    let load = "async func load() -> string needs { http } {\n  return (await http.get(\"https://example.com/a\")).value?.body ?? \"\"\n}\n";
+    refused(
+        &format!(
+            "{}{load}",
+            with("  consume http\n  async computed all = load()\n  all.value ?? \"none\"")
+        ),
+        &[("it has no network, so `http.get` can't work", 8)],
+    );
+    refused(
+        &with("  state size = 1200\n  Text(size.compact())"),
+        &[("its runtime doesn't have `.compact()`", 4)],
+    );
+}
+
+/// What is left out while something is pressed is no error, because the program works without it.
+#[test]
+fn what_a_device_leaves_out_for_a_moment() {
+    let main = "app Small { window Main { Home() } }\n\
+                component Home {\n  Box(size: 40px, on click => {}, label: \"a\", when pressed { set scale = 0.9 })\n}\n";
+    let notes = played(main).notes;
+    let left =
+        |note: &String| note.contains("while something is pressed") && note.contains("`scale`");
+    assert!(notes.iter().any(left), "{notes:?}");
+}
+
+/// Numbers, dates and times are written as everywhere else, in the languages of the program: they look like the same texts written out.
+#[test]
+fn texts_of_numbers_and_dates() {
+    for language in ["en", "de", "de-AT", "en-GB", "pl", "hi"] {
+        let all = mosaic_locale::data::whole(&[language]);
+        let number = |number: &str| all.number_text(number, language);
+        let percent = |part: &str| all.percent_text(part, language);
+        let date = |(year, month, day), style| all.date_text(year, month, day, style, language);
+        let time = |(h, m, s), seconds| all.time_text(h, m, s, seconds, language);
+        let texts = [
+            ("(1234567).text()", number("1234567")),
+            ("(-1234).text()", number("-1234")),
+            ("1234.5678.text()", number("1234.568")),
+            ("(-2.5).text(digits: 2)", number("-2.50")),
+            ("0.0004.text()", number("0")),
+            ("45.6%.text()", percent("0.456")),
+            ("(-5%).text()", percent("-0.05")),
+            ("0.5%.text()", percent("0.005")),
+            ("Date(2026, 12, 24).text()", date((2026, 12, 24), 1)),
+            ("Date(2024, 2, 29).text(.full)", date((2024, 2, 29), 3)),
+            ("Date(1969, 7, 5).text(.short)", date((1969, 7, 5), 0)),
+            (
+                "Date(2000, 3, 1).text(.weekday_and_day_short)",
+                date((2000, 3, 1), 7),
+            ),
+            ("Date(1900, 1, 31).text(.month)", date((1900, 1, 31), 8)),
+            ("Time(18, 5).text()", time((18, 5, 0), false)),
+            ("Time(0, 30, 7).text(seconds: true)", time((0, 30, 7), true)),
+            (
+                "Instant(1798103100000.0).text(.long)",
+                all.moment_text(2026, 12, 24, 9, 5, 2, language),
+            ),
+            (
+                "Weekday.friday.text(length: .short)",
+                all.weekday_text(4, 1, language),
+            ),
+            ("Date.month_name(3)", all.month_text(3, 0, language)),
+        ];
+        let seen = |texts: Vec<String>| {
+            // Two columns, so that all of them are on the display.
+            let column = |texts: &[String]| {
+                let texts = texts.iter().map(|text| format!("      Text({text})\n"));
+                format!("    Column {{\n{}    }}\n", texts.collect::<String>())
+            };
+            let (left, right) = texts.split_at(8);
+            let folder = TestFolder::package(&format!(
+                "app Small {{ window Main {{ Home() }} }}\ncomponent Home {{\n  Row {{\n{}{}  }}\n}}\n",
+                column(left),
+                column(right),
+            ));
+            folder.write(
+                "mosaic.toml",
+                format!("name = \"small\"\nversion = \"1.0.0\"\nlanguage = \"{language}\"\n"),
+            );
+            match play(folder.path()).expect("there is a C compiler") {
+                Ok(program) => (program.run(480, 240, &[Step::Look]).expect("it runs")).remove(0),
+                Err(wrong) => panic!("{}", wrong.text(crate::style::Style::default())),
+            }
+        };
+        let written = seen(texts.iter().map(|(call, _)| (*call).to_owned()).collect());
+        let expected = seen(texts.iter().map(|(_, text)| format!("{text:?}")).collect());
+        assert_eq!(written.views, expected.views, "{language}: {texts:?}");
+        assert!(written == expected, "{language}: {texts:?}");
+    }
+}
+
+#[test]
+fn random_numbers() {
+    let main = "app Small { window Main { Home() } }\n\
+                component Home {\n  consume random\n  state all: List<int> = []\n  Column {\n    \
+                Button(on click => { all = (1..40).map(_ => random.int(1, 6)) }) { \"Roll\" }\n  \
+                Text(if all.is_empty { \"none\" } else { \"${all.min()} to ${all.max()}\" })\n  }\n}\n";
+    let program = played(main);
+    assert!(
+        program
+            .notes
+            .iter()
+            .any(|note| note.contains("`mcu_random`"))
+    );
+    let steps = |wait| {
+        [
+            Step::Wait(wait),
+            Step::Down(30, 20),
+            Step::Up(30, 20),
+            Step::Look,
+        ]
+    };
+    let look = |wait| {
+        program
+            .run(WIDTH, HEIGHT, &steps(wait))
+            .expect("it runs")
+            .remove(0)
+    };
+    // Forty throws have every number.
+    let folder = TestFolder::package(&main.replace("(1..40).map(_ => random.int(1, 6))", "[1, 6]"));
+    let Ok(expected) = play(folder.path()).expect("there is a C compiler") else {
+        panic!("it can't run on a device");
+    };
+    let expected = expected
+        .run(WIDTH, HEIGHT, &steps(1))
+        .expect("it runs")
+        .remove(0);
+    assert_eq!(look(1), expected);
+    assert_eq!(look(1), look(1));
 }
 
 #[test]

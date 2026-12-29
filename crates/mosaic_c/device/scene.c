@@ -732,7 +732,7 @@ int mos_main(const mos_app *app, int argc, char **argv) {
   around = (mos_surroundings){.window_width = mcu_window.x1, .window_height = mcu_window.y1, .theme = app->light_theme, .reduced_motion = true,
                               .storage_problem = MOS_NO_CASE, .visible = true, .active = true};
   mos_start(app);
-  root = new_node(MOS_NODE_BOX);
+  root = new_node(MOS_NODE_COLUMN); // that fills the display, as in every window
   nodes[root]->flags = LOOK | SIZE;
   window = mos_window_open(0, root, &around);
   mos_settle();

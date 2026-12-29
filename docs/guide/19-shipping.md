@@ -76,7 +76,7 @@ mosaic run counter.mos --target device --size 320x240
 
 A window shows what the display would, with its 16 bits for each pixel. The same C as on the board paints it, so GCC or Clang has to be installed. The mouse is the finger. Tab, Shift+Tab, Enter, Escape, the arrows and letters are what a board with buttons, a knob or a keyboard can send. When you save a change, the program begins anew with it. `mosaic render --target device` makes a picture instead.
 
-A device can do less than a computer. Pictures, `blur`, `rotate`, a `draw`, `http` and files are errors there, each with its place in your program. Of a text field, only the end can be changed.
+A device can do less than a computer. Pictures, `blur`, `rotate`, a `draw`, `http` and files are errors there, each with its place in your program. So are some texts, such as prices, `.compact()` and `.ago()`. Numbers, percentages, dates and times are written in the languages of your program. A device has no clock on the wall, so it doesn't know what day it is. `random` needs a hint of the board, `mcu_random`, or else its first numbers are the same after each start. Of a text field, only the end can be changed.
 
 ## Small or fast
 

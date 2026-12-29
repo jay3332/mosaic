@@ -1,7 +1,7 @@
 # A window for small devices, and what they need
 
 Status: working
-Updated: 2026-12-29 21:40 UTC
+Updated: 2026-12-29 22:03 UTC
 Paths: crates/mosaic_c/device/, crates/mosaic_c/src/whole/device.rs, crates/mosaic_tools/src/build/device/, crates/mosaic_preview/src/device.rs, crates/mosaic_cli/src/commands/run.rs
 
 By the eighth machine, on `local/device-run`, from `local/joined`. It goes on from [device.md](device.md). The three parts, in this order: a window, the count of memory, and what examples miss most.
@@ -30,6 +30,13 @@ By the eighth machine, on `local/device-run`, from `local/joined`. It goes on fr
 
 With `--json` this is `memory`. Without a C compiler, or if the program doesn't come to rest, the files are written all the same, and a note says why nothing is known.
 
+### 3. What examples miss most
+
+- `random`, in `system.c`. A board that has something nobody can predict says so with `mcu_random`, which is new in `board.h`. Without that, only the time at which a number is asked for makes a difference, and a note of `mosaic build` says so. `todo.mos` builds with it.
+- `.text()` of numbers, percentages, dates, times, moments, days of the week and months, in a new file, `texts.c`. It reads the tables of languages that the compiler puts into every program that needs them, so all languages and their regions are right and not only English. They need no other data, and only what a program uses gets into its flash.
+- Errors have the name that the program writes: `.compact()` and not `compact_text`, `http.get` and not `http.send`. `album.mos` has one error, because a service that only offers a function doesn't ask for it.
+- A note names the properties that a device leaves out while something is pressed, has the focus and so on. They are no error, because the program works without them.
+
 ## Decisions to look at
 
 - **The window is a small one of its own** on `mosaic_shell` (`mosaic_preview/src/device.rs`), and not the one that `mosaic run` has for other programs: that one shows a scene, and a device has no scene that anything else could read. So there is no overlay for mistakes, and `mosaic tree`, `try` and other live tools can't look into it. State doesn't stay when a file changes.
@@ -47,6 +54,8 @@ With `--json` this is `memory`. Without a C compiler, or if the program doesn't 
 - Tests in `mosaic_tools`: `counter.mos` and `settings.mos` with keys look as in the normal painter, also the dialog; typing; what is out of sight.
 - `mosaic run --target device` itself, once, against a Wayland server that shows nothing: the window came, a press and a letter each painted something new, a mistake was told, and two changes were loaded.
 - `device/run.py` on all four chips: `good`.
+- Texts of numbers, dates and times in six languages, two of them of a region, look like the same texts written out, as `mosaic_locale` gives them.
+- The heap that is counted here is up to a half more than what QEMU had on a chip, and never less, for `counter` and `settings`.
 
 Not tried: a window on a real screen, macOS and Windows.
 
@@ -59,5 +68,6 @@ Not tried: a window on a real screen, macOS and Windows.
 ## Open
 
 - The memory of a program worked out from its source, names of lists that can grow without end, and `max_memory`: the rest of step 5 in reach.md.
-- `random`, texts of numbers and dates, clear names of functions in errors, one error only for `album.mos`, and a note for unsupported properties under hover or press.
+- Prices, short numbers, units, durations, lists, "3 days ago", and dates or times from one to another. They are errors with their names.
+- `next_turn`, which an app with several routes needs, is an error with a name that nobody writes.
 - The rest of "Open" in [device.md](device.md).

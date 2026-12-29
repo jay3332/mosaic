@@ -22,7 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 CORE = HERE.parent / "runtime"
-OURS = ["scene.c", "layout.c", "paint.c", "heap.c", "system.c"]
+OURS = ["scene.c", "layout.c", "paint.c", "heap.c", "system.c", "texts.c"]
 CHIPS = {  # the machine of QEMU, and what the code is made for. Code for M0+ also runs on M3, and QEMU has no large M0+
     "m4f": ("mps2-an386", ["-mcpu=cortex-m4", "-mfloat-abi=hard", "-mfpu=fpv4-sp-d16"]),
     "m7": ("mps2-an500", ["-mcpu=cortex-m7", "-mfloat-abi=hard", "-mfpu=fpv5-sp-d16"]),

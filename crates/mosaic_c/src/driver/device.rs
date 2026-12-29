@@ -28,6 +28,7 @@ const FILES: &[(&str, &str)] = files! {
     "scene.c"
     "scene.h"
     "system.c"
+    "texts.c"
 };
 
 /// How the C is compiled. `board.h` says the same to people.

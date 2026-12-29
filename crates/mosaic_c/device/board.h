@@ -46,6 +46,10 @@ bool board_wait(board_touch *touch, uint32_t until);
 // Says why the program ends. There is nobody to go back to.
 _Noreturn void board_stop(const char *code, const char *message, size_t bytes);
 
+// For programs with `random`: a number that nobody can predict, such as one from the noise of the chip. A board can call it at any time and as
+// often as it wants. Without it, a program that asks before anybody has touched the display gets the same numbers after each start.
+void mcu_random(uint32_t seed);
+
 // Only with MCU_ALONE, for a chip without a C library that has a heap: the one block of memory that the program may use. Before anything else.
 void mcu_memory(void *start, size_t bytes);
 size_t mcu_memory_used(void), mcu_memory_most(void); // with the heads of blocks

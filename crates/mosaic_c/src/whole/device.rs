@@ -91,7 +91,7 @@ pub fn translate_for_device(
 }
 
 /// What a device has nothing for.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 enum What {
     Kind(&'static str),
     Prop(&'static str),
@@ -109,13 +109,13 @@ impl What {
             Self::Kind("Span") => "a text can't have parts that look different".to_owned(),
             Self::Kind(_) => "it has no views of a system".to_owned(),
             Self::Prop(name) => format!("it can't do `{name}`"),
-            Self::Func(name) => why_not(name),
+            Self::Func(name) => why_not(name, name),
         }
     }
 }
 
-/// Why a function of the library can't work.
-fn why_not(name: &str) -> String {
+/// Why a function of the library can't work, by the name that the program calls it by. That one may only be a part of what was asked for.
+fn why_not(name: &str, called: &str) -> String {
     let service = name.split_once('.').map_or(name, |(service, _)| service);
     let has_no = match service {
         "http" => "network",
@@ -123,9 +123,26 @@ fn why_not(name: &str) -> String {
         "clipboard" => "clipboard",
         "notifications" => "notifications",
         "share" => "other apps to share with",
-        _ => return format!("its runtime doesn't have `{name}`"),
+        _ => return format!("its runtime doesn't have `{}`", spelled(called)),
     };
-    format!("it has no {has_no}, so `{name}` can't work")
+    format!("it has no {has_no}, so `{called}` can't work")
+}
+
+/// What programs write for a function that only the library calls by its own name.
+fn spelled(name: &str) -> &str {
+    match name {
+        "ago_text" => "ago()",
+        "compact_text" => ".compact()",
+        "date_text" | "duration_text" | "moment_text" | "month_text" | "number_text"
+        | "percent_text" | "time_text" | "weekday_text" => ".text()",
+        "dates_text" | "times_text" => ".text_to()",
+        "days_ago_text" => ".ago()",
+        "list_text" => ".listed()",
+        "money_digits" | "money_text" => ".money()",
+        "read_number" => ".number()",
+        "unit_text" => ".unit()",
+        other => other,
+    }
 }
 
 /// Views that the runtime for chips knows nothing of.
@@ -200,6 +217,8 @@ struct Walk<'a> {
     here: Option<Span>,
     /// Only while something is pressed, focused and so on.
     is_for_a_moment: bool,
+    /// Properties that the program asks for only then.
+    for_a_moment: BTreeSet<&'static str>,
     found: Vec<(What, Owner, Option<Span>)>,
     /// Who uses what, and where.
     uses: BTreeMap<Owner, Vec<(Owner, Option<Span>)>>,
@@ -218,6 +237,7 @@ impl<'a> Walk<'a> {
             owner: Owner::App,
             here: None,
             is_for_a_moment: false,
+            for_a_moment: BTreeSet::new(),
             found: Vec::new(),
             uses: BTreeMap::new(),
         }
@@ -260,8 +280,9 @@ impl<'a> Walk<'a> {
         self.found.push((what, self.owner, self.here));
     }
 
-    /// Where the program asks for something that is in the library.
-    fn asked(&self, owner: Owner) -> Option<Span> {
+    /// Where the program asks for something that is in the library, and what it asks for there. A service that only offers it doesn't count, unless
+    /// `is_offer`.
+    fn asked(&self, owner: Owner, is_offer: bool) -> Option<(Span, Owner)> {
         let (mut open, mut seen) = (VecDeque::from([owner]), HashSet::new());
         while let Some(owner) = open.pop_front() {
             if !seen.insert(owner) {
@@ -269,10 +290,13 @@ impl<'a> Walk<'a> {
             }
             let uses = self.uses.get(&owner).into_iter().flatten();
             for (by, span) in uses {
-                if span.is_some() {
-                    return *span;
+                if let Some(span) = span {
+                    return Some((*span, owner));
                 }
-                open.push_back(*by);
+                let is_service = matches!(by, Owner::Comp(comp) if self.program.comps[*comp].implements.is_some());
+                if is_offer || !is_service {
+                    open.push_back(*by);
+                }
             }
         }
         None
@@ -280,20 +304,37 @@ impl<'a> Walk<'a> {
 
     /// Everything that can't work, each once at each place of the program. What nobody could find a place for is said about the app.
     fn problems(&self, app: Span) -> Vec<Problem> {
-        let mut places: BTreeMap<What, BTreeSet<(u32, u32, u32)>> = BTreeMap::new();
+        let mut places: BTreeMap<String, BTreeSet<(u32, u32, u32)>> = BTreeMap::new();
+        let mut placed = HashSet::new();
+        let mut offered = Vec::new();
         for (what, owner, span) in &self.found {
             // What the library does besides looks a little different, and isn't what somebody asked for.
-            let span = match (what, span) {
+            let (span, text) = match (what, span) {
                 (What::Prop(_), None) => continue,
-                (_, Some(span)) => *span,
-                (_, None) => self.asked(*owner).unwrap_or(app),
+                (_, Some(span)) => (*span, what.text()),
+                (_, None) => match self.asked(*owner, false) {
+                    Some((span, by)) => (span, self.text_by(what, by)),
+                    None => {
+                        offered.push((what, *owner));
+                        continue;
+                    }
+                },
             };
+            placed.insert(what);
             let key = (span.file.0, span.start, span.end);
-            places.entry(what.clone()).or_default().insert(key);
+            places.entry(text).or_default().insert(key);
+        }
+        for (what, owner) in offered {
+            if placed.contains(what) {
+                continue;
+            }
+            let asked = self.asked(owner, true);
+            let span = asked.map_or(app, |(span, _)| span);
+            let key = (span.file.0, span.start, span.end);
+            places.entry(what.text()).or_default().insert(key);
         }
         let mut all: Vec<Problem> = (places.into_iter())
-            .flat_map(|(what, places)| {
-                let text = what.text();
+            .flat_map(|(text, places)| {
                 places.into_iter().map(move |(file, start, end)| Problem {
                     span: Span {
                         file: mosaic_base::FileId(file),
@@ -314,6 +355,19 @@ impl<'a> Walk<'a> {
         all
     }
 
+    /// Why something can't work, by the name of what the program calls or uses.
+    fn text_by(&self, what: &What, by: Owner) -> String {
+        match (what, by) {
+            // `http.get` for the `http.send` in it.
+            (What::Func(name), Owner::Func(func)) if name.contains('.') => {
+                let called = self.program.funcs[func].name.as_str();
+                let is_same = called.split('.').next() == name.split('.').next();
+                why_not(name, if is_same { called } else { name })
+            }
+            _ => what.text(),
+        }
+    }
+
     fn notes(&self, output: &Output) -> Vec<String> {
         let mut notes = Vec::new();
         let left: BTreeSet<&str> = (self.found.iter())
@@ -329,9 +383,22 @@ impl<'a> Walk<'a> {
                 names.join(", ")
             ));
         }
+        if !self.for_a_moment.is_empty() {
+            let names = self.for_a_moment.iter().map(|name| format!("`{name}`"));
+            notes.push(format!(
+                "What a device can't do yet is left out while something is pressed, has the focus and so on: {}.",
+                names.collect::<Vec<_>>().join(", ")
+            ));
+        }
         let calls = |name: &str| output.files.iter().any(|file| file.text.contains(name));
         if calls("mos_storage_set(") {
             notes.push("Nothing is stored: after a restart, the program begins anew.".to_owned());
+        }
+        if calls("mos_random_float(") {
+            notes.push(
+                "Before the first touch, `random` gives the same numbers after each start, unless the board calls `mcu_random`."
+                    .to_owned(),
+            );
         }
         if calls("MOS_NODE_TEXT_INPUT") {
             notes.push(
@@ -411,12 +478,17 @@ impl Visitor for Walk<'_> {
 
     fn attr(&mut self, attr: &Attr) {
         let span = attr.value.expr.span;
-        if !self.is_for_a_moment
-            && let Some(what) = prop_of(attr)
-        {
+        if let Some(what) = prop_of(attr) {
             // The view around it may be of the program, and the value of the library.
             let is_own = span != Span::default() && !(self.is_library)(span);
-            self.found.push((what, self.owner, is_own.then_some(span)));
+            match what {
+                What::Prop(name) if self.is_for_a_moment => {
+                    if is_own {
+                        self.for_a_moment.insert(name);
+                    }
+                }
+                _ => self.found.push((what, self.owner, is_own.then_some(span))),
+            }
         }
         self.code(&attr.value);
     }
