@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 00:44 UTC
+Updated: 2026-12-29 00:48 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -50,7 +50,7 @@ Those of the branches are in their reports.
 | Branch | What | Touches |
 | --- | --- | --- |
 | `local/carry` | Views that are carried from one place to another | the input of the scene, pages, C |
-| `local/view-names` | A `let` of a view keeps the value that was shown | all three runtimes |
+| `local/view-names` | The first part is in here (Try 52413182531). Next, on pages: a `let` that only views read is computed only when a view shows it, as in the interpreter and in C (`values_that_nobody_needs`) | `mosaic_js/src/code/view`, not workers |
 | `local/large-tables`, `local/controls` | Written, and on `local/profile` for its tests | only `std` and its lists |
 | `local/more-facts` | Random programs for what those holes needed: function values, functions that give views, handlers that wait | only `mosaic_fuzz`, kind `facts` |
 | `local/qt-guide` | The Qt guide follows the new `view.h`: Tab, pointer, size, input methods, screen readers | `docs/guide/into-qt.md`, the test of the guides; nothing in the library |
