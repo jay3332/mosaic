@@ -356,7 +356,8 @@ pub(crate) fn candidates(
 
 /// The one of these that shows now what was let go last.
 pub(crate) fn shows_let_go(candidates: Vec<Candidate>) -> Option<NodeId> {
-    let LetGo { key, value } = with(|rt| rt.last_drop.take())?;
+    // It stays known: a lazy list may make the view only for the next layout, and then the scene asks again.
+    let LetGo { key, value } = with(|rt| rt.last_drop)?;
     let is_it = |of: &Candidate| match (key, of.key) {
         (Some(old), Some(new)) => old == new,
         _ => brought(of.view, &mut |_, hash| hash == value),

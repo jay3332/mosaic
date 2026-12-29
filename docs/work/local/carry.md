@@ -47,6 +47,7 @@ The work has four steps. Built and tested are the checker, the scene, the interp
 - *Edges in tests.* A window without motion scrolls at edges too, when `clock.advance` lets time pass.
 - *Lists are never carried*, until several things can be.
 - *One thing at a time.* A second finger, or a key while the mouse carries something, picks nothing up. What it presses doesn't get the focus either: by rule 16 that would end carrying, which is meant for the program.
+- *A lazy list* that gets something new makes its view only for the next layout, and the scene asks a second time for the view that takes over. The answer was forgotten after the first time, in the interpreter and in C, so such a view got no focus and did not glide. Both keep it now, and a test in `carrying.mos` shows it.
 - While something is carried, scrolls are painted anew and don't move their pixels.
 - *On pages*, a target that is turned or scaled counts with the box around it.
 - *On pages*, a view on its way is a popover, so no container cuts it. It stays in its place in the document, as the same element with its state and its focus.
