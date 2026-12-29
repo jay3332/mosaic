@@ -2,7 +2,7 @@ name: Build
 
 # Builds every example with `mosaic build` on three systems, and one for phones, and starts what came out. Branches that aren't joined yet ask for it with
 # `[build]` in their newest message, or by hand: `gh workflow run build.yml --ref local/look-media`. By hand, the programs of the guides `into-*.md` are
-# built and used too, and with `-f only=embedded` nothing else.
+# built and used too, and with `-f only=embedded` nothing else. `-f only=page` only builds a program that paints itself into a page.
 on:
   push:
     # `main` only moves to commits that ran here as the shared branch.
@@ -14,7 +14,7 @@ on:
         description: What runs
         default: all
         type: choice
-        options: [all, embedded]
+        options: [all, embedded, page]
 
 permissions:
   contents: read
@@ -28,7 +28,7 @@ env:
 jobs:
   examples:
     name: Examples on ${{ matrix.os }}
-    if: ${{ inputs.only != 'embedded' && (!startsWith(github.ref, 'refs/heads/local/') || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')) }}
+    if: ${{ (inputs.only || 'all') == 'all' && (!startsWith(github.ref, 'refs/heads/local/') || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -61,7 +61,7 @@ jobs:
 
   phones:
     name: Example on ${{ matrix.system }}
-    if: ${{ inputs.only != 'embedded' && (!startsWith(github.ref, 'refs/heads/local/') || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')) }}
+    if: ${{ (inputs.only || 'all') == 'all' && (!startsWith(github.ref, 'refs/heads/local/') || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -110,7 +110,7 @@ jobs:
   elsewhere:
     name: Programs from a Mac on ${{ matrix.os }}
     needs: phones
-    if: ${{ !cancelled() && inputs.only != 'embedded' && (!startsWith(github.ref, 'refs/heads/local/') || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')) }}
+    if: ${{ !cancelled() && (inputs.only || 'all') == 'all' && (!startsWith(github.ref, 'refs/heads/local/') || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')) }}
     strategy:
       fail-fast: false
       matrix:
@@ -130,9 +130,35 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends xvfb
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python3 -u crates/mosaic_cli/tests/examples/run.py --made elsewhere
 
+  page:
+    name: Painted into a page
+    if: ${{ inputs.only != 'embedded' && (!startsWith(github.ref, 'refs/heads/local/') || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]')) }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: build-${{ github.ref }}-page
+      cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/local/') }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: page
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
+      - run: rustup target add wasm32-unknown-unknown && rustup component add rust-src
+      - run: crates/mosaic_rt/tests/web.sh google-chrome
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: page
+          path: target/page/*.png
+          retention-days: 3
+
   embedded:
     name: Guide into ${{ matrix.system }}
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.only != 'page' }}
     strategy:
       fail-fast: false
       matrix:
