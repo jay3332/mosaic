@@ -233,7 +233,7 @@ impl Program {
         for wish in self.desk.wishes() {
             let runtime = self.session.runtime();
             match wish {
-                Wish::Title(..) | Wish::Close(_) | Wish::Copy(_) => {}
+                Wish::Title(..) | Wish::Close(_) | Wish::Copy(_) | Wish::Sleep(_) => {}
                 Wish::Open(url) => drop(mosaic_tui::open_url(&url)),
                 Wish::Paste(id) => runtime.finished(id, Answer::Text(None)),
                 Wish::Ask(id, request) => runtime.finished(id, world::refused(&request)),
@@ -444,6 +444,10 @@ impl Platform for AtPrompt {
 
     fn open_url(&mut self, url: &str) {
         self.system.open_url(url);
+    }
+
+    fn withdraw(&mut self, id: &str) {
+        self.system.withdraw(id);
     }
 
     fn name(&self) -> &str {

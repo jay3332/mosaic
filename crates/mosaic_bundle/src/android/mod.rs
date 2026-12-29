@@ -229,6 +229,17 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
         }
     }
     all.push(activity);
+    if app
+        .permissions
+        .iter()
+        .any(|p| p.0 == Permission::Notifications)
+    {
+        // It shows a message at its time. `Notes.java` plans it.
+        let alarm = Element::new("receiver")
+            .with("name", "dev.mosaic.Notes$Alarm")
+            .with("exported", false);
+        all.push(alarm);
+    }
     if app.plays_in_background {
         // It keeps the program alive while something plays. `Media.java` starts it.
         let keeper = Element::new("service")
@@ -529,6 +540,14 @@ mod tests {
         assert!(texts.iter().all(|text| has(text)));
         let has = in_manifest(|_| ());
         assert!(!texts.iter().any(|text| has(text)));
+    }
+
+    #[test]
+    fn what_shows_messages_can_do_so_at_a_time() {
+        let notifications = (Permission::Notifications, String::new());
+        let has = in_manifest(|app| app.permissions = vec![notifications]);
+        assert!(has("dev.mosaic.Notes$Alarm"));
+        assert!(!in_manifest(|_| ())("dev.mosaic.Notes$Alarm"));
     }
 
     #[test]

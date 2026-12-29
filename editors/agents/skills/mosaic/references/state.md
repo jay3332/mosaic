@@ -291,4 +291,5 @@ These are services too: `storage` keeps small values between runs, `files` reads
 - `files.write(path, text, overwrite: false)` only makes a new file, and gives `.error(.already_exists)` otherwise.
 - Tests: `TestFiles(["a.txt": "one".to_bytes()], chosen: ["a.txt"])`.
 - `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count. `files.changed(path, since: file)` ends when size or time are others than in `file`, at once if they are already.
+- `await notifications.schedule("Tea", at: clock.now() + 3min, id: "tea")` plans a message, and `notifications.withdraw("tea")` takes it back. It answers at once: `by_system`, `while_running` (say that the program has to stay open) or `refused`. The same `id` takes the place of the last one, so plan again at each start what matters.
 - `share.send(…)` gives `.shared`, `.copied` or `.cancelled`. After `.copied`, say so: nothing else is seen.

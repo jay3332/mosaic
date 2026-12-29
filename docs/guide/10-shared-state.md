@@ -153,6 +153,7 @@ Some of these can fail, and say so:
 
 - `await clipboard.write_text(text)` is `false` when the text isn't in the clipboard afterwards. Browsers allow it only right after a press, so don't wait for something else before it. Say "Copied" only when it is `true`.
 - `await notifications.ask()` asks the person for permission and is `true` when the program has it. Call it first in the handler of the button that turns messages on, because a browser doesn't ask at any other time.
+- `await notifications.schedule("Tea", text: "It is ready", at: clock.now() + 3min, id: "tea")` shows a message later, and `notifications.withdraw("tea")` takes it back. The answer comes at once and says who will do it: `.by_system`, also if your program has ended by then; `.while_running`, so tell people to leave it open; or `.refused`. Phones, Windows and installed programs on a Mac have something for it. On Linux, in browsers and in terminals the program has to run.
 - `storage.problem` is `none` as long as everything can be kept. `if storage.problem != none { Text("Your changes can't be saved on this device.") }` in a view appears and goes by itself.
 
 Everything that makes a program behave differently today than yesterday is a service: time, chance, the network, files. That is on purpose. Whoever uses one says so with `consume`, and a [test](14-tests.md) can put something else in its place.

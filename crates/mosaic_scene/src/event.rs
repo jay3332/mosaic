@@ -189,6 +189,8 @@ pub enum Input {
     LeaveFocus,
     /// The window can be seen again, or it can't: it is minimized, or in a tab or a program in the background. One behind another window can be seen.
     WindowShown(bool),
+    /// The window fills the screen now, or it doesn't any more.
+    WindowFull(bool),
     /// The size of the window or how many device pixels a px has changed.
     Resize {
         /// The new size in px.

@@ -235,6 +235,8 @@ pub struct AccessUpdate {
     pub focus: NodeId,
     /// Something to be read out at once, whatever has the focus.
     pub said: Option<Str>,
+    /// Something to be read out as soon as there is time, one line for each text.
+    pub aside: Option<Str>,
 }
 
 /// What is known about the accessibility tree.
@@ -250,13 +252,14 @@ pub(crate) struct AccessState {
     /// The scale of the window that AccessKit knows of.
     #[cfg(feature = "accesskit")]
     scale: f32,
-    /// What AccessKit was told to read out last.
+    /// What AccessKit was told to read out last, when there is time and at once.
     #[cfg(feature = "accesskit")]
-    voice: Option<Str>,
+    voices: [Option<Str>; 2],
     /// What was said, the last one at the end.
     said: Vec<Str>,
-    /// How many of them were given out.
-    told: usize,
+    /// What wasn't given out yet.
+    now: Option<Str>,
+    later: Vec<String>,
 }
 
 /// How many things that were said are kept.
@@ -314,10 +317,6 @@ impl Scene {
             self.access = state;
             return None;
         }
-        if !state.wanted {
-            // Nobody was there to hear it.
-            state.told = state.said.len();
-        }
         state.wanted = true;
         state.stale = false;
         let new = walk::tree(self, &mut state.known, front(self));
@@ -333,16 +332,14 @@ impl Scene {
                 .filter(|&node| new.get(node).is_none())
                 .collect(),
             focus: new.focus,
-            said: state
-                .said
-                .get(state.told..)
-                .and_then(<[Str]>::last)
-                .cloned(),
+            said: state.now.take(),
+            aside: (!state.later.is_empty()).then(|| state.later.join("\n").into()),
         };
-        state.told = state.said.len();
+        state.later.clear();
         let same = update.changed.is_empty()
             && update.removed.is_empty()
             && update.said.is_none()
+            && update.aside.is_none()
             && old.focus == new.focus;
         state.last = Some(new);
         self.access = state;
@@ -358,18 +355,25 @@ impl Scene {
         };
     }
 
-    /// Has assistive technology read something out.
-    pub(crate) fn say(&mut self, words: String) {
-        if self.access.said.len() == MOST_SAID {
-            self.access.said.remove(0);
-            self.access.told = self.access.told.saturating_sub(1);
+    /// Has assistive technology read something out that isn't on the screen: as soon as there is time, or at once if it is urgent. Of several
+    /// urgent texts in one frame, only the last one is.
+    pub fn say(&mut self, words: Str, urgent: bool) {
+        let state = &mut self.access;
+        // Otherwise nobody is there to hear it.
+        if state.wanted && urgent {
+            state.now = Some(words.clone());
+        } else if state.wanted {
+            state.later.push(words.to_string());
         }
-        self.access.said.push(words.into());
+        if state.said.len() == MOST_SAID {
+            state.said.remove(0);
+        }
+        state.said.push(words);
         moved(self);
     }
 
-    /// What was read out for what happened here without changing what has the focus, the last at the end. Only the last
-    /// hundred are kept.
+    /// What was said with [`say`](Self::say) and while something was carried with keys, the last at the end. Only the last hundred are
+    /// kept.
     pub fn announced(&self) -> &[Str] {
         &self.access.said
     }

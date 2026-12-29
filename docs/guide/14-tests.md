@@ -55,7 +55,7 @@ Since a test looks for things by their role and name, it goes on working when yo
 | `text`, all words that a screen reader finds | `text`, `value`, `label` |
 | `press(.enter)`, `hold(.right)`, `release(.right)`, `type("…")`, `shortcut("s")`, `press_text("t", Modifiers(alt: true))` | `checked`, `selected`, `disabled`, `focused` |
 | `spoken`, what is read aloud, and `title`, what `page(title: …)` says | `bounds`, where it is without motion |
-| `announced`, what was read aloud while keys moved something | |
+| `announced`, what was read aloud with `window.announce`, or while keys moved something | |
 | `events`, what it told its parent | `shown`, how it is painted at this moment |
 | `settle()`, until nothing moves | `find(role, name)`, `find_all(role)`: what is in it, such as a button of a dialog |
 
@@ -247,7 +247,7 @@ test "still has the books of yesterday" {
 
 A test may use services directly, without `consume`.
 
-Three stand-ins come with Mosaic, because real ones don't refuse when you want them to: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`. They also show what the program did, as in `expect notifications.shown == ["Tea: It is ready"]`. And `TestFiles([path: data], chosen: [path])` is a [disk](10-shared-state.md#files) on which somebody chooses files.
+Three stand-ins come with Mosaic, because real ones don't refuse when you want them to: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`. They also show what the program did, as in `expect notifications.shown == ["Tea: It is ready"]`. What was planned for later is in `notifications.scheduled`, and with `TestNotifications(until: clock.until)` it is shown when your `TestClock` has come to its time. And `TestFiles([path: data], chosen: [path])` is a [disk](10-shared-state.md#files) on which somebody chooses files.
 
 ## Closing and opening again
 

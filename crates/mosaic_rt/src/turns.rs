@@ -141,6 +141,7 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
             visible: true,
             active: true,
             typing: false,
+            full_screen: false,
         }
     });
     make_window(scene, size, around, |root, around| {
@@ -168,6 +169,7 @@ pub(crate) fn open_unseen() {
             visible: true,
             active: true,
             typing: false,
+            full_screen: false,
         }
     });
     // SAFETY: the program has this window, and nothing of it runs.
@@ -359,7 +361,7 @@ pub(crate) fn tell_closing(is_meant: impl Fn(usize) -> bool) -> bool {
     is_free
 }
 
-/// Changes whether a window can be seen or has the keyboard, and tells the program, which is a turn. Nothing has the keyboard that can't be seen.
+/// Changes whether a window can be seen, has the keyboard or fills the screen, and tells the program, which is a turn. Nothing has the keyboard that can't be seen.
 fn sight(window: usize, change: impl FnOnce(&mut Window)) {
     let changed = with(|rt| {
         let this = &mut rt.windows[window];
@@ -424,6 +426,7 @@ pub(crate) fn input(window: usize, input: Input) -> bool {
     match input {
         Input::WindowFocus(on) => sight(window, |this| this.has_keyboard = on),
         Input::WindowShown(on) => sight(window, |this| this.around.visible = on),
+        Input::WindowFull(on) => sight(window, |this| this.around.full_screen = on),
         _ => {}
     }
     act(window, |scene, program| scene.input(input, program))

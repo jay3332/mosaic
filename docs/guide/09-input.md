@@ -211,6 +211,39 @@ export component Game {
 
 On a phone, `window.visible` becomes false before the system stops your app. So a `watch` is the place to put into `storage` what shouldn't be lost. In a test, `view.hide()` and `view.show()` do what a person does who goes to another app and comes back.
 
+A game or a film also wants the whole screen, and a film that the screen doesn't go dark while nobody touches anything:
+
+```mosaic
+export component Film {
+  consume window
+  state is_playing = false
+  Column(gap: space.md) {
+    Button(on click => is_playing = !is_playing) {
+      if is_playing { "Pause" } else { "Play" }
+    }
+    Button(on click => window.set_full_screen(!window.full_screen)) {
+      if window.full_screen { "Leave full screen" } else { "Full screen" }
+    }
+    if is_playing { Awake() }
+  }
+}
+
+component Awake {
+  consume window
+  state note = ""
+  mount {
+    note = match await window.keep_awake() {
+      case unsupported => "This device turns the screen off by itself."
+      case refused => "The screen may go dark: the system saves power."
+    }
+  }
+  if note != "" { Text(note) }
+}
+```
+
+- A person can leave full screen without your program, so ask `window.full_screen` for what is so. `await window.set_full_screen(true)` is `false` where it doesn't work: in a terminal, in browsers on iPhones, and in any browser when nobody has just pressed something.
+- `window.keep_awake()` waits, and as long as it waits, the screen stays on. It ends with its component, so `if is_playing { Awake() }` is all that it needs. If it gives something, the screen may go dark, and the answer says why.
+
 If nothing has the focus, the outermost view of the program gets the keys. So that is the place for shortcuts of the whole program:
 
 ```mosaic
@@ -292,7 +325,7 @@ About one person in six has a disability, and everybody has one sometimes: a bro
 - **Everything that can be pressed has a name.** It is the text inside, or `label: "Close"`. A `Box`, a `Row` or an `IconButton` that has none is a mistake, and the program isn't built. `mosaic tree` finds a `Button` that has none.
 - **Pictures have a `label`,** or say `label: .decorative`.
 - **`role` says what something is,** when it isn't a button: `role: .slider`, `role: .tab`, `role: .list`. Library components have the right ones.
-- **`live: .polite`** on a text that changes by itself, such as "3 results", has it read aloud.
+- **`live: .polite`** on a text that changes by itself, such as "3 results", has it read aloud. What isn't on the screen is said with `window.announce("Moved to Done")`, after `consume window`.
 - **Color is never the only sign.** Beside the red there is a word or an icon.
 - **What works with the pointer works with the keyboard.** `mosaic tree` lists what doesn't.
 

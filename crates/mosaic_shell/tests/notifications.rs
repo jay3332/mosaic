@@ -142,6 +142,32 @@ fn changes_wait_for_the_answer_of_a_slow_service() {
     service.wait_for(&["Notify", "'D'"]);
 }
 
+/// No desktop shows one at a time, so the program does it itself, if there is a service.
+#[test]
+fn nothing_is_planned_on_linux() {
+    let _alone = alone();
+    for (who, answer) in [(&[][..], "Unplanned"), (&["portal"], "Unplanned")] {
+        let Some((x, _, mut service, _bus)) = with_service("plan", who) else {
+            return;
+        };
+        let sandbox = [TOLD, ("FLATPAK_ID", "org.mosaic.Probe")];
+        let mut probe = x.probe(if who.is_empty() { &[TOLD] } else { &sandbox });
+        for number in 1..3 {
+            probe.tell("plan tea 100 Tea|It is ready");
+            probe.wait_for(&[&format!("Notification(RequestId({number}), {answer})")]);
+        }
+        probe.tell("unplan tea");
+        assert_eq!(service.wait(&["Notif"], SOON), None);
+        // Without a bus.
+        let mut x = x;
+        x.bus = None;
+        drop(probe);
+        let mut probe = x.probe(&[TOLD]);
+        probe.tell("plan tea 100 Tea|It is ready");
+        probe.wait_for(&["Notification(RequestId(1), Refused)"]);
+    }
+}
+
 #[test]
 fn a_program_hears_that_nobody_shows_its_notification() {
     let _alone = alone();

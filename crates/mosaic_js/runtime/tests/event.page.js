@@ -541,6 +541,22 @@ test('whether somebody looks at the window', async () => {
   o._n.dispatchEvent(new FocusEvent('blur')), same([taken(), m.sightOf(o) === m.lookOut()], [[], true]);
   delete document.hidden;
 });
+test('a window that fills the screen', async () => {
+  const root = document.documentElement, { warn } = console, said = [];
+  let o, filled = null, allows = true;
+  const change = el => { filled = el, document.dispatchEvent(new Event('fullscreenchange', { bubbles: true })) };
+  Object.defineProperty(document, 'fullscreenElement', { get: () => filled, configurable: true });
+  root.requestFullscreen = async () => { if (!allows) throw new TypeError('no'); change(root) };
+  document.exitFullscreen = async () => change(null);
+  console.warn = line => said.push(line.split(':')[0]);
+  page('<p></p>', p => { o = p, m.follow(o, m.sightOf(o), 4, 1), o._u = () => log.push(m.sight._full) }), taken();
+  const fill = on => new Promise(done => turn(() => m.start(o, function* () { done([yield* m.fillScreen(on), ...taken()]) }())));
+  same([await fill(true), await fill(true), await fill(false)], [[true, true], [true], [true, false]]);
+  // Escape, without the program.
+  await fill(true), change(null), same(taken(), [false]);
+  allows = false, same([await fill(true), said], [[false], navigator.userActivation?.isActive ? [] : ['window.refused']]);
+  delete document.fullscreenElement, delete root.requestFullscreen, delete document.exitFullscreen, console.warn = warn;
+});
 test('the number of a slider, and nothing where none was given', () => {
   const el = page('<div role=progressbar></div>').firstChild, at = (...range) => { m.setRange(el, ...range); return ['now', 'min', 'max'].map(n => el.getAttribute('aria-value' + n)) };
   same([at(30, 0, 100), at(0, 0, 100), at(0, 0, 0), at(5, 0, 0), at(0, 7, 7), at(NaN, 0, 1), at(-2.5, -5, Infinity)], [['30', '0', '100'], ['0', '0', '100'], [null, null, null], ['5', '0', '0'], [null, null, null], ['0', '0', '1'], ['-2.5', '-5', '0']]);
@@ -620,4 +636,33 @@ test('a press on a view with a command leaves the focus in a field', async () =>
   field.focus(), await click(save), same([taken(), document.activeElement === field], [['blur', 'save'], true]);
   m.setKeys(save, undefined), same(save.hasAttribute('aria-keyshortcuts'), false);
   await click(other), same([taken(), document.activeElement === other], [['blur', 'other'], true]);
+});
+test('texts that are only said', async () => {
+  // What assistive technology would hear: the text of a line that is new in a live element that was there before, and only from inside of a modal view that has the focus.
+  const heard = [], known = new Set, watcher = new MutationObserver(changes => {
+    for (const { target, addedNodes } of changes) {
+      const voice = target.localName === 'p' && target.closest('[aria-live]'), modal = document.activeElement?.closest('[aria-modal]');
+      if (voice && known.has(voice) && target.textContent && !voice.closest('[inert]') && (!modal || modal.contains(voice))) heard.push(`${voice.ariaLive}: ${target.textContent}`);
+      addedNodes.forEach(n => n.ariaLive && setTimeout(() => known.add(n), 20));
+    }
+  });
+  const next = async () => { await pause(150); return heard.splice(0) };
+  const stage = page('<p>Mail</p><button id=b>Send</button>', () => {}), button = stage.querySelector('#b');
+  watcher.observe(document.body, { childList: true, subtree: true });
+  same(m.sayText('3 results', false), true), same(await next(), ['polite: 3 results']);
+  // The same text again, also twice in one round.
+  m.sayText('3 results', false), same(await next(), ['polite: 3 results']);
+  m.sayText('Saved', false), m.sayText('Saved', false), same(await next(), ['polite: Saved', 'polite: Saved']);
+  m.sayText('Offline', true), same(await next(), ['assertive: Offline']);
+  // In the round in which a view goes away.
+  m.sayText('Sent', false), button.remove(), same(await next(), ['polite: Sent']);
+  // In the round in which a modal view comes, and in the one in which it goes away.
+  const modal = document.createElement('dialog');
+  modal.setAttribute('aria-modal', true), modal.innerHTML = '<button>Close</button>', modal.style.display = 'block';
+  m.sayText('Delete it?', true), stage.append(modal), modal.firstChild.focus(), same(await next(), ['assertive: Delete it?']);
+  m.sayText('Deleted', false), modal.remove(), same(await next(), ['polite: Deleted']);
+  // It goes away after the place for the text was chosen, at once or with a motion.
+  stage.append(modal), modal.firstChild.focus(), m.sayText('Gone', false), await pause(20), modal.remove(), same(await next(), ['polite: Gone']);
+  stage.append(modal), modal.firstChild.focus(), m.sayText('Fades', false), await pause(20), modal.inert = true, same(await next(), ['polite: Fades']);
+  watcher.disconnect(), modal.remove();
 });

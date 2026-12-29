@@ -23,7 +23,10 @@ use crate::text::{is_inside, similar};
 
 /// A fact that there is of all windows together, too: whether it is so for any of them. Services know that.
 fn of_every_window(fact: &str) -> bool {
-    matches!(fact, "window.visible" | "window.active")
+    matches!(
+        fact,
+        "window.visible" | "window.active" | "window.full_screen"
+    )
 }
 
 /// What can stand before the parentheses of a call, or be used without them.
@@ -208,12 +211,13 @@ impl<'a> Body<'_, 'a> {
                     "height" => "window.height",
                     "visible" => "window.visible",
                     "active" => "window.active",
+                    "full_screen" => "window.full_screen",
                     _ => {
                         self.report(Diagnostic::error(
                             "type.unknown_member",
                             name.span,
                             format!(
-                                "`window` has `width`, `height`, `visible` and `active`, and no `{}`",
+                                "`window` has `width`, `height`, `visible`, `active` and `full_screen`, and no `{}`",
                                 name.name
                             ),
                         ));
@@ -505,7 +509,7 @@ impl<'a> Body<'_, 'a> {
         line.is_some_and(|line| line.starts_with('(') && line.contains("name: "))
     }
 
-    /// `window.width`, `window.height`, `window.visible` and `window.active`, where `window` has no other meaning than the service.
+    /// `window.width`, `window.height`, `window.visible`, `window.active` and `window.full_screen`, where `window` has no other meaning than the service.
     fn window_fact(&mut self, object: &ast::Expr, name: Ident) -> Option<&'static str> {
         let ast::ExprKind::Name(window) = object.kind else {
             return None;
@@ -515,6 +519,7 @@ impl<'a> Body<'_, 'a> {
             "height" => "window.height",
             "visible" => "window.visible",
             "active" => "window.active",
+            "full_screen" => "window.full_screen",
             _ => return None,
         };
         (window == "window" && self.stands_for_service(window)).then_some(fact)

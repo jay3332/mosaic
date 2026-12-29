@@ -14,7 +14,10 @@ use mosaic_scene::{
 
 use super::surface::Surface;
 use crate::abi::{self, Op};
-use crate::ops::{self, Answer, Answered, Arrival, HttpProblem, Sharing, Ticket, arrive, finish};
+use crate::ops::{
+    self, Answer, Answered, Arrival, HttpProblem, NotAwake, Scheduled, Sharing, Ticket, arrive,
+    finish,
+};
 use crate::runtime::{Main, at_work, with};
 use crate::services::disk::Entry;
 use crate::services::http::{Call, Reply};
@@ -61,6 +64,8 @@ unsafe extern "C" {
     fn copy(request: u32, text: *const u8, length: usize);
     fn paste(request: u32);
     fn ask_to_notify(request: u32);
+    fn fill_screen(request: u32, on: bool);
+    fn keep_awake(on: bool);
     fn notify_user(
         request: u32,
         title: *const u8,
@@ -68,6 +73,9 @@ unsafe extern "C" {
         text: *const u8,
         length: usize,
     );
+    /// Name, title and text, with a 0 behind each.
+    fn plan_message(request: u32, at: f64, parts: *const u8, length: usize);
+    fn withdraw_message(id: *const u8, length: usize);
     /// All parts with a 0 behind each.
     fn share(request: u32, parts: *const u8, length: usize);
     fn choose(request: u32, types: *const u8, length: usize, many: bool);
@@ -114,6 +122,7 @@ enum Waiting {
     Files(Ticket),
     Done(Ticket),
     Shared(Ticket),
+    Planned(Ticket),
     Changed(Ticket),
     Http(Ticket),
 }
@@ -121,6 +130,8 @@ enum Waiting {
 #[derive(Default)]
 struct Page {
     is_open: Cell<bool>,
+    /// The screen stays on.
+    is_awake: Cell<bool>,
     surface: RefCell<Option<Surface>>,
     turns: RefCell<Option<turns::Turns>>,
     waiting: RefCell<Vec<(u32, Waiting)>>,
@@ -290,6 +301,10 @@ fn after() {
             break;
         }
     }
+    let wanted = services::wants_awake();
+    if PAGE.is_awake.replace(wanted) != wanted {
+        page!(keep_awake(wanted));
+    }
     let now = page!(now());
     let is_due = PAGE.next.get().is_some_and(|next| next <= now);
     let mut turns = PAGE.turns.borrow_mut();
@@ -354,6 +369,9 @@ fn fulfill(wish: Wish) {
             let request = wait_for(Waiting::Done(ticket));
             page!(copy(request, text.as_ptr(), text.len()));
         }
+        Wish::FullScreen { ticket, on, .. } => {
+            page!(fill_screen(wait_for(Waiting::Done(ticket)), on));
+        }
         Wish::Paste(ticket) => page!(paste(wait_for(Waiting::Text(ticket)))),
         Wish::Choose {
             ticket,
@@ -384,6 +402,21 @@ fn fulfill(wish: Wish) {
                 text.as_ptr(),
                 text.len()
             ));
+        }
+        Wish::Plan(ticket, planned) => {
+            let parts = [&planned.id, &planned.title, &planned.text];
+            let parts = words(parts.map(String::as_str));
+            let request = wait_for(Waiting::Planned(ticket));
+            page!(plan_message(
+                request,
+                planned.at,
+                parts.as_ptr(),
+                parts.len()
+            ));
+        }
+        Wish::Withdraw(id) => {
+            let id = words([&*id]);
+            page!(withdraw_message(id.as_ptr(), id.len()));
         }
         Wish::Share {
             ticket,
@@ -696,6 +729,26 @@ extern "C" fn mos_page_shown(on: bool) {
     input(Input::WindowShown(on));
 }
 
+/// The browser doesn't keep the screen on, or not any longer: because it can't, or because it has said no.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_not_awake(is_refused: bool) {
+    PAGE.is_awake.set(false);
+    event(|| {
+        services::not_awake(if is_refused {
+            NotAwake::Refused
+        } else {
+            NotAwake::Unsupported
+        });
+        true
+    });
+}
+
+/// The page fills the screen, or it doesn't any more.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_full(on: bool) {
+    input(Input::WindowFull(on));
+}
+
 /// Whether something in the program waits with `window.closing()`. It isn't told: the browser asks the person.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_stays() -> bool {
@@ -744,6 +797,14 @@ extern "C" fn mos_page_done(request: u32, yes: bool) {
         match answered(request) {
             Some(Waiting::Done(ticket)) => finish(ticket, Answer::Done(yes)),
             Some(Waiting::Changed(ticket)) => finish(ticket, Answer::Changed),
+            Some(Waiting::Planned(ticket)) => {
+                let who = if yes {
+                    Scheduled::WhileRunning
+                } else {
+                    Scheduled::Refused
+                };
+                finish(ticket, Answer::Scheduled(who));
+            }
             _ => {}
         }
         true

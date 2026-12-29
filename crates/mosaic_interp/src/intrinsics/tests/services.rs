@@ -184,6 +184,16 @@ fn chosen_files() {
         wait_for(&mut world, "notifications.show", &mut message),
         Ok(false.into())
     );
+    memory(&mut world).decide(true);
+    let at = Value::structure([Value::Float(5000.0)]);
+    let mut message = ["Tea".into(), "".into(), at, "tea".into()];
+    for who in [1, 2] {
+        assert_eq!(
+            wait_for(&mut world, "notifications.schedule", &mut message),
+            Ok(case(who, vec![]))
+        );
+    }
+    at_once(&mut world, "notifications.withdraw", &["tea".into()]);
 }
 
 fn request(method: u32, url: &str, redirects: bool) -> [Value; 1] {

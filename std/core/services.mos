@@ -752,6 +752,23 @@ export service notifications {
   async intrinsic func ask() -> bool
   /// Asks for permission when that is needed. `false` when it wasn't given or the system has none.
   async intrinsic func show(title: Words, text: Words = "") -> bool
+  /// Shows a message at a time, such as for a reminder or an alarm, and says at once who will do it. Asks for permission when that is needed.
+  ///
+  /// `id` is a name of your own for the message. Another one with the same `id` takes its place, and `withdraw` takes it back. A time that has
+  /// passed means now.
+  /// ```
+  /// match await notifications.schedule("Tea", text: "It is ready", at: clock.now() + 3min, id: "tea") {
+  ///   case by_system => note = ""
+  ///   case while_running => note = "Leave this open, so that you hear of it."
+  ///   case refused => note = "No message can be shown here."
+  /// }
+  /// ```
+  /// The system may be some minutes late to save power, and Android forgets what was planned when the phone starts again. So a program for alarms
+  /// plans them again whenever it starts, with the same `id`s.
+  async intrinsic func schedule(title: Words, text: Words = "", at: Instant, id: string) -> Scheduled
+  /// Takes back what `schedule` has planned with this `id`, also before the program was started this time. If it has been shown already, it goes
+  /// away, where the system lets it. Without such a message it does nothing.
+  intrinsic func withdraw(id: string)
 }
 
 /// What became of something that was to be shared.
@@ -1002,12 +1019,40 @@ export service router {
 /// Goes on in a turn after this one, as soon as possible.
 async intrinsic func next_turn() needs {}
 
+/// Who shows a message at its time: see `notifications.schedule`.
+export enum Scheduled {
+  /// The system, also when the program has ended by then: on phones, on Windows, and for installed programs on macOS.
+  case by_system
+  /// The program, so only if it still runs then: on Linux, in browsers and in terminals.
+  case while_running
+  /// Nobody. The person hasn't allowed it, there is nothing for messages here, or another one has taken its place already.
+  case refused
+}
+
+/// Why the screen can't be kept on: see `window.keep_awake`.
+export enum NotAwake {
+  /// There is nothing here that does it, such as in a terminal, in old browsers, and in a program that is shown inside of another one.
+  case unsupported
+  /// The system or the browser has said no, or doesn't do it any longer, such as when the battery is low.
+  case refused
+}
+
 /// The app's window.
 ///
 /// Its size is known without the service: `window.width` and `window.height`. So is whether somebody looks at it. `window.visible` is false
 /// while it is minimized, or in a tab or a program in the background, and true behind another window. `window.active` is true while it also has
-/// the keyboard. Services know these two as well: there they are true if they are for any window.
+/// the keyboard. `window.full_screen` is true while it fills the screen. Services know these three as well: there they are true if they are for
+/// any window.
 export service window {
+  /// Has a screen reader say something that isn't on the screen, such as what a filter has found. It says it when it has finished what it is
+  /// saying, or with `urgent` at once, in the middle of that: only for what can't wait. What is on the screen doesn't need this: a text that
+  /// changes by itself has `live: .polite`.
+  /// ```
+  /// watch found.count { window.announce("${found.count} results") }
+  /// ```
+  /// `false` where no screen reader can be told, which is in a terminal: show the text there. `true` doesn't mean that somebody has heard it,
+  /// because no program may know that. In a test, `view.announced` has all of them.
+  intrinsic func announce(text: Words, urgent: bool = false) -> bool
   /// Closes the window at once, also when something in it waits for `closing`. A browser may ignore it for a page that the person has opened.
   intrinsic func close()
   /// Waits until somebody wants to close the window that this component is in, and keeps it open until then. Ask the person, and close it with
@@ -1024,6 +1069,36 @@ export service window {
   /// browser asks a question of its own instead, and this goes on waiting. Phones end programs without a word, so what must not be lost is
   /// better saved at once.
   async intrinsic func closing()
+  /// Fills the screen with the window, or gives it back its place on the screen with `false`. Says whether the window is as asked now.
+  /// ```
+  /// Button(on click => window.set_full_screen(!window.full_screen)) { … }
+  /// ```
+  /// What a view shows should come from `window.full_screen`, because a person can also leave it without the program, such as with Escape in a
+  /// browser. It is `false` where it can't be: in a terminal, in a page that isn't asked right after a press, and in browsers on iPhones, which
+  /// only have it for videos. In a test, the window always does it.
+  async intrinsic func set_full_screen(on: bool) -> bool
+  /// Keeps the screen on, although nobody touches anything, as long as something waits here: for a video, a recipe or a map. It ends with the
+  /// component that calls, so show one while the screen has to stay on:
+  /// ```
+  /// if is_playing { Awake() }
+  /// ```
+  /// It only counts while the window can be seen. That this gives something at all means that the screen may go dark, and it says why, so that
+  /// the program can tell people:
+  /// ```
+  /// component Awake {
+  ///   consume window
+  ///   state note = ""
+  ///   mount {
+  ///     note = match await window.keep_awake() {
+  ///       case unsupported => "This device turns the screen off by itself."
+  ///       case refused => "The screen may go dark: the system saves power."
+  ///     }
+  ///   }
+  ///   if note != "" { Text(note) }
+  /// }
+  /// ```
+  /// In a test, nobody says no.
+  async intrinsic func keep_awake() -> NotAwake
   /// Opens a web address in the browser.
   intrinsic func open_url(url: string)
 }

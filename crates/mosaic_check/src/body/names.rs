@@ -476,7 +476,7 @@ impl<'a> Body<'_, 'a> {
                 self.report(Diagnostic::error(
                     "name.not_a_value",
                     name.span,
-                    "`window` isn't a value; it has the parts `window.width`, `window.height`, `window.visible` and `window.active`",
+                    "`window` isn't a value; it has the parts `window.width`, `window.height`, `window.visible`, `window.active` and `window.full_screen`",
                 ));
                 Target::Error
             }

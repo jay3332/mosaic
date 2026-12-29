@@ -166,6 +166,10 @@ impl Platform for Offstage {
         self.memory.open_url(url);
     }
 
+    fn withdraw(&mut self, id: &str) {
+        self.memory.withdraw(id);
+    }
+
     fn name(&self) -> &str {
         self.memory.name()
     }

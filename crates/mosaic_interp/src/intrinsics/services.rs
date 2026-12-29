@@ -103,7 +103,12 @@ pub(super) const TABLE: &Table = &[
         "notifications.ask",
         Later(|_, _| wait(Request::AskToNotify, agreed)),
     ),
+    ("notifications.schedule", Later(schedule)),
     ("notifications.show", Later(notify)),
+    (
+        "notifications.withdraw",
+        act!(|cx, a| cx.platform().withdraw(a[0].as_str())),
+    ),
     ("next_turn", Later(|_, _| Ok(Wait::Done(Value::Void)))),
     ("page_is_on_apple", Now(|_, _| Ok(false.into()))),
     (
@@ -136,6 +141,16 @@ pub(super) const TABLE: &Table = &[
         Now(|cx, _| Ok(cx.platform().name().into())),
     ),
     (
+        "window.announce",
+        Now(|cx, a| {
+            let window = cx.window();
+            let can_be_heard = cx.platform().name() != "terminal";
+            cx.runtime
+                .say(window, a[0].as_str().clone(), a[1].as_bool());
+            Ok(can_be_heard.into())
+        }),
+    ),
+    (
         "window.close",
         act!(|cx, _a| {
             let window = cx.window();
@@ -143,7 +158,24 @@ pub(super) const TABLE: &Table = &[
         }),
     ),
     ("window.closing", Later(|_, _| Ok(Wait::Closing))),
+    (
+        "window.keep_awake",
+        Later(|cx, _| {
+            let window = cx.window();
+            wait(Request::KeepAwake { window }, |_, answer| match answer {
+                Answer::NotAwake(why) => Ok(Value::case(why as u32, [])),
+                other => wrong(&other),
+            })
+        }),
+    ),
     ("window.open_url", Now(open_url)),
+    (
+        "window.set_full_screen",
+        Later(|cx, a| {
+            let (window, on) = (cx.window(), a[0].as_bool());
+            wait(Request::FullScreen { window, on }, agreed)
+        }),
+    ),
 ];
 
 fn wait(request: Request, finish: Finish) -> Result<Wait> {
@@ -404,6 +436,21 @@ fn differs(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
 fn notify(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
     let [title, text] = [0, 1].map(|i| args[i].as_str().clone());
     wait(Request::Notify { title, text }, agreed)
+}
+
+fn schedule(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+    let [title, text, id] = [0, 1, 3].map(|i| args[i].as_str().clone());
+    let at = args[2].as_struct()[0].as_float();
+    let request = Request::Schedule {
+        title,
+        text,
+        at,
+        id,
+    };
+    wait(request, |_, answer| match answer {
+        Answer::Scheduled(who) => Ok(Value::case(who as u32, [])),
+        other => wrong(&other),
+    })
 }
 
 fn share(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {

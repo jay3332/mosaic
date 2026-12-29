@@ -9,7 +9,7 @@ use mosaic_scene::{ImageRef, Picture, Str};
 
 use super::{
     Alteration, Answer, FileEntry, FileFailure, HttpFailure, HttpResponse, OperationId, Platform,
-    Request, Sharing, SocketCall, StorageProblem, decode_picture, made_picture,
+    Request, Scheduled, Sharing, SocketCall, StorageProblem, decode_picture, made_picture,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;
@@ -375,6 +375,15 @@ impl Platform for Memory {
             Request::SaveAs(..) | Request::AskToNotify | Request::Notify { .. } => {
                 Answer::Agreed(self.decisions.pop_front().unwrap_or(false))
             }
+            Request::FullScreen { .. } => Answer::Agreed(true),
+            Request::Schedule { .. } => {
+                Answer::Scheduled(match self.decisions.pop_front().unwrap_or(false) {
+                    true => Scheduled::WhileRunning,
+                    false => Scheduled::Refused,
+                })
+            }
+            // Nobody says no.
+            Request::KeepAwake { .. } => return Ok(()),
             Request::Share { .. } => Answer::Shared(match self.decisions.pop_front() {
                 Some(true) => Sharing::Shared,
                 _ => Sharing::Cancelled,

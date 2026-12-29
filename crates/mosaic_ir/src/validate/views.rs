@@ -239,7 +239,9 @@ impl<'a> Validator<'a> {
                 let fits = match of.as_str() {
                     "window.width" | "window.height" => cell.ty == TypeTable::PX,
                     "dark" | "reduced_motion" | "can_hover" | "window.visible"
-                    | "window.active" | "typing" => cell.ty == TypeTable::BOOL,
+                    | "window.active" | "window.full_screen" | "typing" => {
+                        cell.ty == TypeTable::BOOL
+                    }
                     "fonts" => cell.ty == TypeTable::INT,
                     "storage_problem" => matches!(program.types.get(cell.ty), Ty::Optional(of)
                         if matches!(program.types.get(*of), Ty::Enum(..))),

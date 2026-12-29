@@ -290,6 +290,23 @@ fn answer(answer: &Answer) -> Json {
             }
             .into(),
         ),
+        Answer::NotAwake(why) => one(
+            "not awake",
+            match why {
+                NotAwake::Unsupported => "unsupported",
+                NotAwake::Refused => "refused",
+            }
+            .into(),
+        ),
+        Answer::Scheduled(who) => one(
+            "scheduled",
+            match who {
+                Scheduled::BySystem => "by system",
+                Scheduled::WhileRunning => "while running",
+                Scheduled::Refused => "refused",
+            }
+            .into(),
+        ),
         Answer::Text(text) => one("text", text.as_deref().into()),
         Answer::Socket(news) => one("socket", socket(news)),
         Answer::Foreign(done) => one("foreign", result(done, value, trap)),
@@ -335,6 +352,17 @@ fn read_answer(json: &Json) -> Option<Answer> {
             "shared" => Sharing::Shared,
             "copied" => Sharing::Copied,
             "cancelled" => Sharing::Cancelled,
+            _ => return None,
+        }),
+        "not awake" => Answer::NotAwake(match value.as_str()? {
+            "unsupported" => NotAwake::Unsupported,
+            "refused" => NotAwake::Refused,
+            _ => return None,
+        }),
+        "scheduled" => Answer::Scheduled(match value.as_str()? {
+            "by system" => Scheduled::BySystem,
+            "while running" => Scheduled::WhileRunning,
+            "refused" => Scheduled::Refused,
             _ => return None,
         }),
         "text" => Answer::Text(text(value)),

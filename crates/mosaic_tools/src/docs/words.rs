@@ -409,6 +409,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("none", "null nil undefined"),
     ("notifications", "push alert"),
     (
+        "notifications.schedule",
+        "plan later reminder remind alarm timed local notification alarmmanager",
+    ),
+    (
         "on",
         "click handler onchange onclick onpressed ontap ontapgesture von",
     ),
@@ -482,5 +486,17 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "window",
         "background foreground lifecycle minimized pagevisibility suspend visibility",
     ),
+    (
+        "window.announce",
+        "screen reader say speak aria-live live region accessibility announcement voiceover talkback",
+    ),
+    (
+        "window.keep_awake",
+        "wake lock wakelock screen on sleep dim idle keep screen on",
+    ),
     ("window.open_url", "tab browser external link"),
+    (
+        "window.set_full_screen",
+        "fullscreen requestfullscreen immersive kiosk",
+    ),
 ];

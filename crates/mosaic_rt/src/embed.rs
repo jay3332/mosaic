@@ -19,7 +19,7 @@ use mosaic_scene::{
 use self::access::Tree;
 use crate::abi::{App, Frame, Surroundings};
 use crate::front::surface::Surface;
-use crate::ops::{self, Answer, Arrival, Sharing};
+use crate::ops::{self, Answer, Arrival, Scheduled, Sharing};
 use crate::runtime::{self, Main, at_work, with};
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance, Turns};
@@ -231,6 +231,7 @@ pub unsafe extern "C" fn mos_guest_open(item: *mut Item) {
             visible: true,
             active: true,
             typing: false,
+            full_screen: false,
         }
     });
     let place = turns::open_with(
@@ -421,7 +422,12 @@ fn fulfill(wish: Wish) {
             answer(ticket, Answer::Files(Vec::new()));
         }
         Wish::SaveAs { ticket, .. } => answer(ticket, Answer::Done(false)),
+        // The window belongs to the other program.
+        Wish::FullScreen { ticket, .. } => answer(ticket, Answer::Done(false)),
         Wish::AskToNotify(ticket) => answer(ticket, Answer::Done(true)),
+        // The other program only hears of what is to be shown now.
+        Wish::Plan(ticket, _) => answer(ticket, Answer::Scheduled(Scheduled::Refused)),
+        Wish::Withdraw(_) => {}
         Wish::Notify {
             ticket,
             title,

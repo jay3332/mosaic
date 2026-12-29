@@ -12,7 +12,7 @@ use super::convert::{lasting, to_scene, wants_motion};
 use crate::instance::Scope;
 use crate::plan::{CompPlan, LayerPlan, NodePlan, SlotCode, SlotValue, UsePlan, ViewPlan};
 use crate::views::{NodeView, Place, Root};
-use crate::{Code, Trap, Value};
+use crate::{Code, Str, Trap, Value};
 
 /// The attributes that say how much room a view takes.
 const SIZES: [PropId; 6] = [
@@ -28,6 +28,13 @@ impl Runtime {
     /// The scene of a window.
     pub(super) fn scene_of(&mut self, window: u32) -> &mut Scene {
         &mut self.windows[window as usize].scene
+    }
+
+    /// Has a screen reader say a text in a window, if that is there. Anything in the program can do that, also in the middle of a turn.
+    pub(crate) fn say(&mut self, window: u32, words: Str, urgent: bool) {
+        if let Some(window) = self.windows.get_mut(window as usize) {
+            window.scene.say(words, urgent);
+        }
     }
 
     /// Remembers which view a node belongs to.

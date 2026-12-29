@@ -98,6 +98,11 @@ pub trait Platform: Any {
         let _ = url;
     }
 
+    /// Takes back the message that was planned with this `id`: [`Request::Schedule`].
+    fn withdraw(&mut self, id: &str) {
+        let _ = id;
+    }
+
     /// `web`, `macos`, `windows`, `linux`, `ios`, `android` or `terminal`.
     fn name(&self) -> &str;
 
@@ -285,12 +290,37 @@ pub enum Request {
     SaveAs(Str, Vec<u8>),
     /// Asks whether messages of the system may be shown. The answer is [`Answer::Agreed`].
     AskToNotify,
+    /// Fills the screen with a window, or ends that. The answer is [`Answer::Agreed`]: whether it is so now. What the person does
+    /// about it comes as [`Input::WindowFull`](mosaic_scene::Input::WindowFull).
+    FullScreen {
+        /// Which one.
+        window: u32,
+        /// Or not any more.
+        on: bool,
+    },
+    /// Keeps the screen on until [`Platform::cancel`], while this window can be seen. The answer is [`Answer::NotAwake`], and there only is one if
+    /// that isn't possible.
+    KeepAwake {
+        /// Which one.
+        window: u32,
+    },
     /// Shows a message of the system. The answer is [`Answer::Agreed`].
     Notify {
         /// First line.
         title: Str,
         /// The rest.
         text: Str,
+    },
+    /// Shows a message of the system at a time, in the place of the one with the same `id`. The answer is [`Answer::Scheduled`], and comes at once.
+    Schedule {
+        /// First line.
+        title: Str,
+        /// The rest.
+        text: Str,
+        /// When, in ms since 1970.
+        at: f64,
+        /// What [`Platform::withdraw`] knows it by.
+        id: Str,
     },
     /// Hands something to another app. The answer is [`Answer::Shared`].
     Share {
@@ -340,6 +370,10 @@ pub enum Answer {
     Agreed(bool),
     /// What became of something that was to be shared.
     Shared(Sharing),
+    /// The screen doesn't stay on, or not any longer.
+    NotAwake(NotAwake),
+    /// Who will show a message at its time.
+    Scheduled(Scheduled),
     /// Text, if there is some.
     Text(Option<Str>),
     /// What has happened to a connection.
@@ -357,6 +391,26 @@ pub enum Alteration {
     Move,
     /// Gives it a second one, with everything that is in it.
     Copy,
+}
+
+/// Who shows a message at its time, in the order of the cases of the library's `Scheduled`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Scheduled {
+    /// The system, also when the program has ended.
+    BySystem,
+    /// The program, if it still runs.
+    WhileRunning,
+    /// Nobody.
+    Refused,
+}
+
+/// Why the screen can't be kept on, in the order of the cases of the library's `NotAwake`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NotAwake {
+    /// There is nothing here that does it.
+    Unsupported,
+    /// The system has said no.
+    Refused,
 }
 
 /// How sharing ended, in the order of the cases of the library's `ShareResult`.

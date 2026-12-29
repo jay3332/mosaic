@@ -48,6 +48,10 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         Request::ChoosePlace(name) => (asked, format!("a place for {name:?}")),
         Request::SaveAs(..) => (asked, "a place to save a file".to_owned()),
         Request::AskToNotify => (asked, "the permission to show messages".to_owned()),
+        Request::KeepAwake { .. } => ("keeps", "the screen on".to_owned()),
+        Request::FullScreen { on: true, .. } => (asked, "the full screen".to_owned()),
+        Request::FullScreen { on: false, .. } => (asked, "the end of the full screen".to_owned()),
+        Request::Schedule { title, .. } => ("planned", format!("the message {title:?}")),
         Request::Notify { title, .. } => ("showed", format!("the message {title:?} of the system")),
         Request::Share { text, .. } => ("shared", format!("{text:?}")),
         Request::Socket(call) => match call {
@@ -213,6 +217,12 @@ impl<P: Platform> Platform for Watched<P> {
     fn open_url(&mut self, url: &str) {
         self.trace.note("opened", || url.to_owned());
         self.inner.open_url(url);
+    }
+
+    fn withdraw(&mut self, id: &str) {
+        self.trace
+            .note("took back", || format!("the message {id:?}"));
+        self.inner.withdraw(id);
     }
 
     fn name(&self) -> &str {

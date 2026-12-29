@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use mosaic_interp::Code;
-use mosaic_interp::platform::{Answer, Request, Sharing};
+use mosaic_interp::platform::{Answer, NotAwake, Request, Sharing};
+use mosaic_interp::{Code, Str};
 use mosaic_ir::Program;
 use mosaic_tools::run::system::{Around, Desk, System};
 
@@ -55,6 +55,7 @@ pub fn shared_text(text: &str, url: &str) -> String {
 pub fn refused(request: &Request) -> Answer {
     match request {
         Request::Share { .. } => Answer::Shared(Sharing::Copied),
+        Request::KeepAwake { .. } => Answer::NotAwake(NotAwake::Unsupported),
         Request::ChooseFiles { .. } => {
             tell::note("A program in a terminal can't let anybody choose files.");
             Answer::Files(Vec::new())

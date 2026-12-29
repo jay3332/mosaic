@@ -246,8 +246,11 @@ const OF_INSTANCES: &[&str] = &[
     "claim",
     "focus.back",
     "focus.to",
+    "window.announce",
     "window.close",
     "window.closing",
+    "window.keep_awake",
+    "window.set_full_screen",
 ];
 
 fn works_on_instance(name: &str) -> bool {

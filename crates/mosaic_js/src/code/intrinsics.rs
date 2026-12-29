@@ -390,6 +390,11 @@ impl<'p> Gen<'p> {
                 let args = vec![next(), next()];
                 self.call("zoneOffset", args, at)
             }
+            "notifications.schedule" => {
+                let (title, text, moment, id) = (next(), next(), next(), next());
+                let moment = self.part(moment, types[2], 0);
+                self.call("planNotice", vec![title, text, moment, id], at)
+            }
             "files.save_as" => {
                 let args = vec![next(), next()];
                 let saved = self.call("saveFile", args, at);
@@ -593,10 +598,13 @@ fn in_test(name: &str) -> Option<&'static str> {
         "files.differs" => "testDiffers",
         "files.choose" | "files.pick" => "testChoose",
         "files.save_as" | "notifications.ask" | "notifications.show" => "testRefuse",
-        "share.send" => "testShare",
-        "storage.changed" => "testNever",
+        "share.send" | "notifications.schedule" => "testShare",
+        "notifications.withdraw" => "idle",
+        "storage.changed" | "window.keep_awake" => "testNever",
         "next_turn" => "testNextTurn",
+        "window.announce" => "testSay",
         "window.closing" => "testClosing",
+        "window.set_full_screen" => "testFill",
         "clipboard.read_text" => "testPaste",
         "clipboard.write_text" => "testCopy",
         "window.close" | "window.open_url" => "idle",
@@ -691,9 +699,11 @@ fn direct(name: &str) -> Option<&'static str> {
         "files.pick" => "pickPlace",
         "notifications.ask" => "askToNotify",
         "notifications.show" => "showNotice",
+        "notifications.withdraw" => "withdrawNotice",
         "share.send" => "shareWith",
         "clipboard.read_text" => "readClipboard",
         "clipboard.write_text" => "writeClipboard",
+        "window.announce" => "sayText",
         "wire.open" => "openLine",
         "wire.receive" => "receiveLine",
         "wire.send" | "wire.send_bytes" => "sendLine",
@@ -701,6 +711,8 @@ fn direct(name: &str) -> Option<&'static str> {
         "wire.online" => "online",
         "window.close" => "closeWindow",
         "window.closing" => "stayOpen",
+        "window.keep_awake" => "keepAwake",
+        "window.set_full_screen" => "fillScreen",
         "window.open_url" => "openUrl",
         "focus.clear" => "clearFocus",
         "system.language" => "language",

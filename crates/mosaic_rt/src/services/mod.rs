@@ -10,6 +10,7 @@ mod disk_tests;
 pub(crate) mod files;
 pub(crate) mod folder;
 pub(crate) mod http;
+pub(crate) mod later;
 pub(crate) mod socket;
 pub(crate) mod storage;
 pub(crate) mod tell;
@@ -25,13 +26,22 @@ pub(crate) mod dl;
 
 use mosaic_abi::Address;
 
+use self::later::Planned;
 use crate::abi::{List, Op, TextRef};
 use crate::convert::strings;
 use crate::core::{borrow, give_list, give_new, keep};
 use crate::nodes::{Cx, Number};
-use crate::ops::Ticket;
+#[cfg(any(
+    feature = "desktop",
+    feature = "terminal",
+    feature = "command-line",
+    feature = "test-host",
+    target_family = "wasm"
+))]
+use crate::ops::finish;
+use crate::ops::{Answer, NotAwake, Ticket};
 #[cfg(any(feature = "terminal", feature = "command-line", feature = "test-host"))]
-use crate::ops::{Answer, Sharing, finish};
+use crate::ops::{Scheduled, Sharing};
 use crate::runtime::{Focus, Window, with};
 
 /// Something that only the front can do.
@@ -44,6 +54,12 @@ pub(crate) enum Wish {
     /// The window at this place closes.
     Close(usize),
     OpenUrl(String),
+    /// The window at this place fills the screen, or doesn't any more.
+    FullScreen {
+        ticket: Ticket,
+        window: usize,
+        on: bool,
+    },
     Copy {
         ticket: Ticket,
         text: String,
@@ -73,6 +89,10 @@ pub(crate) enum Wish {
         title: String,
         text: String,
     },
+    /// Shows a message at a time. Never for a terminal, where `later` does it.
+    Plan(Ticket, Planned),
+    /// Takes back what was planned with this name, or shown.
+    Withdraw(String),
     Share {
         ticket: Ticket,
         text: String,
@@ -118,11 +138,13 @@ pub(crate) fn refuse(wish: &Wish) {
         Wish::Copy { ticket, .. }
         | Wish::SaveAs { ticket, .. }
         | Wish::AskToNotify(ticket)
+        | Wish::FullScreen { ticket, .. }
         | Wish::Notify { ticket, .. } => {
             finish(*ticket, Answer::Done(false));
         }
+        Wish::Plan(ticket, _) => finish(*ticket, Answer::Scheduled(Scheduled::Refused)),
         Wish::Share { ticket, .. } => finish(*ticket, Answer::Shared(Sharing::Cancelled)),
-        Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) => {}
+        Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) | Wish::Withdraw(_) => {}
     }
 }
 
@@ -254,6 +276,25 @@ pub unsafe extern "C" fn mos_window_set_title(inside: Number, title: TextRef) {
     ));
 }
 
+/// `window.announce`
+///
+/// # Safety
+/// `text` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_window_announce(inside: Number, text: TextRef, urgent: bool) -> bool {
+    let window = window_of(inside);
+    // SAFETY: the caller promises it.
+    let text = unsafe { borrow(text) };
+    with(|rt| {
+        let scene = rt.windows.get_mut(window).and_then(Window::scene);
+        if let Some(scene) = scene {
+            scene.say(text.into(), urgent);
+        }
+    });
+    // A page has only a picture of this program, and a terminal only its letters.
+    !crate::front::has_cells() && !cfg!(target_family = "wasm")
+}
+
 /// `window.close`
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_window_close(inside: Number) {
@@ -275,6 +316,45 @@ pub extern "C" fn mos_next_turn(op: *mut Op) {
 pub extern "C" fn mos_window_closing(op: *mut Op, inside: Number) {
     let window = window_of(inside);
     with(|rt| rt.ops.add_closing(op, window));
+}
+
+/// `window.set_full_screen`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_window_set_full_screen(op: *mut Op, on: bool, inside: Number) {
+    let window = window_of(inside);
+    wish_for(op, |ticket| Wish::FullScreen { ticket, window, on });
+}
+
+/// `window.keep_awake`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_window_keep_awake(op: *mut Op, inside: Number) {
+    if !crate::front::has_own_window() {
+        return crate::ops::answer_later(op, Answer::NotAwake(NotAwake::Unsupported));
+    }
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_keep_awake();
+    let window = window_of(inside);
+    with(|rt| rt.ops.add_awake(op, window));
+}
+
+/// Whether the screen has to stay on now: something waits with `window.keep_awake()` in a window that can be seen.
+#[cfg(any(feature = "desktop", target_family = "wasm"))]
+pub(crate) fn wants_awake() -> bool {
+    with(|rt| {
+        let can_be_seen = |window: usize| {
+            let window = rt.windows.get(window);
+            window.is_some_and(|window| window.is_open() && window.around.visible)
+        };
+        rt.ops.awake().any(can_be_seen)
+    })
+}
+
+/// The screen doesn't stay on, or not any longer.
+#[cfg(any(feature = "desktop", target_family = "wasm"))]
+pub(crate) fn not_awake(why: NotAwake) {
+    for ticket in with(|rt| rt.ops.take_awake()) {
+        finish(ticket, Answer::NotAwake(why));
+    }
 }
 
 /// `window.open_url`
@@ -415,6 +495,52 @@ pub unsafe extern "C" fn mos_notifications_show(op: *mut Op, title: TextRef, tex
         title,
         text,
     });
+}
+
+/// `notifications.schedule`
+///
+/// # Safety
+/// All are strings of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_notifications_schedule(
+    op: *mut Op,
+    title: TextRef,
+    text: TextRef,
+    at: f64,
+    id: TextRef,
+) {
+    // SAFETY: the caller promises it.
+    let [title, text, id] = unsafe { [title, text, id].map(|s| borrow(s).to_owned()) };
+    let planned = Planned {
+        id,
+        at,
+        title,
+        text,
+    };
+    #[cfg(feature = "terminal")]
+    if crate::front::has_cells() {
+        return later::plan(with(|rt| rt.ops.add(op)), planned);
+    }
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_plan();
+    wish_for(op, |ticket| Wish::Plan(ticket, planned));
+}
+
+/// `notifications.withdraw`
+///
+/// # Safety
+/// It is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_notifications_withdraw(id: TextRef) {
+    // SAFETY: the caller promises it.
+    let id = unsafe { borrow(id) };
+    #[cfg(feature = "terminal")]
+    if crate::front::has_cells() {
+        return later::withdraw(id);
+    }
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_plan();
+    wish(Wish::Withdraw(id.to_owned()));
 }
 
 /// `share.send`

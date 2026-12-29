@@ -389,9 +389,8 @@ impl<'a> Checker<'a> {
             "self.hovered" => (CellKind::SelfIs(Interaction::Hovered), TypeTable::BOOL),
             "self.pressed" => (CellKind::SelfIs(Interaction::Pressed), TypeTable::BOOL),
             "self.focused" => (CellKind::SelfIs(Interaction::Focused), TypeTable::BOOL),
-            "dark" | "reduced_motion" | "can_hover" | "window.visible" | "window.active" => {
-                (CellKind::Environment(Symbol::new(name)), TypeTable::BOOL)
-            }
+            "dark" | "reduced_motion" | "can_hover" | "window.visible" | "window.active"
+            | "window.full_screen" => (CellKind::Environment(Symbol::new(name)), TypeTable::BOOL),
             "direction" => {
                 let ty = self.enum_called("TextDirection");
                 let kind = CellKind::Environment(Symbol::new(name));

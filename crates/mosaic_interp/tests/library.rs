@@ -1601,6 +1601,37 @@ fn scrolls_that_are_pulled() {
 }
 
 #[test]
+fn texts_that_are_only_said() {
+    check("said.mos", include_str!("library/said.mos"), "");
+}
+
+const FULL: &str = "full screen: true
+answer: true, full screen: true
+full screen: false
+answer: true, full screen: false
+full screen: true
+full screen: true
+answer: true, full screen: true
+full screen: true
+answer: true, full screen: true
+answer: false, full screen: false";
+
+#[test]
+fn windows_that_fill_the_screen() {
+    check("full.mos", include_str!("library/full.mos"), FULL);
+}
+
+#[test]
+fn screens_that_stay_on() {
+    check("awake.mos", include_str!("library/awake.mos"), "");
+}
+
+#[test]
+fn messages_at_a_time() {
+    check("later.mos", include_str!("library/later.mos"), "");
+}
+
+#[test]
 fn keys_that_are_let_go() {
     check("key_up.mos", include_str!("library/key_up.mos"), "");
 }

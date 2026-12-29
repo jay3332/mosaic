@@ -96,6 +96,7 @@ fn input_can_be_read_again() {
         Input::WindowFocus(false),
         Input::LeaveFocus,
         Input::WindowShown(false),
+        Input::WindowFull(true),
         Input::Resize {
             size: Size::new(3.0, 4.5),
             scale: 1.25,
@@ -155,6 +156,8 @@ fn answers_can_be_read_again() {
         }]),
         Answer::Agreed(true),
         Answer::Shared(Sharing::Copied),
+        Answer::NotAwake(NotAwake::Refused),
+        Answer::Scheduled(Scheduled::WhileRunning),
         Answer::Changed,
         Answer::Socket(SocketNews::Open),
         Answer::Socket(SocketNews::Refused(403)),

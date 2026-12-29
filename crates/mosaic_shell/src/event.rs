@@ -289,6 +289,8 @@ pub enum Notice {
     Resumed,
     /// Memory is short: free what can be made again.
     LowMemory,
+    /// The screen doesn't stay on, or not any longer, after [`Shell::keep_awake`](crate::Shell::keep_awake). Nothing tries again by itself.
+    NotAwake(NotAwake),
     /// The computer goes to sleep: save what matters, now and in this call. It sleeps when the call returns, or when the patience of the system ends:
     /// after 5 seconds on Linux, 2 on Windows and 30 on macOS, if nobody has set it otherwise. Only for programs with
     /// [`Shell::watch_session`](crate::Shell::watch_session), and never on phones, which say `Suspended`.
@@ -298,6 +300,15 @@ pub enum Notice {
     /// The user logs out or the computer is switched off, and the program will be ended: save what matters, now and in this call. The system waits a
     /// few seconds for it. This comes once. Only for programs with [`Shell::watch_session`](crate::Shell::watch_session), and never on phones.
     Ending,
+}
+
+/// Why the screen can't be kept on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotAwake {
+    /// There is nothing on this system that does it.
+    Unsupported,
+    /// The system has said no.
+    Refused,
 }
 
 /// What happened to a notification. After any of these but `Shown` it is gone, and nothing more comes for its number.
@@ -314,6 +325,12 @@ pub enum NotificationEvent {
     Action(usize),
     /// The user put it away, or its time was over. Not every system tells: a Flatpak doesn't hear of it.
     Closed,
+    /// The system will show it at its time, also when the program has ended: [`Shell::plan_notification`](crate::Shell::plan_notification). Nothing more
+    /// comes for its number.
+    Planned,
+    /// The system shows none at a time, but the program can do it itself with [`Shell::show_notification`](crate::Shell::show_notification) when the
+    /// time has come. Nothing was planned.
+    Unplanned,
 }
 
 /// Connects a request to its answer.
