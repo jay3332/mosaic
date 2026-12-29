@@ -28,7 +28,7 @@ The work has four steps. Built and tested are the checker, the scene, the interp
 - **`Tree`** has `on move(id, into, before)`: between two items, or onto the name of a folder. Never into itself, nor into another tree.
 - **`Table`** has `on move(row, before)`, also with many rows. Its rows can be carried while no column sorts them, and not in the list that it becomes on phones.
 - **What nobody carries costs nothing.** For a release, `carry: none` and handlers for a type that no view carries are left out (`mosaic_ir/src/opt/views.rs`). So a `Tree` or a `Table` without `on move` has nothing of it.
-- **The board** uses `carry` in place of its own sums, and its columns scroll. The guide (chapter 9) and the skill show it.
+- **The board** uses `carry` in place of its own sums, and its columns scroll. The "Undo" of its messages puts back only the card that it speaks of. Before, it lost whatever was added since. The guide (chapter 9) and the skill show it.
 
 **Where the design doesn't fit what is built, and what was decided**
 

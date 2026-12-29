@@ -28,9 +28,17 @@ export component Columns {
   func cards(stage: Stage) -> List<Task> = found.filter(t => t.stage == stage)
 
   func put(task: Task, stage: Stage, before: Task?) {
+    let at = board.place_of(task)
     board.place(task, stage, before)
     if stage != task.stage {
-      toasts.show("Moved to ${stage.title}", action: "Undo", run: () => board.undo())
+      toasts.show(
+        "Moved to ${stage.title}",
+        action: "Undo",
+        // It may look different by now, or be gone.
+        run: () => {
+          if let now = board.find(task.id) { board.put_back(now.with(stage: task.stage), at: at) }
+        },
+      )
     }
   }
 
@@ -75,9 +83,10 @@ export component Columns {
         task: task,
         on close => open = none,
         on remove {
+          let (gone, at) = (task, board.place_of(task))
           open = none
           board.remove(id)
-          toasts.show("Card deleted", action: "Undo", run: () => board.undo())
+          toasts.show("Card deleted", action: "Undo", run: () => board.put_back(gone, at: at))
         },
       )
     }

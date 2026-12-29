@@ -107,6 +107,14 @@ export service board {
 
   func remove(id: string) { keep(tasks.filter(t => t.id != id)) }
 
+  /// How many cards of its column are above a card.
+  func place_of(task: Task) -> int = in_stage(task.stage).find_index(t => t.id == task.id) ?? 0
+
+  /// Puts a card back into its column, so that `at` cards are above it, and leaves everything else as it is now.
+  func put_back(task: Task, at: int) {
+    place(task, task.stage, before: in_stage(task.stage).filter(t => t.id != task.id).get(at))
+  }
+
   /// Puts a card into a column, above the card `before` or at the end.
   func place(task: Task, stage: Stage, before: Task?) {
     var next = tasks

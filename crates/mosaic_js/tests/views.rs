@@ -231,6 +231,7 @@ const EXACT: &[&str] = &[
     "moves a card with the keyboard, and takes it back",
     "drags a card between two others in another column",
     "a card goes to the end when it is let go below the others",
+    "taking back that a card was moved keeps what came after it",
 ];
 
 /// The same without a browser, where nothing has an exact place and nothing moves.
