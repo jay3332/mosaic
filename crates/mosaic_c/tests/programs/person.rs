@@ -4,9 +4,10 @@
 use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::rc::Rc;
+use std::time::UNIX_EPOCH;
 
 use mosaic_interp::platform::{
-    Answer, FileFailure, HttpFailure, Memory, OperationId, Platform, Request, Sharing,
+    Answer, FileEntry, FileFailure, HttpFailure, Memory, OperationId, Platform, Request, Sharing,
 };
 use mosaic_interp::{Look, Options, Runtime, Str, Trap};
 use mosaic_ir::Program;
@@ -55,7 +56,7 @@ impl World {
                         let name = file.file_name().to_string_lossy().into_owned();
                         let since = about.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
                         let (is_folder, size) = (about.is_dir(), about.len());
-                        // As the native library gives them while it is watched by a test.
+                        // Folders have no time under a script.
                         let ms =
                             since.as_secs() as f64 * 1e3 + f64::from(since.subsec_nanos()) / 1e6;
                         Some(FileEntry {

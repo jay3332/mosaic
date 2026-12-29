@@ -739,7 +739,7 @@ impl Files {
         self.make_above(&new)?;
         let all: Vec<_> = self.inside(&old).cloned().collect();
         for path in all {
-            let place = [&new, &path[old.len()..]].concat();
+            let place = [&new[..], &path[old.len()..]].concat();
             let kept = if keeps {
                 self.all.get(&path).map(|kept| Kept {
                     changed: self.time,
@@ -870,8 +870,10 @@ mod tests {
 
     #[test]
     fn files_move_and_are_copied() {
-        let mut files = Files::default();
-        files.time = 5.0;
+        let mut files = Files {
+            time: 5.0,
+            ..Files::default()
+        };
         files.append("a/b/c.txt", b"one").unwrap();
         files.append("a/b/c.txt", b" two").unwrap();
         files.time = 7.0;
