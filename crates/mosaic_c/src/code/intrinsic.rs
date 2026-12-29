@@ -465,15 +465,27 @@ impl<'p> Fun<'_, 'p> {
             let (pointer, list, fx) = self.held_get(args, ty);
             return self.behind(pointer, &list, of, e.ty, fx);
         }
-        let vals = self.looked(args);
-        let [list, index] = vals.as_slice() else {
-            return Val::constant("0", Own::Plain);
-        };
         let is_simple = |val: &Val| {
             val.text
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_')
                 && !val.fx.is_active()
+        };
+        if let Some(part) = self.lent_part(&args[0]) {
+            let mut index = self.wanted(&args[1], Want::Lent);
+            if !is_simple(&index) {
+                index = self.spill(index, args[1].ty);
+            }
+            let pointer = format!(
+                "(uint32_t){0} < {1} ? &{2}[(uint32_t){0}] : NULL",
+                index.text, part.count, part.first
+            );
+            let fx = part.from.fx.and(index.fx);
+            return self.behind(pointer, &part.from, of, e.ty, fx);
+        }
+        let vals = self.looked(args);
+        let [list, index] = vals.as_slice() else {
+            return Val::constant("0", Own::Plain);
         };
         let index_val = if is_simple(index) {
             index.clone()
