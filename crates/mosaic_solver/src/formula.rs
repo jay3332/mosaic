@@ -77,12 +77,20 @@ impl Formula {
     /// A conjunction or disjunction. `decisive` is the value that settles it: false for `and`, true for `or`.
     fn join(parts: impl IntoIterator<Item = Formula>, decisive: bool) -> Self {
         let mut kept = Vec::new();
+        // The same one again says nothing new, and a formula with two of it for each step would double each time.
+        let mut before: Option<Arc<[Self]>> = None;
+        let mut join = |kept: &mut Vec<Self>, inner: Arc<[Self]>| {
+            if !before.as_ref().is_some_and(|b| Arc::ptr_eq(b, &inner)) {
+                kept.extend(inner.iter().cloned());
+                before = Some(inner);
+            }
+        };
         for part in parts {
             match part {
                 Self::Const(value) if value == decisive => return Self::Const(decisive),
                 Self::Const(_) => {}
-                Self::And(inner) if !decisive => kept.extend(inner.iter().cloned()),
-                Self::Or(inner) if decisive => kept.extend(inner.iter().cloned()),
+                Self::And(inner) if !decisive => join(&mut kept, inner),
+                Self::Or(inner) if decisive => join(&mut kept, inner),
                 part => kept.push(part),
             }
         }

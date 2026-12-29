@@ -685,6 +685,21 @@ fn models_know_what_they_are_about() {
     }
 }
 
+/// Each has the one before it twice, which would be too many parts for any memory.
+#[test]
+fn parts_that_come_twice_are_there_once() {
+    let mut solver = Solver::new();
+    let x = solver.real("x");
+    let (mut all, mut any) = (Formula::TRUE, Formula::FALSE);
+    for i in 0..60 {
+        all = all.clone() & all & x.ge(i);
+        any = any.clone() | any | x.lt(-i);
+    }
+    solver.assert(all);
+    assert!(solver.prove(&x.ge(59)).is_unsat());
+    assert!(solver.prove(&any).is_sat());
+}
+
 /// Goals can be decided on several threads.
 #[test]
 fn solvers_can_be_sent() {

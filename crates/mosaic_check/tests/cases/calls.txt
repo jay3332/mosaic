@@ -310,10 +310,10 @@ func d() -> int {
 }
 >> lambda.captured 3:19 `n`: a lambda has its own copy of `n`, so it can't change it
 >>   2:7 `n`: the variable is outside of the lambda
->>   note: a `state` can be changed from a lambda, or the lambda can give back the new value
+>>   note: the lambda can give back the new value, or a function outside can change it, with a parameter `mutating n: …` and `&n` in the call
 >> lambda.captured 9:19 `xs`: a lambda has its own copy of `xs`, so it can't change it
 >>   8:7 `xs`: the variable is outside of the lambda
->>   note: a `state` can be changed from a lambda, or the lambda can give back the new value
+>>   note: the lambda can give back the new value, or a function outside can change it, with a parameter `mutating xs: …` and `&xs` in the call
 >> warning lambda.stale 15:17 `n`: this lambda keeps the value that `n` has now
 >>   16:3 `n`: `n` gets another value here, which the lambda doesn't see
 

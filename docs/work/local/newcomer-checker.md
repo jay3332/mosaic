@@ -1,7 +1,7 @@
 # What the checker says to a new reader of the guide
 
-Status: working
-Updated: 2026-12-29 03:48 UTC
+Status: ready
+Updated: 2026-12-29 04:21 UTC
 Paths: crates/mosaic_check, crates/mosaic_syntax (lexer, local functions), crates/mosaic_fuzz (rules), spec chapters 2, 3 and 7, docs/design/languages.md
 
 ## Done
@@ -23,15 +23,15 @@ With the command of run 52436324339 (`local/newcomer` at 652164fab), which has t
 - 475 other `.mos` files of the repository and the 56 of `std`, each by itself: none of the messages of 1, 2, 3 and 6. So 1 and 2 hit nothing wrongly there.
 - The guide: 102 programs, 4 with problems, and the same 4 with the command from before (see below).
 
-Run 52440325890 (`local/newcomer` at 129109f10) failed. Most of it was a warning about a font in the library. What belonged here, or was given to this part, is repaired and not run yet:
+Run 52445323191 (`local/newcomer` at 3f9a4f95d) passed: all tests of `mosaic_solver`, `mosaic_syntax`, `mosaic_check`, `mosaic_fuzz`, `mosaic_ir`, `mosaic_text` and `mosaic_scene`, the format and clippy. It wrote the expected texts of the new cases, which were read and committed after it.
+
+The run before it, 52440325890 (`local/newcomer` at 129109f10) failed. Most of it was a warning about a font in the library. What belonged here, or was given to this part, is repaired, and passed in 52445323191:
 
 - `mosaic_syntax --test nesting`: the note about `\` looked through the rest of the line for each `\`, so a long line with many took time that grew with the square. It now looks only as far as the next sign.
 - `parts`, `every_mistake_of_the_tables_is_found`: the translation of a piece is unused, so the mistake for `language.pieces` and the case "texts in pieces" don't have it any more. With the command, only `language.pieces` is left.
 - `parts`, `a_mistake_of_a_backend_is_found_and_made_small`: not the font. While a program is made small, the types of its traits were renamed to `Ridge_v7`, and `naming.case` warns about that, so each smaller program was refused. They are `RidgeV7` now. With the command, the printed program gets two of these warnings with the old names and none with the new ones.
 - `compare/corpus.rs`: a message about a file of the library is named with its path, instead of a panic.
 - `tests/golden/mistakes.txt` has the two new expected texts. The second program got a `;` that was missing.
-
-Not run yet either: clippy, and the expected texts of the new cases of `mosaic_check`.
 
 ## Questions
 
