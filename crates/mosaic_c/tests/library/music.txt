@@ -10,6 +10,12 @@ rated: 4 for B at 1.5, -2 in Rome
 played 3
 B went
 looks for naive
+b,a  talk song - - - - /talk/-
+[b][a](a 1 2)(b 3 4) 0 -1 -1 nowhere  2 -1
+b,a one/song/40,two/live set/-,three/talk/40 song,talk talk talk true 40 Rome 1.5 one/song/40
+[b][a](a 1 2)(b 3 4) 2 2 40 Rome one 0 40
+  song,talk talk - - - - two/live set/-
+(a 1 2)(b 3 4) 2 -1 -1 nowhere two 1 -1
 row 0 came
 row 1 came
 row 2 came
@@ -23,3 +29,4 @@ row 1 went
 row 2 went
 row 0 went
 done
+heard it

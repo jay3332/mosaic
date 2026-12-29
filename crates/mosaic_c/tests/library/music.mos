@@ -8,6 +8,26 @@ export func half(of: Percent) -> int = of / 2
 export func shown(letter: char, name: string?) -> string? = if let given = name { "$letter$given" } else { none }
 export func names(of: string) -> Map<string, int> = [of: 1]
 
+export enum Kind { case song, case live_set, case talk }
+export struct Entry { name: string, kind: Kind, stars: Percent? }
+
+export func next(kind: Kind) -> Kind = match kind {
+  case .song => .live_set
+  case .live_set => .talk
+  case .talk => .song
+}
+
+func word(kind: Kind?) -> string = match kind {
+  case .song => "song"
+  case .live_set => "live set"
+  case .talk => "talk"
+  case none => "-"
+}
+func number(of: Percent?) -> string = if let n = of { "$n" } else { "-" }
+func entry(of: Entry) -> string = "${of.name}/${word(of.kind)}/${number(of.stars)}"
+export func sum(entries: List<Entry>, more: int?) -> int = entries.map(e => e.stars ?? 0).sum() + (more ?? 0)
+export func best(names: List<string>) -> string? = names.sorted().first
+
 /// A song in a list.
 export component TrackRow {
   property title: string
@@ -46,4 +66,25 @@ export component Finder {
     Box(role: .slider, label: "Loud", value_now: float(loud), value_min: 0.0, value_max: 10.0, width: 200px, height: 20px)
     Button(disabled: text == "", on click => look(text)) { "Look" }
   }
+}
+
+/// Every kind of value that has more to it than a number.
+export component Shelf {
+  property names: List<string>
+  property entries: List<Entry> = []
+  property kinds: List<Kind> = [.talk]
+  property kind: Kind = .song
+  property maybe: Kind? = none
+  property loud: bool? = none
+  property limit: Percent? = none
+  property at: Place? = none
+  property first: Entry = Entry(name: "", kind: .talk, stars: none)
+  event chosen(names: List<string>, places: List<Place>, kind: Kind, maybe: Kind?, limit: Percent?, at: Place?, first: Entry)
+  computed lists = "${names.join(",")} ${entries.map(entry).join(",")} ${kinds.map(k => word(k)).join(",")}"
+  computed loudly = if let yes = loud { "$yes" } else { "-" }
+  computed place = if let there = at { "${there.name} ${there.x}" } else { "-" }
+  computed line = "$lists ${word(kind)} ${word(maybe)} $loudly ${number(limit)} $place ${entry(first)}"
+  watch line { print(line) }
+  mount { print(line) }
+  Button(on click => chosen(names, [Place(x: 1, y: 2, name: "a"), Place(x: 3, y: 4, name: "b")], kind, maybe, limit, at, first)) { "Choose" }
 }

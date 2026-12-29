@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 #[cfg(not(feature = "desktop"))]
 use std::time::Instant;
@@ -286,7 +287,7 @@ fn resize(size: Size, scale: f32) -> Input {
 /// Whether the program runs and can go on: not while it calls the other one.
 fn can_go_on() -> bool {
     // SAFETY: only the thread of the program changes it.
-    runtime::is_started() && unsafe { mos_guest_calls } == 0
+    runtime::is_started() && !HAS_STOPPED.load(Ordering::Relaxed) && unsafe { mos_guest_calls } == 0
 }
 
 /// Does what was set and wanted since the last time. False if the program can't go on now.
@@ -493,6 +494,38 @@ pub(crate) fn wake() {
 #[unsafe(no_mangle)]
 extern "C" fn mosaic_on_wake(call: Option<extern "C" fn(*mut c_void)>, context: *mut c_void) {
     *WAKE.lock().unwrap_or_else(PoisonError::into_inner) = call.map(|call| Wake(call, context));
+}
+
+/// The function that hears why the process ends, and what it gets.
+struct Stop(
+    extern "C" fn(*mut c_void, *const c_char, *const c_char),
+    *mut c_void,
+);
+
+// SAFETY: whoever gives it promises this: see `mosaic/view.h`.
+unsafe impl Send for Stop {}
+
+static STOP: Mutex<Option<Stop>> = Mutex::new(None);
+
+/// The program is in the middle of something that it can't finish, so nothing of it runs again.
+static HAS_STOPPED: AtomicBool = AtomicBool::new(false);
+
+/// The process ends when this returns.
+pub(crate) fn stopped(code: &str, text: &str) {
+    HAS_STOPPED.store(true, Ordering::Relaxed);
+    let stop = STOP.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(Stop(call, context)) = stop {
+        let (code, text) = (c_string(code), c_string(text));
+        call(context, code.as_ptr(), text.as_ptr());
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_on_stop(
+    call: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char)>,
+    context: *mut c_void,
+) {
+    *STOP.lock().unwrap_or_else(PoisonError::into_inner) = call.map(|call| Stop(call, context));
 }
 
 #[unsafe(no_mangle)]

@@ -54,7 +54,7 @@ pub unsafe extern "C" fn mos_stopped(
     }
     #[cfg(feature = "test-host")]
     crate::test_host::note_stop(code, &text);
-    end_with(&text)
+    end_with(code, &text)
 }
 
 /// Something of the library is why the program can't go on.
@@ -63,13 +63,16 @@ pub(crate) fn stop(code: &str, message: &str) -> ! {
     let text = format!("stopped: {code}: {message} in turn {turn}");
     #[cfg(feature = "test-host")]
     crate::test_host::note_stop(code, &text);
-    end_with(&text)
+    end_with(code, &text)
 }
 
-fn end_with(text: &str) -> ! {
+#[cfg_attr(not(feature = "embed"), allow(unused_variables))]
+fn end_with(code: &str, text: &str) -> ! {
     // A terminal goes back to how it was first, so that the text can be read.
     crate::front::leave();
     say(text);
+    #[cfg(feature = "embed")]
+    crate::embed::stopped(code, text);
     #[cfg(not(target_family = "wasm"))]
     std::process::exit(STOPPED);
     #[cfg(target_family = "wasm")]

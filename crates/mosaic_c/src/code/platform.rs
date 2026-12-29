@@ -196,6 +196,7 @@ impl Cx<'_> {
         let fn_name = self.ty(&mut needs, order).to_owned();
         let item_name = self.ty(&mut needs, item).to_owned();
         self.ty(&mut needs, *ret);
+        needs.add(Item::Cases(of));
         let sort_name = self.sort_name(list, order, func);
         let call = match func {
             Some(func) => {
