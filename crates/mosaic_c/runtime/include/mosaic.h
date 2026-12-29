@@ -25,21 +25,22 @@ extern "C" {
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
 // `tag` with the number of the case, and a union `as`. Px, angles, ratios and times in ms are `double`.
+// Generated code has types of its own for them, and reads one as the other. That is what `MOS_ALIASES` allows.
 
 typedef uint32_t mos_color; // 0xRRGGBBAA
 
-typedef struct mos_point { double x, y; } mos_point;
-typedef struct mos_size { double width, height; } mos_size;
-typedef struct mos_rect { double x, y, width, height; } mos_rect;
-typedef struct mos_limits { double width, height; } mos_limits;
+typedef struct MOS_ALIASES mos_point { double x, y; } mos_point;
+typedef struct MOS_ALIASES mos_size { double width, height; } mos_size;
+typedef struct MOS_ALIASES mos_rect { double x, y, width, height; } mos_rect;
+typedef struct MOS_ALIASES mos_limits { double width, height; } mos_limits;
 
-typedef struct mos_extent {
+typedef struct MOS_ALIASES mos_extent {
   uint8_t tag; // MOS_EXTENT_…
   double value;
 } mos_extent;
 enum { MOS_EXTENT_AUTO, MOS_EXTENT_HUG, MOS_EXTENT_WEIGHT, MOS_EXTENT_LENGTH, MOS_EXTENT_PART };
 
-typedef struct mos_font {
+typedef struct MOS_ALIASES mos_font {
   mos_str family;
   double size, line;
   int32_t weight;
@@ -48,7 +49,7 @@ typedef struct mos_font {
 } mos_font;
 
 // What `Font.measure` gives.
-typedef struct mos_text_size {
+typedef struct MOS_ALIASES mos_text_size {
   double width, height;
   int32_t lines;
 } mos_text_size;
@@ -71,10 +72,10 @@ MOS_SOME(mos_image)
 bool mos_image_eq(mos_image a, mos_image b); // from the same file or address, or the same bytes
 uint32_t mos_image_hash(mos_image image); // never 0, which is a gap in a map
 
-typedef struct mos_stop_at { mos_color color; double at; } mos_stop_at; // `Stop`
+typedef struct MOS_ALIASES mos_stop_at { mos_color color; double at; } mos_stop_at; // `Stop`
 typedef struct mos_stops_data *mos_stops;       // MOS_LIST(mos_stops, mos_stop_at, …)
 typedef struct mos_paints_data *mos_paints;     // MOS_LIST(mos_paints, mos_paint, …)
-typedef struct mos_paint {
+typedef struct MOS_ALIASES mos_paint {
   uint8_t tag; // MOS_PAINT_…
   union {
     mos_color solid;
@@ -87,11 +88,11 @@ typedef struct mos_paint {
 } mos_paint;
 enum { MOS_PAINT_SOLID, MOS_PAINT_LINEAR, MOS_PAINT_RADIAL, MOS_PAINT_CONIC, MOS_PAINT_LAYERS, MOS_PAINT_PICTURE };
 
-typedef struct mos_shadow_layer { double x, y, blur, spread; mos_color color; bool inset; } mos_shadow_layer;
+typedef struct MOS_ALIASES mos_shadow_layer { double x, y, blur, spread; mos_color color; bool inset; } mos_shadow_layer;
 typedef struct mos_shadow_layers_data *mos_shadow_layers; // MOS_LIST(mos_shadow_layers, mos_shadow_layer, …)
-typedef struct mos_shadow { mos_shadow_layers layers; } mos_shadow;
+typedef struct MOS_ALIASES mos_shadow { mos_shadow_layers layers; } mos_shadow;
 
-typedef struct mos_motion {
+typedef struct MOS_ALIASES mos_motion {
   uint8_t tag; // MOS_MOTION_…
   union {
     struct { double duration, x1, y1, x2, y2, delay; } curve;
@@ -101,11 +102,11 @@ typedef struct mos_motion {
 } mos_motion;
 enum { MOS_MOTION_INSTANT, MOS_MOTION_CURVE, MOS_MOTION_SPRING, MOS_MOTION_STEPS };
 MOS_OPTIONAL(mos_opt_motion, mos_motion);
-typedef struct mos_motions { mos_opt_motion all, place, size, color, opacity; } mos_motions; // `Motions`; a part without one has that for `all`
+typedef struct MOS_ALIASES mos_motions { mos_opt_motion all, place, size, color, opacity; } mos_motions; // `Motions`; a part without one has that for `all`
 MOS_OPTIONAL(mos_opt_motions, mos_motions);
 
-typedef struct mos_offset { double length, part; } mos_offset; // `Offset`; the part is one of the view's own size
-typedef struct mos_transition {
+typedef struct MOS_ALIASES mos_offset { double length, part; } mos_offset; // `Offset`; the part is one of the view's own size
+typedef struct MOS_ALIASES mos_transition {
   double opacity;
   mos_offset offset_x, offset_y;
   double scale, rotate;
@@ -117,20 +118,20 @@ typedef struct mos_transition {
 } mos_transition;
 
 typedef struct mos_extents_data *mos_extents; // MOS_LIST(mos_extents, mos_extent, …)
-typedef struct mos_fit_tracks {
+typedef struct MOS_ALIASES mos_fit_tracks {
   double min;
   int32_t most; // 0 or less is no limit
 } mos_fit_tracks;
-typedef struct mos_tracks {
+typedef struct MOS_ALIASES mos_tracks {
   uint8_t tag; // MOS_TRACKS_…
   union { int32_t count; mos_fit_tracks fit; mos_extents list; } as; // `fit` for both FIT and FILL
 } mos_tracks;
 enum { MOS_TRACKS_COUNT, MOS_TRACKS_FIT, MOS_TRACKS_LIST, MOS_TRACKS_FILL };
 
-typedef struct mos_icon { mos_str name; double size; mos_str path; double stroke; uint8_t fill_rule; bool mirrored; } mos_icon; // `IconData`; the rule is 0 for nonzero and 1 for evenodd
+typedef struct MOS_ALIASES mos_icon { mos_str name; double size; mos_str path; double stroke; uint8_t fill_rule; bool mirrored; } mos_icon; // `IconData`; the rule is 0 for nonzero and 1 for evenodd
 
-typedef struct mos_modifiers { bool shift, control, alt, meta; } mos_modifiers;
-typedef struct mos_pointer {
+typedef struct MOS_ALIASES mos_modifiers { bool shift, control, alt, meta; } mos_modifiers;
+typedef struct MOS_ALIASES mos_pointer {
   mos_point position, window_position;
   mos_size view_size;
   uint8_t kind, button;
@@ -138,22 +139,22 @@ typedef struct mos_pointer {
   mos_modifiers modifiers;
   int32_t id, clicks;
 } mos_pointer;
-typedef struct mos_drag {
+typedef struct MOS_ALIASES mos_drag {
   uint8_t phase;
   mos_point start, position, offset, delta, velocity;
   mos_size size;
   bool claimed;
 } mos_drag;
-typedef struct mos_wheel { mos_point delta; mos_modifiers modifiers; } mos_wheel;
-typedef struct mos_key { uint8_t named; mos_str text; mos_modifiers modifiers; bool repeated, command; mos_str base; } mos_key;
+typedef struct MOS_ALIASES mos_wheel { mos_point delta; mos_modifiers modifiers; } mos_wheel;
+typedef struct MOS_ALIASES mos_key { uint8_t named; mos_str text; mos_modifiers modifiers; bool repeated, command; mos_str base; } mos_key;
 enum {
   MOS_KEY_CHARACTER, MOS_KEY_ENTER, MOS_KEY_TAB, MOS_KEY_SPACE, MOS_KEY_ESCAPE, MOS_KEY_BACKSPACE, MOS_KEY_DELETE, MOS_KEY_UP, MOS_KEY_DOWN,
   MOS_KEY_LEFT, MOS_KEY_RIGHT, MOS_KEY_HOME, MOS_KEY_END, MOS_KEY_PAGE_UP, MOS_KEY_PAGE_DOWN, MOS_KEY_INSERT, MOS_KEY_MENU, MOS_KEY_F1,
   MOS_KEY_OTHER = MOS_KEY_F1 + 12,
 };
-typedef struct mos_scroll_position { mos_point offset; mos_size viewport, content; uint8_t goal; mos_str name; uint8_t align; } mos_scroll_position;
-typedef struct mos_pull { double distance; bool let_go; } mos_pull;
-typedef struct mos_drop_item {
+typedef struct MOS_ALIASES mos_scroll_position { mos_point offset; mos_size viewport, content; uint8_t goal; mos_str name; uint8_t align; } mos_scroll_position;
+typedef struct MOS_ALIASES mos_pull { double distance; bool let_go; } mos_pull;
+typedef struct MOS_ALIASES mos_drop_item {
   uint8_t tag; // MOS_DROP_…
   union { mos_str text; struct { mos_str name; mos_bytes data; } file; } as;
 } mos_drop_item;
@@ -329,12 +330,12 @@ void mos_node_rearrange(mos_node node);
 void mos_text_measure(mos_str text, const mos_font *font, mos_opt_f64 width, int32_t max_lines, mos_text_size *size);
 
 typedef struct mos_paths_data *mos_path_commands; // MOS_LIST(…, mos_path_command, …)
-typedef struct mos_path_command { uint8_t tag; mos_point points[3]; } mos_path_command; // move, line, quad, cubic, close
+typedef struct MOS_ALIASES mos_path_command { uint8_t tag; mos_point points[3]; } mos_path_command; // move, line, quad, cubic, close
 typedef struct mos_doubles_data *mos_doubles; // List<px>
-typedef struct mos_stroke { double width; mos_color color; uint8_t cap, join; mos_doubles dash; double dash_offset; } mos_stroke;
+typedef struct MOS_ALIASES mos_stroke { double width; mos_color color; uint8_t cap, join; mos_doubles dash; double dash_offset; } mos_stroke;
 MOS_OPTIONAL(mos_opt_rect, mos_rect);
 typedef struct mos_sprites_data *mos_sprites; // MOS_LIST(…, mos_sprite, …)
-typedef struct mos_sprite { mos_rect rect; mos_opt_rect part; bool mirrored; double rotate, opacity; mos_color tint; } mos_sprite;
+typedef struct MOS_ALIASES mos_sprite { mos_rect rect; mos_opt_rect part; bool mirrored; double rotate, opacity; mos_color tint; } mos_sprite;
 void mos_canvas_fill_rect(mos_canvas *c, const mos_rect *rect, const mos_paint *paint, double radius);
 void mos_canvas_stroke_rect(mos_canvas *c, const mos_rect *rect, const mos_stroke *stroke, double radius);
 void mos_canvas_fill_circle(mos_canvas *c, mos_point center, double radius, const mos_paint *paint);
@@ -460,20 +461,20 @@ mos_image mos_image_pixels(mos_bytes data, int32_t width); // red, green, blue a
 mos_image mos_image_values(const mos_list *data, int32_t width); // of `float`: one number for each
 
 MOS_MAP(mos_dict, mos_str, mos_str, MOS_STR_HASH, MOS_STR_SAME, MOS_KEEP, MOS_STR_DROP, MOS_KEEP, MOS_STR_DROP) // Map<string, string>
-typedef struct mos_request { mos_str url; uint8_t method; mos_dict headers; mos_bytes body; double timeout; bool redirects; int32_t most; } mos_request;
-typedef struct mos_response { int32_t status; mos_dict headers; mos_bytes body; mos_str url; double took; } mos_response; // with any status; 0 is a redirect that a page isn't told more about
-typedef struct mos_http_error {
+typedef struct MOS_ALIASES mos_request { mos_str url; uint8_t method; mos_dict headers; mos_bytes body; double timeout; bool redirects; int32_t most; } mos_request;
+typedef struct MOS_ALIASES mos_response { int32_t status; mos_dict headers; mos_bytes body; mos_str url; double took; } mos_response; // with any status; 0 is a redirect that a page isn't told more about
+typedef struct MOS_ALIASES mos_http_error {
   uint8_t tag; // offline, timeout, failed as 3. `status` is only for the program
   union { struct { int32_t code; mos_str body; } status; mos_str failed; } as;
 } mos_http_error;
-typedef struct mos_http_result { uint8_t tag; union { mos_response ok; mos_http_error error; } as; } mos_http_result;
+typedef struct MOS_ALIASES mos_http_result { uint8_t tag; union { mos_response ok; mos_http_error error; } as; } mos_http_result;
 void mos_http_send(mos_op *op, const mos_request *request); // result: mos_http_result
 
-typedef struct mos_file_error { uint8_t tag; mos_str failed; } mos_file_error; // not_found, denied, failed, already_exists
-typedef struct mos_file_text { uint8_t tag; union { mos_str ok; mos_file_error error; } as; } mos_file_text;
-typedef struct mos_file_bytes { uint8_t tag; union { mos_bytes ok; mos_file_error error; } as; } mos_file_bytes;
-typedef struct mos_file_names { uint8_t tag; union { mos_strs ok; mos_file_error error; } as; } mos_file_names;
-typedef struct mos_file_done { uint8_t tag; union { mos_file_error error; } as; } mos_file_done;
+typedef struct MOS_ALIASES mos_file_error { uint8_t tag; mos_str failed; } mos_file_error; // not_found, denied, failed, already_exists
+typedef struct MOS_ALIASES mos_file_text { uint8_t tag; union { mos_str ok; mos_file_error error; } as; } mos_file_text;
+typedef struct MOS_ALIASES mos_file_bytes { uint8_t tag; union { mos_bytes ok; mos_file_error error; } as; } mos_file_bytes;
+typedef struct MOS_ALIASES mos_file_names { uint8_t tag; union { mos_strs ok; mos_file_error error; } as; } mos_file_names;
+typedef struct MOS_ALIASES mos_file_done { uint8_t tag; union { mos_file_error error; } as; } mos_file_done;
 void mos_files_read(mos_op *op, mos_str path);        // mos_file_text
 void mos_files_read_bytes(mos_op *op, mos_str path);  // mos_file_bytes
 void mos_files_write(mos_op *op, mos_str path, mos_str text, bool overwrite);        // mos_file_done

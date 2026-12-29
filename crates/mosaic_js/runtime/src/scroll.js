@@ -39,8 +39,8 @@ export const onScroll = (el, f) => {
  * ways or not at all, so theirs is off here.
  */
 export const onPull = (el, f) => {
-  // `start` is where the finger was when there was nothing left to scroll. Without one, this isn't about pulling.
-  let start, from, ours, pointer, by = 0, moves = new Map, back;
+  // `start` is where the finger is when there is nothing left to scroll, and `last` where it was the last time.
+  let start, last, from, ours, pointer, by = 0, moves = new Map, back;
   const say = (distance, letGo) => turn(f, { $distance: distance, $let_go: letGo });
   const show = to => {
     by = to;
@@ -79,12 +79,15 @@ export const onPull = (el, f) => {
     if (e.touches.length > 1) return;
     from = [x, y];
     // A finger is never quite still.
-    start = el.scrollTop > 0 ? undefined : y + 10;
+    start = y + 10, last = y;
   }, { passive: true });
   el.addEventListener('touchmove', e => {
     const { clientX: x, clientY: y } = e.touches[0];
     if (!from || e.defaultPrevented && !ours || !ours && !isFree(e.target)) return;
-    if (!ours && el.scrollTop > 0) return start = undefined;
+    // Where the finger will be when the browser has scrolled to the start. What it does about this movement comes later.
+    if (!ours && el.scrollTop > 0) start = last + el.scrollTop;
+    last = y;
+    if (!ours && el.scrollTop > 0) return;
     start ??= y;
     let beyond = y - start;
     if (!by && !ours && (beyond <= 0 || Math.abs(x - from[0]) > y - from[1])) return;

@@ -1,7 +1,9 @@
 # Files straight into their list
-Status: working
-Updated: 2026-12-28 11:30 UTC
+Status: ready
+Updated: 2026-12-29 06:45 UTC
 Paths: crates/mosaic_rt/src/{core,ops,abi}.rs, crates/mosaic_rt/src/services/files.rs, the hosts in crates/mosaic_rt/src that end an operation, crates/mosaic_c/runtime (`mos_alloc_aside`)
+
+*Whole* 52447904835 passed in all its parts with this in it, on deb91a294 of `local/joined`.
 
 By the eighth machine, on top of `local/command-line` and `local/works`. **Taken from the list:** what was left of step 4 of [low-level.md 10](../../design/low-level.md#10-order-of-building).
 

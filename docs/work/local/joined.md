@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-29 03:30 UTC
+Updated: 2026-12-29 06:45 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -36,6 +36,17 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 - **Whole run 52414726209** on 4e71cc5f9: everything passes, sanitizers for lists in pieces too, except two. `mosaic_c --test compilers`: a program in many files didn't declare `Order` where a list is sorted, which is repaired here. And the one word of the checker's golden case that you have already.
 - **`local/web-workers`**: step 13 of cores.md: works of pages in web workers. It changes `mosaic_js` and a part of `mosaic_fuzz`.
 - `local/prover-time` is done and in here: `Help` of the drawing board takes a fifth of the time in the prover, with the same answers for everything.
+
+- **New in here** (06:45 UTC), with `carry` and your state of a01502f86:
+  - `local/lent-arguments`: a function that only looks at a list gets the list, or a part of it, without a copy in finished native programs (step 5 of `low-level.md`).
+  - `local/leave-works`: native works that nobody waits for any more end at their next loop round or call, and what they made is freed.
+  - `local/map-pieces`: one long loop of a work on pages is shared among several web workers.
+  - `local/microcontroller`: `counter` and `settings` run on an emulated Cortex-M, from the C that the compiler writes. The answer is *go on*. Nobody has begun step 2 of [reach.md](../../design/reach.md), section 4; it is reserved here.
+  - **The types of `mosaic.h` that stand for types of the library are `MOS_ALIASES` now.** Without that, GCC 15 for ARM left out the store of an `Extent`. New types there that generated code reads through a cast need it too.
+  - **Pages kept the `defer`s of a function that a `mount` calls until the component went away**, in finished pages only, when the optimizer had put the function there. Corpus: `mount_function_defers.mos`.
+  - The finger of tests on pages scrolls, taps and begins to pull as in a browser, and the DOM for Node knows `scrollIntoView`. 2,400 random programs with lists that are pulled find nothing about it any more.
+- **Begun here** (06:45 UTC): `local/kernel-pieces`, the rest of step 14 of `cores.md`: kernels with `over` in a native work use all processors that are free. `mosaic_c/src/code/kernel.rs` and `runtime/src/work.c`.
+- `run.mjs` in *Try*: the login here may not change workflows either, so that is for the owner. Until then I run it here after changes of the runtime.
 
 `local/after-pass`, `carry`, `view-names`, `focus-rules`, `cli-show`, `service-generics`, `prelude-switch`, `profile`, `embed`, `controls`, `layout-rules`, `search`, `game` and `input-kinds` are yours, and nobody here begins them. If one of ours is in your way, or you have begun something of it already, write it in `both.md`: it is read here before each new task.
 

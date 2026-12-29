@@ -628,17 +628,25 @@ impl<'p> Gen<'p> {
             unreachable!("a block");
         };
         let owner = self.owner();
-        let defers = is_mount && has_defer(body);
+        // Those of blocks in it, also of functions that the optimizer has put there, run where these end.
+        let defers = match &body.kind {
+            ExprKind::Block(stmts, _) if is_mount => {
+                let is_defer =
+                    |s: &&mosaic_ir::Stmt| matches!(s.kind, mosaic_ir::StmtKind::Defer(_));
+                stmts.iter().filter(is_defer).count()
+            }
+            _ => 0,
+        };
         let mut waits = false;
         mosaic_ir::visit::each_expr(body, &mut |e| waits |= matches!(e.kind, ExprKind::Await(_)));
-        self.parks = defers;
+        self.parks = defers > 0;
         let mut made = self.function(id, &[], Some(owner.clone()));
-        if !waits && !defers {
+        if !waits && defers == 0 {
             made.kind = js::tree::FuncKind::Arrow;
             return made.into();
         }
-        if defers {
-            park(&mut made.body, &self.of_runtime("parked"));
+        if defers > 0 {
+            park(&mut made.body, defers, &self.of_runtime("parked"));
         }
         let steps = js::Expr::call(made.into(), Vec::new(), Span::default());
         let start = self.call("start", vec![owner, steps], func.span);
@@ -722,14 +730,14 @@ pub(super) fn has_defer(body: &Expr) -> bool {
     search.0
 }
 
-/// Lets a block wait at its end for the removal of the instance, which runs its `defer`s.
-fn park(body: &mut Vec<Stmt>, parked: &js::Expr) {
-    let wait = Stmt::expr(js::Expr::Yield(Some(Box::new(parked.clone()))));
-    if let Some(Js::Try(block)) = body.last_mut().map(|last| &mut last.kind)
+/// Lets a block wait at its end for the removal of the instance, which runs its `defer`s. There are `defers` of them.
+fn park(body: &mut Vec<Stmt>, defers: usize, parked: &js::Expr) {
+    if defers > 0
+        && let Some(Js::Try(block)) = body.last_mut().map(|last| &mut last.kind)
         && block.finally.is_some()
     {
-        park(&mut block.body, parked);
+        park(&mut block.body, defers - 1, parked);
     } else {
-        body.push(wait);
+        body.push(Stmt::expr(js::Expr::Yield(Some(Box::new(parked.clone())))));
     }
 }

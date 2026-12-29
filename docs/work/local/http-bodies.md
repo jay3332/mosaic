@@ -1,7 +1,7 @@
 # Bodies of requests and answers
 
 Status: working
-Updated: 2026-12-29 16:41 UTC
+Updated: 2026-12-29 16:44 UTC
 Paths: std/core/services.mos (`Body`, `Request`, `Response`, `http`), `http.exchange` in mosaic_interp, mosaic_tools, mosaic_c, mosaic_rt and mosaic_js, `body/sent.rs` in mosaic_check, docs/design/cores.md section 10, chapter 15 of `spec`
 
 The first half of step 8 of [cores.md](../../design/cores.md#10-http).
@@ -51,17 +51,21 @@ The state after the review, with the command of Tool run 52483932391 (`5f61307da
 
 Runs of `5f61307da`, whose mistakes are corrected since:
 
-- Try 52478770595 (`mosaic_check mosaic_interp mosaic_js`): only `golden` of the checker failed, at "views that are carried and nobody takes". It fails on `local/joined`, too, and has nothing to do with this branch.
-- Try 52482337431 (`mosaic_c mosaic_rt mosaic_tools mosaic_bind`): four mistakes. Two were in tests: a proxy in front of `localhost`, and bytes that were dropped as a text. One test expected one fix where there are two now. The fourth was real: `http` used `clock`, so a function that sends something needed a component. Clippy only found a line in `lent.rs` of `both-next`, which is corrected here.
+- Try 52478770595 (`mosaic_check mosaic_interp mosaic_js`): only `golden` of the checker failed, at "views that are carried and nobody takes". It failed on `local/joined`, too, and `both-next` has repaired it.
+- Try 52482337431 (`mosaic_c mosaic_rt mosaic_tools mosaic_bind`): four mistakes. Two were in tests: a proxy in front of `localhost`, and bytes that were dropped as a text. One test expected one fix where there are two now. The fourth was real: `http` used `clock`, so a function that sends something needed a component. Clippy only found a line in `lent.rs`, which `both-next` has corrected.
 - Try 52484496038 (`mosaic_rt` on macOS): the same mistake with bytes. The new code compiles there.
 - Try 52485170963 (`mosaic_rt` on Windows): the new code compiles there. The tests can't be linked with Microsoft's linker, because they lack the part of the runtime that is in C.
-
-Not run: requests on Windows and Android. The Java code isn't built by any of these runs.
 
 Before the review:
 
 - Try run 52451213867 (`1016d73d3`, `mosaic_check mosaic_interp mosaic_js`): two failures. One was the measuring test, the other a row in `lists.mos`, which `both-next` has changed since. `bodies.mos` passed in the interpreter and on a page. The expected texts of the checker are taken over.
 - Tool run 52441289039 (`bab599082`): the tests of the library and of the changed examples, the site, two chapters of the guide, and the files of the skill.
+
+## Not confirmed
+
+- Requests on Windows: the code has only been compiled there.
+- Requests on Android: the code has only been read. No run builds the Java code.
+- How fast a page is with the repaired code.
 
 ## Questions
 

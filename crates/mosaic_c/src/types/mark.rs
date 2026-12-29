@@ -274,14 +274,24 @@ impl Cx<'_> {
             format!("  const {name}_data *c = (const {name}_data *)fn;\n")
         };
         // First, so that its own line comes before those of its handles.
-        let calls = if self.apart.get(&func) == Some(&Apart::Calls) {
+        let work = self.apart.get(&func);
+        let calls = if work.is_some_and(|work| work.apart == Apart::Calls) {
             "  mos_mark_calls();\n"
         } else {
             ""
         };
+        let mut constants = String::new();
+        for id in work.into_iter().flat_map(|work| &work.constants) {
+            needs.add(Item::Global(*id));
+            let (ty, name) = (self.program.globals[*id].ty, &self.globals[*id]);
+            let make = (self.mark(&mut needs, ty, &format!("*{name}()")))
+                .unwrap_or_else(|| format!("{name}()"));
+            // If making it stops, the work does so when it needs it.
+            _ = writeln!(constants, "  MOS_ATTEMPT_BEGIN {make}; MOS_ATTEMPT_END");
+        }
         out.need_all(self, &needs);
         out.push(&format!(
-            "MOS_LOCAL bool {name}_mark(const void *fn) {{\n{captured}{calls}{marks}  return true;\n}}\n"
+            "MOS_LOCAL bool {name}_mark(const void *fn) {{\n{captured}{calls}{constants}{marks}  return true;\n}}\n"
         ));
     }
 }
