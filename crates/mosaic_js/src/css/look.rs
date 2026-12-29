@@ -413,9 +413,13 @@ fn icon(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
 fn longer(kind: NodeKind, state: &State<'_, '_>) -> Longer {
     let limits = [
         PropId::MinWidth,
+        PropId::MinWidthSize,
         PropId::MaxWidth,
+        PropId::MaxWidthSize,
         PropId::MinHeight,
+        PropId::MinHeightSize,
         PropId::MaxHeight,
+        PropId::MaxHeightSize,
         PropId::Fill,
     ];
     let known = |prop| match state.size(prop) {
@@ -590,10 +594,10 @@ pub(crate) const fn moved(prop: PropId) -> &'static [&'static str] {
     match prop {
         P::Width => &["width"],
         P::Height => &["height"],
-        P::MinWidth => &["min-width"],
-        P::MaxWidth => &["max-width"],
-        P::MinHeight => &["min-height"],
-        P::MaxHeight => &["max-height"],
+        P::MinWidth | P::MinWidthSize => &["min-width"],
+        P::MaxWidth | P::MaxWidthSize => &["max-width"],
+        P::MinHeight | P::MinHeightSize => &["min-height"],
+        P::MaxHeight | P::MaxHeightSize => &["max-height"],
         P::OffsetX | P::OffsetY | P::OffsetXPart | P::OffsetYPart => &["translate"],
         P::PadTop | P::PadEnd | P::PadBottom | P::PadStart => &["padding"],
         P::Gap | P::LineGap => &["gap"],

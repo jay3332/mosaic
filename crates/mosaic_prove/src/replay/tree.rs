@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use mosaic_abi::{Anchor, Extent, NodeKind};
 use mosaic_layout::{
-    Children, Edges, Layout, LayoutStyle, Lines, NodeCache, Point, Rect, SLACK, Size, Tracks, Tree,
-    Widths, place_layer, sticky_shift,
+    Children, Edges, Layout, LayoutStyle, Limit, Lines, NodeCache, Point, Rect, SLACK, Size,
+    Tracks, Tree, Widths, place_layer, sticky_shift,
 };
 use mosaic_solver::{Formula, Rational, Term};
 
@@ -180,10 +180,10 @@ fn layout_style(s: &boxes::Style) -> Result<LayoutStyle> {
     Ok(LayoutStyle {
         width: extent(&s.width)?,
         height: extent(&s.height)?,
-        min_width: limit(&s.min_width, "a least width")?,
-        max_width: limit(&s.max_width, "a greatest width")?,
-        min_height: limit(&s.min_height, "a least height")?,
-        max_height: limit(&s.max_height, "a greatest height")?,
+        min_width: Limit::px(limit(&s.min_width, "a least width")?),
+        max_width: Limit::px(limit(&s.max_width, "a greatest width")?),
+        min_height: Limit::px(limit(&s.min_height, "a least height")?),
+        max_height: Limit::px(limit(&s.max_height, "a greatest height")?),
         fill: number(&s.fill, "a weight")?,
         aspect: number(&s.aspect, "an aspect")?,
         pad: edges(&s.pad)?,
@@ -445,8 +445,8 @@ impl<'p> Arena<'p> {
                 width: part(item.own.width, whole.width),
                 height: part(item.own.height, whole.height),
                 // The smaller one, or the only one.
-                max_width: item.own.max_width.min(room.width),
-                max_height: item.own.max_height.min(room.height),
+                max_width: Limit::px(item.own.max_width.length().min(room.width)),
+                max_height: Limit::px(item.own.max_height.length().min(room.height)),
                 ..item.own.clone()
             };
             // Unset lengths aren't equal to themselves.

@@ -372,6 +372,33 @@ fn nodes_with_the_same_styles_share_them() {
 }
 
 #[test]
+fn a_limit_is_a_length_or_something_else() {
+    let part = Value::Extent(Extent::Ratio(0.5));
+    let wide = || block(300.0, 10.0, RED);
+    // The two properties come in any order, and a length wins.
+    let first = wide()
+        .p(PropId::MaxWidthSize, part.clone())
+        .slot(PropId::MaxWidth, 0);
+    let second = wide()
+        .slot(PropId::MaxWidth, 0)
+        .p(PropId::MaxWidthSize, part);
+    for spec in [first, second] {
+        let mut world = World::new(200.0, 100.0);
+        let node = world.add(column().with([spec]));
+        let limited = world.child(node, 0);
+        for (length, width) in [(f32::NAN, 100.0), (40.0, 40.0), (f32::NAN, 100.0)] {
+            world.set(limited, 0, Value::F32(length));
+            world.check();
+            assert_eq!(world.at(limited)[2], width, "{length}");
+        }
+    }
+    let mut world = World::new(200.0, 100.0);
+    let hugs = wide().p(PropId::MaxWidthSize, Value::Extent(Extent::Hug));
+    let node = world.add(column().with([hugs.with([block(70.0, 10.0, BLUE)])]));
+    assert_eq!(world.at(world.child(node, 0))[2], 70.0);
+}
+
+#[test]
 fn values_that_make_no_sense() {
     let bad = [
         f32::NAN,

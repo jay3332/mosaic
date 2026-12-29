@@ -131,6 +131,18 @@ const SIZE: &[PropId] = &[
     PropId::Multiline,
 ];
 
+/// What [`has_plain_height`] depends on.
+const ICON: &[PropId] = &[
+    PropId::Width,
+    PropId::Height,
+    PropId::Fill,
+    PropId::Aspect,
+    PropId::MinWidth,
+    PropId::MinWidthSize,
+    PropId::MaxWidth,
+    PropId::MaxWidthSize,
+];
+
 /// The conditions of blocks that matter for these properties.
 fn whens_of(blocks: &[Block], props: &[PropId]) -> Vec<When> {
     let matters = |block: &&Block| {
@@ -190,7 +202,9 @@ const CELL: &[PropId] = &[
     PropId::Height,
     PropId::Fill,
     PropId::MinHeight,
+    PropId::MinHeightSize,
     PropId::MaxHeight,
+    PropId::MaxHeightSize,
     PropId::PadTop,
     PropId::PadBottom,
     PropId::BorderTop,
@@ -688,7 +702,7 @@ impl<'a, 'p> Web<'a, 'p> {
                     if is_over { Form::Over } else { Form::One }
                 }
                 NodeKind::Icon => {
-                    if self.group_can(node, SIZE, &|state| !has_plain_height(state)) {
+                    if self.group_can(node, ICON, &|state| !has_plain_height(state)) {
                         if self.is_padded(node) {
                             self.padded.insert(node);
                         }
@@ -738,7 +752,16 @@ impl<'a, 'p> Web<'a, 'p> {
     /// Finds the views in scrolls for both axes whose height follows from their width. Safari finds the height before it makes such a view as wide as its
     /// content, unless it is in an element of its own.
     fn find_boxes(&mut self) {
-        let props = [SIZE, &[PropId::AlignSelf, PropId::MinWidth, PropId::Sticky]].concat();
+        let props = [
+            SIZE,
+            &[
+                PropId::AlignSelf,
+                PropId::MinWidth,
+                PropId::MinWidthSize,
+                PropId::Sticky,
+            ],
+        ]
+        .concat();
         let is_wide = |node: &ViewId| {
             let blocks = self.blocks_of(*node);
             let usual = self.state(*node, blocks.iter().filter(|block| block.is_always()));
@@ -762,7 +785,7 @@ impl<'a, 'p> Web<'a, 'p> {
     fn is_padded(&self, node: ViewId) -> bool {
         let around = self.group[&node].iter().filter_map(|v| self.parents.get(v));
         let in_row = around.flatten().any(|v| self.main(*v) == Main::X);
-        self.group_can(node, SIZE, &|state| {
+        self.group_can(node, ICON, &|state| {
             let by_width = in_row || !state.is_positive(PropId::Fill);
             state.size(PropId::Height).is_own() && by_width && !has_plain_height(state)
         })
@@ -816,9 +839,13 @@ impl<'a, 'p> Web<'a, 'p> {
             PropId::Columns,
             PropId::Aspect,
             PropId::MinWidth,
+            PropId::MinWidthSize,
             PropId::MaxWidth,
+            PropId::MaxWidthSize,
             PropId::MinHeight,
+            PropId::MinHeightSize,
             PropId::MaxHeight,
+            PropId::MaxHeightSize,
         ];
         self.group_can(node, &limits, &|state| {
             number(state) == Some(Columns::Fit) && has_width_limits(state)
@@ -883,7 +910,9 @@ impl<'a, 'p> Web<'a, 'p> {
             PropId::Fill,
             PropId::Aspect,
             PropId::MinHeight,
+            PropId::MinHeightSize,
             PropId::MaxHeight,
+            PropId::MaxHeightSize,
         ];
         let in_columns = self
             .around(node)
@@ -919,7 +948,7 @@ impl<'a, 'p> Web<'a, 'p> {
                 let is_placed = |state: &State<'_, 'p>| {
                     state.has(PropId::AlignSelf) || state.limit(PropId::MinWidth).is_some()
                 };
-                let props = [PropId::AlignSelf, PropId::MinWidth];
+                let props = [PropId::AlignSelf, PropId::MinWidth, PropId::MinWidthSize];
                 children.len() > 1
                     || children.iter().any(|child| {
                         child.count != Count::One || self.can(child.view, &props, &is_placed)
@@ -940,11 +969,15 @@ impl<'a, 'p> Web<'a, 'p> {
             && !self.can_clip(node)
             && !children.is_empty()
             && !self.group_can(node, &[PropId::Sticky], &sticks)
-            && !self.group_can(node, &[PropId::MinHeight], &has_least)
+            && !self.group_can(
+                node,
+                &[PropId::MinHeight, PropId::MinHeightSize],
+                &has_least,
+            )
             && self.around(node).iter().all(|kind| match kind {
                 None | Some(NodeKind::Column | NodeKind::Layer) => true,
                 Some(NodeKind::Row | NodeKind::Flow) => {
-                    !self.group_can(node, &[PropId::MaxWidth], &has_most)
+                    !self.group_can(node, &[PropId::MaxWidth, PropId::MaxWidthSize], &has_most)
                 }
                 _ => false,
             });
@@ -973,9 +1006,13 @@ impl<'a, 'p> Web<'a, 'p> {
             PropId::Width,
             PropId::Height,
             PropId::MinWidth,
+            PropId::MinWidthSize,
             PropId::MaxWidth,
+            PropId::MaxWidthSize,
             PropId::MinHeight,
+            PropId::MinHeightSize,
             PropId::MaxHeight,
+            PropId::MaxHeightSize,
             PropId::Fill,
             PropId::Aspect,
             PropId::AlignSelf,
@@ -1012,7 +1049,12 @@ impl<'a, 'p> Web<'a, 'p> {
         let children = self.children_of(view);
         let is_loose = |view: ViewId| {
             let has_least = |state: &State<'_, 'p>| state.limit(PropId::MinHeight).is_some();
-            self.kind(view) == NodeKind::Icon || self.can(view, &[PropId::MinHeight], &has_least)
+            self.kind(view) == NodeKind::Icon
+                || self.can(
+                    view,
+                    &[PropId::MinHeight, PropId::MinHeightSize],
+                    &has_least,
+                )
         };
         let has_loose = is_loose(view)
             || kind == NodeKind::Box && children.iter().any(|child| is_loose(child.view));
@@ -1068,7 +1110,7 @@ impl<'a, 'p> Web<'a, 'p> {
     /// The same for the width of a view directly in a scroll that scrolls sideways.
     fn asks_width(&self, view: ViewId, main: Main) -> bool {
         let kind = self.kind(view);
-        let props = [SIZE, &[PropId::MinWidth]].concat();
+        let props = [SIZE, &[PropId::MinWidth, PropId::MinWidthSize]].concat();
         self.can(view, &props, &|state| {
             let filled = state.is_positive(PropId::Fill) && main == Main::X;
             let is_part = matches!(state.size(PropId::Width), Size::Part(..));

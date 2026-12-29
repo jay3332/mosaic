@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_abi::{Extent, Interaction, NodeKind, PropId, Sticky, Tristate};
-use mosaic_layout::{Edges, LayoutStyle};
+use mosaic_layout::{Edges, LayoutStyle, Limit};
 
 use crate::layer::Limits;
 use crate::look::{Inherited, Look, case, set_layout, yes};
@@ -803,11 +803,24 @@ pub(crate) fn adjusted(
             Extent::Ratio(part) => Extent::Px(part * of),
             other => other,
         };
+        let limit = |limit: Limit, of: f32, room: f32| {
+            let limit = limit.as_part().map_or(limit, |part| Limit::px(part * of));
+            if limit.is_hug() {
+                // The window limits a layer anyway.
+                limit
+            } else {
+                // `min` ignores what isn't a number, which stands for no limit.
+                Limit::px(room.min(limit.length()))
+            }
+        };
+        let least =
+            |limit: Limit, of: f32| limit.as_part().map_or(limit, |part| Limit::px(part * of));
         style.width = part(style.width, limits.anchor.width);
         style.height = part(style.height, limits.anchor.height);
-        // `min` ignores what isn't a number, which stands for no limit.
-        style.max_width = limits.room.width.min(style.max_width);
-        style.max_height = limits.room.height.min(style.max_height);
+        style.min_width = least(style.min_width, limits.anchor.width);
+        style.min_height = least(style.min_height, limits.anchor.height);
+        style.max_width = limit(style.max_width, limits.anchor.width, limits.room.width);
+        style.max_height = limit(style.max_height, limits.anchor.height, limits.room.height);
     }
     style
 }
@@ -843,10 +856,8 @@ fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
     } = a;
     let same = |a: &f32, b: &f32| a == b || (a.is_nan() && b.is_nan());
     (width, height) == (&b.width, &b.height)
-        && same(min_width, &b.min_width)
-        && same(max_width, &b.max_width)
-        && same(min_height, &b.min_height)
-        && same(max_height, &b.max_height)
+        && (min_width, max_width) == (&b.min_width, &b.max_width)
+        && (min_height, max_height) == (&b.min_height, &b.max_height)
         && same(fill, &b.fill)
         && same(aspect, &b.aspect)
         && (pad, border) == (&b.pad, &b.border)

@@ -32,10 +32,20 @@ A limit is written like an extent (below), but it can't be a share of the free s
 
 - a length is the limit itself;
 - a percentage is that part of the space that a width or height in percent would be a part of, and unset where such a size counts as `.auto`;
-- `.hug` is as large as the view would be with `.hug` as its width or height, and without this limit;
+- `.hug` is as large as the content where there is room for it: $min(N(v), max(L(v), S))$ for a width in the space $S$, and $H(v)$ for a height (#sec("layout-intrinsic"));
 - `.auto` is unset.
 
-In a rule, any of them replaces any other.
+In a rule, any of them replaces any other. A minimum beats a maximum here too.
+For the natural width of a view, $S$ is unlimited, and for its least width it is 0. A ratio (#sec("layout-pictures")) only goes by limits that are lengths.
+Where a rule below asks whether a limit is set, it is, whatever it is. What it asks for then is the length that the limit stands for, or 0 for a percentage that is unset.
+
+#example[The button never breaks because the sentence beside it is long. Only if it is wider than the whole row, its words go to several lines.
+```mosaic
+Row(gap: space.md) {
+  Text(sentence)
+  Button("Write to us", min_width: .hug, on click => write())
+}
+```]
 
 #error-rule("style.limit")[A limit is `.fill` or a weight.]
 

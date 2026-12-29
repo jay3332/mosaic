@@ -4,7 +4,7 @@ use mosaic_abi::{Anchor, Extent, NodeKind, PropId, Sticky};
 use mosaic_js::css::{Options, Static, page};
 use mosaic_layout::Size;
 
-use super::trees::{Arena, Choices, Rng, random_tree};
+use super::trees::{Arena, Choices, Rng, add_parts, random_tree};
 use super::{browser, expected, style};
 
 /// Makes some views inside scrolls stick, but none inside another one that does.
@@ -41,6 +41,9 @@ fn tree(seed: u64) -> Arena {
         grids: seed % 3 == 1,
     };
     let mut arena = random_tree(seed, choices);
+    if seed % 5 == 4 {
+        add_parts(&mut arena, seed);
+    }
     if seed % 2 == 1 {
         add_sticky(&mut arena, &mut Rng(!seed));
     }

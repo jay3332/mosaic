@@ -420,6 +420,7 @@ pub(crate) const fn kinds(prop: PropId) -> Option<Kinds> {
     use PropId as P;
     Some(match prop {
         P::Width | P::Height => Kinds::Extent,
+        P::MinWidthSize | P::MaxWidthSize | P::MinHeightSize | P::MaxHeightSize => Kinds::Extent,
         P::Columns => Kinds::Tracks,
         P::Rows => Kinds::Rows,
         P::AlignSelf
