@@ -390,13 +390,14 @@ pub fn build_library(
     let mut built = link(&output, whole)?;
     if let Some(header) = header {
         let path = whole.program.with_file_name(format!("{}.h", header.name));
-        let needs = library::needs(whole.options.target.system, false)
-            .collect::<Vec<_>>()
-            .join(" ");
+        built.needs = library::needs(whole.options.target.system, false)
+            .map(str::to_owned)
+            .collect();
         let text = match whole.options.library {
             Some(Linked::Static) => {
                 format!(
-                    "// A program that has it inside is linked with this too: {needs}\n{}",
+                    "// A program that has it inside is linked with this too: {}\n{}",
+                    built.needs.join(" "),
                     header.text
                 )
             }

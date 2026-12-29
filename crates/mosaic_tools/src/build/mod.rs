@@ -300,17 +300,19 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
             return Err(Failure::usage("a library can't be made for a terminal")
                 .hint("Without `--target`, `--lib` makes one for this system."));
         }
-        Some(other) if other != env::consts::OS && other != "android" => {
-            let hint = match other {
-                "ios" => {
-                    "A page in a `WKWebView` does it on phones: the guide has \"Into a program with SwiftUI\"."
-                }
-                _ => "Run the same command there, without `--target`.",
-            };
-            let message = format!(
-                "a library can only be made for the system that this runs on and for Android, and not for `{other}`"
+        Some("ios") if !cfg!(target_os = "macos") => {
+            return Err(
+                Failure::usage("a library for iOS can only be made on a Mac")
+                    .hint("It needs the C compiler and the SDK of Xcode."),
             );
-            return Err(Failure::usage(message).hint(hint));
+        }
+        Some(other) if ![env::consts::OS, "android", "ios"].contains(&other) => {
+            let message = format!(
+                "a library can only be made for the system that this runs on and for phones, and not for `{other}`"
+            );
+            return Err(
+                Failure::usage(message).hint("Run the same command there, without `--target`.")
+            );
         }
         _ => {}
     }
@@ -332,6 +334,7 @@ fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Resul
     // They are for different programs, so one build leaves the others.
     let target = match system {
         "android" => "lib-android",
+        "ios" => "lib-ios",
         _ => "lib",
     };
     let usual = || usual_folder(workspace).join(target);

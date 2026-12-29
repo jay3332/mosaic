@@ -1,14 +1,15 @@
-//! A library for programs in C, and in everything else that can call C. For Android, one that apps in Java and Kotlin take in.
+//! A library for programs in C, and in everything else that can call C. For phones, one that an app takes in with a view for each component.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use mosaic_base::Diagnostic;
 use mosaic_base::progress::{self, What};
-use mosaic_bundle::{AndroidLibrary, Program, android_library};
-use mosaic_c::target::System;
+use mosaic_bundle::{AndroidLibrary, IosLibrary, Package, Program, android_library, ios_library};
+use mosaic_c::driver::Built;
+use mosaic_c::target::{Arch, System};
 use mosaic_c::whole::{self, Front, Whole};
-use mosaic_c::{Exports, Linked, Options as How, java_package};
+use mosaic_c::{Exports, Linked, Options as How, Target, java_package};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
 
@@ -23,7 +24,7 @@ use crate::answer::Failure;
 use crate::workspace::{Workspace, check_all};
 
 /// Builds what a package exports for a system: for this one, a library that is loaded, one that becomes a part of a program, and the header for both.
-/// For Android, an `.aar`.
+/// For Android an `.aar`, and for iOS an `.xcframework`.
 pub fn build(
     workspace: &Workspace,
     checked: &Checked,
@@ -43,11 +44,12 @@ pub fn build(
     }
     let name = name_in_c(&workspace.name());
     let is_android = target == "android";
+    let is_phone = is_android || target == "ios";
     let exports = Exports {
         name: name.clone(),
         comps: found.components,
         funcs: found.functions,
-        has_windows: !is_android,
+        has_windows: !is_phone,
         java: is_android.then(|| java_package(&name)),
     };
     let goals = goals(target, options.develop);
@@ -55,21 +57,22 @@ pub fn build(
     let cache = Loader::default().cache.join("build");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     // It is for this system.
-    let ready = env::var_os("MOSAIC_EMBED_LIBRARY").filter(|name| !name.is_empty() && !is_android);
+    let ready = env::var_os("MOSAIC_EMBED_LIBRARY").filter(|name| !name.is_empty() && !is_phone);
     let ready = ready.map(|named| Ready::named(named.into()));
     let library = runtime(ready.as_ref(), &source)?;
     let optimize = options.optimize.as_deref().map(level);
     let optimize = optimize.or(checked.program.app.as_ref().map(|app| app.optimize));
     // What isn't a part of the result until it is in a package.
-    let work = is_android.then(|| folder.path().join(".library"));
+    let work = is_phone.then(|| folder.path().join(".library"));
     // The static one comes last, because its header says what a program with it is linked with too.
     let kinds: &[Linked] = match target {
         "android" => &[Linked::Shared],
+        "ios" => &[Linked::Static],
         _ => &[Linked::Shared, Linked::Static],
     };
     // The windows of a phone belong to the app.
-    let fronts: &[Front] = if is_android { &[] } else { &[Front::Window] };
-    let (mut made, mut classes) = (Vec::new(), Vec::new());
+    let fronts: &[Front] = if is_phone { &[] } else { &[Front::Window] };
+    let mut made = Vec::new();
     for goal in &goals {
         let links = links(workspace, *goal);
         let how = if options.develop {
@@ -101,10 +104,9 @@ pub fn build(
             };
             let program = checked.program.clone();
             match whole::build_library(program, workspace.sources(), &whole, &exports) {
-                Ok(built) => classes = built.classes,
+                Ok(built) => made.push((*goal, file, built)),
                 Err(error) => return wrong(error).map(Err),
             }
-            made.push(file);
         }
     }
     // The program that calls it can give it any letters.
@@ -120,21 +122,26 @@ pub fn build(
         ..Content::default()
     };
     if let Some(work) = work {
-        let library = AndroidLibrary {
-            package: java_package(&name),
-            name,
-            classes: classes.into_iter().map(|c| (c.name, c.text)).collect(),
-            files: taken.all,
-            uses_network: uses_network(checked, true),
-        };
         let step = progress::begin(What::Packing);
-        step.now(".aar");
-        let programs = made.iter().map(|file| Program::read(file));
-        let programs: Vec<_> = programs
-            .collect::<Result<_, _>>()
-            .map_err(|e| refused(&e))?;
-        let made = android_library(&library, &programs, folder.path());
-        put(made.map_err(|e| refused(&e))?, &mut folder, &mut content);
+        step.now(if is_android { ".aar" } else { ".xcframework" });
+        let packed = if is_android {
+            let uses_network = uses_network(checked, true);
+            for_android(name, made, taken.all, uses_network, folder.path())
+        } else {
+            take_along(&taken.all, &mut folder)?;
+            if !taken.all.is_empty() {
+                let note =
+                    "The app needs the files in `assets` too: add it to the project as a folder.";
+                content.notes.push(note.to_owned());
+            }
+            for_ios(name, made, folder.path())
+        };
+        put(packed.map_err(|e| refused(&e))?, &mut folder, &mut content);
+        if !is_android {
+            let view = folder.path().join(VIEW);
+            let size = fs::metadata(view).map_err(|e| unwritable(place, &e))?.len();
+            folder.has(VIEW, size);
+        }
         fs::remove_dir_all(work).map_err(|e| unwritable(place, &e))?;
     } else {
         let made = fs::read_dir(folder.path()).map_err(|e| unwritable(place, &e))?;
@@ -149,13 +156,68 @@ pub fn build(
         }
         take_along(&taken.all, &mut folder)?;
     }
-    let front = (!is_android).then_some(Front::Window);
+    let front = (!is_phone).then_some(Front::Window);
     folder.write(
         NOTICES,
         notices(goals[0], front, [false; 2], &taken.notices).as_bytes(),
     )?;
     content.files = folder.finish()?;
     Ok(Ok(content))
+}
+
+/// The view for all components that is beside a library for iOS.
+const VIEW: &str = "MosaicView.swift";
+
+/// Packs what was built for each processor, with the classes for Java.
+fn for_android(
+    name: String,
+    made: Vec<(Target, PathBuf, Built)>,
+    files: Vec<mosaic_bundle::File>,
+    uses_network: bool,
+    out: &Path,
+) -> Result<Package, mosaic_bundle::Error> {
+    let programs = made.iter().map(|(_, file, _)| Program::read(file));
+    let programs: Vec<_> = programs.collect::<Result<_, _>>()?;
+    // They are the same for each processor.
+    let classes = made.into_iter().next().map(|(_, _, built)| built.classes);
+    let library = AndroidLibrary {
+        package: java_package(&name),
+        name,
+        classes: (classes.into_iter().flatten())
+            .map(|class| (class.name, class.text))
+            .collect(),
+        files,
+        uses_network,
+    };
+    android_library(&library, &programs, out)
+}
+
+/// The same with the header, for Xcode.
+fn for_ios(
+    name: String,
+    made: Vec<(Target, PathBuf, Built)>,
+    out: &Path,
+) -> Result<Package, mosaic_bundle::Error> {
+    let mut library = IosLibrary {
+        name,
+        ..IosLibrary::default()
+    };
+    for (goal, file, built) in made {
+        let system = match goal.system {
+            System::Ios { simulator: true } => mosaic_bundle::System::IosSimulator,
+            _ => mosaic_bundle::System::Ios,
+        };
+        let arch = match goal.arch {
+            Arch::X64 => mosaic_bundle::Arch::X86_64,
+            _ => mosaic_bundle::Arch::Arm64,
+        };
+        let header = file.with_file_name(format!("{}.h", library.name));
+        library.header = fs::read_to_string(&header)
+            .map_err(|error| mosaic_bundle::Error::File(header, error))?;
+        library.needs = built.needs;
+        library.archives.push((system, arch, file));
+    }
+    ios_library(&library, out)
 }
 
 /// What is wrong with a library, which needs nothing that a program would begin with.

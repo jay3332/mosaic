@@ -126,7 +126,8 @@ final class Loop {
             if (error instanceof Error) {
                 throw (Error) error;
             }
-            throw (RuntimeException) error;
+            // Kotlin doesn't have to declare the others.
+            throw error instanceof RuntimeException ? (RuntimeException) error : new IllegalStateException(error);
         });
     }
 
