@@ -2,7 +2,7 @@
 
 /** Every module. The names that they export are different from each other, so that all can be put into one scope. */
 export const modules = [
-  'stop', 'number', 'text', 'value', 'bytes', 'color', 'json', 'moment', 'tree', 'block', 'task', 'work', 'apart', 'watch', 'env', 'event', 'state', 'focus', 'layer', 'field', 'scroll', 'motion', 'style', 'router', 'canvas', 'shader', 'effect', 'ruler', 'arrange', 'service', 'outside', 'test', 'hands', 'extern', 'locale', 'again',
+  'stop', 'number', 'text', 'value', 'bytes', 'color', 'json', 'moment', 'tree', 'block', 'task', 'work', 'apart', 'watch', 'env', 'event', 'state', 'focus', 'layer', 'field', 'scroll', 'motion', 'carry', 'style', 'router', 'canvas', 'shader', 'effect', 'ruler', 'arrange', 'service', 'outside', 'test', 'hands', 'extern', 'locale', 'again',
 ];
 
 /**
@@ -75,5 +75,6 @@ export const parts = {
   STATE: '`self.hovered`, `self.pressed`, `self.focused` (`statesOf`)',
   LATE: 'an `async computed` that only computes, and so may arrive when it is outdated',
   RELEASE: '`key_up`',
+  CARRY: '`carry`, `grip`, or a `drop` of what is carried',
   DEV: 'development builds',
 };

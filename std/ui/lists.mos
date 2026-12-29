@@ -1453,6 +1453,10 @@ export component Table<T> {
   /// The title of a column was pressed. The table has sorted its rows already. This is for a list that has more of them, here or on a
   /// server. `order` is what `sorted_with` takes, and goes in the right direction.
   event sort?(column: string, descending: bool, order: (T, T) -> Order)
+  /// A row was let go in front of `before`, or at the end if that is `none`. With this, the rows can be carried to other places, by hand and with
+  /// the keys, as long as no column sorts them and there is room for the columns. The table shows it there once it stands there in `rows`:
+  /// `on move(row, before) => tasks.place(row, before: before, by: t => t.id)`.
+  event move?(row: T, before: T?)
   event chosen_change?(chosen: Set<string>)
   consume card_pad, focus
   /// The last one counts most. Those before it decide where that one makes no difference.
@@ -1465,6 +1469,17 @@ export component Table<T> {
   /// How far it is scrolled sideways, for the head and the rows.
   state side: ScrollPosition = .start
   computed opens = selectable ?? (select != none)
+  /// Where a column decides about the order, nobody else can.
+  computed can_move = move != none && !orders.any(by => order_of(by) != none)
+
+  func brings(item: T) -> Line? = if can_move { Line(key(item), of: label) } else { none }
+
+  func is_here(line: Line) -> bool = line.of == label && rows.any(r => key(r) == line.key)
+
+  func put_line(line: Line, before: Line?) {
+    let item = rows.find(r => key(r) == line.key) else { return }
+    move(item, before: if let next = before { rows.find(r => key(r) == next.key) } else { none })
+  }
 
   watch rows.count > most_at_once {
     if rows.count > most_at_once { is_long = true }
@@ -1559,7 +1574,13 @@ export component Table<T> {
   func table() -> View = ListSurface {
     if is_long {
       // The head sticks to the top of what scrolls the page, which it can't do inside of a scroll that goes sideways.
-      Column(role: .table, label: label, width: .fill, font: font.small) {
+      Column(
+        role: .table,
+        label: label,
+        width: .fill,
+        font: font.small,
+        on drop(line: Line, before: Line?) if is_here(line) => put_line(line, before),
+      ) {
         Box(sticky: .top, z: 1, background: color.surface_raised) {
           Scroll(axis: .horizontal, position: bind side) {
             Column(min_width: least, width: .fill) { head() }
@@ -1580,7 +1601,14 @@ export component Table<T> {
       }
     } else {
       Scroll(axis: .horizontal) {
-        Column(role: .table, label: label, min_width: least, width: .fill, font: font.small) {
+        Column(
+          role: .table,
+          label: label,
+          min_width: least,
+          width: .fill,
+          font: font.small,
+          on drop(line: Line, before: Line?) if is_here(line) => put_line(line, before),
+        ) {
           head()
           if rows.is_empty { Nothing(shown: empty) }
           Column(focus_group: .vertical) {
@@ -1641,6 +1669,8 @@ export component Table<T> {
         opens: opens,
         some: choice != .off,
         border_top: line_above(i),
+        carry: brings(item),
+        when carried { set background = color.surface_raised; set shadow = shadow.lg },
         on open => select(item),
         on turn(shift) => chosen_change(choosing.turn(i, shift: shift, chosen: before, keys: keys())),
         on step(by, shift) => step(i, by: by, shift: shift),
@@ -1659,6 +1689,8 @@ export component Table<T> {
         min_height: control.line + if i > 0 && look.ruled { 5px } else { 4px },
         // The arrow keys go from row to row, and Tab to the buttons in one.
         focus_group: .horizontal,
+        carry: brings(item),
+        when carried { set background = color.surface_raised; set shadow = shadow.lg },
         on click => select(item),
       )
     } else {
@@ -1670,6 +1702,10 @@ export component Table<T> {
         background: if key(item) == selected { color.accent_soft } else { .clear },
         border_top: line_above(i),
         min_height: control.line + if i > 0 && look.ruled { 5px } else { 4px },
+        carry: brings(item),
+        // It can have the keyboard then.
+        label: if can_move { words(item) } else { "" },
+        when carried { set background = color.surface_raised; set shadow = shadow.lg },
       )
     }
   }
@@ -1702,6 +1738,9 @@ func more_room<T>(columns: List<TableColumn<T>>, at: int) -> px {
 }
 
 struct Sorting { column: string, descending: bool }
+
+/// A row of a table on its way to another place, and the label of the table.
+struct Line { key: string, of: Words }
 
 /// What the titles of the columns do, where there are none.
 component SortButton {
@@ -1861,7 +1900,16 @@ struct TreeRow {
   level: int
 }
 
+/// What is carried from one place in a tree to another, and the label of the tree.
+struct Branch { id: string, of: Words }
+
 /// Things inside things, such as folders and files. A press opens and closes what has something inside. The arrow does so without choosing it.
+///
+/// With `move`, its items can be carried to other places, by hand and with the keys: between two others, or onto the name of a folder.
+///
+/// ```mosaic
+/// Tree(label: "Files", items: files, on select(id) => open = id, on move(id, into, before) => files = moved(id, into, before))
+/// ```
 export component Tree {
   /// What it shows, for screen readers.
   property label: Words
@@ -1879,6 +1927,9 @@ export component Tree {
   property open: Set<string> = []
   /// One was pressed. This is its `id`.
   event select(id: string)
+  /// The item `id` was let go in the item `into`, or among the outermost if there is none: in front of `before`, or at the end. An item is never
+  /// moved into itself. The tree shows it there once it stands there in `items`.
+  event move?(id: string, into: string?, before: string?)
   event chosen_change?(chosen: Set<string>)
   consume focus
   state opened = open
@@ -1903,6 +1954,25 @@ export component Tree {
   })
 
   func keys() -> List<string> = rows.map(r => r.item.id)
+
+  func row_of(id: string) -> TreeRow? = rows.find(r => r.item.id == id)
+
+  func is_here(branch: Branch) -> bool = branch.of == label && row_of(branch.id) != none
+
+  /// Whether something can go into an item of this tree: the item isn't in it.
+  func can_go(from: string, into: string) -> bool {
+    var at = into
+    while at != "" && at != from { at = row_of(at)?.parent ?? "" }
+    return at == ""
+  }
+
+  func put(from: string, before: Branch?) {
+    let next = before?.id
+    let into = if let id = next { row_of(id)?.parent ?? "" } else { "" }
+    if can_go(from, into: into) {
+      move(from, into: if into == "" { none } else { into }, before: next)
+    }
+  }
 
   func turn(at: int, shift: bool) {
     if let picked = chosen {
@@ -1929,7 +1999,13 @@ export component Tree {
     return true
   }
 
-  Column(role: .tree, label: label, focus_group: .vertical, font: font.small) {
+  Column(
+    role: .tree,
+    label: label,
+    focus_group: .vertical,
+    font: font.small,
+    on drop(from: Branch, before: Branch?) if is_here(from) => put(from.id, before: before),
+  ) {
     for (i, row) in rows.enumerated() key row.item.id {
       let item = row.item
       let is_open_beside = selected == item.id
@@ -1945,6 +2021,7 @@ export component Tree {
         selected: is_open_beside,
         checked: if chosen == none { .unset } else { is_chosen },
         expanded: if is_folder { is_open } else { none },
+        carry: if move != none { Branch(item.id, of: label) } else { none },
         height: control.entry,
         pad_start: space.sm - reach,
         pad_end: space.sm,
@@ -1958,6 +2035,7 @@ export component Tree {
         focus_ring: color.focus_edge,
         when focus_visible { set shadow = shadow.focus },
         when disabled { set opacity = 50%; set cursor = .not_allowed },
+        when carried { set background = color.surface; set shadow = shadow.lg },
         on focus => at = item.id,
         on blur => at = "",
         on click {
@@ -2033,6 +2111,11 @@ export component Tree {
           fill: true,
           gap: space.sm,
           pad_start: if has_folders && chosen != none { space.xs } else { after_arrow },
+          radius: radius.xs,
+          // Above and below the name is the place between two items.
+          when targeted { set background = color.accent_soft; set color = color.on_accent_soft },
+          on drop(from: Branch) if is_folder && is_here(from) && can_go(from.id, into: item.id) =>
+            move(from.id, into: item.id, before: none),
         ) {
           if let mark = item.icon {
             Icon(
@@ -2059,6 +2142,44 @@ test "the arrow keys open and close a folder in the direction of the writing" {
     view.press(if is_mirrored { .right } else { .left })
     expect view.find_all(.tree_item).count == 1
   }
+}
+
+component Shelves {
+  state items = [
+    TreeItem("a", "A", children: [TreeItem("a1", "A1"), TreeItem("a2", "A2")]),
+    TreeItem("b", "B", children: [TreeItem("b1", "B1")]),
+    TreeItem("c", "C"),
+  ]
+  event moved(id: string, into: string?, before: string?)
+  Tree(
+    label: "Shelves",
+    items: items,
+    open: ["a"],
+    on select(_) {},
+    on move(id, into, before) => moved(id, into, before),
+  )
+}
+
+test "an item of a tree is carried between others, and onto a folder" {
+  let view = render Shelves() at (300px, 400px)
+  let item = (name: string) => view.find(.tree_item, name)
+  let line = item("C").bounds.height
+  // Beside the names, where one item ends and the next one begins.
+  item("C").drag(by: Point(0px, line * -2.4))
+  item("C").drag(to: item("B"))
+  item("A2").drag(by: Point(0px, line * 2.4))
+  expect view.events == [.moved("c", "a", "a2"), .moved("c", "b", none), .moved("a2", none, none)]
+}
+
+test "an item of a tree is moved with the keys, but never into itself" {
+  let view = render Shelves() at (300px, 400px)
+  view.find(.tree_item, "C").focus()
+  view.press(.up, modifiers: Modifiers(alt: true))
+  view.press(.enter)
+  view.find(.tree_item, "A").focus()
+  view.press(.down, modifiers: Modifiers(alt: true))
+  view.press(.enter)
+  expect view.events == [.moved("c", none, "b")]
 }
 
 component Papers {
@@ -2160,6 +2281,47 @@ test "a table that is a list can still be sorted" {
   view.find(.button, "Name").click()
   view.find(.menu_item, "Name").click()
   expect names() == ["Lime", "Fig", "Apple"]
+}
+
+component Steps {
+  property count: int = 3
+  property selectable: bool = false
+  state names = (1..count).map(i => "Step $i")
+  event moved(name: string, before: string?)
+  Table(
+    label: "Steps",
+    rows: names,
+    key: n => n,
+    columns: [TableColumn("Name", text: n => n, order: (a, b) => a.compare(b))],
+    selectable: selectable,
+    on select(_) {},
+    on move(row, before) {
+      names.place(row, before: before, by: n => n)
+      moved(row, before)
+    },
+  )
+}
+
+test "a row of a table is carried to another place, as long as nothing sorts them" {
+  for selectable in [false, true] {
+    let view = render Steps(selectable: selectable) at (400px, 400px)
+    let row = (name: string) => view.find(.table_row, name)
+    row("Step 1").drag(to: row("Step 3"))
+    row("Step 3").focus()
+    view.press(.up, modifiers: Modifiers(alt: true))
+    view.press(.enter)
+    expect view.events == [.moved("Step 1", none), .moved("Step 3", "Step 2")]
+    view.find(.column_header, "Name").click()
+    view.find(.cell, "Step 1").drag(to: view.find(.cell, "Step 3"))
+    expect view.events.count == 2
+  }
+}
+
+test "a row of a long table is carried to another place" {
+  let view = render Steps(count: 1000) at (400px, 400px)
+  let row = (name: string) => view.find(.table_row, name)
+  row("Step 2").drag(to: row("Step 4"))
+  expect view.events == [.moved("Step 2", "Step 5")]
 }
 
 struct Bill { id: string, client: string }

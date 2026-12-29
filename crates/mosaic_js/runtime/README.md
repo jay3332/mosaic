@@ -62,6 +62,7 @@ Before the first one, a program with the part `ENTER` (it has `enter`, `exit` or
 | `double_click` | `on('dblclick', onDoubleClick)` |
 | `context_menu`, `long_press` | `on('contextmenu', onContextMenu)`, and those of the next line |
 | `pointer_…`, `drag`, gestures | `on('pointerdown', onPointerDown)`, `pointermove` `onPointerMove`, `pointerup` `onPointerUp`, `pointercancel` `onPointerCancel` |
+| `carry`, `grip` | those of `click`, `key`, `context_menu` and `pointer_…`, `on('mousedown', onMouseDown)`, `on('dragstart', onDragStart)` |
 | `hover` | `pointerover` `onPointerOver`, `pointerout` `onPointerOut` |
 | `focus`, `blur` | `focusin` `onFocusIn`, `focusout` `onFocusOut` |
 | `key`, `submit`, `focus_group`, layers, `increment`, a `click` on something that isn't a `<button>` | `keydown` `onKeyDown` |
@@ -451,7 +452,8 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `change`, `submit` | `_change`, `_submit` | the text |
 | `increment`, `decrement` | `_more`, `_less` | |
 | `wheel` | `onWheel(n0, w => …)` | the `Wheel` |
-| `drop` | `onDrop(n0, items => …)` | |
+| `drop` of files and text | `onDrop(n0, items => …)` | the `List<DropItem>` |
+| `drop` of what is carried | `takes(n0, 5, 7, (item, before) => …)` | see below |
 | `change` of a `Scroll` | `onScroll(n0, p => …)` | the `ScrollPosition` |
 | `pull` of a `Scroll` | `onPull(n0, p => …)` | the `Pull` |
 | `resize`, `appear`, `disappear` | `watchSize`, `mount`, `gone` | |
@@ -475,6 +477,21 @@ mayClaim(n0);                                      // if one of them calls `clai
 *Presses.* With a finger, a view without `long_press` that listens to `context_menu` gets that after half a second. After a drag, a long press or a claimed press there is no `click`. With the part `TURNED` positions are those in the view before it was turned or scaled.
 
 *Disabled* views and what is in them get no events. Removed nodes don't either.
+
+*Carrying.* Types are numbers, the same for the same type. A view with `carry` tells what it carries now:
+
+```js
+const carry = carries(n0, 5, 2, settle);           // Row(carry: task)
+carry(task);                                       // and in _u whenever it is another one, undefined for none
+takes(n1, 5, 7, (task, before) => …);              // on drop(task: Task, before: Row?). 0 in place of 7 without `before`
+noteItems(r0, [[5, 5, true], [5, 7, false]]);      // a `for` whose items carry something
+setGrip(n2, true, 0);                              // grip: true
+```
+
+- The third argument of `carries` and `setGrip` says that keys pick something up here: 1, or 2 if the view has the focus only for that, and then the function sets its `tabindex`. It is 0 for a view with a grip in it. `settle` is `motion.settle` of the theme.
+- A handler with a condition gets one more argument, and `takes` and `onDrop` a last one that is `true`: with `true` it only answers whether it takes that, and otherwise it does it.
+- `noteItems` comes right after `spot`, for each `for` whose block can carry what goes before or into a target of the program: the number of the type that is dropped, that of the items, and whether each item surely carries one. If it isn't sure, views that are handed over may.
+- `carry.js` says how it works. A program has the part `CARRY` if it calls one of these.
 
 ## 10. Focus, keys, text fields
 

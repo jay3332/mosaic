@@ -271,6 +271,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let inner = &self.plan.frames[each.frame];
         let field = format!("&{var}->{}", each.name);
         let table = format!("&{}_each", inner.name);
+        self.note_items(t, each, &place.parent);
         t.need(Item::Frame(id, each.frame as u32));
         let inside = self.plan.bits_in(self.views.cx, each.frame) & !self.item_bits(each);
         let body = t.aside(1, |t| {

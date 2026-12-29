@@ -8,55 +8,51 @@
 
 ## Events
 
-`click(p)`, `double_click`, `long_press`, `context_menu`, `hover(inside)`, `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)`, `drag(d)`, `wheel(w)`, `key(k)`, `key_up(k)`, `focus`, `blur`, `appear`, `resize(size)`, `drop(items)`. A `Scroll` also has `change(position)` and `pull(p)`.
+`click(p)`, `double_click`, `long_press`, `context_menu`, `hover(inside)`, `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)`, `drag(d)`, `wheel(w)`, `key(k)`, `key_up(k)`, `focus`, `blur`, `appear`, `resize(size)`, `drop(items: List<DropItem>)`.
 
-A card that opens with a click, and moves with a pointer or with Alt and an arrow key:
+Something that goes to another place, such as a card, a row or a file, needs no `drag`. One view has `carry`, another takes it with `drop`:
 
 ```mosaic
-/// Where a key moves a card, or `none` if it is for somebody else.
-func way(k: Key) -> Direction? = match k.named {
-  case left if k.modifiers.alt => .left
-  case right if k.modifiers.alt => .right
-  case _ => none
-}
+import std.ui.{CardButton}
 
-component TaskCard {
-  property title: string
-  event open()
-  event put(by: Point)
-  event shift(to: Direction)
-  state held: Point? = none
+struct Task { id: string, title: string, stage: string }
 
-  Box(
-    pad: space.md,
-    radius: radius.md,
-    background: color.surface_raised,
-    border: color.line,
-    offset_x: held?.x ?? 0px,
-    offset_y: held?.y ?? 0px,
-    z: if held == none { 0 } else { 1 },
-    on click => open(),
-    on drag(d) {
-      held = if d.phase is .started | .moved { d.offset } else { none }
-      if d.phase is .ended && d.offset.distance(Point.zero) > 10px { put(d.offset) }
-    },
-    on key(k) {
-      let to = way(k) else { return false }
-      shift(to)
-      return true
-    },
-  ) { title }
+component Lane {
+  property stage: string
+  property tasks: List<Task>
+  event open(id: string)
+  event put(task: Task, before: Task?)
+
+  Column(
+    height: .fill,
+    gap: space.sm,
+    role: .group,
+    label: stage,
+    when targeted { set background = color.accent_soft },
+    on drop(task: Task, before: Task?) => put(task, before),
+  ) {
+    for task in tasks key task.id {
+      CardButton(carry: task, when carried { set shadow = shadow.lg }, on click => open(task.id)) {
+        task.title
+      }
+    }
+  }
 }
 ```
 
+- The parent puts it there: `tasks.place(task.with(stage: "Done"), before: before, by: t => t.id)`. `before` is the item behind the place, `none` the end.
+- The mouse, fingers, Alt with Up or Down, the room between the others, scrolling at the edges and what a screen reader says all come with it. Add no keys and no `offset_x` for it. Items of a `lazy` column work too.
+- The type decides what fits, so it is always written. `on drop(task: Task)` takes it onto the view as a whole, such as a bin. `on drop(task: Task, before: Task?) if tasks.count < 3 => …` only while the condition holds, which can't use `before`.
+- `carry: if is_locked { none } else { task }` keeps one in its place. Between two items the order is that of one `for`, directly in a `Column`, `Row`, `Flow` or `Grid`.
+- `Grip(label: "Move ${task.title}")` in the item is a handle, which a finger can move at once. Without one it has to rest for half a second. Any view is a handle with `grip: true`, also a `MenuItem`. A row that isn't a button should have one.
+- In a test: `view.find(.button, "Write").drag(to: view.find(.button, "Read"))`.
 - The innermost view with `on click` gets the click. The ones around it don't.
 - `p.kind` says what pressed: `.mouse`, `.touch`, `.pen`, `.keyboard` for Enter and Space, `.assistive` for a screen reader. Ask for the kind you mean, as in `p.kind == .touch`, and let everything else be the general case.
 - A `drag` begins with the press and ends also when it was only a click, so ask how far it went. No click follows once a mouse has moved 3px, or a finger 10px. `d.x_ratio` is what a slider needs.
 - A `Drag` doesn't know which keys and which button are held. Where these mean something, use `pointer_down`, `pointer_move`, `pointer_up` and `pointer_cancel`, with a state for what is held.
 - `wheel` doesn't say where the pointer is. To zoom to it, keep the place: `on pointer_move(p) => over = p.position`.
 - Say with `if` which keys a handler is for: `on key(k) if k.is(.escape) => close()`, `on key(k) if let to = way(k), to != at => go(to)`. If the condition holds, the key is used, and the body gives no value and may `await`. If not, the next handler is asked. A view can have any number of them, and after them one without a condition. No other event has a condition: `on click => if ready { … }`.
-- A `key` handler without a condition returns `true` when it used the key. Otherwise the key goes to the view around it. Events give no answer, so the component decides by itself, as with `way`, and tells the parent with an event.
-- `on pull(p)` of a `Scroll` tells how far a finger pulls it down beyond its start, as `p.distance`, and once with `p.let_go` when the finger is lifted: `on pull(p) => if p.let_go && p.distance >= 64px { refresh() }`. A mouse can't do that, so put a button for the same beside it. Tests do it with `found.pull(150px)`.
+- A `key` handler without a condition returns `true` when it used the key. Otherwise the key goes to the view around it. Events give no answer, so the component decides by itself, and tells the parent with an event.
 - `on key_up(k)` runs once in the view whose `key` handler used the key, when it is let go, or earlier when the window or the view loses the keyboard. So it ends what `key` began: `on key_up(_) => speed = 0`. It needs an `on key` that gives `true` beside it.
 - `window.active` is true while the window has the keyboard, `window.visible` while it isn't minimized or in a tab or app in the background. Both are values as `self.width` is, also in a service. To pause: `watch window.active { if !window.active { is_paused = true } }`. To save before a phone stops the app: `watch window.visible { … }` with `storage`.
 - `k.shortcut("s")` is Command+S on Apple systems and Control+S elsewhere, `k.shortcut("z", shift: true)` the same with Shift, `k.types("p")` a letter alone. Shortcuts of the whole app belong on its outermost view. A key that is pressed in a dialog or another `Layer` stays there.

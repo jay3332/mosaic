@@ -127,6 +127,13 @@ const USES: &[Use] = {
             ..NO_USE
         },
         Use {
+            name: "carrying",
+            word: "`carry`",
+            parts: &[CARRY],
+            modules: &["carry"],
+            ..NO_USE
+        },
+        Use {
             name: "wheels and drops",
             functions: &["onWheel", "onDrop"],
             ..NO_USE
