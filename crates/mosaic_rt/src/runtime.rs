@@ -5,6 +5,7 @@
 //! scene that waits lends itself out: [`Window::now`] is the way to it for the time being.
 
 use std::cell::{RefCell, UnsafeCell};
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::ptr;
 
@@ -12,6 +13,7 @@ use mosaic_abi::Part;
 use mosaic_scene::{NodeId, Ruler, Scene};
 
 use crate::abi::{App, Frame, Surroundings};
+use crate::carry::LetGo;
 use crate::images::Images;
 use crate::nodes::{Cx, Entry, Nodes, Number, Themed};
 use crate::ops::Ops;
@@ -79,7 +81,7 @@ pub(crate) struct Runtime {
     pub images: Images,
     /// By key, the shaders of drawings that say where they stop.
     #[cfg(feature = "gpu")]
-    pub shaders: std::collections::HashMap<u64, &'static crate::abi::Shader>,
+    pub shaders: HashMap<u64, &'static crate::abi::Shader>,
     pub ops: Ops,
     /// The time of the platform's clock in ms. It stands still while the program runs.
     pub time: f64,
@@ -112,6 +114,11 @@ pub(crate) struct Runtime {
     pub has_parts: bool,
     /// Whether a slot of a node depends on the theme.
     pub has_themed: bool,
+    /// The nodes with lists whose items may be carried, by where the program counts the items.
+    pub lists: HashMap<*const u32, Number>,
+    pub last_drop: Option<LetGo>,
+    /// What was said about lists that can't have places, with the place in the source.
+    pub warned: BTreeSet<(u32, &'static str)>,
 }
 
 /// Uses the state.
@@ -144,7 +151,7 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         ruler: None,
         images: Images::default(),
         #[cfg(feature = "gpu")]
-        shaders: std::collections::HashMap::default(),
+        shaders: HashMap::default(),
         ops: Ops::default(),
         time: 0.0,
         last_frame: 0.0,
@@ -163,6 +170,9 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         zone: None,
         has_parts: false,
         has_themed: false,
+        lists: HashMap::new(),
+        last_drop: None,
+        warned: BTreeSet::new(),
     }
 }
 

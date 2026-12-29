@@ -169,6 +169,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             self.show_use(t, inner, &inside);
         }
         self.slots(t, &node.layer, &at, "0", When::Both);
+        self.carries(t, &node.layer, &at, When::Both);
         for gesture in &node.layer.gestures {
             self.show_use(t, gesture, &inside);
         }
@@ -242,6 +243,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 self.theme(t, outer, &root, When::New);
                 t.line(&format!("mos_node_layer({root}, &{style});"));
                 self.slots(t, outer, &root, &number, When::New);
+                self.carries(t, outer, &root, When::New);
                 self.listen(t, outer, &root);
                 self.appear(t, outer, &format!("&{field}->inst.frame"), 0);
             }
@@ -325,6 +327,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         if let Some(theme) = outer.theme {
             bits |= self.bits(&reads::of(program, self.plan.id, &theme.expr));
         }
+        bits |= self.carry_bits(outer);
         for gesture in &outer.gestures {
             for (_, code) in &gesture.usage.props {
                 bits |= self.bits(&reads::of(program, self.plan.id, &code.expr));
@@ -344,6 +347,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let text = t.aside(deeper, |t| {
             self.theme(t, outer, &root, When::Later);
             self.slots(t, outer, &root, &number, When::Later);
+            self.carries(t, outer, &root, When::Later);
             let place = Place {
                 parent: root.clone(),
                 end: "0".into(),
@@ -428,6 +432,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 field
             };
             self.slots(&mut body, outer, "root", &number, When::New);
+            self.carries(&mut body, outer, "root", When::New);
             let place = Place {
                 parent: "root".into(),
                 end: "0".into(),

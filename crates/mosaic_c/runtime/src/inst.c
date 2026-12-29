@@ -303,6 +303,19 @@ void mos_frame_nodes(mos_frame *f, void (*each)(mos_node node)) {
   else if (f->root) each(f->root);
 }
 
+static mos_item *counted;
+static void count_node(mos_node n) { counted->nodes++, counted->node = n; }
+
+bool mos_item_around(void *frame, mos_item *item) {
+  mos_frame *f = frame;
+  while (f && !(f->flags & MOS_FRAME_ITEM)) f = f->up;
+  if (!f) return false;
+  *item = (mos_item){f, f->up, f->pos, f->hash, 0, 0};
+  counted = item;
+  mos_frame_nodes(f, count_node);
+  return true;
+}
+
 // Turns ---------------------------------------------------------------------------------------------------------------
 
 void mos_queue(mos_frame *f) {

@@ -165,10 +165,21 @@ pub(crate) struct LayerPiece<'p> {
     pub handlers: &'p [Handler],
     pub gestures: Vec<UsePiece<'p>>,
     pub theme: Option<&'p Code>,
+    pub carry: Option<Carry<'p>>,
     /// The field that says whether it had its first layout, if someone wants to know.
     pub wait: Option<String>,
     /// The number of its [`Spot`], if it has a theme that code looks at.
     pub spot: Option<usize>,
+}
+
+/// `carry:`
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Carry<'p> {
+    pub value: &'p Code,
+    /// The number of its type, without its optional.
+    pub what: i32,
+    /// Only what is optional can be nothing.
+    pub is_optional: bool,
 }
 
 /// A view with a theme of its own, in a program whose code looks at themes.
@@ -246,6 +257,8 @@ pub(crate) struct ForPiece<'p> {
     pub frame: usize,
     /// Only the items exist that can be seen.
     pub lazy: bool,
+    /// The targets of the program whose places can be between its items: see `carry`.
+    pub places: Vec<(i32, i32, bool)>,
     pub waits: bool,
     pub line: mosaic_base::Span,
 }

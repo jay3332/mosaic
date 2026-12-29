@@ -106,6 +106,14 @@ MOS_INLINE void mos_frame_drop(mos_frame *f) {
 // The node that follows the view at `pos` of a frame, to put new nodes before; 0 is the end.
 mos_node mos_node_after(mos_frame *f, uint32_t pos);
 mos_node mos_node_first(mos_frame *f); // or 0
+// The innermost item of a `for` that a frame is in, for the library. False if there is none.
+typedef struct mos_item {
+  void *frame, *list; // the item, and the frame that has the `for`
+  uint32_t pos, hash; // of the `for` in that one, and of the key
+  uint32_t nodes;     // how many outermost nodes there are
+  mos_node node;      // the last of them
+} mos_item;
+bool mos_item_around(void *frame, mos_item *item);
 void mos_frame_nodes(mos_frame *f, void (*each)(mos_node node)); // calls `each` with every outermost node; `f` may be null
 // For a node with `on appear`: calls `call(cx, NULL)` after its first layout. `pos` is the position of the node in the frame `at`; for a handler at the
 // use of a component, `at` is its instance and `pos` is 0. A node in a branch can be gone before that, so it has a cell `wait` in `at`, null at first.

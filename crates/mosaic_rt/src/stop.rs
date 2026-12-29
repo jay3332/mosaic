@@ -3,7 +3,7 @@
 use std::ffi::c_char;
 use std::fmt::Write;
 
-use crate::abi::c_text;
+use crate::abi::{App, c_text};
 
 /// The exit code of a program that had to stop: "internal software error" in `sysexits.h`.
 #[cfg(not(target_family = "wasm"))]
@@ -97,7 +97,17 @@ pub(crate) fn warn(code: &str, message: &str) {
     say(&format!("{code}: {message}"));
 }
 
-/// The same, but only on the main thread. A program in a terminal has it for itself: the line is there when it ends.
+/// The same about a place in the source.
+pub(crate) fn warn_at(code: &str, message: &str, app: &App, at: u32) {
+    let file = (!app.files.is_null()).then(|| {
+        // SAFETY: the list has every file that a place names.
+        unsafe { c_text(*app.files.add((at >> 20) as usize)) }
+    });
+    let at = place(file.unwrap_or_default(), at & 0xF_FFFF);
+    say(&format!("{code}: {message}{at}"));
+}
+
+/// The same as [`warn`], but only on the main thread. A program in a terminal has it for itself: the line is there when it ends.
 pub(crate) fn warn_here(code: &str, message: &str) {
     if crate::front::is_terminal() {
         crate::front::print(&format!("{code}: {message}"));
