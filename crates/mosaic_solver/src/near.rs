@@ -437,6 +437,20 @@ mod tests {
         assert_eq!(solver.facts_read() - read, 1000);
     }
 
+    /// A part that occurs in many places is looked at once: written out, this formula has a million.
+    #[test]
+    fn shared_parts_are_read_once() {
+        let mut solver = Solver::new();
+        let mut formula = solver.real("x").ge(1);
+        for _ in 0..20 {
+            let flag = Formula::from(solver.boolean(""));
+            formula = (&formula & flag).iff(formula);
+        }
+        let mut seen = 0;
+        each_var(&formula, &mut |_| seen += 1);
+        assert!((21..100).contains(&seen), "{seen}");
+    }
+
     #[test]
     fn facts_of_a_scope_end_with_it() {
         let mut solver = Solver::new();
