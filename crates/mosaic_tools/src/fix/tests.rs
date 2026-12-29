@@ -138,6 +138,27 @@ fn nothing_to_do() {
 }
 
 #[test]
+fn fixes_of_warnings_wait_for_errors() {
+    let text = "import std.csv\n\nconst wrong: int = \"a\"\n";
+    let (fixes, after) = fix_text(text, false);
+    assert_eq!((fixes.applied.len(), fixes.waiting), (0, 1));
+    assert_eq!(after, text);
+    let folder = TestFolder::package(text);
+    let workspace = Workspace::open(folder.path()).unwrap();
+    let report = FixReport {
+        fixes,
+        rest: workspace.report(View::default()),
+        limit: 50,
+    };
+    let said = report.text(Style::default());
+    assert!(said.contains("1 fix waits for the errors"), "{said}");
+    assert_eq!(report.json().get("waiting"), Some(&1usize.into()));
+
+    let (fixes, _) = fix_text("import std.csv\n\nconst right: int = 1\n", false);
+    assert_eq!((fixes.applied.len(), fixes.waiting), (1, 0));
+}
+
+#[test]
 fn likely_fixes_only_when_asked_for() {
     let text = "const answer = 1\nconst b = answr\n";
     let folder = TestFolder::package(text);

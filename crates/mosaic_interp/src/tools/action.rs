@@ -195,6 +195,11 @@ impl Action {
                 };
                 let by = by.plain().and_then(|text| distance(text, verb == "scroll"));
                 let by = by.ok_or_else(|| needs(&example))?;
+                if verb == "scroll" && target.is_empty() {
+                    return Err(needs(
+                        "a view in what scrolls: `scroll heading \"News\" 300`. `mosaic tree` names one",
+                    ));
+                }
                 let target = Target::of(target, verb)?;
                 match verb.as_str() {
                     "drag" => Self::Drag(target, by),
@@ -757,6 +762,7 @@ mod tests {
         assert!(wrong("tap button").contains("There are: click, double_click"));
         assert!(wrong("click Save").contains("A text needs quotes"));
         assert!(wrong("click").contains("needs a view"));
+        assert!(wrong("scroll 300").contains("a view in what scrolls"));
         assert!(wrong("press entr").contains("enter, tab"));
         assert!(wrong("press hyper+a").contains("shift, control, alt, meta"));
         assert!(wrong("wait 3").contains("`wait 1s`"));

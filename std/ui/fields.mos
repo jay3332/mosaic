@@ -797,6 +797,8 @@ export component Slider<T: Steppable> {
   computed most = high.as_float()
   computed pace = step.as_float()
   computed part = 1x * ((value.as_float() - least) / max(most - least, 0.000001)).clamp(0.0, 1.0)
+  /// Round, and never lower than the line of a terminal.
+  computed thumb_height = max(control.thumb, 16px)
 
   /// Goes to the nearest value that is possible.
   func put(v: float) {
@@ -880,7 +882,7 @@ export component Slider<T: Steppable> {
         radius: Corners(top_start: radius.xl, bottom_start: radius.xl),
         background: color.accent,
       )
-      Box(width: control.thumb, height: 18px, align: .center) {
+      Box(width: control.thumb, height: thumb_height, align: .center) {
         // The two parts of the track meet under the thumb.
         Row {
           Box(fill: true, height: 4px, background: color.accent)
@@ -888,7 +890,7 @@ export component Slider<T: Steppable> {
         }
         Box(
           width: control.thumb,
-          height: 18px,
+          height: thumb_height,
           radius: radius.full,
           // A ring would reach into the lines beside this one in a terminal.
           background: if by_key && !look.ruled { color.focus } else { color.on_accent },
@@ -899,8 +901,13 @@ export component Slider<T: Steppable> {
           when hovered && !disabled { set border = Border(color.accent_strong, 2px) },
         )
         if by_key && look.ruled {
-          // 26px wide, with a line of nearly 2px. What is made larger with `scale` takes no more room, so it stays in its place.
-          Box(size: 14px, radius: radius.full, border: Border(color.focus, 1px), scale: 13.0 / 7.0)
+          // 4px outside of the thumb, with a line of nearly 2px. What is made larger with `scale` takes no more room, so it stays in its place.
+          Box(
+            size: control.thumb * 7 / 9,
+            radius: radius.full,
+            border: Border(color.focus, 1px),
+            scale: 13.0 / 7.0,
+          )
         }
       }
       Box(
@@ -939,6 +946,11 @@ export component NumberField {
   state draft: string? = none
   state typing = false
 
+  /// How wide a digit is: 9px.
+  computed digit = font.small.size * 9 / 14
+  /// However narrow the place is, the number can be read.
+  computed least = max(digit * "$value".count + 2px, 24px)
+
   func read() -> int? = int.parse((draft ?? "$value").replace(" ", with: ""))
   func put(number: int) {
     if number != value { change(number) }
@@ -964,6 +976,8 @@ export component NumberField {
     error: error,
     named: true,
     width: if hide_label { .auto } else { .fill },
+    // What stands beside it in a `Flow` goes to the next line before the number has no room.
+    min_width: if hide_label { .auto } else { space.md + space.xs + least + 2 * control.small + 3px },
     on label_click => focus.to("input"),
   ) {
     Column(
@@ -985,8 +999,7 @@ export component NumberField {
       },
     ) {
       NumberParts(
-        // A digit is 9px wide.
-        wish: space.md + space.xs + 9px * max(max("$low".count, "$high".count), 2) + 2px,
+        wish: space.md + space.xs + digit * max(max("$low".count, "$high".count), 2) + 2px,
         height: 100%,
       ) {
         Row(height: 100%, pad_start: space.md, pad_end: space.xs, on pointer_down => focus.to("input")) {
@@ -1006,8 +1019,7 @@ export component NumberField {
             selection_color: color.selection,
             focus_ring: .clear,
             fill: true,
-            // However narrow the place is, the number can be read.
-            min_width: max(9px * "$value".count + 2px, 24px),
+            min_width: least,
             on change(text) {
               draft = text
               if let number = read() {
@@ -1053,7 +1065,9 @@ export component NumberField {
 /// AmountField("Weight", value: bind weight, digits: 1) { "kg" }
 /// ```
 ///
-/// Sums of money are exact in whole cents: `value: float(cents) / 100.0, on change(it) => cents = ((it ?? 0.0) * 100.0).round()`.
+/// Sums of money are exact in whole cents: `value: float(cents) / 100.0, on change(it) => cents = ((it ?? 0.0) * 100.0).round()`. As an `int`
+/// they need a `high` of no more than 21 million, because `round` stops for more. For an `int64` it is
+/// `cents = int64.from(((it ?? 0.0) * 100.0).rounded(to: 0)) ?? 0`.
 export component AmountField {
   /// What it is the amount of, above the field.
   property label: Words
@@ -1525,4 +1539,14 @@ test "the unit in a field for searching stays where it is when something is type
   let empty = render TextField(label: "Paints", value: "", input: .search) { Text("kg", id: "unit") }
   let full = render TextField(label: "Paints", value: "blue", input: .search) { Text("kg", id: "unit") }
   expect full.by_id("unit").bounds.x == empty.by_id("unit").bounds.x
+}
+
+test "beside a NumberField in a Flow, a button goes to the next line before the number has no room" {
+  let view = render Flow(gap: space.md) {
+    NumberField(label: "People", value: 3, on change {})
+    Button("Uncheck all", on click {})
+  }
+  view.resize(width: 200px, height: 400px)
+  let field = view.find(.stepper, "People")
+  expect view.find(.button, "Uncheck all").bounds.y > field.bounds.y + field.bounds.height
 }

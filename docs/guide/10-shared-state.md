@@ -126,7 +126,7 @@ export component App {
 
 ![A field and a button, and below it the books that were there the last time](library-kept.png)
 
-- `storage.save` keeps any plain value, and `storage.load` gives it back. The first time there is none, and `?? []` says what to take then.
+- `storage.save` keeps any plain value, and `storage.load` gives it back. The first time there is none, and `?? []` says what to take then. The keys of a map have to be strings, integers or enums without payloads. Keep a map with other keys as `map.entries`, a list of pairs, and make it a map again with `Map.from(pairs)`.
 - What is kept outlives your program as it is today. If you give `Book` a new field, give the field a default, or the books from before don't fit any more. `load` gives `none` for what doesn't fit and prints why, and the next `save` keeps the old text under `"books.old"`.
 - `storage.set` and `storage.get` do the same with a text as it is. The text of a value is JSON, as `json.encode` writes it.
 - `watch books { … }` runs each time after `books` has changed. No matter which function changed it: it is kept.

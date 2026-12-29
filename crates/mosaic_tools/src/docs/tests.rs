@@ -1018,6 +1018,20 @@ fn nothing_is_an_answer_that_helps() {
     assert_eq!(failure.hints.len(), 1);
 }
 
+#[test]
+fn sounds_are_not_there_yet() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    for question in ["play a sound", "audio", "Music"] {
+        let failure = library.answer(question).unwrap_err();
+        assert!(
+            failure.message.contains("sounds"),
+            "{question}: {failure:?}"
+        );
+        assert!(failure.hints[0].contains("mosaic docs extern"));
+    }
+}
+
 /// An example with the same name that means something else is worse than none.
 #[test]
 fn examples_mean_what_was_asked_for() {

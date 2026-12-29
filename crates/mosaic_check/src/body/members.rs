@@ -95,6 +95,8 @@ pub(super) enum Object<'a> {
     SelfValue,
 }
 
+/// For whoever gives a name to what is saved.
+const SAVE_AS: &str = "`files.save_as(\"notes.txt\", text.to_bytes())` lets a person choose where it is saved, and `files.write(path, text)` writes into the folder of the app";
 /// For whoever looks for a function that sets it.
 const TITLE: &str =
     "a component says the title of its window with `page(title: …)`, and it follows the state";
@@ -452,6 +454,11 @@ impl<'a> Body<'_, 'a> {
                 let is_title = matches!(word, "set_title" | "setTitle" | "title" | "name");
                 if service == "window" && is_title {
                     diagnostic = diagnostic.note(TITLE);
+                } else if (service.as_str(), word) == ("files", "save")
+                    && self.is_given_a_name(name.span)
+                {
+                    // `files.save(text, name: "notes.txt")`: what is written into a path has no name.
+                    diagnostic = diagnostic.note(SAVE_AS);
                 } else if let Some(better) = better.or_else(|| similar(word, names.iter().copied()))
                 {
                     diagnostic = diagnostic.fix(
@@ -470,6 +477,13 @@ impl<'a> Body<'_, 'a> {
                 Target::Error
             }
         }
+    }
+
+    /// Whether the call behind the name of a function has an argument `name: …` on the same line.
+    fn is_given_a_name(&self, function: Span) -> bool {
+        let text = &self.c.project.sources.file(function.file).text;
+        let line = text[function.end as usize..].lines().next();
+        line.is_some_and(|line| line.starts_with('(') && line.contains("name: "))
     }
 
     /// `window.width`, `window.height`, `window.visible` and `window.active`, where `window` has no other meaning than the service.

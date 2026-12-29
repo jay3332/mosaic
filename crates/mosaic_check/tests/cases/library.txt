@@ -136,8 +136,10 @@ func i<T: Codable>(x: T) -> string = json.encode(x)
 func j(m: Map<int, float>) -> string = i(m)
 >> generic.bound 6:45 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Map<float, int>` doesn't have it
 >>   note: the keys of a map in JSON are strings, integers or enums without payloads
+>>   note: a list of pairs can have any keys: `map.entries` is one, and `Map.from(pairs)` makes a map of it again
 >> generic.bound 7:47 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `List<Map<E, int>>` doesn't have it
 >>   note: the keys of a map in JSON are strings, integers or enums without payloads
+>>   note: a list of pairs can have any keys: `map.entries` is one, and `Map.from(pairs)` makes a map of it again
 >> generic.bound 8:74 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Map<K, V>` doesn't have it
 >>   note: the keys of a map in JSON are strings, integers or enums without payloads
 >>   note: `K` can be another type; a function for one kind of key works, as for `Map<string, V>`
@@ -149,6 +151,7 @@ func j(m: Map<int, float>) -> string = i(m)
 >>   note: `K` can be another type; a function for one kind of key works, as for `Map<string, int>`
 >> generic.bound 11:51 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Open<(int, int), int>` doesn't have it
 >>   note: the keys of a map in JSON are strings, integers or enums without payloads
+>>   note: a list of pairs can have any keys: `map.entries` is one, and `Map.from(pairs)` makes a map of it again
 
 ## json without a type
 import json
@@ -158,6 +161,29 @@ func load(text: string) -> int {
 }
 >> type.unknown 3:20 `decode`: nothing in this call says what `T` is
 >>   note: a value with a type for `T` does, or a type for the result: `let x: … = …`
+
+## large sums as whole numbers
+func a(price: float) -> int64 = price * 100.0
+func b(price: float) -> int64 = int64(price)
+func c(price: float) -> int64? = price
+>> type.mismatch 1:33 `price * 100.0`: this is a `float`, and an `int64` is expected
+>>   note: `int64.from((price * 100.0).rounded(to: 0))` gives an `int64?`, which is `none` for a number that doesn't fit
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
+>> type.conversion 2:33 `int64`: a `float` can't always become an `int64` without losing something
+>>   note: `int64.from(price.rounded(to: 0))` gives an `int64?`, which is `none` for a number that doesn't fit
+>>   note: `if let n = …` or `let n = … else { … }` says what happens without one
+>> type.mismatch 3:34 `price`: this is a `float`, and an `int64?` is expected
+>>   note: `int64.from(price.rounded(to: 0))` gives an `int64?`, which is `none` for a number that doesn't fit
+>>   fix (likely): use `none` for a number that doesn't fit: 3:34 `price` -> `int64.from(price.rounded(to: 0))`
+
+## a day where a moment is expected
+import std.time.{Date, Instant}
+func a(day: Date) -> Instant = day
+func b() -> Instant = Date(2026, 5, 13)
+>> type.mismatch 2:32 `day`: this is a `Date`, and an `Instant` is expected
+>>   fix (likely): take the midnight at its start, in UTC: 2:32 `day` -> `day.start()`
+>> type.mismatch 3:23 `Date(2026, 5, 13)`: this is a `Date`, and an `Instant` is expected
+>>   fix (likely): take the midnight at its start, in UTC: 3:23 `Date(2026, 5, 13)` -> `(Date(2026, 5, 13)).start()`
 
 ## numbers
 func a(x: float) -> float = x.sqrt() + float.pi

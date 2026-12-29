@@ -22,6 +22,23 @@ pub(super) const ASK_FIRST: &str =
 /// The fix for a division that has lost its rest.
 const DIVIDE: &str = "divide with a fraction";
 
+/// Whether an expression is `a ?? b`, and not only something with one inside of parentheses or a text.
+fn has_other_value(text: &str) -> bool {
+    let (mut depth, mut is_text, mut before) = (0, false, ' ');
+    for c in text.chars() {
+        match c {
+            '"' if before != '\\' => is_text = !is_text,
+            _ if is_text => {}
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            '?' if before == '?' && depth == 0 => return true,
+            _ => {}
+        }
+        before = c;
+    }
+    false
+}
+
 impl<'a> Body<'_, 'a> {
     /// Whether two types only differ because a name in them was reported to be there twice, so that they are the same for
     /// whoever wrote it.
@@ -366,7 +383,14 @@ impl<'a> Body<'_, 'a> {
             span,
             format!("this is a `{from}`, which can be `none`, and a `{wanted}` is expected"),
         )
-        .note("`??` gives another value in that case, and `if let x = …` runs code only if there is one")
+        .note(match has_other_value(self.c.text(span)) {
+            // `list.get(i) ?? 0`, where the list has values that can be `none` themselves.
+            true => format!(
+                "what this `??` gives can be `none`, too, and a second one replaces that: `({}) ?? …`",
+                self.shorten(span)
+            ),
+            false => "`??` gives another value in that case, and `if let x = …` runs code only if there is one".into(),
+        })
     }
 
     /// How a number becomes one of an integer type that may not hold it, as an expression whose value can be `none`.
@@ -378,6 +402,8 @@ impl<'a> Body<'_, 'a> {
         let object = self.as_object(span);
         let name = to.name();
         match self.c.kind(from) {
+            // `from` alone is `none` for each number with a fraction.
+            Ty::Float if to == IntTy::I64 => Some(format!("{name}.from({object}.rounded(to: 0))")),
             Ty::Float | Ty::Float32 if matches!(to, IntTy::I32 | IntTy::I64) => {
                 Some(format!("{name}.from({text})"))
             }
@@ -662,6 +688,13 @@ impl<'a> Body<'_, 'a> {
             {
                 diagnostic.note(self.how_to_read(base, span))
             }
+            // `TestClock(at: Date(2026, 5, 13))`
+            (Ty::Struct(..), _) if self.is_moment(target) && self.is_date(base) => replace(
+                diagnostic,
+                FixStatus::Likely,
+                "take the midnight at its start, in UTC".into(),
+                format!("{object}.start()"),
+            ),
             (Ty::Str, Ty::List(item)) if item == TypeTable::UINT8 => replace(
                 diagnostic,
                 FixStatus::Likely,

@@ -531,3 +531,4 @@ const c = asset.value<Map<image, int>>("dishes.json")
 >>   note: it holds a `() -> int`
 >> generic.bound 5:17 `value<Map<image, int>>("dishes.json")`: a `Map<image, int>` can't be read from a file, because it isn't `Codable`
 >>   note: the keys of a map in JSON are strings, integers or enums without payloads
+>>   note: a list of pairs can have any keys: `map.entries` is one, and `Map.from(pairs)` makes a map of it again
