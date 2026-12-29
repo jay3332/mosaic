@@ -337,3 +337,16 @@ fn a_key_that_nobody_has_any_more() {
     assert!(stage.press_key(save()));
     assert!(!stage.log().iter().any(|line| line == "d shortcut"));
 }
+
+/// The library hands `command` on also where it is `none`.
+#[test]
+fn a_tree_says_who_has_a_command() {
+    let maybe = hears(many(), &[EventId::Click]).slot(PropId::CommandKeys, 0);
+    let mut stage = Stage::new(column().with([maybe, many()]));
+    stage.check();
+    let (maybe, list) = (stage.node("b"), stage.node("c"));
+    let says = |stage: &Stage, node| stage.scene.dump(node).contains("shortcut");
+    assert!(!says(&stage, maybe) && says(&stage, list));
+    stage.set(maybe, 0, Value::Str("Mod+S".into()));
+    assert!(says(&stage, maybe));
+}

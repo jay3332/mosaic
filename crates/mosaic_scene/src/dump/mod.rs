@@ -165,7 +165,11 @@ impl Scene {
             events: {
                 let events = EventId::ALL.iter().copied();
                 let events = events.filter(|&event| node.listens(event));
-                events.filter(|event| !QUIET.contains(event)).collect()
+                let events = events.filter(|event| !QUIET.contains(event));
+                // Every button of the library hears the keys of its command, also without one.
+                let is_none =
+                    |event: &EventId| *event == EventId::Shortcut && self.lacks_command(ix);
+                events.filter(|event| !is_none(event)).collect()
             },
         }
     }

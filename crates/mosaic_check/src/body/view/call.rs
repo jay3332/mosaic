@@ -479,6 +479,12 @@ impl<'a> Body<'_, 'a> {
             }
         }
         let mut values = vec![None; call.sig.cells.len()];
+        // The default of a slot can come from a `command`. Without one, there is nothing in it.
+        for prop in self.taken_from_command(call) {
+            if call.types[prop] == TypeTable::VIEW && !call.own.iter().any(|v| v.prop == prop) {
+                values[prop] = Some(self.empty_slot(call.given.name));
+            }
+        }
         if let Some((at, value)) = slot {
             values[at] = Some(Code::constant(value));
         }
@@ -613,7 +619,7 @@ impl<'a> Body<'_, 'a> {
             .enumerate()
             .filter(|(i, p)| {
                 !self.c.has_error(p.ty)
-                    && (!p.has_default || of_command.contains(i))
+                    && (!p.has_default || p.ty != TypeTable::VIEW && of_command.contains(i))
                     && !call.own.iter().any(|v| v.prop == *i)
                     && !(p.name == children && (has_children || call.given.children.is_some()))
             })

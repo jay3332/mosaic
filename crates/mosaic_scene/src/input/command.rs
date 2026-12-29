@@ -178,6 +178,17 @@ impl Scene {
         self.keys_of_command(ix).is_some()
     }
 
+    /// Whether a view has the argument `command`, which is `none` now.
+    pub(crate) fn lacks_command(&self, ix: u32) -> bool {
+        let mut is_none = false;
+        self.each_value(ix, Group::Meaning, |prop, value| {
+            if prop == PropId::CommandKeys {
+                is_none = *value == Value::Unset;
+            }
+        });
+        is_none
+    }
+
     /// The keys of the `command` of a view, if it has one.
     fn keys_of_command(&self, ix: u32) -> Option<Str> {
         let mut keys = None;

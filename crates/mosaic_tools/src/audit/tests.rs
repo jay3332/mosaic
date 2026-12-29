@@ -146,7 +146,7 @@ fn letters_of_commands_are_asked_about() {
         let workspace = open(&main);
         outcome(&audit(&workspace, "", false).unwrap(), "2.1.4")
     };
-    assert_eq!(asked("Text(add.title)"), Outcome::Absent);
+    assert_eq!(asked("Text(add.title)"), Outcome::Held);
     assert_eq!(asked("Button(command: add)"), Outcome::Open);
     assert_eq!(asked("Column(commands: [add]) { \"a\" }"), Outcome::Open);
 }

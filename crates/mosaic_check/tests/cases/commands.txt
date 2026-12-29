@@ -63,8 +63,6 @@ component Main {
     MenuItem(command: add)
   }
 }
->> component.missing_property 4:5 `Button`: `Button` also needs `children: View`
->>   buttons.mos `children`: declared here
 >> event.unhandled 4:5 `Button`: nothing here handles the event `click` of `Button`
 >>   buttons.mos `click`: declared here
 >>   fix (likely): handle it: 4:12 `` -> `on click { }`

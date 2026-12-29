@@ -1,7 +1,7 @@
 # Commands that hear their keys
 
 Status: working
-Updated: 2026-12-29 18:03 UTC
+Updated: 2026-12-29 20:29 UTC
 Paths: `docs/design/typing.md` (section 6), `std/core/commands.mos`, `std/ui/{views,buttons,overlays}.mos`, `crates/mosaic_abi`, `crates/mosaic_check`, `crates/mosaic_ir`, `crates/mosaic_scene` (`input`, `access`, `dump`), `crates/mosaic_interp`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_js`, `crates/mosaic_prove`, `crates/mosaic_fuzz`, and the specification
 
 Step 2b of `typing.md`: `command: c` and `commands: list` as arguments of every view. It stands on `local/both-next`. `MOS_INTERFACE` is 36.
@@ -50,6 +50,8 @@ A constant `none` leaves nothing of this behind. Without such a handler, the sce
 - *The fixes of `command.run` and `command.unheard`* are only proposed. A certain one must leave the program as it is (`tests/certain.rs`), and these give it keys.
 - *What was set since the last frame* counts for `disabled` and `inert`, also through a `when` of a style (`value_now` in `restyle.rs`), for clicks as well as keys. Before, such a rule only counted after the next frame.
 - *The number of the C interface* is 36 in `mosaic.h` and in `mosaic_rt/src/abi.rs`. Both have to say the same, or no native program starts.
+- *A button without words and without a command* is as before: nothing stands in it, and `label` can name it. Only `icon` and `label` of an `IconButton` and `text` of a `MenuItem` have to be there without a command.
+- *Trees* say `shortcut` for a view with `commands`, or with a `command` that isn't `none`.
 - *New messages*: `command.run`, `command.unheard`, `shortcut.twice`, `shortcut.browser`, and the problem `Shortcut` of the scene for two views with the same keys of which only the place in the tree says which one counts. That one compares the commands, which the interpreter tells the scene, and not their labels.
 
 ## Done

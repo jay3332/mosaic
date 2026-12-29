@@ -56,7 +56,7 @@ export const isUsed = (e, el) => {
   return key > 4 && key < 15 && (apple ? !ctrl : !alt && !meta);
 };
 /** Whether keys get to the commands of an element, wherever the focus is. */
-const isOpen = n => {
+const isHeard = n => {
   // What a `layout` doesn't show is only invisible.
   if (!n._hears || !isHere(n) || !n.checkVisibility({ visibilityProperty: true })) return false;
   if (isBehind(n)) return false;                                                                                      //?LAYER
@@ -74,7 +74,7 @@ export const heardNow = () => {
   const around = [], place = n => around.findIndex(at => at.contains(n));
   for (; from; from = from.parentNode) around.push(from);
   return Array.from(document.querySelectorAll('[data-keys]')).filter(n => {
-    if (!isOpen(n)) return false;
+    if (!isHeard(n)) return false;
     const owner = nearest(outOf(n), at => at.matches?.(FOCUSABLE));
     return !owner || owner.contains(el);
   }).map(n => [place(n), n]).sort((a, b) => a[0] - b[0]).map(([, n]) => n);
@@ -91,7 +91,7 @@ export const onCommandKey = e => {
     e.preventDefault();
     commit(owner);
     // Without the field, nothing says any longer which ones are near.
-    views = isHere(el) && document.activeElement === el ? heardNow() : views.filter(isOpen);
+    views = isHere(el) && document.activeElement === el ? heardNow() : views.filter(isHeard);
   }
   if (views.some(n => isHere(n) && turn(n._hears, key))) e.preventDefault();
 };
