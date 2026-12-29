@@ -229,6 +229,7 @@ export enum Cover {
 
 /// A lamp besides the one of the environment. Of what things accept it has `at`, `animate`, `enter`, `exit` and `id`.
 export component Light {
+  /// How it shines.
   property kind: LightKind = .sun
   /// Where it shines to, from `at`. Straight down if both are the same place.
   property look_at: float3 = .zero
