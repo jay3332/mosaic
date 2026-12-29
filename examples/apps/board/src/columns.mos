@@ -5,42 +5,9 @@ import model.{Area, Stage, Task, board}
 
 const column_width = 288px
 const gap = 16px
-/// How far a press has to move before it carries the card.
-const slack = 6px
-
-/// A card on its way, and where it would land.
-struct Trip {
-  id: string
-  offset: Point
-  stage: Stage
-  at: int
-}
 
 /// The day it is where the person is.
 context today: Date
-
-/// Where Alt with an arrow key sends the card that has the focus.
-func way(k: Key) -> Direction? {
-  if !k.modifiers.alt { return none }
-  return match k.named {
-    case left => .left
-    case right => .right
-    case up => .up
-    case down => .down
-    case _ => none
-  }
-}
-
-/// The place that a card has when its middle is `middle` below the top of a column with cards
-/// of these heights.
-func landing(heights: List<px>, middle: px, space: px) -> int {
-  var top = 0px
-  for (i, height) in heights.enumerated() {
-    if middle < top + height / 2.0 { return i }
-    top += height + space
-  }
-  return heights.count
-}
 
 export component Columns {
   consume board
@@ -48,65 +15,18 @@ export component Columns {
   consume clock
 
   state query = ""
-  state trip: Trip? = none
-  state heights: Map<string, px> = [:]
   state open: string? = none
   state adding: Stage? = none
-  state said = ""
 
   computed found = board.tasks.filter(t => t.matches(query))
   computed wide = self.width >= 600px
 
   func cards(stage: Stage) -> List<Task> = found.filter(t => t.stage == stage)
 
-  func carry(task: Task, d: Drag) {
-    let far = d.offset.distance(Point.zero) > slack
-    match d.phase {
-      case started {}
-      case moved if far || trip != none {
-        let steps = (d.offset.x / (column_width + gap)).round()
-        let stage = task.stage.shifted(steps)
-        let others = cards(stage).filter(t => t.id != task.id)
-        var top = 0px
-        for other in cards(task.stage) {
-          if other.id == task.id { break }
-          top += (heights[other.id] ?? 0px) + space.sm
-        }
-        let middle = top + d.offset.y + (heights[task.id] ?? 0px) / 2.0
-        trip = Trip(
-          id: task.id,
-          offset: d.offset,
-          stage: stage,
-          at: landing(others.map(t => heights[t.id] ?? 0px), middle, space.sm),
-        )
-      }
-      case moved {}
-      case ended {
-        if let t = trip { move(task, t.stage, t.at) }
-        trip = none
-      }
-      case cancelled => trip = none
-    }
-  }
-
-  func move(task: Task, stage: Stage, at: int) {
-    let old = cards(task.stage).find_index(t => t.id == task.id)
-    if stage == task.stage && old == at { return }
-    board.place(task.id, stage, at)
-    said = "${task.title}: ${stage.title}, place ${at + 1}"
+  func put(task: Task, stage: Stage, before: Task?) {
+    board.place(task, stage, before)
     if stage != task.stage {
       toasts.show("Moved to ${stage.title}", action: "Undo", run: () => board.undo())
-    }
-  }
-
-  /// One place up or down, or to the top of the next column.
-  func shift(task: Task, to: Direction) {
-    let at = cards(task.stage).find_index(t => t.id == task.id) ?? 0
-    match to {
-      case left => move(task, task.stage.shifted(-1), 0)
-      case right => move(task, task.stage.shifted(1), 0)
-      case up => move(task, task.stage, max(at - 1, 0))
-      case down => move(task, task.stage, at + 1)
     }
   }
 
@@ -131,13 +51,10 @@ export component Columns {
             StageColumn(
               stage: stage,
               tasks: cards(stage),
-              trip: trip,
               searching: !query.trim().is_empty,
               adding: adding == stage,
               on open(id) => open = id,
-              on carry(task, d) => carry(task, d),
-              on shift(task, to) => shift(task, to),
-              on measured(id, height) => heights[id] = height,
+              on put(task, before) => put(task, stage, before),
               on add => adding = stage,
               on added(title) {
                 board.add(title, stage)
@@ -149,7 +66,6 @@ export component Columns {
         }
       }
     }
-    Text(said, role: .status, live: .polite, height: 0px, clip: true)
     if let id = open, let task = board.find(id) {
       Details(
         task: task,
@@ -168,36 +84,31 @@ export component Columns {
 component StageColumn {
   property stage: Stage
   property tasks: List<Task>
-  property trip: Trip?
   property searching: bool
   property adding: bool
   event open(id: string)
-  event carry(task: Task, d: Drag)
-  event shift(task: Task, to: Direction)
-  event measured(id: string, height: px)
+  event put(task: Task, before: Task?)
   event add()
   event added(title: string)
   event cancel()
 
-  /// The cards that stay in their place while one is carried.
-  computed resting = tasks.filter(t => t.id != trip?.id)
-  computed goal: int? = if let t = trip, t.stage == stage { t.at } else { none }
   computed full: bool = if let most = stage.limit { tasks.count > most } else { false }
 
   Column(
     width: column_width,
-    // `z` counts among the children of one view, so the column has to rise with its card, or the
-    // card would go below the columns after it.
-    z: if tasks.any(t => t.id == trip?.id) { 1 } else { 0 },
-    gap: space.sm,
-    pad: space.sm,
+    // A card can be let go below the others too.
+    height: .fill,
+    gap: space.xs,
+    pad_y: space.sm,
     radius: radius.lg,
-    background: if goal != none { color.accent_soft } else { color.surface_sunken },
+    background: color.surface_sunken,
     animate: motion.quick,
     role: .group,
     label: "${stage.title}, ${tasks.count.of("card", "cards")}",
+    when targeted { set background = color.accent_soft },
+    on drop(task: Task, before: Task?) => put(task, before),
   ) {
-    Row(gap: space.sm, height: control.height, pad_start: space.sm) {
+    Row(gap: space.sm, height: control.height, pad_start: space.lg, pad_end: space.sm) {
       Heading(stage.title, level: 2, font: font.label)
       Text(
         if let most = stage.limit { "${tasks.count} of $most" } else { "${tasks.count}" },
@@ -207,33 +118,21 @@ component StageColumn {
       Spacer()
       IconButton(use Small, icon: .plus, label: "New card in ${stage.title}", on click => add())
     }
-    for task in tasks key task.id {
-      if goal == resting.find_index(t => t.id == task.id) && trip?.id != task.id { Landing() }
-      TaskCard(
-        task: task,
-        offset: if let t = trip, t.id == task.id { t.offset } else { none },
-        on open => open(task.id),
-        on carry(d) => carry(task, d),
-        on shift(to) => shift(task, to),
-        on measured(height) => measured(task.id, height),
-      )
+    Scroll(fill: true) {
+      Column(gap: space.sm, pad_x: space.sm, pad_y: space.xs) {
+        for task in tasks key task.id { TaskCard(task: task, on open => open(task.id)) }
+        if tasks.is_empty && !adding {
+          Text(
+            if searching { "No card here fits." } else { "Nothing here. Drag a card, or add one." },
+            font: font.small,
+            color: color.text_muted,
+            pad: space.md,
+          )
+        }
+        if adding { NewCard(on added, on cancel) }
+      }
     }
-    if goal == resting.count { Landing() }
-    if tasks.is_empty && goal == none && !adding {
-      Text(
-        if searching { "No card here fits." } else { "Nothing here. Drag a card, or add one." },
-        font: font.small,
-        color: color.text_muted,
-        pad: space.md,
-      )
-    }
-    if adding { NewCard(on added, on cancel) }
   }
-}
-
-/// Where the card would land.
-component Landing {
-  Box(height: 4px, radius: radius.full, background: color.accent, enter: .fade)
 }
 
 component NewCard {
@@ -269,37 +168,16 @@ component NewCard {
 
 component TaskCard {
   property task: Task
-  /// How far it was carried, or `none` while it rests.
-  property offset: Point?
   event open()
-  event carry(d: Drag)
-  event shift(to: Direction)
-  event measured(height: px)
   consume today
 
-  computed held = offset != none
   computed late: bool = if let day = task.due { task.stage != .done && day < today } else { false }
 
   CardButton(
     pad: space.md,
-    hint: "Alt with an arrow key moves the card",
-    offset_x: offset?.x ?? 0px,
-    offset_y: offset?.y ?? 0px,
-    z: if held { 1 } else { 0 },
-    rotate: if held { 2deg } else { 0deg },
-    shadow: if held { shadow.lg } else { shadow.sm },
-    cursor: if held { .grabbing } else { .pointer },
-    animate: if held { .instant } else { motion.settle },
-    // It is in the hand and not a pressed button any more.
-    when held { set background = color.surface_raised },
+    carry: task,
+    when carried { set rotate = 2deg; set shadow = shadow.lg; set cursor = .grabbing },
     on click => open(),
-    on drag(d) => carry(d),
-    on key(k) {
-      let to = way(k) else { return false }
-      shift(to)
-      return true
-    },
-    on resize(size) => measured(size.height),
   ) {
     Column(gap: space.sm) {
       Row(gap: space.xs) {
@@ -338,14 +216,6 @@ extend Area {
   }
 }
 
-test "finds the place under the pointer" {
-  let heights = [80px, 120px, 80px]
-  expect landing(heights, middle: -20px, space: 8px) == 0
-  expect landing(heights, middle: 41px, space: 8px) == 1
-  expect landing(heights, middle: 400px, space: 8px) == 3
-  expect landing([], middle: 10px, space: 8px) == 0
-}
-
 test "adds a card" {
   let view = render Columns()
   view.find(.button, "New card in Ideas").click()
@@ -356,18 +226,33 @@ test "adds a card" {
 }
 
 test "moves a card with the keyboard, and takes it back" {
-  let view = render Columns()
-  view.find(.button, "Launch Pick the date").focus()
-  view.press(.left, modifiers: Modifiers(alt: true))
+  let view = render Columns() at (1400px, 900px)
+  let card = view.find(.button, "Launch Pick the date")
+  card.focus()
+  view.press(.up, modifiers: Modifiers(alt: true))
+  view.press(.left)
+  view.press(.enter)
   expect view.has(.group, "Review, 2 cards")
+  expect view.find(.button, "Launch Pick the date").focused
   view.shortcut("z")
   expect view.has(.group, "Done, 2 cards")
 }
 
-test "drags a card to the next column" {
+test "drags a card between two others in another column" {
   let view = render Columns() at (1400px, 900px)
-  view.find(.button, "Words A name for the shared list").drag(Point(300px, 0px))
-  expect view.has(.group, "Doing, 3 cards")
+  let card = (name: string) => view.find(.button, name)
+  card("Words A name for the shared list").drag(to: card("Launch Pictures for the store"))
+  expect view.has(.group, "Done, 3 cards")
+  let top = card("Words A name for the shared list").bounds.y
+  expect card("Launch Pick the date").bounds.y < top
+  expect top < card("Launch Pictures for the store").bounds.y
+}
+
+test "a card goes to the end when it is let go below the others" {
+  let view = render Columns() at (1400px, 900px)
+  view.find(.button, "Words A name for the shared list").drag(by: Point(912px, 200px))
+  expect view.find(.group, "Done, 3 cards").find_all(.button).last?.label
+    == "Words A name for the shared list"
 }
 
 test "searching hides what doesn't fit" {

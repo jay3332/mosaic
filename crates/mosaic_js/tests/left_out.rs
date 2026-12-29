@@ -648,4 +648,14 @@ fn only_what_carries_has_the_code_for_it() {
     }
     assert!(!has(&list, "setGrip"));
     assert!(sheet(&list));
+    let tree = |more: &str| {
+        shown(&format!(
+            "Tree(label: \"Files\", items: names.map(n => TreeItem(id: n, title: n)), on select(_) {{}}, {more})"
+        ))
+    };
+    let still = tree("");
+    for name in ["carrying", "takes", "noteItems", "carries"] {
+        assert!(!has(&still, name), "{name}");
+    }
+    assert!(has(&tree("on move(id, _, _) => names = [id]"), "carrying"));
 }

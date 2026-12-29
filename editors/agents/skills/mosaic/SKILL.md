@@ -127,7 +127,7 @@ If you may not open these files, `docs` has them too: the tool with the words `r
 | [state.md](references/state.md) | State, events, `bind`, services, loading, addresses |
 | [style.md](references/style.md) | Themes, tokens, templates, hover, motion, drawing |
 | [components.md](references/components.md) | What the library has, and when to use which |
-| [input.md](references/input.md) | Keyboard, focus, drag, accessibility |
+| [input.md](references/input.md) | Keyboard, focus, carrying things to other places, drag, accessibility |
 | [testing.md](references/testing.md) | Tests and fakes |
 | [translating.md](references/translating.md) | More than one language: `languages/de.toml`, `Words`, forms for numbers. Read before translating |
 | [targets.md](references/targets.md) | Terminal, speed, calling C, Rust and JavaScript |

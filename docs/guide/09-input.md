@@ -117,6 +117,45 @@ export component App {
 
 `d.x_ratio` is 0 at the start of the view and 1 at its end. The rest is for people without a mouse. `focusable: true` lets the slider have the keyboard: then the keys Up and Right are an `increment`, Down and Left a `decrement`. Where lines begin on the right, Left is the one for more. A screen reader says `role`, `label` and `value_text`.
 
+## Carrying things
+
+Cards go to another column, songs into a list, rows up and down. For this you need no `drag`. One view says what it carries, another says what it takes, and Mosaic does what is between:
+
+```mosaic
+struct Song { id: int, title: string }
+
+export component Queue {
+  state songs = [Song(1, "Blue Train"), Song(2, "So What"), Song(3, "Naima")]
+  Column(
+    gap: space.xs,
+    pad: space.sm,
+    radius: radius.md,
+    role: .group,
+    label: "Next songs",
+    when targeted { set background = color.accent_soft },
+    on drop(song: Song, before: Song?) if songs.contains(song) =>
+      songs.place(song, before: before, by: s => s.id),
+  ) {
+    for song in songs key song.id {
+      Row(carry: song, gap: space.sm, when carried { set shadow = shadow.lg }) {
+        Grip(label: "Move ${song.title}")
+        song.title
+      }
+    }
+  }
+}
+```
+
+- `carry: song` makes the row something that can be picked up. With `none` it stays where it is.
+- `on drop(song: Song, before: Song?)` takes a `Song` at a place between the others. `before` is the one that it was put in front of, and `none` is the end. The types have to be there, because they decide what fits: a `Task` can't go here. Without `before`, the view takes the song as a whole, as a bin does.
+- `songs.place` puts it there, and takes it away from its old place. `by` says what makes two songs the same one.
+- `when carried` is the look of what is on its way, `when targeted` that of the view it would go to.
+- With `if`, it takes something only while the condition holds. Here it is there for a page with two queues: a song of the other one would be in both. When all lists are in one service, or the parent has them, nothing can be there twice, and you can leave it out.
+
+The others make room, a long list scrolls when you come near its edge, and what is let go in the wrong place goes back. A finger holds the row for half a second, or moves the `Grip` at once. With the keyboard, Enter on the `Grip` picks it up, or Alt with Up or Down in a row. Then the arrow keys look for a place, Enter puts it down, and Escape takes it back. A screen reader says where it is.
+
+A `Tree` does this by itself as soon as it has an `on move`.
+
 ## Keyboard
 
 One view has the **focus**, and gets what is typed. Tab goes to the next one, in the order of your program. Everything with an `on click` can have the focus, and reacts to Enter and Space. A link reacts to Enter only, as in a browser, where Space scrolls the page. In `on click(p)`, `p.kind` says what pressed: `.mouse`, `.touch`, `.pen`, `.keyboard`, or `.assistive` for a screen reader.
@@ -128,11 +167,9 @@ Mostly a handler is for some keys only. Then say which with `if`, as many times 
 ```mosaic
 export component Counter {
   state at = 0
-  Box(
-    focusable: true,
-    on key(k) if k.is(.escape) => at = 0,
-    on key(k) if let step = way(k) => at += step,
-  ) { "$at" }
+  Box(focusable: true, on key(k) if k.is(.escape) => at = 0, on key(k) if let step = way(k) => at += step) {
+    "$at"
+  }
   func way(k: Key) -> int? = if k.is(.up) { 1 } else if k.is(.down) { -1 } else { none }
 }
 ```

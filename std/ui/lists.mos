@@ -1467,7 +1467,16 @@ struct TreeRow {
   level: int
 }
 
+/// What is carried from one place in a tree to another.
+struct Branch { id: string }
+
 /// Things inside things, such as folders and files. A press opens and closes what has something inside. The arrow does so without choosing it.
+///
+/// With `move`, its items can be carried to other places, by hand and with the keys: between two others, or onto the name of a folder.
+///
+/// ```mosaic
+/// Tree(label: "Files", items: files, on select(id) => open = id, on move(id, into, before) => files = moved(id, into, before))
+/// ```
 export component Tree {
   /// What it shows, for screen readers.
   property label: Words
@@ -1485,6 +1494,9 @@ export component Tree {
   property open: Set<string> = []
   /// One was pressed. This is its `id`.
   event select(id: string)
+  /// The item `id` was let go in the item `into`, or among the outermost if there is none: in front of `before`, or at the end. An item is never
+  /// moved into itself. The tree shows it there once it stands there in `items`.
+  event move?(id: string, into: string?, before: string?)
   event chosen_change?(chosen: Set<string>)
   consume focus
   state opened = open
@@ -1509,6 +1521,23 @@ export component Tree {
   })
 
   func keys() -> List<string> = rows.map(r => r.item.id)
+
+  func row_of(id: string) -> TreeRow? = rows.find(r => r.item.id == id)
+
+  /// Whether something can go into an item of this tree: it is from here too, and the item isn't in it.
+  func can_go(from: string, into: string) -> bool {
+    var at = into
+    while at != "" && at != from { at = row_of(at)?.parent ?? "" }
+    return at == "" && row_of(from) != none
+  }
+
+  func put(from: string, before: Branch?) {
+    let next = before?.id
+    let into = if let id = next { row_of(id)?.parent ?? "" } else { "" }
+    if can_go(from, into: into) {
+      move(from, into: if into == "" { none } else { into }, before: next)
+    }
+  }
 
   func turn(at: int, shift: bool) {
     if let picked = chosen {
@@ -1535,7 +1564,13 @@ export component Tree {
     return true
   }
 
-  Column(role: .tree, label: label, focus_group: .vertical, font: font.small) {
+  Column(
+    role: .tree,
+    label: label,
+    focus_group: .vertical,
+    font: font.small,
+    on drop(from: Branch, before: Branch?) if row_of(from.id) != none => put(from.id, before: before),
+  ) {
     for (i, row) in rows.enumerated() key row.item.id {
       let item = row.item
       let is_open_beside = selected == item.id
@@ -1551,6 +1586,7 @@ export component Tree {
         selected: is_open_beside,
         checked: if chosen == none { .unset } else { is_chosen },
         expanded: if is_folder { is_open } else { none },
+        carry: if move != none { Branch(item.id) } else { none },
         height: control.entry,
         pad_start: space.sm - reach,
         pad_end: space.sm,
@@ -1564,6 +1600,7 @@ export component Tree {
         focus_ring: color.focus_edge,
         when focus_visible { set shadow = shadow.focus },
         when disabled { set opacity = 50%; set cursor = .not_allowed },
+        when carried { set background = color.surface; set shadow = shadow.lg },
         on focus => at = item.id,
         on blur => at = "",
         on click {
@@ -1639,6 +1676,11 @@ export component Tree {
           fill: true,
           gap: space.sm,
           pad_start: if has_folders && chosen != none { space.xs } else { after_arrow },
+          radius: radius.xs,
+          // Above and below the name is the place between two items.
+          when targeted { set background = color.accent_soft; set color = color.on_accent_soft },
+          on drop(from: Branch) if is_folder && can_go(from.id, into: item.id) =>
+            move(from.id, into: item.id, before: none),
         ) {
           if let mark = item.icon {
             Icon(
@@ -1665,6 +1707,44 @@ test "the arrow keys open and close a folder in the direction of the writing" {
     view.press(if is_mirrored { .right } else { .left })
     expect view.find_all(.tree_item).count == 1
   }
+}
+
+component Shelves {
+  state items = [
+    TreeItem("a", "A", children: [TreeItem("a1", "A1"), TreeItem("a2", "A2")]),
+    TreeItem("b", "B", children: [TreeItem("b1", "B1")]),
+    TreeItem("c", "C"),
+  ]
+  event moved(id: string, into: string?, before: string?)
+  Tree(
+    label: "Shelves",
+    items: items,
+    open: ["a"],
+    on select(_) {},
+    on move(id, into, before) => moved(id, into, before),
+  )
+}
+
+test "an item of a tree is carried between others, and onto a folder" {
+  let view = render Shelves() at (300px, 400px)
+  let item = (name: string) => view.find(.tree_item, name)
+  let line = item("C").bounds.height
+  // Beside the names, where one item ends and the next one begins.
+  item("C").drag(by: Point(0px, line * -2.4))
+  item("C").drag(to: item("B"))
+  item("A2").drag(by: Point(0px, line * 2.4))
+  expect view.events == [.moved("c", "a", "a2"), .moved("c", "b", none), .moved("a2", none, none)]
+}
+
+test "an item of a tree is moved with the keys, but never into itself" {
+  let view = render Shelves() at (300px, 400px)
+  view.find(.tree_item, "C").focus()
+  view.press(.up, modifiers: Modifiers(alt: true))
+  view.press(.enter)
+  view.find(.tree_item, "A").focus()
+  view.press(.down, modifiers: Modifiers(alt: true))
+  view.press(.enter)
+  expect view.events == [.moved("c", none, "b")]
 }
 
 component Papers {

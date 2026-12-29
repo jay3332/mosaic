@@ -10,8 +10,9 @@ use super::{Spec, World, block, column, px, row, text, view};
 use crate::Input;
 use crate::test_util::Random;
 use crate::{
-    CellPainter, CellsBar, CellsBox, CellsDrawing, CellsIcon, CellsLines, CellsPicture, CellsText,
-    CellsTint, Checks, Key, NamedKey, NodeId, Paint, Point, ProblemKind, Value,
+    Button, CellPainter, CellsBar, CellsBox, CellsDrawing, CellsIcon, CellsLines, CellsPicture,
+    CellsText, CellsTint, Checks, Key, Modifiers, NamedKey, NodeId, Paint, Point, PointerAction,
+    PointerKind, ProblemKind, Value,
 };
 
 const RED: u32 = 0xff00_00ff;
@@ -632,4 +633,35 @@ fn the_border_of_a_single_line_moves() {
         let covers = |r: &IRect| r.left <= x && r.right >= x + 8 && r.top <= 0 && r.bottom >= 16;
         assert!(frame.damage.iter().any(covers), "{:?}", frame.damage);
     }
+}
+
+/// It is in the line of the mouse, in front of all others, and those have made room.
+#[test]
+fn what_is_carried_goes_from_line_to_line() {
+    let mut world = terminal(20, 5);
+    let name = |name: &str| row().carry(1).with([text(name)]);
+    let list = column().size(160.0, 80.0).takes(1, 1);
+    world.add(list.with(["one", "two", "three"].map(name)));
+    world.frame();
+    let mut mouse = |action: PointerAction, to: f32| {
+        world.input(Input::Pointer {
+            time: world.now,
+            action,
+            position: Point::new(12.0, to * 16.0 + 8.0),
+            kind: PointerKind::Mouse,
+            id: 0,
+            button: Button::Primary,
+            pressure: 0.5,
+            modifiers: Modifiers::default(),
+        });
+        for _ in 0..3 {
+            world.frame();
+            world.now += 2000.0;
+        }
+        let notes = everything(&mut world);
+        [0, 1, 2, 3].map(|at| line(&notes, at))
+    };
+    assert_eq!(mouse(PointerAction::Down, 0.0), ["one", "two", "three", ""]);
+    assert_eq!(mouse(PointerAction::Move, 1.0), ["two", "one", "three", ""]);
+    assert_eq!(mouse(PointerAction::Move, 2.0), ["two", "three", "one", ""]);
 }
