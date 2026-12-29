@@ -228,7 +228,6 @@ fn questions_find_what_they_mean() {
         ("group by", "List.grouped"),
         ("sort descending", "List.reversed"),
         ("sort backwards", "List.reversed"),
-        ("field for a price", "TextField"),
         ("plural", "Words"),
         ("plural forms", "Words"),
         ("translate a text", "Words"),

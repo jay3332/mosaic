@@ -221,7 +221,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("TextDirection", "rtl ltr"),
     (
         "TextField",
-        "input textbox entry form texteditingcontroller textformfield price amount",
+        "input textbox entry form texteditingcontroller textformfield",
     ),
     ("TextInput.secure", "password secret"),
     (
