@@ -824,6 +824,24 @@ func d(c: char) -> High = High.clamp(c)
 >> type.unknown_member 16:33 `clamp`: `Never` has no `clamp`, because no value fits its condition
 >>   note: `Never.from(…)` gives a `Never?`, which is `none` for other values
 
+## the distance of -0 from zero
+type Up = float where self > 0.0
+func of_px() -> Up = 1px / (-0px).abs()
+func of_float() -> Up = 1.0 / (-0.0).abs()
+func named() -> Up {
+  let zero = -0px
+  return 1px / zero.abs()
+}
+func right() -> Up {
+  let zero = 0px
+  let two = -2px
+  return min(1px / zero.abs(), 1px / two.abs())
+}
+>> refine.unproved 2:22 `1px / (-0px).abs()`: `1px / (-0px).abs()` isn't a `Up`, which is only for `self > 0.0`
+>> refine.unproved 6:10 `1px / zero.abs()`: nothing here shows that this is a `Up`, which is only for `self > 0.0`
+>>   note: for example, 0 doesn't fit
+>>   note: an `if` with the condition shows it, and `Up.from(1px / zero.abs())` gives a `Up?`, which is `none` for other values
+
 ## a field that gets a value ends what is known about functions that read it
 type Pos = int where self >= 1
 struct Stock {
