@@ -1,7 +1,7 @@
 # Bodies of requests and answers
 
 Status: working
-Updated: 2026-12-29 05:34 UTC
+Updated: 2026-12-29 06:41 UTC
 Paths: std/core/services.mos (`Body`, `Request`, `Response`, `http`), `http.exchange` in mosaic_interp, mosaic_tools, mosaic_c, mosaic_rt and mosaic_js, `body/sent.rs` in mosaic_check, docs/design/cores.md section 10, chapter 15 of `spec`
 
 The first half of step 8 of [cores.md](../../design/cores.md#10-http).
@@ -9,7 +9,7 @@ The first half of step 8 of [cores.md](../../design/cores.md#10-http).
 ## Done
 
 - `Body` with `.empty`, `.text`, `.bytes(data, type:)`, `.form` and `Body.json(value)`. `Request.body` and `Response.body` are one. `Response` has `text` and `bytes`, and `headers` has a default.
-- Everything about bodies is Mosaic code in `std/core/services.mos`: types, forms, the boundary, reading an answer, and which status is an error. The runtimes only have `http.exchange` (before: `http.send`): bytes out, bytes in, any status. `MOS_INTERFACE` is 33: `local/carry-next` has 32. If `local/files` goes first, it has to be 34.
+- Everything about bodies is Mosaic code in `std/core/services.mos`: types, forms, the boundary, reading an answer, and which status is an error. The runtimes only have `http.exchange` (before: `http.send`): bytes out, bytes in, any status. `MOS_INTERFACE` is 33, one more than on `both-next`. If `local/files` goes first, it has to be 34.
 - An answer is `.empty` without bytes, `.text` if all bytes are UTF-8 without a mark in front, otherwise `.bytes` with the `Content-Type` of the answer. Headers don't decide.
 - The boundary is 40 `-` and `mosaic1`, or the next number that isn't in the content. So the same form is always the same bytes.
 - `answer.body` where a text or bytes belong gets the fix `answer.text` or `answer.bytes`. A text where a `Body` belongs gets `.text(…)`, and `json.encode(x)` gets `.json(x)`.
@@ -52,10 +52,16 @@ Not run yet for this state: everything that has to be compiled. That is the runt
 
 Before the review:
 
-- Try run 52451213867 (`1016d73d3`, `mosaic_check mosaic_interp mosaic_js`): two failures. One was the measuring test, the other a row in `lists.mos` that `both-next` has repaired since. `bodies.mos` passed in the interpreter and on a page. The expected texts of the checker are taken over.
+- Try run 52451213867 (`1016d73d3`, `mosaic_check mosaic_interp mosaic_js`): two failures. One was the measuring test, the other a row in `lists.mos`, which `both-next` has changed since. `bodies.mos` passed in the interpreter and on a page. The expected texts of the checker are taken over.
 - Tool run 52441289039 (`bab599082`): the tests of the library and of the changed examples, the site, two chapters of the guide, and the files of the skill.
 
 ## Questions
+
+For the owner to see. These requests worked before, and are an `HttpError.failed` now:
+
+- An answer of more than 100 MB after unpacking. `Request(max_size: 500mb)` allows more; `http.get` and `http.post` have no such parameter.
+- A request with one of the headers of number 3, such as `Host` or `Content-Length`, or with one header in two spellings.
+- `.get` or `.head` with a body. Some search servers want a `.get` with one; they mostly take `.post`, too.
 
 ## For others
 
