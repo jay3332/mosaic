@@ -317,7 +317,7 @@ func main(args: List<string>) -> int needs { cli } {
     };
     let ran = build("tool.mos");
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
-    let program = folder.path().join("made").join(system).join("tool");
+    let program = folder.path().join("made").join("tool");
     for words in [
         &["Ada"][..],
         &["Zoë 👩‍👧", "--times", "3", "--loud"],
@@ -333,14 +333,22 @@ func main(args: List<string>) -> int needs { cli } {
         let mut command = folder.command(&[&["run", "tool.mos", "--"], words].concat());
         command.stdin(Stdio::null());
         let right = Ran::of(command.output().expect("it starts"));
-        assert_eq!(made.code, right.code, "{words:?}: {made:#?} {right:#?}");
         assert_eq!(made.out, right.out, "{words:?}");
-        // The words of a stop are others, see `docs/design/machine-code.md`.
-        if made.code != Some(70) {
+        // A program that was built says less about a stop, and ends with another code.
+        if words.contains(&"7") {
+            assert_eq!(made.code, Some(70), "{made:#?}");
+            assert_eq!(right.code, Some(1), "{right:#?}");
+            assert!(made.err.contains("list.index"), "{made:#?}");
+            assert!(made.err.contains("tool.mos:27"), "{made:#?}");
+        } else {
+            assert_eq!(made.code, right.code, "{words:?}: {made:#?} {right:#?}");
             assert_eq!(made.err, right.err, "{words:?}");
         }
     }
-    for (file, what) in [("waits.mos", "that waits"), ("page.mos", "which show views")] {
+    for (file, what) in [
+        ("waits.mos", "that waits"),
+        ("page.mos", "which show views"),
+    ] {
         let ran = build(file);
         assert_eq!(ran.code, Some(1), "{ran:#?}");
         let text = format!("{}{}", ran.out, ran.err);

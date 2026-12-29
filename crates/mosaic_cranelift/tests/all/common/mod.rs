@@ -80,8 +80,8 @@ pub struct Count {
     pub functions: BTreeSet<String>,
     /// What is missing, and the functions that need it.
     pub missing: BTreeMap<String, BTreeSet<String>>,
-    /// All functions that were asked for. Some have a parameter that no value can be made for, or take the interpreter too long.
-    pub asked: BTreeSet<String>,
+    /// Those that were only compiled: no value can be made for a parameter, or the interpreter takes too long.
+    pub compiled: BTreeSet<String>,
     /// What went wrong in each function, for one call of it.
     pub wrong: BTreeMap<String, String>,
 }
@@ -90,7 +90,7 @@ impl Count {
     pub fn add(&mut self, other: Self) {
         self.calls += other.calls;
         self.functions.extend(other.functions);
-        self.asked.extend(other.asked);
+        self.compiled.extend(other.compiled);
         for (what, functions) in other.missing {
             self.missing.entry(what).or_default().extend(functions);
         }
@@ -115,20 +115,15 @@ impl Count {
                 some.join(", ")
             );
         }
-        let seen = |name: &&String| {
-            self.functions.contains(*name)
-                || missing.contains(name)
-                || self.wrong.contains_key(*name)
-        };
-        let unseen: Vec<&str> = (self.asked.iter())
-            .filter(|name| !seen(name))
+        let compiled: Vec<&str> = (self.compiled.iter())
+            .filter(|name| !self.functions.contains(*name) && !missing.contains(name))
             .map(String::as_str)
             .collect();
-        if !unseen.is_empty() {
+        if !compiled.is_empty() {
             println!(
-                "  not compared, for want of a value or of time: {} functions, such as {}",
-                unseen.len(),
-                unseen[..unseen.len().min(40)].join(", ")
+                "  compiled, but not compared, for want of a value or of time: {} functions, such as {}",
+                compiled.len(),
+                compiled[..compiled.len().min(4)].join(", ")
             );
         }
         let wrong: Vec<&str> = self.wrong.values().map(String::as_str).collect();
@@ -197,6 +192,28 @@ unsafe extern "C" {
 static ONE: Mutex<()> = Mutex::new(());
 
 /// Runs functions without parameters. Those that can't be compiled yet say why.
+/// Compiles functions that aren't compared, and says what is missing for each.
+pub fn compile(
+    program: &Program,
+    sources: &SourceMap,
+    funcs: &[FuncId],
+) -> BTreeMap<FuncId, String> {
+    mosaic_low::with_stack(|| {
+        let mut options = Options::develop(Target::host());
+        options.exports = funcs.iter().copied().collect();
+        let cx = Cx::new(program, sources, &options);
+        let (module, missing) = mosaic_low::lower(&cx, funcs);
+        let wrong = mosaic_low::check(&module);
+        assert!(
+            wrong.is_empty(),
+            "the lowering made {} mistakes",
+            wrong.len()
+        );
+        in_memory(&module).unwrap_or_else(|error| panic!("{error}"));
+        missing.into_iter().map(|m| (m.func, m.what)).collect()
+    })
+}
+
 pub fn run(program: &Program, sources: &SourceMap, funcs: &[FuncId]) -> Vec<Result<Ran, String>> {
     mosaic_low::with_stack(|| run_here(program, sources, funcs))
 }

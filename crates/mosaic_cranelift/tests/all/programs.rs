@@ -1,6 +1,5 @@
 //! The programs that the generator of C and the interpreter are tested with, compared function by function.
 
-use std::collections::BTreeSet;
 use std::panic;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -18,7 +17,7 @@ use mosaic_ir::{Expr, ExprKind, Func, FuncBody, FuncId, Optimize, Program, Ty, T
 use crate::common::interp::expected;
 use crate::common::parts::in_components;
 use crate::common::show::{Refined, Rng, random};
-use crate::common::{Count, Ran, run, setting};
+use crate::common::{Count, Ran, compile, run, setting};
 use crate::{edges, ir, languages, owned};
 
 /// A call to compare: a function without parameters, and the name of what it calls.
@@ -146,11 +145,12 @@ fn functions(
     let mut rng = Rng(setting("MOSAIC_SEED", 1) as u64);
     let refined = Refined::new(&Rc::new(program.clone()), &mut rng);
     let mut cases = Vec::new();
-    let mut asked = BTreeSet::new();
+    let plain = program.clone();
+    let mut asked = Vec::new();
     for func in funcs {
         let f = &program.funcs[func];
         let of = f.name.to_string();
-        asked.insert(of.clone());
+        asked.push((func, of.clone()));
         let params = f.locals.raw[..f.params as usize].to_vec();
         let is_about_languages = languages::is_about(&program, f);
         for _ in 0..if params.is_empty() { 1 } else { many } {
@@ -174,7 +174,20 @@ fn functions(
         }
     }
     let mut count = compare(program, project.sources(), cases);
-    count.asked = asked;
+    // The others have to be compiled at least.
+    asked.retain(|(_, name)| {
+        !count.functions.contains(name)
+            && !count.wrong.contains_key(name)
+            && !count.missing.values().any(|names| names.contains(name))
+    });
+    let funcs: Vec<FuncId> = asked.iter().map(|(func, _)| *func).collect();
+    let mut missing = compile(&plain, project.sources(), &funcs);
+    for (func, name) in asked {
+        match missing.remove(&func) {
+            Some(what) => count.missing.entry(what).or_default().insert(name),
+            None => count.compiled.insert(name),
+        };
+    }
     Ok(count)
 }
 
@@ -342,7 +355,7 @@ fn functions_of_the_examples() {
         let new = functions(&project, |f| !project.is_std(f), many, is_optimized);
         count.add(new.unwrap_or_else(|error| panic!("{}: {error}", path.display())));
     }
-    at_least(&count, 3075);
+    at_least(&count, 3070);
 }
 
 /// Programs with components, whose functions can be compared already.

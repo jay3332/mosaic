@@ -740,30 +740,30 @@ impl Code { pub fn function(&self, id: FnId) -> *const u8 }
 
 | What the tests call | Functions that agree | Missing |
 | --- | --: | --- |
-| The functions of `mosaic_c/tests/std.mos` and those of the library that they need, with 12 random arguments each | 806 | 6 with `Image`, 2 with `View`, 1 with a type of tests |
-| The tests of the library in `mosaic_interp/tests/library`, made into functions | 91 | 1 with `Image` |
+| The functions of `mosaic_c/tests/std.mos` and those of the library that they need, with 12 random arguments each | 1,797 | 62: 44 with `Image`, 5 with zones of time, 5 with views, 4 with async functions, 3 that measure text, 1 with the address of a file |
+| The tests of the library in `mosaic_interp/tests/library`, made into functions | 300 | 1 with `Image` |
 | Functions in `mosaic_interp/tests/random_programs.txt` | 2 | |
-| The functions without components of all programs in `examples`, with 2 random arguments each | 3,075 | 5 with `Image`, 2 with `View` |
-| 200 programs of `mosaic_fuzz::make::pure` | 199 | |
+| The functions without components of all programs in `examples`, with 2 random arguments each | 3,070 | 32: 22 with `View`, 5 with `Image`, 2 that measure text, 2 with lanes, 1 with a type of tests |
+| 200 programs of `mosaic_fuzz::make::pure` | 200 | |
 | Random functions of `mosaic_ir/tests/common`, with 8 arguments each | 44 | |
 | `edges.rs`: every operator for each type of numbers, with constants at both ends of the type on either side | 2,028 | |
-| `owned.rs`: random functions with 24 parameters that take apart, change and give away what is still being read, half of them without `opt` | 137 | |
-| `deep.rs`: 26 functions that call themselves without an end, or have values that are nested too deep. They may stop in another place than the interpreter, but not with a signal | | |
+| `owned.rs`: random functions with 24 parameters that take apart, change and give away what is still being read, half of them without `opt` | 159 | |
+| `deep.rs`: functions that call themselves without an end, or have values that are nested too deep. They may stop in another place than the interpreter, but not with a signal | | |
 | `large.rs`: a function with 4,000 statements, where the process may use only 2.6 GB of addresses | 1 | |
 
-`MOSAIC_SEED`, `MOSAIC_PROGRAMS` and `MOSAIC_CASES` ask for others and more, `MOSAIC_SIZE` and `MOSAIC_STOPS` for larger programs of the fuzzer and for more that stop, `MOSAIC_OPT=0` for the examples as they are before `opt`, and `MOSAIC_EXAMPLES` for the programs of another folder. Of a program of the fuzzer that is wrong, the test also prints the smallest one that it finds.
+**What isn't compared.** The examples have 3,337 such functions. Of 235 it is only known that they can be compiled: no random value can be made for a parameter, or the interpreter needs too long. The test says how many there are. Before 29 December it didn't, and left them out in silence.
+
+`MOSAIC_SEED`, `MOSAIC_PROGRAMS` and `MOSAIC_CASES` ask for others and more, `MOSAIC_SIZE` and `MOSAIC_STOPS` for larger programs of the fuzzer and for more that stop, `MOSAIC_OPT=0` for the examples as they are before `opt`, and `MOSAIC_EXAMPLES` for the programs of another folder. Not all tests fit into one process with 4 GB, so call them one by one there. Of a program of the fuzzer that is wrong, the test also prints the smallest one that it finds.
 
 ### What was tried to prove it wrong
 
-Once, with more seeds than the tests have. All of it was compared with the interpreter: values, prints, stops with their lines, blocks that are left, with memory that is overwritten when it is given back.
+Once, on 25 December, with more seeds than the tests have. It wasn't done again since. All of it was compared with the interpreter: values, prints, stops with their lines, blocks that are left, with memory that is overwritten when it is given back.
 
 | | Calls | Functions |
 | --- | --: | --: |
 | Integers at the ends of their types | 261,000 | 2,185 |
 | `float`, `float32` and dimensions, with NaN, infinities and the largest numbers | 3,100 | 80 |
-| Programs of the fuzzer, some of them four times as large and with stops in most | FUZZ |
 | Random functions in the IR | 12,500 | 1,557 |
-| Random functions with owners | OWNED |
 | Written for this: lists, maps and texts that change while an index, a loop or an argument reads them; stops in the middle of an expression that has made several values; conditions, constants and kernels | 10,500 | 189 |
 | JSON with random letters cut out and put in | 11,400 | 41 |
 | Functions with 4,000 statements, 300 branches or 60 parameters; structs with 120 fields; enums with 400 cases | 97 | 17 |
