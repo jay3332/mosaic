@@ -466,8 +466,7 @@ impl<'a> Body<'_, 'a> {
         frame.sync_wanted = shape.sync_wanted;
         frame.is_work = shape.is_work;
         frame.params = shape.params.len() as u32;
-        // It runs later, when states can have other values. Variables keep theirs.
-        self.states_changed();
+        self.begins_later();
         let code = self.scoped(|b| {
             if shape.parts.is_some() {
                 b.temporary(shape.params[0], span);
@@ -506,7 +505,7 @@ impl<'a> Body<'_, 'a> {
         frame.lambda = Some(block.span);
         frame.handler = Some(handler);
         frame.must_wait = Waits::of(block).waits;
-        self.states_changed();
+        self.begins_later();
         let code = self.steps(block);
         self.flow.back(facts);
         let frame = self.leave();

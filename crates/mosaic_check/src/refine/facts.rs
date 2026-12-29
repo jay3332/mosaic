@@ -13,6 +13,16 @@ pub(super) enum Known {
     Same(Term, Term),
 }
 
+impl Known {
+    /// Whether one of its terms is such a one.
+    fn is_any(self, is_one: impl Fn(Term) -> bool) -> bool {
+        match self {
+            Known::True(condition) => is_one(condition),
+            Known::Same(place, value) => is_one(place) || is_one(value),
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct Fact {
     /// Facts are numbered as they are found, so the ones that two branches share are recognized.
@@ -29,8 +39,11 @@ pub struct Facts {
     /// What was known in front of the loops around this place, and only there, because they can change it. It proves nothing here, and is
     /// for the message that says why.
     ended: Vec<Fact>,
-    /// Something may have changed every state since this code began, or it runs later than the code around it.
-    is_later: bool,
+    /// What held around a handler or a lambda when it was made, and may not hold when it runs. It proves nothing either, and is for the message.
+    before: Vec<Fact>,
+    /// Variables of functions around this one, counted from the outermost, may have other values in what views see of them, because this code
+    /// runs later than the code around it. `usize::MAX` if that is so for all of them.
+    later: usize,
 }
 
 /// What the loops around a loop have ended.
@@ -82,10 +95,10 @@ impl Facts {
         }
     }
 
-    /// Two names stand for the same value, and what is known about each of them stays. If every state may have changed since, they don't any
-    /// more: `place` has the newer value.
-    pub fn same(&mut self, terms: &mut Terms, place: Term, value: Term) {
-        if self.is_later {
+    /// Two names stand for the same value, and what is known about each of them stays. `value` is a variable of function number `function`. If
+    /// this code runs later than that one, they don't any more: `place` has the newer value.
+    pub fn same(&mut self, terms: &mut Terms, place: Term, value: Term, function: usize) {
+        if function < self.later {
             return;
         }
         let known = Known::Same(place, value);
@@ -98,12 +111,22 @@ impl Facts {
     pub fn forget(&mut self, terms: &Terms, part: &Part) {
         let part = std::slice::from_ref(part);
         self.end(|term| terms.is_about(term, part, false));
+        self.before
+            .retain(|fact| !fact.known.is_any(|term| terms.is_about(term, part, false)));
     }
 
     /// Something with effects was called, or the code has waited: every state may have changed.
     pub fn effect(&mut self, terms: &Terms) {
-        self.is_later = true;
+        self.later = usize::MAX;
         self.end(|term| terms.mentions(term, |name| terms.stability(name).follows_states()));
+    }
+
+    /// The code of function number `function` begins here, and runs later than the code around it. Every state may have changed until then, but
+    /// its own variables are new.
+    pub fn begin(&mut self, terms: &Terms, function: usize) {
+        self.before.extend_from_slice(&self.list);
+        self.effect(terms);
+        self.later = function;
     }
 
     /// Ends the facts that `old` has too and that are about one of these parts, or about a state if `states`. Gives the name in the
@@ -135,7 +158,7 @@ impl Facts {
 
     /// For code that runs later in the same function, when every variable and state may have another value.
     pub fn fixed(&mut self, terms: &Terms) {
-        self.is_later = true;
+        self.later = usize::MAX;
         self.end(|term| terms.mentions(term, |name| terms.stability(name) != Stability::Fixed));
     }
 
@@ -146,7 +169,7 @@ impl Facts {
 
     /// Every state may have changed, for code that runs later, when only what `keeps` names has the values from before.
     pub fn later(&mut self, terms: &Terms, keeps: &[Term]) {
-        self.is_later = true;
+        self.later = usize::MAX;
         let keeps: Vec<u32> = keeps.iter().filter_map(|t| terms.variable(*t)).collect();
         self.end(|term| {
             terms.mentions(term, |name| {
@@ -159,7 +182,8 @@ impl Facts {
     /// that always leave are left out; if all do, what follows is never reached, and everything is kept.
     pub fn join(self, branches: &[Facts]) -> Facts {
         let mut list = self.list;
-        let is_later = self.is_later || branches.iter().any(|branch| branch.is_later);
+        let later = branches.iter().map(|branch| branch.later);
+        let later = later.fold(self.later, usize::max);
         for branch in branches {
             let mut theirs = branch.list.iter().peekable();
             list.retain(|fact| {
@@ -172,7 +196,8 @@ impl Facts {
         Facts {
             list,
             ended: self.ended,
-            is_later,
+            before: self.before,
+            later,
         }
     }
 
@@ -205,8 +230,7 @@ impl Facts {
             list.sort_by_key(|fact| fact.number);
             let known = Facts {
                 list,
-                ended: Vec::new(),
-                is_later: self.is_later,
+                ..Facts::default()
             };
             fits(terms, &known, value, refinement).is_ok()
         };
@@ -217,6 +241,21 @@ impl Facts {
             None => return None,
         };
         Some(terms.changeable(needed.known, value))
+    }
+
+    /// Whether a value would fit if everything that held around this code when it was made still held, for a message.
+    pub fn fits_before(&self, terms: &mut Terms, value: Term, refinement: Refinement) -> bool {
+        if self.before.is_empty() {
+            return false;
+        }
+        let mut list = [&self.before[..], &self.list].concat();
+        list.sort_by_key(|fact| fact.number);
+        list.dedup_by_key(|fact| fact.number);
+        let known = Facts {
+            list,
+            ..Facts::default()
+        };
+        fits(terms, &known, value, refinement).is_ok()
     }
 
     /// Everything known, from first to last.
@@ -249,10 +288,7 @@ impl Facts {
     }
 
     fn end(&mut self, has_changed: impl Fn(Term) -> bool) {
-        let holds = |fact: &Fact| match fact.known {
-            Known::True(condition) => !has_changed(condition),
-            Known::Same(place, value) => !has_changed(place) && !has_changed(value),
-        };
+        let holds = |fact: &Fact| !fact.known.is_any(&has_changed);
         self.list.retain(holds);
         self.ended.retain(holds);
     }
