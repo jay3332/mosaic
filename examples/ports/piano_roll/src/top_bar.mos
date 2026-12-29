@@ -11,10 +11,12 @@ export component TopBar {
   consume editor
   consume song_files
 
-  Row(
+  // Two lines where the window is too narrow for one
+  Flow(
     width: .fill,
-    height: 48px,
+    min_height: control.height + 12px,
     pad_x: space.sm,
+    pad_y: space.xs,
     gap: space.xs,
     align: .center,
     background: color.surface_sunken,
@@ -35,7 +37,8 @@ export component TopBar {
       options: Page.cases,
       name: p => p.title,
       value: desk.page,
-      width: 200px,
+      // Beside the button for help, on a phone too
+      width: min(font.label.size * 100 / 7, window.width - control.height - space.xl),
       on change(to) => desk.show_page(to),
     )
     if desk.is_narrow { Spacer() } else { FileTitle() }

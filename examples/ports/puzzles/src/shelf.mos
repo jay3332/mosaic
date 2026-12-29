@@ -11,17 +11,20 @@ import tents.tents.{Tents}
 import untangle.untangle.{Untangle}
 
 export component Shelf {
+  computed columns =
+    if self.width >= font.body.size * 50 { 4 } else if self.width >= font.body.size * 18 { 2 } else { 1 }
+
   Scroll(width: .fill, height: .fill) {
     Column(width: .fill, max_width: 1080px, align_self: .center, gap: space.xl, pad: space.xl) {
       Column(gap: space.xs) {
-        Heading("Puzzles", level: 1, font: font.display)
+        Heading("Puzzles", level: 1, font: if columns == 1 { font.title } else { font.display })
         Text(
           "Four small games. Each puzzle is new, and each can be solved by thinking alone.",
           font: font.lead,
           color: color.text_muted,
         )
       }
-      Grid(columns: if self.width >= 800px { 4 } else { 2 }, gap: space.lg, width: .fill) {
+      Grid(columns: columns, gap: space.lg, width: .fill) {
         GameCard<Net>(text: net_icon)
         GameCard<Pattern>(text: pattern_icon)
         GameCard<Tents>(text: tents_icon)

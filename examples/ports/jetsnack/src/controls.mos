@@ -22,7 +22,7 @@ export template Above for Heading {
 
 /// The main action of a page.
 export template Gradient for Button {
-  set height = 40px
+  set height = font.button.line + 24px
   set pad_x = space.xl
   set radius = radius.full
   set border = .off
@@ -80,11 +80,11 @@ export component QuantitySelector {
   Row(align: .center) {
     Text("Qty", font: font.name.with(weight: 400), pad_end: raw 18px)
     RingButton(icon: .minus, label: "Decrease", on click => decrease())
-    Box(min_width: 24px, align: .center, live: .polite) {
+    Box(min_width: font.body.size * 3 / 2, align: .center, live: .polite) {
       for n in [count] key n {
         Text(
           "$n",
-          font: font.body.bold.with(size: 18px).numeric,
+          font: font.body.bold.with(size: font.body.size * 9 / 8).numeric,
           color: color.brand,
           enter: .fade,
           exit: .fade,

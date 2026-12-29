@@ -25,8 +25,8 @@ export func on_status_color(status: Status?) -> Color = match status {
 export component StatusPill {
   property status: Status?
   Row(
-    min_width: 72px,
-    height: 24px,
+    min_width: font.pill.size * 6,
+    height: font.pill.line + 8px,
     pad_x: space.md,
     justify: .center,
     radius: radius.full,
@@ -44,8 +44,8 @@ export component UptimePill {
   /// What the color says, for those who can't see it.
   property state_name: string = texts.status_name(status)
   Row(
-    width: 68px,
-    height: 24px,
+    width: font.pill.size * 17 / 3,
+    height: font.pill.line + 8px,
     justify: .center,
     radius: radius.full,
     background: status_color(status),
@@ -64,7 +64,7 @@ export component TagChip {
   property is_removable: bool = false
   event remove?()
   Row(
-    height: if is_removable { 28px } else { 20px },
+    height: font.caption.line + if is_removable { 12px } else { 4px },
     pad_start: space.sm,
     pad_end: if is_removable { space.xxs } else { space.sm },
     gap: space.xxs,
