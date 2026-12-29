@@ -58,7 +58,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld libegl1 libgl1-mesa-dri
       - name: Which crates
         env:
-          ASKED: ${{ inputs.crates == 'trial' && 'mosaic_js mosaic_check mosaic_tools' || inputs.crates || github.event.head_commit.message }}
+          ASKED: ${{ inputs.crates == 'trial' && 'mosaic_js mosaic_check mosaic_tools mosaic_cli' || inputs.crates || github.event.head_commit.message }}
           SKIP: ${{ inputs.skip }}
         run: |
           # Only names of crates that are there, whatever else the text says.
@@ -87,13 +87,25 @@ jobs:
         run: printf 'UPDATE=1\nUPDATE_GOLDEN=1\nMOSAIC_BLESS=1\n' >> "$GITHUB_ENV"
       - run: cargo test $PARTS $FEATURES --no-fail-fast $SKIP
       - if: always() && (inputs.update || inputs.crates == 'trial')
-        run: git diff -- crates > expected.patch
+        run: git add -N crates && git diff -- crates > expected.patch
       - if: always() && (inputs.update || inputs.crates == 'trial')
         uses: actions/upload-artifact@v4
         with:
           name: expected
           path: expected.patch
           retention-days: 3
+      # For the time of this branch: the package in other browsers, its types, and how large it is.
+      - if: always() && inputs.crates == 'trial'
+        run: |
+          npx --prefix crates/mosaic_js playwright install --with-deps firefox webkit
+          for name in parts_dev parts; do
+            cd "$GITHUB_WORKSPACE/target/tmp/$name" || continue
+            wc -c index.js; gzip -9 < index.js | wc -c
+            for engine in chromium firefox webkit; do
+              ENGINES=$engine NODE_PATH="$GITHUB_WORKSPACE/crates/mosaic_js/node_modules" timeout 120 node "$GITHUB_WORKSPACE/crates/mosaic_js/tests/parts/parts.js" && echo "$name, $engine: right" || echo "::warning::$name, $engine"
+            done
+          done
+          npx --yes -p typescript@5 tsc --noEmit --strict --target es2022 --lib es2022,dom,dom.iterable "$GITHUB_WORKSPACE/crates/mosaic_js/tests/parts/books.d.ts" "$GITHUB_WORKSPACE/crates/mosaic_js/tests/parts/uses.ts" && echo "types: right" || echo "::warning::types"
       - if: always() && runner.os == 'Linux'
         run: cargo fmt $PARTS --check && cargo clippy $PARTS $FEATURES --all-targets --no-deps -- -D warnings
   # For the time of this branch: what browsers do with a part.

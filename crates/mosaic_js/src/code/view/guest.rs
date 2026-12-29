@@ -244,3 +244,86 @@ fn ours(props: Vec<(&str, js::Expr)>) -> js::Expr {
             .collect(),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::LATER;
+    use crate::runtime::{MODULES, Part};
+
+    /// The name of what a line of the runtime begins.
+    fn begun(line: &str) -> Option<&str> {
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        let rest = line.strip_prefix("const ")?;
+        rest.split(|c: char| !c.is_alphanumeric() && c != '$' && c != '_')
+            .next()
+    }
+
+    #[test]
+    fn what_is_refused_exists() {
+        let all: Vec<&str> = (MODULES.iter())
+            .flat_map(|(_, text)| text.lines().filter_map(begun))
+            .chain(Part::ALL.iter().map(|part| part.name()))
+            .collect();
+        for name in LATER.iter().flat_map(|(_, names)| *names) {
+            assert!(all.contains(name), "`{name}`");
+        }
+    }
+
+    /// In a part of another page, these would find that page. Each was looked at: it does no harm, or is only asked for by what is in `LATER`. Something new
+    /// that is said here needs the same.
+    #[test]
+    fn what_touches_the_page_is_known() {
+        // Whole modules that parts can't ask for, and the one that is made for them.
+        const APART: &[&str] = &[
+            "again", "apart", "carry", "effect", "hands", "layer", "part", "router",
+        ];
+        const WORDS: &[&str] = &[
+            "document.body",
+            "document.dir",
+            "document.documentElement",
+            "document.elementFromPoint",
+            "document.getElementById",
+            "document.head",
+            "document.scrollingElement",
+            "document.title",
+            "history.",
+            "location.",
+        ];
+        let mut found: Vec<&str> = Vec::new();
+        for (module, text) in MODULES {
+            let mut now = "";
+            for line in text.lines().filter(|_| !APART.contains(module)) {
+                now = begun(line).unwrap_or(now);
+                let is_text = line.trim_start().starts_with(['/', '*']);
+                let is_it = !is_text && WORDS.iter().any(|word| line.contains(word));
+                if is_it && !found.contains(&now) {
+                    found.push(now);
+                }
+            }
+        }
+        found.sort_unstable();
+        let known = [
+            "announce",
+            "defaultKey",
+            "eachLazy",
+            "fillLazy",
+            "freshNodes",
+            "isDark",
+            "keyPlace",
+            "layText",
+            "lookAround",
+            "offsetFor",
+            "onKeyDown",
+            "playNow",
+            "sayTitle",
+            "scrollFor",
+            "scrollerOf",
+            "setAround",
+            "setDark",
+            "startPage",
+            "surroundings",
+            "uncover",
+        ];
+        assert_eq!(found, known);
+    }
+}
