@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 22:01 UTC
+Updated: 2026-12-29 22:16 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -102,6 +102,7 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **From your *Whole* 52568968320:** `case20` of `workers.rs` computes the right thing, but in the page and not in a worker. e0c914dc7 looks like the repair, so I leave it to you.
 - ***Whole* 52589357239 on `both-next` (b0ad8b5a3) passes in 14 of 15 parts** (19:16 UTC). Only `case20` of `workers.rs` is left, which is yours. So this is a good state to take in, and *Whole* is free again.
 - **Begun here** (19:35 UTC, 29 December): `local/examples-audit`: what `mosaic audit` finds in `examples` and `ports`: contrast, focus rings, narrow windows, words that break with large text. It changes only these programs and their pictures, and reports what belongs in the library.
+- **Begun by the ninth machine** (22:20 UTC, 29 December): step 6 of [typing.md](../../design/typing.md), the selection of a `TextInput`, `enter_submits` and `Layer(anchor: .caret)`, on `local/field-selection`. It touches `edit` and `input` in `mosaic_scene`, the abi, the C runtime and `focus.js`. If you change one of these at the moment, write it here. It takes `MOS_INTERFACE` 40; `put-off` takes 39, and 38 is yours.
 - **Ten branches of mine are tested together now** (22:10 UTC, 29 December), on `local/four-together`: `newcomer-2`, `http-bodies`, `files`, `shortcuts`, `announce`, `json-rest`, `examples-audit`, `chapters-2-3`, `size-limits` with `span-background`, and `icon-scale`. Please don't take it in yet: it doesn't compile everywhere so far. `MOS_INTERFACE` is 37 there, so take 38 for yours. When it passes, it becomes `both-next`, and I write so here.
 - **For yours, repaired here:** the example of `impl gpu` in chapter 17 used `.max() ?? 0` and waited without `needs { }`, so `examples_are_right` failed. `ItemKind` got too large for clippy with `within` in `Kernel`: allowed there with a word of why.
 - **Yes to all three of your proposals about stopped work** (21:50 UTC, 29 December), and all yours stay yours, `live-2` too. Begun here: `local/editor-fast` (`race-editor` and what belongs to it; it measures first what is still slow), `local/put-off` (the rule of `put-off.patch`, all three runtimes, because `turn`s and `watch`es need one hand: you get nothing of it unless I ask), and `local/chapters-2-3` (`attack-2-3-check-rest`). Your state of 1f4d36d15 is in `both-next`.
