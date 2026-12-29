@@ -284,6 +284,15 @@ watch(o, () => share(items), save, sameItems);
 
 It is needed for a value that goes **into a collection or struct**, even if its slot isn't used afterwards: as its owner is `1` or an old container, a later check could find that number by chance. `share` makes it nobody's.
 
+*Out of a map and back.* `var list = m[k] ?? []`, `list.push(x)`, `m[k] = list` is a change of an entry in three steps. `mosaic_ir/src/entries.rs` finds those in which nobody can read `m` before the entry is written again. There the variable borrows the list, and gives it back:
+
+```js
+m = ownMap(m, 1);
+list = lend(m.get(k), m) ?? [];                    // its owner was `m`, and is the slot now
+list = ownList(list, 1), list.push(share(x));
+m.set(k, keep(list, m));                           // and `m` again
+```
+
 *Many at once.* `slice`, `filter`, `concat`, `reversed`, `sorted` put the same items into a second list. If items are collections, or structs with collections that are changed in place, use `shareAll(items)` on them, unless the result replaces the only list that they were in: `rows = rows.filter(…)` needs nothing.
 
 *Fields.* A struct is replaced when a field is assigned: `rows[i] = { $id: r.$id, $label: v }`. That costs one small object, and blocks see at once which items have changed. Only a type with a collection inside that is changed in place uses `ownStruct`, whose path would otherwise be copied each time. A loop over such items must look at all of them when the list has changed, as the objects stay the same: put the bit of the list into `uses`.

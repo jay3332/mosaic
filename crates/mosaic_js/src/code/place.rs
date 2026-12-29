@@ -4,6 +4,7 @@
 //! the difference, what is written stands in the change itself and not in a constant.
 
 use mosaic_base::Span;
+use mosaic_ir::entries::TAKE;
 use mosaic_ir::{
     BinaryOp, CellId, Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, PlaceStep, Stmt, Ty,
     TyId, intrinsics,
@@ -434,10 +435,20 @@ impl<'p> Gen<'p> {
             self.changed(place.root);
             return;
         }
-        let (mut steps, mut values) = self.path(place, &[(value, Want::Store)]);
+        // A variable that nobody reads any more gives what it has to the map, which may change it then.
+        let is_given = self.facts.takes
+            && matches!(place.path[..], [PlaceStep::Key(_)])
+            && self.types.owns(value.ty)
+            && matches!(value.kind, ExprKind::Local(id) if self.local_held(value, id) == Held::Moved);
+        let want = if is_given { Want::Keep } else { Want::Store };
+        let (mut steps, mut values) = self.path(place, &[(value, want)]);
         self.settle_values(place.root, &mut steps, &mut values, &[value], false);
         let spot = self.follow(place.root, steps);
-        let value = values.pop().expect("the value");
+        let mut value = values.pop().expect("the value");
+        if is_given {
+            let args = vec![value, spot.owner.clone()];
+            value = self.call("keep", args, Span::default());
+        }
         self.write_spot(spot, value, false);
         self.changed(place.root);
     }
@@ -675,6 +686,27 @@ impl<'p> Gen<'p> {
                     self.call("removeAt", vec![of, index], at)
                 };
                 (value, Held::Moved)
+            }
+            // Its entry stays, as it is written again before somebody reads it.
+            TAKE => {
+                let key = next();
+                let value = if is_simple {
+                    js::Expr::method(of.clone(), "get", vec![key])
+                } else {
+                    let text = self.key(key_ty.expect("maps have keys"));
+                    let key = js::Expr::call(text, vec![key], Span::default());
+                    let entry = js::Expr::method(of.clone(), "get", vec![key]);
+                    js::Expr::Index(Box::new((entry, js::Expr::int(1))), true)
+                };
+                let Some(Ty::Map(_, item)) = Some(self.types.get(ty)) else {
+                    unreachable!("only maps have entries");
+                };
+                if self.types.owns(*item) {
+                    let args = vec![value, of];
+                    (self.call("lend", args, Span::default()), Held::Moved)
+                } else {
+                    (value, Held::New)
+                }
             }
             "map.remove" if is_simple && !is_used => {
                 (js::Expr::method(of, "delete", vec![next()]), Held::New)
