@@ -2,7 +2,7 @@
 
 Status: working
 
-Updated: 2026-12-29 16:41 UTC
+Updated: 2026-12-29 16:42 UTC
 
 Paths: `std/core/{services,input,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_rt/src/services/{disk,files,watch}.rs`, `crates/mosaic_js/runtime/src/files.js`, `crates/mosaic_interp/src/platform`, `crates/mosaic_tools/src/run/system`, and all who use `DropItem.file`
 
@@ -50,7 +50,7 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 ## How it was tested
 
 - `tool.yml` runs 52452901987 (`6cf2b26cc`) and 52457286150 (`2919775cb`, with the repairs after the review) passed. They only build the command. All that follows was tried on Linux with these commands, so in the interpreter.
-- `try.yml` runs 52473170888 and 52474099667 (`8dc5454ed`) failed. In the first, `mosaic_scene` and `mosaic_tools` passed, and the tests of the runtime of pages in Chromium (`runtime.rs`). What failed is repaired: files in tests of pages asked for a clock that the page didn't have, two fixes led to other mistakes, `examples/files.mos` showed an empty text, the small compiler of the interpreter's tests didn't know `0b`, and a test about packages found its word in the library. In the second, `mosaic_rt` didn't compile.
+- `try.yml` runs 52473170888 and 52474099667 (`8dc5454ed`) failed. In the first, `mosaic_scene` and `mosaic_tools` passed. What failed is repaired: files in tests of pages asked for a clock that the page didn't have, two fixes led to other mistakes, `examples/files.mos` showed an empty text, the small compiler of the interpreter's tests didn't know `0b`, and a test about packages found its word in the library. In the second, `mosaic_rt` didn't compile.
 - `mosaic test`: `crates/mosaic_interp/tests/library/disk.mos` (7 tests, and what they print is what `disk.txt` says, for the world of a test and for `TestFiles`), `carrying.mos` (11), `darkroom` (4), `commander` (8), `drawing_board` (252), `glow` (137), `jless` (114), `orca` (101), `piano_roll` (298), `puzzles` (131), `sqlime` (85).
 - `docs/guide/check.py`: nothing in the chapters of this part and in the tutorials, and the tests of chapters 10 and 14 and of the tutorial about logs pass.
 - A program with `mosaic run` on a real disk: a part behind 5 GB, a part beyond the end, one of more than 2 GB (refused), a name that isn't UTF-8, links to nothing and to their own folder, a folder into itself (refused), moving a folder with links to another disk, nothing overwritten, and a file that grows while the program waits.
@@ -60,6 +60,7 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 **Not confirmed**
 
 - The tests of the crates, finished programs (C), pages in any browser, and Windows, macOS, iOS and Android.
+- The tests of the runtime of pages, `crates/mosaic_js/runtime/tests/platform.page.js` and `event.page.js`. Folders, chosen files and handles of a browser are tested only there, and only `ci.yml` runs them, not `try.yml`.
 - Pipes in a finished program of the command line. The test is there: `builds` in `crates/mosaic_cli/tests/program/command_line.rs`. It compiles the library, so it is ignored in runs, and it can't be done on the small server. The test `runs` does the same with `mosaic run`.
 
 ## Questions
