@@ -38,7 +38,7 @@ Six modules have no section below, only comments: `again.js` hands the state of 
 
 *Statements.* Each `export`, and each `const` or `function` that only its own module uses, is one statement that needs only the names in it. Take those that generated code uses, and what they use in turn. All names are different, so everything goes into one scope. The order of the modules in `names.js` works.
 
-*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH` and `ASYNC`; `LOOP` and `ENDS` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM`, `HOLD` and `LOST`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `UNDO` from `LAYER`, `SHARED`, `STATE` and views of a platform; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`; `LINK` from `ROUTER` and `OPENS`.
+*Parts.* A line that ends in `//?PART` belongs to the program only if it uses that part. Remove the others before looking for used names. `names.js` says when a part is used. Some parts follow from others: `SETTLE` from `WATCH`, `ASYNC` and `OFF`; `LOOP` and `ENDS` from those, `TASKS` and `disappear`; `PRESS` from `DRAG`, `CLAIM`, `HOLD` and `LOST`; `AFTER` from `MOUNT`, `FIRST`, `LAYER` and `FOCUS`; `FIRST` from `LAYER` and `SIZE`; `EXIT` from `DEEP`; `STAGE` from `EXIT` and `PLACES`; `ENTER` from `STAGE`; `SHOW` from `ENTER`, `SHARED` and `LAYER`; `MOUNT` and `TASKS` from `PARK`; `UNDO` from `LAYER`, `SHARED`, `STATE` and views of a platform; `SCOPE` from `THEME`; `WATCH` from `ROUTER` with `followHistory`; `LINK` from `ROUTER` and `OPENS`.
 Any other line is always valid, whichever parts are left out.
 
 *Constants.* `ALL` is the sum of `VIEWS` (1), `WATCHES` (2, with `WATCH`) and `ASYNCS` (4, with `ASYNC`). Write in constants that are used once or are short.
@@ -359,6 +359,16 @@ startLoads(o);                                                      // right aft
 - `load(o, bit, fallible, inputs, call, same, late, wraps)`: `list._v` is the `Load`, `list._last` the last ready value, `list._bit` its cell. `fallible` if the function gives a `Result`, and `wraps` if its value can be `none` itself. `reload(o, list)` is `list.reload()`.
 - `late` is there if the call only computes: `then => after(250, then)`. Then a run that is outdated may go on for so long, and if it arrives, it sets `_last` before the next one begins.
 - If something needs `self.width` or `self.height`, see section 8.
+
+A `watch` whose value would stop the program is put off until nothing else is left to do in the turn, and so is an `async computed` with such an input or argument: the views may be about to remove them. That is the part `OFF`, for programs in which it can happen:
+
+```js
+watch(o, () => item(items, i), …);                                   // with `OFF`, it catches the stop of every `read` but the first
+const a = load(o, 4, false, tried(own), () => look());               // an input that may have no value: `noValue` then
+const b = load(o, 8, false, () => [i, tried(all)()], …,              // several, and one with a function that compares it
+  (a, b) => a[0] === b[0] && orNone(sameList)(a[1], b[1]));
+const c = withArgs(load(o, 16, false, () => i, () => measure(item(items, i))), () => [item(items, i)]);   // an argument that could stop the program
+```
 
 ### Workers
 

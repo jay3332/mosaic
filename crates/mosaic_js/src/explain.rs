@@ -441,11 +441,12 @@ mod tests {
         let without: Vec<Part> = (Part::ALL.iter().copied())
             .filter(|part| belongings.of(part.name()).is_none())
             .collect();
-        // Others ask for them, the runtime itself for `UNDO`, components for `ORDER`, works in the background for `CUT` and `CARD`, and these and an `async computed` for `LATE`.
+        // Others ask for them, the runtime itself for `UNDO`, components for `ORDER`, works in the background for `CUT` and `CARD`, these and an `async computed` for `LATE`, and that and a
+        // `watch` for `OFF`.
         assert_eq!(
             without,
             [
-                SETTLE, LOOP, UNDO, ENDS, ORDER, AFTER, STAGE, SHOW, CUT, CARD, LATE
+                SETTLE, LOOP, UNDO, ENDS, ORDER, AFTER, STAGE, SHOW, CUT, CARD, LATE, OFF
             ]
         );
         for (module, _) in MODULES {

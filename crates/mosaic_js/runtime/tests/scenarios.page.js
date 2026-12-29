@@ -3,7 +3,7 @@ import * as m from 'mosaic';
 import { same, test } from './check.js';
 import { frames, program, testClock, realClock } from './page.js';
 
-const { top, turn, mark, child, template, spot, choose, each, eachKeyed, view, show, refresh, put, start, begin, all, join, call, sleep, watch, load, startLoads, loading, reload, kill, gone, mount, emit, follow, serve, service, changed, remember, unknown, watchSize } = m;
+const { top, turn, mark, child, template, spot, choose, each, eachKeyed, view, show, refresh, put, start, begin, all, join, call, sleep, watch, load, startLoads, loading, reload, kill, gone, mount, emit, follow, serve, service, changed, remember, unknown, watchSize, memo, share, sameList, item, div, tried, withArgs } = m;
 let log = [], clock;
 const print = text => { log.push(text) }, say = text => (print(text), 0);
 const box = template('<div></div>'), button = template('<button> </button>'), line = template('<p> </p>');
@@ -664,6 +664,99 @@ scenarios.tasks_of_a_service = () => {
   }), () => {
     for (const name of ['call', 'spawn', 'await', 'own', 'module']) print(`-- ${name}`), click(name), clock.advance(200), click('close'), clock.advance(400), click('open');
     print('-- the end'), click('call');
+  }];
+};
+scenarios.a_lambda_that_names_the_width = () => {
+  const Part = (up, start) => {
+    const o = child(up), get = function* () { print('load the part from ' + start); return start };
+    load(o, 1, false, () => start, get), startLoads(o), o._n = text(line, 'from ' + start);
+    o._p = v => changed(o, start === (start = v) ? 0 : 1);
+    return o;
+  };
+  const Table = up => {
+    const o = child(up), n = o._n = box();
+    let known = 0, width = innerWidth;
+    n.style.width = '100%';
+    const r = spot(o, undefined, n, (b, start) => {
+      let c;
+      (b._u = (d, v) => { start === v || (start = v, d |= 4); if (d < 0) c = Part(b, start); else if (d & 4) c._p(start) })(-1, start);
+      b._n = c._n;
+    }, 0, start => start);
+    (o._u = d => { if (d & 2) eachKeyed(r, known ? [0, 200, 600].filter(start => start < width) : [], d) })(-1);
+    watchSize(o, n, w => { known = 1, width = w, mark(o, 2) }, 1);
+    return o;
+  };
+  return [up => column(up, (o, n) => { n.style.width = '300px', put(n, Table(o), null) })];
+};
+scenarios.gone_in_the_same_turn = () => {
+  const make_store = up => {
+    const o = child(up);
+    let items = ['a', 'b', 'c'];
+    o.$items = () => items, o.$drop_last = () => { items = items.slice(0, -1), mark(o, 1) };
+    return o;
+  };
+  const Line = (up, i) => {
+    const o = child(up), store = follow(o, service(o, 'store', make_store), 1, 8), own = memo(o, 9, () => item(store.$items(), i));
+    const measure = function* (item) { print('measure ' + item); return item.length };
+    const look = function* () { print('look at ' + own()); return own() };
+    const same = (a, b) => a[0] === b[0] && sameList(a[1], b[1], (a, b) => a === b);
+    const given = withArgs(load(o, 2, false, () => [i, share(store.$items())], () => measure(item(store.$items(), i)), same), () => [item(store.$items(), i)]);
+    const named = load(o, 4, false, tried(own), look);
+    startLoads(o);
+    const n = o._n = text(line, '');
+    mount(o, () => gone(o, () => print(`line ${i} goes`)), n);
+    o._p = v => changed(o, i === (i = v) ? 0 : 1);
+    (o._u = d => { if (d & 15) n.firstChild.data = `${item(store.$items(), i)} ${given._last ?? 0} ${named._last ?? '-'}` })(-1);
+    watch(o, () => item(store.$items(), i), () => print('another item in line ' + i));
+    return o;
+  };
+  let lines;
+  return [up => column(up, (o, n) => {
+    const store = follow(o, service(o, 'store', make_store), 1, 2);
+    let chosen = 2;
+    n.append(push('less', () => store.$drop_last())), lines = n.appendChild(box());
+    const r = spot(o, undefined, lines, (b, i) => {
+      let c;
+      (b._u = (d, v) => { i === v || (i = v, d |= 4); if (d < 0) c = Line(b, i); else if (d & 4) c._p(i) })(-1, i);
+      b._n = c._n;
+    }, 0);
+    (o._u = d => { if (d & 2) each(r, store.$items().map((_, i) => i), d) })(-1);
+    watch(o, () => item(store.$items(), chosen), () => print(item(store.$items(), chosen) + ' is chosen'));
+    watch(o, () => store.$items().length, () => { if (chosen >= store.$items().length && chosen > 0) chosen = store.$items().length - 1, mark(o, 1) });
+  }), () => {
+    for (let i = 0; i < 3; i++) click('less'), print([...lines.querySelectorAll('p')].map(n => n.textContent).join(', '));
+  }];
+};
+scenarios.inputs_that_are_computed = () => {
+  const make_session = up => {
+    const o = child(up);
+    let name = 'nobody';
+    o.$name = () => name, o.$sign_in = () => { name = 'Ana', mark(o, 1) };
+    return o;
+  };
+  return [up => column(up, (o, n) => {
+    const session = follow(o, service(o, 'session', make_session), 1, 64);
+    let words = 'a', searches = 0, marks = [4];
+    const query = memo(o, 1, () => words.trim()), next = () => searches + 1;
+    const average = memo(o, 4, () => div(marks.reduce((a, b) => a + b, 0), marks.length));
+    const search = function* () { searches = next(), mark(o, 2), print(`search ${searches}: ${query()}`); return query() };
+    const write_report = function* () {
+      if (!marks.length) { print('no marks'); return 'no marks' }
+      print('report ' + average());
+      return 'average ' + average();
+    };
+    const greet = function* () { print('hello ' + session.$name()); return session.$name() };
+    const same = (a, b) => sameList(a[0], b[0], (a, b) => a === b) && a[1] === b[1];
+    const found = load(o, 8, false, () => query(), search), report = load(o, 16, false, () => [share(marks), tried(average)()], write_report, same);
+    const greeting = load(o, 32, false, () => session.$name(), greet);
+    startLoads(o);
+    n.append(push('space', () => { words += ' ', mark(o, 1) }), push('letter', () => { words += 'b', mark(o, 1) }));
+    n.append(push('less', () => { marks = marks.slice(0, -1), mark(o, 4) }), push('more', () => { marks = [...marks, 2], mark(o, 4) }));
+    n.append(push('sign in', () => session.$sign_in()), push('ask', () => print(average() + ' on average')));
+    const shown = n.appendChild(text(line, ''));
+    (o._u = d => { if (d & 56) shown.firstChild.data = [found, report, greeting].map(of => of._last ?? '-').join(', ') })(-1);
+  }), () => {
+    for (const name of ['space', 'letter', 'space', 'less', 'sign in', 'more', 'less', 'ask']) print(name), click(name);
   }];
 };
 scenarios.the_time_between_two_frames = () => [up => {

@@ -24,6 +24,7 @@ export const parts = {
   WATCH: '`watch`, or `followHistory`',
   ASYNC: '`async computed`',
   SETTLE: 'WATCH or ASYNC',
+  OFF: '`watch` or `async computed` of which a value, an input or an argument could stop the program (`tried`)',
   TIME: '`clock.now()`',
   LOOP: 'WATCH, ASYNC, TASKS or GONE',
   GONE: '`disappear` (`gone`)',

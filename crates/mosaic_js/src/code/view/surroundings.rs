@@ -445,6 +445,7 @@ impl<'p> Gen<'p> {
     pub(super) fn declare_watches(&mut self, comp: CompId) {
         let program = self.program;
         for watch in &program.comps[comp].watches {
+            self.may_put_off(comp, &watch.value.expr);
             let known = self.waits_for_size(&watch.value);
             let waits = known.is_some();
             let read = self.read_when_known(comp, &watch.value, known);
