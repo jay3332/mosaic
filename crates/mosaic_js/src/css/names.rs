@@ -126,7 +126,7 @@ impl Names {
         views: &IndexVec<ViewId, View>,
         more: &[String],
         dev: bool,
-        taken: Option<&str>,
+        taken: Option<&'static str>,
     ) -> Self {
         let mut names = Self {
             of: entries.of.clone(),
