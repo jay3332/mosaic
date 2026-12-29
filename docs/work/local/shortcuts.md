@@ -1,7 +1,7 @@
 # Commands that hear their keys
 
 Status: working
-Updated: 2026-12-29 16:51 UTC
+Updated: 2026-12-29 18:03 UTC
 Paths: `docs/design/typing.md` (section 6), `std/core/commands.mos`, `std/ui/{views,buttons,overlays}.mos`, `crates/mosaic_abi`, `crates/mosaic_check`, `crates/mosaic_ir`, `crates/mosaic_scene` (`input`, `access`, `dump`), `crates/mosaic_interp`, `crates/mosaic_rt`, `crates/mosaic_c`, `crates/mosaic_js`, `crates/mosaic_prove`, `crates/mosaic_fuzz`, and the specification
 
 Step 2b of `typing.md`: `command: c` and `commands: list` as arguments of every view. It stands on `local/both-next`. `MOS_INTERFACE` is 36.
@@ -60,7 +60,8 @@ A constant `none` leaves nothing of this behind. Without such a handler, the sce
 ## How it was tested
 
 - `crates/mosaic_interp/tests/library/shortcuts.mos`: 24 tests that every runtime runs. The scene has its own in `tests/input/command.rs`, pages in `runtime/tests/event.page.js`, the checker in `tests/cases/commands.txt`.
-- With the command of run 52577191679 (f63b6b8aa): these 24, `commands.mos` of the corpus, the tests of `buttons`, `dates`, `overlays` and `pickers`, all examples and the 106 programs of the guide.
+- With the command of run 52580476890 (ad7269e74): these 24, and all 32 examples and ports have no problems. With that of run 52577191679 (f63b6b8aa): `commands.mos` of the corpus, the tests of `buttons`, `dates`, `overlays` and `pickers`, and the 106 programs of the guide.
+- Sizes, `app.js` and `index.html` in bytes, against `local/both-next` at 100e5ebfe: a page with a `Button` 3436 and 2189 (before 3492 and 2189), with an `IconButton` 14098 and 3853 (the same), with both 14428 and 4664 (before 14485 and 4664). So a page without commands pays nothing. One with a `Button(command:)` has 9769 and 2391.
 
 ## Missing
 
