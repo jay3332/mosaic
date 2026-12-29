@@ -1068,3 +1068,21 @@ component Page {
 }
 >> event.unknown 7:15 `scroll`: neither `Scroll` nor views in general have an event `scroll`
 >>   fix (certain): use `change`: 7:15 `scroll` -> `change`
+
+## a dropped file comes without what is in it
+func size(item: DropItem) -> int = match item { case text(t) => t.count, case file(name, data) => name.count + data.count }
+func name_of(item: DropItem) -> string = match item { case text(_) => "", case .file(name, _) => name }
+func fine(item: DropItem) -> string = match item { case text(_) => "", case file(file) => file.name }
+let made: List<DropItem> = [.file("a.txt", []), DropItem.file("a.txt", "a".to_bytes()), .file(File("a.txt", "a.txt"))]
+
+## other words for what `files` does
+async func use_all(path: string) needs { files } {
+  let _ = await files.list(path)
+  let _ = await files.lines(path)
+  let _ = await files.read_lines(path)
+  let _ = await files.open(path)
+  let _ = await files.stream(path)
+  let _ = await files.rename(path, "b")
+  let _ = await files.stat(path)
+  let _ = await files.pick("", true)
+}

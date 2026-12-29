@@ -215,7 +215,7 @@ pub const MODULES: [Public; 29] = [
     },
     Public {
         name: "files",
-        about: "Answers of the service `files` and of `storage`",
+        about: "What the services `files` and `storage` give",
         files: &[],
         main: "core.services",
     },
@@ -356,7 +356,7 @@ pub const MODULES: [Public; 29] = [
 ];
 
 /// The module of each name that isn't in the one of its file, and of those that the checker makes.
-const ELSEWHERE: [(&str, &str); 26] = [
+const ELSEWHERE: [(&str, &str); 27] = [
     // core.types
     ("Point", "drawing"),
     ("Size", "drawing"),
@@ -376,6 +376,7 @@ const ELSEWHERE: [(&str, &str); 26] = [
     ("Method", "http"),
     ("Request", "http"),
     ("Response", "http"),
+    ("File", "files"),
     ("FileError", "files"),
     ("StorageProblem", "files"),
     ("ShareResult", "app"),

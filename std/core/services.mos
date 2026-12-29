@@ -302,7 +302,7 @@ export enum FileError {
   case denied
   /// Anything else, such as a disk that is full.
   case failed(message: string)
-  /// Only with `overwrite: false`.
+  /// Something has this path already: from `move` and `copy`, and from `write` with `overwrite: false`.
   case already_exists
 
   /// For people.
@@ -314,7 +314,20 @@ export enum FileError {
   }
 }
 
-/// Files. On the web these live in the browser's private storage for the site.
+/// A file or a folder. What is in it isn't read.
+export struct File {
+  /// Where it is, for the functions of `files`. A path that a person has chosen is right until the program ends.
+  path: string
+  /// The last part of the path.
+  name: string
+  /// How much is in it. A folder has `0b`.
+  size: ByteSize = 0b
+  /// When it was changed last, if the system says so.
+  changed: Instant? = none
+  is_folder: bool = false
+}
+
+/// Files. On the web these live in the browser's private storage for the site, but for those that a person has chosen.
 /// A path such as `notes/today.txt` starts in the folder of the app.
 export service files {
   /// All of a file as text. Bytes that aren't UTF-8 are an error: those are for `read_bytes`.
@@ -330,20 +343,77 @@ export service files {
     data: Bytes,
     overwrite: bool = true,
   ) -> Result<void, FileError>
+  /// The bytes from `from` up to but not including `to`. What is behind the end isn't there, so at the end the result is empty. A part has 2 GB at
+  /// most, and only a part is in memory, however large the file is.
+  ///
+  /// With `whole_lines: true` it ends behind its last line break. If there is none in it, it goes on to the next one, or to the end of the file. So no
+  /// line and no character is cut, and the next part begins at `from + 1b * part.count`:
+  ///
+  /// ```mosaic
+  /// async func count_lines(path: string) -> Result<int, FileError> needs { files } {
+  ///   var (at, lines) = (0b, 0)
+  ///   while true {
+  ///     let part = await files.read_part(path, from: at, to: at + 4mb, whole_lines: true)?
+  ///     if part.is_empty { return .ok(lines) }
+  ///     lines += part.count_where(byte => byte == 10)
+  ///     at += 1b * part.count
+  ///   }
+  /// }
+  /// ```
+  async intrinsic func read_part(
+    path: string,
+    from: ByteSize = 0b,
+    to: ByteSize,
+    whole_lines: bool = false,
+  ) -> Result<Bytes, FileError>
+  /// Writes at the end of a file, and makes it if there is none, with the folders that it needs.
+  async intrinsic func append(path: string, data: Bytes) -> Result<void, FileError>
+  /// What is at this path: a file or a folder, its size, and when it was changed. Nothing in it is read.
+  async intrinsic func entry(path: string) -> Result<File, FileError>
+  /// The files and folders in a folder, by name. `"."` is the folder of the app.
+  async intrinsic func entries(folder: string) -> Result<List<File>, FileError>
   /// Removes a file.
   async intrinsic func remove(path: string) -> Result<void, FileError>
-  /// The names of the files and folders in a folder, in order. `"."` is the folder of the app. A file is an `.error`, which is how to tell
-  /// it from a folder: `(await files.list(path)) is .ok`.
-  async intrinsic func list(folder: string) -> Result<List<string>, FileError>
+  /// Makes a folder, and those above it. One that is there already is fine.
+  async func make_folder(path: string) -> Result<void, FileError> = await alter(0, path, "")
+  /// Gives a file or a folder another path, also on another disk, and makes the folders above it. Nothing is overwritten: when something is there,
+  /// it gives `.error(.already_exists)`.
+  async func move(from: string, to: string) -> Result<void, FileError> = await alter(1, from, to)
+  /// Copies a file, or a folder with all that is in it, and makes the folders above it. Nothing is overwritten, as with `move`.
+  async func copy(from: string, to: string) -> Result<void, FileError> = await alter(2, from, to)
   /// Waits until somebody else has written, made or removed this file: another program, or on the web another page of the site. What this
   /// program writes isn't a change. It compares with the file as this program last read or wrote it, so nothing is lost that happens between
   /// two calls. Read the file afterwards: it may be gone, or not be finished yet, and then the next change comes soon.
-  async intrinsic func changed(path: string)
-  /// Lets the person choose files, for example `.choose(types: ["png", "jpg"], many: true)`. Empty when they don't.
-  async intrinsic func choose(types: List<string> = [], many: bool = false) -> List<DropItem>
+  ///
+  /// With `since` it ends when the file has another size or time than that, whoever has changed it, and at once if it has already. To follow a
+  /// file that grows, ask for its `entry` first, read up to its size, and give it here: `await files.changed(path, since: entry)`.
+  async func changed(path: string, since: File? = none) {
+    if let file = since {
+      await differs(path, is_known: true, size: file.size, time: file.changed?.ms ?? nowhen)
+    } else {
+      await differs(path, is_known: false, size: 0b, time: nowhen)
+    }
+  }
+  /// Lets the person choose files, for example `.choose(types: ["png", "jpg"], many: true)`. Empty when they don't. Nothing is read:
+  /// `await files.read_bytes(file.path)` does that.
+  async intrinsic func choose(types: List<string> = [], many: bool = false) -> List<File>
+  /// Lets the person choose a folder, for `entries`. `none` when they don't.
+  async func choose_folder() -> File? = (await pick("", is_folder: true)).first
+  /// Lets the person say where a file is to be, for `write` and `append` to its path. Whoever chooses a file that is there has agreed to overwrite
+  /// it. `none` when they don't choose, and where programs can't write to a place that was chosen, as in Safari and Firefox: offer `save_as` then.
+  async func choose_place(name: string) -> File? = (await pick(name, is_folder: false)).first
   /// Lets the person choose where to save. On the web this is a download. `false` when they don't.
   async intrinsic func save_as(name: string, data: Bytes) -> bool
+  /// Makes a folder, moves or copies: 0, 1 and 2.
+  private async intrinsic func alter(change: int, from: string, to: string) -> Result<void, FileError>
+  /// Waits until a file has another size or time, or for somebody else when nothing is known.
+  private async intrinsic func differs(path: string, is_known: bool, size: ByteSize, time: float)
+  /// The folder or the place that somebody has chosen, if they have.
+  private async intrinsic func pick(name: string, is_folder: bool) -> List<File>
 }
+
+/// The time of a file whose system doesn't tell it.
+const nowhen: float = -float.infinity
 
 /// Messages of the system, shown also when the app is in the background.
 export service notifications {

@@ -262,8 +262,8 @@ export struct ScrollPosition {
 export enum DropItem {
   /// Text, such as what was selected in another app.
   case text(string)
-  /// A file with its name and all that is in it.
-  case file(name: string, data: Bytes)
+  /// A file or a folder. What is in it isn't read yet: `await files.read_bytes(file.path)` does that.
+  case file(File)
 }
 
 /// Only in gestures: takes over everything that is pressed on the view. Others get `pointer_cancel`, nothing scrolls, and no click follows.

@@ -54,6 +54,7 @@ const LIBRARY: &[&str] = &[
     "Equatable",
     "Extent",
     "Fidelity",
+    "File",
     "FileError",
     "FillRule",
     "Fit",

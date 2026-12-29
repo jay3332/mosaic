@@ -1443,7 +1443,7 @@ export component DropZone {
   property text: Words = ""
   /// Below the words. Without it there is a button that opens the dialog for files, so that it works without a mouse too.
   property children: View? = none
-  /// Files were dropped or chosen, with all that is in them. Text that was dropped comes here, too.
+  /// Files were dropped or chosen. Nothing in them is read: `await files.read_bytes(file.path)` does that. Text that was dropped comes here, too.
   event files(items: List<DropItem>)
   Column(
     role: .region,
@@ -1497,8 +1497,8 @@ component ChooseFiles {
   consume files
   Button(
     on click {
-      let items = await files.choose(many: true)
-      if !items.is_empty { chosen(items) }
+      let all = await files.choose(many: true)
+      if !all.is_empty { chosen(all.map(file => DropItem.file(file))) }
     },
   ) { "Choose files" }
 }
