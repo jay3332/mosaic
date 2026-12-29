@@ -144,6 +144,22 @@ pub(super) fn arrived(app: &App, addresses: &[String]) {
     WAITING.borrow_mut().extend(all);
 }
 
+/// What the program was started for, as addresses for one that runs already: that one could be in another folder. A place that was given without a scheme
+/// gets one, if the program has any.
+#[cfg(feature = "desktop")]
+pub(super) fn to_hand_over(app: &App) -> Vec<String> {
+    let mut all = Vec::new();
+    for arrival in WAITING.borrow().iter() {
+        match arrival {
+            Arrival::Place(place) => {
+                all.extend(app.scheme().map(|scheme| format!("{scheme}:{place}")));
+            }
+            Arrival::Files(paths) => all.extend(paths.iter().cloned()),
+        }
+    }
+    all
+}
+
 /// Gives what has come to the program, in the first window, which is there now.
 pub(super) fn show() {
     for arrival in WAITING.take() {

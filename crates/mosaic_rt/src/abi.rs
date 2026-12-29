@@ -1042,20 +1042,29 @@ pub struct App {
 }
 
 impl App {
-    /// The place that an address with one of the schemes of the program leads to, without the `/` that it begins with.
-    pub fn place_of<'a>(&self, address: &'a str) -> Option<&'a str> {
-        let named = (0..).map_while(|at| {
-            // SAFETY: a null ends the list, which nobody changes.
-            let scheme = unsafe { *self.schemes.add(at) };
-            // SAFETY: the others are texts of the program.
-            (!scheme.is_null()).then(|| unsafe { c_text(scheme) })
-        });
+    /// How the addresses of the program begin.
+    fn all_schemes(&self) -> impl Iterator<Item = &'static str> {
         let count = if self.schemes.is_null() {
             0
         } else {
             usize::MAX
         };
-        mosaic_abi::Address::of_program(address, named.take(count))
+        (0..count).map_while(|at| {
+            // SAFETY: a null ends the list, which nobody changes.
+            let scheme = unsafe { *self.schemes.add(at) };
+            // SAFETY: the others are texts of the program.
+            (!scheme.is_null()).then(|| unsafe { c_text(scheme) })
+        })
+    }
+
+    /// The first of them.
+    pub fn scheme(&self) -> Option<&'static str> {
+        self.all_schemes().next()
+    }
+
+    /// The place that an address with one of the schemes of the program leads to, without the `/` that it begins with.
+    pub fn place_of<'a>(&self, address: &'a str) -> Option<&'a str> {
+        mosaic_abi::Address::of_program(address, self.all_schemes())
     }
 }
 

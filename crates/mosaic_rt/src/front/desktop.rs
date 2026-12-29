@@ -1061,24 +1061,29 @@ fn choice(app: &abi::App) -> mosaic_shell::gpu::Choice {
 
 /// Runs the program in a window. If that isn't possible, it hasn't started.
 pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
-    run_with(app, |_| {})
+    run_with(app, app.once, |_| {})
 }
 
 /// Shows the instances of a library that have a window.
 #[cfg(feature = "embed")]
 pub(super) fn run_library(app: &'static abi::App) -> Result<(), String> {
-    run_with(app, |program| {
+    run_with(app, false, |program| {
         program.is_library = true;
         program.is_open = true;
     })
 }
 
-fn run_with(app: &'static abi::App, change: impl FnOnce(&mut Program)) -> Result<(), String> {
+fn run_with(
+    app: &'static abi::App,
+    is_once: bool,
+    change: impl FnOnce(&mut Program),
+) -> Result<(), String> {
     // SAFETY: the program has C strings there.
     let (id, name) = unsafe { (c_text(app.id), c_text(app.name)) };
     let options = Options {
         id: id.to_owned(),
         name: name.to_owned(),
+        once: is_once.then(|| super::places::to_hand_over(app)),
         ..Options::default()
     };
     let failed = std::rc::Rc::default();
