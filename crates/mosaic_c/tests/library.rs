@@ -155,9 +155,9 @@ fn wrong(text: &str) -> String {
 fn what_c_has_nothing_like() {
     assert_eq!(
         wrong(
-            "export component Names {\n  property names: List<string>\n  Text(\"${names.count}\")\n}\n"
+            "export component Names {\n  property names: Map<string, int>\n  Text(\"${names.count}\")\n}\n"
         ),
-        "export.type: the property `names` of `Names` has the type `List<string>`, which C has nothing like"
+        "export.type: the property `names` of `Names` has the type `Map<string, int>`, which C has nothing like"
     );
     assert_eq!(
         wrong(
@@ -176,9 +176,9 @@ fn what_c_has_nothing_like() {
 /// Properties with defaults, with one that depends on another; a view property is left out.
 #[test]
 fn the_header_of_a_small_library() {
-    let text = "export struct Point { x: float, y: float }\nexport func turned(p: Point) -> Point = Point(x: -p.y, y: p.x)\nexport func all() -> List<int> = [1]\n\
-        export component Card {\n  property title: string\n  property class: string? = title\n  property children: View\n  event close(at: Point)\n\
-        Column(on click => close(Point(x: 1, y: 2))) { \n    Text(class ?? \"\")\n    children\n  }\n}\n";
+    let text = "export struct Point { x: float, y: float }\nexport enum Size { case small, case very_large }\nexport func turned(p: Point) -> Point = Point(x: -p.y, y: p.x)\nexport func all() -> List<int> = [1]\n\
+        export component Card {\n  property title: string\n  property class: string? = title\n  property size: Size = .small\n  property tags: List<string> = []\n  property width: float? = none\n  property children: View\n  event close(at: Point)\n\
+        Column(on click => close(Point(x: 1, y: 2))) { \n    Text(class ?? \"\")\n    if size == .small || width != none { Text(\"${tags.count}\") }\n    children\n  }\n}\n";
     let (project, checked, exports) = checked("small", text);
     let options = Options {
         library: Some(Linked::Shared),
@@ -199,6 +199,11 @@ fn the_header_of_a_small_library() {
 extern \"C\" {
 #endif
 
+typedef enum small_size {
+  SMALL_SIZE_SMALL,
+  SMALL_SIZE_VERY_LARGE,
+} small_size;
+
 typedef struct small_point {
   double x;
   double y;
@@ -210,8 +215,12 @@ card *card_new(void);
 void card_free(card *view); // null does nothing
 mosaic_view *card_view(card *view);
 // False when the value can't be one of the property, which keeps the one it has.
+// An optional number, enum or struct is a pointer to it, or null for none.
 bool card_set_title(card *view, const char *title);
 bool card_set_class(card *view, const char *class_);
+bool card_set_size(card *view, small_size size);
+bool card_set_tags(card *view, const char *const *tags, size_t tags_count);
+bool card_set_width(card *view, const double *width);
 // `call` gets `context`, and null hears nothing.
 void card_on_close(card *view, void (*call)(void *context, small_point at), void *context);
 

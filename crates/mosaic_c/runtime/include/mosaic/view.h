@@ -38,6 +38,10 @@ void mosaic_set_language(const char *language);
 void mosaic_on_ask(void (*call)(void *context, const char *what, const char *text), void *context);
 // What a text field takes when somebody pastes, and what the program reads.
 void mosaic_set_clipboard(const char *text);
+// `call` hears that the library can't go on: a rule of the language was broken, such as an index outside of a list, or there is no memory. `code` is
+// one such as "list.index", and `message` says all that is known, which is on stderr already. When it returns, the process ends with the code 70. So it
+// can save what would be lost, and it calls nothing of the library.
+void mosaic_on_stop(void (*call)(void *context, const char *code, const char *message), void *context);
 // Removes everything. Afterwards the functions that free an instance are the only ones that can be called with an old one.
 void mosaic_end(void);
 

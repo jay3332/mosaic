@@ -183,6 +183,65 @@ static void finding(void) {
   finder_free(it);
 }
 
+static void chosen(void *context, const char *const *names, size_t names_count, const music_place *places, size_t places_count, music_kind kind,
+                   const music_kind *maybe, const int32_t *limit, const music_place *at, music_entry first) {
+  (void)context;
+  for (size_t i = 0; i < names_count; i++) printf("[%s]", names[i]);
+  for (size_t i = 0; i < places_count; i++) printf("(%s %g %g)", places[i].name, places[i].x, places[i].y);
+  printf(" %d %d %d %s %s %d %d\n", kind, maybe ? (int)*maybe : -1, limit ? *limit : -1, at ? at->name : "nowhere", first.name, first.kind,
+         first.stars ? *first.stars : -1);
+}
+
+static void values(void) {
+  CHECK(music_next(MUSIC_KIND_LIVE_SET) == MUSIC_KIND_TALK && music_next(MUSIC_KIND_TALK) == MUSIC_KIND_SONG);
+  int32_t many = 40, too_many = 101;
+  music_entry entries[] = {{"one", MUSIC_KIND_SONG, &many}, {"two", MUSIC_KIND_LIVE_SET, NULL}, {"three", MUSIC_KIND_TALK, &many}};
+  CHECK(music_sum(entries, 3, &many) == 120 && music_sum(NULL, 0, NULL) == 0);
+  const char *names[] = {"b", "a", "c"};
+  CHECK(!strcmp(music_best(names, 3), "a") && !music_best(NULL, 0));
+
+  shelf *it = shelf_new();
+  mosaic_view *view = shelf_view(it);
+  shelf_on_chosen(it, chosen, NULL);
+  const char *wrong_names[] = {"b", NULL}, *broken[] = {"b", "\xFF"};
+  CHECK(!shelf_set_names(it, wrong_names, 2) && !shelf_set_names(it, broken, 2) && !shelf_set_names(it, NULL, 1));
+  CHECK(shelf_set_names(it, names, 3) && shelf_set_names(it, names, 2));
+  mosaic_update();
+  CHECK(mosaic_frame(view));
+  mosaic_focus(view, true);
+  CHECK(mosaic_key(view, "tab"));
+  press(view);
+
+  music_kind talk = MUSIC_KIND_TALK, none = (music_kind)3, kinds[] = {MUSIC_KIND_SONG, MUSIC_KIND_TALK};
+  bool yes = true;
+  music_place rome = {1.5, -2, "Rome"}, unknown = {0, 0, NULL};
+  CHECK(!shelf_set_kind(it, none) && !shelf_set_maybe(it, &none) && !shelf_set_limit(it, &too_many) && !shelf_set_at(it, &unknown));
+  kinds[0] = none;
+  CHECK(!shelf_set_kinds(it, kinds, 2));
+  kinds[0] = MUSIC_KIND_SONG;
+  CHECK(!shelf_set_first(it, (music_entry){"x", MUSIC_KIND_SONG, &too_many}));
+  music_entry late[] = {entries[0], {"x", MUSIC_KIND_SONG, &too_many}};
+  CHECK(!shelf_set_entries(it, late, 2));
+  CHECK(shelf_set_entries(it, entries, 3) && shelf_set_kinds(it, kinds, 2) && shelf_set_kind(it, talk) && shelf_set_maybe(it, &talk));
+  CHECK(shelf_set_loud(it, &yes) && shelf_set_limit(it, &many) && shelf_set_at(it, &rome) && shelf_set_first(it, entries[0]));
+  mosaic_update();
+  press(view);
+  CHECK(shelf_set_names(it, NULL, 0) && shelf_set_entries(it, NULL, 0) && shelf_set_maybe(it, NULL) && shelf_set_loud(it, NULL));
+  CHECK(shelf_set_limit(it, NULL) && shelf_set_at(it, NULL) && shelf_set_first(it, entries[1]));
+  mosaic_update();
+  press(view);
+  CHECK(shelf_set_names(it, names, 3) && shelf_set_entries(it, entries, 2) && shelf_set_at(it, &rome)); // nobody takes them
+  shelf_free(it);
+  mosaic_update();
+}
+
+// The process would end with the code 70 after this.
+static void stopped(void *context, const char *code, const char *message) {
+  CHECK(context == &wrong && !strcmp(code, "extern.argument") && strstr(message, "half"));
+  puts("heard it");
+  exit(wrong != 0);
+}
+
 static void several(void) {
   track_row *rows[3];
   for (int i = 0; i < 3; i++) {
@@ -213,7 +272,10 @@ int main(void) {
   functions();
   instance();
   finding();
+  values();
   for (int i = 0; i < 2; i++) several();
   if (!wrong) puts("done");
-  return wrong != 0;
+  mosaic_on_stop(stopped, &wrong);
+  music_half(101);
+  return 1;
 }
