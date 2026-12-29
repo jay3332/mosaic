@@ -95,7 +95,7 @@ jobs:
         timeout-minutes: 10
         run: |
           npm ci --prefix bench/web
-          node crates/mosaic_js/runtime/tests/run.mjs
+          NAMES=1 node crates/mosaic_js/runtime/tests/run.mjs
       - if: always() && inputs.update
         run: git diff -- crates > expected.patch
       - if: always() && inputs.update
