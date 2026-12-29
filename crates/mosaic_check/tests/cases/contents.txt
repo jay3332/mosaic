@@ -218,6 +218,8 @@ size.large = 2
   { "name": 1, "with": 2 },
   7
 ]
+>> json.two_rests 8:19 `value<List<Two>>("dishes.json")`: `a` and `b` of `Two` would both get the names that no field has
+>>   note: remove one of them, or give it the type `Map<string, json.Json>` to have an object with its name
 >> warning asset.content dishes.json:3:5 `"with"`: `with` is there again below, and only the last one counts
 >>   dishes.json:3:33 `"with"`: this one counts
 >>   4:34 `value("dishes.json")`: read as a `List<Dish>` here
@@ -227,8 +229,6 @@ size.large = 2
 >>   7:33 `value("wrong.json")`: read as a `List<Dish>` here
 >> asset.content wrong.json:4:3 `7`: an item has to be an object, and this is a number
 >>   7:33 `value("wrong.json")`: read as a `List<Dish>` here
->> json.two_rests 8:19 `value<List<Two>>("dishes.json")`: `a` and `b` of `Two` would both get the names that no field has
->>   note: remove one of them, or give it the type `Map<string, json.Json>` to have an object with its name
 
 ## mistakes in a table
 // file: main.mos
