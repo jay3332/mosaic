@@ -1,12 +1,13 @@
 //! Commands that nobody can give with a key, though they have some, and handlers that a command would do better.
 
 use mosaic_abi::EventId;
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 use mosaic_ir::visit::{each_code, each_expr};
 use mosaic_ir::{
     CellId, CellKind, CompId, CompUse, Component, Const, Expr, ExprKind, FuncBody, Handler,
     HandlerEvent, Node, StmtKind, Ty, View,
 };
+use mosaic_syntax::{lex, token::TokenKind as T};
 
 use super::Look;
 use super::around::listens;
@@ -14,34 +15,74 @@ use super::around::listens;
 /// The function of the library that the handler for the keys of a view calls: see `body/view/command.rs`.
 const HEARS: &str = "hears";
 
-/// Letters that a browser has with the shortcut key before any page.
-const OF_BROWSERS: [(&str, &str); 3] = [
-    ("w", "closes the tab"),
-    ("t", "opens another tab"),
-    ("n", "opens another window"),
+/// Keys that a browser has before any page, held with the shortcut key, Shift and Alt, by `kReservedCommandIds` in
+/// `accelerator_table.cc` of Chromium and `reserved` in `browser-sets.inc.xhtml` of Firefox.
+const OF_BROWSERS: [(&str, [bool; 3], &str); 13] = [
+    ("w", [true, false, false], "closes the tab"),
+    ("t", [true, false, false], "opens another tab"),
+    ("n", [true, false, false], "opens another window"),
+    ("w", [true, true, false], "closes the window"),
+    ("t", [true, true, false], "brings back a tab"),
+    ("n", [true, true, false], "opens a private window"),
+    (
+        "p",
+        [true, true, false],
+        "opens a private window in Firefox",
+    ),
+    ("q", [true, true, false], "ends Firefox"),
+    ("tab", [true, false, false], "goes to another tab"),
+    ("tab", [true, true, false], "goes to another tab"),
+    ("page_up", [true, false, false], "goes to another tab"),
+    ("page_down", [true, false, false], "goes to another tab"),
+    ("f4", [true, false, false], "closes the tab"),
 ];
+
+/// The same on Windows, where a window has it.
+const OF_WINDOWS: (&str, [bool; 3], &str) = ("f4", [false, false, true], "closes the window");
 
 /// Letters that a Mac has with Command before any program.
-const OF_MACS: [(&str, &str); 3] = [
-    ("q", "quits the program"),
-    ("h", "hides the program"),
-    ("m", "puts the window away"),
+const OF_MACS: [(&str, [bool; 3], &str); 3] = [
+    ("q", [true, false, false], "quits the program"),
+    ("h", [true, false, false], "hides the program"),
+    ("m", [true, false, false], "puts the window away"),
 ];
 
-/// Keys as a program says them: the letter, the number of a named key, and whether the shortcut key, Shift and Alt are held.
+/// Keys as a program says them: the letter or the name of a key, and whether the shortcut key, Shift and Alt are held.
 #[derive(Clone, PartialEq, Eq)]
 struct Keys {
-    text: String,
-    named: u32,
-    command: bool,
-    shift: bool,
-    alt: bool,
+    key: String,
+    held: [bool; 3],
+}
+
+impl Keys {
+    /// As most keyboards say it: `Ctrl+Shift+Page Down`.
+    fn shown(&self) -> String {
+        let [command, shift, alt] = self.held;
+        let held = [(command, "Ctrl+"), (alt, "Alt+"), (shift, "Shift+")];
+        let mut out: String = held.iter().filter(|h| h.0).map(|h| h.1).collect();
+        let words = self.key.split('_').map(|word| {
+            let mut letters = word.chars();
+            let first = letters.next().map(|c| c.to_uppercase().to_string());
+            first.unwrap_or_default() + letters.as_str()
+        });
+        out.push_str(&words.collect::<Vec<_>>().join(" "));
+        out
+    }
+
+    /// What somebody else does with them.
+    fn does(&self, others: &[(&str, [bool; 3], &'static str)]) -> Option<&'static str> {
+        let mut others = others.iter();
+        let other = others.find(|(key, held, _)| *key == self.key && *held == self.held);
+        other.map(|(.., does)| *does)
+    }
 }
 
 /// A command whose value can be read in the program.
 struct Known {
     title: String,
+    /// Those that are shown, if it has some, and then the others.
     keys: Vec<Keys>,
+    has_first: bool,
     /// Where its keys are written.
     at: Span,
 }
@@ -140,12 +181,14 @@ impl Look<'_> {
         let first = self.field(value, "keys")?;
         let mut keys = Vec::new();
         keys.extend(self.shortcut(&self.worked_out(first)?));
+        let has_first = !keys.is_empty();
         if let ExprKind::List(more) = self.worked_out(self.field(value, "more_keys")?)?.kind {
             keys.extend(more.iter().filter_map(|keys| self.shortcut(keys)));
         }
         Some(Known {
             title,
             keys,
+            has_first,
             at: first.span,
         })
     }
@@ -159,16 +202,19 @@ impl Look<'_> {
             ExprKind::Const(Const::Str(text)) => text.as_str().to_owned(),
             _ => return None,
         };
-        let named = match self.field(value, "named")?.kind {
-            ExprKind::Variant(named, _) => named,
-            _ => return None,
+        let named = self.field(value, "named")?;
+        let (ExprKind::Variant(case, _), Ty::Enum(id, _)) =
+            (&named.kind, self.program.types.get(named.ty))
+        else {
+            return None;
         };
+        let name = self.program.enums[*id].cases[*case as usize].name;
         Some(Keys {
-            text,
-            named,
-            command: truth("command")?,
-            shift: truth("shift")?,
-            alt: truth("alt")?,
+            key: match name == "character" {
+                true => text,
+                false => name.as_str().to_owned(),
+            },
+            held: [truth("command")?, truth("shift")?, truth("alt")?],
         })
     }
 
@@ -241,7 +287,7 @@ impl Look<'_> {
         let Some(command) = given.and_then(|(_, code)| self.known(comp, &code.expr)) else {
             return;
         };
-        for diagnostic in self.taken_keys(&command) {
+        if let Some(diagnostic) = self.taken_keys(&command) {
             self.report_once(diagnostic);
         }
     }
@@ -254,37 +300,33 @@ impl Look<'_> {
         }
     }
 
-    /// Keys that the browser or the system has before the program, where the app names one of them as a target.
-    fn taken_keys(&self, command: &Known) -> Vec<Diagnostic> {
+    /// Keys that the browser or the system has before the program, where the app names one of them as a target. Only those that are shown count:
+    /// `more_keys` can have some for other systems.
+    fn taken_keys(&self, command: &Known) -> Option<Diagnostic> {
         let targets = self.program.app.as_ref().map(|app| &app.targets[..]);
         let has = |name: &str| targets.is_some_and(|all| all.iter().any(|target| *target == name));
-        let mut found = Vec::new();
-        for keys in &command.keys {
-            if !keys.command || keys.shift || keys.alt {
-                continue;
-            }
-            let does = |list: &[(&str, &'static str)]| {
-                let taken = list.iter().find(|(letter, _)| *letter == keys.text);
-                taken.map(|(_, does)| *does)
-            };
-            let letter = keys.text.to_uppercase();
-            let message = if has("web")
-                && let Some(does) = does(&OF_BROWSERS)
-            {
-                format!("in a browser, Ctrl+{letter} {does} before the program hears it")
-            } else if (has("web") || has("macos"))
-                && let Some(does) = does(&OF_MACS)
-            {
-                format!("on a Mac, ⌘{letter} {does} before it hears it")
-            } else {
-                continue;
-            };
-            found.push(
-                Diagnostic::warning("shortcut.browser", command.at, message)
-                    .note("give the command other keys, or more of them with `more_keys`"),
-            );
-        }
-        found
+        let keys = command.keys.first().filter(|_| command.has_first)?;
+        let of_browser = || {
+            let does = keys.does(&OF_BROWSERS).map(|does| ("in a browser", does));
+            does.or_else(|| Some(("in a browser on Windows", keys.does(&[OF_WINDOWS])?)))
+        };
+        let message = if has("web")
+            && let Some((place, does)) = of_browser()
+        {
+            format!(
+                "{place}, {} {does} before the program hears it",
+                keys.shown()
+            )
+        } else if (has("web") || has("macos"))
+            && let Some(does) = keys.does(&OF_MACS)
+        {
+            let letter = keys.key.to_uppercase();
+            format!("on a Mac, ⌘{letter} {does} before it hears it")
+        } else {
+            return None;
+        };
+        let note = "give the command other `keys`. These can be in its `more_keys`, for where they are free";
+        Some(Diagnostic::warning("shortcut.browser", command.at, message).note(note))
     }
 
     /// Commands that are only in menus. Their keys are heard while the menu is open.
@@ -363,7 +405,8 @@ impl Look<'_> {
         count
     }
 
-    /// Where one more argument can be written for the only outermost view, with what comes before and after it.
+    /// Where one more argument can be written for the only outermost view, with what comes before and after it. Only the first one can have no
+    /// name, so it comes behind that.
     fn room_at_root(&self, comp: &Component) -> Option<(Span, &'static str, &'static str)> {
         let root = comp.blocks.iter().next()?;
         let (span, handlers) = match &root.views[..] {
@@ -387,7 +430,10 @@ impl Look<'_> {
         let rest = &text[name..];
         match rest.strip_prefix('(') {
             Some(args) if args.trim_start().starts_with(')') => Some((after(1), "", "")),
-            Some(_) => Some((after(1), "", ", ")),
+            Some(args) => match end_of_nameless(args) {
+                Some(end) => Some((after(1 + end), ", ", "")),
+                None => Some((after(1), "", ", ")),
+            },
             None if rest.trim_start().starts_with('{') => Some((after(0), "(", ")")),
             None => None,
         }
@@ -442,6 +488,35 @@ impl Look<'_> {
         }
         self.found.push(found);
     }
+}
+
+/// Where the first of some arguments ends, if it has no name.
+fn end_of_nameless(args: &str) -> Option<usize> {
+    let tokens = lex(FileId::default(), args).tokens;
+    let is_named =
+        matches!(&tokens[..], [name, colon, ..] if name.kind.is_name() && colon.kind == T::Colon);
+    let is_other = tokens.first().is_some_and(|first| {
+        matches!(
+            &args[first.span.start as usize..first.span.end as usize],
+            "on" | "use" | "when"
+        )
+    });
+    if is_named || is_other {
+        return None;
+    }
+    let mut depth = 0;
+    let mut end = 0;
+    for token in &tokens {
+        match token.kind {
+            T::Comma | T::RParen if depth == 0 => return Some(end),
+            T::LParen | T::LBrace | T::LBracket | T::StrOpen => depth += 1,
+            T::RParen | T::RBrace | T::RBracket | T::StrClose => depth -= 1,
+            T::Eof => return None,
+            _ => {}
+        }
+        end = token.span.end as usize;
+    }
+    None
 }
 
 /// The name that an expression begins with, such as `notes` in `notes.save`.

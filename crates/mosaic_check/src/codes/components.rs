@@ -1204,7 +1204,7 @@ component Bar {
     warning(
         "shortcut.browser",
         "Somebody else hears these keys first",
-        "Browsers keep Ctrl+W, Ctrl+T and Ctrl+N for themselves, and on a Mac ⌘Q, ⌘H and ⌘M belong to the system. A program that has one of these as its target, by name in `targets`, needs other keys there. With `more_keys` a command can have both.",
+        "Browsers keep the keys for their windows and tabs, such as Ctrl+N, Ctrl+Shift+T and Ctrl+Tab, and on a Mac ⌘Q, ⌘H and ⌘M belong to the system. A program that has one of these as its target, by name in `targets`, needs other `keys` there. The old ones can stay in `more_keys`, for where they are free.",
         r#"
 component Bar {
   state count = 0
@@ -1220,7 +1220,7 @@ app Counter {
         r#"
 component Bar {
   state count = 0
-  computed add = Command("New one", keys: Shortcut("n", alt: true), run: () => count += 1)
+  computed add = Command("New one", keys: Shortcut("j"), more_keys: [Shortcut("n")], run: () => count += 1)
   Button(command: add)
 }
 

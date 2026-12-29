@@ -12,7 +12,7 @@ use super::Look;
 use crate::hash::Set;
 
 /// Events that come with moving or by themselves, so that a handler for them is no other way to do something.
-const NO_WAY: [EventId; 12] = [
+const NO_WAY: [EventId; 13] = [
     EventId::Drag,
     EventId::PointerMove,
     EventId::PointerCancel,
@@ -24,8 +24,9 @@ const NO_WAY: [EventId; 12] = [
     EventId::Pull,
     EventId::Focus,
     EventId::Blur,
-    // It only offers a key to the commands, whose functions are found where they are made.
+    // They only offer a key to the commands, whose functions are found where they are made.
     EventId::Shortcut,
+    EventId::HasShortcut,
 ];
 
 /// Fields of a `Drag` that are also right for a press that doesn't move, as on a slider: it goes to where the press is.

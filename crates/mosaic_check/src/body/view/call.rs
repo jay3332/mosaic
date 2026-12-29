@@ -751,7 +751,7 @@ impl<'a> Body<'_, 'a> {
         }
         out.extend(self.led_away(call));
         out.extend(self.click_alone(call));
-        out.extend(self.shortcut_handler(call));
+        out.extend(self.shortcut_handlers(call));
         out
     }
 

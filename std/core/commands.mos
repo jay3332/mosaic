@@ -34,9 +34,10 @@ export struct Shortcut {
     return held.shift == shift && held.alt == alt
   }
 
-  /// As the system writes it: `⇧⌘Z` on Apple's, `Ctrl+Shift+Z` on others.
+  /// As the system writes it: `⇧⌘Z` on Apple's, `Ctrl+Shift+Z` on others. A page asks the browser for its system.
   func label() -> string needs { system } {
-    let is_apple = system.platform() is "macos" | "ios"
+    let platform = system.platform()
+    let is_apple = platform is "macos" | "ios" || platform == "web" && page_is_on_apple()
     let name = if named == .character { text.upper() } else { name_of(named, is_apple) }
     return if is_apple {
       let held = [(alt, "⌥"), (shift, "⇧"), (command, "⌘")]
@@ -47,6 +48,9 @@ export struct Shortcut {
     }
   }
 }
+
+/// Whether a browser runs on one of Apple's systems. It never changes, like `system.platform()`.
+intrinsic func page_is_on_apple() -> bool
 
 /// What is written on a key that types nothing.
 func name_of(key: NamedKey, is_apple: bool) -> string = match key {
@@ -118,6 +122,9 @@ func hears(commands: List<Command>, k: Key) -> bool needs {} {
   }
   return false
 }
+
+/// Whether one of these commands has a key. A field stores what was typed before that one runs.
+func has(commands: List<Command>, k: Key) -> bool = commands.any(c => c.fits(k))
 
 /// Does a command after a click on its view.
 func clicked(command: Command) needs {} {

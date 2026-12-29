@@ -4,6 +4,7 @@ mod again;
 mod carry;
 mod cells;
 mod changes;
+mod commands;
 mod convert;
 mod cycles;
 mod drive;

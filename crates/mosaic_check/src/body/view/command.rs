@@ -1,8 +1,8 @@
 //! `command: save` and `commands: [save, find]`: what a click and keys do, without a handler for each.
 //!
 //! Both become a handler for `shortcut`, which is offered a key that nothing else has used and says whether it has used it, as one for `key`
-//! does. `command` also becomes a part of the handler for `click`, a part of `disabled`, and the keys that assistive technology says. What they
-//! call is in `std/core/commands.mos`.
+//! does. A second one, for `has_shortcut`, only says whether there is a command for the key. `command` also becomes a part of the handler for
+//! `click`, a part of `disabled`, and the keys that assistive technology says. What they call is in `std/core/commands.mos`.
 
 use mosaic_abi::{EventId, PropId};
 use mosaic_base::{Span, Symbol};
@@ -103,7 +103,8 @@ impl<'a> Body<'_, 'a> {
         let given = call.commands.is_off.take();
         let Some(one) = call.commands.one.clone() else {
             // The command of a component, which sees to the rest itself. Only what is said here would take the place of what that says.
-            if given.is_none() && call.commands.all.is_none() {
+            let is_idle = given.is_none() && self.needs_command(call, own);
+            if given.is_none() && call.commands.all.is_none() && !is_idle {
                 return;
             }
             let command = self.own_command(call, own);
@@ -112,6 +113,9 @@ impl<'a> Body<'_, 'a> {
                     Some(command) => self.off_with(of, command, given),
                     None => given,
                 };
+                self.attrs(disabled, code, ranked);
+            } else if let Some(command) = command.as_ref().filter(|_| is_idle) {
+                let code = self.off_or(of, command, answer(true, command.span));
                 self.attrs(disabled, code, ranked);
             }
             call.commands.own = command;
@@ -135,6 +139,23 @@ impl<'a> Body<'_, 'a> {
         self.attrs(Symbol::new(PropId::CommandOff.name()), is_off, ranked);
         let keys = self.if_there(&one, of.spoken, TypeTable::STR);
         self.attrs(Symbol::new(PropId::CommandKeys.name()), keys, ranked);
+    }
+
+    /// Whether a component that wants somebody to handle its `click` has nothing to do for one while its `command` is `none`.
+    fn needs_command(&mut self, call: &Use<'a>, own: &[Own]) -> bool {
+        if !self.has_own_command(call) {
+            return false;
+        }
+        let given = call.own.iter().find(|value| value.name == COMMAND);
+        let value = given.and_then(|given| own.iter().find(|own| own.prop == given.prop));
+        let can_be_none = value.is_some_and(|own| {
+            let kind = &own.value.expr.kind;
+            !matches!(kind, ExprKind::Some(_) | ExprKind::Error)
+        });
+        let mut events = call.sig.events.iter();
+        let is_wanted =
+            events.any(|event| event.sig.name == EventId::Click.name() && !event.optional);
+        can_be_none && is_wanted && !does_more(call)
     }
 
     /// The `command` that a component is given as its own, so that several codes can read it.
@@ -256,15 +277,32 @@ impl<'a> Body<'_, 'a> {
         Some(Stmt { kind, span })
     }
 
-    /// The handler that is offered a key which nothing else has used.
-    pub(super) fn shortcut_handler(&mut self, call: &Use<'a>) -> Option<Handler> {
-        let of = self.c.lang.commands?;
+    /// The handlers that are offered a key which nothing else has used: one does the command that has it, and one says whether there is one.
+    pub(super) fn shortcut_handlers(&mut self, call: &Use<'a>) -> Vec<Handler> {
+        let Some(of) = self.c.lang.commands else {
+            return Vec::new();
+        };
+        let both = [
+            (EventId::Shortcut, of.hears),
+            (EventId::HasShortcut, of.has),
+        ];
+        let made = |(event, asks)| self.shortcut_handler(call, of, event, asks);
+        both.into_iter().filter_map(made).collect()
+    }
+
+    fn shortcut_handler(
+        &mut self,
+        call: &Use<'a>,
+        of: Commands,
+        event: EventId,
+        asks: FuncId,
+    ) -> Option<Handler> {
         let (one, all) = (&call.commands.one, &call.commands.all);
         let span = one.as_ref().or(all.as_ref())?.span;
         let beside = one.as_ref().or(call.commands.own.as_ref());
         let key = self.c.struct_called("Key")?;
         let made = Made {
-            name: EventId::Shortcut.name(),
+            name: event.name(),
             types: &[key],
             ret: TypeTable::BOOL,
             is_async: false,
@@ -278,12 +316,12 @@ impl<'a> Body<'_, 'a> {
             let one = one.as_ref().map(|one| {
                 let hears = |b: &mut Self, c| {
                     let all = only(b, c);
-                    b.hears(of, all, k.clone())
+                    b.asks(asks, all, k.clone())
                 };
                 b.if_command(one, hears, answer(false, span))
             });
             let all = (all.as_ref()).map(|all| {
-                let heard = b.hears(of, all.clone(), k.clone());
+                let heard = b.asks(asks, all.clone(), k.clone());
                 let Some(beside) = beside else {
                     return heard;
                 };
@@ -311,15 +349,15 @@ impl<'a> Body<'_, 'a> {
             }
         });
         Some(Handler {
-            event: HandlerEvent::Scene(EventId::Shortcut),
+            event: HandlerEvent::Scene(event),
             func,
             span,
         })
     }
 
-    fn hears(&mut self, of: Commands, all: Expr, k: Expr) -> Expr {
+    fn asks(&mut self, func: FuncId, all: Expr, k: Expr) -> Expr {
         let span = all.span;
-        self.calls(of.hears, vec![all, k], TypeTable::BOOL, span)
+        self.calls(func, vec![all, k], TypeTable::BOOL, span)
     }
 }
 

@@ -82,7 +82,7 @@ impl Scene {
         if edit::key(self, text_input, key, host) {
             return true;
         }
-        if text_input.is_some() && is_typed(key) {
+        if text_input.is_some() && is_typed(key, self.system) {
             return false;
         }
         if self.pick_up_by_key(key) {

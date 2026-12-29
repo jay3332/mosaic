@@ -73,6 +73,8 @@ pub(crate) struct InputState {
     held: Vec<keys::Held>,
     /// The views that have commands, and some that were removed.
     commands: Vec<NodeId>,
+    /// Which command a view has, for [`Scene::problems`].
+    known_commands: Vec<(NodeId, usize)>,
     bars: bars::Shown,
     /// A press was the last thing that somebody did, and no key came after it: what gets the focus doesn't show it then.
     by_press: bool,

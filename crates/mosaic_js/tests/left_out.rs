@@ -671,7 +671,7 @@ fn only_commands_have_the_code_for_them() {
         let output = build(&format!(
             "component Main {{\n state count = 0\n computed add = Command(\"Add\", keys: Shortcut(\"j\"), run: () => count += 1)\n {views}\n}}"
         ));
-        ["hearKeys", "onCommandKey", "onCommandPress"].map(|name| has(&output, name))
+        ["hearKeys", "askKeys", "onCommandKey", "onCommandPress"].map(|name| has(&output, name))
     };
     for (views, there) in [
         ("Button(on click => add.run()) { \"$count\" }", false),
@@ -687,7 +687,7 @@ fn only_commands_have_the_code_for_them() {
         ("Button(command: add) { \"$count\" }", true),
         ("Row(commands: [add]) { \"$count\" }", true),
     ] {
-        assert_eq!(shown(views), [there; 3], "{views}");
+        assert_eq!(shown(views), [there; 4], "{views}");
     }
 }
 

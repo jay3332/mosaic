@@ -95,6 +95,8 @@ pub(crate) struct Lang {
 pub(crate) struct Commands {
     /// Does the first of some commands that has a key, and says whether there is one.
     pub hears: FuncId,
+    /// Whether one of them has a key.
+    pub has: FuncId,
     /// Does a command after a click.
     pub clicked: FuncId,
     /// Whether it can't be done now.
@@ -108,6 +110,7 @@ impl Commands {
         let func = |name: &str| module.func(Symbol::new(name));
         Some(Self {
             hears: func("hears")?,
+            has: func("has")?,
             clicked: func("clicked")?,
             is_off: func("is_off")?,
             spoken: func("spoken")?,

@@ -131,6 +131,7 @@ pub(super) const fn kind(event: EventId) -> Kind {
         E::Wheel => Kind::Call("onWheel"),
         E::Drop => Kind::Call("onDrop"),
         E::Shortcut => Kind::Call("hearKeys"),
+        E::HasShortcut => Kind::Call("askKeys"),
         _ => Kind::Other,
     }
 }
@@ -171,7 +172,7 @@ impl<'p> Gen<'p> {
             E::Key | E::Submit | E::Increment | E::Decrement | E::Dismiss => &[L::Key],
             // The runtime remembers it when a handler of `key` has used it.
             E::KeyUp => &[L::Key, L::Release],
-            E::Shortcut => &[L::Commands],
+            E::Shortcut | E::HasShortcut => &[L::Commands],
             _ => &[],
         };
         for listener in found {

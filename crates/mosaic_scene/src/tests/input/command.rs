@@ -4,7 +4,7 @@ use mosaic_abi::{EventId, NodeKind, PropId};
 
 use super::super::{Spec, block, column, row, view};
 use super::{Stage, hears, yes};
-use crate::{Cond, Input, Key, Modifiers, NamedKey, Value};
+use crate::{Cond, Input, Key, Modifiers, NamedKey, System, Value};
 
 const RED: u32 = 0xff00_00ff;
 
@@ -172,10 +172,15 @@ fn letters_belong_to_the_field_that_has_the_focus() {
     focus(&mut stage, "b");
     assert_eq!(asked(&mut stage, plain()), "");
     assert_eq!(asked(&mut stage, save()), "c");
-    // With Option or AltGr, some keys write a sign, and others nothing.
-    assert_eq!(asked(&mut stage, alt("€")), "");
-    assert_eq!(asked(&mut stage, alt("")), "c");
-    assert_eq!(asked(&mut stage, alt("e")), "c");
+    // Alt types nothing, whatever is on the key.
+    for text in ["€", "", "e", "у"] {
+        assert_eq!(asked(&mut stage, alt(text)), "c", "{text}");
+    }
+    // Option does.
+    stage.scene.set_system(System::Apple);
+    for text in ["€", "", "e"] {
+        assert_eq!(asked(&mut stage, alt(text)), "", "{text}");
+    }
     focus(&mut stage, "d");
     assert_eq!(asked(&mut stage, plain()), "c");
 }
@@ -259,4 +264,74 @@ fn disabled_by_a_style() {
     assert_eq!(asked(&mut stage, save()), "d");
     stage.set(b, 1, yes());
     assert_eq!(asked(&mut stage, save()), "bd");
+}
+
+/// A view with a `command`, and a field in a row that both hear when the focus comes and goes.
+fn beside_a_field(command: Spec) -> Stage {
+    let both = [EventId::Blur, EventId::Focus];
+    let row = hears(row(), &both).with([hears(field(), &both)]);
+    // a [b [c], d]
+    let mut stage = Stage::new(column().with([row, command]));
+    focus(&mut stage, "c");
+    stage
+}
+
+#[test]
+fn a_field_stores_what_was_typed_first() {
+    let stored = ["c blur", "b blur", "c focus", "b focus"];
+    let mut stage = beside_a_field(one("Mod+S").on(EventId::HasShortcut));
+    // Nobody has the key.
+    assert!(!stage.press_key(save()));
+    assert_eq!(stage.log(), ["d has_shortcut"]);
+    let command = stage.node("d");
+    stage.host.uses.push(command);
+    assert!(stage.press_key(save()));
+    let mut all = vec!["d has_shortcut"];
+    all.extend(stored);
+    all.push("d shortcut");
+    assert_eq!((stage.log(), stage.focused()), (to_strings(&all), "c"));
+    // The same at a press, before it is a click.
+    stage.wait(1000.0);
+    stage.down(5.0, 25.0);
+    assert_eq!((stage.log(), stage.focused()), (to_strings(&stored), "c"));
+    stage.up(5.0, 25.0);
+    assert_eq!(
+        (stage.log(), stage.focused()),
+        (to_strings(&["d click"]), "c")
+    );
+}
+
+fn to_strings(all: &[&str]) -> Vec<String> {
+    all.iter().map(|&line| line.into()).collect()
+}
+
+/// The focus wouldn't leave what is around both.
+#[test]
+fn what_is_around_the_command_too_hears_nothing() {
+    let both = [EventId::Blur, EventId::Focus];
+    let command = one("Mod+S").on(EventId::HasShortcut);
+    // a [b, c]
+    let around = hears(row(), &both).with([hears(field(), &both), command]);
+    let mut stage = Stage::new(around);
+    focus(&mut stage, "b");
+    let command = stage.node("c");
+    stage.host.uses.push(command);
+    assert!(stage.press_key(save()));
+    let heard = ["c has_shortcut", "b blur", "b focus", "c shortcut"];
+    assert_eq!(stage.log(), heard);
+}
+
+/// After that, the command can be gone. The key does nothing else then.
+#[test]
+fn a_key_that_nobody_has_any_more() {
+    let mut stage = beside_a_field(one("Mod+S").on(EventId::HasShortcut));
+    let command = stage.node("d");
+    stage.host.uses.push(command);
+    stage.on_event(move |scene, _, event, _| {
+        if event == EventId::Blur {
+            scene.remove(command);
+        }
+    });
+    assert!(stage.press_key(save()));
+    assert!(!stage.log().iter().any(|line| line == "d shortcut"));
 }

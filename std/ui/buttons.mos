@@ -223,7 +223,7 @@ export component IconButton {
     on click,
   ) {
     Icon(icon, size: icon_size)
-    Tooltip(label)
+    Tooltip(label, keys: command?.keys)
   }
 }
 

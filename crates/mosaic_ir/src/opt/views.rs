@@ -309,7 +309,7 @@ impl Views<'_> {
         });
     }
 
-    /// Leaves out what is said of a command that is always `none`, and the handler for its keys, which uses none then. So a component that
+    /// Leaves out what is said of a command that is always `none`, and the handlers for its keys, which use none then. So a component that
     /// can have a command costs nothing where nobody gives it one.
     fn commands(&self, attrs: &mut Vec<Attr>, handlers: &mut Vec<Handler>) {
         attrs.retain(|attr| match attr.prop {
@@ -322,7 +322,11 @@ impl Views<'_> {
                 FuncBody::Expr(body) => as_bool(body) == Some(false),
                 _ => false,
             };
-            handler.event != HandlerEvent::Scene(EventId::Shortcut) || !is_deaf()
+            let is_for_keys = matches!(
+                handler.event,
+                HandlerEvent::Scene(EventId::Shortcut | EventId::HasShortcut)
+            );
+            !is_for_keys || !is_deaf()
         });
     }
 

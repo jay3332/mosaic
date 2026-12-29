@@ -564,13 +564,15 @@ named_enum! {
         Pull = "pull",
         /// A key that nothing else has used, for the commands of the view. Programs write `command` and `commands` for it.
         Shortcut = "shortcut",
+        /// Asks whether [`Self::Shortcut`] would find a command for a key, and does nothing. A text field commits what was typed in between.
+        HasShortcut = "has_shortcut",
     }
 }
 
 impl EventId {
     /// Whether handlers answer if they have used it, and the others only get it if they haven't.
     pub const fn is_answered(self) -> bool {
-        matches!(self, Self::Key | Self::Shortcut)
+        matches!(self, Self::Key | Self::Shortcut | Self::HasShortcut)
     }
 }
 

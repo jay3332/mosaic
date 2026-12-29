@@ -710,7 +710,11 @@ impl Session {
     }
 
     fn checked(&mut self, checks: Checks) -> Vec<Problem> {
-        let look = |scene: &mut Scene| scene.problems(checks);
+        let commands = self.runtime.commands_in(self.window);
+        let look = |scene: &mut Scene| {
+            scene.know_commands(commands);
+            scene.problems(checks)
+        };
         self.runtime.at_rest(self.window, look)
     }
 

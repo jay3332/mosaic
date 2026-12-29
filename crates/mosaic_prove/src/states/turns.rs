@@ -394,7 +394,11 @@ impl<'p> Turns<'p> {
                 }
             }
             for (event, span) in events {
-                if !matches!(event, EventId::Appear | EventId::Disappear) {
+                // The last one asks something, and nobody hears of it.
+                if !matches!(
+                    event,
+                    EventId::Appear | EventId::Disappear | EventId::HasShortcut
+                ) {
                     self.event(NodeId(index as u32), event, span, &gestures);
                 }
             }

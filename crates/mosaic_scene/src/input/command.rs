@@ -9,16 +9,12 @@ use crate::sheet::Group;
 use crate::{EventData, Host, Key, NamedKey, NodeId, Scene, Str, System, Value, edit};
 
 /// Whether a key writes something in a text field.
-pub(super) fn is_typed(key: &Key) -> bool {
-    if !matches!(key.named, NamedKey::Character | NamedKey::Space) {
-        return false;
-    }
+pub(super) fn is_typed(key: &Key, system: System) -> bool {
     let mods = key.modifiers;
-    if mods.alt && !mods.meta {
-        // Some systems write signs with Option, and with AltGr, which can be Control and Alt.
-        return !key.text.is_empty() && key.text.to_lowercase() != *key.base;
-    }
-    !(key.command || mods.control || mods.meta)
+    // Option chooses other characters. Alt types nothing on other systems, and AltGr isn't Alt.
+    let is_held = mods.alt && system != System::Apple;
+    matches!(key.named, NamedKey::Character | NamedKey::Space)
+        && !(is_held || key.command || mods.control || mods.meta)
 }
 
 impl Scene {
@@ -37,12 +33,75 @@ impl Scene {
         if self.input.commands.is_empty() {
             return false;
         }
-        let asked = self.commands_in_order();
-        let asked: Vec<NodeId> = asked.iter().map(|&(_, ix)| self.nodes.id(ix)).collect();
+        let mut asked = self.views_with_commands();
         let data = EventData::Key(key.clone());
-        asked
+        let field = self.text_input().filter(|&ix| self.commits(ix));
+        if let Some(field) = field.map(|ix| self.nodes.id(ix)) {
+            let mut views = asked.iter().copied();
+            let found = views.find(|&id| self.tell_with(id, EventId::HasShortcut, &data, host));
+            let (Some(owner), Some(ix)) = (found.and_then(|id| self.there(id)), self.there(field))
+            else {
+                return false;
+            };
+            self.commit(ix, owner);
+            self.deliver(host);
+            self.check_focus();
+            self.deliver(host);
+            // That can have changed what is there and what can be done. Without the field, nothing says any longer which ones are near.
+            match self.focused() == Some(field) {
+                true => asked = self.views_with_commands(),
+                false => {
+                    let modal = self.front_modal();
+                    let is_open = |id: &NodeId| {
+                        let there = self.there(*id);
+                        there.is_some_and(|ix| self.are_there_for_keys(ix, modal))
+                    };
+                    asked.retain(is_open);
+                }
+            }
+        }
+        let is_done = asked
             .into_iter()
-            .any(|id| self.tell_with(id, EventId::Shortcut, &data, host))
+            .any(|id| self.tell_with(id, EventId::Shortcut, &data, host));
+        // The key belonged to a command when it was pressed. It does nothing else, even if none has it any more.
+        is_done || field.is_some()
+    }
+
+    fn views_with_commands(&self) -> Vec<NodeId> {
+        let asked = self.commands_in_order().into_iter();
+        asked.map(|(_, ix)| self.nodes.id(ix)).collect()
+    }
+
+    /// Whether a field or something around it has a handler for `blur`, which can store what was typed.
+    fn commits(&self, field: u32) -> bool {
+        let mut chain = self.chain(field);
+        chain.any(|ix| self.nodes[ix].listens(EventId::Blur))
+    }
+
+    /// Before a command runs, a field takes over what was typed, as if the focus had gone to the view with the command and had come back. It
+    /// stays where it is. What is around that view too hears nothing, because the focus wouldn't have left it.
+    fn commit(&mut self, field: u32, owner: u32) {
+        edit::settle(self, field);
+        let left = self.chain(field);
+        let left: Vec<u32> = left
+            .filter(|&ix| ix == owner || !self.contains(ix, owner))
+            .collect();
+        for event in [EventId::Blur, EventId::Focus] {
+            for &ix in &left {
+                self.raise(ix, event, EventData::None);
+            }
+        }
+    }
+
+    /// Tells [`Scene::problems`] which command each of some views has, by any numbers. Two views can have the same one.
+    pub fn know_commands(&mut self, commands: Vec<(NodeId, usize)>) {
+        self.input.known_commands = commands;
+    }
+
+    pub(crate) fn command_of(&self, ix: u32) -> Option<usize> {
+        let mut known = self.input.known_commands.iter();
+        let id = self.nodes.id(ix);
+        known.find(|(node, _)| *node == id).map(|&(_, which)| which)
     }
 
     /// Views with a `command` for the same keys, of which only the place in the tree says which one counts now: that one, and another.
@@ -94,6 +153,15 @@ impl Scene {
     /// Whether keys get to the commands of a view. If it stands inside of another one that can have the focus, such as a row, they are for
     /// that one, and the focus has to be in it.
     fn are_heard(&self, ix: u32, focused: Option<u32>, modal: Option<usize>) -> bool {
+        if !self.are_there_for_keys(ix, modal) {
+            return false;
+        }
+        let owner = self.chain(ix).skip(1).find(|&at| self.wants_keys(at));
+        owner.is_none_or(|owner| focused.is_some_and(|ix| self.contains(owner, ix)))
+    }
+
+    /// The part of this that isn't about the focus.
+    fn are_there_for_keys(&self, ix: u32, modal: Option<usize>) -> bool {
         // A view is disabled while its command is. That one still keeps the key from others.
         let is_off = match yes(&self.value(ix, PropId::CommandOff)) {
             true => {
@@ -102,11 +170,7 @@ impl Scene {
             }
             false => self.is_off(ix),
         };
-        if is_off || !self.is_in_front(ix, modal) {
-            return false;
-        }
-        let owner = self.chain(ix).skip(1).find(|&at| self.wants_keys(at));
-        owner.is_none_or(|owner| focused.is_some_and(|ix| self.contains(owner, ix)))
+        !is_off && self.is_in_front(ix, modal)
     }
 
     /// Whether a view has a `command`, which it runs when it is pressed.
@@ -128,18 +192,19 @@ impl Scene {
         keys
     }
 
-    /// A press on a view with a `command` leaves the focus in the field where somebody writes. True if this was one.
+    /// A press on a view with a `command` leaves the focus in the field where somebody writes, which takes over what was typed. True if this
+    /// was one.
     pub(super) fn keeps_writing(&mut self, pressed: &[NodeId]) -> bool {
         let Some(field) = self.text_input() else {
             return false;
         };
         let mut views = pressed.iter().filter_map(|&id| self.there(id));
         let innermost = views.find(|&ix| self.has_command(ix) || self.can_focus(ix));
-        if !innermost.is_some_and(|ix| self.has_command(ix)) {
+        let Some(owner) = innermost.filter(|&ix| self.has_command(ix)) else {
             return false;
-        }
-        // What is being composed is done, as if the focus had moved.
-        edit::settle(self, field);
+        };
+        // Now, and not at the click: that can be what makes the command possible.
+        self.commit(field, owner);
         true
     }
 }

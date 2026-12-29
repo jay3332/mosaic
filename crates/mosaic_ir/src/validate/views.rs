@@ -689,7 +689,9 @@ impl<'a> Validator<'a> {
             EventId::Hover => params == [TypeTable::BOOL],
             EventId::Drag => named("Drag"),
             EventId::Wheel => named("Wheel"),
-            EventId::Key | EventId::KeyUp | EventId::Shortcut => named("Key"),
+            EventId::Key | EventId::KeyUp | EventId::Shortcut | EventId::HasShortcut => {
+                named("Key")
+            }
             EventId::Resize => named("Size"),
             EventId::Scroll => named("ScrollPosition"),
             EventId::Pull => named("Pull"),

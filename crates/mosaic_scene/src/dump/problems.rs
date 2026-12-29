@@ -402,7 +402,7 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
             let keys = item.map_or("the same keys", |item| &*item.keys);
             write!(
                 out,
-                "{other} and {me} both have {keys} here, and the one that comes first counts. Give one of them other keys."
+                "{other} and {me} both have {keys} here, and the one that comes first counts. Give one of them other keys. In rows that are `focusable`, the one in the row with the focus counts."
             )
         }
         ProblemKind::Empty => {
