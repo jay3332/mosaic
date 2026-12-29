@@ -284,11 +284,11 @@ const result = make => new Promise(done => {
   program(up => { o = child(up), o._n = document.createElement('div'); return o });
   turn(() => start(o, function* () { done(yield* make()) }()));
 });
-const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: [], $timeout: 3000, $redirects: true, ...more });
-const bytes = text => [...new TextEncoder().encode(text)];
+const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: m.noBytes, $timeout: 3000, $redirects: true, $most: 1000, ...more });
+const bytes = (text, ...more) => Uint8Array.of(...new TextEncoder().encode(text), ...more);
 test('http', async () => {
-  const ok = await result(() => m.send(request('200', { $method: 1, $body: [0, 255, 195, 13] })));
-  same([ok._tag, ok._0.$status, ok._0.$body, ok._0.$headers.get('x-method')], [0, 200, [...bytes('h:'), 0, 255, 195, 13], 'POST']);
+  const ok = await result(() => m.send(request('200', { $method: 1, $body: Uint8Array.of(0, 255, 195, 13) })));
+  same([ok._tag, ok._0.$status, ok._0.$body, ok._0.$headers.get('x-method')], [0, 200, bytes('h:', 0, 255, 195, 13), 'POST']);
   const missing = await result(() => m.send(request('404')));
   same([missing._tag, missing._0.$status, missing._0.$body], [0, 404, bytes('h:')]);
   same((await result(() => m.send(request('slow', { $timeout: 50 }))))._0._tag, 1);
@@ -299,8 +299,16 @@ test('http: answers that lead elsewhere', async () => {
   const { _0: there } = await result(() => m.send(request('moved#a')));
   same([there.$status, there.$url], [200, location.origin + '/echo/200?moved']);
   // Without following, a page isn't told more than that there is one.
-  same(await result(() => m.send(request('moved#a', { $redirects: false }))), { _tag: 0, _0: { $status: 0, $headers: new Map, $body: [], $url: location.origin + '/echo/moved' } });
+  same(await result(() => m.send(request('moved#a', { $redirects: false }))), { _tag: 0, _0: { $status: 0, $headers: new Map, $body: m.noBytes, $url: location.origin + '/echo/moved' } });
   same((await result(() => m.send(request('404', { $redirects: false }))))._0.$status, 404);
+});
+test('http: as many bytes as are wanted', async () => {
+  const body = new Uint8Array(200000).fill(7);
+  for (const [most, count] of [[1, 1], [70000, 70000], [200001, 200001], [200002, 200002], [300000, 200002]]) {
+    const { _0: got } = await result(() => m.send(request('200', { $method: 1, $body: body, $most: most })));
+    same([got.$status, got.$body.constructor.name, got.$body.length, got.$body.at(-1)], [200, 'Uint8Array', count, most === 1 ? 104 : 7]);
+  }
+  same((await result(() => m.send(request('200', { $method: 5 }))))._0.$body, m.noBytes);
 });
 test('http: cancelling aborts', async () => {
   let o;

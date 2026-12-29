@@ -76,35 +76,48 @@ fn curl() -> Option<Curl> {
     })
 }
 
+/// What has come so far.
+struct Taken {
+    reply: Reply,
+    /// Whether the headers are complete. What a server adds behind the body counts nowhere.
+    has_head: bool,
+    most: usize,
+}
+
+/// Ends the transfer when it is told that not all bytes were taken.
 unsafe extern "C" fn take_body(
     bytes: *const u8,
     size: usize,
     count: usize,
-    reply: *mut Reply,
+    taken: *mut Taken,
 ) -> usize {
     // SAFETY: libcurl calls this with as many bytes, and what was given with WRITEDATA.
-    unsafe {
-        let bytes = std::slice::from_raw_parts(bytes, size * count);
-        (*reply).body.extend_from_slice(bytes);
-        bytes.len()
-    }
+    let (taken, bytes) = unsafe { (&mut *taken, std::slice::from_raw_parts(bytes, size * count)) };
+    let body = &mut taken.reply.body;
+    let count = bytes.len().min(taken.most - body.len());
+    body.extend_from_slice(&bytes[..count]);
+    count
 }
 
 unsafe extern "C" fn take_header(
     bytes: *const u8,
     size: usize,
     count: usize,
-    reply: *mut Reply,
+    taken: *mut Taken,
 ) -> usize {
     // SAFETY: as above, with HEADERDATA.
-    let (reply, line) = unsafe { (&mut *reply, std::slice::from_raw_parts(bytes, size * count)) };
+    let (taken, line) = unsafe { (&mut *taken, std::slice::from_raw_parts(bytes, size * count)) };
+    let headers = &mut taken.reply.headers;
     let text = String::from_utf8_lossy(line);
     if text.starts_with("HTTP/") {
         // Of several answers, as with a redirect, the last one counts.
-        reply.headers.clear();
+        taken.has_head = false;
+        headers.clear();
+    } else if taken.has_head || text.trim().is_empty() {
+        taken.has_head = true;
     } else if let Some((name, value)) = text.split_once(':') {
         let value = value.trim().to_owned();
-        reply.headers.push((name.trim().to_owned(), value));
+        headers.push((name.trim().to_owned(), value));
     }
     line.len()
 }
@@ -122,7 +135,11 @@ fn c_string(text: &str) -> CString {
 pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem> {
     let missing = || HttpProblem::Failed("This system has no libcurl".to_owned());
     let curl = curl().ok_or_else(missing)?;
-    let mut reply = Reply::default();
+    let mut taken = Taken {
+        reply: Reply::default(),
+        has_head: false,
+        most: call.most,
+    };
     let url = c_string(&call.url);
     let method = c_string(call.method);
     // SAFETY: everything that is passed stays there until the end of this function, and has the type that curl.h wants for the option.
@@ -178,10 +195,10 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
             }
         }
         set(easy, HTTPHEADER, headers);
-        let body: unsafe extern "C" fn(*const u8, usize, usize, *mut Reply) -> usize = take_body;
-        let head: unsafe extern "C" fn(*const u8, usize, usize, *mut Reply) -> usize = take_header;
+        let body: unsafe extern "C" fn(*const u8, usize, usize, *mut Taken) -> usize = take_body;
+        let head: unsafe extern "C" fn(*const u8, usize, usize, *mut Taken) -> usize = take_header;
         let progress: unsafe extern "C" fn(*const Dropped, i64, i64, i64, i64) -> c_int = goes_on;
-        let to = &raw mut reply;
+        let to = &raw mut taken;
         set(easy, WRITEFUNCTION, body);
         set(easy, WRITEDATA, to);
         set(easy, HEADERFUNCTION, head);
@@ -190,6 +207,8 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
         set(easy, XFERINFODATA, std::ptr::from_ref(dropped));
         set(easy, NOPROGRESS, 0 as c_long);
         let code = (curl.perform)(easy);
+        let is_full = taken.reply.body.len() == call.most;
+        let mut reply = taken.reply;
         let mut status: c_long = 0;
         (curl.getinfo)(easy, RESPONSE_CODE, &raw mut status);
         let mut url: *const c_char = std::ptr::null();
@@ -202,6 +221,8 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
         reply.status = status as i32;
         match code {
             0 => Ok(reply),
+            // It was stopped, because nobody wants the rest.
+            23 if is_full => Ok(reply),
             // No address for the proxy or the server, or nobody there.
             5..=7 => Err(HttpProblem::Offline),
             28 => Err(HttpProblem::Timeout),

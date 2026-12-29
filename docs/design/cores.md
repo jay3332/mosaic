@@ -706,6 +706,8 @@ let bytes = icon.bytes
 - What a server has sent is `.empty` without bytes, `.text` if all bytes are UTF-8 without a mark in front, and otherwise `.bytes` with the `Content-Type` of the answer. Only the bytes decide, because servers often say something else. `Request` has `text` and `bytes`, too: a fake reads there what the program has sent.
 - `Content-Type` comes from the case, if the program doesn't set it: `.text` is `text/plain;charset=UTF-8`, `.bytes(data, type: "image/png")` says it, and without `type` it is `application/octet-stream`. (`files.save_as` takes the type from the ending of the name then.) In a form, `.bytes` gets the name of its field as the name of a file. A form of texts only goes as `application/x-www-form-urlencoded`, any other as `multipart/form-data`, as an HTML page does it. A form in a form gives `.failed("a form can't be inside of a form")`.
 - `HttpError.status(code, body: string)` stays, with the first 64 kB of the text.
+- A larger answer than `Request.max_size`, 100 MB if nothing else is said, is `.failed`. A few kB on the way can be many GB in memory. When `download` is there, it needs no such limit.
+- Redirects are followed in `services.mos`, too, by the rules of browsers, so that no system sends a method again without its body, or a secret to another server. Only pages leave it to `fetch`, which doesn't say where an answer leads.
 
 *How it is built:* `std/core/services.mos` makes the bytes and the `Content-Type`, and reads the answer. The runtimes know only `http.exchange`, which sends bytes and gets bytes with any status, so there is one form and one boundary for all of them.
 

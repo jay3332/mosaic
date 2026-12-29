@@ -14,4 +14,35 @@ mark: bytes of the type "text/plain", efbbbf6869, "hi"
 none: empty, , ""
 missing: 404, 3 characters, "�no", false
 broken: 500, 32000 characters, "aää", true
+trailer: text, 68656c6c6f, "hello"
+post, 301: GET, nothing, 0 bytes, /seen
+put, 301: PUT, text/plain;charset=UTF-8, 8 bytes, /seen
+delete, 301: DELETE, text/plain;charset=UTF-8, 8 bytes, /seen
+head, 301: HEAD, nothing, 0 bytes, /seen
+post, 302: GET, nothing, 0 bytes, /seen
+put, 302: PUT, text/plain;charset=UTF-8, 8 bytes, /seen
+delete, 302: DELETE, text/plain;charset=UTF-8, 8 bytes, /seen
+head, 302: HEAD, nothing, 0 bytes, /seen
+post, 303: GET, nothing, 0 bytes, /seen
+put, 303: GET, nothing, 0 bytes, /seen
+delete, 303: GET, nothing, 0 bytes, /seen
+head, 303: HEAD, nothing, 0 bytes, /seen
+post, 307: POST, text/plain;charset=UTF-8, 8 bytes, /seen
+put, 307: PUT, text/plain;charset=UTF-8, 8 bytes, /seen
+delete, 307: DELETE, text/plain;charset=UTF-8, 8 bytes, /seen
+head, 307: HEAD, nothing, 0 bytes, /seen
+post, 308: POST, text/plain;charset=UTF-8, 8 bytes, /seen
+put, 308: PUT, text/plain;charset=UTF-8, 8 bytes, /seen
+delete, 308: DELETE, text/plain;charset=UTF-8, 8 bytes, /seen
+head, 308: HEAD, nothing, 0 bytes, /seen
+packed: 1000000 bytes
+packed: the answer is larger than the `max_size` of the request
+not sent: a request with the method `.get` or `.head` can't have a body
+not sent: a request with the method `.get` or `.head` can't have a body
+sent: GET, nothing, 0 bytes
+not sent: a program can't set the header `content-length`, because it comes from the request itself
+not sent: a program can't set the header `transfer-encoding`, because it comes from the request itself
+not sent: a program can't set the header `host`, because it comes from the request itself
+not sent: a program can't set the header `connection`, because it comes from the request itself
+not sent: a header is there twice, in upper and in lower case
 end

@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use mosaic_interp::platform::HttpFailure;
 
-/// Written behind everything else on the error output of `curl`, with the length of all headers and the address that has answered.
-const MARK: &str = "mosaic-headers:";
+/// Written behind everything else on the error output of `curl`, with the address that has answered.
+const MARK: &str = "mosaic-url:";
 
 /// What is sent.
 #[derive(Clone, Debug)]
@@ -23,6 +23,8 @@ pub(super) struct Call {
     pub timeout: f64,
     /// Whether an answer that leads elsewhere is followed.
     pub redirects: bool,
+    /// How many bytes of the answer are wanted, after it was unpacked. The rest isn't loaded.
+    pub most: usize,
 }
 
 /// What comes back.
@@ -84,10 +86,9 @@ impl Call {
     }
 
     /// The options for `curl`. It reads them from its input, because everybody on this computer can see the arguments of a program.
-    fn options(&self, body: Option<&Path>) -> String {
-        let mut out = String::from(
-            "silent\nshow-error\ninclude\ncompressed\ngloboff\nsuppress-connect-headers\n",
-        );
+    fn options(&self, head: &Path, body: Option<&Path>) -> String {
+        let mut out =
+            String::from("silent\nshow-error\ncompressed\ngloboff\nsuppress-connect-headers\n");
         if self.redirects {
             out.push_str("location\nmax-redirs = 20\n");
         }
@@ -98,9 +99,11 @@ impl Call {
         option("url", &self.url);
         option("proto", "=http,https");
         option("proto-redir", "=http,https");
+        // Not in front of the body: what a server sends as headers behind it would be a part of it.
+        option("dump-header", &head.display().to_string());
         option(
             "write-out",
-            &format!("%{{stderr}}{MARK}%{{size_header}} %{{url_effective}}\\n"),
+            &format!("%{{stderr}}{MARK}%{{url_effective}}\\n"),
         );
         if self.timeout.is_finite() {
             let seconds = self.timeout.clamp(1.0, 1e9) / 1000.0;
@@ -134,10 +137,10 @@ impl Call {
     }
 }
 
-/// A file with what is sent, which nobody else can read, and which is gone afterwards.
-struct Body(PathBuf);
+/// A file for `curl`, which nobody else can read, and which is gone afterwards.
+struct Private(PathBuf);
 
-impl Body {
+impl Private {
     fn new(content: &[u8]) -> io::Result<Self> {
         use std::hash::BuildHasher;
         let secret = std::hash::RandomState::new().hash_one(std::process::id());
@@ -147,13 +150,13 @@ impl Body {
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let mut file = options.open(&path)?;
-        let body = Self(path);
+        let made = Self(path);
         file.write_all(content)?;
-        Ok(body)
+        Ok(made)
     }
 }
 
-impl Drop for Body {
+impl Drop for Private {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
     }
@@ -164,7 +167,12 @@ pub(super) fn send(call: &Call, under_way: &UnderWay) -> Result<Reply, HttpFailu
     if let Some(problem) = call.problem() {
         return Err(HttpFailure::Other(problem.to_owned()));
     }
-    let (mut output, told, code) = run(call, under_way).map_err(|why| {
+    let Done {
+        head,
+        body,
+        told,
+        code,
+    } = run(call, under_way).map_err(|why| {
         HttpFailure::Other(match why.kind() {
             io::ErrorKind::NotFound => {
                 "requests need the program `curl`, which isn't installed".to_owned()
@@ -174,18 +182,16 @@ pub(super) fn send(call: &Call, under_way: &UnderWay) -> Result<Reply, HttpFailu
     })?;
     match code {
         Some(0) => {}
+        // Nobody wanted the rest.
+        _ if body.len() >= call.most => {}
         // No address for the proxy or the server, or nobody there.
         Some(5..=7) => return Err(HttpFailure::Offline),
         Some(28) => return Err(HttpFailure::Timeout),
         _ => return Err(HttpFailure::Other(reason(&told))),
     }
-    let heads = told.lines().find_map(|line| line.strip_prefix(MARK));
-    let (length, url) = heads
-        .and_then(|line| line.split_once(' '))
-        .unwrap_or_default();
-    // Bytes, because a server can send anything.
-    let body = output.split_off(length.parse().unwrap_or(0).min(output.len()));
-    let mut reply = read(&String::from_utf8_lossy(&output));
+    let url = told.lines().find_map(|line| line.strip_prefix(MARK));
+    let url = url.unwrap_or(&call.url);
+    let mut reply = read(&head);
     reply.body = body;
     reply.url = url.split('#').next().unwrap_or_default().to_owned();
     Ok(reply)
@@ -205,10 +211,21 @@ fn reason(told: &str) -> String {
     }
 }
 
-fn run(call: &Call, under_way: &UnderWay) -> io::Result<(Vec<u8>, String, Option<i32>)> {
+/// What `curl` leaves behind.
+struct Done {
+    /// The heads of all answers.
+    head: String,
+    body: Vec<u8>,
+    /// Its error output.
+    told: String,
+    code: Option<i32>,
+}
+
+fn run(call: &Call, under_way: &UnderWay) -> io::Result<Done> {
+    let head = Private::new(&[])?;
     let body = match &call.body[..] {
         [] => None,
-        content => Some(Body::new(content)?),
+        content => Some(Private::new(content)?),
     };
     let mut child = Command::new("curl")
         // Not what the person has set for typing it: this has to come first.
@@ -227,11 +244,15 @@ fn run(call: &Call, under_way: &UnderWay) -> io::Result<(Vec<u8>, String, Option
     }
     if let Some(mut input) = input {
         // If it is gone, its other outputs say why.
-        let _ = input.write_all(call.options(body.as_ref().map(|b| &*b.0)).as_bytes());
+        let _ = input.write_all(
+            call.options(&head.0, body.as_ref().map(|b| &*b.0))
+                .as_bytes(),
+        );
     }
     let mut all = Vec::new();
-    if let Some(mut output) = output {
-        output.read_to_end(&mut all)?;
+    if let Some(output) = output {
+        // Without anybody who reads the rest, it ends by itself.
+        output.take(call.most as u64).read_to_end(&mut all)?;
     }
     // One line at most, so it can't have waited for this.
     let mut words = Vec::new();
@@ -246,17 +267,27 @@ fn run(call: &Call, under_way: &UnderWay) -> io::Result<(Vec<u8>, String, Option
         Some(mut child) => child.wait()?.code(),
         None => None,
     };
-    Ok((all, String::from_utf8_lossy(&words).into_owned(), code))
+    // Bytes, because a server can send anything.
+    Ok(Done {
+        head: String::from_utf8_lossy(&fs::read(&head.0)?).into_owned(),
+        body: all,
+        told: String::from_utf8_lossy(&words).into_owned(),
+        code,
+    })
 }
 
-/// Of several answers, as with a redirect, the last one counts.
+/// Of several answers, as with a redirect, the last one counts. What a server adds behind the body counts nowhere.
 fn read(heads: &str) -> Reply {
     let mut reply = Reply::default();
+    let mut is_over = false;
     for line in heads.lines() {
         if let Some(status) = line.strip_prefix("HTTP/") {
+            is_over = false;
             reply.headers.clear();
             let code = status.split_whitespace().nth(1);
             reply.status = code.and_then(|code| code.parse().ok()).unwrap_or(0);
+        } else if line.is_empty() || is_over {
+            is_over = true;
         } else if let Some((name, value)) = line.split_once(':') {
             // Names mean the same in any case, and programs look them up.
             let (name, value) = (name.trim().to_ascii_lowercase(), value.trim());
@@ -288,6 +319,7 @@ mod tests {
             body: Vec::new(),
             timeout: 20_000.0,
             redirects: true,
+            most: 1_000_000,
         }
     }
 
@@ -440,6 +472,55 @@ mod tests {
         let reply = send(&post, &UnderWay::default()).unwrap();
         server.join().unwrap();
         assert!(reply.body == all, "{} bytes came back", reply.body.len());
+    }
+
+    /// Answers one request with these bytes.
+    fn once(answer: Vec<u8>) -> (String, thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let thread = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            request(&mut stream);
+            // Who has enough doesn't wait for the end.
+            let _ = stream.write_all(&answer);
+        });
+        (address, thread)
+    }
+
+    #[test]
+    fn what_stands_behind_a_body() {
+        let (address, server) = once(
+            b"HTTP/1.1 200 OK\r\nX-A: 1\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n\
+              5\r\nhello\r\n0\r\nX-A: 2\r\nX-T: trailer\r\n\r\n"
+                .to_vec(),
+        );
+        let reply = send(&call("GET", &address), &UnderWay::default()).unwrap();
+        server.join().unwrap();
+        assert_eq!(reply.body, b"hello");
+        let header = |name: &str| reply.headers.iter().find(|h| h.0 == name).map(|h| &*h.1);
+        assert_eq!((header("x-a"), header("x-t")), (Some("1"), None));
+    }
+
+    /// A million bytes come as a thousand.
+    #[test]
+    fn only_as_much_as_is_wanted() {
+        let packed = include_bytes!("../../../../mosaic_interp/tests/http/packed.gz");
+        for most in [1_000, 999_999, 1_000_000, 2_000_000] {
+            let mut answer =
+                b"HTTP/1.1 200 OK\r\nX-A: 1\r\nContent-Encoding: gzip\r\nConnection: close\r\n\r\n"
+                    .to_vec();
+            answer.extend_from_slice(packed);
+            let (address, server) = once(answer);
+            let wants = Call {
+                most,
+                ..call("GET", &address)
+            };
+            let reply = send(&wants, &UnderWay::default()).unwrap();
+            server.join().unwrap();
+            assert_eq!(reply.status, 200);
+            assert!(reply.headers.contains(&("x-a".to_owned(), "1".to_owned())));
+            assert_eq!(reply.body.len(), most.min(1_000_000));
+        }
     }
 
     #[test]

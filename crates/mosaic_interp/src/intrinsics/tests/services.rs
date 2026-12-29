@@ -153,6 +153,7 @@ fn request(method: u32, url: &str, redirects: bool) -> [Value; 1] {
         Value::bytes(vec![0, 255]),
         timeout.into(),
         redirects.into(),
+        Value::Int(1000),
     ])]
 }
 
@@ -209,6 +210,7 @@ fn http() {
         body: vec![0, 255],
         timeout: 30_000.0,
         redirects,
+        most: 1000,
     };
     let requests = &memory(&mut world).requests;
     assert_eq!(requests.first(), Some(&sent("PATCH", true)));

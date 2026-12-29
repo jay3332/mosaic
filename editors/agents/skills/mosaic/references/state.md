@@ -108,7 +108,7 @@ component Profile {
 - `await f()?` is all that a `?` needs. Anything else goes behind parentheses: `(await http.get(url)).map_error(e => e.message)?`.
 - `http.get(address, query: ["name": name])` for values in an address, never `"$address?name=$name"`: a `&` in a name would break it. `url.encode(text)` does the same for one piece of a path.
 - `Url.parse(text)` is a `Url?` with `scheme`, `host`, `port`, `path`, `query.get("page")`, `fragment`, and `text()` as the way back.
-- `Request(address, method: .put, headers: …, body: …, timeout: 10s, redirects: false)` with `http.send` is for everything else. `answer.url` is the address that has answered.
+- `Request(address, method: .put, headers: …, body: …, timeout: 10s, redirects: false)` with `http.send` is for everything else. `answer.url` is the address that has answered. An answer can have 100 MB; `max_size: 500mb` allows more. `.get` and `.head` take no body.
 - A body says what it is, and the `Content-Type` comes from that: `.json(value)`, `.text(words)`, `.bytes(data, type: "image/png")`, or `.form([("title", .text(title)), ("photo", .bytes(data, type: "image/jpeg"))])`. Of an answer, `answer.text` is the text and `answer.bytes` the bytes. Not `answer.body`: that is a `Body`, too.
 - Functions outside of components say which services they use: `needs { http, clock }`.
 - `async computed found = search(query)` asks with every letter. For a field, `watch query { await clock.sleep(300ms); asked = query }` and `search(asked)`.

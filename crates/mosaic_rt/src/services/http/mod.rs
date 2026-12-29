@@ -33,6 +33,8 @@ pub(crate) struct Call {
     pub timeout: f64,
     /// Whether an answer that leads elsewhere is followed.
     pub redirects: bool,
+    /// How many bytes of the answer are wanted, after it was unpacked. The rest isn't loaded.
+    pub most: usize,
 }
 
 /// What comes back, as it comes.
@@ -120,6 +122,7 @@ pub unsafe extern "C" fn mos_http_send(op: *mut Op, request: *const Request) {
             body: List::items(request.body).to_vec(),
             timeout: request.timeout,
             redirects: request.redirects,
+            most: request.most.max(0) as usize,
         };
         (
             call,
@@ -159,6 +162,8 @@ pub(crate) fn fetch(address: &str) -> Result<Vec<u8>, String> {
         body: Vec::new(),
         timeout: 60_000.0,
         redirects: true,
+        // As for a request of a program that says nothing else.
+        most: 100_000_000,
     };
     if let Some(problem) = call.problem() {
         return Err(problem.to_owned());
@@ -184,6 +189,7 @@ mod tests {
             body: Vec::new(),
             timeout: 1000.0,
             redirects: true,
+            most: 1000,
         }
     }
 

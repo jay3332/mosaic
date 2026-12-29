@@ -200,6 +200,8 @@ pub enum Request {
         timeout: f64,
         /// Whether an answer that leads elsewhere is followed. If not, it is the answer.
         redirects: bool,
+        /// How many bytes of the answer are wanted. The rest can be left out.
+        most: usize,
     },
     /// Reads a file. The answer is [`Answer::Bytes`].
     ReadFile(Str),

@@ -741,8 +741,10 @@ pub struct Request {
     pub body: *mut List<u8>,
     /// In ms.
     pub timeout: f64,
-    /// Whether an answer that leads elsewhere is followed.
+    /// Whether an answer that leads elsewhere is followed. The library only wants it in browsers.
     pub redirects: bool,
+    /// How many bytes of the answer are wanted, at most 2^31 - 1.
+    pub most: i32,
 }
 
 /// `mos_response`

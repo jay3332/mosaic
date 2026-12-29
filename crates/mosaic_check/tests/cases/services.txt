@@ -1315,6 +1315,23 @@ component A {
   mount { await load() }
   Text(text + said)
 }
+>> type.mismatch 9:14 `answer.body`: this is a `Body`, and a `string` is expected
+>>   fix (certain): use `text`: 9:21 `body` -> `text`
+>> type.not_describable 10:21 `answer.body`: a `Body` has no text
+>>   fix (certain): use `text`: 10:28 `body` -> `text`
+>> type.mismatch 11:38 `answer.body`: this is a `Body`, and a `string` is expected
+>>   fix (certain): use `text`: 11:45 `body` -> `text`
+>> warning name.unused 12:11 `data`: nothing uses the name `data`
+>>   fix (likely): use `_` where a value isn't needed: 12:11 `data` -> `_`
+>> type.mismatch 12:31 `answer.body`: this is a `Body`, and a `List<uint8>` is expected
+>>   fix (certain): use `bytes`: 12:38 `body` -> `bytes`
+>> type.operator 13:10 `answer.body == ""`: `==` can't compare a `Body` with a `string`
+>>   fix (certain): use `text`: 13:17 `body` -> `text`
+>> type.unknown_member 14:31 `lines`: `Body` has no member `lines`
+>>   fix (certain): `lines` is a member of its text: 14:26 `body` -> `text`
+>> type.mismatch 16:12 `answer?.body ?? ""`: this is a `Body`, and a `string` is expected
+>> type.mismatch 16:28 `""`: this is a `string`, and a `Body` is expected
+>>   fix (likely): use `text`: 16:20 `body` -> `text`
 
 ## a body says what it is
 struct Order { name: string }
@@ -1330,3 +1347,14 @@ component A {
   }
   Text(words)
 }
+>> type.mismatch 6:42 `json.encode(Order("Pen"))`: this is a `string`, and a `Body` is expected
+>>   fix (likely): use `.json(Order("Pen"))`: 6:42 `json.encode(Order("Pen"))` -> `.json(Order("Pen"))`
+>> type.mismatch 7:48 `words`: this is a `string`, and a `Body` is expected
+>>   fix (likely): use `.text(words)`: 7:48 `words` -> `.text(words)`
+>> type.mismatch 8:42 `"words"`: this is a `string`, and a `Body` is expected
+>>   fix (likely): use `.text("words")`: 8:42 `"words"` -> `.text("words")`
+>> type.mismatch 9:68 `json.encode([1, 2])`: this is a `string`, and a `Body` is expected
+>>   fix (likely): use `.json([1, 2])`: 9:68 `json.encode([1, 2])` -> `.json([1, 2])`
+>> warning statement.lost_error 10:5 `await http.send(request)`: this gives a `Result<Response, HttpError>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter
+>>   fix (likely): say what happens then: 10:5 `` -> `if let .error(e) = `, 10:29 `` -> ` { … }`

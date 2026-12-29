@@ -1,7 +1,8 @@
 // Serves the app in the folder in which this runs, and the addresses that it asks. Answers as the server in `crates/mosaic_interp/tests/bodies.rs` does,
 // and prints what the page prints.
 'use strict';
-const { chromium } = require('playwright'), fs = require('fs'), http = require('http');
+const { chromium } = require('playwright'), fs = require('fs'), http = require('http'), path = require('path');
+const packed = path.join(__dirname, '../../../mosaic_interp/tests/http/packed.gz');
 const types = { html: 'text/html', js: 'text/javascript', css: 'text/css' };
 let origin;
 
@@ -15,6 +16,11 @@ const server = http.createServer((request, response) => {
     if (name === 'none') return answer(204);
     if (name === 'missing') return answer(404, Buffer.from([255, 110, 111]));
     if (name === 'broken') return answer(500, 'a' + 'ä'.repeat(40000));
+    if (name === 'trailer') return response.writeHead(200, { 'Content-Type': 'text/plain', Trailer: 'X-T' }).write('hello'), response.addTrailers({ 'X-T': 'trailer' }), response.end();
+    if (name === 'packed') return answer(200, fs.readFileSync(packed), { 'Content-Encoding': 'gzip' });
+    if (name.startsWith('lead/')) return answer(+name.slice(5), 'moved', { Location: '/seen' });
+    const seen = `${request.method}, ${type ?? 'nothing'}, ${Buffer.concat(parts).length} bytes`;
+    if (name === 'seen') return answer(200, seen, { 'X-Seen': seen });
     const file = fs.existsSync(name) && fs.statSync(name).isFile() ? name : 'index.html';
     // The page asks where it comes from.
     const text = fs.readFileSync(file, 'utf8').replaceAll('http://server.example', origin);

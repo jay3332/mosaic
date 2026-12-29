@@ -237,40 +237,6 @@ fn bodies_there_and_back() {
     }
 }
 
-/// Only for a measurement: it always fails, so that its numbers are in the log.
-#[test]
-fn speed_of_large_answers() {
-    if !common::has_browser() {
-        return;
-    }
-    let source = r#"
-async func ask(kind: string) needs { http, clock } {
-  await http.get("http://server.example/$kind")
-  await clock.sleep(1ms)
-  let start = clock.now()
-  for _ in 1..8 {
-    if await http.get("http://server.example/$kind") is .error { print("it failed") }
-  }
-  // The time is that of a turn, so another one has to begin.
-  await clock.sleep(1ms)
-  print("$kind, http.get: ${(clock.now() - start) / 8ms} ms, on average")
-}
-component Main {
-  consume http, clock
-  mount {
-    await ask("text")
-    await ask("bytes")
-    print("end")
-  }
-  Text("Speed")
-}
-app Speed { window First { Main() } }
-"#;
-    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/speed.js");
-    let found = common::node(&page(source, "speed", "/", false), script, &[]);
-    panic!("numbers and no mistake:\n{found}");
-}
-
 #[test]
 fn a_site_works_without_a_script() {
     if !common::has_browser() {

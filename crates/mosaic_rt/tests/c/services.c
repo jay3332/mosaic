@@ -163,13 +163,13 @@ static void say_http(const char *what, mos_http_result *r, mos_str header) {
 }
 
 // The library of a program always says of what type a body is.
-static mos_op *send_bytes(uint8_t method, const char *path, mos_bytes body, mos_str type, double timeout, bool redirects) {
+static mos_op *send_bytes(uint8_t method, const char *path, mos_bytes body, mos_str type, double timeout, bool redirects, int32_t most) {
   char url[200];
   snprintf(url, sizeof url, "%s%s", getenv("SERVER"), path);
   mos_dict headers = mos_dict_new(1);
   mos_dict_put(&headers, T("X-Sent"), T("b\xC3\xA4r"));
   if (body->head.count) mos_dict_put(&headers, T("Content-Type"), type);
-  mos_request request = {literal((uint32_t)strlen(url), url), method, headers, body, timeout, redirects};
+  mos_request request = {literal((uint32_t)strlen(url), url), method, headers, body, timeout, redirects, most};
   mos_op *op = http_op();
   mos_http_send(op, &request);
   mos_dict_drop(headers);
@@ -177,13 +177,13 @@ static mos_op *send_bytes(uint8_t method, const char *path, mos_bytes body, mos_
   return op;
 }
 static mos_op *send_as(uint8_t method, const char *path, mos_str body, double timeout, bool redirects) {
-  return send_bytes(method, path, mos_str_to_bytes(body), T("text/plain;charset=UTF-8"), timeout, redirects);
+  return send_bytes(method, path, mos_str_to_bytes(body), T("text/plain;charset=UTF-8"), timeout, redirects, 1000000);
 }
 static mos_op *send_no_text(void) {
   static const uint8_t all[] = {0, 0xFF, 0xC3, '\r', '\n', 0x80};
   mos_bytes body = mos_bytes_new(sizeof all);
   memcpy(body->at, all, sizeof all), body->head.count = sizeof all;
-  return send_bytes(1, "/same", body, T("image/x-a"), 20000, true);
+  return send_bytes(1, "/same", body, T("image/x-a"), 20000, true, 1000000);
 }
 static mos_op *send(uint8_t method, const char *path, mos_str body, double timeout) { return send_as(method, path, body, timeout, true); }
 
@@ -334,9 +334,9 @@ static bool Mount_run(mos_task *task) {
       say_http("slow", &f->got.http, NULL);
       AWAIT(21, send(0, "/moved", MOS_EMPTY, 20000))
       say_http("moved", &f->got.http, T("x-answer"));
-      AWAIT(22, WITH(http_op, mos_http_send(op, &(mos_request){T("http://127.0.0.1:1/"), 0, (mos_dict)&mos_no_entries, (mos_bytes)&mos_no_items, 20000, true})))
+      AWAIT(22, WITH(http_op, mos_http_send(op, &(mos_request){T("http://127.0.0.1:1/"), 0, (mos_dict)&mos_no_entries, (mos_bytes)&mos_no_items, 20000, true, 1000000})))
       say_http("nobody there", &f->got.http, NULL);
-      AWAIT(23, WITH(http_op, mos_http_send(op, &(mos_request){T("file:///etc/passwd"), 0, (mos_dict)&mos_no_entries, (mos_bytes)&mos_no_items, 20000, true})))
+      AWAIT(23, WITH(http_op, mos_http_send(op, &(mos_request){T("file:///etc/passwd"), 0, (mos_dict)&mos_no_entries, (mos_bytes)&mos_no_items, 20000, true, 1000000})))
       say_http("no web", &f->got.http, NULL);
       // Every status is an answer here. What leads elsewhere is only followed if the program wants it.
       AWAIT(32, send_as(0, "/moved?a=1#b", MOS_EMPTY, 20000, false))
@@ -349,6 +349,10 @@ static bool Mount_run(mos_task *task) {
       say_http("options", &f->got.http, T("content-type"));
       AWAIT(36, send(5, "/hello", MOS_EMPTY, 20000))
       say_http("head", &f->got.http, T("x-answer"));
+      AWAIT(38, send_bytes(0, "/hello", (mos_bytes)&mos_no_items, T(""), 20000, true, 3))
+      say_http("three bytes", &f->got.http, T("x-answer"));
+      AWAIT(39, send(0, "/trailer", MOS_EMPTY, 20000))
+      say_http("trailer", &f->got.http, T("x-t"));
       // What nobody waits for any more is forgotten, also when it comes.
       mos_run_go(&f->self->run, &f->self->inst, send(0, "/slow", MOS_EMPTY, 20000), NULL);
       mos_run_stop(&f->self->run);

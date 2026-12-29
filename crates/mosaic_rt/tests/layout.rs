@@ -281,7 +281,8 @@ fn structs_are_the_same_in_c() {
         headers,
         body,
         timeout,
-        redirects
+        redirects,
+        most
     );
     same!(
         out,

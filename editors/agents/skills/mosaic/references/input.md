@@ -8,7 +8,7 @@
 
 ## Events
 
-`click(p)`, `double_click`, `long_press`, `context_menu`, `hover(inside)`, `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)`, `drag(d)`, `wheel(w)`, `key(k)`, `key_up(k)`, `focus`, `blur`, `appear`, `resize(size)`, `drop(items)`. A `Scroll` also has `change(position)` and `pull(p)`.
+`click(p)`, `double_click`, `long_press`, `context_menu`, `hover(inside)`, `pointer_down(p)`, `pointer_move(p)`, `pointer_up(p)`, `drag(d)`, `wheel(w)`, `key(k)`, `key_up(k)`, `focus`, `blur`, `appear`, `resize(size)`, `drop(items)`.
 
 A card that opens with a click, and moves with a pointer or with Alt and an arrow key:
 
@@ -56,7 +56,6 @@ component TaskCard {
 - `wheel` doesn't say where the pointer is. To zoom to it, keep the place: `on pointer_move(p) => over = p.position`.
 - Say with `if` which keys a handler is for: `on key(k) if k.is(.escape) => close()`, `on key(k) if let to = way(k), to != at => go(to)`. If the condition holds, the key is used, and the body gives no value and may `await`. If not, the next handler is asked. A view can have any number of them, and after them one without a condition. No other event has a condition: `on click => if ready { … }`.
 - A `key` handler without a condition returns `true` when it used the key. Otherwise the key goes to the view around it. Events give no answer, so the component decides by itself, as with `way`, and tells the parent with an event.
-- `on pull(p)` of a `Scroll` tells how far a finger pulls it down beyond its start, as `p.distance`, and once with `p.let_go` when the finger is lifted: `on pull(p) => if p.let_go && p.distance >= 64px { refresh() }`. A mouse can't do that, so put a button for the same beside it. Tests do it with `found.pull(150px)`.
 - `on key_up(k)` runs once in the view whose `key` handler used the key, when it is let go, or earlier when the window or the view loses the keyboard. So it ends what `key` began: `on key_up(_) => speed = 0`. It needs an `on key` that gives `true` beside it.
 - `window.active` is true while the window has the keyboard, `window.visible` while it isn't minimized or in a tab or app in the background. Both are values as `self.width` is, also in a service. To pause: `watch window.active { if !window.active { is_paused = true } }`. To save before a phone stops the app: `watch window.visible { … }` with `storage`.
 - `k.shortcut("s")` is Command+S on Apple systems and Control+S elsewhere, `k.shortcut("z", shift: true)` the same with Shift, `k.types("p")` a letter alone. Shortcuts of the whole app belong on its outermost view. A key that is pressed in a dialog or another `Layer` stays there.

@@ -1,7 +1,7 @@
 //! Services that come with every target. Replace any of them in tests with `render … with { … }`.
 
 import core.tasks.{until}
-import core.url.{decode}
+import core.url.{Url, decode}
 
 /// A moment in time: milliseconds since 1970-01-01 00:00 UTC. `began + 5min` and `began - 5min` are other moments, and
 /// `clock.now() - began` is the time between two, as for a stopwatch.
@@ -137,16 +137,24 @@ export struct Request {
   url: string
   /// What the server is asked to do.
   method: Method = .get
-  /// More about the request, such as `["Accept": "application/json"]`.
+  /// More about the request, such as `["Accept": "application/json"]`. Those that say how it is sent come from the request itself. With one of
+  /// them the request fails: `Connection`, `Content-Length`, `Expect`, `Host`, `Keep-Alive`, `Proxy-Connection`, `TE`, `Trailer`,
+  /// `Transfer-Encoding` and `Upgrade`.
   headers: Map<string, string> = [:]
-  /// What is sent with it, such as `.json(order)`. Not for `.get` and `.head`.
+  /// What is sent with it, such as `.json(order)`. With `.get` and `.head` there can be nothing: the request fails before anything is sent.
   body: Body = .empty
   /// How long the whole answer may take. After that it is `HttpError.timeout`.
   timeout: Duration = 30s
   /// Whether an answer that leads to another address is followed there, up to 20 times. With `false`, it is itself the answer: `.ok` with a
   /// status such as 302, and `headers["location"]` says where it leads. In a browser, a page isn't told that: `status` is 0, and there are
   /// no headers.
+  ///
+  /// It is followed as browsers do it. After 307 and 308, the same is sent again. After 303, and for `.post` also after 301 and 302, the
+  /// next request is a `.get` without a body. Another server isn't sent the headers `Authorization` and `Cookie`.
   redirects: bool = true
+  /// How large the answer can be, after it was unpacked. A larger one is an `HttpError.failed`, and the rest of it isn't loaded. The most
+  /// that a program can have is 2 GB.
+  max_size: ByteSize = 100mb
 
   /// What is sent, as text. It is for a service that answers instead of a server, as in a test.
   computed text: string = text_of(body)
@@ -184,7 +192,10 @@ struct Sent {
   headers: Map<string, string>
   body: Bytes
   timeout: Duration
+  /// Whether the runtime follows an answer that leads elsewhere. Only browsers are asked to, because they don't say where it leads.
   redirects: bool
+  /// How many bytes of the answer are wanted. What comes behind them is left out.
+  most: int
 }
 
 /// An answer as it comes in, with any status. Names of headers are in lower case.
@@ -197,25 +208,33 @@ struct Received {
 
 /// HTTP requests.
 export service http {
-  consume system
+  consume system, clock
   /// Sends a request. The header `Content-Type` comes from its [Body], if the program doesn't set it. Statuses outside 200 to 299 give
   /// `.error(.status(…))`.
   async func send(request: Request) -> Result<Response, HttpError> {
     let (body, type) = packed(request.body).map_error(why => HttpError.failed(why))?
+    if let why = problem_of(request, body) { return .error(.failed(why)) }
     var headers = request.headers
     let has_type = headers.keys.any(name => name.lower() == "content-type")
     if type != "" && !has_type { headers["Content-Type"] = type }
-    let answer = await exchange(Sent(
+    let most = max(min(request.max_size / 1b, float(int.greatest - 1)), 0.0).floor()
+    let first = Sent(
       request.url,
       method: request.method,
       headers: headers,
       body: body,
       timeout: request.timeout,
       redirects: request.redirects,
-    ))?
+      // One more, to see whether there is more.
+      most: most + 1,
+    )
+    let answer = if system.platform() == "web" { await exchange(first)? } else { await follow(first)? }
     let is_fine = answer.status >= 200 && answer.status < 300
     if !is_fine && (request.redirects || !leads_on(answer)) {
       return .error(.status(answer.status, body: readable(first_part(answer.body))))
+    }
+    if answer.body.count > most {
+      return .error(.failed("the answer is larger than the `max_size` of the request"))
     }
     return .ok(Response(
       answer.status,
@@ -223,6 +242,20 @@ export service http {
       body: received(answer.body, type: answer.headers["content-type"] ?? ""),
       url: answer.url,
     ))
+  }
+  /// Asks, and asks again where the answer leads: fetch.spec.whatwg.org, "HTTP-redirect fetch". Browsers do it by themselves.
+  private async func follow(first: Sent) -> Result<Received, HttpError> {
+    let began = clock.now()
+    var sent = first.with(redirects: false)
+    for _ in 0..20 {
+      let answer = await exchange(sent)?
+      if !first.redirects || !leads_on(answer) { return .ok(answer) }
+      let left = first.timeout - max(clock.now() - began, 0ms)
+      if left <= 0ms { return .error(.timeout) }
+      sent = led_on(sent, answer).map_error(why => HttpError.failed(why))?
+      sent.timeout = left
+    }
+    return .error(.failed("the server leads from one address to the next without an end"))
   }
   /// Sends bytes and gets bytes. Everything else about requests is in this file.
   private async intrinsic func exchange(request: Sent) -> Result<Received, HttpError>
@@ -289,12 +322,62 @@ func own_files() -> List<(string, int, int, bool)> = []
 func own_text(file: int, item: int) -> string = ""
 func own_bytes(file: int, item: int) -> Bytes = []
 
-// Bodies
+// Requests
+
+/// The headers that say how a request is sent, or where. With another length, for example, the end of a body would be the next request.
+const own_headers: List<string> = [
+  "connection", "content-length", "expect", "host", "keep-alive", "proxy-connection", "te", "trailer",
+  "transfer-encoding", "upgrade",
+]
+
+/// Why a request can't be sent, if something is wrong with it. The runtimes would each do something else with it.
+func problem_of(request: Request, body: Bytes) -> string? {
+  if !body.is_empty && request.method is .get | .head {
+    return "a request with the method `.get` or `.head` can't have a body"
+  }
+  let names = request.headers.keys.map(name => name.lower())
+  if let own = names.find(name => own_headers.contains(name)) {
+    return "a program can't set the header `$own`, because it comes from the request itself"
+  }
+  if Set.from(names).count < names.count {
+    return "a header is there twice, in upper and in lower case"
+  }
+  return none
+}
+
+/// What is sent to the address that an answer names. The error says why nothing can be sent there.
+func led_on(sent: Sent, answer: Received) -> Result<Sent, string> {
+  let to = Url.parse(url.join(sent.url, answer.headers["location"] ?? ""))
+  if to?.scheme != "https" && to?.scheme != "http" {
+    return .error("the server leads to an address that isn't one of the web")
+  }
+  let from = Url.parse(sent.url)
+  let is_same = from?.scheme == to?.scheme && from?.host == to?.host && from?.port == to?.port
+  let asks =
+    answer.status == 303 && !(sent.method is .get | .head)
+    || answer.status is 301 | 302 && sent.method is .post
+  var headers: Map<string, string> = [:]
+  for (name, value) in sent.headers {
+    let name_of = name.lower()
+    let stays =
+      (is_same || !["authorization", "cookie"].contains(name_of))
+      && !(asks && name_of.starts_with("content-"))
+    if stays { headers[name] = value }
+  }
+  return .ok(sent.with(
+    url: to?.text() ?? "",
+    method: if asks { .get } else { sent.method },
+    headers: headers,
+    body: if asks { [] } else { sent.body },
+  ))
+}
 
 /// Whether an answer names another address, where the program should ask. Browsers say nothing more about it than the status 0.
 func leads_on(answer: Received) -> bool =
   answer.status == 0
   || [301, 302, 303, 307, 308].contains(answer.status) && answer.headers.contains("location")
+
+// Bodies
 
 func text_of(body: Body) -> string = match body {
   case empty => ""
@@ -354,25 +437,35 @@ const dashes: int = 40
 
 /// What stands between the fields of a form: the first one of a row that is in none of them. So the same form is always sent as the same bytes.
 func boundary(fields: List<(string, Body)>) -> string {
-  let contents = fields.map(field => bytes_of(field.1))
+  var taken: Set<int> = []
+  for (_, value) in fields { taken = taken.union(numbers_in(bytes_of(value))) }
   var number = 1
-  while contents.any(data => has_after_dashes(data, "mosaic$number")) { number += 1 }
+  while taken.contains(number) { number += 1 }
   return "${"-".repeated(dashes)}mosaic$number"
 }
 
-/// Whether `ending` stands somewhere behind at least as many `-` as a boundary has. Among that many bytes in a row, one is at a place that this
-/// looks at, so a large file takes little time.
-func has_after_dashes(data: Bytes, ending: string) -> bool {
-  let ending = ending.to_bytes()
+/// The numbers of the boundaries that a content has in it, which needn't end there: `mosaic12` is 1 and 12. Among as many bytes in a row as a
+/// boundary has `-`, one is at a place that this looks at, so a large file takes little time.
+func numbers_in(data: Bytes) -> Set<int> {
+  let word = "mosaic".to_bytes()
+  var found: Set<int> = []
   var at = dashes - 1
   while at < data.count {
     if data[at] == 45 {
       while data.get(at) == 45 { at += 1 }
-      if data.slice(at, at + ending.count) == ending { return true }
+      if data.slice(at, at + word.count) == word {
+        var number = 0
+        // No form has room for one with more digits.
+        for next in data.slice(at + word.count, at + word.count + 9) {
+          if next < 48 || next > 57 { break }
+          number = number * 10 + int(next) - 48
+          found.insert(number)
+        }
+      }
     }
     at += dashes
   }
-  return false
+  return found
 }
 
 /// What has come, as [Response] says it.

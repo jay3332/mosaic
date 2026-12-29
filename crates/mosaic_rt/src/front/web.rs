@@ -80,6 +80,7 @@ unsafe extern "C" {
         length: usize,
         timeout: f64,
         redirects: bool,
+        most: usize,
     );
     fn fetch_picture(number: u32, url: *const u8, length: usize);
     /// Shows or hides the keyboard, and tells it about the field.
@@ -229,7 +230,8 @@ pub(crate) fn http_send(op: *mut Op, call: &Call) {
         body.as_ptr(),
         body.len(),
         call.timeout,
-        call.redirects
+        call.redirects,
+        call.most
     ));
 }
 

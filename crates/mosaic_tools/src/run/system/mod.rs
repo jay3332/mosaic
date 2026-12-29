@@ -319,6 +319,8 @@ impl System {
             body: Vec::new(),
             timeout: 60_000.0,
             redirects: true,
+            // As for a request of a program that says nothing else.
+            most: 100_000_000,
         };
         let run = self.desk.0.borrow().run;
         self.on_thread(None, move || {
@@ -363,6 +365,7 @@ impl Platform for System {
                 body,
                 timeout,
                 redirects,
+                most,
             } => {
                 let headers = headers.iter().map(|(n, v)| (n.to_string(), v.to_string()));
                 let mut call = Call {
@@ -372,6 +375,7 @@ impl Platform for System {
                     body,
                     timeout,
                     redirects,
+                    most,
                 };
                 if !call.has("user-agent") && !self.agent.is_empty() {
                     call.headers.push(("User-Agent".into(), self.agent.clone()));

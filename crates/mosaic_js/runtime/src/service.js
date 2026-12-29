@@ -32,18 +32,28 @@ export const randomFrom = seed => {
   };
 };
 
+/** The first bytes of an answer, as many as are wanted. The rest isn't loaded. */
+const firstBytes = async (answer, most) => {
+  const reader = answer.body?.getReader(), parts = [];
+  let count = 0;
+  for (let part; count < most && (part = (await reader?.read())?.value); count += part.length) parts.push(part);
+  if (count >= most) reader?.cancel();
+  const all = new Uint8Array(Math.min(count, most));
+  let at = 0;
+  for (const part of parts) all.set(part.subarray(0, most - at), at), at += part.length;
+  return all;
+};
 /** `http.exchange`: bytes for bytes, with any status. Cases of the std's `HttpError`: 0 offline, 1 timeout, 3 failed */
 export function* send(request) {
   const abort = new AbortController, read = async () => {
-    const method = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method];
     const answer = await fetch(request.$url, {
-      method,
+      method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method],
       headers: [...request.$headers],
-      body: request.$body.length && method !== 'GET' && method !== 'HEAD' ? new Uint8Array(request.$body) : undefined,
+      body: request.$body.length ? request.$body : undefined,
       redirect: request.$redirects ? 'follow' : 'manual',
       signal: AbortSignal.any([abort.signal, AbortSignal.timeout(Math.min(Math.max(request.$timeout, 0), 4294967295))]),
     });
-    return [answer, [...new Uint8Array(await answer.arrayBuffer())]];
+    return [answer, await firstBytes(answer, request.$most)];
   };
   const { _tag: failed, _0: value } = yield wait(done => {
     read().then(value => done({ _tag: 0, _0: value }), error => done({ _tag: 1, _0: error }));

@@ -260,6 +260,11 @@ fn answer(stream: TcpStream) -> std::io::Result<()> {
             );
             ("201 Created", "Content-Type: text/plain\r\n", sent)
         }
+        "/trailer" => {
+            let answer = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n\
+                          5\r\nhello\r\n0\r\nX-T: trailer\r\n\r\n";
+            return (&stream).write_all(answer.as_bytes());
+        }
         "/moved" => ("302 Found", "Location: /hello\r\n", String::new()),
         // It leads elsewhere and doesn't say where.
         "/nowhere" => ("302 Found", "", "nowhere".to_owned()),

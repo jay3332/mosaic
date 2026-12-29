@@ -174,7 +174,7 @@ fn open_url(cx: &mut Cx<'_>, args: &mut [Value]) -> Result {
     Ok(Value::Void)
 }
 
-/// `Sent` is `url`, `method`, `headers`, `body`, `timeout` and `redirects`.
+/// `Sent` is `url`, `method`, `headers`, `body`, `timeout`, `redirects` and `most`.
 fn exchange(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
     const METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
     let request = args[0].as_struct();
@@ -188,6 +188,7 @@ fn exchange(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
         body: bytes(&request[3]),
         timeout: request[4].as_float(),
         redirects: request[5].as_bool(),
+        most: request[6].as_int() as usize,
     };
     wait(request, received)
 }

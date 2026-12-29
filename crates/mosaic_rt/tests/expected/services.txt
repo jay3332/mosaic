@@ -77,6 +77,14 @@ head: 200
   header: yes, no
   body: 
   from: /hello
+three bytes: 200
+  header: yes, no
+  bytes: 47 72 c3
+  from: /hello
+trailer: 200
+  header: none
+  body: hello
+  from: /trailer
 news from another thread
 foreign: 4
 foreign after it: 2

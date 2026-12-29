@@ -766,7 +766,7 @@ component A {
     }
   }
 }
->> warning watch.stops_itself 16:70 `unsent.remove(at: 0)`: this changes `unsent`, which starts this `watch` again and stops what it still does
+>> warning watch.stops_itself 16:77 `unsent.remove(at: 0)`: this changes `unsent`, which starts this `watch` again and stops what it still does
 >>   16:10 `await http.post("https://example.com", body: .text(text))`: the run that has made the change stops here
 >>   note: change `unsent` as the last thing, or watch another state, such as a number that goes up when there is something to do
 >> warning watch.stops_itself 19:17 `query = query.trim()`: this changes `query`, which starts this `watch` again and stops what it still does

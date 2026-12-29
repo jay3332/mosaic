@@ -1,7 +1,7 @@
 //! Sends bodies of every kind to a server that sends them back, and prints what comes. `bodies.txt` is what it prints on every target.
 
 import std.binary.{Bytes}
-import std.http.{Body}
+import std.http.{Body, Method, Request}
 
 const server = "http://server.example"
 
@@ -28,6 +28,31 @@ async func ask(path: string) needs { http } {
     case error(.status(code, text)) =>
       "$path: $code, ${text.count} characters, ${json.encode(text.slice(0, 3))}, ${text.ends_with("ä")}"
     case error(e) => "$path: ${e.message}"
+  })
+}
+
+/// What the server is asked in the end, after an answer with this status that leads there.
+async func follow(name: string, method: Method, status: int) needs { http } {
+  let body: Body = if method is .head { .empty } else { .text("precious") }
+  print(match await http.send(Request("$server/lead/$status", method: method, body: body)) {
+    case ok(answer) =>
+      "$name, $status: ${answer.headers["x-seen"] ?? "nothing"}, ${answer.url.trim_prefix(server)}"
+    case error(e) => "$name, $status: ${e.message}"
+  })
+}
+
+/// A million bytes, which are a thousand on the way.
+async func unpack(most: ByteSize) needs { http } {
+  print(match await http.send(Request("$server/packed", max_size: most)) {
+    case ok(answer) => "packed: ${answer.bytes.count} bytes"
+    case error(e) => "packed: ${e.message}"
+  })
+}
+
+async func refuse(request: Request) needs { http } {
+  print(match await http.send(request) {
+    case ok(answer) => "sent: ${answer.text}"
+    case error(e) => "not sent: ${e.message}"
   })
 }
 
@@ -58,6 +83,22 @@ component Main {
     await ask("none")
     await ask("missing")
     await ask("broken")
+    await ask("trailer")
+    for status in [301, 302, 303, 307, 308] {
+      await follow("post", .post, status)
+      await follow("put", .put, status)
+      await follow("delete", .delete, status)
+      await follow("head", .head, status)
+    }
+    await unpack(1mb)
+    await unpack(1mb - 1b)
+    await refuse(Request("$server/seen", body: .text("a")))
+    await refuse(Request("$server/seen", method: .head, body: .text("a")))
+    await refuse(Request("$server/seen", body: .text("")))
+    for name in ["Content-Length", "transfer-encoding", "HOST", "Connection"] {
+      await refuse(Request("$server/seen", method: .post, headers: [name: "3"], body: .text("precious")))
+    }
+    await refuse(Request("$server/seen", headers: ["X-A": "1", "x-a": "2"]))
     print("end")
   }
   Text("Bodies")

@@ -646,6 +646,7 @@ mod tests {
             body: Vec::new(),
             timeout: 30_000.0,
             redirects: true,
+            most: 1000,
         }
     }
 
