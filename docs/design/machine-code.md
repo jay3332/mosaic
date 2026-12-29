@@ -551,7 +551,19 @@ What is said about Apple's systems comes from their documentation and has to be 
 
 ### Object files
 
-The same generator writes object files with `cranelift-object`, for ELF, Mach-O and COFF, for a system other than the own one, too. They are for three things: tests on processors that aren't there (qemu, wine), phones, and `mosaic build --quick`: a program that starts after a second of building instead of ten. For ELF, `ObjectBuilder::unwind_info(true)` writes the tables for unwinding. What the library lacks, we add: these tables for Windows and macOS, and addresses for Windows on arm64.
+The same generator writes object files with `cranelift-object`, for ELF, Mach-O and COFF, for a system other than the own one, too. They are for three things: tests on processors that aren't there (qemu, wine), phones, and `mosaic build --quick`: a program that is built without a C compiler. For ELF, `ObjectBuilder::unwind_info(true)` writes the tables for unwinding. What the library lacks, we add: these tables for Windows and macOS, and addresses for Windows on arm64.
+
+### Programs without a C compiler
+
+`mosaic build --quick` is there for programs with `run`, on Linux, for the computer that builds. `mosaic` has it only when it was built with `cargo build -p mosaic_cli --features quick`, since Cranelift makes it larger.
+
+1. **`mosaic_c::whole::Line`** takes the function behind `run` out of the checked program, and leaves the component away that the checker puts around it. A function that waits, views, `on stop` and services that the app provides are refused, at their place in the program.
+2. **The lowering** gets this one function. A service that has only one implementation, whose method needs no state and doesn't wait, is a plain call. `std.cli` is such a one. What can't be lowered is an error, `program.unsupported`, with the line and the reason. Nothing is left out in silence.
+3. **`mosaic_cranelift::program::object`** writes the machine code, and `mosc_command`, a table with the name of the program, its files and its function.
+4. **The core** was compiled when `mosaic` was: `build.rs` puts it, `direct.c` and `command.c` into an archive, which `mosaic` contains. `command.c` has `main` and `_start`, so not even the start files of a C compiler are needed.
+5. **A linker** puts these together with `mosaic_rt`: `mold`, `ld.lld` or `ld`, or what `MOSAIC_LINKER` names. It reads the shared libraries of the C library directly.
+
+`mosaic_rt` is still built with cargo when it isn't in the cache and `MOSAIC_LIBRARY` names none. A computer without a C compiler needs a finished one.
 
 ### Why not a small C compiler in memory?
 
@@ -667,7 +679,7 @@ It replaces C as the default for a target only when it is better there in the nu
 
 Each step ends with something that works and that is compared with the interpreter. Sizes are lines of Rust without tests: 16,500 in all. They are estimates, and more likely too small than too large. For comparison: `mosaic_c` has about 16,000 lines for functions, types and foreign code, and 10,000 for views. The low form needs fewer, because it reads the decisions, and because it makes no text that people want to read.
 
-**Steps 1 to 3 are there**, but for the type `Image`, and what belongs to views and services. They took 9,300 lines of Rust and 530 of C, instead of 6,800.
+**Steps 1 to 3 are there**, but for the type `Image`, and what belongs to views and to services with a state. So are object files, but only for programs [without a C compiler](#programs-without-a-c-compiler) on Linux. They took 9,300 lines of Rust and 530 of C, instead of 6,800.
 
 | | What works then | Compared by | Lines |
 | --- | --- | --- | --: |
@@ -686,17 +698,18 @@ Each step ends with something that works and that is compared with the interpret
 1. **Cranelift on all cores, and code that is kept.** `in_memory` compiles one function after the other, though none needs another one. It becomes two parts: one that gives bytes and the addresses to fill in, for each function on any thread, and one that puts them into memory (`define_function_bytes` of `cranelift-module`). What the first gives is [kept under the hash](#code-that-is-kept) of its function. This is about 400 lines in `mosaic_cranelift`, and asks nothing of others. Then `Cx` and the lowering are what is left, 260 ms for 10,000 lines. 40 of them are `pack` in [`mosaic_locale`](#what-it-asks-of-others). For the rest, the lowering has to keep functions, too.
 2. **Async functions**, as described [above](#async-functions). Everything that loads something or waits needs them, also in handlers of components.
 3. **Lists that a loop opens once.** `mosaic_low` asks `mosaic_c` which ones, as it does for all other decisions. This needs [a function of its own](#what-it-asks-of-others) in `code/opened.rs`, and about 250 lines here. The random functions of `owned.rs` change lists in loops that go over them, so they say when it is wrong.
-4. **Object files** come last, when phones or LLVM need them.
+4. **Object files** for other systems than Linux come last, when phones or LLVM need them. With async functions, every program for the command line can be built without C.
 
 Then the same question again: if changing one function of a program with 10,000 lines takes more than 50 ms until it runs, steps 5 and 6 wait. After step 5, step 8 can come before 6 if computers without a C compiler turn out to matter more.
 
 ### What is there
 
-Two crates. Nothing else had to change:
+Two crates, and what [`mosaic build --quick`](#programs-without-a-c-compiler) needs of the others: `mosaic_c/src/whole/line.rs` and `mosaic_tools/src/build/quick.rs`.
 
 ```
 crates/mosaic_low        lib.rs form.rs core.rs layout.rs check.rs print.rs lower/        depends on base, ir, c, locale
-crates/mosaic_cranelift  lib.rs func.rs memory.rs direct.c direct_json.c build.rs         depends on low, cranelift-*
+crates/mosaic_cranelift  lib.rs func.rs write.rs memory.rs program.rs build.rs            depends on low, cranelift-*
+                         direct.c direct_json.c command.c
 ```
 
 ```rust
@@ -714,6 +727,7 @@ pub fn with_stack<R: Send>(work: impl FnOnce() -> R + Send) -> R;
 /// Machine code for this computer, ready to be called.
 pub fn in_memory(module: &Module) -> Result<Code, Error>;
 impl Code { pub fn function(&self, id: FnId) -> *const u8 }
+// With the feature `programs`: `program::object` and `program::link`.
 ```
 
 - `build.rs` compiles the C files of the core and the two new ones with the crate `cc`. For the tests, `mosaic_c/runtime/tests/fake_scene.c` stands in for the scene, as in the tests of `mosaic_c`. What needs tables (letters, languages, colours) is the runtime's own code in Rust: the tests contain `locale.rs` and `look.rs` of `mosaic_rt`.
