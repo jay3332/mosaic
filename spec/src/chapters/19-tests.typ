@@ -58,6 +58,7 @@ Writing works there: `write_text` gives `true`, and `storage.problem` is `none`.
   table.header[Service][What it is for],
   [`TestStorage(fails: p)`], [A `storage` of its own. With a `fails` it can't keep anything, for this reason. `fail(p)` changes that, and `values` is what is stored],
   [`TestClipboard(allowed: b)`], [A `clipboard` of its own, which refuses every text if `allowed` is `false`. `text` is what is on it],
+  [`TestHttp(status: n, headers: m)`], [An `http` together with its server, which gives its answers in parts (see below)],
   [`TestSocket(hello: s)`], [A `socket` together with its server (#sec("async-sockets"))],
   [`TestFiles(m, chosen: l)`], [A `files` of its own, with the data in `m` at the paths in it. The paths in `l` are what the user chooses. `change(path, data)` writes as another program would, and removes the file if `data` is `none`],
   [`TestCli(reads: s, at_terminal: b, called_with: l)`], [From `std.cli`, a `cli` with this input and these arguments. `written` and `complaints` are what was written (#sec("apps-cli"))],
@@ -66,6 +67,8 @@ Writing works there: `write_text` gives `true`, and `storage.problem` is `none`.
 
 The body of a test can call functions with `needs`, without a declaration. A function of its own service is called on an instance: `let clock = TestClock()`, `clock.advance(1s)`.
 Foreign functions run as in the program. If one can't run where the tests run, that is `test.outside`.
+
+A `TestHttp` answers each request with `status` and `headers`. `arrive(text)` and `arrive_bytes(data)` send a part of the answer, `finish()` ends it, and `drop(why)` breaks it with an error, `.offline` if nothing else is said. What comes before a request is for the next one. `requests` lists what was asked, also where a redirect leads, and `is_open` says whether the program still waits for more of the answer. After each of these functions the program runs until it is idle. `http.send` gets its answer at `finish()`.
 
 *Time.* Everything that this text measures in time, also the 400ms before a tooltip, uses the clock that the `with` of the `render` gives, or else that of the test, or else the one in the table.
 Motion takes no time in a test: transitions, `enter` and `exit` are at their end in the frame in which they start, and repeating motion stays at its start. With `motion: true` it takes its time, as in #sec("tests-moments").

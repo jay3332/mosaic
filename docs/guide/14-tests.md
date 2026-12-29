@@ -215,6 +215,8 @@ test "says when there is no connection" {
 
 `FakeHttp` has the same functions as `http`, and answers with whatever the test has given it. `get` uses `send`, so one function is enough. What the program has sent is `request.text`.
 
+For an answer that comes piece by piece, `TestHttp` of `std.test` is the server: `server.arrive("…")`, `server.finish()` and `server.drop()` say what happens next. [Chapter 11](11-async.md#take-an-answer-while-it-comes) has an example.
+
 Test what is hard to see when you try the program yourself: no connection, an empty list, a very long title, a second click while the first is still at work.
 
 ## What was kept the last time

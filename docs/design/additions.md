@@ -955,7 +955,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 9. **Caret and selection of a field** (medium): `selection: bind selection` on `TextInput`, for mentions and smileys. Positions count scalar values like `slice`, and are always between two clusters.
 10. **Several windows** (medium): first a level for each window in chapter 15, with `router`, `window` and `focus` in it; then the windows of chapter 20; then `window.open("/notes/7")`.
 11. **Choosing several rows of a `Tree`** (small): built, `chosen: bind picked`.
-12. **HTTP that lasts** (medium): a `Socket` is built (`std.sockets`). Missing is an answer that comes in parts: `await http.send(request, part: bytes => …)`.
+12. **HTTP that lasts** (medium): built. A `Socket` is in `std.sockets`, and an answer that comes in parts is for `http.parts`, `http.lines`, `http.events` and `http.download` ([cores](cores.md#10-http)).
 13. **`InputKind`** (small): built. `username`, `given_name`, `family_name`, `organization`, `street`, `city`, `region`, `postal_code`, `country`, and `card_name`, `card_number`, `card_expiry` and `card_code`.
 14. **Addresses that arrive while a program runs** (small): links and files opened by the system. `desktop.rs` drops them. Signing in needs this first.
 15. **Shortcuts that are written once** (medium): built, as [`Shortcut` and `Command`](typing.md#6-commands-and-shortcuts). The menu bar of macOS later.
