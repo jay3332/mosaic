@@ -301,13 +301,24 @@ impl Windows {
         };
         let now = cx.now();
         let mut later: Option<f64> = None;
+        let mut is_due = false;
         for view in &self.views {
             shown.use_window(view.number);
             match shown.next() {
-                Some(next) if next <= now => cx.request_frame(view.window),
+                Some(next) if next <= now => {
+                    cx.request_frame(view.window);
+                    is_due = true;
+                }
                 Some(next) => later = Some(later.map_or(next, |at| at.min(next))),
                 None => {}
             }
+        }
+        if is_due {
+            // A window that nobody sees gets no frame, but a tool can wait for what it would show.
+            later = later
+                .into_iter()
+                .chain(shown.next_for_tools())
+                .reduce(f64::min);
         }
         cx.wake_at(later);
     }

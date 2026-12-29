@@ -6,11 +6,11 @@ fn json(text: &str) -> Json {
 
 fn read_back(moment: &Moment) -> Moment {
     let (text, pixels) = moment.text();
-    Moment::read(&json(&text), pixels.to_vec()).expect("it is a moment")
+    Moment::read(&text, pixels.to_vec()).expect("it is a moment")
 }
 
 fn ask_back(question: &Question) -> Question {
-    Question::read(&json(&question.text())).expect("it is a question")
+    Question::read(&question.text()).expect("it is a question")
 }
 
 fn view(number: u64) -> View {
@@ -98,13 +98,20 @@ fn questions_come_back() {
             value: Json::parse("{\"a\": [1, null, \"b\"]}").expect("JSON"),
         },
     ];
-    for act in acts {
+    let waits = [
+        Until::Over,
+        Until::Idle,
+        Until::Text("Saved \"a\"".into()),
+        Until::Gone(String::new()),
+    ];
+    for (act, until) in acts.into_iter().zip(waits.into_iter().cycle()) {
         let question = Question {
             window: Some(1),
             act: Some(act),
             wait: Some(Wait {
-                until: Until::Rest,
+                until,
                 within: 500.0,
+                gives_up: true,
             }),
             find: vec![
                 Named::Role(Role::Button, "Save".into()),
@@ -116,6 +123,7 @@ fn questions_come_back() {
             look: Some(Look {
                 inside: Some(12),
                 most: u32::MAX,
+                named: true,
             }),
             state: Some("Row[2]".into()),
             notes: true,
@@ -145,22 +153,25 @@ fn what_is_not_known_is_an_error() {
         "{\"wait\": {\"within\": -1}}",
         "{\"wait\": {\"within\": 10, \"until\": \"soon\"}}",
         "{\"wait\": {\"within\": 10, \"text\": \"Saved\"}}",
+        "{\"wait\": {\"within\": 10, \"until\": {\"text\": \"a\", \"gone\": \"b\"}}}",
+        "{\"wait\": {\"within\": 10, \"until\": {\"view\": 7}}}",
         "{\"look\": {\"most\": 10, \"deep\": true}}",
         "{\"find\": [{\"role\": \"buton\", \"label\": \"\"}]}",
         "{\"find\": [{\"text\": \"a\", \"nth\": 2}]}",
     ] {
-        assert!(Question::read(&json(text)).is_err(), "{text}");
+        assert!(Question::read(text).is_err(), "{text}");
     }
 }
 
 #[test]
 fn what_is_left_out_is_as_usual() {
-    let words = json("{\"look\": {}, \"wait\": {\"within\": 10}}");
-    let question = Question::read(&words).expect("it is a question");
+    let words = "{\"look\": {}, \"wait\": {\"within\": 10}}";
+    let question = Question::read(words).expect("it is a question");
     assert_eq!(question.look, Some(Look::default()));
     let wait = Wait {
         until: Until::Over,
         within: 10.0,
+        gives_up: false,
     };
     assert_eq!(question.wait, Some(wait));
     // No number has more digits than it needs.
@@ -249,6 +260,36 @@ fn moments_come_back() {
             why: "it is covered".into(),
             hit: vec![4, 1, 0],
             is_gone: false,
+        }),
+        waited: Some(Waited {
+            time: 340.5,
+            came: true,
+            view: Some(1 << 63 | 9),
+            open: vec![
+                Open {
+                    kind: "request".into(),
+                    what: "GET https://example.com".into(),
+                    place: Some(place(4)),
+                    view: None,
+                    due: None,
+                    every: None,
+                    times: 0,
+                    is_endless: false,
+                    more: 0,
+                },
+                Open {
+                    kind: "timer".into(),
+                    what: String::new(),
+                    place: None,
+                    view: Some(3),
+                    due: Some(0.5),
+                    every: Some(1000.0),
+                    times: 3,
+                    is_endless: true,
+                    more: 7,
+                },
+            ],
+            open_left_out: 12,
         }),
         found: vec![vec![1], Vec::new(), vec![2, 3]],
         views,
@@ -346,6 +387,7 @@ fn broken_answers_are_errors() {
         "{\"views\": [{}, 3]}",
         "{\"views\": [{\"view\": 1, \"place\": 0}]}",
         "{\"views\": [{\"view\": 1, \"kind\": \"Row\", \"color\": 1}]}",
+        "{\"now\": 1} {}",
         "{\"places\": [\"a.mos:1\"]}",
         "{\"places\": [\"a.mos:1:2-3\"]}",
         "{\"places\": [\"a.mos:1:2-3:x\"]}",
@@ -353,7 +395,7 @@ fn broken_answers_are_errors() {
         "{\"picture\": {\"width\": 1, \"height\": 1, \"scale\": 1}}",
         "{\"picture\": {\"width\": 4000000000, \"height\": 4000000000, \"scale\": 1}}",
     ] {
-        assert!(Moment::read(&json(text), Vec::new()).is_err(), "{text}");
+        assert!(Moment::read(text, Vec::new()).is_err(), "{text}");
     }
 }
 
@@ -375,9 +417,9 @@ fn why_there_is_no_answer_comes_back() {
         Lost::Broken("no".into()),
     ];
     for lost in all {
-        assert_eq!(Lost::read(&json(&lost.text())), Some(lost));
+        assert_eq!(Lost::read(&lost.text()), Some(lost));
     }
-    assert_eq!(Lost::read(&json(&Moment::default().text().0)), None);
+    assert_eq!(Lost::read(&Moment::default().text().0), None);
 }
 
 #[test]
@@ -391,9 +433,13 @@ fn a_newer_program_is_not_misunderstood() {
         target: "window".into(),
         since: 1_700_000_000,
     };
-    assert_eq!(Hello::read(&json(&hello.text())), Ok(hello));
-    let newer = json(&format!("{{\"words\": {}, \"color\": 1}}", WORDS + 1));
+    assert_eq!(Hello::read(&hello.text()), Ok(hello));
+    let newer = format!("{{\"words\": {}, \"color\": 1}}", WORDS + 1);
     assert_eq!(Hello::read(&newer), Err(Lost::Newer));
-    let other = json("{\"words\": 1, \"color\": 1}");
-    assert!(matches!(Hello::read(&other), Err(Lost::Broken(_))));
+    for other in ["{\"words\": 1, \"color\": 1}", "{\"words\": 1"] {
+        assert!(
+            matches!(Hello::read(other), Err(Lost::Broken(_))),
+            "{other}"
+        );
+    }
 }

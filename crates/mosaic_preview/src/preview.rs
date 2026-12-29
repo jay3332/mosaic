@@ -9,7 +9,7 @@ use mosaic_base::json::Json;
 use mosaic_base::{SourceMap, obj};
 use mosaic_interp::data::Data;
 use mosaic_interp::platform::{Answer, OperationId};
-use mosaic_interp::tools::{Given, Session, Setup, Wrong};
+use mosaic_interp::tools::{Beside, Given, Lookout, Session, Setup, Waited, Wrong};
 use mosaic_interp::{Look, Options, Value};
 use mosaic_live::{Act, Moment, Pixels, Question, Refused};
 use mosaic_paint::{IRect, Painter};
@@ -130,6 +130,7 @@ impl View {
 impl Preview {
     /// Starts a program at the time `now`.
     pub fn start(loaded: Loaded, around: Around, now: f64) -> Result<Self, Wrong> {
+        around.trace.anew();
         let fonts = Rc::new(RefCell::new(OwnFonts::among(&loaded.assets)));
         let (usual, own) = (around.fonts.clone(), fonts.clone());
         let all = Rc::new(move || {
@@ -253,6 +254,7 @@ impl Preview {
         }
         let fonts = OwnFonts::among(&loaded.assets);
         self.desk.go_on(loaded.assets);
+        self.around.trace.forget_pictures();
         let has_other_fonts = self.fonts.replace(fonts.clone()) != fonts;
         let restored = self.run(|session| session.reload(Rc::new(loaded.program)))?;
         let usual = has_other_fonts.then(|| (self.around.fonts)());
@@ -481,6 +483,7 @@ impl Preview {
             }
         });
         for (image, picture) in self.desk.pictures() {
+            self.around.trace.arrived(image);
             self.session.runtime().set_picture(image, picture);
         }
         if self.around.dog.is_none() {
@@ -567,14 +570,45 @@ impl Preview {
         refused
     }
 
+    /// Gives everything its place as of now. The next picture has it too.
+    fn arrange(&mut self, now: f64) {
+        let frame = self.frame(now);
+        let moved = frame.moves.iter().map(|moved| moved.area);
+        self.view().unpainted.extend(moved.chain(frame.damage));
+    }
+
+    /// Looks whether something is there that a tool waits for.
+    pub fn look_out(&mut self, lookout: &mut Lookout, now: f64) -> Option<Waited> {
+        if lookout.is_due(now) {
+            // A window that nobody sees gets no frames, and what moves in it would never come to its end.
+            let shown = self.session.window();
+            for number in self.session.windows() {
+                self.use_window(number);
+                self.arrange(now);
+            }
+            self.use_window(shown);
+        }
+        let beside = Beside {
+            pictures: self.around.trace.pictures().len(),
+            ..Beside::default()
+        };
+        lookout.look(&mut self.session, now, beside)
+    }
+
+    /// What came of waiting, in the words of the tools.
+    pub fn waited(&mut self, waited: Waited) -> mosaic_live::Waited {
+        let trace = &self.around.trace;
+        let origin = origin(&self.session, &self.sources, self.is_touched());
+        let asked = |number| trace.request(OperationId(number));
+        live::waited(&mut self.session, origin, waited, &asked, trace.pictures())
+    }
+
     /// What a tool wants to know about the program as it is now.
     pub fn tell(&mut self, journal: &Journal, question: &Question, now: f64) -> Moment {
         self.hear_wishes();
         let is_open = self.use_window(asked_about(question));
         // Everything has its place then.
-        let frame = self.frame(now);
-        let moved = frame.moves.iter().map(|moved| moved.area);
-        self.view().unpainted.extend(moved.chain(frame.damage));
+        self.arrange(now);
         let origin = origin(&self.session, &self.sources, self.is_touched());
         // What has happened until a window was closed is told also then.
         let rest = Question {

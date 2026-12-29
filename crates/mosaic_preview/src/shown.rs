@@ -567,9 +567,14 @@ impl Shown {
         if self.pane().is_new {
             return Some(f64::MIN);
         }
-        let for_tools = self.live.as_ref().and_then(Live::next);
+        let for_tools = self.next_for_tools();
         let all = self.both().filter_map(Preview::next).chain(for_tools);
         all.reduce(f64::min)
+    }
+
+    /// When a tool wants to know something, also if nothing is seen.
+    pub fn next_for_tools(&self) -> Option<f64> {
+        self.live.as_ref().and_then(Live::next)
     }
 
     /// Makes the frame that will be seen at a time, and says what [`paint`](Self::paint) has to paint for it. Nothing if a tool has closed the

@@ -1,10 +1,11 @@
-use mosaic_base::json::Json;
-use mosaic_live::{Lost, Moment, Program, Question, Until, Wait};
+use mosaic_live::{Lost, Moment, Program, Question, Wait};
 
 use super::super::seen::ALL;
 use super::{Attempt, Steps, Tried};
 use crate::stage::{Play, Stage, Subject, Surroundings};
 use crate::{Answer, Workspace};
+
+mod wait;
 
 fn stage(text: &str) -> Stage {
     let mut workspace = Workspace::in_memory("app");
@@ -22,11 +23,10 @@ struct Far(Stage);
 
 impl Program for Far {
     fn ask(&mut self, question: &Question) -> Result<Moment, Lost> {
-        let read = |text: &str| Json::parse(text).expect("it is JSON");
-        let question = Question::read(&read(&question.text())).map_err(Lost::Broken)?;
+        let question = Question::read(&question.text()).map_err(Lost::Broken)?;
         let answer = self.0.ask(&question)?;
         let (text, pixels) = answer.text();
-        Moment::read(&read(&text), pixels.to_vec()).map_err(Lost::Broken)
+        Moment::read(&text, pixels.to_vec()).map_err(Lost::Broken)
     }
 }
 
@@ -59,8 +59,8 @@ struct Runs {
 impl Program for Runs {
     fn ask(&mut self, question: &Question) -> Result<Moment, Lost> {
         let wait = Wait {
-            until: Until::Over,
             within: 500.0,
+            ..Wait::default()
         };
         self.stage.ask(&Question {
             wait: Some(wait),

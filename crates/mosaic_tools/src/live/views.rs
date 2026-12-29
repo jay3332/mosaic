@@ -72,7 +72,7 @@ impl<'a> Views<'a> {
             self.keep(look.most as usize, session, &needed);
         }
         let left_out = (all - self.lines.len()) as u32;
-        (self.views(session), left_out)
+        (self.views(session, look.named), left_out)
     }
 
     /// Leaves out all but so many: those that can be seen stay, and then those that are nearest to them.
@@ -115,8 +115,13 @@ impl<'a> Views<'a> {
         self.lines.retain(|_| stays.next().unwrap_or_default());
     }
 
-    fn views(self, session: &mut Session) -> Vec<View> {
-        let items = session.items().into_iter();
+    /// `named` is whether each also has what names find.
+    fn views(self, session: &mut Session, named: bool) -> Vec<View> {
+        let items = match named {
+            true => session.items(),
+            false => Vec::new(),
+        };
+        let items = items.into_iter();
         let mut items: HashMap<NodeId, Item> = items
             .map(|item| {
                 let about = Item {

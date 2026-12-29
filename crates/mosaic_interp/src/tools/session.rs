@@ -86,7 +86,7 @@ impl std::error::Error for Wrong {}
 
 /// A program that runs without a display. Its time stands still unless somebody lets it [pass](Self::advance).
 pub struct Session {
-    runtime: Runtime,
+    pub(super) runtime: Runtime,
     program: Rc<Program>,
     setup: Setup,
     options: Options,
