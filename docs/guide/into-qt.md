@@ -642,7 +642,7 @@ public:
   void removeSelection(int) override { setCursorPosition(cursorPosition()); }
   void setCursorPosition(int at) override { setSelection(0, at, at); }
   QRect characterRect(int at) const override {
-    mosaic_field field;
+    mosaic_field field{};
     const bool is_caret = shown->focused == this && at == cursorPosition() && mosaic_text_field(shown->view->instance(), &field);
     return is_caret ? placed(field.x, field.y, field.width, field.height) : QRect();
   }
