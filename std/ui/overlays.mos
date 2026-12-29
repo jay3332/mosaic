@@ -1002,15 +1002,17 @@ component Letter {
 }
 
 component Said {
-  property cancel: Words? = none
+  property says_done: bool = false
   event closed()
-  Dialog(title: "Saved", cancel: cancel, on close => closed()) { "All changes are kept." }
+  Dialog(title: "Saved", cancel: if says_done { "Done" } else { none }, on close => closed()) {
+    "All changes are kept."
+  }
 }
 
 test "a dialog without actions has a cross, or one button with the words that it gets" {
   let cross = render Said()
   expect cross.has(.button, "Close") && !cross.has(.button, "Cancel")
-  let done = render Said(cancel: "Done")
+  let done = render Said(says_done: true)
   expect !done.has(.button, "Close")
   done.find(.button, "Done").click()
   expect done.events.count == 1
