@@ -541,14 +541,16 @@ pub unsafe extern "C" fn mos_files_changed(
 mod tests {
     use super::*;
 
+    /// Names in a folder.
+    fn list(folder: &Path) -> Vec<String> {
+        let all = disk::entries(folder, "x").unwrap();
+        all.into_iter().map(|file| file.name).collect()
+    }
+
     #[test]
     fn a_file_is_replaced_in_one_step() {
         let folder = std::env::temp_dir().join(format!("mosaic-files-{}", std::process::id()));
         let path = folder.join("deep/er/note.txt");
-        let list = |path: &Path| {
-            let all = disk::entries(path, "x").unwrap();
-            all.into_iter().map(|file| file.name).collect::<Vec<_>>()
-        };
         write(&path, b"one", true, None).unwrap();
         #[cfg(unix)]
         {
@@ -708,7 +710,7 @@ mod tests {
         if file.set_len(5 << 30).is_ok() {
             let why = read(&path, Aside::bytes).unwrap_err();
             assert_eq!(why.to_string(), "The file is larger than 2 GB");
-            assert!(read_all(std::slice::from_ref(&path)).is_empty());
+            assert_eq!(chosen(std::slice::from_ref(&path))[0].size, 5 << 30);
         }
         #[cfg(target_os = "linux")]
         {
