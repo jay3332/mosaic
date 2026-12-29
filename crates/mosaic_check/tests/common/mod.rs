@@ -42,6 +42,14 @@ pub fn check_all(project: &Project) -> Checked {
     checked
 }
 
+/// What is wrong with a project, from checking only what it uses of the library. That takes a small part of the time of [`check_all`], and
+/// [`same_with_less`] makes sure for each case that it says the same.
+pub fn check_used(project: &Project) -> Vec<Diagnostic> {
+    let mut found = diagnose(project).diagnostics;
+    found.retain(|d| !project.is_std(d.span.file));
+    found
+}
+
 /// Whether checking only what is used of the library says the same. If not, the first thing that is different.
 ///
 /// What is said about the library itself doesn't count. It has no mistakes, but a program can give a type of the library a

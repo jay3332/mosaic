@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use common::{check_all, project};
+use common::{check_all, check_used, project};
 use mosaic_base::{Diagnostic, Edit, Fix, FixStatus};
 use mosaic_check::{Project, codes};
 use mosaic_ir::mono::{MonoOptions, mono_with};
@@ -183,7 +183,8 @@ fn look(name: &str, code: &str, kinds: &mut Vec<String>, wrong: &mut Vec<String>
             if converts(&found, fix) {
                 problem("a unit or a conversion is new".into());
             }
-            let after = check_all(&project(&new));
+            let fixed = project(&new);
+            let after = check_used(&fixed);
             // What only an unused thing has used is unused without it, which is another message with the same code.
             // And a function that nobody knows says nothing about the ones in its arguments.
             let is_about_one =
@@ -193,11 +194,11 @@ fn look(name: &str, code: &str, kinds: &mut Vec<String>, wrong: &mut Vec<String>
                 let all = all.iter().filter(|d| d.code == diagnostic.code);
                 all.filter(same).count()
             };
-            if again(&after.diagnostics) >= again(&checked.diagnostics) {
+            if again(&after) >= again(&checked.diagnostics) {
                 problem("the message comes again".into());
             }
-            for error in after.diagnostics.iter().filter(|d| d.is_error()) {
-                if count(&after.diagnostics, error.code) > count(&checked.diagnostics, error.code) {
+            for error in after.iter().filter(|d| d.is_error()) {
+                if count(&after, error.code) > count(&checked.diagnostics, error.code) {
                     problem(format!("now, {}: {}", error.code, error.message));
                 }
             }
@@ -206,14 +207,15 @@ fn look(name: &str, code: &str, kinds: &mut Vec<String>, wrong: &mut Vec<String>
             if is_right
                 && !keeps_all
                 && diagnostic.code != "language.unused"
-                && !after.diagnostics.iter().any(Diagnostic::is_error)
+                && !after.iter().any(Diagnostic::is_error)
             {
                 let unused = match diagnostic.code {
                     "name.unused" => old(&found, &fix.edits[0]),
                     _ => "",
                 };
                 let before = check_all(&project(code)).program;
-                if meaning(before, unused) != meaning(after.program, unused) {
+                let after = check_all(&fixed).program;
+                if meaning(before, unused) != meaning(after, unused) {
                     problem("the program does something else".into());
                 }
             }

@@ -81,14 +81,20 @@ impl<'a> Checker<'a> {
             if name == Symbol::EMPTY {
                 continue;
             }
-            if name == "terminal" {
+            if targets::has_no_views(name) {
                 self.report(
                     Diagnostic::error(
                         "platform.impl",
                         target.span,
-                        "a terminal has no views of its own, so there is nothing to implement",
+                        format!(
+                            "a {name} has no views of its own, so there is nothing to implement"
+                        ),
                     )
-                    .note("there, a platform view is an empty box with its label"),
+                    .note(if name == "terminal" {
+                        "there, a platform view is an empty box with its label"
+                    } else {
+                        "programs for a device can't show platform views"
+                    }),
                 );
                 continue;
             }
@@ -100,7 +106,8 @@ impl<'a> Checker<'a> {
                 );
                 let text = name.as_str().to_lowercase();
                 let with_views = TARGETS.iter().copied().filter(|name| *name != "terminal");
-                let better = targets::known_as(&text).filter(|name| *name != "terminal");
+                let better = targets::known_as(&text)
+                    .filter(|name| !targets::has_no_views(Symbol::new(name)));
                 diagnostic = match better.or_else(|| similar(&text, with_views.clone())) {
                     Some(better) => diagnostic.fix(
                         FixStatus::Likely,
