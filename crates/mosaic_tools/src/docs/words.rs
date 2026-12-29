@@ -225,7 +225,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Tracks", "autofit autofill"),
     ("Transition", "animation appear disappear fade slide"),
     ("Tree", "file explorer hierarchy nested folders outline"),
-    ("UnsavedChanges", "beforeunload dirty form leave popscope unsaved"),
+    (
+        "UnsavedChanges",
+        "beforeunload dirty form leave popscope unsaved",
+    ),
     ("View", "attributes modifier style classname tailwind"),
     ("View.align_self", "position absolute positioned"),
     (
