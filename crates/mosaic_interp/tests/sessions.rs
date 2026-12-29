@@ -992,3 +992,16 @@ component App {{
     assert_eq!(clash(&rows("")), 1);
     assert_eq!(clash(&rows(", focusable: true")), 0);
 }
+
+#[test]
+fn an_icon_button_shows_the_keys_of_its_command() {
+    let source = r#"
+component App {
+  IconButton(command: Command("Star", icon: .star, keys: Shortcut("j"), run: () => print("star")))
+}
+"#;
+    let mut session = start(source, setup("App"));
+    let tree = session.tree();
+    // Its tooltip is there before somebody can see it.
+    assert!(tree.contains("+J\"") || tree.contains("⌘J\""), "{tree}");
+}
