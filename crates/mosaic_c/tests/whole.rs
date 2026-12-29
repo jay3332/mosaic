@@ -129,6 +129,52 @@ fn works_run_beside_the_window() {
     }
 }
 
+/// Kernels with `impl gpu` give and stop the same on the graphics card, if there is one, and all but the one that stops are really computed there.
+#[test]
+#[ignore = "builds the library for the command line, which takes a minute"]
+fn kernels_on_the_card() {
+    for (name, options) in [
+        ("card", Options::release(Target::host(), Optimize::Speed)),
+        ("card_develop", Options::develop(Target::host())),
+    ] {
+        let program = checked("card.mos", include_str!("whole/card.mos"));
+        let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("whole_{name}"));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let file = folder.join("card.exe");
+        let whole = Whole {
+            options: &options,
+            component: None,
+            fronts: &[Front::Line],
+            library: Library::Source(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")),
+            extra: &[],
+            link: &[],
+            links: &Links::default(),
+            cache: &Path::new(env!("CARGO_TARGET_TMPDIR")).join("whole_cache"),
+            program: &file,
+        };
+        whole::build(program.1, program.0.sources(), &whole).expect("it is built");
+        for mode in ["processor", "card", "both", "auto"] {
+            let done = Command::new(&file).env("MOSAIC_KERNELS", mode).output();
+            let done = done.expect("it runs");
+            let said = String::from_utf8_lossy(&done.stdout).replace("\r\n", "\n");
+            let errors = String::from_utf8_lossy(&done.stderr);
+            let right = "284698 787110 16586 2330 -172243 247 222481 704358\n";
+            assert_eq!(said, right, "{name} {mode}: {errors}");
+            assert!(
+                errors.contains("int.divide_by_zero"),
+                "{name} {mode}: {errors}"
+            );
+            if errors.contains("there is no card") {
+                left_out("a graphics card for kernels");
+            } else {
+                let notes: Vec<_> = errors.matches("isn't done by the card").collect();
+                let forced = usize::from(mode == "card" || mode == "both");
+                assert_eq!(notes.len(), forced, "{name} {mode}: {errors}");
+            }
+        }
+    }
+}
+
 /// Every level makes another program, which does and shows the same.
 #[test]
 #[ignore = "builds the library with the windows, which takes minutes"]
