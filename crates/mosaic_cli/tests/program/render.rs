@@ -367,3 +367,22 @@ fn right_in_the_terminal() {
     has_none(&words, "VTE(7600)");
     has_none(&[&words[..], &["-o", "a.png"]].concat(), "kitty(0.35.2)");
 }
+
+/// Painted by the C that a chip runs too.
+#[test]
+fn on_a_small_device() {
+    let app = "app Small { window Main { Text(\"Hello\") } }\n";
+    let folder = Folder::package(app);
+    let words = ["render", "--target", "device", "-o", "a.png"];
+    let text = folder.run(&words).ended(0);
+    assert!(text.starts_with("a.png  320x240\n"), "{text}");
+    assert_eq!(size(&folder, "a.png"), (320, 240));
+    let more = ["--size", "200x100", "--json"];
+    let json = folder.run(&[&words[..], &more].concat()).json(0);
+    assert_eq!(
+        (number(&json, "width"), number(&json, "height")),
+        (200, 100)
+    );
+    let text = folder.run(&[&words[..], &["--dark"]].concat()).ended(2);
+    assert!(text.contains("`--dark` doesn't work with `--target device`"));
+}

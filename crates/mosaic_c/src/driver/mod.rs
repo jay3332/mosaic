@@ -4,6 +4,7 @@
 mod cache;
 mod compiler;
 mod core;
+pub mod device;
 mod error;
 mod flags;
 mod hash;

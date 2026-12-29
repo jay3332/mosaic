@@ -34,7 +34,7 @@ pub(crate) fn can_have(system: System) -> bool {
     match system {
         System::MacOs | System::Ios { .. } | System::Windows { .. } => true,
         System::Linux { musl } => !musl,
-        System::Android | System::Wasm => false,
+        System::Android | System::Wasm | System::Device => false,
     }
 }
 

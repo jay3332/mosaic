@@ -183,7 +183,7 @@ fn of_all(system: System) -> &'static [&'static str] {
             "-lobjc",
             "-liconv",
         ],
-        System::Wasm => &[],
+        System::Wasm | System::Device => &[],
     }
 }
 
