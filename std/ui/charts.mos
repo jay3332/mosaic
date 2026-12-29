@@ -30,8 +30,14 @@ struct ChartScale {
   /// From the bottom up.
   marks: List<float>
 
-  /// About `count` steps for these values. Amounts start at zero. Changes do so when zero isn't far.
-  static func covering(values: List<float>, amounts: bool, count: int) -> ChartScale {
+  /// About `count` steps for these values, and fewer if `format` would write the same beside two of them. Amounts start at zero. Changes do so
+  /// when zero isn't far.
+  static func covering(
+    values: List<float>,
+    amounts: bool,
+    count: int,
+    format: (float) -> string = short_number,
+  ) -> ChartScale {
     if values.is_empty { return ChartScale(0.0, high: 1.0, marks: []) }
     var low = values.min()
     var high = values.max()
@@ -46,6 +52,26 @@ struct ChartScale {
     // Two lines say too little.
     let rough = nice_step(high - low, count: count)
     let step = if high - low < rough * 2.0 { nice_step(high - low, count: count * 2) } else { rough }
+    let finest = ChartScale.with_step(step, low: low, high: high)
+    var scale = finest
+    var next = step
+    while !scale.tells_apart(format) {
+      next = nice_step(next * 1.5, count: 1)
+      scale = ChartScale.with_step(next, low: low, high: high)
+      // A format that says the same everywhere can't be helped.
+      if scale.marks.count < 2 { return finest }
+    }
+    return scale
+  }
+
+  /// Whether the values that are written are all different.
+  func tells_apart(format: (float) -> string) -> bool {
+    let texts = marks.map(format)
+    return texts.zip(texts.drop(1)).all((one, next) => one != next)
+  }
+
+  /// Lines at the multiples of a step from about `low` to about `high`.
+  static func with_step(step: float, low: float, high: float) -> ChartScale {
     let first = (low / step).floored()
     let last = -(-high / step).floored()
     // Where the next line is far above the values, the chart ends with them.
@@ -349,6 +375,7 @@ export component Chart {
     series.flat_map(s => s.values),
     amounts: kind is .bars,
     count: (plot_height / 52px).round().clamp(3, 8),
+    format: format,
   )
   computed is_empty = scale.marks.is_empty
 
@@ -598,6 +625,17 @@ test "a chart is read in the direction of the window" {
     view.press(back)
     expect chart.value == "Monday: 120"
   }
+}
+
+test "the same words never stand beside two lines" {
+  let whole = (v: float) => v.text(digits: 0)
+  let marks = (values: List<float>, format: (float) -> string) =>
+    ChartScale.covering(values, amounts: false, count: 4, format: format).marks
+  expect marks([7.0, 8.4], short_number) == [7.0, 7.5, 8.0, 8.5]
+  expect marks([7.0, 8.4], whole) == [7.0, 8.0]
+  expect marks([120.0, 180.0], whole) == marks([120.0, 180.0], short_number)
+  // Nothing helps here, and the lines stay.
+  expect marks([7.0, 8.4], _ => "some") == [7.0, 7.5, 8.0, 8.5]
 }
 
 test "a word of a usual length doesn't break beside a Donut with long numbers" {

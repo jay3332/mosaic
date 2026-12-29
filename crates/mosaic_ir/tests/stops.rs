@@ -1,6 +1,10 @@
 //! Which conditions of refinement types could stop the program, for the ways in which they are written.
 
-use mosaic_ir::{builder::*, stops::can_stop, *};
+use mosaic_ir::{
+    builder::*,
+    stops::{can_stop, value_can_stop},
+    *,
+};
 
 type T = TypeTable;
 
@@ -102,4 +106,38 @@ fn constants() {
     };
     assert!(!stops_with(int(10)));
     assert!(stops_with(binary(BinaryOp::Div, int(10), int(0))));
+}
+
+/// A value of views, with the cells that are computed for it.
+#[test]
+fn values_of_views() {
+    let mut b = Builder::new();
+    let page = b.component("Page");
+    let n = b.state(page, "n", int(1));
+    let whole = |id: CellId| cell(id, T::INT);
+    let name = |b: &mut Builder, name: &str, value: Expr| {
+        let value = b.code(|_| value);
+        b.block_cell(page, BlockId(0), name, T::INT, CellKind::Let(value))
+    };
+    let half = name(&mut b, "half", binary(BinaryOp::Div, whole(n), int(2)));
+    let share = name(&mut b, "share", binary(BinaryOp::Div, int(10), whole(n)));
+    let same = b.func("same", &[("x", T::INT)], T::INT, |f| {
+        let (y, bind) = f.bind("y", f.param(0));
+        block(vec![bind], f.get(y))
+    });
+    let mut call = |value: Expr| b.code(|f| f.call(same, vec![value])).expr;
+    let (of_half, of_share) = (call(whole(half)), call(whole(share)));
+    let program = b.finish();
+    let stops = |value: Expr, has_value: &dyn Fn(CellId) -> bool| {
+        value_can_stop(&program, page, &value, &|_| false, has_value)
+    };
+    let nothing = |_: CellId| false;
+    assert!(!stops(whole(n), &nothing));
+    assert!(!stops(whole(half), &nothing));
+    assert!(stops(whole(share), &nothing));
+    assert!(!stops(whole(share), &|id| id == share));
+    assert!(stops(add(whole(half), int(1)), &nothing));
+    // The statements of a function count one by one.
+    assert!(!stops(of_half, &nothing));
+    assert!(stops(of_share, &nothing));
 }

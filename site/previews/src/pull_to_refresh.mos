@@ -1,0 +1,14 @@
+//! paint 354 300
+//! wide 612 300
+
+export component Preview {
+  state count = 3
+
+  Column(height: .fill, pad: space.lg) {
+    PullToRefresh(fill: true, on refresh => count += 1) {
+      RowGroup {
+        for i in 0..<count { ListRow("Letter ${count - i}") }
+      }
+    }
+  }
+}

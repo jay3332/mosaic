@@ -3,10 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use mosaic_abi::{EventId, PropId};
-use mosaic_base::{Idx, IndexVec};
+use mosaic_base::{BitSet, Idx, IndexVec};
 use mosaic_ir::style::{Layer, Styles};
 use mosaic_ir::{
     BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Handler, HandlerEvent, Node, View,
+    lets,
 };
 
 use super::facts::Facts;
@@ -132,6 +133,7 @@ pub(crate) fn plan<'p>(
             names.reserve(&format!("{}_{part}", frame.name));
         }
     }
+    let lazy = lazy_lets(cx, id, &frame_of);
     let mut given = 0;
     for (cell, of) in comp.cells.iter_enumerated() {
         cells[cell].frame = of.block.map_or(0, |b| frame_of[b]);
@@ -139,6 +141,7 @@ pub(crate) fn plan<'p>(
             CellKind::Computed(_) => How::Computed,
             CellKind::Let(_) if comp.kept.contains(cell.index()) => How::Kept,
             CellKind::Let(_) if cells[cell].frame == 0 => How::Computed,
+            CellKind::Let(_) if lazy.contains(cell.index()) => How::Fresh,
             CellKind::Let(_) => How::Let,
             CellKind::Prop
                 if facts.omitted.contains(&(id, cell))
@@ -153,7 +156,10 @@ pub(crate) fn plan<'p>(
             _ => How::Stored,
         };
         let field = cells[cell].field.clone();
-        if matches!(cells[cell].how, How::Computed | How::Given(_) | How::Let) {
+        if matches!(
+            cells[cell].how,
+            How::Computed | How::Given(_) | How::Let | How::Fresh
+        ) {
             let start = &frames[cells[cell].frame].name;
             cells[cell].get = names.unique(format!("{start}_{field}"));
         }
@@ -290,6 +296,30 @@ fn around(name: &str) -> How {
         "locale" => How::Locale,
         _ => How::Around("right_to_left", 4),
     }
+}
+
+/// The `let`s in frames of items and of views that are values which are only computed when a view asks. Those of the instance's own frame always are, unless
+/// a function reads them.
+fn lazy_lets(cx: &Cx, id: CompId, frame_of: &IndexVec<BlockId, usize>) -> BitSet {
+    let comp = &cx.program.comps[id];
+    let mut blocks: Vec<BlockId> = (comp.blocks.indices())
+        .filter(|block| frame_of[*block] != 0 && !comp.blocks[*block].lets.is_empty())
+        .collect();
+    // Those around come first.
+    blocks.sort_by_key(|block| {
+        std::iter::successors(Some(*block), |b| comp.blocks[*b].parent).count()
+    });
+    let mut lazy = BitSet::new();
+    for block in blocks {
+        let is_lazy = |cell: CellId| {
+            let of = comp.cells[cell].block;
+            let is_own = of.is_some_and(|block| frame_of[block] == 0);
+            lazy.contains(cell.index()) || is_own && !comp.kept.contains(cell.index())
+        };
+        let found = lets::lazy(cx.program, id, block, &|e| cx.proofs.is_safe(e), &is_lazy);
+        lazy.union_with(&found);
+    }
+    lazy
 }
 
 /// Most bits that a component uses for what changes. The next one is [`NOTED`](super::inst::NOTED), and all 32 together mean that a frame is new.

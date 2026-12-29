@@ -109,7 +109,7 @@ const OPEN: [&str; 3] = [
 ];
 
 /// Components of the library with a view that sticks out on purpose, and why.
-const STICKS_OUT: [&str; 23] = [
+const STICKS_OUT: [&str; 24] = [
     // The line under the tabs begins a bit further left, so that the words begin where the content does.
     "Tabs",
     // The next photo waits beside the stage, which cuts it off.
@@ -138,6 +138,8 @@ const STICKS_OUT: [&str; 23] = [
     "ThreeActions",
     // A test of `ListRow` in a `RowGroup`, with that line.
     "Debt",
+    // A test of `PullToRefresh`, whose rows reach out by the padding of a `Card`, as `ListRow` does.
+    "Inbox",
     // The background under the pointer is wider than the line, as in `DisclosureLine`.
     "Disclosure",
     // The line between the panes can be taken a bit beside it too, also where it is at the edge.

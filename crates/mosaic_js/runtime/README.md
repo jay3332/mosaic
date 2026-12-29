@@ -107,6 +107,8 @@ const Stepper = (up, step, change) => {            // property step, event chang
 
 *Computed.* One that only views read is a variable that `_u` sets before its users, under the bits it depends on. One that is cheap is a function. Otherwise `const total = memo(o, bits, () => …)`, and `total()` gives the value. A computed that a computed reads adds its bits to the reader's.
 
+*`let` in a block.* A variable that `_u` sets before its users, under the bits it depends on. If its code could stop the program, and no view is certain to read it whenever the block is made or updated, it is a function: `const share = () => div(10, sub(n, 3))`, or `const person = whenAsked(() => item(people, i))` with `if (d & 3) person(true)` in `_u`, which forgets the value. So the program goes on if nobody asks.
+
 *Lifetime.* In this order in the constructor: cells and `follow`s, `load`s, `startLoads(o)`, which notes them for the next round, `watchSize`, `mount`s, views, `watch`es.
 
 ```js
