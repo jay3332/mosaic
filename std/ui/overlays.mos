@@ -738,8 +738,9 @@ export component Dialog {
   /// Buttons at the end, the main one last. A way to cancel is added before them. Several go into a `Row`, or into a function that returns
   /// them, and then they stand below each other where the window is too narrow. Without any, there is a cross beside the title.
   property actions: View? = none
-  /// The words on the button that closes it.
-  property cancel: Words = "Cancel"
+  /// The words on the button that closes it: "Cancel" if there are `actions`. Without them, `cancel: "Done"` gives the dialog this one
+  /// button in place of the cross.
+  property cancel: Words? = none
   /// It was cancelled, with the button, the cross, Escape or a press beside it. Make the condition of the `if` false here.
   event close()
 
@@ -759,8 +760,8 @@ export component Dialog {
     Panel(
       title: title,
       actions: actions,
-      cancel: cancel,
-      has_cross: actions == none,
+      cancel: cancel ?? (if actions == none { "" } else { "Cancel" }),
+      has_cross: actions == none && (cancel ?? "") == "",
       border: color.line,
       radius: radius.xl,
       on close,
@@ -810,7 +811,7 @@ component Panel {
         Column(
           pad_x: space.xl,
           pad_top: space.xs,
-          pad_bottom: if actions == none { space.xl } else { space.sm },
+          pad_bottom: if actions == none && cancel == "" { space.xl } else { space.sm },
           gap: space.lg,
           font: font.small,
           on resize(size) => length = size.height,
@@ -819,7 +820,7 @@ component Panel {
           provide card_pad = space.xl { children }
         }
       }
-      if let buttons = actions {
+      if actions != none || cancel != "" {
         Endings(
           gap: space.sm,
           pad_x: space.xl,
@@ -830,7 +831,7 @@ component Panel {
           if cancel != "" {
             Button(on click => close()) { cancel }
           }
-          buttons
+          if let buttons = actions { buttons }
         }
       }
     }
@@ -998,6 +999,21 @@ component Letter {
     }
     Text("Kept: $kept", id: "kept")
   }
+}
+
+component Said {
+  property cancel: Words? = none
+  event closed()
+  Dialog(title: "Saved", cancel: cancel, on close => closed()) { "All changes are kept." }
+}
+
+test "a dialog without actions has a cross, or one button with the words that it gets" {
+  let cross = render Said()
+  expect cross.has(.button, "Close") && !cross.has(.button, "Cancel")
+  let done = render Said(cancel: "Done")
+  expect !done.has(.button, "Close")
+  done.find(.button, "Done").click()
+  expect done.events.count == 1
 }
 
 test "nothing is asked when there is nothing to lose" {

@@ -227,7 +227,7 @@ export component RowList<T> {
   /// Keys of items that are gone stay in the set. So act on the items: `items.filter(i => picked.contains(i.id))`.
   property chosen: Set<string>? = none
   /// What a row is called, for assistive technology: "Choose Invoice 17". Only a list with both `chosen` and `on select` needs it. Without it,
-  /// the rows are numbered.
+  /// the rows are numbered. In all other lists a row is called by all of its words, so a test finds it with `view.find_all(.table_row)[0]`.
   property name: ((T) -> Words)? = none
   /// A row was pressed. A button in a row still does only what it does.
   event select?(item: T)
@@ -1165,7 +1165,8 @@ gesture Sideways(from: px, way: float) {
 /// What is at the start, the words, and what is at the end.
 ///
 /// The end is as wide as it wants to be, and the words get the rest. Where both don't fit, a short title stays whole, and a long one
-/// keeps a part that can be recognized: a third, or about eight letters where that is not more than half.
+/// keeps a part that can be recognized: a third, or about eight letters where that is not more than half. If that leaves too little for the
+/// end, it goes below the words, so that no number breaks. Only what is longer than a whole line wraps beside them.
 ///
 /// All share the middle that they have as long as nothing wraps. What wraps and gets higher than that begins at the top, so that the first
 /// lines stand side by side, and the icons and buttons of all rows at the same place.
@@ -1180,6 +1181,16 @@ layout RowParts(gap: px, end_top: px) {
     let room = min(limits.width - begin, words.natural_width + between + wish) - between
     let least = min(words.natural_width, max(room / 3, min(80px, room / 2)))
     let taken = max(min(wish, room - least), 0px)
+    let whole = limits.width - begin
+    if ends && taken < wish && wish <= whole {
+      let first = start.measure(width: start.natural_width).height
+      let second = words.measure(width: whole).height
+      let top = max(first, second)
+      if begin > 0px { start.place(x: 0px, y: 0px, width: start.natural_width) }
+      words.place(x: begin, y: 0px, width: whole)
+      children[2].place(x: limits.width - wish, y: top - end_top, width: wish)
+      return Size(limits.width, top + children[2].measure(width: wish).height)
+    }
     let rest =
       if limits.width == px.unlimited { room - taken } else { limits.width - begin - between - taken }
 
@@ -2566,6 +2577,27 @@ component Mails {
     }
     Text(done)
   }
+}
+
+component Debt {
+  property room: px
+  RowGroup(width: room) {
+    ListRow(title: "Milk and bread", text: "For Ana and Ben") {
+      Text("€99,999.99", id: "sum", font: font.title.numeric)
+      IconButton(icon: .trash, label: "Remove", on click {})
+    }
+  }
+}
+
+test "a number at the end of a row goes below the words before it breaks" {
+  let wide = render Debt(room: 600px)
+  let narrow = render Debt(room: 260px)
+  let height = wide.by_id("sum").bounds.height
+  expect narrow.by_id("sum").bounds.height == height
+  let title = narrow.find_all(.text)[0].bounds
+  expect narrow.by_id("sum").bounds.y >= title.y + title.height
+  let button = narrow.find(.button, "Remove").bounds
+  expect button.x + button.width <= 260px
 }
 
 test "a short swipe shows the actions, and a long one does the last" {
