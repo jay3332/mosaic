@@ -443,7 +443,7 @@ connect(review, &ReviewWidget::rated, this, [=](int stars) { review->setStars(st
 - **Values go in** through one function for each property. What is set waits, so several in a row are one change. A function gives `false`, and the old value stays, if the value can't be one of the property. The component is there as soon as all properties without a default have a value.
 - **Events come out** through a function that the library calls. The class sends the signal right after that, so you can do everything in a slot, also open a dialog.
 - **The stars belong to your program.** `Review` shows what it is given, so a press shows nothing until `setStars` was called. If you want it otherwise, give the component a `state`.
-- **What can cross** are numbers, `bool`, texts, dimensions, colors, structs of these, and lists of numbers. For a list of books, take a `string` with JSON as the property, and read it with `json.decode` in the component. A build with another type says which one it is.
+- **What can cross** are numbers, `bool`, texts, dimensions, colors, enums and structs. An optional number, `bool`, enum or struct is a pointer, and null is `none`. Lists can have numbers, texts, enums and structs in them, and are a pointer and a count: a list of books is `review_set_books(it, books, count)`. For anything else, such as a list in a struct, take a `string` with JSON as the property, and read it with `json.decode` in the component. A build with another type says which one it is.
 - **Everything is on one thread**, the one of the interface.
 - **Its size** is `sizeHint()`: as wide as the component is when no line wraps, and as high as it is at the width that it has now. For a component with long texts, say how wide it may be with `setMaximumWidth`.
 - **Tab** goes through everything in the component, and then to the next widget. If there is nothing to use in yours, take it out of that order with `setFocusPolicy(Qt::NoFocus)`.
@@ -851,7 +851,7 @@ target_link_libraries(shop PRIVATE Qt6::Widgets books)
 - Give the shared library away with your program: beside it on Windows, in `Contents/Frameworks` on a Mac, and on Linux in a folder that the `INSTALL_RPATH` of your program names, such as `$ORIGIN/../lib`. If there is a folder `assets` in `dist/lib`, it goes beside your program.
 - `licenses.txt` has to come along too.
 - A program can have only one *static* library made by Mosaic. Put all components into one package, or use shared ones.
-- If the code in Mosaic stops because of a mistake, such as an index that is out of range, your whole program ends, with the code 70 and a message.
+- If the code in Mosaic stops because of a mistake, such as an index that is out of range, your whole program ends, with the code 70 and a message. `mosaic_on_stop` lets you save something before that.
 
 ## What is missing
 
