@@ -14,6 +14,7 @@ component Start {
 }
 
 component Pages {
+  consume router
   Column {
     Text(router.path, id: "path")
     Router()
@@ -23,14 +24,14 @@ component Pages {
 test "an address of the program is a place" {
   let view = render Pages()
   expect view.open("todo:/lists/7?as=table#end")
-  expect view.find(id: "path").text == "/lists/7?as=table#end"
+  expect view.by_id("path").text == "/lists/7?as=table#end"
   expect view.text.contains("list 7")
   // However many slashes there are, and as for all schemes, large letters are the same.
   for address in ["todo://lists/8", "todo:///lists/8", "ToDo:lists/8", " com.example.todo:/lists/8 "] {
     expect view.open("todo:")
-    expect view.find(id: "path").text == "/"
+    expect view.by_id("path").text == "/"
     expect view.open(address)
-    expect view.find(id: "path").text == "/lists/8"
+    expect view.by_id("path").text == "/lists/8"
   }
 }
 
@@ -50,16 +51,17 @@ test "nothing else is one" {
     "todo:/lists\u{85}/7",
     "to\tdo:/lists/7",
     "todo:/\\example.com",
-    "todo:/${"a".repeat(65536)}",
+    "todo:/${"a".repeated(65536)}",
   ]
   for address in others {
     expect !view.open(address)
-    expect view.find(id: "path").text == "/"
+    expect view.by_id("path").text == "/"
   }
 }
 
 /// Keeps its place until somebody presses the button.
 component Unsaved {
+  consume router
   state is_saved = false
   mount {
     while !is_saved { let _ = await router.leaving() }
@@ -73,7 +75,7 @@ component Unsaved {
 test "a page that keeps its place keeps it" {
   let view = render Unsaved()
   let _ = view.open("todo:/lists/7")
-  expect view.find(id: "path").text == "/"
+  expect view.by_id("path").text == "/"
 }
 
 /// Waits for the answer to its own question, as somebody does who signs in.
@@ -94,6 +96,7 @@ component SignIn {
 }
 
 component Several {
+  consume router
   state has_first = true
   Column {
     Text(router.path, id: "path")
@@ -124,10 +127,10 @@ test "each answer goes to one, the first that waits" {
   expect view.text.contains("b: nothing")
   expect view.open("todo:/signed-in?code=1&state=b")
   expect view.text.contains("b: /signed-in?code=1&state=b")
-  expect view.find(id: "path").text == "/"
+  expect view.by_id("path").text == "/"
   // Nobody waits any more.
   expect view.open("todo:/signed-in?code=2")
-  expect view.find(id: "path").text == "/signed-in?code=2"
+  expect view.by_id("path").text == "/signed-in?code=2"
 }
 
 test "who goes away does not wait any more" {
@@ -140,7 +143,7 @@ test "who goes away does not wait any more" {
 test "another place goes to its route while somebody waits" {
   let view = render Several()
   expect view.open("todo:/lists/7")
-  expect view.find(id: "path").text == "/lists/7"
+  expect view.by_id("path").text == "/lists/7"
   expect view.text.contains("a: nothing")
 }
 
@@ -157,7 +160,6 @@ component Editor {
 }
 
 component Later {
-  consume arrivals
   state is_open = false
   Column {
     Button("Edit", on click => is_open = true)
