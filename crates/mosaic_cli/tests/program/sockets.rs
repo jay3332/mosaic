@@ -17,7 +17,7 @@ app Talk {
   provide socket = Socket("URL", protocols: ["chat"], hello: "hello")
 }
 
-async func main() -> int needs { cli, socket, clock } {
+async func main(args: List<string>) -> int needs { cli, socket, clock } {
   // The server sends back what it gets, also the greeting.
   cli.print(await socket.next() ?? "over")
   socket.send("grüße 🌱")

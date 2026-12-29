@@ -788,9 +788,9 @@ A socket is an instance of a service, so there is no object that can be lost, an
 8. Natively a ping goes out after 30 s of silence, and without an answer for 10 s the connection counts as broken. Browsers can't do it, so a server should send something now and then.
 9. In a window that nobody sees, it stays connected on desktops. A phone ends the connection, and rule 1 brings it back.
 
-**Tests.** `let server = TestSocket()`, then `server.arrive("…")`, `server.sent_texts`, `server.drop()`, `server.accept()`, `server.close(1000, "")`. Waiting goes by the `TestClock`.
+**Tests.** `let server = TestSocket()`, then `server.arrive("…")`, `server.sent_texts`, `server.drop()`, `server.accept()`, `server.close(1000, "")`, `server.refuse(403)`. Such an instance is made before the `with` of a `render`, so it can't get the `TestClock` from there. Therefore `accept` is also the moment when the network is back, which connects at once (rule 1), and tests of programs need no clock. The pauses of `Socket` itself go by the `TestClock` and `TestRandom`.
 
-**Targets.** *Web*: `WebSocket`, ~0.7 kB with brotli. *Native*: RFC 6455 over the TLS that HTTP uses, in `mosaic_shell`, without compression.
+**Targets.** *Web*: `WebSocket`, ~0.7 kB with brotli. *Native*: RFC 6455 over the TLS that HTTP uses, in `mosaic_socket`, without compression. Windows and Apple's systems have functions of their own for it.
 
 ## 12 Millions of rows
 
@@ -1089,7 +1089,7 @@ Those that would find real mistakes, not those that show that it works.
 | 6 | Long columns: `f64`, block sums, ranges, the height limit, the visible part; `lazy` for `RowList` and `Table` | `mosaic_abi`, `mosaic_scene`, `mosaic_rt`, `mosaic_js`, `mosaic_check` (ranges), `std/ui`, chapter 9 | additions 9 | medium |
 | 7 | `PagedList`, `PagedTable` | `std/ui`, `mosaic_abi` (rows for screen readers), `mosaic_shell` | 6 | small |
 | 8 | `Body`, pieces, progress, `download`, `lines`; `save_as` with a `Body` | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime`, `examples/`, chapter 15 | 5 | medium |
-| 9 | `Socket` | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_shell`, `mosaic_js/runtime` | 1 | medium |
+| 9 | `Socket`. *Built*, see [socket.md](../work/local/socket.md); not on Android, and not tried on Windows and Apple's systems | `std/core`, `mosaic_interp`, `mosaic_c`, `mosaic_rt`, `mosaic_socket`, `mosaic_js/runtime` | 1 | medium |
 | 10 | C: `keep`, `cancel:`, functions for C | `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_c`, `mosaic_rt`, `mosaic_interp`, chapter 18 | 4 | medium |
 | 11 | **Threads natively.** First on paper and measured: the notes of the way back, the table `mos_core`, C in the middle. Then the second version of code and core, arenas, `longjmp` | `mosaic_c` with its runtime, `mosaic_rt` (`look.rs`, `locale.rs`, `images.rs`), `mosaic_fuzz` | 2 | large |
 | 12 | Lists of numbers as typed arrays. *Built for `Bytes`*; the others stay arrays, because short lists would get slower | `mosaic_js` with its runtime | | large |

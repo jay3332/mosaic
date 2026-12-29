@@ -36,6 +36,7 @@ test "searches once after typing stops" {
 - The role is what a screen reader says. Not evident: a row of a `RowList` with `on select` is a `.table_row`, called by the texts in it, a part of `Segments` a `.radio`, a `NumberField` a `.stepper`, a `NavItem` and everything with an `href` a `.link`. A `NavItem` with a `count` is called by both, as in `Inbox 3`.
 - `expect forall price in prices { price > 0 }`, `expect prices.all(price => price > 0)` and `.any(…)` name the item that breaks them, with its position. A loop with an `expect` in it doesn't.
 - A failing `expect` prints the whole tree with roles, names and places. `mosaic tree --test "its name"` and `mosaic render --test "its name"` show the end of any test, also of one that passes.
+- `import std.test.{TestSocket}`, `let server = TestSocket()`, `render Room() with { socket: server }`: then `server.arrive("…")`, `server.sent_texts`, `server.drop()`, `server.accept()`, `server.close(1000)` and `server.refuse(403)`. It needs no clock: after a break, it connects at `accept`.
 - `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls itself.
 - No network and no files in tests, but a fake:
 

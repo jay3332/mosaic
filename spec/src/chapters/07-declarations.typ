@@ -135,6 +135,7 @@ The #term[prelude] is what every module knows without an import: the exported it
 - `code` is `ui/code.mos`. All of its items have to be imported, with `import code` or `import code.{parts}`.
 - `markdown` is `ui/markdown.mos`. All of its items have to be imported, with `import markdown` or `import markdown.{Markdown}`. The modules beside it whose names begin with `markdown_` are parts of it: nothing outside of the standard library can import them.
 - `std.icons.all` is `icons/all.mos`. It has to be imported, and its constant `icons: List<IconData>` has every icon of the library, in the order of their names. Whether a program has their drawings depends on whether it uses the list.
+- `std.sockets` is `core/sockets.mos`, with `Socket`, `SocketError` and the service `socket` (#sec("async-sockets")).
 - `std.tasks` is `core/tasks.mos`. Its functions `first`, `within` and `until` have to be imported (#sec("async-first")).
 - `std.binary`, `std.compression`, `std.csv`, `std.facts`, `std.feed`, `std.hash`, `std.num` and `std.paths` are the files of these names in `core`, such as `core/csv.mos`. All of their items have to be imported, with `import std.csv` for `csv.decode(text)`, or `import std.csv.{decode}`.
 

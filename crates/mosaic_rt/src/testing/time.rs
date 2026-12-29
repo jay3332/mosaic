@@ -267,16 +267,6 @@ pub(crate) extern "C" fn mos_test_clock_skip(clock: *const Inst, ms: f64, at: At
     }
 }
 
-/// What the functions of `TestSocket` end with: the program goes on until it is idle. In a turn, it does that anyway.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn mos_test_settle(at: At) {
-    if !state(|state| state.is_busy)
-        && let Err(trap) = do_what_is_left()
-    {
-        trap.stop(at);
-    }
-}
-
 /// `clock.sleep(…)`
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_test_clock_sleep(op: *mut Op, clock: *const Inst, ms: f64) {

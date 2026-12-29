@@ -572,7 +572,7 @@ These services are part of every target. Their functions without a body are call
   table.header[To do this][code must declare],
   [read the time, wait], [`clock`],
   [get a random number or a new identifier], [`random`],
-  [use the network], [`http`],
+  [use the network], [`http` or `socket`],
   [keep something after the program ends], [`storage` or `files`],
   [read or change what other parts of the program share], [the service that holds it],
   [change the place in the app, the title, the focus], [`router`, `window`, `focus`],
@@ -583,6 +583,57 @@ These services are part of every target. Their functions without a body are call
 
 The size of the window, `dark`, `reduced_motion`, `can_hover` and `direction` are cells, which all code of a component, template, layout, drawing or gesture may read without `consume`. A function gets them as arguments.
 So are `window.visible` and `window.active` (#sec("apps-windows")). Services may read these two as well.
+
+== Sockets <async-sockets>
+
+The service `socket` of the module `std.sockets` is one connection to a server that stays open: a WebSocket of RFC 6455. It has no default implementation. `Socket(url, protocols, hello)` implements it, and `TestSocket(hello)` of `std.test` does in tests.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Member][Meaning],
+  [`connected`], [Whether the connection is there],
+  [`problem`], [`none` while there is a connection, and before the first one has failed. Otherwise a `SocketError`: `.offline`, `.closed(code, reason)` or `.failed(message)`],
+  [`unsent`], [The size of what was given to `send` and `send_bytes` and hasn't left the program yet, texts as UTF-8],
+  [`send(text)`, `send_bytes(data)`], [Put a message behind all others that wait to be sent. When the socket is over, they do nothing],
+  [`next()`, `next_bytes()`], [Wait for a message, and take it. `none` when the socket is over and no message is left. If several calls wait, each gets one, in the order of the calls],
+  [`sent()`], [Waits until `unsent` is `0b`],
+)
+
+#algorithm("Run a socket", takes: [an instance of `Socket`])[
+  + Let $p$ be 1 s.
+  + Connect to `url`, and offer the names in `protocols`. If this fails, go on with step 5.
+  + Send `hello`, with the value that it has now, unless it is empty. Then send the messages of the queue in their order. One leaves the queue when it has left the program. So one that was on its way when the connection broke is sent again.
+  + When the connection has ended: if it was there for 10 s or longer, let $p$ be 1 s.
+  + If the socket is _over_, stop. Otherwise wait for $p$ times $(0.5 + r / 2)$, where $r$ is what `random.float()` gives, or until the system says that the network is back. Let $p$ be twice as long, but at most 30 s, and go on with step 2.
+]
+
+- It is over when the server closes the connection with the code 1000, 1008 or one from 4000 on, or refuses it with a status from 400 to 499 other than 408 and 429, which are the `code` in `.closed` then. It is also over with `.failed` if `url` isn't an address with `ws` or `wss`. Messages that wait to be sent are dropped then, and those that have come can still be taken.
+- A server that refuses with another status is `.failed`, and one that can't be reached or whose connection breaks is `.offline`. A browser doesn't tell a page why there is no connection: there, each of these is `.offline`, and it tries again.
+- When `url` changes, the connection is closed, both queues are emptied, and the algorithm begins again, also if the socket was over. Calls of `next` go on waiting. A change of `protocols` or `hello` counts from the next connection on.
+- When the instance is removed, the connection is closed with the code 1000.
+- `next` turns bytes into a text as the UTF-8 decoder of the Encoding Standard of the WHATWG does, without looking for a byte order mark: what isn't UTF-8 becomes U+FFFD. `next_bytes` gives the UTF-8 of a text.
+- While more than `16mb` wait to be taken, a native program doesn't read from the network. On the web, the socket is over with `.failed` then.
+- A native program asks a server that has said nothing for 30 s whether it is there. Without an answer for 10 s, the connection is broken.
+
+A `TestSocket` is the server, too. `arrive(text)` and `arrive_bytes(data)` send something, `sent_texts` and `sent_bytes` are what has come, `drop()` breaks the connection, `close(code, reason)` closes it, and `refuse(status)` lets the server refuse. `connections` counts how often it was connected. After a break, it connects at `accept()`, which is also the moment when the network is back, so a test needs no clock. After each of these functions the program runs until it is idle.
+
+#example[
+```mosaic
+import std.sockets.{Socket, socket}
+
+component Page {
+  provide socket = Socket("wss://chat.example/rooms/5") { Room() }
+}
+
+component Room {
+  consume socket
+  state lines: List<string> = []
+  mount {
+    while let text = await socket.next() { lines.push(text) }
+  }
+  Column { for line in lines { Text(line) } }
+}
+```]
 
 == Addresses <async-addresses>
 
