@@ -31,6 +31,8 @@ pub fn build(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         max_script: call.value("max-script"),
         offline: call.has("offline"),
         library: call.has("lib"),
+        #[cfg(feature = "quick")]
+        quick: call.has("quick"),
     };
     // Who sees each step doesn't need to be told.
     let is_shown = output.show_progress();

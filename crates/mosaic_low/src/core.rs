@@ -16,6 +16,9 @@ macro_rules! core_table {
                 mos_free_deep(ptr, ptr, ptr);
                 mosc_box_new(i64) -> own;
                 mos_print(ptr);
+                mos_cli_given() -> own;
+                mos_cli_fact(u8) -> u8;
+                mos_cli_put(ptr, u8);
 
                 mos_list_new(i32, i32) -> own;
                 mos_list_free(ptr, ptr);

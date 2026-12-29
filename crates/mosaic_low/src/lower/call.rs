@@ -1,10 +1,13 @@
 //! Functions: their start, calls, and functions as values.
 
 use mosaic_c::Param;
-use mosaic_ir::{Expr, FuncBody, FuncId, LocalId, Place as Path, Ty as IrTy, TyId, TypeTable};
+use mosaic_ir::{
+    CellKind, CompId, Expr, FuncBody, FuncId, LocalId, Place as Path, ServiceId, Ty as IrTy, TyId,
+    TypeTable,
+};
 
-use super::Res;
 use super::fun::{At, Fun, Home, Own, Val};
+use super::{Made, Res};
 use crate::core::Core;
 use crate::form::{Arg, Callee, Name, Num, Op, Place, StmtKind, Ty};
 
@@ -120,6 +123,45 @@ impl<'p> Fun<'_, 'p> {
             .collect();
         let to = Callee::Func(self.low.func(func));
         Ok(self.called(to, passed, e.ty))
+    }
+
+    /// The component that a service is everywhere in the program.
+    fn service(&self, service: ServiceId) -> Option<CompId> {
+        let cx = self.low.cx;
+        match cx.services.implementations(cx.program, service)[..] {
+            [comp] => Some(comp),
+            _ => None,
+        }
+    }
+
+    /// The function behind `cli.print`, if it needs no instance of the service. Such a one is called like any other.
+    pub fn service_method(&self, service: ServiceId, method: u32) -> Option<FuncId> {
+        let cx = self.low.cx;
+        let implements = cx.program.comps[self.service(service)?]
+            .implements
+            .as_ref()?;
+        let func = implements.methods[method as usize];
+        (!cx.has_instance(func) && !cx.program.funcs[func].is_async).then_some(func)
+    }
+
+    /// `cli.arguments`: a computed value that only calls functions which need no instance. There is none that could keep it, so it is computed each
+    /// time. It is pure, and what it asks the system stays the same.
+    pub fn service_cell(&mut self, service: ServiceId, cell: u32, ty: TyId) -> Res<Val> {
+        let program = self.low.cx.program;
+        let comp = self.service(service);
+        let cell = comp.and_then(|comp| {
+            let cell = program.comps[comp].implements.as_ref()?.cells[cell as usize];
+            let is_computed = matches!(program.comps[comp].cells[cell].kind, CellKind::Computed(_));
+            (program.services[service].is_library && is_computed).then_some((comp, cell))
+        });
+        let Some((comp, cell)) = cell else {
+            return self.missing("services with a state");
+        };
+        self.known(ty)?;
+        let room = self.new_room(ty);
+        let call = self.made(Made::Computed(comp, cell), vec![Arg::Var(room)]);
+        self.push(StmtKind::Call(call));
+        Ok(self.moved_out(Place::new(Arg::Var(room), 0), ty))
     }
 
     /// `place.change(a)`: a function that changes its `self`.

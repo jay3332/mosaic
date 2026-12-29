@@ -104,9 +104,14 @@ impl<'p> Fun<'_, 'p> {
                 return self.missing("functions of components");
             }
             ExprKind::Token(_) => return self.missing("tokens of a theme"),
-            ExprKind::CallService(..) | ExprKind::ServiceCell(..) | ExprKind::MakeService(..) => {
-                return self.missing("services");
+            ExprKind::CallService(service, method, args) => {
+                match self.service_method(*service, *method) {
+                    Some(func) => self.call(func, args, e)?,
+                    None => return self.missing("services with a state"),
+                }
             }
+            ExprKind::ServiceCell(service, cell) => self.service_cell(*service, *cell, e.ty)?,
+            ExprKind::MakeService(..) => return self.missing("services with a state"),
             ExprKind::Await(_) | ExprKind::Spawn(_) => return self.missing("async functions"),
             ExprKind::Background(..) | ExprKind::Known(_) => {
                 return self.missing("works in the background");

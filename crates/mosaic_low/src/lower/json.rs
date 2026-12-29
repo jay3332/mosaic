@@ -335,7 +335,7 @@ impl<'p> Fun<'_, 'p> {
         Ok(self.fresh(piece))
     }
 
-    /// Writes the default of a field, or of a part of a case, to an address.
+    /// Writes the default of a field or of a part of a case, or a computed value, to an address.
     pub fn make_default(&mut self, made: Made) -> Res<()> {
         let code = self.low.default_of(made);
         let [place] = self.addresses();

@@ -6,7 +6,9 @@ use std::sync::Arc;
 use mosaic_base::{Idx, IndexVec, Span, Symbol};
 use mosaic_c::{Cx, Param};
 use mosaic_ir::uses::{Body, Uses};
-use mosaic_ir::{Code, EnumId, FuncBody, FuncId, GlobalId, LocalId, StructId, TyId};
+use mosaic_ir::{
+    CellId, CellKind, Code, CompId, EnumId, FuncBody, FuncId, GlobalId, LocalId, StructId, TyId,
+};
 
 use crate::form::{
     Arg, Callee, Data, DataId, FnId, Func, LayoutId, Module, Name, Num, Op, Pass, Sign, Stmt,
@@ -126,6 +128,8 @@ enum Made {
     Default(StructId, u32),
     /// The same for a part of a case.
     PartDefault(EnumId, u32, u32),
+    /// The same for a computed value of a service.
+    Computed(CompId, CellId),
 }
 
 enum Job {
@@ -345,12 +349,17 @@ impl<'p> Low<'p> {
                 let uses = Uses::of(&cx.calls, Body::Code(None, code));
                 self.rounds(id, Some(uses), |f| f.make(made))
             }
+            Job::Made(made @ Made::Computed(comp, _)) => {
+                let code = self.default_of(made);
+                let uses = Uses::of(&cx.calls, Body::Code(Some(comp), code));
+                self.rounds(id, Some(uses), |f| f.make(made))
+            }
             Job::Made(made) => self.rounds(id, None, |f| f.make(made)),
         };
         self.funcs[id].state = result.map(Some);
     }
 
-    /// The code of [`Made::Default`] or [`Made::PartDefault`].
+    /// The code of [`Made::Default`], [`Made::PartDefault`] or [`Made::Computed`].
     fn default_of(&self, made: Made) -> &'p Code {
         let program = self.cx.program;
         let code = match made {
@@ -358,9 +367,13 @@ impl<'p> Low<'p> {
             Made::PartDefault(of, case, part) => {
                 program.enums[of].cases[case as usize].default_of(part as usize)
             }
+            Made::Computed(comp, cell) => match &program.comps[comp].cells[cell].kind {
+                CellKind::Computed(code) => Some(code),
+                _ => None,
+            },
             _ => None,
         };
-        code.expect("something with a default")
+        code.expect("something with code")
     }
 
     /// Whether calls of this function are something else than calls, so that a value of it needs code of its own.

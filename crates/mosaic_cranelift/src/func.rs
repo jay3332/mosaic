@@ -209,7 +209,7 @@ impl<'a, M: Output> Writer<'a, M> {
     }
 
     fn core(&mut self, core: Core) -> Found {
-        crate::memory::core_id(self.out, self.ids, core)
+        crate::write::core_id(self.out, self.ids, core)
     }
 
     fn flags() -> MemFlagsData {

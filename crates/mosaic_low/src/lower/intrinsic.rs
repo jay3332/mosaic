@@ -29,6 +29,9 @@ const SAME: &[(&str, Core, Gives)] = &[
     ("char.from_code", Core::mosc_char_from_code, Gives::Large),
     ("char.is_letter", Core::mos_char_is_letter, Gives::Value),
     ("char.is_space", Core::mos_char_is_space, Gives::Value),
+    ("cli.fact", Core::mos_cli_fact, Gives::Value),
+    ("cli.given", Core::mos_cli_given, Gives::Value),
+    ("cli.put", Core::mos_cli_put, Gives::Value),
     ("color.chroma", Core::mos_color_chroma, Gives::Value),
     ("color.contrast", Core::mos_color_contrast, Gives::Value),
     ("color.covered", Core::mos_color_covered, Gives::Value),
@@ -477,13 +480,13 @@ impl<'p> Fun<'_, 'p> {
     }
 
     /// Room on the stack for a value whose owners the variable doesn't have.
-    fn new_room(&mut self, ty: TyId) -> crate::form::VarId {
+    pub fn new_room(&mut self, ty: TyId) -> crate::form::VarId {
         let layout = self.low.types.of(ty);
         self.piece_of(layout, 1, false, ty)
     }
 
     /// The value in memory that nobody ends, in a variable that does.
-    fn moved_out(&mut self, place: Place, ty: TyId) -> Val {
+    pub fn moved_out(&mut self, place: Place, ty: TyId) -> Val {
         let var = match self.low.types.num(ty) {
             Some(num) if self.low.types.counted(ty) => self.owned(ty, Op::Load(num, place)),
             Some(num) => return Val::num(self.load(num, place)),

@@ -86,6 +86,11 @@ impl Low<'_> {
                 let name = format!("{}.{}.default", of.name, of.fields[field as usize].name);
                 (name, vec![POINTER], None)
             }
+            Made::Computed(comp, cell) => {
+                let comp = &self.cx.program.comps[comp];
+                let name = format!("{}.{}", comp.name, comp.cells[cell].name);
+                (name, vec![POINTER], None)
+            }
             Made::PartDefault(of, case, part) => {
                 let of = &self.cx.program.enums[of];
                 let case = &of.cases[case as usize];
@@ -248,7 +253,9 @@ impl<'p> Fun<'_, 'p> {
             }
             Made::Value(func, ty) => return self.make_value(func, ty),
             Made::Global(id) => return self.make_global(id),
-            Made::Default(..) | Made::PartDefault(..) => return self.make_default(made),
+            Made::Default(..) | Made::PartDefault(..) | Made::Computed(..) => {
+                return self.make_default(made);
+            }
             Made::Condition(func, ty) => {
                 let [x] = self.addresses();
                 let x = self.read(Place::new(x, 0), ty, Own::Lent);
