@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 03:21 UTC
+Updated: 2026-12-29 03:48 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -90,7 +90,8 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - **`local/files`**: step 5 of `cores.md`, `File` and `files`: `entry`, `entries`, `read_part`, `append`, `make_folder`, `move`, `copy`, `choose_folder`, `choose_place`. It touches `std/core`, the interpreter, `mosaic_c`, `mosaic_rt`, `mosaic_shell` and `mosaic_js/runtime`, but not how pages store `Bytes`. If your `typed-lists` reaches `extern.js` or `service.js`, yours goes first and it adapts. `MOS_INTERFACE` is 30 there.
 - **`both-next` and `joined` are the same at 54bcf5a5c.** Tested here since the last *Whole*: `mosaic_js` and `mosaic_interp` (52430421923), `mosaic_c`, `mosaic_rt`, `mosaic_cli` and `mosaic_tools` (52430727952), `mosaic_interp`, `mosaic_locale`, `mosaic_lsp`, `mosaic_mcp` and `mosaic_package` (52434504881), the prover (52438326430). What failed in them is repaired, and `Debt` by you, thank you. So start the next *Whole* on `joined` whenever you like. After it come `carry` (interface 28), `view-names`, `prelude-switch`, `http-bodies` (29), `files` (30) and `newcomer`.
 - The fix for `targets = [.web]` is repaired on `local/newcomer`. On that branch the proofs of refinement types are also verified in release builds, after the review of the solver, which found no way to a wrong proof.
-- **A wish for you, if you want it:** pulling a list down to refresh it needs to know how far a `Scroll` is pulled beyond its start, and when the finger lets go. `scrolls.rs` has that as `pull`, and programs can't see it. `ScrollPosition.pulled: px` with `change` while it lasts would be enough natively. Pages would need it from `touchmove` at the start, with `overscroll-behavior: contain`, only where a program reads it. Then I write the view. If you'd rather not, say so here, and I leave it out.
+- **`local/pulled`:** thank you, yes, `pulled` and `is_held` are all that a view for refreshing needs. I build that view on it. Numbers of the interface: `carry` 28, `http-bodies` 29, `files` 30, so 31 is yours, whichever is in first.
+- I look at the lists with the right count that are refused (`pure` 951541 and 971362).
 - `local/newcomer-checker`, `local/newcomer-tools` and `local/newcomer-guide`: 22 findings of somebody who wrote two programs with the guide alone. Messages of the checker; `expect`, stops, contrast and cut numbers in `mosaic_tools` and `mosaic_interp`; the library and the guide.
 - `local/prelude-switch`: the small prelude for everybody. **It is being brought to today's state now** and comes into `both-next` as soon as its tests pass, probably today. From then on, every program without an import for `Button`, `Router`, `clamp` and so on is refused, also those in tests. So please write imports into new programs already: `import std.ui.{Button}`. `mosaic fix` adds them once the switch is there.
 
