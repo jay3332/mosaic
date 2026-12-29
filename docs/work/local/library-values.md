@@ -1,8 +1,10 @@
 # Enums, optionals and lists for programs around a library
 
-Status: working
-Updated: 2026-12-29 00:45 UTC
+Status: ready
+Updated: 2026-12-29 06:45 UTC
 Paths: crates/mosaic_c/src/views/{border,exports}.rs, crates/mosaic_c/src/exports.rs, crates/mosaic_rt/src/{embed,stop}.rs, crates/mosaic_c/runtime/include/mosaic/view.h, crates/mosaic_c/tests/library, spec/src/chapters/18-interop.typ
+
+*Whole* 52447904835 passed in all its parts with this in it, on deb91a294 of `local/joined`.
 
 By the eighth machine: items 8 and 9 of the list in `embed.md`, on top of `local/library-view`.
 

@@ -26,7 +26,22 @@ const sizes = {
 for (const [name, read] of Object.entries(sizes)) Object.defineProperty(Element.prototype, name, {
   configurable: true, get() { return isShown(this) ? Math.round(read(this)) : 0 },
 });
+/** How far to scroll along one axis so that something that starts at `at` is in a part of the size `room`, or as much of it as fits. */
+const nearest = (at, size, room) => {
+  const end = at + size - room;
+  return at < 0 && end < 0 ? Math.max(at, end) : at > 0 && end > 0 ? Math.min(at, end) : 0;
+};
 Object.assign(Element.prototype, {
+  // Always as with `nearest`, and at once.
+  scrollIntoView() {
+    if (!isShown(this)) return;
+    for (let n = this; valuesOf(n).position !== 'fixed' && (n = n.parentElement);) {
+      if (!/auto|scroll/.test(valuesOf(n)['overflow-x'] + valuesOf(n)['overflow-y'])) continue;
+      const own = rectOf(this), around = rectOf(n), { scrollLeft, scrollTop } = n;
+      n.scrollBy({ left: nearest(own.x - around.x - n.clientLeft, own.width, n.clientWidth), top: nearest(own.y - around.y - n.clientTop, own.height, n.clientHeight) });
+      if (n.scrollLeft !== scrollLeft || n.scrollTop !== scrollTop) n.dispatchEvent(new Event('scroll'));
+    }
+  },
   getBoundingClientRect() { return rectOf(this) },
   getClientRects() { return isShown(this) ? [rectOf(this)] : [] },
   checkVisibility({ visibilityProperty } = {}) {

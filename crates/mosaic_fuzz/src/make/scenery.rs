@@ -685,7 +685,7 @@ impl Gen {
     }
 
     /// A list that a finger pulls down beyond its start, perhaps again before it has gone back. What is new in it is seen while the finger still
-    /// holds it. A view in it hears of the press.
+    /// holds it. The view in it hears of the press. The finger is never put on the list itself: pages in Node don't know what is in its middle.
     fn pulled(&mut self, name: &str) -> Scene {
         let [id, count, far, item] = [(); 4].map(|()| self.text_name());
         let height = self.length(20, 60);
@@ -713,10 +713,9 @@ impl Gen {
                 1 => "view.settle()".into(),
                 2 => "print(\"text: ${view.text.words().join(\" \")}\")".into(),
                 _ => {
-                    let on = self.one_of(&["", "_box"]);
                     let by = 10 * self.rng.range(-3, 25);
                     let rest = self.one_of(&["", "\nview.settle()"]);
-                    format!("view.by_id(\"{id}{on}\").pull({by}px){rest}")
+                    format!("view.by_id(\"{id}_box\").pull({by}px){rest}")
                 }
             });
         }

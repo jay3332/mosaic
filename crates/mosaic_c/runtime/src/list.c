@@ -74,6 +74,7 @@ mos_list *mos_list_sort(mos_list *given, const mos_type *type, mos_sort_level *l
   size_t size = (size_t)n * type->size;
   void *spare = mos_alloc(size), *from = items_of(given), *to = spare;
   for (uint32_t width = 1; width < n; width *= 2) {
+    MOS_LOOK();
     level(cx, from, to, width, 0, n);
     void *done = to;
     to = from, from = done;
