@@ -137,9 +137,14 @@ All four are written in all layers. *How it was tested* says what of it has run.
 
 ## How it was tested
 
-Nothing of full screen, `keep_awake` and `schedule` has been compiled yet.
+- `window.announce` was compiled once, and its tests passed in the interpreter. What came later, for calls from the turn of a timer, has not run.
+- A build with full screen and `keep_awake` failed on three missing names in the interpreter. They are there now, and no build has run since. `schedule` has never been compiled.
+- The C headers and the stand-in scene pass `gcc -fsyntax-only` without a warning.
+- The page tests, the tests of the shell and the programs in the guide have not run.
 
 ## Not confirmed
+
+The code for Windows, macOS, iOS and Android, with its Java, has never been compiled. `try.yml` can do that for Windows and macOS. Only `shell.yml` does it for phones.
 
 Nobody has tried these on a real system:
 
