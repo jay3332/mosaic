@@ -9,14 +9,20 @@ use std::sync::{Mutex, PoisonError};
 #[cfg(not(feature = "desktop"))]
 use std::time::Instant;
 
-use mosaic_scene::{Ask, Button, Input, Modifiers, Point, PointerAction, PointerKind, Size, Str};
+use mosaic_abi::Cursor;
+use mosaic_scene::{
+    Ask, Button, Input, Modifiers, Point, PointerAction, PointerKind, Size, Str, TextInputState,
+};
 
+use self::access::Tree;
 use crate::abi::{App, Frame, Surroundings};
 use crate::front::surface::Surface;
 use crate::ops::{self, Answer, Arrival, Sharing};
 use crate::runtime::{self, Main, at_work, with};
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance, Turns};
+
+mod access;
 
 /// `mos_guest`. The fields before are those of the core.
 #[repr(C)]
@@ -48,6 +54,50 @@ struct Shown {
     /// When the scene wants its next picture.
     next: Option<f64>,
     turns: Turns,
+    /// The name of the pointer that it wants.
+    cursor: CString,
+    typing: Option<Typing>,
+    tree: Tree,
+}
+
+impl Shown {
+    /// The scene is another one, or gone.
+    fn forget(&mut self) {
+        self.cursor = c_string(Cursor::Arrow.name());
+        self.typing = None;
+        self.tree = Tree::default();
+    }
+}
+
+/// The text field that has the focus, with its texts for C.
+struct Typing {
+    state: TextInputState,
+    kind: CString,
+    text: CString,
+}
+
+impl Typing {
+    fn of(state: TextInputState) -> Self {
+        Self {
+            kind: c_string(state.kind.name()),
+            text: c_string(&state.text),
+            state,
+        }
+    }
+}
+
+/// `mosaic_field`.
+#[repr(C)]
+struct Field {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    kind: *const c_char,
+    text: *const c_char,
+    from: u32,
+    to: u32,
+    multiline: bool,
 }
 
 /// A function of the other program, and what it gets.
@@ -156,6 +206,7 @@ pub unsafe extern "C" fn mos_guest_open(item: *mut Item) {
     let (size, scale, appearance) = shown(item, |shown, state| {
         shown.turns = Turns::new();
         shown.next = Some(0.0);
+        shown.forget();
         (shown.size, shown.scale, state)
     });
     let around = with(|rt| {
@@ -212,6 +263,9 @@ fn shown<R>(item: *mut Item, f: impl FnOnce(&mut Shown, Appearance) -> R) -> R {
                 surface: Surface::new(),
                 next: Some(0.0),
                 turns: Turns::new(),
+                cursor: c_string(Cursor::Arrow.name()),
+                typing: None,
+                tree: Tree::default(),
             });
             state.shown.len() - 1
         });
@@ -290,11 +344,26 @@ fn after() {
                     let text = clipboard();
                     turns::input(place, Input::Paste(Str::new(&text)));
                 }
-                Ask::Cursor(_) | Ask::TextInput(_) => {}
+                Ask::Cursor(cursor) => {
+                    in_place(place, |shown| shown.cursor = c_string(cursor.name()));
+                }
+                Ask::TextInput(field) => {
+                    in_place(place, |shown| shown.typing = field.map(Typing::of));
+                }
             }
         }
         wishes.into_iter().for_each(fulfill);
     }
+}
+
+/// Uses what is known of the instance with this scene.
+fn in_place(place: usize, f: impl FnOnce(&mut Shown)) {
+    state(|state| {
+        let mut all = state.shown.iter_mut();
+        if let Some(shown) = all.find(|shown| shown.place == Some(place)) {
+            f(shown);
+        }
+    });
 }
 
 fn clipboard() -> String {
@@ -488,7 +557,10 @@ extern "C" fn mosaic_end() {
     // SAFETY: nothing of the program is left.
     unsafe { mos_guests_end() };
     state(|state| {
-        state.shown.iter_mut().for_each(|shown| shown.place = None);
+        for shown in &mut state.shown {
+            shown.place = None;
+            shown.forget();
+        }
         state.clock = Clock::New;
     });
     runtime::end();
@@ -578,7 +650,19 @@ unsafe extern "C" fn mosaic_key(item: *mut Item, key: *const c_char) -> bool {
     let key = unsafe { text_of(key) }.and_then(|name| crate::front::key_called(name).ok());
     key.is_some_and(|key| {
         let up = key.clone();
-        let is_used = input(item, |time| Input::Key { time, key });
+        // Behind the last view the other program goes on. A window of its own goes round.
+        let leave = |leaves| {
+            if let Some(place) = place_of(item) {
+                at_work(place, |scene| scene.set_tab_leaves(leaves));
+            }
+        };
+        let is_used = input(item, |time| {
+            leave(true);
+            Input::Key { time, key }
+        });
+        if can_go_on() {
+            leave(false);
+        }
         input(item, |time| Input::KeyUp { time, key: up });
         is_used
     })
@@ -589,6 +673,74 @@ unsafe extern "C" fn mosaic_type(item: *mut Item, text: *const c_char) -> bool {
     // SAFETY: the caller promises that it is a text.
     let text = unsafe { text_of(text) };
     text.is_some_and(|text| input(item, |_| Input::Text(Str::new(text))))
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mosaic_compose(
+    item: *mut Item,
+    text: *const c_char,
+    from: u32,
+    to: u32,
+) -> bool {
+    // SAFETY: the caller promises that it is a text or null.
+    let text = unsafe { text_of(text) }.unwrap_or("");
+    input(item, |_| Input::Compose {
+        text: Str::new(text),
+        over: None,
+        selection: Some((from, to)),
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mosaic_replace(
+    item: *mut Item,
+    from: u32,
+    to: u32,
+    text: *const c_char,
+) -> bool {
+    // SAFETY: the caller promises that it is a text.
+    let text = unsafe { text_of(text) };
+    text.is_some_and(|text| {
+        let text = Str::new(text);
+        input(item, |_| Input::Replace { from, to, text })
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_select(item: *mut Item, from: u32, to: u32) -> bool {
+    input(item, |_| Input::Select(from, to))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_cursor(item: *mut Item) -> *const c_char {
+    shown(item, |shown, _| shown.cursor.as_ptr())
+}
+
+/// # Safety
+/// There is room for a field, or it is null.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mosaic_text_field(item: *mut Item, field: *mut Field) -> bool {
+    shown(item, |shown, _| {
+        let Some(typing) = &shown.typing else {
+            return false;
+        };
+        // SAFETY: the caller promises it.
+        if let Some(to) = unsafe { field.as_mut() } {
+            let (at, size) = typing.state.caret;
+            *to = Field {
+                x: at.x,
+                y: at.y,
+                width: size.width,
+                height: size.height,
+                kind: typing.kind.as_ptr(),
+                text: typing.text.as_ptr(),
+                from: typing.state.selection.0,
+                to: typing.state.selection.1,
+                multiline: typing.state.multiline,
+            };
+        }
+        true
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -676,6 +828,68 @@ unsafe extern "C" fn mosaic_pixels(
         }
     }
     at
+}
+
+/// # Safety
+/// There is room for both numbers, or they are null.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mosaic_natural(item: *mut Item, width: *mut f32, height: *mut f32) {
+    let place = if can_go_on() { place_of(item) } else { None };
+    let size = place.map_or(Size::new(0.0, 0.0), |place| {
+        at_work(place, |scene| {
+            let of_root = scene.natural_size(scene.root());
+            of_root.map_or(Size::new(0.0, 0.0), |(size, _)| size)
+        })
+    });
+    for (to, value) in [(width, size.width), (height, size.height)] {
+        // SAFETY: the caller promises it.
+        if let Some(to) = unsafe { to.as_mut() } {
+            *to = value;
+        }
+    }
+}
+
+// Accessibility -----------------------------------------------------------------------------------------------------------
+
+/// # Safety
+/// There is room for a tree, or it is null.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mosaic_access(item: *mut Item, tree: *mut access::Told) -> bool {
+    let place = if can_go_on() { place_of(item) } else { None };
+    // SAFETY: the caller promises it.
+    let tree = unsafe { tree.as_mut() };
+    if tree.is_none() {
+        if let Some(place) = place {
+            at_work(place, mosaic_scene::Scene::end_access);
+        }
+        shown(item, |shown, _| shown.tree = Tree::default());
+        return false;
+    }
+    let new = place.and_then(|place| at_work(place, Tree::update));
+    let is_new = new.is_some();
+    shown(item, |shown, _| {
+        match new {
+            Some(new) => shown.tree = new,
+            None => shown.tree.was_told(),
+        }
+        if let Some(to) = tree {
+            *to = shown.tree.told();
+        }
+    });
+    is_new
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mosaic_assist(
+    item: *mut Item,
+    node: u64,
+    action: c_int,
+    text: *const c_char,
+) -> bool {
+    // SAFETY: the caller promises that it is a text or null.
+    let text = unsafe { text_of(text) };
+    access::action(action, text)
+        .is_some_and(|action| input(item, |_| Input::Assist { node, action }))
 }
 
 // Windows -----------------------------------------------------------------------------------------------------------------

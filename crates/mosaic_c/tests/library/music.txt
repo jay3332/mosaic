@@ -9,6 +9,7 @@ volume 7
 rated: 4 for B at 1.5, -2 in Rome
 played 3
 B went
+looks for naive
 row 0 came
 row 1 came
 row 2 came

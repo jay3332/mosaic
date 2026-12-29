@@ -292,6 +292,11 @@ impl Scene {
         walk::tree(self, &mut Known::default(), front(self))
     }
 
+    /// The tree that the last [`access_update`](Self::access_update) told about.
+    pub fn access_told(&self) -> Option<&AccessTree> {
+        self.access.last.as_ref()
+    }
+
     /// The same with what is behind a modal layer, for tools.
     pub(crate) fn access_tree_of_all(&self) -> AccessTree {
         walk::tree(self, &mut Known::default(), None)

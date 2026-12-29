@@ -35,3 +35,15 @@ export component TrackRow {
 }
 
 export component Empty { Text("nothing") }
+
+/// A field to look for songs, and what is found.
+export component Finder {
+  property loud: int = 3
+  event look(song: string)
+  state text = ""
+  Column(id: "all", pad: space.sm, gap: space.sm, width: 100%) {
+    TextInput(value: bind text, label: "Song", input: .search, on submit => look(text))
+    Box(role: .slider, label: "Loud", value_now: float(loud), value_min: 0.0, value_max: 10.0, width: 200px, height: 20px)
+    Button(disabled: text == "", on click => look(text)) { "Look" }
+  }
+}

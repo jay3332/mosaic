@@ -5,6 +5,7 @@ use mosaic_abi::Address;
     feature = "desktop",
     feature = "headless",
     feature = "terminal",
+    feature = "embed",
     target_family = "wasm"
 ))]
 use mosaic_scene::System;
@@ -49,6 +50,7 @@ pub(crate) fn pass_time(now: f64) {
     feature = "desktop",
     feature = "headless",
     feature = "terminal",
+    feature = "embed",
     target_family = "wasm"
 ))]
 pub(crate) fn system() -> System {

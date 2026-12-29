@@ -121,7 +121,7 @@ int main(void) {
 }
 ```
 
-Instead of opening a window, a program can send input itself and take the picture as pixels. **Web components** and components for **React** will come later.
+Instead of opening a window, a program can send input itself and take the picture as pixels. `mosaic/view.h` says how, and what else such a program needs: the tree for screen readers, the form of the pointer, the caret for input methods, the size that the content would like, and Tab, which goes on in the program behind the last view. **Web components** and components for **React** will come later.
 
 So one screen of an existing program can be the first one in Mosaic.
 

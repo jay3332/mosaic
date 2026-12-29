@@ -219,31 +219,45 @@ impl Scene {
 
     // Moving.
 
-    /// Moves the focus to the next or the previous stop. False if there is none.
+    /// Moves the focus to the next or the previous stop. False if there is none, or if it goes out of the scene.
     pub(super) fn focus_by_tab(&mut self, back: bool) -> bool {
         let focused = self.focused_ix();
         let stops = self.stops_in(self.root);
         let order = self.tab_order(&stops.all, focused);
         let at = focused.and_then(|ix| order.iter().position(|stop| stop.ix == ix));
         let count = order.len();
+        let leaves = self.input.focus.leaves && self.front_modal().is_none();
         if count == 0 {
+            if leaves {
+                self.leave_by_tab();
+            }
             return false;
         }
+        // One more than the number of the stop, so that 0 is before the first one.
         let to = match (at, stops.place) {
-            (Some(at), _) if back => (at + count - 1) % count,
-            (Some(at), _) => (at + 1) % count,
+            (Some(at), _) if back => at,
+            (Some(at), _) => at + 2,
             (None, Some(rank)) => {
                 // From a place in the tree, only those go on that are in the order of the tree.
                 let first = order.partition_point(|stop| stop.tab_index > 0);
                 let after = order[first..].partition_point(|stop| stop.rank <= rank) + first;
-                if back { after + count - 1 } else { after }
+                if back { after } else { after + 1 }
             }
-            .rem_euclid(count),
-            (None, None) if back => count - 1,
-            (None, None) => 0,
+            (None, None) if back => count,
+            (None, None) => 1,
         };
-        self.focus_by_key(order[to].ix);
+        if leaves && !(1..=count).contains(&to) {
+            self.leave_by_tab();
+            return false;
+        }
+        self.focus_by_key(order[(to + count - 1) % count].ix);
         true
+    }
+
+    /// Nothing has the focus, and Tab begins at an end when it comes back.
+    fn leave_by_tab(&mut self) {
+        self.give_focus(None, false);
+        self.input.focus.place = None;
     }
 
     /// Moves the focus inside a focus group with an arrow key, Home or End. False if that isn't what the key does here.

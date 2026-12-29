@@ -9,6 +9,7 @@
 #define MOSAIC_VIEW_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -54,10 +55,36 @@ bool mosaic_pointer(mosaic_view *view, int action, float x, float y, int kind, i
 bool mosaic_scroll(mosaic_view *view, float x, float y, float right, float down, int modifiers);
 // `key` is a character or one of enter, tab, space, escape, backspace, delete, up, down, left, right, home, end, page_up, page_down. The modifiers can
 // stand before it, as in "control+shift+z". It goes down and up. A key that nothing used doesn't type its character: that is what mosaic_type is for.
+// Tab behind the last view that can have the focus, or before the first one with shift, isn't used: then nothing in the instance has the focus, and it
+// is the turn of what is around it. The next Tab comes in at the first one, and with shift at the last one.
 bool mosaic_key(mosaic_view *view, const char *key);
 bool mosaic_type(mosaic_view *view, const char *text);
 void mosaic_focus(mosaic_view *view, bool has_focus); // the window around it has got or lost the focus: `window.active`
 void mosaic_visible(mosaic_view *view, bool is_visible); // it can be seen again, or not, as in a window that is minimized: `window.visible`. Both are true at first
+
+// The pointer that a mouse should have over it now: a name such as "arrow", "pointer", "text" or "grab", as for `cursor` in Mosaic. Ask after
+// mosaic_pointer and mosaic_frame. The text is there until the next call of any function.
+const char *mosaic_cursor(mosaic_view *view);
+
+// The text field with the focus as of the last mosaic_frame, for input methods and the keyboards of phones. Places in the text count characters, which are code points.
+typedef struct {
+  float x, y, width, height; // the caret, in px
+  const char *kind;          // what is typed, such as "text", "email" or "number", as for `input` in Mosaic
+  const char *text;          // what is in it, without what is being composed. Empty if the field hides its characters
+  uint32_t from, to;         // where the selection starts, and where the caret is
+  bool multiline;
+} mosaic_field;
+// False if no text field has the focus: a phone hides its keyboard. The texts are there until the next call of any function.
+bool mosaic_text_field(mosaic_view *view, mosaic_field *field);
+// What an input method is still composing, with the part of it that is selected. An empty text ends that. What it becomes comes with mosaic_type.
+bool mosaic_compose(mosaic_view *view, const char *text, uint32_t from, uint32_t to);
+// Puts a text in the place of a part of the text in the field, such as a correction, or selects a part.
+bool mosaic_replace(mosaic_view *view, uint32_t from, uint32_t to, const char *text);
+bool mosaic_select(mosaic_view *view, uint32_t from, uint32_t to);
+
+// The size that the content would like, in px, as of the last mosaic_frame: as wide as it is when no line wraps, and as high as it is at the width of
+// the last mosaic_resize. Both are 0 before the first picture.
+void mosaic_natural(mosaic_view *view, float *width, float *height);
 
 // Lays out and paints, and says whether the picture is another one than before.
 bool mosaic_frame(mosaic_view *view);
@@ -66,6 +93,55 @@ double mosaic_next_frame(mosaic_view *view);
 // The last picture: 4 bytes for each pixel, red, green, blue and alpha, with the colors multiplied by alpha. It is there until the next call of
 // mosaic_frame. Null when there is none.
 const uint8_t *mosaic_pixels(mosaic_view *view, uint32_t *width, uint32_t *height);
+
+// Accessibility ---------------------------------------------------------------------------------------------------------------------------------
+
+// What can be done to an item.
+enum {
+  MOSAIC_PRESS = 1,
+  MOSAIC_FOCUS = 2,
+  MOSAIC_INCREMENT = 4,
+  MOSAIC_DECREMENT = 8,
+  MOSAIC_SET_TEXT = 16,
+  MOSAIC_SHOW = 32,    // scroll until it can be seen
+  MOSAIC_PICK_UP = 64, // to carry it with the arrow keys, and to put it down
+};
+
+// A view as assistive technology knows it. Texts are never null, and an item that isn't there is 0.
+typedef struct {
+  uint64_t id, parent;       // an item keeps its id. Only the first one has no parent
+  const char *role;          // such as "button" or "list_item", as for `role` in Mosaic. "generic" for the first one, if it is nothing else
+  const char *label;         // its name
+  const char *value;         // what a control is set to, or the text of a text field
+  const char *hint;          // more about it
+  const char *placeholder;   // what an empty text field shows
+  const char *tag;           // its `id` in Mosaic
+  const char *kind;          // of a text field, as in mosaic_field
+  float x, y, width, height; // the part that can be seen, in px
+  float now, min, max;       // of a slider or progress bar, if has_range
+  uint64_t labelled_by, described_by;
+  uint64_t controls, active; // the list that it chooses from, and the item in there that Enter would choose
+  int32_t from, to;          // the selection in the characters of its text, or -1
+  int32_t level;             // of a heading or an item of a tree, from 1, or 0
+  int32_t position, count;   // which one it is, from 1, and of how many, or how many are in it. 0 if that isn't known
+  int32_t checked, expanded; // -1 if it can't be, 0 for no, 1 for yes, 2 for some of what is in it
+  int32_t live;              // changes are read out: 0 for no, 1 when there is time, 2 at once
+  int32_t actions;           // what can be done to it, added up
+  bool has_range, several, selected, disabled, modal;
+  bool multiline, secure, read_only; // of a text field
+} mosaic_item;
+
+typedef struct {
+  const mosaic_item *items; // each before those in it, and those in one item in the order that they are read in
+  size_t count;
+  uint64_t focus;   // the item with the focus, or the first one
+  const char *said; // something to read out now, or null
+} mosaic_tree;
+// Gives the tree as of the last mosaic_frame, and says whether something in it is different from the last call. It is there until the next call for
+// this instance. The first call makes the instance note what changes, which costs a little, until `tree` is null.
+bool mosaic_access(mosaic_view *view, mosaic_tree *tree);
+// Does one of the actions to an item. `text` is only for MOSAIC_SET_TEXT. False if the item is gone or that isn't possible now.
+bool mosaic_assist(mosaic_view *view, uint64_t item, int action, const char *text);
 
 //:windows
 // Windows ---------------------------------------------------------------------------------------------------------------------------------------

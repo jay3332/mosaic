@@ -42,6 +42,22 @@ fn tabs(stage: &mut Stage, count: usize, back: bool) -> String {
 }
 
 #[test]
+fn tab_leaves_a_part_of_another_window() {
+    let mut stage = Stage::new(column().with([stop(), stop()]));
+    stage.scene.set_tab_leaves(true);
+    assert!(stage.key(NamedKey::Tab) && stage.key(NamedKey::Tab));
+    assert_eq!(stage.focused(), "c");
+    assert!(!stage.key(NamedKey::Tab));
+    assert_eq!(stage.scene.focused(), None);
+    // It comes back at the end that it is sent to.
+    assert!(stage.key(NamedKey::Tab));
+    assert_eq!(stage.focused(), "b");
+    assert!(!stage.shift(NamedKey::Tab));
+    assert!(stage.shift(NamedKey::Tab));
+    assert_eq!(stage.focused(), "c");
+}
+
+#[test]
 fn tab_goes_through_the_tree() {
     let mut stage = Stage::new(column().with([
         stop(),

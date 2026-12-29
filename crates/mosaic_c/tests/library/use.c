@@ -1,6 +1,7 @@
 // A program in C with a library that is written in Mosaic. What it prints is compared with music.txt.
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "music.h"
@@ -95,6 +96,93 @@ static void instance(void) {
   CHECK(second == NULL && times == 3);
 }
 
+static void looked(void *context, const char *text) {
+  // The program is in the middle of something, so nothing can be asked of the scene, and nothing breaks.
+  mosaic_view *view = *(mosaic_view **)context;
+  mosaic_tree tree;
+  float width = 1, height = 1;
+  mosaic_natural(view, &width, &height);
+  CHECK(width == 0 && height == 0 && !mosaic_access(view, &tree) && tree.count >= 4);
+  CHECK(mosaic_text_field(view, NULL) && !mosaic_key(view, "tab"));
+  printf("looks for %s\n", text);
+}
+
+static const mosaic_item *item_with(const mosaic_tree *tree, const char *role) {
+  for (size_t i = 0; i < tree->count; i++)
+    if (!strcmp(tree->items[i].role, role)) return &tree->items[i];
+  printf("there is no %s\n", role);
+  exit(1);
+}
+
+// The keyboard goes in and out, an input method writes, and assistive technology reads and presses.
+static void finding(void) {
+  finder *it = finder_new();
+  mosaic_view *view = finder_view(it);
+  finder_on_look(it, looked, &view);
+  float width = 1, height = 1;
+  mosaic_natural(view, &width, &height);
+  CHECK(width == 0 && height == 0);
+  mosaic_resize(view, 400, 300, 1);
+  CHECK(mosaic_frame(view));
+  mosaic_natural(view, &width, &height);
+  CHECK(width == 216 && height > 60 && height < 300);
+
+  // Only the field can have the focus.
+  mosaic_focus(view, true);
+  mosaic_field field;
+  CHECK(!mosaic_text_field(view, &field));
+  CHECK(mosaic_key(view, "tab") && mosaic_frame(view));
+  CHECK(mosaic_text_field(view, &field) && mosaic_text_field(view, NULL));
+  CHECK(!mosaic_key(view, "tab") && mosaic_frame(view) && !mosaic_text_field(view, NULL));
+  CHECK(mosaic_key(view, "shift+tab") && mosaic_frame(view) && mosaic_text_field(view, &field));
+  CHECK(!strcmp(field.kind, "search") && !*field.text && !field.multiline);
+
+  mosaic_compose(view, "n", 1, 1);
+  mosaic_frame(view);
+  CHECK(mosaic_text_field(view, &field) && !*field.text);
+  mosaic_type(view, "na\xC3\xAFve");
+  mosaic_frame(view);
+  CHECK(mosaic_text_field(view, &field) && !strcmp(field.text, "na\xC3\xAFve") && field.from == 5 && field.to == 5);
+  CHECK(field.height > 5 && field.x > 10);
+  mosaic_replace(view, 2, 3, "i");
+  mosaic_select(view, 0, 2);
+  mosaic_frame(view);
+  CHECK(mosaic_text_field(view, &field) && !strcmp(field.text, "naive") && field.from == 0 && field.to == 2);
+
+  mosaic_tree tree;
+  CHECK(mosaic_access(view, &tree) && tree.count >= 4 && !tree.items[0].parent);
+  CHECK(!mosaic_access(view, &tree) && tree.count >= 4 && !tree.said);
+  const mosaic_item *text = item_with(&tree, "search_field"), *loud = item_with(&tree, "slider");
+  CHECK(!strcmp(text->label, "Song") && !strcmp(text->value, "naive") && !strcmp(text->kind, "search"));
+  CHECK(tree.focus == text->id && text->from == 0 && text->to == 2 && !text->has_range);
+  CHECK(loud->has_range && loud->now == 3 && loud->max == 10 && loud->width == 200 && loud->checked == -1);
+  uint64_t button = item_with(&tree, "button")->id, song = text->id;
+  CHECK(item_with(&tree, "button")->actions & MOSAIC_PRESS);
+  CHECK(mosaic_assist(view, button, MOSAIC_PRESS, NULL));
+  CHECK(!mosaic_assist(view, song, MOSAIC_SET_TEXT, NULL) && !mosaic_assist(view, 0, MOSAIC_PRESS, NULL));
+  CHECK(!mosaic_assist(view, button, 3, NULL));
+  CHECK(mosaic_assist(view, song, MOSAIC_SET_TEXT, ""));
+  mosaic_frame(view);
+  CHECK(mosaic_access(view, &tree) && item_with(&tree, "button")->disabled && !*item_with(&tree, "search_field")->value);
+  CHECK(!mosaic_access(view, NULL));
+  CHECK(mosaic_access(view, &tree));
+
+  CHECK(!strcmp(mosaic_cursor(view), "arrow"));
+  mosaic_pointer(view, MOSAIC_MOVE, 60, field.y + field.height / 2, MOSAIC_MOUSE, 0, MOSAIC_PRIMARY, 0);
+  CHECK(!strcmp(mosaic_cursor(view), "text"));
+  finder *late = finder_new();
+  view = finder_view(late);
+  CHECK(!mosaic_text_field(view, NULL) && !strcmp(mosaic_cursor(view), "arrow"));
+  mosaic_frame(view);
+  CHECK(mosaic_access(view, &tree) && tree.count >= 4);
+  mosaic_end();
+  mosaic_natural(view, &width, &height);
+  CHECK(width == 0 && !mosaic_access(view, &tree) && !tree.count && !tree.said);
+  CHECK(!mosaic_assist(view, button, MOSAIC_PRESS, NULL));
+  finder_free(late);
+  finder_free(it);
+}
+
 static void several(void) {
   track_row *rows[3];
   for (int i = 0; i < 3; i++) {
@@ -124,6 +212,7 @@ int main(void) {
   mosaic_set_time(0);
   functions();
   instance();
+  finding();
   for (int i = 0; i < 2; i++) several();
   if (!wrong) puts("done");
   return wrong != 0;
