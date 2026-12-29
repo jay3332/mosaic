@@ -38,6 +38,9 @@ struct Template {
 
 const MANIFEST: (&str, &str) = ("mosaic.toml", "name = \"__name__\"\nversion = \"0.1.0\"\n");
 
+/// What is made anew each time. `audit.md` isn't here, because people write their answers into it.
+const IGNORED: (&str, &str) = (".gitignore", "/dist/\n/audit.json\n");
+
 fn template(name: &str) -> Option<Template> {
     let (about, next, files): (_, _, &[_]) = match name {
         "app" => (
@@ -179,8 +182,12 @@ pub fn new(folder: &Path, template_name: &str) -> Result<Created, Failure> {
             .replace("__title__", &title)
     };
     let mut files = Vec::new();
-    for (path, text) in template.files {
+    for (path, text) in template.files.iter().chain([&IGNORED]) {
         let file = place.join(path);
+        // Where the repository was made first, it can have one.
+        if *path == IGNORED.0 && file.exists() {
+            continue;
+        }
         let result = fs::create_dir_all(file.parent().unwrap_or(&place))
             .and_then(|()| fs::write(&file, fill(text)));
         if let Err(error) = result {
@@ -315,6 +322,7 @@ fn title_of(folder: &str, name: &str) -> String {
 fn purpose(path: &str) -> &'static str {
     match path {
         "mosaic.toml" => "name, version and dependencies",
+        ".gitignore" => "what is made anew each time",
         "src/main.mos" => "the program, start here",
         "src/account.mos" => "who is signed in, and what asks your server",
         "src/articles.mos" => "what the site tells",
