@@ -316,7 +316,6 @@ export class Element extends Node {
     if (state.focus && this.contains(state.focus)) leave(state.focus, null);
   }
   setPointerCapture() {}
-  scrollIntoView() {}
   // What gets shorter moves it.
   get scrollTop() { return this.#top &&= Math.min(this.#top, Math.max(this.scrollHeight - this.clientHeight, 0)) }
   set scrollTop(y) { this.#top = y }
