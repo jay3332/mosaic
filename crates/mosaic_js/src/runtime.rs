@@ -15,7 +15,7 @@ macro_rules! modules {
 }
 modules! {
     "stop" "number" "text" "value" "bytes" "color" "json" "moment" "tree" "block" "task" "work" "apart" "watch" "env" "event" "state" "focus" "layer" "field" "scroll" "motion" "carry" "style" "router"
-    "canvas" "shader" "effect" "ruler" "arrange" "service" "socket" "outside" "test" "hands" "extern" "locale" "again"
+    "canvas" "shader" "effect" "ruler" "arrange" "service" "socket" "outside" "test" "hands" "extern" "part" "locale" "again"
 }
 
 macro_rules! parts {
@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING BACK TITLE STATE CUT LATE RELEASE CARRY DEV
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING BACK TITLE STATE CUT LATE RELEASE CARRY DEV GUEST
 }
 
 // Each has a bit in `Parts`.
@@ -78,6 +78,17 @@ const FOLLOW: &[(Part, &[Part])] = {
         (FILES, &[ROUTER]),
     ]
 };
+
+/// Words that are others with [`Part::GUEST`]: a document knows little of what is in a shadow root. `runtime/names.js` has the same.
+const WORDS: &[(&str, &str)] = &[
+    ("document.activeElement", "activeHere()"),
+    ("document.querySelectorAll(", "everywhere("),
+    ("document.addEventListener(type, ", "hear(type, "),
+    ("e.relatedTarget", "goesTo(e)"),
+    ("p._from.target", "p._target"),
+    ("document.dir ===", "guests._way ==="),
+    ("_dark: isDark()", "_dark: guests._dark"),
+];
 
 /// Functions of the runtime that only work with a part.
 const NEEDS: &[(&str, Part)] = {
@@ -129,6 +140,7 @@ const NEEDS: &[(&str, Part)] = {
         ("carries", CARRY),
         ("takes", CARRY),
         ("setGrip", CARRY),
+        ("define", GUEST),
     ]
 };
 
@@ -141,11 +153,11 @@ pub struct Parts {
 }
 
 impl Parts {
-    /// Every one but [`Part::DEV`].
+    /// Every one that all programs can have at once: not [`Part::DEV`] and [`Part::GUEST`].
     pub fn all() -> Self {
         let mut parts = Self::default();
         for part in Part::ALL {
-            if *part != Part::DEV {
+            if !matches!(part, Part::DEV | Part::GUEST) {
                 parts.add(*part);
             }
         }
@@ -414,6 +426,11 @@ fn with_parts(text: &str, parts: Parts) -> String {
             kept.push('\n');
         }
     }
+    if parts.has(Part::GUEST) {
+        for (from, to) in WORDS {
+            kept = kept.replace(from, to);
+        }
+    }
     kept
 }
 
@@ -444,6 +461,11 @@ mod tests {
             .filter(|name| !name.is_empty())
             .collect();
         let here: Vec<&str> = MODULES.iter().map(|(name, _)| *name).collect();
+        assert_eq!(there, here);
+        let (_, words) = names.split_once("export const words = [").expect("words");
+        let (words, _) = words.split_once("];").expect("their end");
+        let there: Vec<&str> = words.split('\'').skip(1).step_by(2).collect();
+        let here: Vec<&str> = WORDS.iter().flat_map(|(from, to)| [*from, *to]).collect();
         assert_eq!(there, here);
     }
 
@@ -511,6 +533,15 @@ mod tests {
             _ => format!("{mode},{fill}"),
         });
         assert_eq!(words_of("field", "INPUT_KINDS"), kinds);
+    }
+
+    /// Words that nothing has anymore would stay in the list for ever.
+    #[test]
+    fn words_exist() {
+        for (from, _) in WORDS {
+            let mut modules = MODULES.iter().filter(|(name, _)| *name != "part");
+            assert!(modules.any(|(_, text)| text.contains(from)), "`{from}`");
+        }
     }
 
     #[test]

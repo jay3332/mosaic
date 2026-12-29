@@ -122,6 +122,8 @@ export const onPointerDown = e => {
   const p = {
     // `_from`: how it began.
     _nodes: reached(e.target), _from: e,
+    // When an event is over, its target is the element that the root belongs to.
+    _target: e.target,                                          //?GUEST
     // The node or gesture that has claimed it, and the last event.
     _owner: undefined, _event: e,                               //?PRESS
     // `pointer_down` hasn't reached all yet.

@@ -2,7 +2,7 @@
 
 /** Every module. The names that they export are different from each other, so that all can be put into one scope. */
 export const modules = [
-  'stop', 'number', 'text', 'value', 'bytes', 'color', 'json', 'moment', 'tree', 'block', 'task', 'work', 'apart', 'watch', 'env', 'event', 'state', 'focus', 'layer', 'field', 'scroll', 'motion', 'carry', 'style', 'router', 'canvas', 'shader', 'effect', 'ruler', 'arrange', 'service', 'socket', 'outside', 'test', 'hands', 'extern', 'locale', 'again',
+  'stop', 'number', 'text', 'value', 'bytes', 'color', 'json', 'moment', 'tree', 'block', 'task', 'work', 'apart', 'watch', 'env', 'event', 'state', 'focus', 'layer', 'field', 'scroll', 'motion', 'carry', 'style', 'router', 'canvas', 'shader', 'effect', 'ruler', 'arrange', 'service', 'socket', 'outside', 'test', 'hands', 'extern', 'part', 'locale', 'again',
 ];
 
 /**
@@ -78,4 +78,16 @@ export const parts = {
   RELEASE: '`key_up`',
   CARRY: '`carry`, `grip`, or a `drop` of what is carried',
   DEV: 'development builds',
+  GUEST: 'components as elements for other pages (`define`)',
 };
+
+/** Words that are others with GUEST: a document knows little of what is in a shadow root. `src/part.js` has what they become. */
+export const words = [
+  ['document.activeElement', 'activeHere()'],
+  ['document.querySelectorAll(', 'everywhere('],
+  ['document.addEventListener(type, ', 'hear(type, '],
+  ['e.relatedTarget', 'goesTo(e)'],
+  ['p._from.target', 'p._target'],
+  ['document.dir ===', 'guests._way ==='],
+  ['_dark: isDark()', '_dark: guests._dark'],
+];
