@@ -6,6 +6,7 @@ use mosaic_abi::{EventId, PropId, ScrollAlign, ScrollGoal};
 use mosaic_base::Span;
 use mosaic_scene::{
     Drag, DropItem, EventData, Key, Modifiers, NodeId, Point, Pointer, PointerKind, Size, Str,
+    TextRange,
 };
 
 use super::{Runtime, Warning};
@@ -80,6 +81,14 @@ fn drop_item(item: &DropItem) -> Value {
     }
 }
 
+fn text_range(range: TextRange) -> Value {
+    Value::structure([
+        Value::Int(range.start.into()),
+        Value::Int(range.end.into()),
+        Value::Bool(range.caret_first),
+    ])
+}
+
 /// The parameters of a handler. The parts of each are in the order of `std/core/input.mos`.
 pub(super) fn arguments(data: &EventData) -> Vec<Value> {
     let one = match data {
@@ -112,7 +121,8 @@ pub(super) fn arguments(data: &EventData) -> Vec<Value> {
         EventData::Drop(items) => {
             Value::List(items.iter().map(drop_item).collect::<Vec<_>>().into())
         }
-        EventData::Text(text) => Value::Str(text.clone()),
+        EventData::Text(text) | EventData::Edited { text, .. } => Value::Str(text.clone()),
+        EventData::Range(range) => text_range(*range),
     };
     vec![one]
 }
@@ -146,6 +156,15 @@ impl Runtime {
             }
             if let EventData::Carried(carried) = data {
                 return rt.put_down(view.scope.inst().window, view, carried);
+            }
+            if let EventData::Edited { selection, .. } = data {
+                // So that a handler for `change` can want the caret elsewhere.
+                rt.offer(
+                    view,
+                    EventId::SelectionChange,
+                    None,
+                    &[text_range(*selection)],
+                )?;
             }
             is_used = rt.offer(view, event, pointer, &args)?;
             Ok(())

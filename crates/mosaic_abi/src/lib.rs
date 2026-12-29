@@ -462,6 +462,15 @@ props! {
     CommandKeys = "command_keys": Str, Meaning;
     /// Its command can't be done now, which also makes the view `disabled`. The keys of the command do nothing then, and nobody else gets them.
     CommandOff = "command_off": Bool, Meaning;
+    // TextInput
+    /// Where what is selected begins, in characters. Unset, the field keeps the selection itself.
+    SelectionStart = "selection_start": I32, Meaning;
+    /// And where it ends.
+    SelectionEnd = "selection_end": I32, Meaning;
+    /// The caret is at its start.
+    CaretFirst = "caret_first": Bool, Meaning;
+    /// Enter submits a field with many lines, and Shift with Enter begins a new one.
+    EnterSubmits = "enter_submits": Bool, Meaning;
 }
 
 impl PropId {
@@ -566,6 +575,8 @@ named_enum! {
         Shortcut = "shortcut",
         /// Asks whether [`Self::Shortcut`] would find a command for a key, and does nothing. A text field commits what was typed in between.
         HasShortcut = "has_shortcut",
+        /// Something else is selected in a text field, or its caret is elsewhere. Typing tells it together with [`Self::Change`].
+        SelectionChange = "selection_change",
     }
 }
 
@@ -875,6 +886,8 @@ named_enum! {
         WindowTopStart = "window_top_start",
         /// Bottom start corner of the window.
         WindowBottomStart = "window_bottom_start",
+        /// Below the line with the caret of the text field that has the focus. Without one, like [`Self::Below`].
+        Caret = "caret",
     }
 }
 

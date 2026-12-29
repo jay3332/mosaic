@@ -307,7 +307,7 @@ export async function start(canvas, source) {
       const answer = await fetch(text(at, length)).catch(() => null);
       wasm.mos_page_picture(number, ...give(answer?.ok ? await answer.arrayBuffer() : null));
     },
-    set_field: (isThere, area, kind, kindLength, multiline, at, length, from, to) => {
+    set_field: (isThere, area, kind, kindLength, multiline, enterSubmits, at, length, from, to) => {
       hasField = isThere;
       if (!isThere) {
         if (document.activeElement === field) canvas.focus({ preventScroll: true });
@@ -320,7 +320,7 @@ export async function start(canvas, source) {
       const name = text(kind, kindLength);
       field.inputMode = MODES[name] ?? "text";
       field.autocomplete = FILLS[name] ?? "off";
-      field.enterKeyHint = multiline ? "enter" : "done";
+      field.enterKeyHint = !multiline ? "done" : enterSubmits ? "send" : "enter";
       if (!composing) {
         const content = text(at, length);
         if (field.value !== content) field.value = content;

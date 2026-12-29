@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 37 // changes whenever something here changes
+#define MOS_INTERFACE 40 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -154,6 +154,7 @@ enum {
 };
 typedef struct MOS_ALIASES mos_scroll_position { mos_point offset; mos_size viewport, content; uint8_t goal; mos_str name; uint8_t align; } mos_scroll_position;
 typedef struct MOS_ALIASES mos_file { mos_str path, name; int64_t size; mos_opt_f64 changed; bool is_folder; } mos_file; // `changed` is in ms since 1970
+typedef struct MOS_ALIASES mos_text_range { int32_t start, end; bool caret_first; } mos_text_range;
 typedef struct MOS_ALIASES mos_pull { double distance; bool let_go; } mos_pull;
 typedef struct MOS_ALIASES mos_drop_item {
   uint8_t tag; // MOS_DROP_…
@@ -252,7 +253,8 @@ void mos_set_icon(mos_node node, uint32_t slot, const mos_icon *value);
 
 // Handlers. The library calls `call` with what a node was made to listen with, and then mos_settle: that is a turn.
 // `data` depends on the event: mos_pointer for clicks and pointers, bool for hover, mos_drag, mos_wheel, mos_key, mos_size for
-// resize, mos_scroll_position, mos_pull, mos_drop_items for drop, mos_str for change, and null for the rest. True means that a key was used.
+// resize, mos_scroll_position, mos_pull, mos_drop_items for drop, mos_str for change, mos_text_range for
+// selection_change, and null for the rest. True means that a key was used. Typing in a field with a selection is one turn with both, `change` last.
 typedef struct mos_handler {
   uint32_t event; // MOS_ON_…
   bool (*call)(void *cx, const void *data);

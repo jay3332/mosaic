@@ -378,6 +378,26 @@ pub enum EventData {
     Carried(Carried),
     /// `change`
     Text(Str),
+    /// `change` of a field whose program knows the selection: `selection_change` comes first, in the same turn.
+    Edited {
+        /// The new text.
+        text: Str,
+        /// What is selected in it.
+        selection: TextRange,
+    },
+    /// `selection_change`
+    Range(TextRange),
+}
+
+/// A `TextRange` of the library: a part of a text, in characters. Of a secret, each dot is one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TextRange {
+    /// Where it begins.
+    pub start: u32,
+    /// Where it ends, never before that.
+    pub end: u32,
+    /// The caret is at its start.
+    pub caret_first: bool,
 }
 
 /// A view was let go where its value can go.
@@ -501,6 +521,8 @@ pub struct TextInputState {
     pub kind: mosaic_abi::InputKind,
     /// Lines are allowed.
     pub multiline: bool,
+    /// Enter submits all the same. Phones write "Send" on it.
+    pub enter_submits: bool,
     /// The text in the field, without what is being composed. Phones correct and complete words with it. Empty if the
     /// field hides its characters.
     pub text: Str,

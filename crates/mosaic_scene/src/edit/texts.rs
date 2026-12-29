@@ -13,7 +13,7 @@ use crate::{Ask, Key, Point, Scene, Str, System, access};
 
 use super::field::{self, block_of, content_box, prepare};
 use super::history::part;
-use super::keys::{Command, command};
+use super::keys::{Command, Lines, command};
 use super::moves::{Move, Selection, Ways, go};
 use super::pointer::{hit, to_local};
 
@@ -356,7 +356,7 @@ pub(super) fn key(scene: &mut Scene, key: &Key) -> bool {
         return false;
     };
     let caret = marked.caret;
-    let command = command(key, scene.system, true);
+    let command = command(key, scene.system, Lines::Many);
     if matches!(command, Some(Command::SelectAll | Command::Select(_))) {
         // A pointer that is still down doesn't take back what the key does.
         scene.edit.dragging = None;

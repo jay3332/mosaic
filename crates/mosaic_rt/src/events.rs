@@ -182,12 +182,20 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
             unsafe { free_drop_items(list) };
             result
         }
-        EventData::Text(text) => {
+        EventData::Text(text) | EventData::Edited { text, .. } => {
             let text: TextRef = give(text.clone());
             let result = f(at(&text));
             // SAFETY: as above.
             drop(unsafe { take(text) });
             result
+        }
+        EventData::Range(range) => {
+            let place = |at: u32| i32::try_from(at).unwrap_or(i32::MAX);
+            f(at(&abi::TextRange {
+                start: place(range.start),
+                end: place(range.end),
+                caret_first: range.caret_first,
+            }))
         }
     }
 }

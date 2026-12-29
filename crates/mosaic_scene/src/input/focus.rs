@@ -133,7 +133,7 @@ impl Scene {
     }
 
     /// The `TextInput` that has the focus.
-    pub(super) fn text_input(&self) -> Option<u32> {
+    pub(crate) fn text_input(&self) -> Option<u32> {
         self.focused_ix().filter(|&ix| self.is_text_input(ix))
     }
 
@@ -181,6 +181,8 @@ impl Scene {
         }
         self.input.focus.chain = new;
         self.input.focus.visible = visible && to.is_some();
+        // Layers at the caret go to another one, or to their view.
+        self.layers_stale |= self.has_layer_at_caret();
         if was == is {
             if let Some(ix) = self.text_input()
                 && !self.input.focus.away
@@ -213,6 +215,7 @@ impl Scene {
     fn lose_focus(&mut self) {
         let old = std::mem::take(&mut self.input.focus.chain);
         self.input.focus.visible = false;
+        self.layers_stale |= self.has_layer_at_caret();
         for (at, &id) in old.iter().enumerate() {
             let Some(ix) = self.nodes.find(id) else {
                 continue;

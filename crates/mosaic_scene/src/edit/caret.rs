@@ -213,6 +213,7 @@ fn state(scene: &Scene, ix: u32) -> Option<TextInputState> {
             InputKind::Text,
         ),
         multiline: input.multiline,
+        enter_submits: input.enter_submits,
         text,
         selection: (selection.anchor as u32, selection.caret.index as u32),
     })

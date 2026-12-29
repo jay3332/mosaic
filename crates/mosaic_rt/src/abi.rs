@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 37;
+pub const INTERFACE: u32 = 40;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -507,6 +507,15 @@ pub struct ScrollPosition {
     pub goal: u8,
     pub name: TextRef,
     pub align: u8,
+}
+
+/// `mos_text_range`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct TextRange {
+    pub start: i32,
+    pub end: i32,
+    pub caret_first: bool,
 }
 
 /// `mos_file`
