@@ -260,7 +260,8 @@ fn compare(name: &str, original: &Program, known: &Instances, inputs: u64, part:
             wanted.push((*call, shown, *id, end, printed(&mut runtime)));
         }
         let mut wrong = Vec::new();
-        let (mut values, mut stops, mut too_deep, mut skipped) = (0, 0, 0, Vec::new());
+        let (mut values, mut stops, mut skipped) = (0, 0, Vec::new());
+        let mut too_deep = std::collections::HashMap::new();
         for (i, some) in wanted.chunks(4000).enumerate() {
             let facts = Facts::of(&program, &options);
             let mut g = Gen::new(&facts, &options);
@@ -290,13 +291,16 @@ fn compare(name: &str, original: &Program, known: &Instances, inputs: u64, part:
             };
             let file = format!("m{i}");
             let found = run(&folder, &[(file.clone(), text)]);
-            for ((_, shown, _, wanted, prints), found) in there.iter().zip(&found[&file]) {
-                // How many calls fit is up to the machine, so a few that go deep may be too deep for the browser alone.
+            for ((_, shown, id, wanted, prints), found) in there.iter().zip(&found[&file]) {
+                // How many calls fit is up to the machine, so a few that go deep may be too deep for the browser alone. One that never ends
+                // would be so for most of what a function gets.
                 if matches!(&found.end, End::Stop(message, _) if message.starts_with("program.too_deep: "))
-                    && too_deep < 3
                 {
-                    too_deep += 1;
-                    continue;
+                    let count = too_deep.entry(*id).or_insert(0);
+                    *count += 1;
+                    if *count <= 3 {
+                        continue;
+                    }
                 }
                 let is_same = found.printed == *prints
                     && match (&found.end, wanted) {
@@ -320,6 +324,7 @@ fn compare(name: &str, original: &Program, known: &Instances, inputs: u64, part:
                 }
             }
         }
+        let too_deep: u32 = too_deep.values().sum();
         println!(
             "{name}, {mode}: {functions} functions, {values} values, {stops} stops, {too_deep} too deep"
         );
