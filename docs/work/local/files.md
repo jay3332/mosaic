@@ -2,7 +2,7 @@
 
 Status: working
 
-Updated: 2026-12-29 16:45 UTC
+Updated: 2026-12-29 19:35 UTC
 
 Paths: `std/core/{services,input,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_rt/src/services/{disk,files,watch}.rs`, `crates/mosaic_js/runtime/src/files.js`, `crates/mosaic_interp/src/platform`, `crates/mosaic_tools/src/run/system`, and all who use `DropItem.file`
 
@@ -52,6 +52,8 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 
 - `tool.yml` runs 52452901987 (`6cf2b26cc`) and 52457286150 (`2919775cb`, with the repairs after the review) passed. They only build the command. All that follows was tried on Linux with these commands, so in the interpreter.
 - `try.yml` runs 52473170888 and 52474099667 (`8dc5454ed`) failed. In the first, `mosaic_scene` and `mosaic_tools` passed. What failed is repaired: files in tests of pages asked for a clock that the page didn't have, two fixes led to other mistakes, `examples/files.mos` showed an empty text, the small compiler of the interpreter's tests didn't know `0b`, and a test about packages found its word in the library. In the second, `mosaic_rt` didn't compile.
+- Run 52581893789 (`f0ca0c8c8`): `mosaic_preview`, `mosaic_play` and `mosaic_mcp` passed. `mosaic_c`, `mosaic_rt`, `mosaic_bind`, `mosaic_cli` and `mosaic_prove` failed, and what failed is repaired: the list of files in C had functions with the names of `mos_files_change` and `mos_files_remove` (it is `mos_file_list` now), the small compiler wrote `0b` as a number with a point, the bindings didn't know `TestFiles`, and `commander` stopped at a file of more than 2 GB, whose size it kept as an `int`.
+- Run 52588114334 (`f0ca0c8c8`): `mosaic_check` and `mosaic_js` passed, with their pages in Chromium. `mosaic_interp` failed for `0b` alone. The page tests of the runtime ran for the first time: `event.page.js` and six others passed. `extern.node.mjs` had no `ResizeObserver` in node, which also spoiled what came after it, and `order.json` ended in the middle, so `platform.page.js` wasn't reached. Both are repaired.
 - `mosaic test`: `crates/mosaic_interp/tests/library/disk.mos` (7 tests, and what they print is what `disk.txt` says, for the world of a test and for `TestFiles`), `carrying.mos` (11), `darkroom` (4), `commander` (8), `drawing_board` (252), `glow` (137), `jless` (114), `orca` (101), `piano_roll` (298), `puzzles` (131), `sqlime` (85).
 - `docs/guide/check.py`: nothing in the chapters of this part and in the tutorials, and the tests of chapters 10 and 14 and of the tutorial about logs pass.
 - A program with `mosaic run` on a real disk: a part behind 5 GB, a part beyond the end, one of more than 2 GB (refused), a name that isn't UTF-8, links to nothing and to their own folder, a folder into itself (refused), moving a folder with links to another disk, nothing overwritten, and a file that grows while the program waits.
@@ -60,8 +62,8 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 
 **Not confirmed**
 
-- The tests of the crates, finished programs (C), pages in any browser, and Windows, macOS, iOS and Android.
-- The tests of the runtime of pages, `crates/mosaic_js/runtime/tests/platform.page.js` and `event.page.js`. Folders, chosen files and handles of a browser are tested only there. `try.yml` runs them now too, for `mosaic_js`, in a step of its own.
+- `mosaic_c`, `mosaic_rt`, `mosaic_bind`, `mosaic_cli`, `mosaic_prove` and `mosaic_interp` since the repairs, other browsers than Chromium, and Windows, macOS, iOS and Android.
+- `crates/mosaic_js/runtime/tests/platform.page.js`. Folders, chosen files and handles of a browser are tested only there. `try.yml` runs the page tests of the runtime now too, for `mosaic_js`, in a step of its own.
 - Pipes in a finished program of the command line. The test is there: `builds` in `crates/mosaic_cli/tests/program/command_line.rs`. It compiles the library, so it is ignored in runs, and it can't be done on the small server. The test `runs` does the same with `mosaic run`.
 
 ## Questions
@@ -73,3 +75,4 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 34, an
 - **For the other machine:** `6190f1404` has brought a folder `size/` at the top of the repository, a page that was built, with a map of 1.2 MB. It looks as if nobody wanted it there. I have left it.
 - `local/http-bodies`: the length of `ELSEWHERE` in `mosaic_check/src/library.rs` has to count the names of both branches.
 - `docs/guide/check.py` finds something in three places that this part hasn't touched: chapters 8 (line 137) and 16 (line 94) have a program that isn't formatted, and the package in chapter 21 (line 121) has no `mosaic.toml`.
+- `crates/mosaic_js/runtime/tests/order.json` has 51 random programs and not 100 since `2d01a5090`: `order.py` seems to have been stopped on the way, and one of its programs takes very long. I have only closed the list.

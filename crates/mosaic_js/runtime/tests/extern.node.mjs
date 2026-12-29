@@ -9,6 +9,9 @@ import * as i from '../src/outside.js';
 import * as t from '../src/test.js';
 import { same, stops, test } from './check.js';
 
+// What a turn asks the browser for, which paints nothing here.
+globalThis.document = { documentElement: {} }, globalThis.ResizeObserver = class { observe() {} };
+
 const refuses = f => { let e; try { f() } catch (thrown) { e = thrown } same(e === x.refused, true, String(f)) };
 const later = async f => { const o = { _tasks: [] }; let value; const run = start(o, function* () { value = yield* f() }()); await new Promise(r => setTimeout(r, 5)); return [run, value] };
 const stopsWith = (f, text) => { stops(f, text), stopped._by = undefined };
