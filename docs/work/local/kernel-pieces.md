@@ -1,7 +1,7 @@
 # Kernels on several threads
 
 Status: working
-Updated: 2026-12-29 17:00 UTC
+Updated: 2026-12-29 16:42 UTC
 Paths: crates/mosaic_c/src/code/kernel.rs, crates/mosaic_c/runtime/{src/work.c,include/mosaic/work.h}, crates/mosaic_c/tests/threads.mos
 
 By the eighth machine, on top of `local/joined`. **Taken from the list:** what was left of step 14 of [cores.md](../../design/cores.md#19-order-of-building): kernels with `over` in a native work use all processors that are free.
