@@ -93,7 +93,11 @@ impl<'a> Body<'_, 'a> {
                 arguments.own = self.own_values(&mut call, &mut bounds);
             }
         }
+        let is_thing = call.sig.shows() == ViewKind::Thing;
         for value in &call.universal {
+            if is_thing && matches!(value.name.as_str(), "enter" | "exit") {
+                self.way_of_thing(value.value);
+            }
             let mut ty = call.every.sig.params[value.prop].ty;
             if value.mode == ArgMode::Bind {
                 self.bound(&call, value, false);

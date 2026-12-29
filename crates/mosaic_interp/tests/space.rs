@@ -15,6 +15,8 @@ use mosaic_paint::Pixmap;
 use mosaic_scene::Size;
 
 const CHART: &str = include_str!("space/chart.mos");
+/// The first page of a product, from the design.
+const LANDING: &str = include_str!("space/landing.mos");
 
 fn compile(project: &Project, level: OptLevel) -> Program {
     let checked = mosaic_check::check(project);
@@ -84,9 +86,20 @@ fn keep(name: &str, picture: &Pixmap) {
 /// The first run approves the pictures. The next ones must have the same pixels, whatever the optimizer did.
 #[test]
 fn a_chart_looks_the_same_every_time() {
-    let folder = folder("space");
-    let project = Project::single("chart.mos", CHART);
-    let file = project.find("chart.mos").expect("it was added");
+    let [front, side] = looks_the_same("chart.mos", CHART, ["rain.png", "rain from the side.png"]);
+    assert!(front != side, "it was turned");
+}
+
+#[test]
+fn a_landing_page_looks_the_same_every_time() {
+    looks_the_same("landing.mos", LANDING, ["landing.png"]);
+}
+
+/// Runs the test in a program, which compares these pictures.
+fn looks_the_same<const N: usize>(name: &str, source: &str, names: [&str; N]) -> [Vec<u8>; N] {
+    let folder = folder(name);
+    let project = Project::single(name, source);
+    let file = project.find(name).expect("it was added");
     let options = TestOptions {
         folders: HashMap::from([(file, folder.clone())]),
         ..TestOptions::default()
@@ -106,15 +119,14 @@ fn a_chart_looks_the_same_every_time() {
             );
         }
     }
-    let names = ["rain.png", "rain from the side.png"];
     let pictures = names.map(|name| std::fs::read(folder.join(name)).expect("the picture"));
-    assert!(pictures[0] != pictures[1], "it was turned");
     if let Ok(kept) = std::env::var("MOSAIC_KEEP") {
         for (name, picture) in names.iter().zip(&pictures) {
             std::fs::write(std::path::Path::new(&kept).join(name), picture).expect("a folder");
         }
     }
     let _ = std::fs::remove_dir_all(&folder);
+    pictures
 }
 
 /// 94px for each length of 1, with the zero in the middle of 200px.
@@ -666,4 +678,37 @@ component App {
     assert_eq!(corners(&mut session), [true, false, false, false]);
     click(&mut session, "Go");
     assert_eq!(corners(&mut session), [false, false, false, true]);
+}
+
+/// A list makes only the rows that can be seen, and so only their scenes.
+#[test]
+fn scenes_in_a_long_list() {
+    let source = r#"
+component App {
+  Scroll(size: .fill) {
+    Column(lazy: true) {
+      for i in 0..<10_000 {
+        Scene3D("Ball $i", width: .fill, height: 100px, animate: linear(200ms)) {
+          Mesh(
+            .sphere(1),
+            enter: Transition(rotate: 360deg, motion: linear(6s), repeats: .forever),
+          )
+        }
+      }
+    }
+  }
+}"#;
+    let mut session = start(source, Size::new(200.0, 300.0));
+    let count = |session: &mut Session| {
+        let tree = session.tree();
+        tree.matches("Ball").count()
+    };
+    let first = count(&mut session);
+    assert!((3..=20).contains(&first), "{first}");
+    for action in Action::parse_all(r#"scroll image "Ball 1" 0,500000"#).expect("an action") {
+        session.act(&action).expect("there is a list");
+    }
+    assert_eq!(session.stopped(), None);
+    let later = count(&mut session);
+    assert!((3..=20).contains(&later), "{later}");
 }

@@ -78,7 +78,7 @@ const LIGHTS: [(&[&str], Instead); 4] = [
 ];
 
 /// The words for the same, and what there is instead of them.
-const INSTEAD: [(&[&str], Instead); 16] = [
+const INSTEAD: [(&[&str], Instead); 18] = [
     (
         &[
             "offset_x",
@@ -134,6 +134,14 @@ const INSTEAD: [(&[&str], Instead); 16] = [
         Instead::Material("metal"),
     ),
     (&["roughness"], Instead::Material("roughness")),
+    (
+        &["shared"],
+        Instead::Says("`animate` moves a thing from where it was to where it is"),
+    ),
+    (
+        &["texture", "map", "image", "source"],
+        Instead::Name("picture"),
+    ),
     (&["alpha", "transparency"], Instead::Name("opacity")),
     (
         &[
@@ -468,6 +476,53 @@ impl<'a> Body<'_, 'a> {
             }
         };
         self.report(diagnostic);
+    }
+
+    /// Reports what things can't do when they come or go: they have no place in the window, and take no room there.
+    pub(super) fn way_of_thing(&mut self, value: &ast::Expr) {
+        let (object, args) = match &value.kind {
+            ast::ExprKind::Call(call) => (&call.callee, call.args.as_deref().unwrap_or(&[])),
+            _ => (value, &[][..]),
+        };
+        // `.slide_up`, `Transition.slide_up`, and the same before `.after(…)` and `.with(…)`.
+        let name = match &object.kind {
+            ast::ExprKind::Member { object, name, .. }
+                if matches!(name.name.as_str(), "after" | "with") =>
+            {
+                self.way_of_thing(object);
+                None
+            }
+            ast::ExprKind::Member { name, .. } | ast::ExprKind::Implied(name) => Some(name),
+            _ => None,
+        };
+        let no_px = "a thing isn't moved by lengths of the window when it comes or goes";
+        let no_room = "a thing takes no room that others could be given";
+        if let Some(name) = name {
+            let why = match name.name.as_str() {
+                "slide_up" | "slide_down" => no_px,
+                "expand" => no_room,
+                _ => return,
+            };
+            let diagnostic = Diagnostic::error("space.argument", name.span, why);
+            let title = "only let it appear";
+            self.report(diagnostic.fix(FixStatus::Likely, title, name.span, "fade"));
+            return;
+        }
+        for arg in args {
+            let ArgKind::Value {
+                name: Some(name), ..
+            } = &arg.kind
+            else {
+                continue;
+            };
+            let why = match name.name.as_str() {
+                "offset_x" | "offset_y" => no_px,
+                "collapse" => no_room,
+                _ => continue,
+            };
+            let note = "`opacity`, `scale` and `rotate` are for things too, and `animate` moves them when `at` changes";
+            self.report(Diagnostic::error("space.argument", arg.span, why).note(note));
+        }
     }
 
     /// Reports what `origin` can't be: ways to line views up that name no point of a shape.

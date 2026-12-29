@@ -612,6 +612,20 @@ impl<'a> Body<'_, 'a> {
                 let title = "put it into all lanes".to_owned();
                 replace(diagnostic, FixStatus::Likely, title, new)
             }
+            (Ty::Tuple(_) | Ty::List(_), Ty::Struct(..))
+                if let Some(new) = lanes_in(&name, &text) =>
+            {
+                replace(diagnostic, FixStatus::Likely, format!("write `{new}`"), new)
+            }
+            (_, Ty::Struct(..)) if self.is_color(base) && name == "Material" => {
+                let mut edits = vec![Edit {
+                    span,
+                    text: format!("Material({text})"),
+                }];
+                edits.extend(self.c.import_for_space(self.env.module, "Material"));
+                let title = "make a material of it";
+                diagnostic.fix_edits(FixStatus::Likely, title, edits)
+            }
             (Ty::Str, _) if let Some(note) = self.instead_of_text(target, &text) => {
                 diagnostic.note(note)
             }
@@ -912,4 +926,13 @@ fn color_of_number(text: &str) -> Option<(FixStatus, String)> {
         }
         _ => None,
     }
+}
+
+/// `(1, 0, 0)` or `[1, 0, 0]` as a value of a type such as `float3`, if there are as many.
+fn lanes_in(name: &str, text: &str) -> Option<String> {
+    let inside = text.get(1..text.len().checked_sub(1)?)?;
+    let lanes = name.strip_prefix("float")?.parse::<usize>().ok()?;
+    let is_plain = !inside.contains(['(', '[', '{', '"', '#', '\n']);
+    let count = inside.split(',').filter(|one| !one.trim().is_empty());
+    (is_plain && count.count() == lanes).then(|| format!("{name}({inside})"))
 }

@@ -500,3 +500,75 @@ component A {
 }
 >> space.argument 6:63 `alpha`: `Mesh` has no property `alpha`
 >>   fix (likely): use `opacity`: 6:63 `alpha` -> `opacity`
+
+## a place, a color and a length written as elsewhere
+import scene3d.{Camera, Mesh, Scene3D, Material}
+component A {
+  state d = 5px
+  Scene3D(label: "Blocks", camera: Camera(turn: 30)) {
+    Mesh(.box(1, 1, 1), at: (1, 0, 0))
+    Mesh(.box(1, 1, 1), at: [1, 0, 0])
+    Mesh(.box(1px, 1, 1), at: float3(10px, 0, 0))
+    Mesh(.box(1, 1, 1), at: float3(d, 0, 0))
+    Mesh(.box(1, 1, 1), material: #ff0000)
+    Mesh(.box(1, 1, 1), material: Material("red"))
+    Mesh(.sphere(), turn: 30)
+    Mesh(.cube(1))
+    Mesh()
+  }
+  Scene3D { Mesh(.sphere(1)) }
+}
+>> type.mismatch 4:49 `30`: this is an `int`, and a `deg` is expected
+>>   fix (likely): give it the unit `deg`: 4:51 `` -> `deg`
+>> type.mismatch 5:29 `(1, 0, 0)`: this is a `(int, int, int)`, and a `float3` is expected
+>>   fix (likely): write `float3(1, 0, 0)`: 5:29 `(1, 0, 0)` -> `float3(1, 0, 0)`
+>> type.mismatch 6:29 `[1, 0, 0]`: this is a `List<int>`, and a `float3` is expected
+>>   fix (likely): write `float3(1, 0, 0)`: 6:29 `[1, 0, 0]` -> `float3(1, 0, 0)`
+>> type.mismatch 7:15 `1px`: this is a `px`, and a `float` is expected
+>>   fix (likely): write `1.0`: 7:15 `1px` -> `1.0`
+>> type.mismatch 7:38 `10px`: this is a `px`, and a `float` is expected
+>>   fix (likely): write `10.0`: 7:38 `10px` -> `10.0`
+>> type.mismatch 8:36 `d`: this is a `px`, and a `float` is expected
+>>   fix (likely): divide by `1px`: 8:36 `d` -> `d / 1px`
+>> type.mismatch 9:35 `#ff0000`: this is a `Color`, and a `Material` is expected
+>>   fix (likely): make a material of it: 9:35 `#ff0000` -> `Material(#ff0000)`
+>> type.mismatch 10:44 `"red"`: this is a `string`, and a `Color` is expected
+>>   note: colors come from the theme, as in `color.accent` and `color.danger`, or are written out: `#cc2827`
+>> call.arguments 11:18 `)`: `sphere` also needs `radius: float`
+>>   scene3d.mos `radius`: declared here
+>> type.mismatch 11:27 `30`: this is an `int`, and a `deg` is expected
+>>   fix (likely): give it the unit `deg`: 11:29 `` -> `deg`
+>> type.unknown_implied 12:11 `cube`: `Shape` has nothing named `.cube`
+>>   note: some of what it has: `.cone`, `.capsule`, `.cylinder`, `.box`, `.disc`, `.heights`, `.land`, `.panel`, `.plane`, `.ring`, `.rod` and `.sphere`
+>> component.missing_property 13:5 `Mesh`: `Mesh` also needs `shape: Shape`
+>>   scene3d.mos `shape`: declared here
+>> component.missing_property 15:3 `Scene3D`: `Scene3D` also needs `label: Label`
+>>   scene3d.mos `label`: declared here
+>> component.root 15:3 `Scene3D { Mesh(.sphere(1)) }`: a component has one root view, and this is another one
+>>   4:3 `Scene3D(label: "Blocks", camera: Camera(turn: 30)) {…`: the first one is here
+>>   fix (likely): put it all into a `Column`: 4:3 `Scene3D(label: "Blocks", camera: Camera(turn: 30)) {…` -> `Column {\n    Scene3D(label: "Blocks", camera: Camera(turn: 30)) {\n      Mesh(.box(1, 1, 1), at: (1, 0, 0))\n      Mesh(.box(1, 1, 1), at: [1, 0, 0])\n      Mesh(.box(1px, 1, 1), at: float3(10px, 0, 0))\n      Mesh(.box(1, 1, 1), at: float3(d, 0, 0))\n      Mesh(.box(1, 1, 1), material: #ff0000)\n      Mesh(.box(1, 1, 1), material: Material("red"))\n      Mesh(.sphere(), turn: 30)\n      Mesh(.cube(1))\n      Mesh()\n    }\n    Scene3D { Mesh(.sphere(1)) }\n  }`
+
+## motions that things don't have
+import scene3d.{Mesh, Scene3D}
+component A {
+  property way: Transition
+  Scene3D(label: "Balls") {
+    Mesh(.sphere(1), enter: .slide_up, exit: .fade)
+    Mesh(.sphere(1), enter: Transition(offset_y: 10px, opacity: 0%), exit: .expand)
+    Mesh(.sphere(1), enter: Transition(collapse: true, scale: 0.5))
+    Mesh(.sphere(1), enter: way, exit: way.with(offset_x: 50%), shared: "a")
+    Mesh(.sphere(1), enter: Transition(rotate: 360deg, repeats: .forever))
+  }
+}
+>> space.argument 5:30 `slide_up`: a thing isn't moved by lengths of the window when it comes or goes
+>>   fix (likely): only let it appear: 5:30 `slide_up` -> `fade`
+>> space.argument 6:40 `offset_y: 10px`: a thing isn't moved by lengths of the window when it comes or goes
+>>   note: `opacity`, `scale` and `rotate` are for things too, and `animate` moves them when `at` changes
+>> space.argument 6:77 `expand`: a thing takes no room that others could be given
+>>   fix (likely): only let it appear: 6:77 `expand` -> `fade`
+>> space.argument 7:40 `collapse: true`: a thing takes no room that others could be given
+>>   note: `opacity`, `scale` and `rotate` are for things too, and `animate` moves them when `at` changes
+>> space.argument 8:49 `offset_x: 50%`: a thing isn't moved by lengths of the window when it comes or goes
+>>   note: `opacity`, `scale` and `rotate` are for things too, and `animate` moves them when `at` changes
+>> space.argument 8:65 `shared`: `Mesh` is a thing in space, which has no `shared`
+>>   note: `animate` moves a thing from where it was to where it is
