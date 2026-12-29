@@ -241,7 +241,7 @@ fn whole(found: &Declaration) -> String {
 /// The documentation of a definition. Parameters have theirs in that of their function, if at all.
 pub fn docs(analysis: &Analysis, id: DefinitionId) -> &str {
     let definition = analysis.definition(id);
-    let docs = match &definition.docs {
+    let docs = match definition.docs.as_deref() {
         Some(docs) => docs,
         None if analysis.project.is_std(definition.span.file) => above(analysis, definition.span),
         None => "",

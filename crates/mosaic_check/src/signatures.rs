@@ -13,7 +13,7 @@ use mosaic_syntax::ast::{self, Ident, ItemKind};
 use crate::checker::{Checker, ServiceMember};
 use crate::comps::second_member;
 use crate::comps::services::member_name;
-use crate::decl::{FuncInfo, OpaqueDeclId, Owner, ParamSig, Sig, TypeParams};
+use crate::decl::{AliasId, FuncInfo, OpaqueDeclId, Owner, ParamSig, Sig, TypeParams};
 use crate::index::{DefinitionKind, Meaning};
 use crate::shared::added;
 use crate::types::TypeScope;

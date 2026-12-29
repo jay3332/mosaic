@@ -12,6 +12,7 @@ use crate::library::EVERYTHING;
 use crate::project::Project;
 use crate::syms::sym;
 use crate::types::{TypeScope, Wanted};
+use crate::used::Used;
 
 /// What [`look`] looks at.
 #[derive(Clone, Copy, Debug, Default)]
