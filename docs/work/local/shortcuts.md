@@ -49,6 +49,7 @@ A constant `none` leaves nothing of this behind. Without such a handler, the sce
 - *An `IconButton` whose command has no icon* shows an empty one of the usual size. An `if` around the icon would cost every page with an icon button about 150 bytes.
 - *The fixes of `command.run` and `command.unheard`* are only proposed. A certain one must leave the program as it is (`tests/certain.rs`), and these give it keys.
 - *What was set since the last frame* counts for `disabled` and `inert`, also through a `when` of a style (`value_now` in `restyle.rs`), for clicks as well as keys. Before, such a rule only counted after the next frame.
+- *The number of the C interface* is 36 in `mosaic.h` and in `mosaic_rt/src/abi.rs`. Both have to say the same, or no native program starts.
 - *New messages*: `command.run`, `command.unheard`, `shortcut.twice`, `shortcut.browser`, and the problem `Shortcut` of the scene for two views with the same keys of which only the place in the tree says which one counts. That one compares the commands, which the interpreter tells the scene, and not their labels.
 
 ## Done
