@@ -140,6 +140,9 @@ trait Showing: Service {
 
     fn withdraw(&mut self, request: RequestId);
 
+    /// Says whether there is a service that shows them. None does it at a time.
+    fn look_for(&mut self, request: RequestId, queue: &mut VecDeque<Item>);
+
     /// What lets a window have the focus after a click.
     fn take_token(&mut self) -> Option<String>;
 
@@ -224,6 +227,24 @@ pub(crate) fn withdraw_notification(backend: &mut dyn Backend, request: RequestI
         notes.withdraw(request);
     }
 }
+
+/// There is nothing that shows one later, so this only tells whether the program can do it.
+pub(crate) fn plan_notification(
+    backend: &mut dyn Backend,
+    request: RequestId,
+    _: &str,
+    _: std::time::SystemTime,
+    _: Notification,
+) {
+    let common = backend.common();
+    let options = &common.options;
+    let notes = common
+        .notes
+        .get_or_insert_with(|| Box::new(Notes::new(options)));
+    notes.look_for(request, &mut common.queue);
+}
+
+pub(crate) fn withdraw_planned(_: &mut dyn Backend, _: &str) {}
 
 impl Common {
     /// `settings` is where to put what the user has set.

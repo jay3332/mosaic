@@ -14,12 +14,13 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mosaic_interp::platform::{
-    Answer, HttpFailure, HttpResponse, OperationId, Platform, Request, StorageProblem,
+    Answer, HttpFailure, HttpResponse, OperationId, Platform, Request, Scheduled, StorageProblem,
     decode_picture, picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
@@ -56,6 +57,7 @@ enum Found {
     Http(Result<Reply, HttpFailure>),
     File(Done),
     Agreed(bool),
+    Scheduled(Scheduled),
     /// Somebody else has changed a file.
     Changed,
     /// The file of a picture, or why there is none, and the run that asked for it.
@@ -165,6 +167,8 @@ pub struct System {
     files: Option<Sender<Job>>,
     watch: Watch<OperationId>,
     requests: HashMap<OperationId, UnderWay>,
+    /// Messages for later, each with whether it still is to be shown.
+    plans: HashMap<Str, Arc<AtomicBool>>,
     /// Those for which the screen stays on.
     awake: HashSet<OperationId>,
 }
@@ -262,6 +266,7 @@ impl System {
             files: None,
             watch: Watch::new(),
             requests: HashMap::new(),
+            plans: HashMap::new(),
             awake: HashSet::new(),
         }
     }
@@ -285,6 +290,33 @@ impl System {
                 wake();
             }
         });
+    }
+
+    /// Shows a message at a time, as long as the program runs. One that is on the screen can't be taken away again here.
+    fn plan(&mut self, id: OperationId, name: &Str, at: f64, title: &str, text: &str) {
+        self.withdraw(name);
+        // Nothing here shows messages on Windows: see `notify`.
+        if cfg!(windows) {
+            return self.on_thread(Some(id), || Found::Scheduled(Scheduled::Refused));
+        }
+        let is_wanted = Arc::new(AtomicBool::new(true));
+        self.plans.insert(name.clone(), is_wanted.clone());
+        let app = self.agent.split('/').next().unwrap_or("").to_owned();
+        let (title, text) = (title.to_owned(), text.to_owned());
+        thread::spawn(move || {
+            while is_wanted.load(Ordering::Relaxed) {
+                let now = UNIX_EPOCH.elapsed().unwrap_or_default();
+                let left = at - now.as_secs_f64() * 1000.0;
+                // Also for a time that is no number.
+                if left <= 0.0 || left.is_nan() {
+                    notify(&app, &title, &text);
+                    return;
+                }
+                // In steps, because it may be taken back, and because the computer may sleep.
+                thread::sleep(Duration::from_secs_f64(left.min(500.0) / 1000.0));
+            }
+        });
+        self.on_thread(Some(id), || Found::Scheduled(Scheduled::WhileRunning));
     }
 
     /// Does something with a file, after everything that was asked for before.
@@ -340,6 +372,15 @@ impl System {
                 file.map_err(|why| format!("{}: {why}", call.url)),
             )
         });
+    }
+}
+
+/// Another run of the program plans its own messages.
+impl Drop for System {
+    fn drop(&mut self) {
+        for plan in self.plans.values() {
+            plan.store(false, Ordering::Relaxed);
+        }
     }
 }
 
@@ -420,6 +461,12 @@ impl Platform for System {
                 let (title, text) = (title.to_string(), text.to_string());
                 self.on_thread(Some(id), move || Found::Agreed(notify(&app, &title, &text)));
             }
+            Request::Schedule {
+                title,
+                text,
+                at,
+                id: name,
+            } => self.plan(id, &name, at, &title, &text),
             request @ (Request::ReadInput
             | Request::ShowAtPrompt
             | Request::ChooseFiles { .. }
@@ -453,6 +500,7 @@ impl Platform for System {
                     Answer::Names(names.map(|names| names.iter().map(|n| Str::new(n)).collect()))
                 }
                 Found::Agreed(done) => Answer::Agreed(done),
+                Found::Scheduled(who) => Answer::Scheduled(who),
                 Found::Changed => Answer::Changed,
             };
             let Some(id) = id else { continue };
@@ -501,6 +549,12 @@ impl Platform for System {
 
     fn open_url(&mut self, url: &str) {
         self.desk.wish(Wish::Open(url.to_owned()));
+    }
+
+    fn withdraw(&mut self, id: &str) {
+        if let Some(plan) = self.plans.remove(id) {
+            plan.store(false, Ordering::Relaxed);
+        }
     }
 
     fn name(&self) -> &str {

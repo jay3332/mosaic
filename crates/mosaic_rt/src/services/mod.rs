@@ -7,6 +7,7 @@ pub(crate) mod clock;
 pub(crate) mod files;
 pub(crate) mod folder;
 pub(crate) mod http;
+pub(crate) mod later;
 pub(crate) mod storage;
 pub(crate) mod tell;
 #[cfg_attr(target_family = "wasm", allow(dead_code))] // Pages tell of changes themselves.
@@ -21,12 +22,11 @@ pub(crate) mod dl;
 
 use mosaic_abi::Address;
 
+use self::later::Planned;
 use crate::abi::{List, Op, TextRef};
 use crate::convert::strings;
 use crate::core::{borrow, give_list, give_new, keep};
 use crate::nodes::{Cx, Number};
-#[cfg(any(feature = "terminal", feature = "command-line", feature = "test-host"))]
-use crate::ops::Sharing;
 #[cfg(any(
     feature = "desktop",
     feature = "terminal",
@@ -36,6 +36,8 @@ use crate::ops::Sharing;
 ))]
 use crate::ops::finish;
 use crate::ops::{Answer, NotAwake, Ticket};
+#[cfg(any(feature = "terminal", feature = "command-line", feature = "test-host"))]
+use crate::ops::{Scheduled, Sharing};
 use crate::runtime::{Focus, Window, with};
 
 /// Something that only the front can do.
@@ -77,6 +79,10 @@ pub(crate) enum Wish {
         title: String,
         text: String,
     },
+    /// Shows a message at a time. Never for a terminal, where `later` does it.
+    Plan(Ticket, Planned),
+    /// Takes back what was planned with this name, or shown.
+    Withdraw(String),
     Share {
         ticket: Ticket,
         text: String,
@@ -124,8 +130,9 @@ pub(crate) fn refuse(wish: &Wish) {
         | Wish::Notify { ticket, .. } => {
             finish(*ticket, Answer::Done(false));
         }
+        Wish::Plan(ticket, _) => finish(*ticket, Answer::Scheduled(Scheduled::Refused)),
         Wish::Share { ticket, .. } => finish(*ticket, Answer::Shared(Sharing::Cancelled)),
-        Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) => {}
+        Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) | Wish::Withdraw(_) => {}
     }
 }
 
@@ -455,6 +462,52 @@ pub unsafe extern "C" fn mos_notifications_show(op: *mut Op, title: TextRef, tex
         title,
         text,
     });
+}
+
+/// `notifications.schedule`
+///
+/// # Safety
+/// All are strings of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_notifications_schedule(
+    op: *mut Op,
+    title: TextRef,
+    text: TextRef,
+    at: f64,
+    id: TextRef,
+) {
+    // SAFETY: the caller promises it.
+    let [title, text, id] = unsafe { [title, text, id].map(|s| borrow(s).to_owned()) };
+    let planned = Planned {
+        id,
+        at,
+        title,
+        text,
+    };
+    #[cfg(feature = "terminal")]
+    if crate::front::has_cells() {
+        return later::plan(with(|rt| rt.ops.add(op)), planned);
+    }
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_plan();
+    wish_for(op, |ticket| Wish::Plan(ticket, planned));
+}
+
+/// `notifications.withdraw`
+///
+/// # Safety
+/// It is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_notifications_withdraw(id: TextRef) {
+    // SAFETY: the caller promises it.
+    let id = unsafe { borrow(id) };
+    #[cfg(feature = "terminal")]
+    if crate::front::has_cells() {
+        return later::withdraw(id);
+    }
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_plan();
+    wish(Wish::Withdraw(id.to_owned()));
 }
 
 /// `share.send`

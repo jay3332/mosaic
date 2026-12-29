@@ -3,6 +3,8 @@
 #[cfg(feature = "embed")]
 mod library;
 
+use std::cell::Cell;
+
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Point, Scene};
 use mosaic_shell::{
@@ -13,8 +15,9 @@ use mosaic_shell::{
 use super::keys;
 use super::title::Title;
 use crate::abi::{self, c_text};
-use crate::ops::{self, Answer, Arrival, NotAwake, Sharing, Ticket, arrive, finish};
+use crate::ops::{self, Answer, Arrival, NotAwake, Scheduled, Sharing, Ticket, arrive, finish};
 use crate::runtime::{Main, at_work, with};
+use crate::services::later::{Planned, Plans};
 use crate::services::{self, Wish, files};
 use crate::turns::{self, Appearance, Turns};
 
@@ -28,6 +31,8 @@ enum Waiting {
     Save(Ticket, Vec<u8>),
     /// Whether somebody will see it.
     Notification(Ticket),
+    /// Who shows it at its time.
+    Plan(Ticket, Planned),
 }
 
 /// A window of the program.
@@ -57,6 +62,29 @@ static KEEPER: Main<Cell<Option<fn(&mut Shell, bool)>>> = Main::new(Cell::new(No
 pub(crate) fn may_keep_awake() {
     KEEPER.set(Some(Shell::keep_awake));
 }
+
+/// What shows messages at a time.
+struct Planner {
+    plan: fn(&mut Program, &mut Shell, Ticket, Planned),
+    withdraw: fn(&mut Program, &mut Shell, &str),
+    /// Shows those whose time has come, and says when to look again.
+    look: fn(&mut Program, &mut Shell) -> Option<f64>,
+}
+
+/// Only programs that can plan messages have the code.
+static PLANNER: Main<Cell<Option<&'static Planner>>> = Main::new(Cell::new(None));
+
+/// The program has `notifications.schedule`.
+pub(crate) fn may_plan() {
+    PLANNER.set(Some(&Planner {
+        plan: Program::plan,
+        withdraw: Program::withdraw,
+        look: Program::show_due,
+    }));
+}
+
+/// The latest time of a message, in ms since 1970, that every system can count to: more than a thousand years from now.
+const LATEST: f64 = 4e13;
 
 /// Longest wait for a window that is to fill the screen, or to end that, in ms. macOS takes a second for it, and a window manager may just not
 /// do it.
@@ -91,6 +119,8 @@ struct Program {
     filling: Vec<Filling>,
     /// The screen stays on.
     is_awake: bool,
+    /// Messages for later that the system doesn't show by itself.
+    plans: Plans<RequestId>,
     /// End after the first picture, to measure how long it takes.
     once: bool,
     /// Why there is no window.
@@ -259,10 +289,59 @@ impl Program {
                 cx.request_frame(view.window);
             }
         }
+        if let Some(planner) = PLANNER.get()
+            && let Some(at) = (planner.look)(self, cx)
+        {
+            later = Some(later.map_or(at, |other| other.min(at)));
+        }
         for wish in &self.filling {
             later = Some(later.map_or(wish.until, |at| at.min(wish.until)));
         }
         cx.wake_at(later);
+    }
+
+    fn plan(&mut self, cx: &mut Shell, ticket: Ticket, planned: Planned) {
+        self.withdraw(cx, &planned.id);
+        let ms = match planned.at.is_nan() {
+            true => 0.0,
+            false => planned.at.clamp(0.0, LATEST),
+        };
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs_f64(ms / 1000.0);
+        let notification = mosaic_shell::Notification {
+            title: planned.title.clone(),
+            text: planned.text.clone(),
+            ..mosaic_shell::Notification::default()
+        };
+        let request = cx.plan_notification(&planned.id, at, notification);
+        self.waiting
+            .push((request, 0, Waiting::Plan(ticket, planned)));
+    }
+
+    fn withdraw(&mut self, cx: &mut Shell, id: &str) {
+        // The system hasn't answered yet for this one.
+        let is_it = |what: &Waiting| matches!(what, Waiting::Plan(_, planned) if planned.id == id);
+        while let Some(at) = self.waiting.iter().position(|(.., what)| is_it(what)) {
+            if let (.., Waiting::Plan(ticket, _)) = self.waiting.swap_remove(at) {
+                finish(ticket, Answer::Scheduled(Scheduled::Refused));
+            }
+        }
+        if let Some(request) = self.plans.take_back(id) {
+            cx.withdraw_notification(request);
+        }
+        cx.withdraw_planned(id);
+    }
+
+    fn show_due(&mut self, cx: &mut Shell) -> Option<f64> {
+        let now = services::clock::since_1970();
+        while let Some(planned) = self.plans.take_due(now) {
+            let request = cx.show_notification(mosaic_shell::Notification {
+                title: planned.title,
+                text: planned.text,
+                ..mosaic_shell::Notification::default()
+            });
+            self.plans.was_shown(planned.id, request);
+        }
+        self.plans.wait(now).map(|ms| cx.now() + ms)
     }
 
     /// Answers the wishes for a full screen for which `answer` knows something.
@@ -404,6 +483,16 @@ impl Program {
                 self.waiting
                     .push((request, 0, Waiting::Notification(ticket)));
             }
+            Wish::Plan(ticket, planned) => {
+                if let Some(planner) = PLANNER.get() {
+                    (planner.plan)(self, cx, ticket, planned);
+                }
+            }
+            Wish::Withdraw(id) => {
+                if let Some(planner) = PLANNER.get() {
+                    (planner.withdraw)(self, cx, &id);
+                }
+            }
             Wish::Share {
                 ticket,
                 text,
@@ -459,18 +548,33 @@ impl Program {
                 }),
             },
             Waiting::Notification(ticket) => finish(ticket, Answer::Done(false)),
+            Waiting::Plan(ticket, _) => finish(ticket, Answer::Scheduled(Scheduled::Refused)),
         }
     }
 
     /// The first word about a notification answers the operation that has shown it.
-    fn notified(&mut self, request: RequestId, shown: bool) {
-        let at = self.waiting.iter().position(|(other, _, what)| {
-            *other == request && matches!(what, Waiting::Notification(_))
-        });
-        if let Some(at) = at
-            && let (.., Waiting::Notification(ticket)) = self.waiting.swap_remove(at)
-        {
-            finish(ticket, Answer::Done(shown));
+    fn notified(&mut self, request: RequestId, event: NotificationEvent) {
+        let is_it = |what: &Waiting| matches!(what, Waiting::Notification(_) | Waiting::Plan(..));
+        let mut waiting = self.waiting.iter();
+        let Some(at) = waiting.position(|(other, _, what)| *other == request && is_it(what)) else {
+            return;
+        };
+        match self.waiting.swap_remove(at).2 {
+            Waiting::Notification(ticket) => {
+                finish(ticket, Answer::Done(event != NotificationEvent::Refused));
+            }
+            Waiting::Plan(ticket, planned) => {
+                let who = match event {
+                    NotificationEvent::Planned => Scheduled::BySystem,
+                    NotificationEvent::Unplanned => {
+                        self.plans.add(planned);
+                        Scheduled::WhileRunning
+                    }
+                    _ => Scheduled::Refused,
+                };
+                finish(ticket, Answer::Scheduled(who));
+            }
+            _ => {}
         }
     }
 
@@ -808,7 +912,7 @@ impl App for Program {
                 {
                     cx.focus_window(view.window);
                 }
-                self.notified(request, event != NotificationEvent::Refused);
+                self.notified(request, event);
             }
             Notice::NotAwake(why) => {
                 self.is_awake = false;
@@ -955,6 +1059,7 @@ fn run_with(app: &'static abi::App, change: impl FnOnce(&mut Program)) -> Result
         waiting: Vec::new(),
         filling: Vec::new(),
         is_awake: false,
+        plans: Plans::new(),
         once: super::var("MOSAIC_ONCE").is_some(),
         failed: std::rc::Rc::clone(&failed),
     };

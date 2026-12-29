@@ -352,6 +352,23 @@ export service notifications {
   async intrinsic func ask() -> bool
   /// Asks for permission when that is needed. `false` when it wasn't given or the system has none.
   async intrinsic func show(title: Words, text: Words = "") -> bool
+  /// Shows a message at a time, such as for a reminder or an alarm, and says at once who will do it. Asks for permission when that is needed.
+  ///
+  /// `id` is a name of your own for the message. Another one with the same `id` takes its place, and `withdraw` takes it back. A time that has
+  /// passed means now.
+  /// ```
+  /// match await notifications.schedule("Tea", text: "It is ready", at: clock.now() + 3min, id: "tea") {
+  ///   case by_system => note = ""
+  ///   case while_running => note = "Leave this open, so that you hear of it."
+  ///   case refused => note = "No message can be shown here."
+  /// }
+  /// ```
+  /// The system may be some minutes late to save power, and Android forgets what was planned when the phone starts again. So a program for alarms
+  /// plans them again whenever it starts, with the same `id`s.
+  async intrinsic func schedule(title: Words, text: Words = "", at: Instant, id: string) -> Scheduled
+  /// Takes back what `schedule` has planned with this `id`, also before the program was started this time. If it has been shown already, it goes
+  /// away, where the system lets it. Without such a message it does nothing.
+  intrinsic func withdraw(id: string)
 }
 
 /// What became of something that was to be shared.
@@ -601,6 +618,16 @@ export service router {
 
 /// Goes on in a turn after this one, as soon as possible.
 async intrinsic func next_turn() needs {}
+
+/// Who shows a message at its time: see `notifications.schedule`.
+export enum Scheduled {
+  /// The system, also when the program has ended by then: on phones, on Windows, and for installed programs on macOS.
+  case by_system
+  /// The program, so only if it still runs then: on Linux, in browsers and in terminals.
+  case while_running
+  /// Nobody. The person hasn't allowed it, there is nothing for messages here, or another one has taken its place already.
+  case refused
+}
 
 /// Why the screen can't be kept on: see `window.keep_awake`.
 export enum NotAwake {

@@ -54,6 +54,16 @@ pub(crate) enum NotAwake {
     Refused,
 }
 
+/// Who shows a message at its time: the cases of the library's `Scheduled`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+#[allow(dead_code)] // Not every system has all of them.
+pub(crate) enum Scheduled {
+    BySystem,
+    WhileRunning,
+    Refused,
+}
+
 /// What a server answered.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Answered {
@@ -98,6 +108,7 @@ pub(crate) enum Answer {
     Done(bool),
     Shared(Sharing),
     NotAwake(NotAwake),
+    Scheduled(Scheduled),
     /// Text of the clipboard.
     Text(Option<String>),
     Http(Result<Answered, HttpProblem>),
@@ -529,6 +540,7 @@ pub(crate) fn finish(ticket: Ticket, answer: Answer) {
         Answer::Done(yes) => done(op, yes),
         Answer::Shared(how) => done(op, how as u8),
         Answer::NotAwake(why) => done(op, why as u8),
+        Answer::Scheduled(who) => done(op, who as u8),
         Answer::Changed => done(op, ()),
         Answer::Text(text) => {
             let text: TextRef = text.as_deref().map_or(ptr::null_mut(), give_new);

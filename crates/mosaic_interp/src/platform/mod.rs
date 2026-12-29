@@ -88,6 +88,11 @@ pub trait Platform: Any {
         let _ = url;
     }
 
+    /// Takes back the message that was planned with this `id`: [`Request::Schedule`].
+    fn withdraw(&mut self, id: &str) {
+        let _ = id;
+    }
+
     /// `web`, `macos`, `windows`, `linux`, `ios`, `android` or `terminal`.
     fn name(&self) -> &str;
 
@@ -253,6 +258,17 @@ pub enum Request {
         /// The rest.
         text: Str,
     },
+    /// Shows a message of the system at a time, in the place of the one with the same `id`. The answer is [`Answer::Scheduled`], and comes at once.
+    Schedule {
+        /// First line.
+        title: Str,
+        /// The rest.
+        text: Str,
+        /// When, in ms since 1970.
+        at: f64,
+        /// What [`Platform::withdraw`] knows it by.
+        id: Str,
+    },
     /// Hands something to another app. The answer is [`Answer::Shared`].
     Share {
         /// What.
@@ -299,10 +315,23 @@ pub enum Answer {
     Shared(Sharing),
     /// The screen doesn't stay on, or not any longer.
     NotAwake(NotAwake),
+    /// Who will show a message at its time.
+    Scheduled(Scheduled),
     /// Text, if there is some.
     Text(Option<Str>),
     /// What a foreign function gave, as for [`Platform::foreign`].
     Foreign(Result<Value, Trap>),
+}
+
+/// Who shows a message at its time, in the order of the cases of the library's `Scheduled`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Scheduled {
+    /// The system, also when the program has ended.
+    BySystem,
+    /// The program, if it still runs.
+    WhileRunning,
+    /// Nobody.
+    Refused,
 }
 
 /// Why the screen can't be kept on, in the order of the cases of the library's `NotAwake`.

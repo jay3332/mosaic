@@ -83,6 +83,14 @@ export async function start(canvas, source) {
       return 1;
     }
   };
+  // Messages at a time, by their names.
+  const plans = new Map();
+  const withdraw = (id) => {
+    const plan = plans.get(id);
+    clearTimeout(plan?.timer);
+    plan?.shown?.close();
+    plans.delete(id);
+  };
   // The number of the last wish to keep the screen on or not, and what the browser gives for it.
   let awake = 0;
   let lock = null;
@@ -211,6 +219,30 @@ export async function start(canvas, source) {
         wasm.mos_page_done(request, false); // Phones only allow it in a service worker.
       }
     },
+    plan_message: async (request, at, parts, length) => {
+      const [id, title, body] = words(parts, length);
+      withdraw(id);
+      const plan = {};
+      plans.set(id, plan);
+      // Chrome on phones only shows messages of a service worker, and says so when it is too late.
+      const may = (await mayNotify()) && !/Android.*Chrome/.test(navigator.userAgent);
+      const isThis = plans.get(id) === plan;
+      const look = () => {
+        const left = at - Date.now();
+        // Browsers have no longer timers than 24 days, and a computer may sleep.
+        if (left > 0) return (plan.timer = setTimeout(look, Math.min(left, 60000)));
+        try {
+          plan.shown = new Notification(title, { body, tag: id });
+        } catch {
+          return false;
+        }
+        return true;
+      };
+      const isPlanned = isThis && may && !!look();
+      if (isThis && !isPlanned) plans.delete(id);
+      wasm.mos_page_done(request, isPlanned);
+    },
+    withdraw_message: (at, length) => withdraw(words(at, length)[0]),
     share: async (request, at, length) => {
       const [title, message, url] = words(at, length);
       let how = navigator.share ? 0 : 1;

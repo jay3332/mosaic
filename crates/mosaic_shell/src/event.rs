@@ -325,6 +325,12 @@ pub enum NotificationEvent {
     Action(usize),
     /// The user put it away, or its time was over. Not every system tells: a Flatpak doesn't hear of it.
     Closed,
+    /// The system will show it at its time, also when the program has ended: [`Shell::plan_notification`](crate::Shell::plan_notification). Nothing more
+    /// comes for its number.
+    Planned,
+    /// The system shows none at a time, but the program can do it itself with [`Shell::show_notification`](crate::Shell::show_notification) when the
+    /// time has come. Nothing was planned.
+    Unplanned,
 }
 
 /// Connects a request to its answer.

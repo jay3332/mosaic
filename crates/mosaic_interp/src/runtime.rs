@@ -51,7 +51,7 @@ use crate::drawing::Images;
 use crate::exec::TICKS;
 use crate::instance::{Level, Scope};
 use crate::plan::{Plans, ProvidePlan};
-use crate::platform::Platform;
+use crate::platform::{OperationId, Platform};
 use crate::stack::Stack;
 use crate::task::Task;
 use crate::views::NodeView;

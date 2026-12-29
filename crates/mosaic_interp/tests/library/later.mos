@@ -1,0 +1,72 @@
+// Messages at a time: `notifications.schedule` and `withdraw`.
+
+import std.app.{Scheduled}
+
+component Tea {
+  consume clock, notifications
+  state note = ""
+  Column {
+    Button(on click {
+      note = match await notifications.schedule("Tea", text: "It is ready", at: clock.now() + 3min, id: "tea") {
+        case by_system => "The system tells you."
+        case while_running => "Leave this open."
+        case refused => "No message can be shown here."
+      }
+    }) { "Start" }
+    Button(on click => notifications.withdraw("tea")) { "Stop" }
+    Text(note)
+  }
+}
+
+test "it is shown at its time" {
+  let clock = TestClock()
+  let notifications = TestNotifications(until: clock.until)
+  let view = render Tea() with { clock, notifications }
+  view.find(.button, "Start").click()
+  expect view.text.contains("Leave this open.")
+  expect notifications.scheduled.map(m => m.id) == ["tea"] && notifications.shown.is_empty
+  clock.advance(2min)
+  // The next one takes its place.
+  view.find(.button, "Start").click()
+  clock.advance(2min)
+  expect notifications.shown.is_empty && notifications.scheduled.count == 1
+  clock.advance(1min)
+  expect notifications.shown == ["Tea: It is ready"] && notifications.scheduled.is_empty
+}
+
+test "it is taken back" {
+  let clock = TestClock()
+  let notifications = TestNotifications(until: clock.until)
+  let view = render Tea() with { clock, notifications }
+  view.find(.button, "Start").click()
+  view.find(.button, "Stop").click()
+  clock.advance(1h)
+  expect notifications.shown.is_empty && notifications.scheduled.is_empty
+}
+
+test "in the order of their times" {
+  let clock = TestClock()
+  let messages = TestNotifications(until: clock.until)
+  for (id, after) in [("c", 3min), ("a", 1min), ("b", 1min)] {
+    let who = await messages.schedule(id, at: clock.now() + after, id: id)
+    expect who == .while_running
+  }
+  expect messages.scheduled.map(m => m.text) == ["a", "b", "c"]
+  clock.advance(90s)
+  expect messages.shown == ["a", "b"]
+  clock.advance(90s)
+  expect messages.shown == ["a", "b", "c"]
+}
+
+test "nobody allows it" {
+  let view = render Tea() with { notifications: TestNotifications(allowed: false) }
+  view.find(.button, "Start").click()
+  expect view.text.contains("No message can be shown here.")
+}
+
+test "nor in a test that says nothing about it" {
+  let view = render Tea()
+  view.find(.button, "Start").click()
+  expect view.text.contains("No message can be shown here.")
+  view.find(.button, "Stop").click()
+}

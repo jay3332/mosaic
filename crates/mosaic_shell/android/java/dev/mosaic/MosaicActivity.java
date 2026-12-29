@@ -557,6 +557,20 @@ public class MosaicActivity extends Activity
         notes.show(number, title, text, actions);
     }
 
+    void planNotification(int number, String name, long time, String title, String text) {
+        if (notes == null) {
+            notes = new Notes(this);
+        }
+        notes.plan(number, name, time, title, text);
+    }
+
+    void withdrawPlanned(String name) {
+        if (notes == null) {
+            notes = new Notes(this);
+        }
+        notes.withdrawPlanned(name);
+    }
+
     void withdrawNotification(int number) {
         if (notes != null) {
             notes.withdraw(number);

@@ -93,7 +93,12 @@ pub(super) const TABLE: &Table = &[
         "notifications.ask",
         Later(|_, _| wait(Request::AskToNotify, agreed)),
     ),
+    ("notifications.schedule", Later(schedule)),
     ("notifications.show", Later(notify)),
+    (
+        "notifications.withdraw",
+        act!(|cx, a| cx.platform().withdraw(a[0].as_str())),
+    ),
     ("next_turn", Later(|_, _| Ok(Wait::Done(Value::Void)))),
     (
         "random.float",
@@ -374,6 +379,21 @@ fn choose(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
 fn notify(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
     let [title, text] = [0, 1].map(|i| args[i].as_str().clone());
     wait(Request::Notify { title, text }, agreed)
+}
+
+fn schedule(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
+    let [title, text, id] = [0, 1, 3].map(|i| args[i].as_str().clone());
+    let at = args[2].as_struct()[0].as_float();
+    let request = Request::Schedule {
+        title,
+        text,
+        at,
+        id,
+    };
+    wait(request, |_, answer| match answer {
+        Answer::Scheduled(who) => Ok(Value::case(who as u32, [])),
+        other => wrong(&other),
+    })
 }
 
 fn share(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {

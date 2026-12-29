@@ -1606,6 +1606,11 @@ fn screens_that_stay_on() {
 }
 
 #[test]
+fn messages_at_a_time() {
+    check("later.mos", include_str!("library/later.mos"), "");
+}
+
+#[test]
 fn keys_that_are_let_go() {
     check("key_up.mos", include_str!("library/key_up.mos"), "");
 }

@@ -290,17 +290,62 @@ export service TestClipboard for clipboard {
 ///   expect view.text.contains("No message could be shown")
 /// }
 /// ```
+///
+/// What is planned stays in `scheduled`, unless there is a clock that lets its time come:
+///
+/// ```mosaic
+/// test "tells when the tea is ready" {
+///   let clock = TestClock()
+///   let notifications = TestNotifications(until: clock.until)
+///   let view = render Tea() with { clock, notifications }
+///   view.find(.button, "Start").click()
+///   expect notifications.scheduled.map(m => m.id) == ["tea"]
+///   clock.advance(3min)
+///   expect notifications.shown == ["Tea: It is ready"]
+/// }
+/// ```
 export service TestNotifications for notifications {
   /// What the person answers when the program asks.
   property allowed: bool = true
+  /// Waits for a moment, as `clock.until` of a `TestClock` does.
+  property until: (async (Instant) -> void)? = none
   /// What was shown: titles, with their texts after a `: `.
   state shown: List<string> = []
+  /// What is planned and hasn't been shown yet, the next one first.
+  state scheduled: List<PlannedMessage> = []
+  watch scheduled {
+    if let until = until, let next = scheduled.first {
+      await until(next.at)
+      // This comes first, because a change of the list ends this and begins it anew.
+      shown.push(next.text)
+      scheduled = scheduled.filter(m => m.id != next.id)
+    }
+  }
 
   async func ask() -> bool = allowed
   async func show(title: Words, text: Words = "") -> bool {
     if allowed {
-      shown.push(if text == "" { title } else { "$title: $text" })
+      shown.push(as_line(title, text))
     }
     return allowed
   }
+  async func schedule(title: Words, text: Words = "", at: Instant, id: string) -> Scheduled {
+    if !allowed { return .refused }
+    let others = scheduled.filter(m => m.id != id)
+    scheduled = others.concat([PlannedMessage(id: id, at: at, text: as_line(title, text))]).sorted(by: m => m.at.ms)
+    return .while_running
+  }
+  func withdraw(id: string) { scheduled = scheduled.filter(m => m.id != id) }
 }
+
+/// A message that `TestNotifications` shows later.
+export struct PlannedMessage {
+  /// Its name.
+  id: string
+  /// When it is shown.
+  at: Instant
+  /// The title, with the text after a `: `.
+  text: string
+}
+
+func as_line(title: string, text: string) -> string = if text == "" { title } else { "$title: $text" }

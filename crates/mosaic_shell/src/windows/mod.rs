@@ -439,6 +439,20 @@ pub(crate) fn withdraw_notification(_: &mut dyn Backend, request: RequestId) {
     notes::withdraw(request);
 }
 
+pub(crate) fn plan_notification(
+    _: &mut dyn Backend,
+    request: RequestId,
+    name: &str,
+    at: std::time::SystemTime,
+    notification: Notification,
+) {
+    notes::plan(request, name, at, notification);
+}
+
+pub(crate) fn withdraw_planned(_: &mut dyn Backend, name: &str) {
+    notes::withdraw_planned(name);
+}
+
 pub(crate) fn offer_clipboard(_: &mut dyn Backend, offers: Vec<Offer>) {
     order(Order::Offer(offers));
 }

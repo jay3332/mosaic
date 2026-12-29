@@ -22,7 +22,7 @@
 //!   where `later:500:png=64x48` makes one when it is wanted and takes 500 ms for it, `forms` for those that are there, `read png` for one of them,
 //!   `title text`, `write text` into the text field, `choose title` for a dialog,
 //!   `limits 300x200 400x300`, `notify title|text|button|button` for a notification, `renotify 3 title|text` for another one in the place of
-//!   number 3, `withdraw 3`, `awake on` and `awake off` for the screen, or one of the letters below. `\0` stands for a zero byte. On macOS `play sleep`, `play wake` and `play logout` do what
+//!   number 3, `withdraw 3`, `plan name 2000 title|text` and `unplan name` for one in 2000 ms, `awake on` and `awake off` for the screen, or one of the letters below. `\0` stands for a zero byte. On macOS `play sleep`, `play wake` and `play logout` do what
 //!   the system does. On phones these lines are addresses: `mosaic:tell/notify+title%7Ctext%0Awithdraw+1`.
 //! - `PROBE_LOG=file`: write the log there, too.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
@@ -478,6 +478,16 @@ impl Probe {
             "awake" => cx.keep_awake(rest == "on"),
             #[cfg(target_os = "macos")]
             "play" => play(rest),
+            // `plan name 2000 title|text`, in so many ms.
+            "plan" => {
+                let mut parts = text.splitn(3, ' ');
+                let (name, ms) = (parts.next().unwrap(), parts.next().unwrap());
+                let at = std::time::SystemTime::now()
+                    + std::time::Duration::from_millis(ms.parse().unwrap());
+                let new = notification(parts.next().unwrap_or_default());
+                log!("plan {:?}", cx.plan_notification(name, at, new));
+            }
+            "unplan" => cx.withdraw_planned(rest),
             "withdraw" => cx.withdraw_notification(RequestId(rest.parse().unwrap())),
             // Many of them at once.
             "titles" => {

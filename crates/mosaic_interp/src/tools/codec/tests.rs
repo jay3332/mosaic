@@ -143,6 +143,8 @@ fn answers_can_be_read_again() {
         Answer::Files(vec![(text("a"), text("b"), vec![1])]),
         Answer::Agreed(true),
         Answer::Shared(Sharing::Copied),
+        Answer::NotAwake(NotAwake::Refused),
+        Answer::Scheduled(Scheduled::WhileRunning),
         Answer::Changed,
         Answer::Text(None),
         Answer::Text(Some(text("a"))),

@@ -18,9 +18,10 @@ use mosaic_scene::{Input, Size};
 
 use super::surface::Surface;
 use super::var;
-use crate::ops::{self, Answer, Sharing};
+use crate::ops::{self, Answer, Scheduled, Sharing};
 use crate::runtime::{at_work, with};
 use crate::services::clock::Fake;
+use crate::services::later::Planned;
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance};
 
@@ -324,6 +325,14 @@ impl Headless {
                     done(format!("notification: {title}: {text}"));
                     answer(ticket, Answer::Done(true));
                 }
+                Wish::Plan(ticket, planned) => {
+                    let Planned {
+                        id, title, text, ..
+                    } = planned;
+                    done(format!("plans the notification {id}: {title}: {text}"));
+                    answer(ticket, Answer::Scheduled(Scheduled::WhileRunning));
+                }
+                Wish::Withdraw(id) => done(format!("takes back the notification {id}")),
                 Wish::Share {
                     ticket,
                     text,

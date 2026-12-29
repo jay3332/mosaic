@@ -572,6 +572,26 @@ test('notifications: without permission, or where the system has none', async ()
   let shown;
   globalThis.Notification = class { static requestPermission() { return Promise.resolve('granted') } constructor(...x) { shown = x } }, same([await result(() => m.showNotice('a', 'b')), shown], [true, ['a', { body: 'b' }]]), globalThis.Notification = real;
 });
+test('notifications at a time', async () => {
+  const real = globalThis.Notification;
+  let log = [], may = 'granted';
+  const taken = () => log.splice(0);
+  globalThis.Notification = class {
+    static requestPermission() { return Promise.resolve(may) }
+    constructor(title, { body, tag }) { this.title = title, log.push([title, body, tag]) }
+    close() { log.push('closes ' + this.title) }
+  };
+  const plan = (title, after, id) => result(() => m.planNotice(title, 'text', Date.now() + after, id));
+  // One whose time has passed is there at once.
+  same([await plan('a', -5, 'x'), taken()], [1, [['a', 'text', 'x']]]);
+  same([await plan('b', 30, 'x'), taken()], [1, ['closes a']]), await until(() => log.length), same(taken(), [['b', 'text', 'x']]);
+  // Another one takes its place, and one is taken back.
+  await plan('c', 30, 'y'), await plan('d', 60, 'y'), await plan('e', 30, 'z'), m.withdrawNotice('z'), m.withdrawNotice('nobody');
+  await until(() => log.length), await pause(40), same(taken(), [['d', 'text', 'y']]);
+  m.withdrawNotice('y'), m.withdrawNotice('y'), same(taken(), ['closes d']);
+  may = 'denied', same([await plan('f', -5, 'f'), taken()], [2, []]);
+  globalThis.Notification = undefined, same(await plan('g', -5, 'g'), 2), globalThis.Notification = real;
+});
 
 test('a first screen in the HTML is used, and goes on from there', () => {
   // The same program makes the HTML and adopts it.

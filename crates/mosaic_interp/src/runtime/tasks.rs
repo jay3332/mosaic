@@ -12,7 +12,7 @@ use crate::code::Chunk;
 use crate::context::{Cx, Outside};
 use crate::instance::{Flags, Outdated, Scope};
 use crate::intrinsics::Wait;
-use crate::platform::{Answer, OperationId};
+use crate::platform::{Answer, OperationId, Request};
 use crate::stack::Saved;
 use crate::task::{Body, First, Pending, State, Task, Told};
 use crate::value::{identical_in, unchanged};

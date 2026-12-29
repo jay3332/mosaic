@@ -382,6 +382,11 @@ impl<'p> Gen<'p> {
                 let args = vec![next(), next()];
                 self.call("zoneOffset", args, at)
             }
+            "notifications.schedule" => {
+                let (title, text, moment, id) = (next(), next(), next(), next());
+                let moment = self.part(moment, types[2], 0);
+                self.call("planNotice", vec![title, text, moment, id], at)
+            }
             "files.save_as" => {
                 let args = vec![next(), next()];
                 let saved = self.call("saveFile", args, at);
@@ -544,7 +549,8 @@ fn in_test(name: &str) -> Option<&'static str> {
         "files.list" => "testList",
         "files.choose" => "testChoose",
         "files.save_as" | "notifications.ask" | "notifications.show" => "testRefuse",
-        "share.send" => "testShare",
+        "share.send" | "notifications.schedule" => "testShare",
+        "notifications.withdraw" => "idle",
         "files.changed" | "storage.changed" | "window.keep_awake" => "testNever",
         "next_turn" => "testNextTurn",
         "window.announce" => "testSay",
@@ -635,6 +641,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "files.choose" => "openFiles",
         "notifications.ask" => "askToNotify",
         "notifications.show" => "showNotice",
+        "notifications.withdraw" => "withdrawNotice",
         "share.send" => "shareWith",
         "clipboard.read_text" => "readClipboard",
         "clipboard.write_text" => "writeClipboard",

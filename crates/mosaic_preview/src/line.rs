@@ -442,6 +442,10 @@ impl Platform for AtPrompt {
         self.system.open_url(url);
     }
 
+    fn withdraw(&mut self, id: &str) {
+        self.system.withdraw(id);
+    }
+
     fn name(&self) -> &str {
         self.system.name()
     }

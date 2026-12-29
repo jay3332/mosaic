@@ -192,6 +192,10 @@ impl Platform for Recorder {
         self.inner.open_url(url);
     }
 
+    fn withdraw(&mut self, id: &str) {
+        self.inner.withdraw(id);
+    }
+
     fn name(&self) -> &str {
         &self.name
     }

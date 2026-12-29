@@ -35,7 +35,7 @@ use mosaic_text::unicode::{Graphemes, Props};
 use crate::abi::{App, Frame, slice};
 use crate::core::{mos_begun, mos_end, mos_mounted, mos_settle, turn};
 use crate::host::Program;
-use crate::ops::{self, Answer, Arrival, Sharing, Ticket};
+use crate::ops::{self, Answer, Arrival, Scheduled, Sharing, Ticket};
 use crate::runtime::{Main, at_work, with};
 use crate::services::{self, Wish};
 use crate::turns;
@@ -385,7 +385,8 @@ fn give_answer() -> bool {
 fn answer_wishes() {
     for wish in services::wishes() {
         let (ticket, answer) = match wish {
-            Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) => continue,
+            Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) | Wish::Withdraw(_) => continue,
+            Wish::Plan(ticket, _) => (ticket, Answer::Scheduled(Scheduled::Refused)),
             Wish::FullScreen { ticket, window, on } => {
                 state(|state| state.filling.push((ticket, window, on)));
                 (ticket, Answer::Done(true))

@@ -102,6 +102,7 @@ const LIBRARY: &[&str] = &[
     "Paint",
     "Path",
     "PathCommand",
+    "PlannedMessage",
     "Point",
     "Pointer",
     "PointerButton",

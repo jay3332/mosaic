@@ -923,6 +923,8 @@ void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types)
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data) { printf("  saves %.*s: %u bytes\n", FAKE_TEXT(name), data->head.count), later(op, YES, NULL, NULL); }
 void mos_notifications_ask(mos_op *op) { printf("  may it show notifications?\n"), later(op, YES, NULL, NULL); }
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text) { printf("  notification: %.*s: %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text)), later(op, YES, NULL, NULL); }
+void mos_notifications_schedule(mos_op *op, mos_str title, mos_str text, double at, mos_str id) { printf("  plans %.*s for %g: %.*s: %.*s\n", FAKE_TEXT(id), at, FAKE_TEXT(title), FAKE_TEXT(text)), later(op, SHARED, NULL, NULL); }
+void mos_notifications_withdraw(mos_str id) { printf("  takes back %.*s\n", FAKE_TEXT(id)); }
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url) { printf("  shares %.*s %.*s %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(url)), later(op, SHARED, NULL, NULL); }
 
 // Unicode: enough for the texts that tests use. The library has the whole tables.

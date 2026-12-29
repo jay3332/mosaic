@@ -33,6 +33,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("cli.put", "mos_cli_put", ACTS),
     ("clock.now", "mos_clock_now", SEES),
     ("focus.clear", "mos_focus_clear", ACTS),
+    ("notifications.withdraw", "mos_notifications_withdraw", ACTS),
     ("random.float", "mos_random_float", ACTS),
     ("storage.get", "mos_storage_get", SEES),
     ("storage.remove", "mos_storage_remove", ACTS),
@@ -68,6 +69,11 @@ const LATER: &[(&str, &str, &str)] = &[
     ("http.send", "mos_http_send", "mos_http_result"),
     ("next_turn", "mos_next_turn", "uint8_t"),
     ("notifications.ask", "mos_notifications_ask", "bool"),
+    (
+        "notifications.schedule",
+        "mos_notifications_schedule",
+        "uint8_t",
+    ),
     ("notifications.show", "mos_notifications_show", "bool"),
     ("share.send", "mos_share_send", "uint8_t"),
     ("storage.changed", "mos_storage_changed", "uint8_t"),
@@ -381,18 +387,22 @@ impl<'p> Fun<'_, 'p> {
             }
             // The number of the time zone only says when to ask again.
             "zone_offset" => {
-                let at = &vals[0];
-                let ms = if at.is_place {
-                    at.member("ms")
-                } else {
-                    format!("({}).ms", at.text)
-                };
+                let ms = self.ms_of(&vals[0]);
                 Val::one(format!("{function}({ms})"), fx)
             }
             _ => {
                 let texts: Vec<&str> = vals.iter().map(|v| v.text.as_str()).collect();
                 self.called(format!("{function}({})", texts.join(", ")), e.ty, fx)
             }
+        }
+    }
+
+    /// The number in an `Instant`.
+    fn ms_of(&self, at: &Val) -> String {
+        if at.is_place {
+            at.member("ms")
+        } else {
+            format!("({}).ms", at.text)
         }
     }
 
@@ -587,6 +597,8 @@ impl<'p> Fun<'_, 'p> {
             fx = val.fx.and(fx);
             let text = self.passed(val, arg.ty);
             texts.push(match self.cx.layouts.get(arg.ty).repr {
+                // A moment.
+                Repr::Struct(_) if name == "notifications.schedule" => self.ms_of(val),
                 Repr::Struct(_) => format!("(const mos_request *){text}"),
                 _ => text,
             });

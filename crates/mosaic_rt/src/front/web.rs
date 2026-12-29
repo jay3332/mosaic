@@ -15,7 +15,8 @@ use mosaic_scene::{
 use super::surface::Surface;
 use crate::abi::{self, Op};
 use crate::ops::{
-    self, Answer, Answered, Arrival, HttpProblem, NotAwake, Sharing, Ticket, arrive, finish,
+    self, Answer, Answered, Arrival, HttpProblem, NotAwake, Scheduled, Sharing, Ticket, arrive,
+    finish,
 };
 use crate::runtime::{Main, at_work, with};
 use crate::services::http::{Call, Reply};
@@ -71,6 +72,9 @@ unsafe extern "C" {
         text: *const u8,
         length: usize,
     );
+    /// Name, title and text, with a 0 behind each.
+    fn plan_message(request: u32, at: f64, parts: *const u8, length: usize);
+    fn withdraw_message(id: *const u8, length: usize);
     /// All parts with a 0 behind each.
     fn share(request: u32, parts: *const u8, length: usize);
     fn choose(request: u32, types: *const u8, length: usize, many: bool);
@@ -116,6 +120,7 @@ enum Waiting {
     Files(Ticket),
     Done(Ticket),
     Shared(Ticket),
+    Planned(Ticket),
     Changed(Ticket),
     Http(Ticket),
 }
@@ -392,6 +397,21 @@ fn fulfill(wish: Wish) {
                 text.as_ptr(),
                 text.len()
             ));
+        }
+        Wish::Plan(ticket, planned) => {
+            let parts = [&planned.id, &planned.title, &planned.text];
+            let parts = words(parts.map(String::as_str));
+            let request = wait_for(Waiting::Planned(ticket));
+            page!(plan_message(
+                request,
+                planned.at,
+                parts.as_ptr(),
+                parts.len()
+            ));
+        }
+        Wish::Withdraw(id) => {
+            let id = words([&*id]);
+            page!(withdraw_message(id.as_ptr(), id.len()));
         }
         Wish::Share {
             ticket,
@@ -772,6 +792,14 @@ extern "C" fn mos_page_done(request: u32, yes: bool) {
         match answered(request) {
             Some(Waiting::Done(ticket)) => finish(ticket, Answer::Done(yes)),
             Some(Waiting::Changed(ticket)) => finish(ticket, Answer::Changed),
+            Some(Waiting::Planned(ticket)) => {
+                let who = if yes {
+                    Scheduled::WhileRunning
+                } else {
+                    Scheduled::Refused
+                };
+                finish(ticket, Answer::Scheduled(who));
+            }
             _ => {}
         }
         true
