@@ -216,10 +216,12 @@ fn gives(name: &str) -> Option<Gives> {
         | "files.remove"
         | "files.write"
         | "files.write_bytes"
-        | "http.send"
+        | "http.exchange"
         | "json.decode"
         | "storage.get"
-        | "string.from_bytes" => Gives::Any,
+        | "string.from_bytes"
+        | "wire.open"
+        | "wire.receive" => Gives::Any,
         _ => return None,
     })
 }
@@ -704,6 +706,9 @@ impl Visitor for Look<'_> {
             | NodeKind::Icon
             | NodeKind::Layer
             | NodeKind::Canvas
+            | NodeKind::SceneView
+            | NodeKind::Group
+            | NodeKind::Mesh
             | NodeKind::Custom => {}
         }
         walk_node(self, block, node);
@@ -799,9 +804,11 @@ mod tests {
         "Instant",
         "List",
         "Map",
+        "NotAwake",
         "Ratio",
         "Rect",
         "Result",
+        "Scheduled",
         "Set",
         "ShareResult",
         "Size",

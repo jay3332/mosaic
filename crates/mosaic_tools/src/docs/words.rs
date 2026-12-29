@@ -32,6 +32,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("Calendar", "date datepicker month"),
     ("Callout", "alert banner notice information warning"),
+    ("Camera", "perspective orbit orbitcontrols viewpoint"),
     ("Canvas", "paint graphics context"),
     ("Card", "panel tile surface container"),
     ("Carousel", "slider slideshow swiper gallery pager pageview"),
@@ -93,6 +94,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("DropZone", "upload file drag drop"),
     ("Duration", "seconds milliseconds interval"),
     ("EmptyState", "placeholder blank nothing results"),
+    ("Environment", "skybox hdri lighting"),
     ("Equatable", "compare equal equality"),
     (
         "ErrorNote",
@@ -111,6 +113,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("Grid.rows", "gridtemplaterows"),
     ("Grip", "drag handle reorder sortable move row"),
+    ("Group", "object3d entity"),
     ("Heading", "title h1 h2 header headline"),
     ("Icon", "svg symbol glyph"),
     ("IconButton", "toolbar"),
@@ -140,8 +143,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Locale", "i18n l10n localization internationalization"),
     ("Map", "dictionary hash object table"),
     ("Markdown", "commonmark md richtext formatted chat html"),
+    ("Material", "meshstandardmaterial pbr shiny glossy"),
     ("Menu", "dropdown context right click actions"),
     ("MenuButton", "dropdown kebab more"),
+    ("Mesh", "cube ball geometry boxgeometry solid"),
     ("Motion", "animation easing curve"),
     ("Motions", "animation transition property"),
     ("NavItem", "sidebar menu link navigation"),
@@ -167,6 +172,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Ratio", "percent percentage fraction share"),
     ("Regex", "regexp regular expression pattern"),
     (
+        "Rest",
+        "unknown extra keep preserve passthrough flatten extensiondata additionalproperties catchall",
+    ),
+    (
         "Result",
         "error failure try success catch errorboundary throw throws exception raise boundary",
     ),
@@ -184,6 +193,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "arrangement justifycontent mainaxisalignment",
     ),
     ("RowList", "listbox items listview selectable multiselect"),
+    ("Scene3D", "3d threejs webgl scenekit realitykit"),
     ("Scroll", "scrollable scrollview overflow infinite"),
     ("SearchField", "search input filter"),
     ("Segments", "segmented control toggle button group"),
@@ -200,8 +210,12 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("Skeleton", "loading placeholder shimmer"),
     ("Slider", "range track volume"),
+    ("Socket", "websocket realtime chat"),
     ("Spacer", "gap push flexible space"),
-    ("Span", "rich inline highlight colored"),
+    (
+        "Span",
+        "rich inline highlight colored mark marked background",
+    ),
     ("Sparkline", "mini chart trend graph"),
     (
         "Spinner",
@@ -253,6 +267,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("View.background", "backgroundcolor"),
     ("View.clip", "overflow hidden"),
     ("View.column_span", "gridcolumn colspan"),
+    (
+        "View.disabled",
+        "disable button enabled deactivate inactive",
+    ),
     (
         "View.enter",
         "animation keyframes animatepresence animatedvisibility animatedswitcher transitiongroup",
@@ -404,6 +422,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("none", "null nil undefined"),
     ("notifications", "push alert"),
     (
+        "notifications.schedule",
+        "plan later reminder remind alarm timed local notification alarmmanager",
+    ),
+    (
         "on",
         "click handler onchange onclick onpressed ontap ontapgesture von",
     ),
@@ -477,5 +499,17 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "window",
         "background foreground lifecycle minimized pagevisibility suspend visibility",
     ),
+    (
+        "window.announce",
+        "screen reader say speak aria arialive live region accessibility announcement voiceover talkback",
+    ),
+    (
+        "window.keep_awake",
+        "wake lock wakelock screen on sleep dim idle keep screen on",
+    ),
     ("window.open_url", "tab browser external link"),
+    (
+        "window.set_full_screen",
+        "fullscreen requestfullscreen immersive kiosk",
+    ),
 ];

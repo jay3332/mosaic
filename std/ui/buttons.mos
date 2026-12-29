@@ -6,7 +6,12 @@
 /// `Button(use Primary, href: "/pricing") { "See the prices" }`
 export component Button {
   /// What it says, usually one or two words that begin with a verb.
-  property children: View
+  property children: View = command?.title ?? ""
+  /// What it does, with the keys of the command as well. Its title stands in the button if nothing else does, and the button is `disabled`
+  /// while the command is. Then nobody has to handle `click`.
+  ///
+  /// `Button(command: save, use Primary)`
+  property command: Command? = none
   /// Before the words.
   property icon: IconData? = none
   /// After the words, such as an arrow for what leads on.
@@ -37,6 +42,12 @@ export component Button {
   computed side = min(room, 64px)
 
   Row(
+    // While it is busy, its keys do nothing, and nobody else gets them.
+    command: if let c = command {
+      c.with(run: () => if !busy { c.run() })
+    } else {
+      none
+    },
     role: if href == "" { .button } else { .link },
     href: if busy { "" } else { href },
     checked: if let on = active { on } else { .unset },
@@ -159,7 +170,7 @@ export template Small for Button {
   set room = space.md
   set font = font.label.with(size: font.label.size * 13 / 14, line: font.label.line * 9 / 10)
   set radius = radius.sm
-  set icon_size = 14px
+  set icon_size = control.icon * 7 / 8
 }
 
 /// For the one action of a page, and for fingers.
@@ -167,25 +178,29 @@ export template Large for Button {
   set height = control.large
   set room = space.xl
   set font = font.label.with(size: font.label.size * 8 / 7, line: font.label.line * 6 / 5)
-  set icon_size = 18px
+  set icon_size = control.icon * 9 / 8
 }
 
 /// A button that is only an icon. `label` says what it does, to assistive technology and in a tooltip.
 export component IconButton {
   /// The only thing that is seen of it.
-  property icon: IconData
+  property icon: IconData = command?.icon ?? IconData(name: "", path: "")
   /// What it does, for the tooltip and for screen readers.
-  property label: Words
+  property label: Words = command?.title ?? ""
+  /// What it does, with the keys of the command as well. It has the icon and the title of the command if it says no others, and is `disabled`
+  /// while the command is. Then nobody has to handle `click`.
+  property command: Command? = none
   /// For what can be switched on and off: highlighted while it is on. Leave it out for all other buttons.
   property active: bool? = none
   /// `use Small` and `use Large` set it.
-  property icon_size: px = 18px
+  property icon_size: px = control.icon * 9 / 8
   /// It was pressed.
   event click()
   /// As large as its picture, except where that is one letter.
   computed least = if control.height < 20px { 0px } else { icon_size }
 
   Box(
+    command: command,
     role: .button,
     label: label,
     checked: if let on = active { on } else { .unset },
@@ -208,7 +223,7 @@ export component IconButton {
     on click,
   ) {
     Icon(icon, size: icon_size)
-    Tooltip(label)
+    Tooltip(label, keys: command?.keys)
   }
 }
 
@@ -257,7 +272,7 @@ export template Small for IconButton {
 export template Large for IconButton {
   set width = control.large + control.square - control.height
   set height = control.large
-  set icon_size = 20px
+  set icon_size = control.icon * 5 / 4
 }
 
 // A `MenuButton` looks like a `Button`.
@@ -285,7 +300,7 @@ export template Small for MenuButton {
   set room = space.md
   set font = font.label.with(size: font.label.size * 13 / 14, line: font.label.line * 9 / 10)
   set radius = radius.sm
-  set icon_size = 14px
+  set icon_size = control.icon * 7 / 8
 }
 
 /// For fingers.
@@ -293,7 +308,7 @@ export template Large for MenuButton {
   set height = control.large
   set room = space.xl
   set font = font.label.with(size: font.label.size * 8 / 7, line: font.label.line * 6 / 5)
-  set icon_size = 18px
+  set icon_size = control.icon * 9 / 8
 }
 
 component Saving {

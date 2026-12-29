@@ -256,6 +256,11 @@ impl Cx<'_> {
         self.runtime.settle_window(window)
     }
 
+    /// Lets the program go on until it is idle, if the code of a test calls. In a turn, it does that anyway.
+    pub fn settle_now(&mut self) -> Result<(), Trap> {
+        self.runtime.follow_test()
+    }
+
     /// Changes the size of the window of a test, and lets the program run until it is idle.
     pub fn resize(&mut self, window: u32, size: Size) -> Result<(), Trap> {
         self.runtime.resize_test(window, size)

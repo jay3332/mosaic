@@ -18,9 +18,10 @@ use mosaic_scene::{Input, Size};
 
 use super::surface::Surface;
 use super::var;
-use crate::ops::{self, Answer, Sharing};
+use crate::ops::{self, Answer, Scheduled, Sharing};
 use crate::runtime::{at_work, with};
 use crate::services::clock::Fake;
+use crate::services::later::Planned;
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance};
 
@@ -238,7 +239,7 @@ impl Headless {
         while !self.is_closed {
             if with(|rt| rt.images.are_coming() || rt.ops.work_goes_on()) {
                 last = Instant::now();
-            } else if services::watch::waiting() == 0 || last.elapsed() > LOOK {
+            } else if with(|rt| rt.ops.listening()) == 0 || last.elapsed() > LOOK {
                 return;
             }
             if ops::has_arrivals() {
@@ -284,6 +285,11 @@ impl Headless {
                     self.is_closed = true;
                 }
                 Wish::OpenUrl(url) => done(format!("opens {url}")),
+                Wish::FullScreen { ticket, window, on } => {
+                    done(format!("full screen: {}", if on { "on" } else { "off" }));
+                    turns::input(window, Input::WindowFull(on));
+                    answer(ticket, Answer::Done(true));
+                }
                 Wish::Copy { ticket, text } => {
                     done(format!("clipboard: {text}"));
                     self.clipboard = text;
@@ -336,6 +342,14 @@ impl Headless {
                     done(format!("notification: {title}: {text}"));
                     answer(ticket, Answer::Done(true));
                 }
+                Wish::Plan(ticket, planned) => {
+                    let Planned {
+                        id, title, text, ..
+                    } = planned;
+                    done(format!("plans the notification {id}: {title}: {text}"));
+                    answer(ticket, Answer::Scheduled(Scheduled::WhileRunning));
+                }
+                Wish::Withdraw(id) => done(format!("takes back the notification {id}")),
                 Wish::Share {
                     ticket,
                     text,

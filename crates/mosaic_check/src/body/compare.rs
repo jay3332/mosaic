@@ -160,6 +160,14 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic.fix(FixStatus::Likely, "use its `value`", side, new));
             return;
         }
+        for (value, other, e) in [(left, right, a), (right, left, b)] {
+            if self.c.is_sent(self.c.below_optionals(value.ty))
+                && let Some(instead) = self.sent_instead(value.ty, other.ty, e.span)
+            {
+                self.report(instead.say(diagnostic));
+                return;
+            }
+        }
         // `system.platform == "web"`
         for (value, other, e) in [(left, right, a), (right, left, b)] {
             if let Ty::Func { params, ret, .. } = self.c.kind(value.ty)

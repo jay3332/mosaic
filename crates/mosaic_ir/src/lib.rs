@@ -46,6 +46,7 @@ pub mod outside;
 pub mod pieces;
 pub mod print;
 pub mod proofs;
+mod scenes;
 pub mod shape;
 pub mod stacks;
 pub mod stops;
@@ -62,6 +63,7 @@ use mosaic_base::index::IndexVec;
 use mosaic_base::{Span, Symbol, define_index};
 
 pub use expr::*;
+pub use scenes::first_scene;
 pub use types::*;
 pub use view::*;
 
@@ -505,10 +507,22 @@ pub struct Kernel {
     pub reference: FuncId,
     /// Target-specific versions: `avx2`, `neon`, …
     pub impls: Vec<(Symbol, FuncId)>,
+    /// `impl gpu`: a graphics card can compute it for many values at once, from the reference.
+    pub card: Option<OnCard>,
     /// How versions are checked.
     pub verify: Verify,
     /// Whether a version is worth having: a function that gets its speedup, a `Ratio`, and gives a `bool`. `None` keeps all.
     pub keep: Option<FuncId>,
+}
+
+/// `impl gpu` of a kernel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OnCard {
+    /// The word `gpu`.
+    pub span: Span,
+    /// How many units in the last place of a `float32` a number of the result may be off, as cards don't all round in the same way. Without it, results
+    /// have to be the same.
+    pub within: Option<u32>,
 }
 
 /// How kernel versions are checked against the reference.

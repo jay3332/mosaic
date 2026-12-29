@@ -81,6 +81,24 @@ mos_list *mos_in_pieces(mos_pieces *p, int64_t first, int64_t last, mos_fn *give
 // takes long. `p` only remembers the time.
 typedef void mos_run_part(const void *cx, uint32_t from, uint32_t count);
 void mos_run_apart(mos_pieces *p, mos_run_part *part, const void *cx, uint32_t count);
+// Whether this thread does a work, and not a turn.
+bool mos_is_apart(void);
+
+// Lists of a work that a graphics card has too, so they needn't be sent again. Each has one more owner, so whoever changes one gets a copy. See card.h.
+typedef struct mos_held {
+  mos_list *list; // its items are words, and need no `drop`
+  uint64_t id;
+  size_t size; // of the block
+  bool is_result, was_used, is_needed; // the last one: by the call that is being made
+} mos_held;
+typedef struct mos_holds {
+  mos_held at[8];
+  uint32_t count;
+  uint32_t wasted[2]; // how many weren't used again, one after the other: of those that were sent, and of results
+  size_t size;        // of all
+  void (*forget)(uint64_t id);
+} mos_holds;
+extern MOS_PER_THREAD mos_holds *mos_on_card; // null in a turn, and in a piece of a loop
 
 // `sorted_with` in a work: like `mos_list_sort`, on several threads if it takes long. `mark` marks the items, or is null if they need none. Sorting must do
 // nothing but give the order. If it stops, it does so where `mos_list_sort` would.

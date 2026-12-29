@@ -1,6 +1,7 @@
 //! Making values of JSON.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use mosaic_ir::const_intrinsics::{
     JsonNames, json_name, parse_color, parse_date, parse_instant, parse_int, parse_time,
@@ -12,6 +13,9 @@ use mosaic_ir::{Dim, EnumId, IntTy, RefinedId, StructId, Ty, TyId, TypeTable};
 
 use crate::foreign::holds;
 use crate::{Code, Cx, Fields, Map, Set, Trap, Value};
+
+/// What is wrong with a text that no `string` can be.
+const HALF: &str = "the text has half of a character in it";
 
 pub(super) fn decode(
     cx: &mut Cx<'_>,
@@ -130,6 +134,10 @@ impl Reader<'_, '_, '_> {
             Ty::Map(key, item) => self.map(key, item, part),
             Ty::Struct(id, _) => match self.form(ty) {
                 JsonForm::Parts => self.structure(id, part),
+                JsonForm::Rest => {
+                    let values = self.cx.program().structs[id].fields[0].ty;
+                    Ok(Value::structure([self.value(values, part)?]))
+                }
                 form => self.moment(form, part),
             },
             Ty::Enum(id, _) if self.form(ty) == JsonForm::Any => self.any(id, part),
@@ -213,7 +221,7 @@ impl Reader<'_, '_, '_> {
         }
         match self.tape.string(part) {
             Some(text) => Ok(text),
-            None => bad("the text has half of a character in it"),
+            None => bad(HALF),
         }
     }
 
@@ -373,11 +381,14 @@ impl Reader<'_, '_, '_> {
             .iter()
             .map(|field| (json_name(field.name.as_str(), self.names), field.ty))
             .collect();
-        let found = entries_by_name(tape, part, &names);
         let mut values = vec![None; names.len()];
-        for (field, value) in found {
-            let (name, ty) = &names[field];
-            values[field] = Some(self.value(*ty, value).at(|| name.to_string())?);
+        if let Some(rest) = self.forms.rest_of(self.cx.program(), id) {
+            self.fields_and_rest(part, &names, rest, &mut values)?;
+        } else {
+            for (field, value) in entries_by_name(tape, part, &names) {
+                let (name, ty) = &names[field];
+                values[field] = Some(self.value(*ty, value).at(|| name.to_string())?);
+            }
         }
         let mut fields = Vec::with_capacity(names.len());
         for (i, value) in values.into_iter().enumerate() {
@@ -390,6 +401,56 @@ impl Reader<'_, '_, '_> {
             });
         }
         Ok(Value::Struct(fields.into()))
+    }
+
+    /// Reads the fields of a struct that are there. The field `rest` is a `Rest`, and gets the entries that no other field has.
+    fn fields_and_rest(
+        &mut self,
+        object: usize,
+        names: &[(Cow<'_, str>, TyId)],
+        rest: usize,
+        values: &mut [Option<Value>],
+    ) -> Read<()> {
+        let program = self.cx.program();
+        let Ty::Struct(id, _) = *self.cx.ty(names[rest].1) else {
+            unreachable!("a `Rest` is a struct")
+        };
+        let Ty::Map(_, item) = *self.cx.ty(program.structs[id].fields[0].ty) else {
+            unreachable!("it holds a map")
+        };
+        let tape = self.tape;
+        // The last entry with a name counts.
+        let entries = tape.entries(object);
+        let last: HashMap<_, _> = entries
+            .filter_map(|(key, value)| Some((tape.string(key)?, value)))
+            .collect();
+        let mut others = Map::default();
+        for (key, value) in tape.entries(object) {
+            let Some(name) = tape.string(key) else {
+                return bad(HALF);
+            };
+            let counts = last.get(&name) == Some(&value);
+            let mut fields = names.iter().enumerate();
+            let field = fields.position(|(i, (other, _))| i != rest && *other == name);
+            match field {
+                Some(field) if counts => {
+                    let read = self.value(names[field].1, value);
+                    values[field] = Some(read.at(|| name.into_owned())?);
+                }
+                Some(_) => {}
+                None => {
+                    // The first one says where the name is in the order.
+                    let read = if counts {
+                        self.value(item, value).at(|| name.to_string())?
+                    } else {
+                        Value::None
+                    };
+                    others.insert(Value::str(&name), read);
+                }
+            }
+        }
+        values[rest] = Some(Value::structure([others.into()]));
+        Ok(())
     }
 
     /// What an entry that isn't there gives.

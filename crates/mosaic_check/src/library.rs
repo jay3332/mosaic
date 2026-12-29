@@ -158,7 +158,7 @@ pub(crate) const LIBRARY: &str = "std";
 pub(crate) const EVERYTHING: &str = "prelude";
 
 /// All public modules.
-pub const MODULES: [Public; 29] = [
+pub const MODULES: [Public; 31] = [
     Public {
         name: "app",
         about: "What the program itself can say and hear",
@@ -294,6 +294,18 @@ pub const MODULES: [Public; 29] = [
         main: "core.regex",
     },
     Public {
+        name: "scene3d",
+        about: "Things in space",
+        files: &["ui.scene3d"],
+        main: "ui.scene3d",
+    },
+    Public {
+        name: "sockets",
+        about: "Connections to a server that stay open",
+        files: &["core.sockets"],
+        main: "core.sockets",
+    },
+    Public {
         name: "style",
         about: "Values for arguments and themes",
         files: &["core.style"],
@@ -356,7 +368,7 @@ pub const MODULES: [Public; 29] = [
 ];
 
 /// The module of each name that isn't in the one of its file: the file, the name and the module. No file has what the checker makes.
-const ELSEWHERE: [(&str, &str, &str); 27] = [
+const ELSEWHERE: [(&str, &str, &str); 31] = [
     ("core.types", "Point", "drawing"),
     ("core.types", "Size", "drawing"),
     ("core.types", "Rect", "drawing"),
@@ -369,6 +381,7 @@ const ELSEWHERE: [(&str, &str, &str); 27] = [
     ("core.types", "in_background", "threads"),
     ("core.style", "FillRule", "drawing"),
     ("core.services", "Instant", "time"),
+    ("core.services", "Body", "http"),
     ("core.services", "HttpError", "http"),
     ("core.services", "Method", "http"),
     ("core.services", "Request", "http"),
@@ -377,8 +390,11 @@ const ELSEWHERE: [(&str, &str, &str); 27] = [
     ("core.services", "FileError", "files"),
     ("core.services", "StorageProblem", "files"),
     ("core.services", "ShareResult", "app"),
+    ("core.services", "NotAwake", "app"),
+    ("core.services", "Scheduled", "app"),
     ("core.services", "Leaving", "app"),
     ("core.services", "Problem", "app"),
+    ("core.sockets", "TestSocket", "test"),
     ("ui.pickers", "search", "text"),
     ("ui.pickers", "match_score", "text"),
     ("", "Component", "test"),
@@ -400,7 +416,7 @@ const INSIDE: [&str; 5] = [
 ];
 
 /// Other words for the modules, as other languages have them. A word whose module comes to exist leaves the table.
-const OTHER_WORDS: [(&str, &str); 47] = [
+const OTHER_WORDS: [(&str, &str); 50] = [
     ("math", "num"),
     ("numbers", "num"),
     ("int", "num"),
@@ -429,6 +445,9 @@ const OTHER_WORDS: [(&str, &str); 47] = [
     ("re", "regex"),
     ("net.http", "http"),
     ("fetch", "http"),
+    ("socket", "sockets"),
+    ("websocket", "sockets"),
+    ("ws", "sockets"),
     ("canvas", "drawing"),
     ("graphics", "drawing"),
     ("geometry", "drawing"),
@@ -497,10 +516,11 @@ pub fn reach(path: &str) -> Reach<'static> {
 
 /// Every module of the library that had to be imported before there were public ones, or could be: its name in an import, and the public
 /// module that it is now.
-const FORMER: [(&str, &str); 15] = [
+const FORMER: [(&str, &str); 16] = [
     ("code", "code"),
     ("json", "json"),
     ("markdown", "markdown"),
+    ("scene3d", "scene3d"),
     ("std.binary", "binary"),
     ("std.cli", "cli"),
     ("std.compression", "compression"),
@@ -520,6 +540,9 @@ pub(crate) const ASSET_MEMBERS: &str = "core.asset";
 
 /// The module with `markdown.files`, which the checker does a part of.
 pub(crate) const MARKDOWN: &str = "ui.markdown";
+
+/// The public module with things in space.
+pub(crate) const SCENE: &str = "scene3d";
 
 /// The module that programs for the command line are run with.
 pub(crate) const CLI: &str = "core.cli";

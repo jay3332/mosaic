@@ -75,6 +75,7 @@ mod scene;
 mod scroll;
 mod sheet;
 mod sort;
+mod space;
 mod sprites;
 mod str;
 mod style;

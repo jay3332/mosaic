@@ -1,7 +1,7 @@
 //! Services that come with every target. Replace any of them in tests with `render … with { … }`.
 
 import core.tasks.{until}
-import core.url.{decode}
+import core.url.{Url, decode}
 
 /// A moment in time: milliseconds since 1970-01-01 00:00 UTC. `began + 5min` and `began - 5min` are other moments, and
 /// `clock.now() - began` is the time between two, as for a stopwatch.
@@ -74,7 +74,7 @@ export enum HttpError {
   case offline
   /// The answer wasn't complete within the `timeout` of the request.
   case timeout
-  /// The server answered with a status outside 200 to 299.
+  /// The server answered with a status outside 200 to 299. `body` is the first 64 kB of the text that came with it.
   case status(code: int, body: string)
   /// Anything else, such as an address that isn't one.
   case failed(message: string)
@@ -106,22 +106,60 @@ export enum Method {
   case options
 }
 
+/// What is sent with a request, and what comes back: the same in both directions.
+///
+/// ```
+/// let made = await http.post("https://shop.example/orders", .json(order))
+/// let sent = await http.post("https://cats.example/new", .form([("title", .text(title)), ("photo", .bytes(photo))]))
+/// ```
+///
+/// The header `Content-Type` comes from the case, if the program doesn't set it.
+export enum Body {
+  /// Nothing, and no `Content-Type`.
+  case empty
+  /// A text, sent in UTF-8 as `text/plain;charset=UTF-8`. An empty one is sent like `.empty`.
+  case text(string)
+  /// Any bytes, with their type: `.bytes(data, type: "image/png")`. Without one it is `application/octet-stream`.
+  case bytes(Bytes, type: string = "")
+  /// The fields of a form, as a page in HTML sends them. If all are texts, it goes as `application/x-www-form-urlencoded`, and otherwise as
+  /// `multipart/form-data`. There, `.bytes` is a file that has the name of its field, and `.empty` is an empty text. Line breaks in texts
+  /// become `"\r\n"`. A form can't be inside of a form.
+  case form(List<(string, Body)>)
+
+  /// A value as JSON, with the type `application/json`: `.json(order)`. It is written as `json.encode` does it.
+  static func json<T: Codable>(value: T) -> Body =
+    .bytes(json.encode(value).to_bytes(), type: "application/json")
+}
+
 /// A request.
 export struct Request {
   /// The whole address, with `https://` or `http://` in front.
   url: string
   /// What the server is asked to do.
   method: Method = .get
-  /// More about the request, such as `["Accept": "application/json"]`.
+  /// More about the request, such as `["Accept": "application/json"]`. Those that say how it is sent come from the request itself. With one of
+  /// them the request fails: `Connection`, `Content-Length`, `Expect`, `Host`, `Keep-Alive`, `Proxy-Connection`, `TE`, `Trailer`,
+  /// `Transfer-Encoding` and `Upgrade`.
   headers: Map<string, string> = [:]
-  /// What is sent with it, as `json.encode(…)` gives it. Not for `.get` and `.head`.
-  body: string = ""
+  /// What is sent with it, such as `.json(order)`. With `.get` and `.head` there can be nothing: the request fails before anything is sent.
+  body: Body = .empty
   /// How long the whole answer may take. After that it is `HttpError.timeout`.
   timeout: Duration = 30s
   /// Whether an answer that leads to another address is followed there, up to 20 times. With `false`, it is itself the answer: `.ok` with a
   /// status such as 302, and `headers["location"]` says where it leads. In a browser, a page isn't told that: `status` is 0, and there are
   /// no headers.
+  ///
+  /// It is followed as browsers do it. After 307 and 308, the same is sent again. After 303, and for `.post` also after 301 and 302, the
+  /// next request is a `.get` without a body. Another server isn't sent the headers `Authorization` and `Cookie`.
   redirects: bool = true
+  /// How large the answer can be, after it was unpacked. A larger one is an `HttpError.failed`, and the rest of it isn't loaded. The most
+  /// that a program can have is 2 GB.
+  max_size: ByteSize = 100mb
+
+  /// What is sent, as text. It is for a service that answers instead of a server, as in a test.
+  computed text: string = text_of(body)
+  /// What is sent, byte for byte. Nothing if it can't be sent.
+  computed bytes: Bytes = bytes_of(body)
 }
 
 /// An answer.
@@ -129,19 +167,99 @@ export struct Response {
   /// From 200 to 299, because everything else is an `HttpError.status`. Only a request with `redirects: false` also gets others.
   status: int
   /// More about the answer, by names in lower case, such as `"content-type"`.
-  headers: Map<string, string>
-  /// What the server has sent, as text. `json.decode` reads it if it is JSON.
-  body: string
+  headers: Map<string, string> = [:]
+  /// What the server has sent. `text` and `bytes` give it in either form, whatever case this is.
+  ///
+  /// Only the bytes themselves decide about the case, and not what the server says about them: it is `.empty` if there are none, `.text` if
+  /// all of them are UTF-8, and otherwise `.bytes`, with the `Content-Type` of the answer as its type. It is never a `.form`. Bytes that
+  /// begin with the mark of UTF-8, `EF BB BF`, are `.bytes`, too.
+  body: Body
   /// The address that has answered, which is another one than that of the request after a redirect. What stood behind its `#` is missing.
   /// `Url.parse(answer.url)` gives its parts.
   url: string = ""
+
+  /// What the server has sent, as text. `json.decode(answer.text)` reads it if it is JSON. Bytes that aren't UTF-8 are U+FFFD in it, and a mark of
+  /// UTF-8 at the start is left out.
+  computed text: string = text_of(body)
+  /// What the server has sent, byte for byte, such as a picture.
+  computed bytes: Bytes = bytes_of(body)
+}
+
+/// A request as it goes out. The runtimes know this struct and the next one.
+struct Sent {
+  url: string
+  method: Method
+  headers: Map<string, string>
+  body: Bytes
+  timeout: Duration
+  /// Whether the runtime follows an answer that leads elsewhere. Only browsers are asked to, because they don't say where it leads.
+  redirects: bool
+  /// How many bytes of the answer are wanted. What comes behind them is left out.
+  most: int
+}
+
+/// An answer as it comes in, with any status. Names of headers are in lower case.
+struct Received {
+  status: int
+  headers: Map<string, string>
+  body: Bytes
+  url: string
+  /// From the start of the request to the last byte.
+  took: Duration
 }
 
 /// HTTP requests.
 export service http {
   consume system
-  /// Sends a request. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Statuses outside 200 to 299 give `.error(.status(…))`.
-  async intrinsic func send(request: Request) -> Result<Response, HttpError>
+  /// Sends a request. The header `Content-Type` comes from its [Body], if the program doesn't set it. Statuses outside 200 to 299 give
+  /// `.error(.status(…))`.
+  async func send(request: Request) -> Result<Response, HttpError> {
+    let (body, type) = packed(request.body).map_error(why => HttpError.failed(why))?
+    if let why = problem_of(request, body) { return .error(.failed(why)) }
+    var headers = request.headers
+    let has_type = headers.keys.any(name => name.lower() == "content-type")
+    if type != "" && !has_type { headers["Content-Type"] = type }
+    let most = max(min(request.max_size / 1b, float(int.greatest - 1)), 0.0).floor()
+    let first = Sent(
+      request.url,
+      method: request.method,
+      headers: headers,
+      body: body,
+      timeout: request.timeout,
+      redirects: request.redirects,
+      // One more, to see whether there is more.
+      most: most + 1,
+    )
+    let answer = if system.platform() == "web" { await exchange(first)? } else { await follow(first)? }
+    let is_fine = answer.status >= 200 && answer.status < 300
+    if !is_fine && (request.redirects || !leads_on(answer)) {
+      return .error(.status(answer.status, body: readable(first_part(answer.body))))
+    }
+    if answer.body.count > most {
+      return .error(.failed("the answer is larger than the `max_size` of the request"))
+    }
+    return .ok(Response(
+      answer.status,
+      headers: answer.headers,
+      body: received(answer.body, type: answer.headers["content-type"] ?? ""),
+      url: answer.url,
+    ))
+  }
+  /// Asks, and asks again where the answer leads: fetch.spec.whatwg.org, "HTTP-redirect fetch". Browsers do it by themselves.
+  private async func follow(first: Sent) -> Result<Received, HttpError> {
+    var sent = first.with(redirects: false)
+    for _ in 0..20 {
+      let answer = await exchange(sent)?
+      if !first.redirects || !leads_on(answer) { return .ok(answer) }
+      let left = sent.timeout - answer.took
+      if left <= 0ms { return .error(.timeout) }
+      sent = led_on(sent, answer).map_error(why => HttpError.failed(why))?
+      sent.timeout = left
+    }
+    return .error(.failed("the server leads from one address to the next without an end"))
+  }
+  /// Sends bytes and gets bytes. Everything else about requests is in this file.
+  private async intrinsic func exchange(request: Sent) -> Result<Received, HttpError>
   /// Asks for what is at an address: `http.get("https://ada.dev/search", query: ["name": name])` asks for
   /// `https://ada.dev/search?name=Ada%20Lovelace`. The names and values of `query` can have any characters.
   ///
@@ -160,10 +278,10 @@ export service http {
     }
     return await send(Request(address, headers: headers))
   }
-  /// Sends `body` to an address. For JSON, the header is `["Content-Type": "application/json"]`. `query` and addresses that begin with `/` are as in `get`.
+  /// Sends `body` to an address: `http.post(address, .json(order))`. `query` and addresses that begin with `/` are as in `get`.
   async func post(
     url: string,
-    body: string,
+    body: Body,
     headers: Map<string, string> = [:],
     query: Map<string, string> = [:],
   ) -> Result<Response, HttpError> {
@@ -193,8 +311,8 @@ func own_answer(address: string) -> Response? {
   let path = url.decode(written) ?? written
   if let found = own_files().find(file => file.0 == path) {
     let (_, file, item, is_text) = found
-    let body = if is_text { own_text(file, item) } else { string.from_bytes(own_bytes(file, item)) ?? "" }
-    return Response(status: 200, headers: [:], body: body, url: address)
+    let data = if is_text { own_text(file, item).to_bytes() } else { own_bytes(file, item) }
+    return Response(status: 200, body: received(data, type: ""), url: address)
   }
   return none
 }
@@ -204,6 +322,214 @@ func own_answer(address: string) -> Response? {
 func own_files() -> List<(string, int, int, bool)> = []
 func own_text(file: int, item: int) -> string = ""
 func own_bytes(file: int, item: int) -> Bytes = []
+
+// Requests
+
+/// The headers that say how a request is sent, or where. With another length, for example, the end of a body would be the next request.
+const own_headers: List<string> = [
+  "connection", "content-length", "expect", "host", "keep-alive", "proxy-connection", "te", "trailer",
+  "transfer-encoding", "upgrade",
+]
+
+/// Why a request can't be sent, if something is wrong with it. The runtimes would each do something else with it.
+func problem_of(request: Request, body: Bytes) -> string? {
+  if !body.is_empty && request.method is .get | .head {
+    return "a request with the method `.get` or `.head` can't have a body"
+  }
+  let names = request.headers.keys.map(name => name.lower())
+  for name in names {
+    if own_headers.contains(name) {
+      return "a program can't set the header `$name`, because it comes from the request itself"
+    }
+  }
+  if Set.from(names).count < names.count {
+    return "a header is there twice, in upper and in lower case"
+  }
+  return none
+}
+
+/// What is sent to the address that an answer names. The error says why nothing can be sent there.
+func led_on(sent: Sent, answer: Received) -> Result<Sent, string> {
+  let to = Url.parse(url.join(sent.url, answer.headers["location"] ?? ""))
+  if to?.scheme != "https" && to?.scheme != "http" {
+    return .error("the server leads to an address that isn't one of the web")
+  }
+  let from = Url.parse(sent.url)
+  let is_same = from?.scheme == to?.scheme && from?.host == to?.host && from?.port == to?.port
+  let asks =
+    answer.status == 303 && !(sent.method is .get | .head)
+    || answer.status is 301 | 302 && sent.method is .post
+  var headers: Map<string, string> = [:]
+  for (name, value) in sent.headers {
+    let name_of = name.lower()
+    let stays =
+      (is_same || !["authorization", "cookie"].contains(name_of))
+      && !(asks && name_of.starts_with("content-"))
+    if stays { headers[name] = value }
+  }
+  return .ok(sent.with(
+    url: to?.text() ?? "",
+    method: if asks { .get } else { sent.method },
+    headers: headers,
+    body: if asks { [] } else { sent.body },
+  ))
+}
+
+/// Whether an answer names another address, where the program should ask. Browsers say nothing more about it than the status 0.
+func leads_on(answer: Received) -> bool =
+  answer.status == 0
+  || [301, 302, 303, 307, 308].contains(answer.status) && answer.headers.contains("location")
+
+// Bodies
+
+func text_of(body: Body) -> string = match body {
+  case empty => ""
+  case text(text) => text
+  case bytes(data, _) => readable(data)
+  case form(_) => readable(bytes_of(body))
+}
+
+func bytes_of(body: Body) -> Bytes = packed(body).value?.0 ?? []
+
+/// A body as it goes out, and its type, which is empty if there is nothing to send. The error says why it can't be sent.
+func packed(body: Body) -> Result<(Bytes, string), string> = match body {
+  case empty => .ok(([], ""))
+  case text(text) => .ok((text.to_bytes(), if text == "" { "" } else { "text/plain;charset=UTF-8" }))
+  case bytes(data, type) => .ok((data, type_or_any(type)))
+  case form(fields) => packed_form(fields)
+}
+
+func type_or_any(type: string) -> string = if type == "" { "application/octet-stream" } else { type }
+
+/// A form as browsers send it: html.spec.whatwg.org, "Form submission".
+func packed_form(fields: List<(string, Body)>) -> Result<(Bytes, string), string> {
+  if fields.any(field => field.1 is .form) { return .error("a form can't be inside of a form") }
+  if !fields.any(field => field.1 is .bytes) {
+    let pairs = fields.map(field => "${in_query(field.0)}=${in_query(text_of(field.1))}")
+    return .ok((pairs.join("&").to_bytes(), "application/x-www-form-urlencoded"))
+  }
+  let line = boundary(fields)
+  var out: Bytes = []
+  for (name, value) in fields {
+    let name = in_quotes(name)
+    out.append("--$line\r\nContent-Disposition: form-data; name=\"$name\"".to_bytes())
+    if let .bytes(data, type) = value {
+      if type.contains("\r") || type.contains("\n") { return .error("a type can't have a line break") }
+      out.append("; filename=\"$name\"\r\nContent-Type: ${type_or_any(type)}\r\n\r\n".to_bytes())
+      out.append(data)
+    } else {
+      out.append("\r\n\r\n${with_line_ends(text_of(value))}".to_bytes())
+    }
+    out.append("\r\n".to_bytes())
+  }
+  out.append("--$line--\r\n".to_bytes())
+  return .ok((out, "multipart/form-data; boundary=$line"))
+}
+
+func with_line_ends(text: string) -> string =
+  text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r\n")
+
+func in_query(text: string) -> string =
+  url.encode(with_line_ends(text)).replace("%20", "+").replace("%2A", "*").replace("~", "%7E")
+
+func in_quotes(name: string) -> string =
+  with_line_ends(name).replace("\r", "%0D").replace("\n", "%0A").replace("\"", "%22")
+
+/// How many `-` a boundary begins with.
+const dashes: int = 40
+
+/// What stands between the fields of a form: the first one of a row that is in none of them. So the same form is always sent as the same bytes.
+func boundary(fields: List<(string, Body)>) -> string {
+  var taken: Set<int> = []
+  for (_, value) in fields { taken = taken.union(numbers_in(bytes_of(value))) }
+  var number = 1
+  while taken.contains(number) { number += 1 }
+  return "${"-".repeated(dashes)}mosaic$number"
+}
+
+/// The numbers of the boundaries that a content has in it, which needn't end there: `mosaic12` is 1 and 12. Among as many bytes in a row as a
+/// boundary has `-`, one is at a place that this looks at, so a large file takes little time.
+func numbers_in(data: Bytes) -> Set<int> {
+  let word = "mosaic".to_bytes()
+  var found: Set<int> = []
+  var at = dashes - 1
+  while at < data.count {
+    if data[at] == 45 {
+      while data.get(at) == 45 { at += 1 }
+      if data.slice(at, at + word.count) == word {
+        var number = 0
+        // No form has room for one with more digits.
+        for next in data.slice(at + word.count, at + word.count + 9) {
+          if next < 48 || next > 57 { break }
+          number = number * 10 + int(next) - 48
+          found.insert(number)
+        }
+      }
+    }
+    at += dashes
+  }
+  return found
+}
+
+/// What has come, as [Response] says it.
+func received(data: Bytes, type: string) -> Body {
+  if data.is_empty { return .empty }
+  if !has_utf8_mark(data), let text = string.from_bytes(data) { return .text(text) }
+  return .bytes(data, type: type)
+}
+
+func has_utf8_mark(data: Bytes) -> bool = data.slice(0, 3) == [0xef, 0xbb, 0xbf]
+
+func readable(data: Bytes) -> string {
+  let data = if has_utf8_mark(data) { data.slice(3) } else { data }
+  return string.from_bytes(data) ?? repaired(data)
+}
+
+/// The text of bytes that aren't all UTF-8, with U+FFFD for each wrong part. What counts as one part is as in encoding.spec.whatwg.org,
+/// "UTF-8 decoder".
+func repaired(data: Bytes) -> string {
+  var out: Bytes = []
+  var (start, at) = (0, 0)
+  while at < data.count {
+    let (begin, first) = (at, data[at])
+    // How many bytes have to follow, and which ones the first of these can be.
+    let (count, low, high): (int, uint8, uint8) = if first < 0x80 {
+      (0, 0, 0)
+    } else if first >= 0xc2 && first <= 0xdf {
+      (1, 0x80, 0xbf)
+    } else if first >= 0xe0 && first <= 0xef {
+      (2, if first == 0xe0 { 0xa0 } else { 0x80 }, if first == 0xed { 0x9f } else { 0xbf })
+    } else if first >= 0xf0 && first <= 0xf4 {
+      (3, if first == 0xf0 { 0x90 } else { 0x80 }, if first == 0xf4 { 0x8f } else { 0xbf })
+    } else {
+      (-1, 0, 0)
+    }
+    at += 1
+    var missing = count
+    while missing > 0,
+        let next = data.get(at),
+        next >= if missing == count { low } else { 0x80 },
+        next <= if missing == count { high } else { 0xbf } {
+      at += 1
+      missing -= 1
+    }
+    if missing != 0 {
+      out.append(data.slice(start, begin))
+      out.append([0xef, 0xbf, 0xbd])
+      start = at
+    }
+  }
+  out.append(data.slice(start))
+  return string.from_bytes(out) ?? ""
+}
+
+/// The first 64 kB. A character that would be cut in two is left out.
+func first_part(data: Bytes) -> Bytes {
+  if data.count <= 64000 { return data }
+  var end = 64000
+  while end > 63997 && data[end] >= 0x80 && data[end] < 0xc0 { end -= 1 }
+  return data.slice(0, end)
+}
 
 /// An address with more in its query.
 func with_query(url: string, query: Map<string, string>) -> string {
@@ -426,6 +752,23 @@ export service notifications {
   async intrinsic func ask() -> bool
   /// Asks for permission when that is needed. `false` when it wasn't given or the system has none.
   async intrinsic func show(title: Words, text: Words = "") -> bool
+  /// Shows a message at a time, such as for a reminder or an alarm, and says at once who will do it. Asks for permission when that is needed.
+  ///
+  /// `id` is a name of your own for the message. Another one with the same `id` takes its place, and `withdraw` takes it back. A time that has
+  /// passed means now.
+  /// ```
+  /// match await notifications.schedule("Tea", text: "It is ready", at: clock.now() + 3min, id: "tea") {
+  ///   case by_system => note = ""
+  ///   case while_running => note = "Leave this open, so that you hear of it."
+  ///   case refused => note = "No message can be shown here."
+  /// }
+  /// ```
+  /// The system may be some minutes late to save power, and Android forgets what was planned when the phone starts again. So a program for alarms
+  /// plans them again whenever it starts, with the same `id`s.
+  async intrinsic func schedule(title: Words, text: Words = "", at: Instant, id: string) -> Scheduled
+  /// Takes back what `schedule` has planned with this `id`, also before the program was started this time. If it has been shown already, it goes
+  /// away, where the system lets it. Without such a message it does nothing.
+  intrinsic func withdraw(id: string)
 }
 
 /// What became of something that was to be shared.
@@ -676,12 +1019,40 @@ export service router {
 /// Goes on in a turn after this one, as soon as possible.
 async intrinsic func next_turn() needs {}
 
+/// Who shows a message at its time: see `notifications.schedule`.
+export enum Scheduled {
+  /// The system, also when the program has ended by then: on phones, on Windows, and for installed programs on macOS.
+  case by_system
+  /// The program, so only if it still runs then: on Linux, in browsers and in terminals.
+  case while_running
+  /// Nobody. The person hasn't allowed it, there is nothing for messages here, or another one has taken its place already.
+  case refused
+}
+
+/// Why the screen can't be kept on: see `window.keep_awake`.
+export enum NotAwake {
+  /// There is nothing here that does it, such as in a terminal, in old browsers, and in a program that is shown inside of another one.
+  case unsupported
+  /// The system or the browser has said no, or doesn't do it any longer, such as when the battery is low.
+  case refused
+}
+
 /// The app's window.
 ///
 /// Its size is known without the service: `window.width` and `window.height`. So is whether somebody looks at it. `window.visible` is false
 /// while it is minimized, or in a tab or a program in the background, and true behind another window. `window.active` is true while it also has
-/// the keyboard. Services know these two as well: there they are true if they are for any window.
+/// the keyboard. `window.full_screen` is true while it fills the screen. Services know these three as well: there they are true if they are for
+/// any window.
 export service window {
+  /// Has a screen reader say something that isn't on the screen, such as what a filter has found. It says it when it has finished what it is
+  /// saying, or with `urgent` at once, in the middle of that: only for what can't wait. What is on the screen doesn't need this: a text that
+  /// changes by itself has `live: .polite`.
+  /// ```
+  /// watch found.count { window.announce("${found.count} results") }
+  /// ```
+  /// `false` where no screen reader can be told, which is in a terminal: show the text there. `true` doesn't mean that somebody has heard it,
+  /// because no program may know that. In a test, `view.announced` has all of them.
+  intrinsic func announce(text: Words, urgent: bool = false) -> bool
   /// Closes the window at once, also when something in it waits for `closing`. A browser may ignore it for a page that the person has opened.
   intrinsic func close()
   /// Waits until somebody wants to close the window that this component is in, and keeps it open until then. Ask the person, and close it with
@@ -698,6 +1069,36 @@ export service window {
   /// browser asks a question of its own instead, and this goes on waiting. Phones end programs without a word, so what must not be lost is
   /// better saved at once.
   async intrinsic func closing()
+  /// Fills the screen with the window, or gives it back its place on the screen with `false`. Says whether the window is as asked now.
+  /// ```
+  /// Button(on click => window.set_full_screen(!window.full_screen)) { … }
+  /// ```
+  /// What a view shows should come from `window.full_screen`, because a person can also leave it without the program, such as with Escape in a
+  /// browser. It is `false` where it can't be: in a terminal, in a page that isn't asked right after a press, and in browsers on iPhones, which
+  /// only have it for videos. In a test, the window always does it.
+  async intrinsic func set_full_screen(on: bool) -> bool
+  /// Keeps the screen on, although nobody touches anything, as long as something waits here: for a video, a recipe or a map. It ends with the
+  /// component that calls, so show one while the screen has to stay on:
+  /// ```
+  /// if is_playing { Awake() }
+  /// ```
+  /// It only counts while the window can be seen. That this gives something at all means that the screen may go dark, and it says why, so that
+  /// the program can tell people:
+  /// ```
+  /// component Awake {
+  ///   consume window
+  ///   state note = ""
+  ///   mount {
+  ///     note = match await window.keep_awake() {
+  ///       case unsupported => "This device turns the screen off by itself."
+  ///       case refused => "The screen may go dark: the system saves power."
+  ///     }
+  ///   }
+  ///   if note != "" { Text(note) }
+  /// }
+  /// ```
+  /// In a test, nobody says no.
+  async intrinsic func keep_awake() -> NotAwake
   /// Opens a web address in the browser.
   intrinsic func open_url(url: string)
 }

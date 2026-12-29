@@ -34,6 +34,7 @@ mod flex;
 mod grid;
 mod heights;
 mod layer;
+mod limit;
 mod scroll;
 mod style;
 mod tree;
@@ -43,6 +44,7 @@ mod widths;
 
 pub use custom::Children;
 pub use layer::{Placement, place_layer};
+pub use limit::Limit;
 pub use scroll::{content_size, stick, sticky_shift};
 pub use style::{Cell, Edges, LayoutStyle, Tracks};
 pub use tree::{

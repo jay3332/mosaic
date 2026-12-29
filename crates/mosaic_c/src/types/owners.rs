@@ -204,6 +204,8 @@ impl Cx<'_> {
                     | Op::ReadKey
                     | Op::Write
                     | Op::WriteKey
+                    | Op::WriteRest
+                    | Op::ReadRest
                     | Op::Pack
                     | Op::Unpack
                     | Op::Show

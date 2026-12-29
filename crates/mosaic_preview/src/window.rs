@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use mosaic_interp::platform::{Answer, OperationId, Request};
+use mosaic_interp::platform::{Answer, NotAwake, OperationId, Request};
 use mosaic_interp::{Look, Str};
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Size};
@@ -75,6 +75,9 @@ pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure>
         views: Vec::new(),
         shown: None,
         waiting: Vec::new(),
+        filling: Vec::new(),
+        awake: Vec::new(),
+        is_awake: false,
         renderer: Renderer::new(),
         is_first: true,
         has_begun: has_begun.clone(),
@@ -103,6 +106,18 @@ struct View {
     told: Told,
 }
 
+/// Longest wait for a window that is to fill the screen, or to end that, in ms.
+const FILLING: f64 = 3000.0;
+
+/// A window that is to fill the screen, or not any more, and hasn't said yet that it does.
+struct Filling {
+    asked: OperationId,
+    window: WindowId,
+    on: bool,
+    /// When it is too late.
+    until: f64,
+}
+
 /// Shows a program, and each one that comes afterwards in its place.
 struct Windows {
     show: Show,
@@ -114,6 +129,10 @@ struct Windows {
     views: Vec<View>,
     shown: Option<Shown>,
     waiting: Vec<(RequestId, Waiting)>,
+    filling: Vec<Filling>,
+    /// What keeps the screen on, each with the number of its window.
+    awake: Vec<(OperationId, u32)>,
+    is_awake: bool,
     renderer: Renderer,
     /// Nobody has seen anything yet.
     is_first: bool,
@@ -178,6 +197,8 @@ impl Windows {
         if is_program {
             // What the system was asked for was for the scenes before.
             self.waiting.clear();
+            self.filling.clear();
+            self.awake.clear();
         }
         match result {
             Ok(()) => self.arrange(cx),
@@ -269,6 +290,8 @@ impl Windows {
 
     /// Does what the program and its scenes want from the system, and plans what comes next.
     fn after(&mut self, cx: &mut Shell) {
+        let now = cx.now();
+        self.filled(now, |wish| (wish.until <= now).then_some(false));
         loop {
             self.arrange(cx);
             let Some(shown) = &mut self.shown else {
@@ -301,6 +324,13 @@ impl Windows {
         let Some(shown) = &mut self.shown else {
             return;
         };
+        let wanted = self
+            .awake
+            .iter()
+            .any(|(_, number)| shown.use_window(*number) && shown.can_be_seen());
+        if std::mem::replace(&mut self.is_awake, wanted) != wanted {
+            cx.keep_awake(wanted);
+        }
         let now = cx.now();
         let mut later: Option<f64> = None;
         for view in &self.views {
@@ -311,7 +341,47 @@ impl Windows {
                 None => {}
             }
         }
+        for wish in &self.filling {
+            later = Some(later.map_or(wish.until, |at| at.min(wish.until)));
+        }
         cx.wake_at(later);
+    }
+
+    /// Answers the wishes for a full screen for which `answer` knows something.
+    fn filled(&mut self, now: f64, answer: impl Fn(&Filling) -> Option<bool>) {
+        let Some(shown) = &mut self.shown else {
+            return;
+        };
+        self.filling.retain(|wish| {
+            let known = answer(wish);
+            if let Some(yes) = known {
+                shown.answer(wish.asked, Answer::Agreed(yes), now);
+            }
+            known.is_none()
+        });
+    }
+
+    fn fill_screen(&mut self, cx: &mut Shell, asked: OperationId, number: u32, on: bool) {
+        let now = cx.now();
+        let Some(shown) = &mut self.shown else {
+            return;
+        };
+        let mut views = self.views.iter();
+        let window = views.find(|view| view.number == number);
+        let Some(window) = window.map(|view| view.window) else {
+            return shown.answer(asked, Answer::Agreed(false), now);
+        };
+        let is_so = shown.use_window(number) && shown.is_full() == on;
+        if is_so && self.filling.iter().all(|wish| wish.window != window) {
+            return shown.answer(asked, Answer::Agreed(true), now);
+        }
+        self.filling.push(Filling {
+            asked,
+            window,
+            on,
+            until: now + FILLING,
+        });
+        cx.set_fullscreen(window, on);
     }
 
     fn do_ask(&mut self, cx: &mut Shell, window: WindowId, number: u32, ask: Ask) {
@@ -382,6 +452,11 @@ impl Windows {
                 let request = cx.open_dialog(first, dialog);
                 self.waiting.push((request, Waiting::Place(id)));
             }
+            Wish::Ask(id, Request::FullScreen { window, on }) => {
+                self.fill_screen(cx, id, window, on);
+            }
+            Wish::Ask(id, Request::KeepAwake { window }) => self.awake.push((id, window)),
+            Wish::Sleep(id) => self.awake.retain(|(other, _)| *other != id),
             Wish::Ask(id, Request::SaveAs(name, data)) => {
                 let dialog = Dialog {
                     kind: DialogKind::Save,
@@ -557,12 +632,21 @@ impl App for Windows {
             return self.after(cx);
         }
         shown.pass(now);
+        let full = match &event {
+            Event::State(state) => Some(state.fullscreen),
+            _ => None,
+        };
         // A tool can have closed it just now.
         let Some(shown) = self.shown_in(window) else {
             return self.after(cx);
         };
         if shown.event(event, now) {
             cx.request_frame(window);
+        }
+        if let Some(full) = full {
+            self.filled(now, |wish| {
+                (wish.window == window && wish.on == full).then_some(true)
+            });
         }
         self.after(cx);
     }
@@ -618,6 +702,18 @@ impl App for Windows {
             }
             Notice::Clipboard(request, text) => self.answered(request, text, &[], now),
             Notice::Dialog(request, paths) => self.answered(request, None, &paths, now),
+            Notice::NotAwake(why) => {
+                self.is_awake = false;
+                let why = match why {
+                    mosaic_shell::NotAwake::Unsupported => NotAwake::Unsupported,
+                    mosaic_shell::NotAwake::Refused => NotAwake::Refused,
+                };
+                for (asked, _) in std::mem::take(&mut self.awake) {
+                    if let Some(shown) = &mut self.shown {
+                        shown.answer(asked, Answer::NotAwake(why), now);
+                    }
+                }
+            }
             _ => {}
         }
         self.request_frames(cx);

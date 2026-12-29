@@ -4,6 +4,7 @@
 mod cache;
 mod compiler;
 mod core;
+pub mod device;
 mod error;
 mod flags;
 mod hash;
@@ -72,6 +73,12 @@ pub struct Built {
     pub linked: bool,
     /// Why the program has the renderer for graphics cards, if it has it.
     pub card: Option<Card>,
+    /// Whether it has the part for kernels on graphics cards.
+    pub kernels: bool,
+    /// What a program is linked with too that has this library inside.
+    pub needs: Vec<String>,
+    /// The classes in Java that belong to a library for Android.
+    pub classes: Vec<crate::Class>,
 }
 
 /// One file to compile.
@@ -214,6 +221,9 @@ impl Build<'_> {
             files: units.len(),
             linked,
             card: self.output.card,
+            kernels: self.output.kernels,
+            needs: Vec::new(),
+            classes: Vec::new(),
         })
     }
 

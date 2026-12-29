@@ -3,6 +3,7 @@
 //! One thread waits in `poll` for the display server, the desktop's message bus, the program's other threads and the next timer. When
 //! nothing happens there is nothing to wait for but these, so an idle program doesn't run at all.
 
+mod awake;
 mod bus;
 mod dl;
 mod exchange;
@@ -37,6 +38,7 @@ use crate::event::{Appearance, Event, Notice, RequestId};
 use crate::geometry::Damage;
 use crate::options::{Notification, Options, WindowId};
 use crate::shell::{Backend, Error, Shell};
+use awake::Awake;
 use exchange::{Copied, Done, TypesDone};
 pub(crate) use forms::{clipboard_forms, offer_clipboard, read_clipboard_as};
 use memory::Memory;
@@ -138,11 +140,19 @@ trait Showing: Service {
 
     fn withdraw(&mut self, request: RequestId);
 
+    /// Says whether there is a service that shows them. None does it at a time.
+    fn look_for(&mut self, request: RequestId, queue: &mut VecDeque<Item>);
+
     /// What lets a window have the focus after a click.
     fn take_token(&mut self) -> Option<String>;
 
     /// Sends what is still to be sent before the program ends.
     fn finish(&mut self);
+}
+
+/// Keeps the screen on.
+trait Staying: Service {
+    fn keep(&mut self, on: bool, queue: &mut VecDeque<Item>);
 }
 
 fn poll_for(bus: Option<&bus::Bus>) -> libc::pollfd {
@@ -170,6 +180,8 @@ pub(crate) struct Common {
     session: Option<Box<dyn Watching>>,
     /// The program's notifications, from the first one on.
     notes: Option<Box<dyn Showing>>,
+    /// Keeps the screen on, from the first time on that the program wants it.
+    awake: Option<Box<dyn Staying>>,
     /// Lets one of our windows have the focus, because the user has clicked something of ours that isn't a window.
     token: Option<String>,
     #[cfg(feature = "accessibility")]
@@ -182,6 +194,18 @@ pub(crate) fn watch_session(backend: &mut dyn Backend) {
         let session = Session::new(&common.options, common.wake.clone());
         common.session = Some(Box::new(session));
     }
+}
+
+pub(crate) fn keep_awake(backend: &mut dyn Backend, on: bool) {
+    let common = backend.common();
+    if common.awake.is_none() && !on {
+        return;
+    }
+    let options = &common.options;
+    let awake = common
+        .awake
+        .get_or_insert_with(|| Box::new(Awake::new(options)));
+    awake.keep(on, &mut common.queue);
 }
 
 /// Shows it, or shows it instead of the one that has the number already.
@@ -204,6 +228,24 @@ pub(crate) fn withdraw_notification(backend: &mut dyn Backend, request: RequestI
     }
 }
 
+/// There is nothing that shows one later, so this only tells whether the program can do it.
+pub(crate) fn plan_notification(
+    backend: &mut dyn Backend,
+    request: RequestId,
+    _: &str,
+    _: std::time::SystemTime,
+    _: Notification,
+) {
+    let common = backend.common();
+    let options = &common.options;
+    let notes = common
+        .notes
+        .get_or_insert_with(|| Box::new(Notes::new(options)));
+    notes.look_for(request, &mut common.queue);
+}
+
+pub(crate) fn withdraw_planned(_: &mut dyn Backend, _: &str) {}
+
 impl Common {
     /// `settings` is where to put what the user has set.
     fn new(options: Options, settings: Settings) -> Result<Self, Error> {
@@ -218,6 +260,7 @@ impl Common {
             access: access::Access::new(&options),
             session: None,
             notes: None,
+            awake: None,
             token: None,
             options,
             queue: VecDeque::new(),
@@ -268,6 +311,9 @@ impl Common {
                 self.token = Some(token);
             }
         }
+        if let Some(awake) = &mut self.awake {
+            awake.pump(&mut self.queue);
+        }
     }
 
     /// What listens to more than the portal does.
@@ -276,6 +322,7 @@ impl Common {
         session
             .into_iter()
             .chain(self.notes.as_deref().map(|n| n as &dyn Service))
+            .chain(self.awake.as_deref().map(|a| a as &dyn Service))
     }
 
     /// Gets files that came as keys.

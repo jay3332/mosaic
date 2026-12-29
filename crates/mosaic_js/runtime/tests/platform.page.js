@@ -284,11 +284,13 @@ const result = make => new Promise(done => {
   program(up => { o = child(up), o._n = document.createElement('div'); return o });
   turn(() => start(o, function* () { done(yield* make()) }()));
 });
-const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: '', $timeout: 3000, $redirects: true, ...more });
+const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: m.noBytes, $timeout: 3000, $redirects: true, $most: 1000, ...more });
+const bytes = (text, ...more) => Uint8Array.of(...new TextEncoder().encode(text), ...more);
 test('http', async () => {
-  const ok = await result(() => m.send(request('200', { $method: 1, $body: 'hello' })));
-  same([ok._tag, ok._0.$status, ok._0.$body, ok._0.$headers.get('x-method')], [0, 200, 'h:hello', 'POST']);
-  same((await result(() => m.send(request('404'))))._0, { _tag: 2, _0: 404, _1: 'h:' });
+  const ok = await result(() => m.send(request('200', { $method: 1, $body: Uint8Array.of(0, 255, 195, 13) })));
+  same([ok._tag, ok._0.$status, ok._0.$body, ok._0.$headers.get('x-method')], [0, 200, bytes('h:', 0, 255, 195, 13), 'POST']);
+  const missing = await result(() => m.send(request('404')));
+  same([missing._tag, missing._0.$status, missing._0.$body], [0, 404, bytes('h:')]);
   same((await result(() => m.send(request('slow', { $timeout: 50 }))))._0._tag, 1);
   same((await result(() => m.send(request('', { $url: 'http://127.0.0.1:1/' }))))._0._tag, 3);
   same((await result(() => m.send(request('200', { $method: 6 }))))._0.$headers.get('x-method'), 'OPTIONS');
@@ -297,8 +299,16 @@ test('http: answers that lead elsewhere', async () => {
   const { _0: there } = await result(() => m.send(request('moved#a')));
   same([there.$status, there.$url], [200, location.origin + '/echo/200?moved']);
   // Without following, a page isn't told more than that there is one.
-  same(await result(() => m.send(request('moved#a', { $redirects: false }))), { _tag: 0, _0: { $status: 0, $headers: new Map, $body: '', $url: location.origin + '/echo/moved' } });
-  same((await result(() => m.send(request('404', { $redirects: false }))))._0._tag, 2);
+  same(await result(() => m.send(request('moved#a', { $redirects: false }))), { _tag: 0, _0: { $status: 0, $headers: new Map, $body: m.noBytes, $url: location.origin + '/echo/moved', $took: 0 } });
+  same((await result(() => m.send(request('404', { $redirects: false }))))._0.$status, 404);
+});
+test('http: as many bytes as are wanted', async () => {
+  const body = new Uint8Array(200000).fill(7);
+  for (const [most, count] of [[1, 1], [70000, 70000], [200001, 200001], [200002, 200002], [300000, 200002]]) {
+    const { _0: got } = await result(() => m.send(request('200', { $method: 1, $body: body, $most: most })));
+    same([got.$status, got.$body.constructor.name, got.$body.length, got.$body.at(-1)], [200, 'Uint8Array', count, most === 1 ? 104 : 7]);
+  }
+  same((await result(() => m.send(request('200', { $method: 5 }))))._0.$body, m.noBytes);
 });
 test('http: cancelling aborts', async () => {
   let o;
@@ -462,6 +472,34 @@ test('permission for notifications', async () => {
   delete globalThis.Notification, same(await result(m.askToNotify), false);
   globalThis.Notification = real, console.warn = warn;
 });
+test('a screen that stays on', async () => {
+  const log = [], locks = [];
+  let isHidden = false, says = () => {};
+  Object.defineProperty(document, 'hidden', { get: () => isHidden, configurable: true });
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => {
+    log.push('asked'), says();
+    const lock = new EventTarget;
+    lock.release = async () => { log.push('released'), lock.dispatchEvent(new Event('release')) };
+    return locks.push(lock), lock;
+  } } });
+  const see = hidden => { isHidden = hidden, hidden && locks.at(-1).dispatchEvent(new Event('release')), document.dispatchEvent(new Event('visibilitychange')) };
+  let end, o;
+  const wait = () => new Promise(done => {
+    program(up => { end = done, o = child(up), o._n = document.createElement('div'); return o });
+    turn(() => start(o, function* () { done(yield* m.keepAwake()) }()));
+  });
+  let answer = wait();
+  await pause(5), same(log.splice(0), ['asked']);
+  // The browser ends it with the page out of sight, and it is asked again.
+  see(true), await pause(5), same(log.splice(0), []), see(false), await pause(5), same(log.splice(0), ['asked']);
+  // The view that wanted it is gone.
+  turn(() => m.kill(o)), await pause(5), same(log.splice(0), ['released']), see(true), see(false), await pause(5), same(log, []), end();
+  // The battery is low.
+  answer = wait(), await pause(5), locks.at(-1).dispatchEvent(new Event('release')), same([await answer, log.splice(0)], [1, ['asked', 'released']]);
+  says = () => { throw new DOMException('no', 'NotAllowedError') }, same([await wait(), log.splice(0)], [1, ['asked']]);
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: undefined }), same(await wait(), 0);
+  delete navigator.wakeLock, delete document.hidden;
+});
 test('the theme of a part, for code', async () => {
   // What the generator writes for `theme: chosen` around a component whose code reads `dark` and a token.
   const themes = [['light', false], ['dark', true], ['night', true]].map(([name, dark]) => ({ _name: name, _dark: dark, _accent: name + '-accent' })), [light, dark, night] = themes;
@@ -623,6 +661,26 @@ test('notifications: without permission, or where the system has none', async ()
   globalThis.Notification = class { static requestPermission() { return Promise.resolve('granted') } constructor() { throw new TypeError('Illegal constructor') } }, same(await result(() => m.showNotice('a', 'b')), false);
   let shown;
   globalThis.Notification = class { static requestPermission() { return Promise.resolve('granted') } constructor(...x) { shown = x } }, same([await result(() => m.showNotice('a', 'b')), shown], [true, ['a', { body: 'b' }]]), globalThis.Notification = real;
+});
+test('notifications at a time', async () => {
+  const real = globalThis.Notification;
+  let log = [], may = 'granted';
+  const taken = () => log.splice(0);
+  globalThis.Notification = class {
+    static requestPermission() { return Promise.resolve(may) }
+    constructor(title, { body, tag }) { this.title = title, log.push([title, body, tag]) }
+    close() { log.push('closes ' + this.title) }
+  };
+  const plan = (title, after, id) => result(() => m.planNotice(title, 'text', Date.now() + after, id));
+  // One whose time has passed is there at once.
+  same([await plan('a', -5, 'x'), taken()], [1, [['a', 'text', 'x']]]);
+  same([await plan('b', 30, 'x'), taken()], [1, ['closes a']]), await until(() => log.length), same(taken(), [['b', 'text', 'x']]);
+  // Another one takes its place, and one is taken back.
+  await plan('c', 30, 'y'), await plan('d', 60, 'y'), await plan('e', 30, 'z'), m.withdrawNotice('z'), m.withdrawNotice('nobody');
+  await until(() => log.length), await pause(40), same(taken(), [['d', 'text', 'y']]);
+  m.withdrawNotice('y'), m.withdrawNotice('y'), same(taken(), ['closes d']);
+  may = 'denied', same([await plan('f', -5, 'f'), taken()], [2, []]);
+  globalThis.Notification = undefined, same(await plan('g', -5, 'g'), 2), globalThis.Notification = real;
 });
 
 test('a first screen in the HTML is used, and goes on from there', () => {

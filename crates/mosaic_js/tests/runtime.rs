@@ -50,6 +50,7 @@ fn survives_reading_and_writing() {
             "value.node.mjs",
             "ownership.node.mjs",
             "pieces.node.mjs",
+            "card.node.mjs",
             "check.js",
             "reference.json",
         ] {
@@ -69,6 +70,7 @@ fn survives_reading_and_writing() {
              await import('./tests/value.node.mjs');\n\
              await import('./tests/ownership.node.mjs');\n\
              await import('./tests/pieces.node.mjs');\n\
+             await import('./tests/card.node.mjs');\n\
              const { n, failed } = await runTests();\n\
              if (failed.length || n < 20) { console.log(n, failed.join('\\n')); process.exit(1) }\n\
              console.log(n, 'tests');",

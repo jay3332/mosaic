@@ -189,7 +189,7 @@ component Invitation {
   property id: string
   consume toast
   Column(
-    width: 300px,
+    width: min(300px, window.width - space.lg * 2),
     pad: space.lg,
     gap: space.md,
     radius: radius.lg,

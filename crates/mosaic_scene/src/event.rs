@@ -1,5 +1,7 @@
 //! What goes in and out: raw input from a window, and events for the program.
 
+use mosaic_abi::Around;
+
 use crate::{NodeId, Str};
 
 /// A point or a movement in px.
@@ -185,8 +187,12 @@ pub enum Input {
     Select(u32, u32),
     /// The window gained or lost the keyboard.
     WindowFocus(bool),
+    /// Somebody goes on in another part of the window, outside of this scene: nothing here has the focus any more, and Tab comes in again at an end.
+    LeaveFocus,
     /// The window can be seen again, or it can't: it is minimized, or in a tab or a program in the background. One behind another window can be seen.
     WindowShown(bool),
+    /// The window fills the screen now, or it doesn't any more.
+    WindowFull(bool),
     /// The size of the window or how many device pixels a px has changed.
     Resize {
         /// The new size in px.
@@ -374,6 +380,17 @@ pub enum EventData {
     Carried(Carried),
     /// `change`
     Text(Str),
+    /// `measure`
+    Seen(Seen),
+}
+
+/// How much room a scene in space has, and how much of its own space the things in it take.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seen {
+    /// Its box without border and padding.
+    pub size: Size,
+    /// An upright cylinder with everything in it.
+    pub around: Around,
 }
 
 /// A view was let go where its value can go.

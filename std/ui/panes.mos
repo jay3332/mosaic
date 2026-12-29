@@ -515,7 +515,7 @@ component PageNumbers {
       let here = n == page
       if n == 0 {
         Box(height: control.height, align: .center, color: color.text_muted, hidden: true) {
-          Icon(.ellipsis, size: 14px)
+          Icon(.ellipsis, size: control.icon * 7 / 8)
         }
       } else {
         Box(
@@ -639,7 +639,7 @@ export component Steps {
     StepTitles(gap: space.xs, hidden: true) {
       for (i, title) in titles.enumerated() {
         Row(gap: space.xs, color: if i == current { color.text } else { color.text_muted }) {
-          if i < current { Icon(.check, size: 14px) }
+          if i < current { Icon(.check, size: control.icon * 7 / 8) }
           Text(title, font: if i == current { font.label } else { font.small }, overflow: .clip)
         }
       }
@@ -708,7 +708,7 @@ component NumberedStep {
         animate: motion.quick,
       ) {
         if is_done {
-          Icon(.check, size: 14px, stroke_width: 3.0)
+          Icon(.check, size: control.icon * 7 / 8, stroke_width: 3.0)
         } else {
           Text(number.text(), font: font.caption.semibold.numeric)
         }
@@ -977,14 +977,15 @@ test "stars beside a long text stay in one line" {
 /// A star that is filled from its start. Empty, it has the color around it.
 component RatingStar {
   property part: float
+  computed side = control.icon * 5 / 4
   /// A cell of a terminal shows a whole star or none.
   computed shown = if control.height < 20px { float(part.round()) } else { part.clamp(0.0, 1.0) }
-  Box(size: 20px, align: .top_start) {
-    if shown < 1.0 { Icon(.star, size: 20px) }
+  Box(size: side, align: .top_start) {
+    if shown < 1.0 { Icon(.star, size: side) }
     if shown > 0.01 {
       // The stars in it are as large as an empty one, but take no more room than what is seen of them.
-      let (seen, larger) = (20px * shown, 1.0 / shown)
-      Box(width: seen, height: 20px, clip: true, align: .top_start, color: color.warning) {
+      let (seen, larger) = (side * shown, 1.0 / shown)
+      Box(width: seen, height: side, clip: true, align: .top_start, color: color.warning) {
         // Both together are as large as an empty one.
         Icon(IconData.star.with(stroke: 0.0), size: seen, scale: larger, transform_origin: .top_start)
         Icon(.star, size: seen, scale: larger, transform_origin: .top_start)
@@ -1470,7 +1471,9 @@ export component DropZone {
   ) {
     // The button below fades by itself.
     Column(align: .center, align_self: .stretch, gap: space.xs, when disabled { set opacity = 50% }) {
-      Box(pad_bottom: space.xs) { Icon(.upload, size: 20px, color: color.text_muted) }
+      Box(pad_bottom: space.xs) {
+        Icon(.upload, size: control.icon * 5 / 4, color: color.text_muted)
+      }
       Text(title, font: font.label, text_align: .center)
       if text != "" {
         Text(text, font: font.small, color: color.text_muted, text_align: .center)

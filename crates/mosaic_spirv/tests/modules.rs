@@ -6,6 +6,7 @@
 #[path = "../../mosaic_shader/tests/common/mod.rs"]
 mod common;
 
+use std::collections::HashSet;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
@@ -258,6 +259,40 @@ fn where_barriers_are() {
     // There is no integer in this one, which the barrier needs.
     let text = "@compute @workgroup_size(64) fn mo_main() { var s = 1.0; if s > 0.5 { s = 2.0; } }";
     validate("floats", &mosaic_spirv::kernel(text).unwrap());
+}
+
+/// The compiler of NVIDIA loses products of sums: see the README of `mosaic_shader`. Factors are hidden with a 0 that it can't know.
+#[test]
+fn factors_are_hidden() {
+    const LOAD: u16 = 61;
+    const PART: u16 = 81;
+    /// The same bits with another type.
+    const CAST: u16 = 124;
+    const XOR: u16 = 198;
+    let program = common::compile(
+        "export func pixel(at: Point, size: Size) -> Color {
+            let x = (at.x / 1px).floor() + 8
+            return if x.wrapping_mul(x) & 64 == 0 { #ffffff } else { #000000 }
+        }",
+    );
+    let func = common::find(&program, "pixel");
+    let pixel = Pixel::new(&program, func, OnStop::Magenta).unwrap();
+    let texts = [0, 1].map(|i| pixel.glsl[i].as_str());
+    let [_, words] = mosaic_spirv::pixel(texts).unwrap();
+    validate("factors", &words);
+    // What comes from memory, and what it is mixed with.
+    let (mut read, mut zeros, mut factors) = (HashSet::new(), HashSet::new(), 0);
+    for (op, i) in instructions(&words) {
+        match op {
+            LOAD => _ = read.insert(i[2]),
+            PART | CAST if read.contains(&i[3]) => _ = read.insert(i[2]),
+            CAST if zeros.contains(&i[3]) => _ = zeros.insert(i[2]),
+            XOR if zeros.contains(&i[4]) => factors += 1,
+            XOR if read.contains(&i[3]) => _ = zeros.insert(i[2]),
+            _ => {}
+        }
+    }
+    assert_eq!(factors, 2);
 }
 
 #[test]

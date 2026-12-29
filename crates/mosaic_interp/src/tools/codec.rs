@@ -14,7 +14,10 @@ use super::recording::Step;
 use super::session::{Given, Setup};
 use crate::data::{Data, from_hex, hex};
 use crate::intrinsics::KEYS;
-use crate::platform::{Answer, FileFailure, HttpFailure, HttpResponse, Sharing, StorageProblem};
+use crate::platform::{
+    Answer, FileFailure, HttpFailure, HttpResponse, NotAwake, Scheduled, Sharing, SocketNews,
+    StorageProblem,
+};
 use crate::runtime::{CellRole, CellState, InstanceState, Snapshot};
 use crate::{Code, Look, Trap, Value};
 

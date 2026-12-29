@@ -1,8 +1,9 @@
 // Components of a Mosaic library in a program of another language.
 //
 // All calls come from one thread: the one that made the first instance. What a program sets waits until one of the functions below is called, so that
-// it happens at once however much it is. A function that a library calls, such as the one for an event, can call everything too: what it wants happens
-// after it has returned.
+// it happens at once however much it is. A function that a library calls, such as the one for an event, can set and give input too: that happens after
+// it has returned, in the same order, and until then input counts as used. In there, mosaic_update and mosaic_frame do nothing and give 0 and false, and
+// mosaic_end does nothing.
 //
 // Text is UTF-8 and ends with a zero. Whoever gets it copies what is needed for longer than the call.
 #ifndef MOSAIC_VIEW_H
@@ -64,6 +65,9 @@ bool mosaic_scroll(mosaic_view *view, float x, float y, float right, float down,
 bool mosaic_key(mosaic_view *view, const char *key);
 bool mosaic_type(mosaic_view *view, const char *text);
 void mosaic_focus(mosaic_view *view, bool has_focus); // the window around it has got or lost the focus: `window.active`
+// Nothing in the instance has the focus any more, and Tab comes in at an end again. For when somebody goes on in another part of the window: without
+// this, the view that had the focus has it again when the instance gets the keyboard back.
+void mosaic_blur(mosaic_view *view);
 void mosaic_visible(mosaic_view *view, bool is_visible); // it can be seen again, or not, as in a window that is minimized: `window.visible`. Both are true at first
 
 // The pointer that a mouse should have over it now: a name such as "arrow", "pointer", "text" or "grab", as for `cursor` in Mosaic. Ask after
@@ -140,6 +144,7 @@ typedef struct {
   size_t count;
   uint64_t focus;   // the item with the focus, or the first one
   const char *said; // something to read out now, or null
+  const char *aside; // something to read out as soon as there is time, or null
 } mosaic_tree;
 // Gives the tree as of the last mosaic_frame, and says whether something in it is different from the last call. It is there until the next call for
 // this instance. The first call makes the instance note what changes, which costs a little, until `tree` is null.

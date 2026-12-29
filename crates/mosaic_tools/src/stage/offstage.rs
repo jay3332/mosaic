@@ -7,7 +7,7 @@ use std::rc::Rc;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
-    Answer, Memory, OperationId, Platform, Request, StorageProblem, decode_picture,
+    Answer, Memory, OperationId, Platform, Request, SocketCall, StorageProblem, decode_picture,
     has_same_picture,
 };
 use mosaic_interp::value::Image;
@@ -111,6 +111,7 @@ impl Platform for Offstage {
                 self.leave(format!("the files in {path:?}"));
                 return Ok(());
             }
+            Request::Socket(SocketCall::Open { url, .. }) => format!("a connection to {url}"),
             Request::Foreign { function, .. } => {
                 format!("`{}` of {}", function.name, function.source)
             }
@@ -131,6 +132,10 @@ impl Platform for Offstage {
 
     fn cancel(&mut self, id: OperationId) {
         self.memory.cancel(id);
+    }
+
+    fn close_socket(&mut self, line: i32) {
+        self.memory.close_socket(line);
     }
 
     fn stored(&mut self, key: &str) -> Option<Str> {
@@ -159,6 +164,10 @@ impl Platform for Offstage {
 
     fn open_url(&mut self, url: &str) {
         self.memory.open_url(url);
+    }
+
+    fn withdraw(&mut self, id: &str) {
+        self.memory.withdraw(id);
     }
 
     fn name(&self) -> &str {

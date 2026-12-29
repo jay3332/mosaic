@@ -296,7 +296,8 @@ fn structs_are_the_same_in_c() {
         headers,
         body,
         timeout,
-        redirects
+        redirects,
+        most
     );
     same!(
         out,
@@ -305,7 +306,8 @@ fn structs_are_the_same_in_c() {
         status,
         headers,
         body,
-        url
+        url,
+        took
     );
     same!(out, abi::HttpError, "mos_http_error", tag, value = "as");
     same!(
@@ -315,6 +317,15 @@ fn structs_are_the_same_in_c() {
         code
     );
     same!(out, abi::HttpResult, "mos_http_result", tag, value = "as");
+    same!(
+        out,
+        abi::SocketNews,
+        "mos_socket_news",
+        what,
+        code,
+        text,
+        data
+    );
     same!(out, abi::FileError, "mos_file_error", tag, failed);
     same!(
         out,
@@ -404,7 +415,8 @@ fn structs_are_the_same_in_c() {
         storage_problem,
         visible,
         active,
-        typing
+        typing,
+        full_screen
     );
     numbers(out);
 

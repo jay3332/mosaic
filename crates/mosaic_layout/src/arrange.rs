@@ -239,6 +239,8 @@ impl<I: Copy + Eq> Layout<I> {
             self.lines.clear();
             self.lines.push(line);
         }
+        // What percentages of the height are a part of.
+        let whole = if room.given { room.height } else { f32::NAN };
         let mut top = 0.0f64;
         let mut children = inside(tree, id);
         for i in 0..self.lines.len() {
@@ -255,9 +257,11 @@ impl<I: Copy + Eq> Layout<I> {
                 };
                 let place = child.place_y(align);
                 let (height, given) = match child.wants.y() {
-                    _ if place == Place::Stretch => (child.limit_height(line.height), true),
-                    Tall::Part(p) if room.given => (child.limit_height(p * room.height), true),
-                    _ => (child.own_height(), child.wants.gives_height()),
+                    _ if place == Place::Stretch => (child.limit_height(line.height, whole), true),
+                    Tall::Part(p) if room.given => {
+                        (child.limit_height(p * room.height, whole), true)
+                    }
+                    _ => (child.own_height_in(whole), child.wants.gives_height()),
                 };
                 let y = if place == Place::Baseline {
                     line.ascent - self.baseline_in_line(tree, &child)
@@ -345,9 +349,9 @@ impl<I: Copy + Eq> Layout<I> {
     ) {
         let stretches = child.place_y(align) == Place::Stretch;
         let (height, given) = match child.wants.y() {
-            Tall::Part(p) => (child.limit_height(p * cell.height), true),
-            _ if stretches => (child.limit_height(cell.height), true),
-            _ => (child.own_height(), child.wants.gives_height()),
+            Tall::Part(p) => (child.limit_height(p * cell.height, cell.height), true),
+            _ if stretches => (child.limit_height(cell.height, cell.height), true),
+            _ => (child.own_height_in(cell.height), child.wants.gives_height()),
         };
         let place = match child.wants.y() {
             Tall::Auto if stretches => Place::Start,

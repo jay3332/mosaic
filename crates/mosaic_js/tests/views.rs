@@ -4,6 +4,8 @@
 //! `MOSAIC_ALL=1` takes all examples and all modules of the standard library, which takes some minutes.
 
 mod common;
+#[path = "../../mosaic_interp/tests/library/sockets/joined.rs"]
+mod joined;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -93,6 +95,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/states.mos",
     "crates/mosaic_interp/tests/library/background.mos",
     "crates/mosaic_interp/tests/library/arrivals.mos",
+    "crates/mosaic_interp/tests/library/sockets.mos",
     "crates/mosaic_c/tests/programs/works.mos",
     "crates/mosaic_c/tests/programs/first.mos",
     "crates/mosaic_c/tests/programs/until.mos",
@@ -110,6 +113,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/titles.mos",
     "crates/mosaic_interp/tests/library/routes.mos",
     "crates/mosaic_interp/tests/library/binary.mos",
+    "crates/mosaic_interp/tests/library/bodies.mos",
     "crates/mosaic_interp/tests/library/fixed_lists.mos",
     "crates/mosaic_interp/tests/library/keys.mos",
     "crates/mosaic_interp/tests/library/selfs.mos",
@@ -127,7 +131,13 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/guarded.mos",
     "crates/mosaic_interp/tests/library/presses.mos",
     "crates/mosaic_interp/tests/library/key_up.mos",
+    "crates/mosaic_interp/tests/library/shortcuts.mos",
     "crates/mosaic_interp/tests/library/pulled.mos",
+    "crates/mosaic_interp/tests/library/said.mos",
+    "crates/mosaic_interp/tests/library/full.mos",
+    "crates/mosaic_interp/tests/library/full_each.mos",
+    "crates/mosaic_interp/tests/library/awake.mos",
+    "crates/mosaic_interp/tests/library/later.mos",
     "crates/mosaic_interp/tests/library/guards.mos",
     "crates/mosaic_interp/tests/library/keeping.mos",
     "crates/mosaic_interp/tests/library/passed_on.mos",
@@ -195,6 +205,20 @@ fn test_blocks() {
     let more = if is_all() { TESTED_TOO } else { &[] };
     let mut wrong = Vec::new();
     for path in TESTED.iter().chain(PLACED).chain(more) {
+        for is_dev in [true, false] {
+            wrong.extend(differences(path, is_dev, run_tests, &[]));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The rules of sockets, with connections that the tests play.
+#[test]
+fn socket_rules() {
+    let path = joined::socket_rules_file();
+    let path = path.to_str().expect("a path that is a text");
+    let mut wrong = differences(path, true, run_tests_in_node, &[]);
+    if common::has_browser() {
         for is_dev in [true, false] {
             wrong.extend(differences(path, is_dev, run_tests, &[]));
         }

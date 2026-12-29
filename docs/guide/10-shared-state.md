@@ -126,7 +126,7 @@ export component App {
 
 ![A field and a button, and below it the books that were there the last time](library-kept.png)
 
-- `storage.save` keeps any plain value, and `storage.load` gives it back. The first time there is none, and `?? []` says what to take then.
+- `storage.save` keeps any plain value, and `storage.load` gives it back. The first time there is none, and `?? []` says what to take then. The keys of a map have to be strings, integers or enums without payloads. Keep a map with other keys as `map.entries`, a list of pairs, and make it a map again with `Map.from(pairs)`.
 - What is kept outlives your program as it is today. If you give `Book` a new field, give the field a default, or the books from before don't fit any more. `load` gives `none` for what doesn't fit and prints why, and the next `save` keeps the old text under `"books.old"`.
 - `storage.set` and `storage.get` do the same with a text as it is. The text of a value is JSON, as `json.encode` writes it.
 - `watch books { … }` runs each time after `books` has changed. No matter which function changed it: it is kept.
@@ -146,12 +146,14 @@ export component App {
 | `clipboard`, `share`, `notifications` | What their names say |
 | `router`, `window`, `focus` | Where in the program you are |
 | `system`, `log` | On what it runs; notes for you |
+| `socket`, from `std.sockets` | A server that [stays connected](11-async.md#stay-connected) |
 | `cli`, from `std.cli` | The words, the input and the output of a [program for the command line](21-command-line.md) |
 
 Some of these can fail, and say so:
 
 - `await clipboard.write_text(text)` is `false` when the text isn't in the clipboard afterwards. Browsers allow it only right after a press, so don't wait for something else before it. Say "Copied" only when it is `true`.
 - `await notifications.ask()` asks the person for permission and is `true` when the program has it. Call it first in the handler of the button that turns messages on, because a browser doesn't ask at any other time.
+- `await notifications.schedule("Tea", text: "It is ready", at: clock.now() + 3min, id: "tea")` shows a message later, and `notifications.withdraw("tea")` takes it back. The answer comes at once and says who will do it: `.by_system`, also if your program has ended by then; `.while_running`, so tell people to leave it open; or `.refused`. Phones, Windows and installed programs on a Mac have something for it. On Linux, in browsers and in terminals the program has to run.
 - `storage.problem` is `none` as long as everything can be kept. `if storage.problem != none { Text("Your changes can't be saved on this device.") }` in a view appears and goes by itself.
 
 Everything that makes a program behave differently today than yesterday is a service: time, chance, the network, files. That is on purpose. Whoever uses one says so with `consume`, and a [test](14-tests.md) can put something else in its place.

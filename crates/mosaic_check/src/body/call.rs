@@ -11,6 +11,7 @@ use super::lend::This;
 use super::members::{Object, Target};
 use super::private::without;
 use super::target::known_types;
+use super::view::Holds;
 use super::{Body, Direct, Ret, VarKind, Want, dropped};
 use crate::assets::Wanted;
 use crate::checker::Mention;
@@ -234,13 +235,13 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Checks arguments of something that is wrong itself, so that names in them count as used. Gives the types of those that
+    /// Checks what is given to something that is wrong itself, so that names in it count as used. Gives the types of those that
     /// are values.
     pub(super) fn quietly(&mut self, given: Given<'a>) -> Vec<Option<TyId>> {
         let types = self.quiet_arguments(given.args);
-        if let Some(children) = given.children {
-            let marks = self.c.diagnostics.len();
-            self.view_value(children.span, |b, out| b.views(children, out));
+        if let Some(block) = given.children {
+            let (marks, holds) = (self.c.diagnostics.len(), self.holds);
+            self.view_value(block.span, holds, |b, out| b.views(block, out));
             self.keep_missing_imports(marks);
         }
         types
@@ -335,7 +336,10 @@ impl<'a> Body<'_, 'a> {
     fn call_other(&mut self, id: OtherId, given: Given<'a>) -> Expr {
         if self.c.others[id].is_view() {
             let marks = self.c.diagnostics.len();
-            let value = self.view_value(given.span, |b, out| b.use_component(id, given, out));
+            let kind = self.c.view_sig(id).map(|sig| sig.shows());
+            let holds = Holds::of(kind.unwrap_or_default());
+            let value =
+                self.view_value(given.span, holds, |b, out| b.use_component(id, given, out));
             if self.is_for_package(id, given, marks) {
                 return self.error(given.span);
             }

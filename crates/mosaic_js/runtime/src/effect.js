@@ -110,7 +110,10 @@ export const paintView = (c, el, base, around, end, isFirst, drawn = []) => {
   const isSeen = s.visibility === 'visible' && s.display !== 'contents' && w > 0 && h > 0;
   // The left top corner of the element is at 0.
   const place = () => c.setTransform(base.translate(box._x, box._y).multiply(turn).translate(-w / 2, -h / 2));
-  if (isSeen) place(), paintBox(c, el, s, w, h);
+  // A part of a text has a box on each line.
+  const parts = s.display === 'inline' && turn.isIdentity ? [...el.getClientRects()] : [];
+  if (isSeen && parts.length > 1) parts.forEach(({ x, y, width, height }) => { c.setTransform(base.translate(x, y)), paintBox(c, el, s, width, height) });
+  else if (isSeen) place(), paintBox(c, el, s, w, h);
   if (el === end) return true;
   const ring = () => { if (isSeen && s.outlineStyle !== 'none') place(), paintRing(c, s, w, h) };
   if (isSeen && /^(img|canvas|svg)$/.test(el.localName)) return paintPicture(c, el, s, w, h), false;

@@ -75,7 +75,7 @@ pub(super) const QUESTIONS: &[Question] = &[
     ask("1.4.13", "Does what appears under the mouse or with the focus stay while the mouse is on it, and does Escape close it?", About::Uses(&["Tooltip", "Popover", "Layer"])),
     ask("2.1.1", "Can everything be done with the keyboard alone?", About::All),
     ask("2.1.2", "Can the keyboard leave everything that it gets into?", About::All),
-    ask("2.1.4", "Do shortcuts of one letter only work where the focus is, or can people turn them off?", About::Words(&["key_down", "shortcut", "shortcuts"])),
+    ask("2.1.4", "Do shortcuts of one letter only work where the focus is, or can people turn them off?", About::Words(&["key_down", "shortcut", "shortcuts", "command", "commands"])),
     ask("2.2.1", "Can people turn off or extend every limit of time?", About::Uses(&["Countdown", "sleep"])),
     ask("2.2.2", "Can people stop what moves or changes by itself for more than 5 seconds?", About::Uses(&["Countdown", "sleep", "frame", "Canvas"])),
     ask("2.3.1", "Does nothing flash more than three times in a second?", About::Uses(&["Canvas", "frame"])),

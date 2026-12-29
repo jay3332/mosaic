@@ -1,6 +1,10 @@
 //! Scenes in space.
 #![forbid(unsafe_code)]
 
+// Tests share scenes that are made with what is public.
+#[cfg(test)]
+extern crate self as mosaic_3d;
+
 mod environment;
 mod error;
 mod frame;
@@ -14,6 +18,7 @@ mod material;
 pub mod math;
 mod mesh;
 mod model;
+mod outline;
 mod paint;
 mod particles;
 mod raster;

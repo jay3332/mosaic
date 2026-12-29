@@ -1,0 +1,230 @@
+//! Sockets, with a server that the tests play themselves.
+
+import std.sockets.{SocketError, socket}
+import std.test.{TestSocket}
+
+/// Shows what comes, and has a button for everything else.
+component Room {
+  property listens: bool = true
+  consume socket
+  state lines: List<string> = []
+  func say(line: string) { lines.push(line) }
+  mount {
+    if !listens { return }
+    while let text = await socket.next() { say(text) }
+    say("over")
+  }
+  Column {
+    Text(if socket.connected { "connected" } else { "waits" })
+    Text("problem: ${socket.problem?.message ?? "none"}")
+    Text("unsent: ${socket.unsent}")
+    Button("Wave", on click => socket.send("hello"))
+    Button("Bytes", on click => socket.send_bytes([1, 2]))
+    Button(
+      "Three",
+      on click {
+        for text in ["a", "b", "c"] { socket.send(text) }
+      },
+    )
+    Button("Ask", on click => say("got ${await socket.next() ?? "nothing"}"))
+    Button("Ask bytes", on click => say("got ${(await socket.next_bytes())?.count ?? -1} bytes"))
+    Button(
+      "All sent?",
+      on click {
+        await socket.sent()
+        say("all sent")
+      },
+    )
+    Text("lines: ${lines.join(", ")}")
+  }
+}
+
+test "messages in both directions" {
+  let server = TestSocket()
+  let view = render Room() with { socket: server }
+  expect view.text.contains("connected") && view.text.contains("problem: none")
+  server.arrive("welcome")
+  server.arrive("again")
+  server.arrive("")
+  expect view.text.contains("lines: welcome, again, ")
+  view.find(.button, "Wave").click()
+  view.find(.button, "Bytes").click()
+  view.find(.button, "Three").click()
+  expect server.sent_texts == ["hello", "a", "b", "c"]
+  expect server.sent_bytes == [[1, 2]]
+  expect view.text.contains("unsent: 0") && server.connections == 1
+}
+
+test "what is written without a connection is sent later, in order" {
+  let server = TestSocket()
+  let view = render Room() with { socket: server }
+  server.drop()
+  expect view.text.contains("waits") && view.text.contains("No connection to the server")
+  view.find(.button, "Three").click()
+  view.find(.button, "Wave").click()
+  view.find(.button, "All sent?").click()
+  expect view.text.contains("unsent: 8") && server.sent_texts.is_empty
+  expect server.sent_texts.is_empty && !view.text.contains("all sent")
+  server.accept()
+  expect server.sent_texts == ["a", "b", "c", "hello"]
+  expect view.text.contains("connected") && view.text.contains("problem: none")
+  expect view.text.contains("unsent: 0") && view.text.contains("all sent")
+  expect server.connections == 2
+}
+
+test "the greeting comes first, on each connection" {
+  let server = TestSocket(hello: "I am Ada")
+  let view = render Room() with { socket: server }
+  expect server.sent_texts == ["I am Ada"]
+  server.drop()
+  view.find(.button, "Wave").click()
+  server.accept()
+  expect server.sent_texts == ["I am Ada", "I am Ada", "hello"]
+  // It doesn't count as something that the program sends.
+  expect view.text.contains("unsent: 0")
+}
+
+test "some codes end it for good" {
+  for (code, is_final) in [
+    (1000, true),
+    (1001, false),
+    (1003, false),
+    (1005, false),
+    (1008, true),
+    (1011, false),
+    (3999, false),
+    (4000, true),
+    (4999, true),
+  ] {
+    let server = TestSocket()
+    let view = render Room() with { socket: server }
+    server.arrive("last")
+    server.close(code, "Closed at $code")
+    expect view.text.contains("waits") && view.text.contains("problem: Closed at $code")
+    server.accept()
+    expect server.connections == if is_final { 1 } else { 2 }
+    expect view.text.contains("connected") == !is_final
+    expect view.text.contains("lines: last, over") == is_final
+  }
+}
+
+test "some answers end it for good" {
+  for (status, is_final) in [
+    (400, true),
+    (403, true),
+    (404, true),
+    (408, false),
+    (429, false),
+    (499, true),
+    (500, false),
+    (503, false),
+    (302, false),
+  ] {
+    let server = TestSocket()
+    server.refuse(status)
+    let view = render Room() with { socket: server }
+    let expected = if is_final {
+      "The server has closed the connection ($status)"
+    } else {
+      "The server answered with an error ($status)"
+    }
+    expect view.text.contains(expected)
+    server.accept()
+    expect server.connections == if is_final { 0 } else { 1 }
+  }
+}
+
+test "when it is over" {
+  let server = TestSocket()
+  let view = render Room(listens: false) with { socket: server }
+  server.arrive("one")
+  server.arrive("two")
+  server.close(4001, "enough")
+  expect server.problem == .closed(4001, "enough")
+  view.find(.button, "Wave").click()
+  view.find(.button, "All sent?").click()
+  expect view.text.contains("unsent: 0") && server.sent_texts.is_empty
+  // What came before is still there.
+  for _ in 1..3 { view.find(.button, "Ask").click() }
+  view.find(.button, "Ask bytes").click()
+  expect view.text.contains("lines: all sent, got one, got two, got nothing, got -1 bytes")
+}
+
+test "over while messages wait to be sent" {
+  let server = TestSocket()
+  let view = render Room() with { socket: server }
+  server.drop()
+  view.find(.button, "Wave").click()
+  view.find(.button, "All sent?").click()
+  expect !view.text.contains("all sent")
+  server.close(1001)
+  server.refuse(403)
+  // It doesn't try before, so this is the network that has changed.
+  expect view.text.contains("unsent: 0") && view.text.contains("all sent")
+}
+
+test "messages wait until somebody asks, and each caller gets one" {
+  let server = TestSocket()
+  let view = render Room(listens: false) with { socket: server }
+  for i in 1..100 { server.arrive("$i") }
+  for _ in 1..3 { view.find(.button, "Ask").click() }
+  expect view.text.contains("lines: got 1, got 2, got 3")
+  for _ in 4..100 { view.find(.button, "Ask").click() }
+  expect view.text.contains("got 99, got 100") && !view.text.contains("nothing")
+  // Now there are more callers than messages, and the oldest one goes first.
+  view.find(.button, "Ask").click()
+  view.find(.button, "Ask bytes").click()
+  view.find(.button, "Ask").click()
+  server.arrive("x")
+  expect view.text.contains("got 100, got x")
+  server.arrive("three")
+  expect view.text.contains("got x, got 5 bytes")
+  server.close(1000)
+  expect view.text.contains("got 5 bytes, got nothing")
+}
+
+test "bytes as a text, and a text as bytes" {
+  let server = TestSocket()
+  let view = render Room() with { socket: server }
+  server.arrive_bytes("grüße 🌱".to_bytes())
+  // The examples of the Unicode standard for what isn't UTF-8, and of the standard of the web.
+  server.arrive_bytes([0x61, 0xf1, 0x80, 0x80, 0xe1, 0x80, 0xc2, 0x62, 0x80, 0x63, 0x80, 0xbf, 0x64])
+  server.arrive_bytes([0xc0, 0xaf, 0xe0, 0x80, 0xbf, 0xf0, 0x81, 0x82, 0x41])
+  server.arrive_bytes([0xed, 0xa0, 0x80, 0xf4, 0x91, 0x92, 0x93, 0xff, 0x41, 0x80, 0xbf, 0x42])
+  server.arrive_bytes([0x41, 0xf0, 0x9f, 0x8c])
+  let r = "\u{fffd}"
+  expect view.text.contains("grüße 🌱, a$r$r${r}b${r}c$r${r}d, ")
+  expect view.text.contains(", $r$r$r$r$r$r$r${r}A, ")
+  expect view.text.contains(", $r$r$r$r$r$r$r${r}A$r${r}B, A$r")
+}
+
+test "words for people" {
+  let all: List<SocketError> = [.offline, .closed(1001, ""), .closed(1001, "Later"), .failed("Broken")]
+  expect all.map(e => "${e.message}")
+    == ["No connection to the server", "The server has closed the connection (1001)", "Later", "Broken"]
+}
+
+test "many messages in one go" {
+  let server = TestSocket()
+  let view = render Counter() with { socket: server }
+  for i in 0..<20000 { server.arrive("$i") }
+  view.find(.button, "Count").click()
+  expect view.text.contains("20000 in order")
+}
+
+component Counter {
+  consume socket
+  state count = 0
+  Column {
+    Button(
+      "Count",
+      on click {
+        while let text = await socket.next() {
+          if text != "$count" { break }
+          count += 1
+        }
+      },
+    )
+    Text("$count in order")
+  }
+}

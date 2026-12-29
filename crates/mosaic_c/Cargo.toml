@@ -14,6 +14,7 @@ mosaic_base.workspace = true
 mosaic_ir.workspace = true
 mosaic_locale = { path = "../mosaic_locale", features = ["data"] }
 mosaic_shader.workspace = true
+mosaic_spirv = { path = "../mosaic_spirv" }
 
 [dev-dependencies]
 mosaic_check.workspace = true

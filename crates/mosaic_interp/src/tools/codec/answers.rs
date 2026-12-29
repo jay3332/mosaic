@@ -214,15 +214,55 @@ fn read_http_failure(json: &Json) -> Option<HttpFailure> {
     })
 }
 
+fn socket(news: &SocketNews) -> Json {
+    match news {
+        SocketNews::Open => list(["open".into()]),
+        SocketNews::Offline => list(["offline".into()]),
+        SocketNews::Refused(status) => list(["refused".into(), u32::from(*status).into()]),
+        SocketNews::Failed(why) => list(["failed".into(), why.as_str().into()]),
+        SocketNews::Impossible(why) => list(["impossible".into(), why.as_str().into()]),
+        SocketNews::Text(text) => list(["text".into(), (&**text).into()]),
+        SocketNews::Bytes(bytes) => list(["bytes".into(), hex(bytes).into()]),
+        SocketNews::Closed(code, why) => list([
+            "closed".into(),
+            u32::from(*code).into(),
+            why.as_str().into(),
+        ]),
+        SocketNews::Done => list(["done".into()]),
+    }
+}
+
+fn read_socket(json: &Json) -> Option<SocketNews> {
+    let (kind, rest) = json.as_arr()?.split_first()?;
+    let number = || rest.first()?.as_i64()?.try_into().ok();
+    Some(match kind.as_str()? {
+        "open" => SocketNews::Open,
+        "offline" => SocketNews::Offline,
+        "refused" => SocketNews::Refused(number()?),
+        "failed" => SocketNews::Failed(string(rest.first()?)?),
+        "impossible" => SocketNews::Impossible(string(rest.first()?)?),
+        "text" => SocketNews::Text(text(rest.first()?)?),
+        "bytes" => SocketNews::Bytes(from_hex(rest.first()?.as_str()?)?),
+        "closed" => SocketNews::Closed(number()?, string(rest.get(1)?)?),
+        "done" => SocketNews::Done,
+        _ => return None,
+    })
+}
+
 fn answer(answer: &Answer) -> Json {
     let one = |kind: &str, value: Json| list([kind.into(), value]);
     match answer {
         Answer::Http(done) => {
             let response = |response: &HttpResponse| {
+                // Text stays one that people can read.
+                let (name, body): (&str, Json) = match std::str::from_utf8(&response.body) {
+                    Ok(text) => ("body", text.into()),
+                    Err(_) => ("bytes", hex(&response.body).into()),
+                };
                 obj! {
                     "status" => u32::from(response.status),
                     "headers" => pairs(&response.headers),
-                    "body" => &*response.body,
+                    name => body,
                     "url" => &*response.url,
                 }
             };
@@ -250,7 +290,25 @@ fn answer(answer: &Answer) -> Json {
             }
             .into(),
         ),
+        Answer::NotAwake(why) => one(
+            "not awake",
+            match why {
+                NotAwake::Unsupported => "unsupported",
+                NotAwake::Refused => "refused",
+            }
+            .into(),
+        ),
+        Answer::Scheduled(who) => one(
+            "scheduled",
+            match who {
+                Scheduled::BySystem => "by system",
+                Scheduled::WhileRunning => "while running",
+                Scheduled::Refused => "refused",
+            }
+            .into(),
+        ),
         Answer::Text(text) => one("text", text.as_deref().into()),
+        Answer::Socket(news) => one("socket", socket(news)),
         Answer::Foreign(done) => one("foreign", result(done, value, trap)),
     }
 }
@@ -265,9 +323,13 @@ fn read_answer(json: &Json) -> Option<Answer> {
                 Some(HttpResponse {
                     status: json.get("status")?.as_i64()?.try_into().ok()?,
                     headers: read_pairs(json.get("headers")?)?,
-                    body: text(json.get("body")?)?,
+                    body: match json.get("bytes") {
+                        Some(bytes) => from_hex(bytes.as_str()?)?,
+                        None => json.get("body")?.as_str()?.into(),
+                    },
                     // What was recorded before answers had one.
                     url: json.get("url").and_then(text).unwrap_or_default(),
+                    took: std::time::Duration::ZERO,
                 })
             };
             Answer::Http(read_result(value, response, read_http_failure)?)
@@ -292,7 +354,19 @@ fn read_answer(json: &Json) -> Option<Answer> {
             "cancelled" => Sharing::Cancelled,
             _ => return None,
         }),
+        "not awake" => Answer::NotAwake(match value.as_str()? {
+            "unsupported" => NotAwake::Unsupported,
+            "refused" => NotAwake::Refused,
+            _ => return None,
+        }),
+        "scheduled" => Answer::Scheduled(match value.as_str()? {
+            "by system" => Scheduled::BySystem,
+            "while running" => Scheduled::WhileRunning,
+            "refused" => Scheduled::Refused,
+            _ => return None,
+        }),
         "text" => Answer::Text(text(value)),
+        "socket" => Answer::Socket(read_socket(value)?),
         "foreign" => Answer::Foreign(read_result(value, read_value, read_trap)?),
         _ => return None,
     })

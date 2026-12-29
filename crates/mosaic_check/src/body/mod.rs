@@ -74,6 +74,7 @@ mod private;
 mod proof;
 mod range;
 mod raw;
+mod sent;
 mod shortcuts;
 mod signs;
 mod simple;
@@ -101,7 +102,7 @@ mod zone;
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
     BlockId, CellId, CompId, ContextId, Expr, ExprKind, FuncBody, FuncId, Local, LocalId,
-    ServiceId, StmtKind, ThemeId, Ty, TyId, TypeTable,
+    ServiceId, StmtKind, ThemeId, Ty, TyId, TypeTable, ViewKind,
 };
 use mosaic_syntax::ast;
 
@@ -118,7 +119,7 @@ pub(crate) use view::{ALL_COLUMNS, AllSized, Found, Handling, Shows, Styling, TE
 
 use crate::checker::{Checker, Mention};
 use crate::comps::CodeRole;
-use crate::decl::{DefaultOf, Need, TypeParams};
+use crate::decl::{DefaultOf, Entry, Need, TypeParams};
 use crate::effects::{Effect, EffectKind};
 use crate::hash::{Map, Set};
 use crate::index::DefinitionId;
@@ -348,6 +349,8 @@ pub(crate) struct Body<'c, 'a> {
     part_places: Vec<Span>,
     /// The expression that is shown.
     view_place: Option<Span>,
+    /// What can stand in the block of views around the code.
+    holds: view::Holds<'a>,
     /// The code is the condition of a rule.
     in_rule: bool,
     /// The code is in a `forall` or `exists`, which changes none of the variables before this one.
@@ -380,8 +383,8 @@ pub(crate) struct Body<'c, 'a> {
     theme: Option<ThemeId>,
     /// Something that isn't in `needs` was used and reported.
     needs_wrong: bool,
-    /// Names that were reported as unknown in this code.
-    unknown: Set<Symbol>,
+    /// Names that were reported as unknown in this code, and what they mean if they only lack an import from the library.
+    unknown: Map<Symbol, Option<Entry>>,
     /// What is called to show a view, which is a component if nothing has its name.
     view_called: Option<Span>,
     /// The next expression can be a call that starts a task.
@@ -456,6 +459,7 @@ impl<'c, 'a> Body<'c, 'a> {
             in_text: false,
             part_places: Vec::new(),
             view_place: None,
+            holds: view::Holds::default(),
             in_rule: false,
             quantified_from: VarId(0),
             written: view::Written::default(),
@@ -472,7 +476,7 @@ impl<'c, 'a> Body<'c, 'a> {
             is_constant: false,
             theme: None,
             needs_wrong: false,
-            unknown: Set::default(),
+            unknown: Map::default(),
             view_called: None,
             task_ok: false,
             statement: None,
@@ -658,13 +662,16 @@ impl<'a> Body<'_, 'a> {
 
     /// The body of a function that is written with `=` or as a block.
     fn function_code(&mut self, code: &'a ast::FuncBody, ret: TyId, ast: &'a ast::Func) -> Expr {
+        if let Some(kind) = ViewKind::of(ret) {
+            let holds = view::Holds::result(kind, ast.ret.as_ref().map(|ty| ty.span));
+            return match code {
+                ast::FuncBody::Expr(e) => self.view_value(e.span, holds, |b, out| b.view(e, out)),
+                ast::FuncBody::Block(block) => {
+                    self.view_value(block.span, holds, |b, out| b.views(block, out))
+                }
+            };
+        }
         match code {
-            ast::FuncBody::Expr(e) if ret == TypeTable::VIEW => {
-                self.view_value(e.span, |b, out| b.view(e, out))
-            }
-            ast::FuncBody::Block(block) if ret == TypeTable::VIEW => {
-                self.view_value(block.span, |b, out| b.views(block, out))
-            }
             ast::FuncBody::Expr(e) if ret == TypeTable::VOID => {
                 let value = self.run(e);
                 let ty = match self.c.kind(value.ty) {

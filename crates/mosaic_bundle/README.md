@@ -36,6 +36,9 @@ To try it: `cargo run -p mosaic_bundle --example pack -- out branding/logo.svg p
 | `.apk`, `.aab` | all processors | `assets/Licenses.txt` | `classes.dex` from a release of Mosaic, or a JDK and Android's SDK to make it |
 | project for iOS | device and simulator | `Licenses.txt` in the app | Xcode, for the step to the `.ipa` |
 
+`android_library` makes something that isn't an app: the `.aar` of `mosaic build --lib --target android`, with the library for each processor, the view
+in `android/java/mosaic/library`, and the classes that the compiler has written. It needs a JDK and Android's SDK. `ios_library` makes the `.xcframework` for iOS, with `ios/MosaicView.swift` beside it, and needs nothing.
+
 When something is missing, `Error::Missing` has its name and the command that installs it.
 
 `App::check` names all mistakes in the description at once, so call it before a long build. A package replaces an older one only when it is complete:

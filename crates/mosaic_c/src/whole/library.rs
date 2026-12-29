@@ -43,8 +43,8 @@ pub enum Library<'a> {
 
 /// The crates that the library is made of.
 const CRATES: &[&str] = &[
-    "abi", "base", "gpu", "image", "ir", "layout", "locale", "paint", "rt", "scene", "shell",
-    "text", "tui",
+    "abi", "base", "compute", "gpu", "image", "ir", "layout", "locale", "paint", "rt", "scene",
+    "shell", "text", "tui", "vulkan",
 ];
 
 /// What the library is made with. Everything else that it can do isn't in it.
@@ -52,6 +52,7 @@ fn features(
     system: System,
     fronts: &[Front],
     has_card: bool,
+    has_kernels: bool,
     tests: bool,
     is_library: bool,
 ) -> String {
@@ -62,7 +63,7 @@ fn features(
         return "runtime,bundled-fonts".to_owned();
     }
     if fronts == [Front::Line] && !is_library {
-        return "command-line".to_owned();
+        return ["command-line", ",kernels"][..1 + usize::from(has_kernels)].concat();
     }
     let mut all = vec!["images"];
     // A terminal has fonts and shapes text itself, and nothing else has any use for them.
@@ -97,6 +98,9 @@ fn features(
     if has_card {
         all.push("gpu");
     }
+    if has_kernels {
+        all.push("kernels");
+    }
     all.join(",")
 }
 
@@ -112,10 +116,20 @@ fn installed_libraries_have_what_programs_need() {
         ("LINE", System::Linux { musl: false }, Front::Line),
         ("ASKS", System::Linux { musl: false }, Front::Asks),
     ] {
-        let plain = features(system, &[front], false, false, false);
+        // They are there for every program, and only in those that use them.
+        let has_kernels = matches!(
+            system,
+            System::MacOs | System::Windows { .. } | System::Linux { .. }
+        );
+        let plain = features(system, &[front], false, has_kernels, false, false);
         if front == Front::Window {
-            let with_card = features(system, &[front], true, false, false);
-            assert_eq!(with_card, format!("{plain},gpu"), "as the script writes it");
+            let with_card = features(system, &[front], true, false, false, false);
+            let without = plain.trim_end_matches(",kernels");
+            assert_eq!(
+                with_card,
+                format!("{without},gpu"),
+                "as the script writes it"
+            );
         }
         let line = format!("\n{name} = \"{plain}\"\n");
         assert!(script.contains(&line), "tools/libraries.py has no{line}");
@@ -169,7 +183,7 @@ fn of_all(system: System) -> &'static [&'static str] {
             "-lobjc",
             "-liconv",
         ],
-        System::Wasm => &[],
+        System::Wasm | System::Device => &[],
     }
 }
 
@@ -180,7 +194,7 @@ impl Library<'_> {
         target: Target,
         level: Optimize,
         fronts: &[Front],
-        has_card: bool,
+        (has_card, has_kernels): (bool, bool),
         options: &Options,
         cache: &Path,
     ) -> Result<PathBuf, Error> {
@@ -201,7 +215,14 @@ impl Library<'_> {
         };
         let tests = options.tests;
         let is_library = options.library.is_some();
-        let features = features(target.system, fronts, has_card, tests, is_library);
+        let features = features(
+            target.system,
+            fronts,
+            has_card,
+            has_kernels,
+            tests,
+            is_library,
+        );
         let mut parts = vec![
             target.rust_name().to_owned(),
             level.to_owned(),

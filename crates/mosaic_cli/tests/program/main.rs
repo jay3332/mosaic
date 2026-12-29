@@ -21,6 +21,7 @@ mod render;
 mod running;
 mod seeing;
 mod shells;
+mod sockets;
 mod states;
 mod tests;
 mod trying;

@@ -846,8 +846,16 @@ void mos_clipboard_write_text(mos_op *op, mos_str text) {
   printf("  clipboard: %.*s\n", FAKE_TEXT(text)), later(op, YES, NULL, NULL);
 }
 void mos_window_set_title(mos_node inside, mos_str title) { MOS_UNUSED(inside), printf("  title: %.*s\n", FAKE_TEXT(title)); }
+bool mos_window_announce(mos_node inside, mos_str text, bool urgent) {
+  MOS_UNUSED(inside), printf("  says %.*s%s\n", FAKE_TEXT(text), urgent ? " at once" : "");
+  return true;
+}
 void mos_window_close(mos_node inside) { MOS_UNUSED(inside), printf("  the window closes\n"); }
 void mos_window_closing(mos_op *op, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(inside); } // nobody wants to close it
+void mos_window_keep_awake(mos_op *op, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(inside); } // it stays on
+void mos_window_set_full_screen(mos_op *op, bool on, mos_node inside) {
+  MOS_UNUSED(inside), printf("  full screen: %s\n", on ? "on" : "off"), later(op, YES, NULL, NULL);
+}
 void mos_window_open_url(mos_str url) { printf("  opens %.*s\n", FAKE_TEXT(url)); }
 void mos_node_named(mos_node n, const void *instance) { MOS_UNUSED(n), MOS_UNUSED(instance); }
 void mos_focus_to(mos_node inside, const void *instance, mos_str id) {
@@ -859,6 +867,7 @@ void mos_focus_back(mos_node inside) { MOS_UNUSED(inside), printf("  focus back\
 void mos_focus_clear(void) { printf("  no focus\n"); }
 mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }
+bool mos_page_is_on_apple(void) { return false; }
 void mos_print(mos_str line) { printf("%.*s\n", FAKE_TEXT(line)); }
 mos_strs mos_cli_given(void) { return (mos_strs)mos_list_new(0, sizeof(mos_str)); }
 bool mos_cli_fact(uint8_t about) { return MOS_UNUSED(about), false; }
@@ -902,9 +911,15 @@ uint32_t mos_image_hash(mos_image image) {
 void mos_image_free(mos_image image) { mos_free(image, sizeof(fake_image) + ((fake_image *)image)->count); }
 void mos_http_send(mos_op *op, const mos_request *r) {
   static const char *const methods[] = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"};
-  printf("  http: %s %.*s %.*s\n", methods[r->method], FAKE_TEXT(r->url), FAKE_TEXT(r->body));
+  printf("  http: %s %.*s %.*s\n", methods[r->method], FAKE_TEXT(r->url), (int)r->body->head.count, (const char *)r->body->at);
   later(op, HTTP, NULL, NULL);
 }
+void mos_socket_open(mos_op *op, int32_t line, mos_str url, mos_strs protocols) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(protocols), printf("  socket: %.*s\n", FAKE_TEXT(url)); }
+void mos_socket_receive(mos_op *op, int32_t line) { MOS_UNUSED(op), MOS_UNUSED(line); }
+void mos_socket_send(mos_op *op, int32_t line, mos_str text) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(text); }
+void mos_socket_send_bytes(mos_op *op, int32_t line, mos_bytes data) { MOS_UNUSED(op), MOS_UNUSED(line), MOS_UNUSED(data); }
+void mos_socket_close(int32_t line) { MOS_UNUSED(line); }
+void mos_socket_online(mos_op *op) { MOS_UNUSED(op); }
 void mos_files_read(mos_op *op, mos_str path) { later(op, FILE_TEXT, path, NULL); }
 void mos_files_read_bytes(mos_op *op, mos_str path) { later(op, FILE_BYTES, path, NULL); }
 void mos_files_write(mos_op *op, mos_str path, mos_str text, bool overwrite) { dict(&files), later(op, overwrite || !mos_dict_get(files, path) ? FILE_WRITE : THERE, path, text); }
@@ -927,6 +942,8 @@ void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types)
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data) { printf("  saves %.*s: %u bytes\n", FAKE_TEXT(name), data->head.count), later(op, YES, NULL, NULL); }
 void mos_notifications_ask(mos_op *op) { printf("  may it show notifications?\n"), later(op, YES, NULL, NULL); }
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text) { printf("  notification: %.*s: %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text)), later(op, YES, NULL, NULL); }
+void mos_notifications_schedule(mos_op *op, mos_str title, mos_str text, double at, mos_str id) { printf("  plans %.*s for %g: %.*s: %.*s\n", FAKE_TEXT(id), at, FAKE_TEXT(title), FAKE_TEXT(text)), later(op, SHARED, NULL, NULL); }
+void mos_notifications_withdraw(mos_str id) { printf("  takes back %.*s\n", FAKE_TEXT(id)); }
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url) { printf("  shares %.*s %.*s %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(url)), later(op, SHARED, NULL, NULL); }
 
 // Unicode: enough for the texts that tests use. The library has the whole tables.
@@ -1032,7 +1049,7 @@ void mos_stopped(const char *code, const char *message, size_t bytes, const char
 
 // Turns ---------------------------------------------------------------------------------------------------------------
 
-static mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true, false};
+static mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true, false, false};
 
 // Everything is as large as it says, or as what it is in without its padding.
 static double number_of_prop(mos_node n, uint32_t prop) {
@@ -1143,7 +1160,7 @@ bool fake_send(mos_node n, uint32_t event, const void *data) {
     for (uint32_t i = 0; i < x->listeners; i++)
       for (uint32_t j = 0; j < x->listens[i].count; j++) listens |= x->listens[i].handlers[j].event == event;
     bool used = call_all(n, event, data);
-    if (listens && (event != MOS_ON_KEY || used)) {
+    if (listens && ((event != MOS_ON_KEY && event != MOS_ON_SHORTCUT) || used)) {
       mos_settle();
       fake_layout();
       return true;
@@ -1312,8 +1329,8 @@ static bool run_line(char *line) {
     if (*what == 'a') {
       int status = atoi(word(&line));
       mos_str body = mos_str_utf8(line, strlen(line));
-      if (status == 200) r.tag = 0, r.as.ok = (mos_response){status, mos_dict_new(0), body, MOS_EMPTY};
-      else r.as.error.tag = 2, r.as.error.as.status.code = status, r.as.error.as.status.body = body;
+      r.tag = 0, r.as.ok = (mos_response){status, mos_dict_new(0), mos_str_to_bytes(body), MOS_EMPTY, 0};
+      mos_str_drop(body);
     }
     finish(p, &r);
   } else if (!strcmp(what, "resize") || !strcmp(what, "dark") || !strcmp(what, "theme")) {

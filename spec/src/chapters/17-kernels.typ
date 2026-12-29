@@ -44,7 +44,7 @@ The types of the parameters and the result can't contain functions, `View` or ha
 
 A kernel without `impl` is an ordinary function. `verify` and `keep` then have no meaning:
 
-#error-rule("kernel.nothing_to_verify", severity: "warning")[A kernel has `verify` or `keep`, but no `impl`.]
+#error-rule("kernel.nothing_to_verify", severity: "warning")[A kernel has `verify` or `keep`, but no `impl`, not even `impl gpu`.]
 
 === Many values at once <kernels-over>
 
@@ -77,7 +77,7 @@ In `portable`, the parameters and the result have the types from the declaration
 
 #error-rule("kernel.itself")[The `reference` or an `impl` of a kernel calls the kernel, directly or through other functions.]
 
-#error-rule("kernel.target")[The name after `impl` isn't in this table.]
+#error-rule("kernel.target")[The name after `impl` isn't in this table, or `gpu` has a body.]
 
 === Lanes <kernels-lanes>
 
@@ -137,6 +137,34 @@ Values that a refinement type excludes aren't asked about.
 
 If a call stops, the code, the message and the place are those of the reference. An implementation of the language that runs $g$ can then run $f$ with the same arguments to find them.
 
+=== Graphics cards <kernels-cards>
+
+`impl gpu` has no body. It says that a graphics card may compute the kernel for many sets of values, with code that an implementation of the language makes from the reference.
+
+```mosaic
+kernel light(red: uint8, green: uint8, blue: uint8) -> int {
+  reference = (int(red) * 77 + int(green) * 151 + int(blue) * 28) >> 8
+  impl gpu
+}
+
+async func measure(red: List<uint8>, green: List<uint8>, blue: List<uint8>) -> int needs { } =
+  await in_background(() => light.over(red, green, blue).max_by(x => x) ?? 0)
+```
+
+A card is only asked by `over` in a work of `in_background` (#sec("async-background")). Nothing waits for it but this work.
+
+*What a card can compute.* The reference, and all that it calls, use what `pixel` of a `draw` can use (#sec("drawing-pixel")): numbers, `bool`, `Color`, enums whose cases hold nothing, structs and tuples of these, and lists with a known count. A parameter can also be a `List` of such values, which every item reads. Anything else is the error #code-ref("gpu.unsupported"), which says what it is, and which calls lead to it.
+
+*Results.* Where nothing but whole numbers, `bool`, `Color` and enums take part, the result of a card is #t[identical] to that of the reference. If an item stops there, the reference is run, and the program stops as it does.
+
+Cards don't all round numbers of the types `float` and `float32` in the same way, and compute both with 32 bits. A kernel with such numbers says how far a result may be off:
+
+#error-rule("kernel.within")[A kernel has `impl gpu`, something in it computes with `float`, `float32` or a dimension, and it has no `within`.]
+
+`within n` stands behind what follows `verify`, on the same line, where `n` is a whole number from 1 up. A number $y$ of the result may stand in place of $x$, that of the reference, if there are at most $n - 1$ values of `float32` between $y$ and the value of `float32` that is nearest to $x$. This is the only place where two runs of a program may give different results, so it is asked for.
+
+#choice[Whether a card is used for a call, and which. An implementation may never use one.]
+
 == Verification <kernels-verification>
 
 `verify` says how it is established that every `impl` matches.
@@ -151,7 +179,9 @@ If a call stops, the code, the message and the place are those of the reference.
   [`verify sampled(n)`], [$n$ inputs are tried; `n` is a constant from 1 up], [tested],
 )
 
-#error-rule("kernel.verify")[What follows `verify` is none of these three forms, or `n` isn't a positive constant.]
+#error-rule("kernel.verify")[What follows `verify` is none of these three forms, or `n` isn't a positive constant. Or what follows `within` isn't a whole number from 1 up, or the kernel has no `impl gpu`.]
+
+`impl gpu` alone needs no `verify`, because its code comes from the reference.
 
 If an input is found for which an implementation doesn't match, the program isn't valid:
 
@@ -210,4 +240,4 @@ When a program starts, it chooses for each kernel one body: the reference, or an
 
 #choice[Which body runs, how `self.speedup` is measured, with which inputs, and what is assumed where it hasn't been measured. An implementation may also use the reference only, or change its choice between two calls.]
 
-None of this can be observed except as time, because all bodies that may run give identical results. With `verify sampled(n)` this is only as sure as the samples. If an `impl` differs for an input that wasn't tried, a call with this input gives the result of one of the bodies, and the text doesn't say which.
+None of this can be observed except as time, because all bodies that may run give identical results, except where a kernel allows something else with `within`. With `verify sampled(n)` this is only as sure as the samples. If an `impl` differs for an input that wasn't tried, a call with this input gives the result of one of the bodies, and the text doesn't say which.

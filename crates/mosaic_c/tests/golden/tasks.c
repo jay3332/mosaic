@@ -32,81 +32,54 @@ MOS_INLINE void Result_Page_string_drop(Result_Page_string *x) {
   }
 }
 MOS_COPIES(Result_Page_string)
-typedef struct Response {
-  int32_t status;
-  mos_dict headers;
-  mos_str body;
-  mos_str url;
-} Response;
-MOS_INLINE void Response_keep(const Response *x) { mos_keep(x->headers), mos_keep(x->body), mos_keep(x->url); }
-MOS_INLINE void Response_drop(Response *x) { mos_str_drop(x->url), mos_str_drop(x->body), mos_dict_drop(x->headers); }
-MOS_COPIES(Response)
-typedef struct HttpError {
+typedef struct FileError {
   uint8_t tag;
   union {
-    struct {
-      int32_t code;
-      mos_str body;
-    } status;
     mos_str failed;
   } as;
-} HttpError;
-enum { HTTPERROR_OFFLINE, HTTPERROR_TIMEOUT, HTTPERROR_STATUS, HTTPERROR_FAILED };
-MOS_INLINE void HttpError_keep(const HttpError *x) {
+} FileError;
+enum { FILEERROR_NOT_FOUND, FILEERROR_DENIED, FILEERROR_FAILED, FILEERROR_ALREADY_EXISTS };
+MOS_INLINE void FileError_keep(const FileError *x) {
   switch (x->tag) {
-    case HTTPERROR_STATUS: mos_keep(x->as.status.body); break;
-    case HTTPERROR_FAILED: mos_keep(x->as.failed); break;
+    case FILEERROR_FAILED: mos_keep(x->as.failed); break;
     default: break;
   }
 }
-MOS_INLINE void HttpError_drop(HttpError *x) {
+MOS_INLINE void FileError_drop(FileError *x) {
   switch (x->tag) {
-    case HTTPERROR_STATUS: mos_str_drop(x->as.status.body); break;
-    case HTTPERROR_FAILED: mos_str_drop(x->as.failed); break;
+    case FILEERROR_FAILED: mos_str_drop(x->as.failed); break;
     default: break;
   }
 }
-MOS_COPIES(HttpError)
-typedef struct Result_Response_HttpError {
+MOS_COPIES(FileError)
+typedef struct Result_string_FileError {
   uint8_t tag;
   union {
-    Response ok;
-    HttpError error;
+    mos_str ok;
+    FileError error;
   } as;
-} Result_Response_HttpError;
-enum { RESULT_RESPONSE_HTTPERROR_OK, RESULT_RESPONSE_HTTPERROR_ERROR };
-MOS_INLINE void Result_Response_HttpError_keep(const Result_Response_HttpError *x) {
+} Result_string_FileError;
+enum { RESULT_STRING_FILEERROR_OK, RESULT_STRING_FILEERROR_ERROR };
+MOS_INLINE void Result_string_FileError_keep(const Result_string_FileError *x) {
   switch (x->tag) {
-    case RESULT_RESPONSE_HTTPERROR_OK: Response_keep(&x->as.ok); break;
-    case RESULT_RESPONSE_HTTPERROR_ERROR: HttpError_keep(&x->as.error); break;
+    case RESULT_STRING_FILEERROR_OK: mos_keep(x->as.ok); break;
+    case RESULT_STRING_FILEERROR_ERROR: FileError_keep(&x->as.error); break;
     default: break;
   }
 }
-MOS_INLINE void Result_Response_HttpError_drop(Result_Response_HttpError *x) {
+MOS_INLINE void Result_string_FileError_drop(Result_string_FileError *x) {
   switch (x->tag) {
-    case RESULT_RESPONSE_HTTPERROR_OK: Response_drop(&x->as.ok); break;
-    case RESULT_RESPONSE_HTTPERROR_ERROR: HttpError_drop(&x->as.error); break;
+    case RESULT_STRING_FILEERROR_OK: mos_str_drop(x->as.ok); break;
+    case RESULT_STRING_FILEERROR_ERROR: FileError_drop(&x->as.error); break;
     default: break;
   }
 }
-MOS_COPIES(Result_Response_HttpError)
-enum { METHOD_GET, METHOD_POST, METHOD_PUT, METHOD_PATCH, METHOD_DELETE, METHOD_HEAD, METHOD_OPTIONS };
-typedef struct Request {
-  mos_str url;
-  uint8_t method;
-  mos_dict headers;
-  mos_str body;
-  double timeout;
-  bool redirects;
-} Request;
-MOS_INLINE void Request_keep(const Request *x) { mos_keep(x->url), mos_keep(x->headers), mos_keep(x->body); }
-MOS_INLINE void Request_drop(Request *x) { mos_str_drop(x->body), mos_dict_drop(x->headers), mos_str_drop(x->url); }
-MOS_COPIES(Request)
-static void Result_Response_HttpError_drop_result(void *result) {
-  Result_Response_HttpError *x = (Result_Response_HttpError *)result;
-  Result_Response_HttpError_drop(x);
+MOS_COPIES(Result_string_FileError)
+static void Result_string_FileError_drop_result(void *result) {
+  Result_string_FileError *x = (Result_string_FileError *)result;
+  Result_string_FileError_drop(x);
 }
-static const mos_task_kind Result_Response_HttpError_op_kind = MOS_OP_KIND(Result_Response_HttpError, Result_Response_HttpError_drop_result);
+static const mos_task_kind Result_string_FileError_op_kind = MOS_OP_KIND(Result_string_FileError, Result_string_FileError_drop_result);
 static MOS_LITERAL(s_no_258f206e, 3, 3, "no ");
 static void Result_Page_string_drop_result(void *result) {
   Result_Page_string *x = (Result_Page_string *)result;
@@ -116,32 +89,30 @@ static void Result_Page_string_drop_result(void *result) {
 typedef struct f_load_frame {
   mos_task task;
   Result_Page_string result;
-  mos_str url;
-  Result_Response_HttpError t1;
+  mos_str path;
+  Result_string_FileError t1;
 } f_load_frame;
 static bool f_load_run(mos_task *task) {
   f_load_frame *f = (f_load_frame *)task;
   switch (task->state) {
     case 0:;
-      Request t2 = (Request){.url = mos_str_keep(f->url), .method = METHOD_GET, .headers = (mos_dict)&mos_no_entries, .body = MOS_EMPTY, .timeout = 30000.0, .redirects = true};
-      MOS_SAME_LAYOUT(Result_Response_HttpError, mos_http_result);
-      mos_task *t3 = mos_op_new(&Result_Response_HttpError_op_kind);
-      mos_http_send(t3, (const mos_request *)&t2);
+      MOS_SAME_LAYOUT(Result_string_FileError, mos_file_text);
+      mos_task *t2 = mos_op_new(&Result_string_FileError_op_kind);
+      mos_files_read(t2, f->path);
       mos_wait_start(task, 1);
-      mos_wait_for(task, 0, offsetof(f_load_frame, t1), t3);
-      Request_drop(&t2);
+      mos_wait_for(task, 0, offsetof(f_load_frame, t1), t2);
       if (task->waiting) return false;
       MOS_FALLTHROUGH;
     case 1:
-      if (f->t1.tag == RESULT_RESPONSE_HTTPERROR_OK) {
-        Response r = f->t1.as.ok;
-        f->result = (Result_Page_string){.tag = RESULT_PAGE_STRING_OK, .as.ok = (Page){.title = f->url, .size = mos_str_count(r.body)}};
-        Response_drop(&r);
+      if (f->t1.tag == RESULT_STRING_FILEERROR_OK) {
+        mos_str text = f->t1.as.ok;
+        f->result = (Result_Page_string){.tag = RESULT_PAGE_STRING_OK, .as.ok = (Page){.title = f->path, .size = mos_str_count(text)}};
+        mos_str_drop(text);
         return true;
       }
-      f->result = (Result_Page_string){.tag = RESULT_PAGE_STRING_ERROR, .as.error = MOS_FORMAT(MOS_S(MOS_STR(s_no_258f206e)), MOS_S(f->url))};
-      Result_Response_HttpError_drop(&f->t1);
-      mos_str_drop(f->url);
+      f->result = (Result_Page_string){.tag = RESULT_PAGE_STRING_ERROR, .as.error = MOS_FORMAT(MOS_S(MOS_STR(s_no_258f206e)), MOS_S(f->path))};
+      Result_string_FileError_drop(&f->t1);
+      mos_str_drop(f->path);
       return true;
   }
   return true;
@@ -150,14 +121,14 @@ static void f_load_cancel(mos_task *task) {
   f_load_frame *f = (f_load_frame *)task;
   switch (task->state) {
     case 1:
-      if (task->got & 1) Result_Response_HttpError_drop(&f->t1);
-      mos_str_drop(f->url);
+      if (task->got & 1) Result_string_FileError_drop(&f->t1);
+      mos_str_drop(f->path);
       break;
   }
 }
 static const mos_task_kind f_load_kind = {sizeof(f_load_frame), offsetof(f_load_frame, result), sizeof(Result_Page_string), f_load_run, f_load_cancel, Result_Page_string_drop_result};
-mos_task *f_load(mos_str url, Result_Page_string *out) {
-  f_load_frame f = {.task = {.kind = &f_load_kind}, .url = url};
+mos_task *f_load(mos_str path, Result_Page_string *out) {
+  f_load_frame f = {.task = {.kind = &f_load_kind}, .path = path};
   mos_task *call = mos_task_go(&f.task);
   if (!call) *out = f.result;
   return call;

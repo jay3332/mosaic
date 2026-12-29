@@ -174,7 +174,7 @@ export component GameTable<S: Puzzle> {
     height: .fill,
     background: color.surface_sunken,
   ) {
-    Row(
+    Flow(
       width: .fill,
       pad_x: space.md,
       pad_y: space.sm,

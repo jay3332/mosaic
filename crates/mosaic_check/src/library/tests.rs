@@ -253,6 +253,10 @@ func made() -> File = File(\"notes/a.txt\", \"a.txt\")
 /// Code that needs a name, by what it stands for.
 fn using(name: &str, kind: Option<&ItemKind>) -> String {
     match kind {
+        // It is declared as a component, and stands for the type of all things in space.
+        Some(ItemKind::Component(_)) if name == "ScenePart" => {
+            format!("func takes_{name}(it: {name}) {{}}")
+        }
         Some(
             ItemKind::Component(_)
             | ItemKind::Layout(_)

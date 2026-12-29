@@ -1,0 +1,33 @@
+aä€🎵aä€🎵
+3.0
+Place[1.5, 2.0, here!]
+40
+refused
+null xy
+LIVE_SET SONG
+7
+a null
+refused
+refused
+Blue came
+1228800 bytes, [640, 480]
+true
+play all
+true
+4 Blue Place[3.0, 4.0, hall]
+failed of the program
+1228800 bytes, [640, 480]
+true
+grü🎵 search [1, 3, 0]
+look grü🎵
+arrow
+true
+x,y a/live set/- song,talk talk song false 5 p 7 f/song/1
+1228800 bytes, [640, 480]
+[x, y] [Place[1.0, 2.0, a], Place[3.0, 4.0, b]] TALK SONG 5 Place[7.0, 8.0, p] Entry[f, SONG, 1]
+x,y a/live set/- song,talk talk - - - - f/song/1
+[x, y] [Place[1.0, 2.0, a], Place[3.0, 4.0, b]] TALK null null null Entry[f, SONG, 1]
+refused
+true
+Blue went
+true

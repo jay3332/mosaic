@@ -188,7 +188,7 @@ impl<'a> Shapes<'a> {
                 JsonForm::Instant => "moment",
                 JsonForm::Date => "date",
                 JsonForm::Time => "time",
-                JsonForm::Parts | JsonForm::Any => "",
+                JsonForm::Parts | JsonForm::Any | JsonForm::Rest => "",
             },
         };
         let (mut choices, mut commands) = ("[]".to_owned(), "[]".to_owned());
@@ -199,7 +199,9 @@ impl<'a> Shapes<'a> {
             Ty::Dim(crate::Dim::Duration) => "duration",
             Ty::Dim(_) => "number",
             Ty::Str | Ty::Char | Ty::Color => "text",
-            Ty::Struct(..) if self.forms.form(ty) != JsonForm::Parts => "text",
+            Ty::Struct(..) if !matches!(self.forms.form(ty), JsonForm::Parts | JsonForm::Rest) => {
+                "text"
+            }
             Ty::Enum(id, _) if self.has_values(*id) => {
                 let Ty::Enum(_, args) = ty else {
                     unreachable!("it was matched as one")

@@ -29,11 +29,11 @@ component Page {
     // Keys scroll what has the focus or is around it, and nothing further in.
     Scroll(fill: true, focusable: true, autofocus: true, focus_ring: .clear) { children }
     Row(
-      height: cell_height,
+      height: cell_height(),
       pad_x: space.edge,
       background: color.bar,
       color: color.on_bar,
-      gap: cell_width,
+      gap: cell_width(),
       cursor: .pointer,
       on click => close(),
     ) {
@@ -58,9 +58,9 @@ export component HelpPage {
   computed is_wide = self.width >= 560px
 
   Page(title: "Help", on close) {
-    Column(pad: cell_height, gap: cell_height * 2, max_width: 800px) {
+    Column(pad: cell_height(), gap: cell_height() * 2, max_width: 800px) {
       for section in help {
-        Column(gap: cell_height) {
+        Column(gap: cell_height()) {
           Text(section.title, font: font.code.bold, role: .heading, level: 1)
           for text in section.intro { Text(text) }
           if !section.entries.is_empty {
@@ -82,12 +82,12 @@ component Entry {
   computed keys = if entry.takes_number { "${entry.keys}  *" } else { entry.keys }
 
   if is_wide {
-    Row(align: .start, gap: cell_width * 2) {
-      Text(keys, color: color.text_key, width: cell_width * 24)
+    Row(align: .start, gap: cell_width() * 2) {
+      Text(keys, color: color.text_key, width: cell_width() * 24)
       Text(entry.text, fill: true)
     }
   } else {
-    Column(pad_bottom: cell_height) {
+    Column(pad_bottom: cell_height()) {
       Text(keys, color: color.text_key)
       Text(entry.text)
     }

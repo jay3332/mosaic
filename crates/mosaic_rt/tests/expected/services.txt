@@ -66,7 +66,13 @@ post: 201
   header: text/plain
   body: POST /echo HTTP/1.1 bär by services/1.2.3 as text/plain;charset=UTF-8: boçdy
   from: /echo
-missing: status 404: not here
+no text: 200
+  header: image/x-a
+  bytes: 00 ff c3 0d 0a 80
+  from: /same
+missing: 404
+  body: not here
+  from: /missing
 slow: timeout
 moved: 200
   header: yes, no
@@ -78,8 +84,12 @@ not followed: 302
   header: /hello
   body: 
   from: /moved?a=1
-still missing: status 404: not here
-leads nowhere: status 302: nowhere
+still missing: 404
+  body: not here
+  from: /missing
+leads nowhere: 302
+  body: nowhere
+  from: /nowhere
 options: 201
   header: text/plain
   body: OPTIONS /echo HTTP/1.1 bär by services/1.2.3 as : 
@@ -88,6 +98,14 @@ head: 200
   header: yes, no
   body: 
   from: /hello
+three bytes: 200
+  header: yes, no
+  bytes: 47 72 c3
+  from: /hello
+trailer: 200
+  header: none
+  body: hello
+  from: /trailer
 news from another thread
 foreign: 4
 foreign after it: 2

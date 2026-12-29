@@ -43,6 +43,8 @@ pub enum ProblemKind {
     FocusRing,
     /// The address of a link leads nowhere.
     Link,
+    /// Two controls do different things with the same keys.
+    Shortcut,
 }
 
 impl ProblemKind {
@@ -60,6 +62,7 @@ impl ProblemKind {
             Self::Empty => "empty",
             Self::FocusRing => "focus ring",
             Self::Link => "link",
+            Self::Shortcut => "shortcut",
         }
     }
 }
@@ -210,6 +213,7 @@ impl Scene {
         controls::small(&sight, checks.touch, &mut found);
         controls::nameless(&sight, &mut found);
         controls::lost_links(&sight, &mut found);
+        controls::same_keys(&sight, &mut found);
         controls::unreachable(&sight, &mut found);
         controls::rings(&sight, &pictures, &mut found);
         contrast::faint(&sight, &pictures, &mut found);
@@ -408,6 +412,14 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
             write!(
                 out,
                 " in {me} leads nowhere. A link is a place in the program, like \"/notes\", or an address with `https:`, `http:`, `mailto:`, `tel:` or `sms:`."
+            )
+        }
+        ProblemKind::Shortcut => {
+            let item = sight.tree.get(sight.scene.nodes.id(sight.all[found.at].ix));
+            let keys = item.map_or("the same keys", |item| &*item.keys);
+            write!(
+                out,
+                "{other} and {me} both have {keys} here, and the one that comes first counts. Give one of them other keys. In rows that are `focusable`, the one in the row with the focus counts."
             )
         }
         ProblemKind::Empty => {

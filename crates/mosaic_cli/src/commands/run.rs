@@ -13,7 +13,7 @@ pub const OPTIONS: [Opt; 11] = [
     Opt {
         name: "target",
         letter: Some('t'),
-        about: "Where it runs. Without it, in a window, or in the terminal if the program is only made for that",
+        about: "Where it runs. Without it, in a window, or in the terminal if the program is only made for that. `device` shows it in a window as the display of a small device does",
         value: Some(Value::Choice(Target::NAMES)),
     },
     Opt {
@@ -33,7 +33,7 @@ pub const OPTIONS: [Opt; 11] = [
         ..seeing::option(Setting::PROPS)
     },
     Opt {
-        about: "Width and height of the window in px: `390x844`",
+        about: "Width and height of the window in px: `390x844`. With `--target device`, those of the display, usually 320x240",
         value: Some(Value::Word("size", crate::complete::sizes)),
         ..seeing::option(Setting::SIZE)
     },

@@ -45,7 +45,7 @@ export component StashView {
   }
 
   if stash.opening != none {
-    Row(pad_top: cell_height, pad_start: cell_width * 2, role: .status, label: "Loading document") {
+    Row(pad_top: cell_height(), pad_start: cell_width() * 2, role: .status, label: "Loading document") {
       SpinnerView()
       Text(kept(" Loading document..."), color: glow.normal)
     }
@@ -53,15 +53,15 @@ export component StashView {
     Column(
       width: .fill,
       height: .fill,
-      pad_y: cell_height,
+      pad_y: cell_height(),
       clip: true,
       on pointer_down => if stash.is_typing { focus.to("find") },
     ) {
-      Row(height: cell_height, pad_start: cell_width) {
-        Box(width: cell_width) {
+      Row(height: cell_height(), pad_start: cell_width()) {
+        Box(width: cell_width()) {
           if !stash.is_loaded { SpinnerView() }
         }
-        Row(pad_start: cell_width, fill: true) {
+        Row(pad_start: cell_width(), fill: true) {
           if stash.is_typing {
             Text(kept("Find: "), color: glow.prompt)
             TextInput(
@@ -81,7 +81,7 @@ export component StashView {
           }
         }
       }
-      Column(pad_y: cell_height, pad_start: cell_width * 3) {
+      Column(pad_y: cell_height(), pad_start: cell_width() * 3) {
         HeaderView(stash: stash, on choose(i) => choose_section(i))
       }
       Column(width: .fill, fill: true, clip: true) {
@@ -105,13 +105,13 @@ export component StashView {
           }
         }
       }
-      Row(height: cell_height, pad_start: cell_width * 3) {
+      Row(height: cell_height(), pad_start: cell_width() * 3) {
         if stash.pages > 1 { PagesView(stash: stash, on go_to) }
       }
       Column(
-        pad_top: cell_height,
-        pad_start: cell_width * 3,
-        height: cell_height * (1 + help_height(stash)),
+        pad_top: cell_height(),
+        pad_start: cell_width() * 3,
+        height: cell_height() * (1 + help_height(stash)),
       ) {
         if stash.has_full_help {
           FullHelp(stash: stash)
@@ -144,7 +144,7 @@ component HeaderView {
   computed count = stash.documents.count
   computed all = "$count ${if count == 1 { "document" } else { "documents" }}"
 
-  Row(height: cell_height, role: if stash.sections.count > 1 { .tab_list } else { .generic }) {
+  Row(height: cell_height(), role: if stash.sections.count > 1 { .tab_list } else { .generic }) {
     if stash.is_typing {
       Text(if count == 0 { "Nothing found." } else { "$count local" }, color: glow.gray, role: .status)
     } else {
@@ -175,7 +175,7 @@ component EmptyView {
   event read_guide()
   event choose_file()
 
-  Column(pad_start: cell_width * 3, align: .start) {
+  Column(pad_start: cell_width() * 3, align: .start) {
     if !stash.current.is_filtered {
       Text(
         if stash.is_loaded { "No files found." } else { "Looking for local files..." },
@@ -183,7 +183,7 @@ component EmptyView {
         role: .status,
       )
       if stash.is_loaded && !stash.is_typing {
-        Box(height: cell_height)
+        Box(height: cell_height())
         Offer("Read the guide", on click => read_guide())
         Offer("Choose a file…", on click => choose_file())
         Offer("Open an address or a folder (o)", on click => ask())
@@ -239,12 +239,12 @@ component DocumentRow {
     selected: is_chosen,
     focusable: false,
     width: .fill,
-    height: cell_height * item_height,
-    pad_start: cell_width,
+    height: cell_height() * item_height,
+    pad_start: cell_width(),
     cursor: .pointer,
     on click => open(),
   ) {
-    Row(height: cell_height) {
+    Row(height: cell_height()) {
       Gutter(is_shown: is_chosen)
       if marks_found {
         MarkedText(text: name, letters: stash.filter_text, color: letters)
@@ -252,7 +252,7 @@ component DocumentRow {
         Text(kept(name), color: letters)
       }
     }
-    Row(height: cell_height) {
+    Row(height: cell_height()) {
       Gutter(is_shown: is_chosen)
       Text(
         kept(truncated(note, max(stash.width - edges * 2, 1))),
@@ -272,7 +272,7 @@ component Gutter {
   property is_shown: bool
   Text(
     if is_shown { "│" } else { "" },
-    width: cell_width * 2,
+    width: cell_width() * 2,
     clip: true,
     color: color.glow.dull_fuchsia,
     hidden: true,
@@ -287,7 +287,7 @@ component MarkedText {
 
   Row {
     for (is_marked, part) in runs(text, places) {
-      Text(kept(part), underline: is_marked, width: cell_width * cells(part), overflow: .clip)
+      Text(kept(part), underline: is_marked, width: cell_width() * cells(part), overflow: .clip)
     }
   }
 }
@@ -321,7 +321,7 @@ component PagesView {
         Text(
           "•",
           label: "Page ${page + 1}",
-          width: cell_width,
+          width: cell_width(),
           color: if page == stash.page { glow.bright_gray } else { glow.dark_gray },
           focusable: false,
           cursor: .pointer,
@@ -353,7 +353,7 @@ component ShortHelp {
 
 component FullHelp {
   property stash: Stash
-  Row(gap: cell_width * 4, align: .start) {
+  Row(gap: cell_width() * 4, align: .start) {
     for group in help_groups(stash) {
       let widest = group.map(entry => cells(entry.key)).max()
       Column {
@@ -367,8 +367,8 @@ component EntryView {
   property entry: Entry
   /// Cells for the key, when they stand below each other.
   property key_width: int = 0
-  Row(height: cell_height) {
-    Text(kept(entry.key), min_width: cell_width * key_width, color: color.glow.gray)
+  Row(height: cell_height()) {
+    Text(kept(entry.key), min_width: cell_width() * key_width, color: color.glow.gray)
     Text(kept(" ${entry.text}"), color: color.glow.mid_gray)
   }
 }

@@ -32,18 +32,28 @@ export const randomFrom = seed => {
   };
 };
 
-/** `http.send`, with cases of the std's `HttpError`: 0 offline, 1 timeout, 2 status, 3 failed */
+/** The first bytes of an answer, as many as are wanted. The rest isn't loaded. */
+const firstBytes = async (answer, most) => {
+  const reader = answer.body?.getReader(), parts = [];
+  let count = 0;
+  for (let part; count < most && (part = (await reader?.read())?.value); count += part.length) parts.push(part);
+  if (count >= most) reader?.cancel();
+  const all = new Uint8Array(Math.min(count, most));
+  let at = 0;
+  for (const part of parts) all.set(part.subarray(0, most - at), at), at += part.length;
+  return all;
+};
+/** `http.exchange`: bytes for bytes, with any status. Cases of the std's `HttpError`: 0 offline, 1 timeout, 3 failed */
 export function* send(request) {
   const abort = new AbortController, read = async () => {
-    const method = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method];
     const answer = await fetch(request.$url, {
-      method,
+      method: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method],
       headers: [...request.$headers],
-      body: request.$body && method !== 'GET' && method !== 'HEAD' ? request.$body : undefined,
+      body: request.$body.length ? request.$body : undefined,
       redirect: request.$redirects ? 'follow' : 'manual',
       signal: AbortSignal.any([abort.signal, AbortSignal.timeout(Math.min(Math.max(request.$timeout, 0), 4294967295))]),
     });
-    return [answer, await answer.text()];
+    return [answer, await firstBytes(answer, request.$most)];
   };
   const { _tag: failed, _0: value } = yield wait(done => {
     read().then(value => done({ _tag: 0, _0: value }), error => done({ _tag: 1, _0: error }));
@@ -52,7 +62,7 @@ export function* send(request) {
   if (failed) return { _tag: 1, _0: value.name === 'TimeoutError' ? { _tag: 1 } : navigator.onLine ? { _tag: 3, _0: value.message } : { _tag: 0 } };
   const [answer, body] = value;
   // Of an answer that leads elsewhere and isn't followed, a page is told nothing: its status is 0.
-  return answer.ok || answer.type === 'opaqueredirect' ? { _tag: 0, _0: { $status: answer.status, $headers: new Map(answer.headers), $body: body, $url: answer.url } } : { _tag: 1, _0: { _tag: 2, _0: answer.status, _1: body } };
+  return { _tag: 0, _0: { $status: answer.status, $headers: new Map(answer.headers), $body: body, $url: answer.url, $took: 0 } };
 }
 
 // `storage`. What is written goes to the browser once for many changes in a row: after the event, when something is read, or when the page is left. Nobody can
@@ -254,6 +264,28 @@ export function* showNotice(title, body) {
   const shown = yield* settled((async () => await Notification.requestPermission() === 'granted' && !!new Notification(title, { body }))());
   return !shown._tag && shown._0;
 }
+/** Messages for later and those that were shown, by their names: a function for each that takes it back. */
+const notices = new Map;
+/** `notifications.withdraw` */
+export const withdrawNotice = id => { notices.get(id)?.(), notices.delete(id) };
+/** `notifications.schedule`, as long as the page is open. `at` is in ms since 1970. Cases of the std's `Scheduled`: 1 while_running, 2 refused */
+export function* planNotice(title, body, at, id) {
+  let timer, shown, isOver = false;
+  withdrawNotice(id), notices.set(id, () => { isOver = true, clearTimeout(timer), shown?.close() });
+  const may = yield* settled((async () => await Notification.requestPermission() === 'granted')());
+  // Another one may have taken its place while somebody was asked.
+  if (isOver) return 2;
+  // Chrome on phones only shows messages of a service worker, and says so when it is too late.
+  if (may._tag || !may._0 || /Android.*Chrome/.test(navigator.userAgent)) return notices.delete(id), 2;
+  const look = () => {
+    const left = at - Date.now();
+    // Browsers have no longer timers than 24 days, and a computer may sleep.
+    if (left > 0) return timer = setTimeout(look, Math.min(left, 60000));
+    try { shown = new Notification(title, { body, tag: id }) } catch { return false }
+    return true;
+  };
+  return look() ? 1 : (notices.delete(id), 2);
+}
 /** Opens the system's sheet for sharing, or copies the text where there is none. Cases of the std's `ShareResult`: 0 shared, 1 copied, 2 cancelled */
 export function* shareWith(text, title, url) {
   const sheet = navigator.share, done = yield* settled((async () => sheet ? navigator.share({ title, text, url: url || undefined }) : navigator.clipboard.writeText([text, url].filter(s => s).join('\n')))());
@@ -352,5 +384,38 @@ export const closeWindow = () => {
   close();
   setTimeout(() => staying.size && addEventListener('beforeunload', askBefore), 1000);
 };
+/**
+ * `window.keep_awake`: waits as long as the screen stays on. A browser ends that when the page is hidden, so it is asked again when it is back. Cases of `NotAwake`:
+ * 0 unsupported, 1 refused
+ */
+export function* keepAwake() {
+  const { wakeLock } = navigator;
+  if (!wakeLock) return 0;
+  return yield wait(done => {
+    let lock, isOver = false;
+    const stop = () => { isOver = true, document.removeEventListener('visibilitychange', ask), lock?.release() },
+      end = () => { document.hidden || isOver || (stop(), done(1)) },
+      ask = async () => {
+        if (document.hidden) return;
+        try {
+          const got = await wakeLock.request();
+          if (isOver) return got.release();
+          lock = got;
+          got.addEventListener('release', end);
+        } catch { end() }
+      };
+    document.addEventListener('visibilitychange', ask), ask();
+    return stop;
+  });
+}
+/** `window.set_full_screen`. Browsers only do it right after a press. */
+export function* fillScreen(on) {
+  const pressed = navigator.userActivation?.isActive !== false, is = () => !!document.fullscreenElement;
+  if (is() !== on) {
+    const done = yield* settled((async () => on ? document.documentElement.requestFullscreen() : document.exitFullscreen())());
+    if (done._tag && !pressed) console.warn("window.refused: the browser didn't fill the screen. It does right after a press");
+  }
+  return is() === on;
+}
 /** `image.bytes`: an address for a picture, the same for the same bytes, which nobody has to give back. Browsers look at the bytes to find out what it is; only SVG needs its name. */
 export const imageFrom = bytes => `data:image/${bytes[0] === 60 ? 'svg+xml' : 'png'};base64,${btoa(bytes.reduce((s, b) => s + String.fromCharCode(b), ''))}`;

@@ -7,6 +7,7 @@ use std::fmt;
 
 use mosaic_abi::{NodeKind, Role};
 use mosaic_base::json::Json;
+use mosaic_interp::tools::Target;
 use mosaic_live::{Place as Source, Spot, View};
 use mosaic_scene::{Line, NodeId, Place, Point, Scrolled, Size, Str};
 
@@ -148,6 +149,37 @@ impl Tree {
         out
     }
 
+    /// What moves something that has no name of its own, such as the `Scroll` of a page: a view in it that nothing else is called like, and
+    /// how far.
+    fn scrolled_by(&self, at: usize) -> Option<String> {
+        let view = &self.lines[at].view;
+        let most = view.scroll?.most;
+        let is_still = most.x == 0.0 && most.y == 0.0;
+        if is_still || view.role != Role::None || !view.id.is_empty() {
+            return None;
+        }
+        // Whatever is in another one moves that.
+        let inside = self.lines[at + 1..].iter().take_while(|line| {
+            line.view.depth > view.depth && line.view.scroll.is_none() && line.more.is_none()
+        });
+        let is_named = |one: &&Line| {
+            let words = words_of(one);
+            let same = self.lines.iter();
+            let same = same.filter(|line| words_of(&line.view) == words);
+            let is_there = matches!(one.place, Place::At(..));
+            let is_there = is_there && !one.states.contains(&"hidden");
+            is_there && !words.is_empty() && words.chars().count() <= 40 && same.count() == 1
+        };
+        let one = inside.map(|line| &line.view).find(is_named)?;
+        let words = words_of(one).to_owned();
+        let target = match one.role {
+            Role::None => Target::Text(words),
+            role => Target::Role(role, words),
+        };
+        let by = if most.y > 0.0 { "300" } else { "300,0" };
+        Some(format!("{target} {by}"))
+    }
+
     /// Writes every line, but only the first of many that come from the same place in the source.
     fn write(&self, out: &mut dyn fmt::Write, place: impl Fn(&TreeLine) -> String) -> fmt::Result {
         let lines = &self.lines;
@@ -187,7 +219,9 @@ impl Tree {
                     continue;
                 }
             }
-            writeln!(out, "{line}{}", place(line))?;
+            let scrolled = self.scrolled_by(at);
+            let scrolled = scrolled.map_or_else(String::new, |by| format!("  with `scroll {by}`"));
+            writeln!(out, "{line}{scrolled}{}", place(line))?;
             at += 1;
         }
         Ok(())
@@ -215,6 +249,14 @@ impl fmt::Display for TreeLine {
     }
 }
 
+/// What a view is called, or what is written on it.
+fn words_of(view: &Line) -> &str {
+    match view.label.is_empty() {
+        true => &view.text,
+        false => &view.label,
+    }
+}
+
 /// A view as the scene writes it.
 fn line_of(view: &View) -> Line {
     let point = |[x, y]: [f32; 2]| Point::new(x, y);
@@ -238,6 +280,7 @@ fn line_of(view: &View) -> Line {
             Spot::Away => Place::Away,
             Spot::Closed => Place::Closed,
             Spot::None => Place::None,
+            Spot::Space => Place::Space,
         },
         pad: view.pad,
         gap: view.gap,

@@ -12,7 +12,7 @@ use crate::code::Chunk;
 use crate::context::{Cx, Outside};
 use crate::instance::{Flags, Outdated, Scope};
 use crate::intrinsics::Wait;
-use crate::platform::{Answer, OperationId};
+use crate::platform::{Answer, OperationId, Request};
 use crate::stack::Saved;
 use crate::task::{Body, First, Pending, State, Task, Told};
 use crate::value::{identical_in, unchanged};
@@ -284,6 +284,9 @@ impl Runtime {
             }
             Wait::Operation(request, finish) => {
                 let id = OperationId(number);
+                if let Request::FullScreen { window, on } = &request {
+                    self.filling.push((id, *window, *on));
+                }
                 self.platform.start(id, request)?;
                 self.operations.insert(id.0, task.clone());
                 Pending::Operation(id, finish, func)
@@ -307,6 +310,7 @@ impl Runtime {
                 .retain(|task| task.state.get() != State::Cancelled),
             Pending::Operation(id, ..) => {
                 self.operations.remove(&id.0);
+                self.filling.retain(|(other, ..)| other != id);
                 self.platform.cancel(*id);
             }
         }

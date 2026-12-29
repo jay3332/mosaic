@@ -3,7 +3,7 @@
 import editor.code.{Code}
 import editor.rows.{Line, Rows}
 
-const row_height = 22px
+func row_height() -> px = font.code.line
 /// Between the frame and the text.
 const edge = 8px
 /// It grows with the text up to this number of rows. Then the text moves in it.
@@ -39,7 +39,7 @@ export component CodeEditor {
   }
 
   func position_of(p: Pointer, before: float = 0.0) -> int =
-    rows.at(top + ((p.position.y - edge) / row_height).floor(), (p.position.x - edge) / cell - before)
+    rows.at(top + ((p.position.y - edge) / row_height()).floor(), (p.position.x - edge) / cell - before)
 
   func pressed(p: Pointer) {
     focus.to("keys")
@@ -126,9 +126,9 @@ export component CodeEditor {
       caret_color: color.text,
       focus_ring: .clear,
       width: cell * 3,
-      height: 24px,
+      height: row_height() + 2px,
       offset_x: cell * min(rows.cell_of(self.code.caret), columns),
-      offset_y: row_height * (row - top),
+      offset_y: row_height() * (row - top),
       opacity: if row >= top && row < top + count { 100% } else { 0% },
       on change(text) => typed(text),
       on focus => is_active = true,
@@ -145,14 +145,14 @@ export component CodeEditor {
       to: self.code.end,
       cell: cell,
       width: .fill,
-      height: row_height * count,
+      height: row_height() * count,
     )
     // Whoever listens to the wheel keeps it from the page, so this is here only if there is more to see.
     if count < rows.lines.count {
       Box(
         width: .fill,
-        height: row_height * count,
-        on wheel(w) => top = (top + (w.delta.y / row_height).round()).clamp(0, rows.lines.count - count),
+        height: row_height() * count,
+        on wheel(w) => top = (top + (w.delta.y / row_height()).round()).clamp(0, rows.lines.count - count),
       )
     }
   }
@@ -170,17 +170,17 @@ draw CodeText(
 ) {
   func paint(canvas: Canvas, size: Size) {
     for (i, line) in lines.enumerated() {
-      let y = row_height * i
+      let y = letters.line * i
       if from < to && from <= line.end && to > line.start {
         let left = cell_at(line, from)
         // A line break that is selected shows as half a cell.
         let right = if to > line.end && line.is_whole { float(line.cells) + 0.5 } else { cell_at(line, to) }
-        canvas.fill_rect(Rect(cell * left, y, cell * (right - left), row_height), marker)
+        canvas.fill_rect(Rect(cell * left, y, cell * (right - left), letters.line), marker)
       }
       for (text, at) in runs(line) {
         canvas.text(
           text,
-          at: Point(cell * at, y + row_height / 2 + letters.size * 0.35),
+          at: Point(cell * at, y + letters.line / 2 + letters.size * 0.35),
           font: letters,
           color: ink,
         )

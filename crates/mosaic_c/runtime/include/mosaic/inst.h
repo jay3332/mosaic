@@ -130,6 +130,11 @@ void mos_loads_new(mos_inst *i);
 
 // Handlers and functions can run after their component was removed, when the numbers of its nodes belong to others. `focus.to(id)` in a component:
 MOS_INLINE mos_node mos_window_in(const mos_inst *i) { return i->frame.flags & MOS_FRAME_REMOVED ? 0 : i->frame.root; } // for `window.close()`
+// A service has no window of its own. So where one stands between a function of `window` and the code that calls it, that code says first who it
+// is, or null.
+void mos_called_by(const mos_inst *user);
+// The window of the instance that calls such a function: a node in it, or 0 for the first one.
+mos_node mos_window_asked(const mos_inst *i);
 // The instance whose code uses this one, or null.
 MOS_INLINE const mos_inst *mos_user_of(const mos_inst *i) {
   const mos_frame *f = i->frame.flags & MOS_FRAME_REMOVED ? NULL : i->frame.up;
@@ -389,7 +394,7 @@ MOS_INLINE void mos_around_leave(mos_around **a, mos_link *link) {
 }
 enum {
   MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME, MOS_AROUND_CAN_HOVER,
-  MOS_AROUND_FONTS, MOS_AROUND_STORAGE_PROBLEM, MOS_AROUND_VISIBLE, MOS_AROUND_ACTIVE, MOS_AROUND_TYPING
+  MOS_AROUND_FONTS, MOS_AROUND_STORAGE_PROBLEM, MOS_AROUND_VISIBLE, MOS_AROUND_ACTIVE, MOS_AROUND_TYPING, MOS_AROUND_FULL_SCREEN
 };
 
 #endif

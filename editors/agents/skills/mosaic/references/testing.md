@@ -36,6 +36,7 @@ test "searches once after typing stops" {
 - The role is what a screen reader says. Not evident: a row of a `RowList` with `on select` is a `.table_row`, called by the texts in it, a part of `Segments` a `.radio`, a `NumberField` a `.stepper`, a `NavItem` and everything with an `href` a `.link`. A `NavItem` with a `count` is called by both, as in `Inbox 3`.
 - `expect forall price in prices { price > 0 }`, `expect prices.all(price => price > 0)` and `.any(…)` name the item that breaks them, with its position. A loop with an `expect` in it doesn't.
 - A failing `expect` prints the whole tree with roles, names and places. `mosaic tree --test "its name"` and `mosaic render --test "its name"` show the end of any test, also of one that passes.
+- `import std.test.{TestSocket}`, `let server = TestSocket()`, `render Room() with { socket: server }`: then `server.arrive("…")`, `server.sent_texts`, `server.drop()`, `server.accept()`, `server.close(1000)` and `server.refuse(403)`. It needs no clock: after a break, it connects at `accept`.
 - `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls itself.
 - No network and no files in tests, but a fake:
 
@@ -43,11 +44,13 @@ test "searches once after typing stops" {
 service FakeHttp for http {
   property body: string
   async func send(request: Request) -> Result<Response, HttpError> =
-    .ok(Response(status: 200, headers: [:], body: body))
+    .ok(Response(status: 200, body: .text(body)))
 }
 ```
 
-Three stand-ins are there already, for what only goes wrong on other people's devices: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`. `TestFiles(["a.txt": "one".to_bytes()], chosen: ["a.txt"])` is a disk with files, and somebody who chooses some.
+`.json(value)` is a body, too. In a fake, `request.text` is what the program has sent.
+
+Three stand-ins are there already, for what only goes wrong on other people's devices: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`. `TestFiles(["a.txt": "one".to_bytes()], chosen: ["a.txt"])` is a disk with files, and somebody who chooses some. `TestNotifications(until: clock.until)` shows what `schedule` has planned when a `TestClock` comes to its time; `shown` and `scheduled` list the messages.
 
 ```mosaic
 component CopyLink {
@@ -103,7 +106,7 @@ Test what a component shows for each state (loading, failed, empty, many), what 
 | You have to make it before, to look into it later | Let it need no service. What it waits for can be a function: `property wait: async () -> void = async () => {}`, and in the test `Fake(wait: async () => await clock.sleep(1s))` |
 | `view.type("…")` changes nothing | A click has moved the focus to a button. Type into the field: `view.find(.text_field, "Name").type("…")` |
 | A click at the bottom does nothing | A message from `toasts` lies there. `clock.advance(10s)` first |
-| A shortcut does nothing | It belongs to a frame around the screens: `render Frame { Home() } with { … }` |
+| A shortcut does nothing | It belongs to a frame around the screens: `render Frame { Home() } with { … }`. Or its command stands in a row, and the focus isn't there: `view.find(.button, "Mail").focus()` |
 | `view.text.contains("…")` is false, though the words are on the screen | They are painted by a `draw` (give it `role: .text` and a `label`), or have no-break spaces (`==` shows them) |
 | A stand-in that sleeps for `0s` never answers | That ends with `clock.advance(0s)`, too. Write `if delay > 0s { await clock.sleep(delay) }` in it |
 | Nothing in `view.text` says that a button is busy | It keeps its name, and "Loading" is said beside it: `view.spoken.contains("Save, button, Loading")` |

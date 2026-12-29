@@ -9,6 +9,7 @@ use super::{
     Child, Content, Geometry, Metric, NodeId,
     rest::What,
     wants::{Model, Place, Tall},
+    widths::SCENE_SIZE,
 };
 use crate::math::{Range, is_false, is_true};
 
@@ -105,6 +106,7 @@ impl Geometry<'_> {
                 }
             }
             Content::Icon(size) => size.clone(),
+            Content::Scene => SCENE_SIZE.1.into(),
             Content::Nothing | Content::Unknown => {
                 let children = self.inside(id);
                 match self.model(id) {

@@ -94,7 +94,9 @@ fn input_can_be_read_again() {
         },
         Input::Select(3, 4),
         Input::WindowFocus(false),
+        Input::LeaveFocus,
         Input::WindowShown(false),
+        Input::WindowFull(true),
         Input::Resize {
             size: Size::new(3.0, 4.5),
             scale: 1.25,
@@ -128,15 +130,17 @@ fn file() -> FileEntry {
 #[test]
 fn answers_can_be_read_again() {
     let text = |text: &str| Str::new(text);
-    let response = HttpResponse {
+    let response = |body: &[u8]| HttpResponse {
         status: 404,
         headers: vec![(text("a"), text("b"))],
-        body: text("no"),
+        body: body.to_vec(),
         url: text("https://a.example/b"),
+        took: std::time::Duration::ZERO,
     };
     let stop = Trap::new(Code::ExternFailed, "why");
     let answers = [
-        Answer::Http(Ok(response)),
+        Answer::Http(Ok(response("nö".as_bytes()))),
+        Answer::Http(Ok(response(&[0, 255]))),
         Answer::Http(Err(HttpFailure::Other("x".into()))),
         Answer::Bytes(Ok(vec![0, 200])),
         Answer::Bytes(Err(FileFailure::NotFound)),
@@ -152,7 +156,14 @@ fn answers_can_be_read_again() {
         }]),
         Answer::Agreed(true),
         Answer::Shared(Sharing::Copied),
+        Answer::NotAwake(NotAwake::Refused),
+        Answer::Scheduled(Scheduled::WhileRunning),
         Answer::Changed,
+        Answer::Socket(SocketNews::Open),
+        Answer::Socket(SocketNews::Refused(403)),
+        Answer::Socket(SocketNews::Text(text("a"))),
+        Answer::Socket(SocketNews::Bytes(vec![0, 200])),
+        Answer::Socket(SocketNews::Closed(1001, "a".into())),
         Answer::Text(None),
         Answer::Text(Some(text("a"))),
         Answer::Foreign(Ok(Value::some(Value::Int(i64::MIN)))),

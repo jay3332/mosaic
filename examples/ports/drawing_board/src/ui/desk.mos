@@ -89,6 +89,11 @@ export service desk {
   computed is_lost: bool =
     board.all.any(e => e.kind != .unknown)
     && !board.all.any(e => e.kind != .unknown && board.bounds(e).overlaps(camera.seen))
+  /// What the menu at the pointer offers, with a line between the parts. Leaves out what makes no
+  /// sense now, and lines that would stand alone.
+  computed menu_parts: List<List<Command>> = (if menu_has_elements { for_elements } else { for_board })
+    .map(part => part.filter(c => c == .paste || c == .grid || editor.can(c)))
+    .filter(part => !part.is_empty)
   computed tool = editor.tool
 
   /// Takes up what was there the last time.
@@ -369,3 +374,18 @@ export service desk {
   func unlock() { editor.unlock_clicked() }
   func clear() { editor.clear_canvas() }
 }
+
+const for_elements: List<List<Command>> = [
+  [.cut, .copy, .paste, .copy_words],
+  [.copy_style, .paste_style],
+  [.group, .ungroup, .toggle_fit, .bind_text, .unbind_text, .wrap_text],
+  [.to_back, .backward, .forward, .to_front],
+  [.align_left, .center_level, .align_right],
+  [.align_top, .center_upright, .align_bottom],
+  [.spread_level, .spread_upright],
+  [.flip_level, .flip_upright],
+  [.edit_line, .duplicate, .lock],
+  [.delete],
+]
+
+const for_board: List<List<Command>> = [[.paste], [.select_all, .unlock_all, .fit_all], [.grid]]

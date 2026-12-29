@@ -55,8 +55,15 @@ const TREE: [Opt; 3 + seeing::AROUND] = seeing::options([
     seeing::LIVE,
 ]);
 
-const RENDER: [Opt; 3 + seeing::AROUND] = seeing::options([
+const RENDER: [Opt; 4 + seeing::AROUND] = seeing::options([
     seeing::TEST,
+    Opt {
+        name: "target",
+        letter: Some('t'),
+        about: "Shows it as a display with 16 bits for each pixel does: the C of `mosaic build --target device` runs on this computer. \
+                `--size` is that of the display, usually 320x240",
+        value: Some(Value::Choice(&["device"])),
+    },
     Opt {
         name: "out",
         letter: Some('o'),
@@ -200,7 +207,7 @@ pub const COMMANDS: &[Command] = &[
                 name: "lib",
                 letter: None,
                 about: "Make a library of what the package exports, for programs that can call C: one that is loaded, one that becomes a part of \
-                        a program, and the header for both",
+                        a program, and the header for both. With `--target android` or `ios`, an `.aar` or an `.xcframework` with a view for apps",
                 value: None,
             },
             Opt {
@@ -407,6 +414,10 @@ pub const COMMANDS: &[Command] = &[
                   Only programs of the same user can. With `--hidden`, nobody else sees it.\n\n\
                   A program for the command line, whose `app` has `run`, runs once and right here: `mosaic run lines.mos -- --most 20`. What \
                   stands after `--` is for the program, and the command ends with its code. Paths of files begin in the current folder then.\n\n\
+                  With `--target device`, the C of `mosaic build --target device` runs on this computer, and a window has what the display \
+                  of a board would show. The mouse is a finger. Tab, Shift+Tab, Enter, Escape, the arrows and letters are the keys of a \
+                  board that has some. Each change begins the program anew, and what is wrong is told in the terminal, while the program \
+                  before it goes on. It needs GCC or Clang.\n\n\
                   It keeps its files and what it has stored apart from those of the finished program, and from those of the same program \
                   in another folder: in `mosaic/run` where the system keeps the data of programs, or in the folder that `MOSAIC_DATA` names.",
         arguments: &[seeing::WHAT],
@@ -470,7 +481,9 @@ pub const COMMANDS: &[Command] = &[
                   `.mosaic` of the package, which Git leaves alone, and is shown at once in terminals that have pictures: Kitty, \
                   Ghostty, iTerm2, WezTerm, and those with Sixel. `--after` shows states: `--after '' --after 'hover button \"Save\"'` is \
                   one picture as it begins, and one with the mouse on the button. `--test \"a long name\"` shows the end of a test, so every \
-                  state that a test reaches can be seen. Everything else is as in `mosaic tree`.",
+                  state that a test reaches can be seen. Everything else is as in `mosaic tree`.\n\n\
+                  `--target device` shows a whole program as it begins on a small device, painted by the C that runs there too. What a \
+                  device can't do is an error.",
         arguments: &[seeing::WHAT],
         options: &RENDER,
         example: "mosaic render src/cards.mos:InviteRow --size 390,1280x800 --dark both",

@@ -547,6 +547,51 @@ fn rings_around_letters() {
     assert!(ringed(&world).is_empty());
 }
 
+/// What is behind a part of a text is behind its letters, on each line that they are on, and changes without anything else.
+#[test]
+fn marks_behind_letters() {
+    const MARK: u32 = 0xffd84a;
+    const OTHER: u32 = 0x4affd8;
+    let span = |words: &str| view(NodeKind::Span).p(PropId::Text, super::string(words));
+    let mut world = World::new(140.0, 100.0);
+    let node = world.add(
+        text("")
+            .pad(12.0)
+            .p(PropId::Width, Value::Extent(Extent::Px(130.0)))
+            .with([
+                span("See the "),
+                span("terms that go on over").slot(PropId::Background, 0),
+                span("!"),
+            ]),
+    );
+    let part = world.child(node, 1);
+    let marked = |world: &World, color: u32| {
+        let all = (0..100).flat_map(|y| (0..140).map(move |x| (x, y)));
+        all.filter(|&(x, y)| pixel(world, x, y) == color)
+            .collect::<Vec<(i32, i32)>>()
+    };
+    world.check();
+    assert!(marked(&world, MARK).is_empty());
+    for color in [MARK, OTHER] {
+        world.set(part, 0, Value::Color(color << 8 | 0xff));
+        world.check();
+        world.save("marks-behind-letters");
+        let all = marked(&world, color);
+        let (first, last) = (all[0], all[all.len() - 1]);
+        // It begins behind the words before it, and the second line at the edge of the text.
+        assert!(first.0 > 40 && last.1 - first.1 > 30, "{first:?} {last:?}");
+        assert!(all.iter().any(|&(x, _)| x == 12), "{color:x}");
+        assert!(
+            all.iter().all(|&(x, _)| (12..130).contains(&x)),
+            "{color:x}"
+        );
+    }
+    assert!(marked(&world, MARK).is_empty());
+    world.set(part, 0, Value::Unset);
+    world.check();
+    assert!(marked(&world, OTHER).is_empty());
+}
+
 fn texts() -> Spec {
     const WORDS: &str =
         "The quick brown fox jumps over the lazy dog, and then it sleeps in the sun.";

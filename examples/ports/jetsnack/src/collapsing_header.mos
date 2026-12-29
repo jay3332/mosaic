@@ -6,7 +6,8 @@
 
 /// Where the title ends up: what is above it always stays in sight.
 const title_rest = 56px
-const title_height = 128px
+/// It has three lines, which are higher where text is large.
+func title_height() -> px = max(128px, font.title.line + font.heading.line * 2 + space.xl)
 /// How far the title goes until then.
 export const title_way = 295px
 const sky_height = 280px
@@ -16,7 +17,7 @@ export const picture_small = 150px
 const side = 24px
 
 /// Where the header ends before somebody scrolls.
-export const header_height = title_rest + title_way + title_height
+export func header_height() -> px = title_rest + title_way + title_height()
 
 /// The title goes with the page until it is almost at the top.
 export func title_top(scrolled: px) -> px = max(title_rest + title_way - scrolled, title_rest)
@@ -41,8 +42,8 @@ export layout CollapsingHeader(scrolled: px) {
     let top = title_top(scrolled)
     let picture = picture_place(scrolled, width: limits.width)
     children[0].place(x: 0px, y: 0px, width: limits.width, height: min(sky_height, top))
-    children[1].place(x: 0px, y: top, width: limits.width, height: title_height)
+    children[1].place(x: 0px, y: top, width: limits.width, height: title_height())
     children[2].place(x: picture.x, y: picture.y, width: picture.width, height: picture.height)
-    return Size(limits.width, top + title_height)
+    return Size(limits.width, top + title_height())
   }
 }

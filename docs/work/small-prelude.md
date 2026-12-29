@@ -62,7 +62,7 @@ Doubtful ones, decided: `Describable`, `ByteSize`, `asset` and `Spacer` were att
 | `std.binary` (9) | Bytes | Binary BinaryError ByteOrder Bytes decode encode encode_items Reader size |
 | `std.files` (2) | Answers of the service `files` and of `storage` | FileError StorageProblem |
 | `std.paths` (10) | Paths of files as texts | between clean ending folder inside is_from_top join name stem with_ending |
-| `std.http` (4) | Requests and their answers | HttpError Method Request Response |
+| `std.http` (5) | Requests and their answers | Body HttpError Method Request Response |
 | `std.app` (4) | What the program itself can say and hear | Fidelity Optimize Problem ShareResult |
 | `std.threads` (1) | Work beside the interface | in_background |
 | `std.tasks` (3) | Waiting for several things, or not for too long | first until within |
@@ -113,7 +113,7 @@ They aren't created. The table is there so that nothing of today stands in their
 | `std.raw` | Memory by hand | `raw` as a word in front of a value stays (tried: it can be part of a path) |
 | `std.audio` | Sound from samples | – |
 
-**Later into modules of today:** `File` into `std.files`; `Body` and `Transfer` into `std.http`; comparing texts into `std.text`; big and decimal numbers and matrices into `std.num`; threads, locks, channels, `Atomic`, `Ring` and `Latest` into `std.threads`.
+**Later into modules of today:** `File` into `std.files`; `Transfer` into `std.http`; comparing texts into `std.text`; big and decimal numbers and matrices into `std.num`; threads, locks, channels, `Atomic`, `Ring` and `Latest` into `std.threads`.
 
 **Rule, with a test:** the name of a type belongs to at most one public module. Functions in lower case may repeat (`encode`, `parts`). So a list for graphs can't be called `Table`, which is `std.ui`'s.
 

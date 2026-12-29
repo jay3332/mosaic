@@ -40,3 +40,30 @@ pub(crate) fn ask() -> bool {
 pub(crate) fn notify(app: &str, title: &str, text: &str) -> bool {
     system::notify(app, title, text)
 }
+
+/// Whether there is something that shows messages of a program in a terminal, and nobody forbids it.
+#[cfg(feature = "terminal")]
+pub(crate) fn is_there() -> bool {
+    #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+    return system::is_there();
+    #[cfg(not(all(unix, not(target_vendor = "apple"), not(target_os = "android"))))]
+    ask()
+}
+
+/// The same as `notify`, with a number for `take_back`.
+#[cfg(feature = "terminal")]
+pub(crate) fn show(app: &str, title: &str, text: &str) -> Option<u32> {
+    #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+    return system::show(app, title, text);
+    #[cfg(not(all(unix, not(target_vendor = "apple"), not(target_os = "android"))))]
+    notify(app, title, text).then_some(0)
+}
+
+/// Takes a message from the screen, if it still is there. Only Linux has something for that.
+#[cfg(feature = "terminal")]
+pub(crate) fn take_back(number: u32) {
+    #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+    system::take_back(number);
+    #[cfg(not(all(unix, not(target_vendor = "apple"), not(target_os = "android"))))]
+    let _ = number;
+}

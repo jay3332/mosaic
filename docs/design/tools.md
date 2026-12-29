@@ -89,7 +89,7 @@ Every number was counted or measured, so there is no percentage of the whole and
  "fixes": [{"title": "Write 320px", "certain": true, "edits": [{"file": "src/app.mos", "start": 211, "end": 214, "text": "320px"}]}]}
 ```
 
-`mosaic check --json` gives `{"ok": false, "errors": 1, "warnings": 0, "diagnostics": […]}`, with the most basic problems first, at most 50, and `"omitted"` for the rest. `mosaic fix --json` lists as many under `"fixed"`, with `"fixed_omitted"`. A file that `mosaic fmt --check` finds is reported in the same form, with the code `format.style`.
+`mosaic check --json` gives `{"ok": false, "errors": 1, "warnings": 0, "diagnostics": […]}`, with the most basic problems first, at most 50, and `"omitted"` for the rest. `mosaic fix --json` lists as many under `"fixed"`, with `"fixed_omitted"`, and says under `"waiting"` how many fixes of warnings wait until their files have no errors. A file that `mosaic fmt --check` finds is reported in the same form, with the code `format.style`.
 
 ## Dependencies: `add`, `remove` and `update`
 

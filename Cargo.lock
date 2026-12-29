@@ -452,6 +452,7 @@ dependencies = [
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_shader",
+ "mosaic_spirv",
  "mosaic_text",
 ]
 
@@ -480,6 +481,7 @@ dependencies = [
  "mosaic_mcp",
  "mosaic_paint",
  "mosaic_preview",
+ "mosaic_socket",
  "mosaic_text",
  "mosaic_tools",
  "mosaic_tui",
@@ -572,6 +574,7 @@ dependencies = [
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_shader",
+ "mosaic_space",
  "mosaic_syntax",
  "mosaic_text",
 ]
@@ -743,6 +746,7 @@ dependencies = [
  "jni",
  "libc",
  "mosaic_abi",
+ "mosaic_compute",
  "mosaic_gpu",
  "mosaic_image",
  "mosaic_ir",
@@ -750,6 +754,7 @@ dependencies = [
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_shell",
+ "mosaic_socket",
  "mosaic_text",
  "mosaic_tui",
  "objc2",
@@ -809,8 +814,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_socket"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "libc",
+ "mosaic_socket",
+ "objc2",
+ "objc2-foundation",
+ "windows-sys",
+]
+
+[[package]]
 name = "mosaic_solver"
 version = "0.1.0"
+
+[[package]]
+name = "mosaic_space"
+version = "0.1.0"
+dependencies = [
+ "mosaic_3d",
+ "mosaic_abi",
+]
 
 [[package]]
 name = "mosaic_spirv"
@@ -867,6 +892,7 @@ dependencies = [
  "mosaic_prove",
  "mosaic_rt",
  "mosaic_scene",
+ "mosaic_socket",
  "mosaic_syntax",
  "mosaic_text",
  "mosaic_tui",

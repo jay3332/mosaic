@@ -5,6 +5,7 @@ use std::ffi::c_void;
 use std::ptr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use crate::abi::{self, FileDone, FileError, FileResult, FileValue, Op, TextRef};
 use crate::core::{Aside, give_bytes, give_list, give_new, mos_finished};
@@ -36,30 +37,35 @@ pub(crate) enum Sharing {
     Cancelled,
 }
 
-/// What a server answered.
+/// Why the screen doesn't stay on: the cases of the library's `NotAwake`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+#[allow(dead_code)] // Not every system has all of them.
+pub(crate) enum NotAwake {
+    Unsupported,
+    Refused,
+}
+
+/// Who shows a message at its time: the cases of the library's `Scheduled`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+#[allow(dead_code)] // Not every system has all of them.
+pub(crate) enum Scheduled {
+    BySystem,
+    WhileRunning,
+    Refused,
+}
+
+/// What a server answered, with any status: the library of the program decides what that means.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Answered {
     pub status: i32,
     /// In lower case, each once.
     pub headers: Vec<(String, String)>,
-    pub body: String,
+    pub body: Vec<u8>,
     /// The address that answered.
     pub url: String,
-    /// Whether the program asked for redirects themselves, and not for what is behind them.
-    pub takes_redirects: bool,
-}
-
-impl Answered {
-    /// Whether the program gets it as an answer, and not as the error of a server that refuses.
-    fn is_ok(&self) -> bool {
-        let has_place = || self.headers.iter().any(|(name, _)| name == "location");
-        let is_redirect = match self.status {
-            301 | 302 | 303 | 307 | 308 => has_place(),
-            // A browser tells a page only that there is one.
-            status => status == 0,
-        };
-        (200..300).contains(&self.status) || self.takes_redirects && is_redirect
-    }
+    pub took: Duration,
 }
 
 /// Why there is no answer.
@@ -79,6 +85,8 @@ pub(crate) enum Answer {
     /// Whether it was done.
     Done(bool),
     Shared(Sharing),
+    NotAwake(NotAwake),
+    Scheduled(Scheduled),
     /// Text of the clipboard.
     Text(Option<String>),
     Http(Result<Answered, HttpProblem>),
@@ -91,6 +99,17 @@ pub(crate) enum Answer {
     Changed,
     /// Files, or a folder, that the user has chosen.
     Files(Vec<Entry>),
+    /// Something of a service that only some programs have. The others don't need to know how it is given.
+    Other(Give),
+}
+
+/// Gives the program a result with [`done`].
+pub(crate) struct Give(pub Box<dyn FnOnce(*mut Op) + Send>);
+
+impl std::fmt::Debug for Give {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Give")
+    }
 }
 
 /// Something for the main thread.
@@ -226,8 +245,21 @@ fn work_in_order(job: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// What the end of the program waits for besides, if it uses a service that needs it.
+static AT_END: Mutex<Option<fn()>> = Mutex::new(None);
+
+/// Has the end of the program wait until this is done.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn at_end(wait: fn()) {
+    *AT_END.lock().unwrap_or_else(PoisonError::into_inner) = Some(wait);
+}
+
 /// Waits until everything that was asked for in order is done, so that the end of the program doesn't cut a file off.
 pub(crate) fn finish_line() {
+    let wait = AT_END.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(wait) = wait {
+        wait();
+    }
     #[cfg(not(target_family = "wasm"))]
     while line().is_running {
         std::thread::sleep(std::time::Duration::from_millis(1));
@@ -262,8 +294,12 @@ pub(crate) struct Ops {
     waiting: HashMap<Ticket, *mut Op>,
     /// The calls of `clock.frame()`.
     pub frames: Vec<FrameWait>,
+    /// What waits for something that perhaps never comes, such as a message of a server.
+    listening: Vec<Ticket>,
     /// The calls of `window.closing()` with the place of their window, the oldest first.
     closing: Vec<(Ticket, usize)>,
+    /// The calls of `window.keep_awake()` with the place of their window.
+    awake: Vec<(Ticket, usize)>,
     /// Work that is given up when nobody waits for it.
     costly: HashMap<Ticket, Dropped>,
 }
@@ -280,14 +316,46 @@ impl Ops {
     /// Whether the program waits for something that needs no time of the clock, and that comes to an end.
     #[cfg(feature = "headless")]
     pub fn work_goes_on(&self) -> bool {
-        let without_end = self.closing.len() + crate::services::watch::waiting();
+        let without_end = self.closing.len() + self.awake.len() + self.listening();
         self.waiting.len() > self.frames.len() + without_end
+    }
+
+    /// How much waits for something that others do, and that perhaps never comes.
+    #[cfg(feature = "headless")]
+    pub fn listening(&self) -> usize {
+        self.listening.len() + crate::services::watch::waiting()
+    }
+
+    /// Notes that the program waits for something that perhaps never comes.
+    pub fn add_listening(&mut self, op: *mut Op) -> Ticket {
+        let ticket = self.add(op);
+        self.listening.push(ticket);
+        ticket
     }
 
     /// The program waits until somebody wants to close this window.
     pub fn add_closing(&mut self, op: *mut Op, window: usize) {
         let ticket = self.add(op);
         self.closing.push((ticket, window));
+    }
+
+    /// The program wants the screen to stay on as long as it waits here.
+    pub fn add_awake(&mut self, op: *mut Op, window: usize) {
+        let ticket = self.add(op);
+        self.awake.push((ticket, window));
+    }
+
+    /// The places of the windows for which the screen stays on.
+    #[cfg(any(feature = "desktop", target_family = "wasm"))]
+    pub fn awake(&self) -> impl Iterator<Item = usize> {
+        self.awake.iter().map(|(_, window)| *window)
+    }
+
+    /// Takes the calls of `window.keep_awake()`, to answer them.
+    #[cfg(any(feature = "desktop", target_family = "wasm"))]
+    pub fn take_awake(&mut self) -> Vec<Ticket> {
+        let all = std::mem::take(&mut self.awake);
+        all.into_iter().map(|(ticket, _)| ticket).collect()
     }
 
     /// Whether something waits until somebody wants to close a window.
@@ -311,10 +379,15 @@ impl Ops {
         told.into_iter().map(|(ticket, _)| ticket).collect()
     }
 
-    /// The tickets of everything that the program waits for, in no order.
+    /// The tickets of everything that the program waits for and that comes to an end, in no order.
     #[cfg(feature = "test")]
     pub fn all(&self) -> impl Iterator<Item = Ticket> {
-        self.waiting.keys().copied()
+        let without_end = |ticket: &Ticket| {
+            let mut all = self.closing.iter().chain(&self.awake);
+            all.any(|(other, _)| other == ticket)
+        };
+        let all = self.waiting.keys().copied();
+        all.filter(move |ticket| !without_end(ticket))
     }
 
     /// Whether the program still waits for this.
@@ -327,6 +400,7 @@ impl Ops {
         let op = self.waiting.remove(&ticket)?;
         self.tickets.remove(&op);
         self.costly.remove(&ticket);
+        self.listening.retain(|other| *other != ticket);
         Some(op)
     }
 }
@@ -377,6 +451,8 @@ pub extern "C" fn mos_op_dropped(op: *mut Op) {
         rt.ops.waiting.remove(&ticket);
         rt.ops.frames.retain(|wait| wait.ticket != ticket);
         rt.ops.closing.retain(|(other, _)| *other != ticket);
+        rt.ops.listening.retain(|other| *other != ticket);
+        rt.ops.awake.retain(|(other, _)| *other != ticket);
         if let Some(dropped) = rt.ops.costly.remove(&ticket) {
             dropped.0.store(true, Ordering::Relaxed);
         }
@@ -426,22 +502,15 @@ fn http_result(result: &Result<Answered, HttpProblem>) -> abi::HttpResult {
         failed: ptr::null_mut(),
     };
     match result {
-        // The error of the standard library for a server that refuses.
-        Ok(answer) if !answer.is_ok() => {
-            let status = abi::Status {
-                code: answer.status,
-                body: give_new(&answer.body),
-            };
-            error(2, abi::HttpErrorValue { status })
-        }
         Ok(answer) => abi::HttpResult {
             tag: 0,
             value: abi::HttpValue {
                 ok: abi::Response {
                     status: answer.status,
                     headers: crate::core::give_dict(&answer.headers),
-                    body: give_new(&answer.body),
+                    body: give_bytes(&answer.body),
                     url: give_new(&answer.url),
+                    took: answer.took.as_secs_f64() * 1000.0,
                 },
             },
         },
@@ -480,22 +549,26 @@ fn give_entry(file: &Entry) -> abi::File {
     )
 }
 
+/// Gives a result to an operation that waits. It must have the type that its function promises.
+pub(crate) fn done<T>(op: *mut Op, mut result: T) {
+    // The program owns what is in it from now on.
+    let at = (&raw mut result).cast::<c_void>();
+    // SAFETY: the operation waits, and `result` has the type that its function promises.
+    unsafe { mos_finished(op, at) };
+    std::mem::forget(result);
+}
+
 /// Gives the program the result of an operation, which is a turn. Nothing happens if it doesn't wait any more.
 pub(crate) fn finish(ticket: Ticket, answer: Answer) {
     let Some(op) = with(|rt| rt.ops.take(ticket)) else {
         return;
     };
-    fn done<T>(op: *mut Op, mut result: T) {
-        // The program owns what is in it from now on.
-        let at = (&raw mut result).cast::<c_void>();
-        // SAFETY: the operation waits, and `result` has the type that its function promises.
-        unsafe { mos_finished(op, at) };
-        std::mem::forget(result);
-    }
     match answer {
         Answer::Frame(ms) => done(op, ms),
         Answer::Done(yes) => done(op, yes),
         Answer::Shared(how) => done(op, how as u8),
+        Answer::NotAwake(why) => done(op, why as u8),
+        Answer::Scheduled(who) => done(op, who as u8),
         Answer::Changed => done(op, ()),
         Answer::Text(text) => {
             let text: TextRef = text.as_deref().map_or(ptr::null_mut(), give_new);
@@ -549,6 +622,7 @@ pub(crate) fn finish(ticket: Ticket, answer: Answer) {
                 },
             );
         }
+        Answer::Other(Give(give)) => give(op),
         Answer::Files(files) => done(op, give_files(&files)),
     }
     crate::host::turn_is_over();

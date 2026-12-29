@@ -30,6 +30,19 @@ component A {
 >> type.unknown_member 4:47 `clera`: the service `cart` has no member `clera`
 >>   fix (likely): use `clear`: 4:47 `clera` -> `clear`
 
+## saving a file
+component Saves {
+  consume files
+  Column {
+    Button("Export", on click { await files.save("text", name: "notes.txt") })
+    Button("Save", on click { await files.save("notes.txt", "text") })
+  }
+}
+>> type.unknown_member 4:45 `save`: the service `files` has no member `save`
+>>   note: `files.save_as("notes.txt", text.to_bytes())` lets a person choose where it is saved, and `files.write(path, text)` writes into the folder of the app
+>> type.unknown_member 5:43 `save`: the service `files` has no member `save`
+>>   fix (likely): use `write`: 5:43 `save` -> `write`
+
 ## functions of services as values
 service cart { state n = 0; func add(by: int = 1) { n += by }; func is_big(n: int) -> bool = n > 3 }
 component A {
@@ -294,7 +307,7 @@ service store {
 >> state.order 2:13 `b`: `b` has no value yet when `a` gets its first one
 >>   3:9 `b`: declared here
 >>   fix (likely): declare `a` after `b`: 2:1 `  state a = b…` -> ``, 3:14 `` -> `\n  state a = b`
->> state.view 4:9 `view`: a state can't hold a `View`, which belongs to the place where it is made
+>> state.view 4:9 `view`: a state can't hold a view, which belongs to the place where it is made
 >>   note: keep what the view shows, and make the view from it where it is shown
 >> computed.cycle 5:16 `c`: `c` needs its own value
 
@@ -1293,3 +1306,87 @@ component App {
 }
 >> effect.not_pure 8:23 `next`: `sounds.next` has effects, so it can't be called in pure code
 >>   note: a `state` can keep the result, set by `mount`, `watch` or a handler
+
+## a socket is imported, and somebody has to provide it
+import std.sockets.{Socket, socket}
+component Room {
+  consume socket
+  Text("${socket.unsent}")
+  mount { while let text = await socket.next() { socket.send(text) } }
+}
+component Page { provide socket = Socket("wss://a.example", hello: "me") { Room() } }
+app Right { window Main { Page() } }
+test "nobody provides one" { let _ = render Room() }
+component Wrong { provide socket = Socket() { Room() } }
+func not_imported(other: SocketError) { }
+>> service.missing 9:38 `render Room()`: `Room` needs the service `socket`, and nothing provides it
+>>   3:11 `socket`: it is needed here
+>>   sockets.mos `socket`: it has functions without a body, so it needs an implementation
+>>   note: give it one: `with { socket: TestSocket() }`
+>> call.arguments 10:43 `)`: `Socket` also needs `url: string`
+>>   sockets.mos `url`: declared here
+
+## what a server has sent is no text by itself
+struct Order { name: string }
+component A {
+  consume http
+  state text = ""
+  state said = ""
+  async func load() {
+    let answer = (await http.get("https://a.example")).value
+    if let answer = answer {
+      text = answer.body
+      said = "got ${answer.body}"
+      let order = json.decode<Order>(answer.body)
+      let data: List<uint8> = answer.body
+      if answer.body == "" { said = "nothing" }
+      let lines = answer.body.lines()
+    }
+    text = answer?.body ?? ""
+  }
+  mount { await load() }
+  Text(text + said)
+}
+>> type.mismatch 9:14 `answer.body`: this is a `Body`, and a `string` is expected
+>>   fix (certain): use `text`: 9:21 `body` -> `text`
+>> type.not_describable 10:21 `answer.body`: a `Body` has no text
+>>   fix (certain): use `text`: 10:28 `body` -> `text`
+>> type.mismatch 11:38 `answer.body`: this is a `Body`, and a `string` is expected
+>>   fix (certain): use `text`: 11:45 `body` -> `text`
+>> warning name.unused 12:11 `data`: nothing uses the name `data`
+>>   fix (likely): use `_` where a value isn't needed: 12:11 `data` -> `_`
+>> type.mismatch 12:31 `answer.body`: this is a `Body`, and a `List<uint8>` is expected
+>>   fix (certain): use `bytes`: 12:38 `body` -> `bytes`
+>> type.operator 13:10 `answer.body == ""`: `==` can't compare a `Body` with a `string`
+>>   fix (certain): use `text`: 13:17 `body` -> `text`
+>> type.unknown_member 14:31 `lines`: `Body` has no member `lines`
+>>   fix (certain): `lines` is a member of its text: 14:26 `body` -> `text`
+>> type.mismatch 16:12 `answer?.body ?? ""`: this is a `Body`, and a `string` is expected
+>> type.mismatch 16:28 `""`: this is a `string`, and a `Body` is expected
+>>   fix (likely): use `text`: 16:20 `body` -> `text`
+
+## a body says what it is
+struct Order { name: string }
+component A {
+  consume http
+  state words = ""
+  mount {
+    await http.post("https://a.example", json.encode(Order("Pen")))
+    await http.post("https://a.example", body: words)
+    await http.post("https://a.example", "words")
+    let request = Request("https://a.example", method: .put, body: json.encode([1, 2]))
+    await http.send(request)
+  }
+  Text(words)
+}
+>> type.mismatch 6:42 `json.encode(Order("Pen"))`: this is a `string`, and a `Body` is expected
+>>   fix (likely): use `.json(Order("Pen"))`: 6:42 `json.encode(Order("Pen"))` -> `.json(Order("Pen"))`
+>> type.mismatch 7:48 `words`: this is a `string`, and a `Body` is expected
+>>   fix (likely): use `.text(words)`: 7:48 `words` -> `.text(words)`
+>> type.mismatch 8:42 `"words"`: this is a `string`, and a `Body` is expected
+>>   fix (likely): use `.text("words")`: 8:42 `"words"` -> `.text("words")`
+>> type.mismatch 9:68 `json.encode([1, 2])`: this is a `string`, and a `Body` is expected
+>>   fix (likely): use `.json([1, 2])`: 9:68 `json.encode([1, 2])` -> `.json([1, 2])`
+>> warning statement.lost_error 10:5 `await http.send(request)`: this gives a `Result<Response, HttpError>`, and nothing looks at whether it has failed
+>>   note: `let _ = …` says that it doesn't matter
+>>   fix (likely): say what happens then: 10:5 `` -> `if let .error(e) = `, 10:29 `` -> ` { … }`

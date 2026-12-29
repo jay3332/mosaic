@@ -17,7 +17,7 @@ export struct Ask<T> {
   read: (string) -> T?
 
   func understand(answer: Result<Response, HttpError>) -> Result<T, HttpError> = match answer {
-    case ok(response) => read(response.body).ok_or(.failed("The server's answer can't be understood"))
+    case ok(response) => read(response.text).ok_or(.failed("The server's answer can't be understood"))
     case error(e) => .error(e)
   }
 }
@@ -59,7 +59,7 @@ func ask<T>(
       if words == "" { url } else { "$url?$words" },
       method: method,
       headers: headers,
-      body: body,
+      body: .text(body),
     ),
     read: read,
   )

@@ -153,6 +153,30 @@ fn has_name_inside(sight: &Sight<'_>, n: usize) -> bool {
     })
 }
 
+/// Finds controls whose commands have the same keys. Two for the same command are fine. Where nobody has told which one a control has, those that
+/// are called the same count as that.
+pub(super) fn same_keys(sight: &Sight<'_>, out: &mut Vec<Found>) {
+    let place = |ix: u32| sight.all.iter().position(|seen| seen.ix == ix);
+    let name = |ix: u32| {
+        let item = sight.tree.get(sight.scene.nodes.id(ix))?;
+        Some(item.label.clone())
+    };
+    for (first, second) in sight.scene.rivals() {
+        let is_same = match (
+            sight.scene.command_of(first),
+            sight.scene.command_of(second),
+        ) {
+            (Some(first), Some(second)) => first == second,
+            _ => name(first) == name(second),
+        };
+        if let (Some(at), Some(other)) = (place(second), place(first))
+            && !is_same
+        {
+            out.push(Found::new(ProblemKind::Shortcut, at, 0.0, 0.0).with(other));
+        }
+    }
+}
+
 /// Finds views that only a pointer can use.
 pub(super) fn unreachable(sight: &Sight<'_>, out: &mut Vec<Found>) {
     /// Those that do something. A view that only looks different under the pointer is fine.

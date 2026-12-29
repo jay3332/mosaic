@@ -8,32 +8,36 @@
 mod disk;
 mod files;
 mod http;
+mod socket;
 mod storage;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mosaic_interp::platform::{
-    Answer, HttpFailure, HttpResponse, OperationId, Platform, Request, StorageProblem,
+    Answer, HttpFailure, HttpResponse, OperationId, Platform, Request, Scheduled, StorageProblem,
     decode_picture, picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
 use mosaic_ir::Program;
 use mosaic_scene::{ImageRef, Picture};
+use mosaic_socket::News;
 
 pub use self::files::{chosen, chosen_place, save};
 
 use self::files::{Done, Watch, Work};
 use self::http::{Call, Reply, UnderWay};
+use self::socket::{Sockets, told};
 use self::storage::Storage;
 
 /// Something that the front end does for the program.
@@ -51,6 +55,8 @@ pub enum Wish {
     Paste(OperationId),
     /// Something that the front end shows, or answers with "no".
     Ask(OperationId, Request),
+    /// The screen needn't stay on any more for this [`Request::KeepAwake`].
+    Sleep(OperationId),
 }
 
 /// What a thread has found out.
@@ -59,6 +65,8 @@ enum Found {
     Http(Result<Reply, HttpFailure>),
     File(Done),
     Agreed(bool),
+    Socket(News),
+    Scheduled(Scheduled),
     /// Somebody else has changed a file.
     Changed,
     /// The file of a picture, or why there is none, and the run that asked for it.
@@ -168,6 +176,12 @@ pub struct System {
     files: Option<Sender<Job>>,
     watch: Watch<OperationId>,
     requests: HashMap<OperationId, UnderWay>,
+    /// None until the program has one.
+    sockets: Option<Sockets>,
+    /// Messages for later, each with whether it still is to be shown.
+    plans: HashMap<String, Arc<AtomicBool>>,
+    /// Those for which the screen stays on.
+    awake: HashSet<OperationId>,
 }
 
 impl std::fmt::Debug for System {
@@ -263,6 +277,9 @@ impl System {
             files: None,
             watch: Watch::new(),
             requests: HashMap::new(),
+            sockets: None,
+            plans: HashMap::new(),
+            awake: HashSet::new(),
         }
     }
 
@@ -316,6 +333,33 @@ impl System {
         self.watch.wait(&self.files_in, path, given, id, tell);
     }
 
+    /// Shows a message at a time, as long as the program runs. One that is on the screen can't be taken away again here.
+    fn plan(&mut self, id: OperationId, name: &Str, at: f64, title: &str, text: &str) {
+        self.withdraw(name);
+        // Nothing here shows messages on Windows: see `notify`.
+        if cfg!(windows) {
+            return self.on_thread(Some(id), || Found::Scheduled(Scheduled::Refused));
+        }
+        let is_wanted = Arc::new(AtomicBool::new(true));
+        self.plans.insert(name.to_string(), is_wanted.clone());
+        let app = self.agent.split('/').next().unwrap_or("").to_owned();
+        let (title, text) = (title.to_owned(), text.to_owned());
+        thread::spawn(move || {
+            while is_wanted.load(Ordering::Relaxed) {
+                let now = UNIX_EPOCH.elapsed().unwrap_or_default();
+                let left = at - now.as_secs_f64() * 1000.0;
+                // Also for a time that is no number.
+                if left <= 0.0 || left.is_nan() {
+                    notify(&app, &title, &text);
+                    return;
+                }
+                // In steps, because it may be taken back, and because the computer may sleep.
+                thread::sleep(Duration::from_secs_f64(left.min(500.0) / 1000.0));
+            }
+        });
+        self.on_thread(Some(id), || Found::Scheduled(Scheduled::WhileRunning));
+    }
+
     /// Does something with a file, after everything that was asked for before.
     fn with_file(&mut self, id: OperationId, path: &Str, work: Work) {
         let (to_here, wake) = (self.to_here.clone(), self.wake.clone());
@@ -349,15 +393,17 @@ impl System {
             method: "GET",
             url: url.to_owned(),
             headers: Vec::new(),
-            body: String::new(),
+            body: Vec::new(),
             timeout: 60_000.0,
             redirects: true,
+            // As for a request of a program that says nothing else.
+            most: 100_000_000,
         };
         let run = self.desk.0.borrow().run;
         self.on_thread(None, move || {
-            let file = match http::fetch(&call) {
-                Ok((200..300, bytes)) => Ok(bytes),
-                Ok((status, _)) => Err(format!("the server answered with {status}")),
+            let file = match http::send(&call, &UnderWay::default()) {
+                Ok(reply) if (200..300).contains(&reply.status) => Ok(reply.body),
+                Ok(reply) => Err(format!("the server answered with {}", reply.status)),
                 Err(HttpFailure::Offline) => Err("no connection".to_owned()),
                 Err(HttpFailure::Timeout) => Err("the server took too long to answer".to_owned()),
                 Err(HttpFailure::Other(why)) => Err(why),
@@ -368,6 +414,15 @@ impl System {
                 file.map_err(|why| format!("{}: {why}", call.url)),
             )
         });
+    }
+}
+
+/// Another run of the program plans its own messages.
+impl Drop for System {
+    fn drop(&mut self) {
+        for plan in self.plans.values() {
+            plan.store(false, Ordering::Relaxed);
+        }
     }
 }
 
@@ -396,21 +451,18 @@ impl Platform for System {
                 body,
                 timeout,
                 redirects,
+                most,
             } => {
                 let headers = headers.iter().map(|(n, v)| (n.to_string(), v.to_string()));
                 let mut call = Call {
                     method,
                     url: url.to_string(),
                     headers: headers.collect(),
-                    body: body.to_string(),
+                    body,
                     timeout,
                     redirects,
+                    most,
                 };
-                if !call.body.is_empty() && !call.has("content-type") {
-                    // A text that nobody has given a type is one, as browsers say.
-                    let text = "text/plain;charset=UTF-8";
-                    call.headers.push(("Content-Type".into(), text.into()));
-                }
                 if !call.has("user-agent") && !self.agent.is_empty() {
                     call.headers.push(("User-Agent".into(), self.agent.clone()));
                 }
@@ -470,6 +522,15 @@ impl Platform for System {
             Request::RemoveFile(path) => self.with_file(id, &path, Work::Remove),
             Request::Entry(path) => self.with_file(id, &path, Work::Entry),
             Request::Entries(path) => self.with_file(id, &path, Work::Entries),
+            Request::Socket(call) => {
+                let sockets = (self.sockets)
+                    .get_or_insert_with(|| Sockets::new(self.to_here.clone(), self.wake.clone()));
+                sockets.start(id, call, &self.agent);
+            }
+            Request::KeepAwake { .. } => {
+                self.awake.insert(id);
+                self.desk.wish(Wish::Ask(id, request));
+            }
             Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
             // The program that shows them needs no permission.
             Request::AskToNotify => self.on_thread(Some(id), || Found::Agreed(true)),
@@ -478,6 +539,12 @@ impl Platform for System {
                 let (title, text) = (title.to_string(), text.to_string());
                 self.on_thread(Some(id), move || Found::Agreed(notify(&app, &title, &text)));
             }
+            Request::Schedule {
+                title,
+                text,
+                at,
+                id: name,
+            } => self.plan(id, &name, at, &title, &text),
             request @ (Request::ReadInput
             | Request::ShowAtPrompt
             | Request::ChooseFiles { .. }
@@ -485,6 +552,7 @@ impl Platform for System {
             | Request::ChoosePlace(_)
             | Request::SaveAs(..)
             | Request::Share { .. }
+            | Request::FullScreen { .. }
             | Request::Foreign { .. }) => self.desk.wish(Wish::Ask(id, request)),
         }
         Ok(())
@@ -502,8 +570,9 @@ impl Platform for System {
                     HttpResponse {
                         status: reply.status,
                         headers: headers.map(|(n, v)| (Str::new(n), Str::new(v))).collect(),
-                        body: Str::new(&reply.body),
+                        body: reply.body,
                         url: Str::new(&reply.url),
+                        took: reply.took,
                     }
                 })),
                 Found::File(Done::Bytes(bytes)) => Answer::Bytes(bytes),
@@ -514,7 +583,9 @@ impl Platform for System {
                     Answer::Entries(entries.map(given))
                 }
                 Found::Agreed(done) => Answer::Agreed(done),
+                Found::Scheduled(who) => Answer::Scheduled(who),
                 Found::Changed => Answer::Changed,
+                Found::Socket(news) => Answer::Socket(told(news)),
             };
             let Some(id) = id else { continue };
             self.requests.remove(&id);
@@ -528,6 +599,15 @@ impl Platform for System {
             under_way.give_up();
         }
         self.watch.cancel(id);
+        if self.awake.remove(&id) {
+            self.desk.wish(Wish::Sleep(id));
+        }
+    }
+
+    fn close_socket(&mut self, line: i32) {
+        if let Some(sockets) = &mut self.sockets {
+            sockets.close(line);
+        }
     }
 
     fn stored(&mut self, key: &str) -> Option<Str> {
@@ -559,6 +639,12 @@ impl Platform for System {
 
     fn open_url(&mut self, url: &str) {
         self.desk.wish(Wish::Open(url.to_owned()));
+    }
+
+    fn withdraw(&mut self, id: &str) {
+        if let Some(plan) = self.plans.remove(id) {
+            plan.store(false, Ordering::Relaxed);
+        }
     }
 
     fn name(&self) -> &str {

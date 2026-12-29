@@ -1,0 +1,68 @@
+//! Kernels in a row are one loop, where nobody can notice it.
+
+kernel halved(x: int) -> int { reference = x / 2 }
+kernel least(x: int, y: int) -> int { reference = if x < y { x } else { y } }
+kernel more(x: int, by: int = 1) -> int { reference = x + by }
+kernel part(x: int, of: int) -> int { reference = x % of }
+kernel wide(x: int) -> float32 { reference = float(x).to_float32() * 0.75 }
+kernel both(x: float32, y: float32, back: bool) -> float32 { reference = if back { y - x } else { x + y } }
+kernel picked(field: List<int>, at: int) -> int { reference = field[at] }
+
+func named(xs: List<int>) -> List<int> {
+  let first = halved.over(xs)
+  let second = more.over(first, by: 3)
+  let third = halved.over(second)
+  return least.over(third, 4)
+}
+
+func used_twice(xs: List<int>) -> List<int> {
+  let first = halved.over(xs)
+  return least.over(first, more.over(first))
+}
+
+func in_a_loop(xs: List<int>) -> List<int> {
+  var all = xs
+  for by in 0..<4 {
+    let first = halved.over(all)
+    all = more.over(first, by)
+  }
+  return all
+}
+
+func changed_between(xs: List<int>) -> List<int> {
+  var by = 1
+  let first = halved.over(xs)
+  by += 10
+  let second = more.over(first, by)
+  by += 100
+  return least.over(second, by)
+}
+
+func rows(xs: List<int>, ys: List<int>) -> List<float32> =
+  both.over(wide.over(halved.over(xs)), wide.over(least.over(ys, xs)), xs.map(x => x > 2))
+
+func row(xs: List<int>) -> string = xs.map(x => "$x").join(" ")
+func numbers(xs: List<float32>) -> string = xs.map(x => "$x").join(" ")
+
+func main() {
+  let xs = [1, 2, 3, -5, 20, 2147483647]
+  print(row(named(xs)))
+  print(row(used_twice(xs)))
+  print(row(in_a_loop(xs)))
+  print(row(changed_between(xs)))
+  print(numbers(rows(xs, [9, 8, 7, 6, 5, 4])))
+  print(row(picked.over(halved.over(xs), halved.over([0, 2, 10]))))
+  print(row(more.over(picked.over(xs, halved.over([0, 2, 10])), by: -1)))
+  print(row(halved.over(halved.over([]))))
+  // The first one stops, before anybody compares how many items the second one has.
+  print(row(least.over(more.over(xs), [1, 2])))
+}
+// prints "1 2 2 0 4 4"
+// prints "0 1 1 -2 10 1073741823"
+// prints "4 4 4 4 5 134217732"
+// prints "11 12 12 9 21 111"
+// prints "0.75 2.25 1.5 -5.25 -3.75 -805306400"
+// prints "0 1 1073741823"
+// prints "0 1 2147483646"
+// prints ""
+// stops with int.overflow

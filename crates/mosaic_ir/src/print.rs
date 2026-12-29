@@ -102,6 +102,7 @@ fn write_ty(program: &Program, id: TyId, out: &mut String) {
         Ty::Float => out.push_str("float"),
         Ty::Dim(dim) => out.push_str(dim.name()),
         Ty::View => out.push_str("View"),
+        Ty::ScenePart => out.push_str("ScenePart"),
         Ty::Optional(inner) => {
             let parens = matches!(program.types.get(*inner), Ty::Func { .. });
             if parens {
@@ -431,6 +432,12 @@ impl<'a> Printer<'a> {
             self.out.push_str(" = ");
             self.func_name(k.reference);
             put!(self, " verify {:?}", k.verify);
+            if let Some(card) = k.card {
+                self.out.push_str(" gpu");
+                if let Some(within) = card.within {
+                    put!(self, " within {within}");
+                }
+            }
             if let Some(keep) = k.keep {
                 self.out.push_str(" keep ");
                 self.func_name(keep);

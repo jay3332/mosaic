@@ -212,7 +212,7 @@ impl Terminal {
             Wish::Title(0, title) => cx.set_title(&title),
             Wish::Close(0) => self.close(cx),
             // There is one window.
-            Wish::Title(..) | Wish::Close(_) => {}
+            Wish::Title(..) | Wish::Close(_) | Wish::Sleep(_) => {}
             Wish::Open(url) => {
                 cx.open_url(&url);
             }

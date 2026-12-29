@@ -124,6 +124,7 @@ export function* testNextTurn() { yield later() }
 /** `window.closing()`: tasks that keep the window of a test open. */
 export const closing = new Set;
 export function* testClosing() { yield t => (closing.add(t), () => closing.delete(t)) }
+/** The last of three cases: `cancelled` for `share.send`, `refused` for `notifications.schedule`. */
 export function* testShare() { return yield later(2) }
 export function* testPaste() { return yield later(inside._copied) }
 export function* testCopy(text) {
@@ -131,4 +132,5 @@ export function* testCopy(text) {
   return yield later(true);
 }
 export const testSend = request => stop('test.outside', `${['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'][request.$method]} ${request.$url} needs the network, which isn't there. Give \`http\` a service that answers itself`);
+export const testSocket = (line, url) => stop('test.outside', `a socket for ${url} needs the network, which isn't there. Give \`socket\` a service that answers itself, for example with \`with { socket: TestSocket() }\``);
 export const testLanguage = () => 'en-US';

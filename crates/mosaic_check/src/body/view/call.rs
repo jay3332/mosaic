@@ -7,7 +7,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::visit::each_expr;
 use mosaic_ir::{
     CellId, Code, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, Handler, HandlerEvent, Node,
-    Ty, TyId, TypeTable, View,
+    Ty, TyId, TypeTable, View, ViewKind,
 };
 use mosaic_syntax::ast::{self, ArgKind, ArgMode};
 
@@ -18,10 +18,12 @@ use super::super::{Body, Direct, Ret};
 use super::args::{EventOf, Use};
 use super::bind::Bound;
 use super::carry::is_drop;
+use super::command::COMMAND;
 use super::dead::nones;
 use super::fit::Fitter;
 use super::handler::Handling;
 use super::sheet::{Own, Styling, alone, moved};
+use super::space::Holds;
 use super::style::Ranked;
 use super::template::{has_use, place_of};
 use crate::checker::Checker;
@@ -92,7 +94,7 @@ impl<'a> Body<'_, 'a> {
                 arguments.own = self.own_values(&mut call, &mut bounds);
             }
         }
-        for value in &call.universal {
+        for value in &call.universal.clone() {
             let mut ty = call.every.sig.params[value.prop].ty;
             if value.mode == ArgMode::Bind {
                 self.bound(&call, value, false);
@@ -106,8 +108,11 @@ impl<'a> Body<'_, 'a> {
                 true => self.carried(value, &call),
                 false => self.styled(value.name, raw, value.value, ty),
             };
-            self.attrs(value.name, code, &mut ranked);
+            if let Some(code) = self.commanded(&mut call, value, code) {
+                self.attrs(value.name, code, &mut ranked);
+            }
         }
+        self.attrs_of_command(&mut call, &mut arguments.own, &mut ranked);
         let gestures = self.gestures(&mut call);
         let mut styling = Styling::default();
         let has_templates = !call.templates.is_empty()
@@ -149,9 +154,11 @@ impl<'a> Body<'_, 'a> {
         self.c
             .note_shades(&styling.sheet.attrs, &styling.sheet.rules, module);
         let in_text = self.takes_parts(&call.sig);
-        let outer = std::mem::replace(&mut self.in_text, in_text);
+        let inside = self.inside_of(&call);
+        let outer = (self.in_text, self.holds);
+        (self.in_text, self.holds) = (in_text, inside);
         let slot = self.children(&mut call, &mut children);
-        self.in_text = outer;
+        (self.in_text, self.holds) = outer;
         let handlers = self.handlers(&call, &bounds);
         self.must_have(&call, slot.is_some());
         self.unhandled(&call, &handlers);
@@ -253,7 +260,7 @@ impl<'a> Body<'_, 'a> {
     ) {
         for value in &call.own.clone() {
             let ty = call.types[value.prop];
-            if ty == TypeTable::VIEW {
+            if ViewKind::of(ty).is_some() {
                 let span = value.value.span;
                 if call.sig.target == ViewTarget::Node(NodeKind::Text) {
                     self.not_in_text(span, "a value of the type `View`");
@@ -275,6 +282,9 @@ impl<'a> Body<'_, 'a> {
             } else {
                 self.styled(value.name, value.mode == ArgMode::Raw, value.value, ty)
             };
+            if value.name == "origin" {
+                self.point_of_shape(&code);
+            }
             call.values[value.prop] = Some(code.clone());
             self.attrs(value.name, code, ranked);
         }
@@ -305,6 +315,7 @@ impl<'a> Body<'_, 'a> {
             }
         }
         self.enter(Ret::Nothing, false);
+        let shown = call.sig.sig.ret;
         let found = self.apart(|b| {
             let args: Vec<Arg<'a>> = call
                 .own
@@ -320,19 +331,13 @@ impl<'a> Body<'_, 'a> {
                     arg.bound(found, right.contains(&value.prop))
                 })
                 .collect();
-            b.infer(
-                &callee,
-                args,
-                call.given,
-                Some(TypeTable::VIEW),
-                call.is_wrong,
-            )
+            b.infer(&callee, args, call.given, Some(shown), call.is_wrong)
         });
         for (param, span) in &found.lambdas {
             if let Some(Some(value)) = found.values.get(*param)
                 && let Some(func) = super::super::infer::closure_in(value)
             {
-                self.lambda_runs(func, Direct::No, &[TypeTable::VIEW], *span, call.given.name);
+                self.lambda_runs(func, Direct::No, &[shown], *span, call.given.name);
             }
         }
         // Each value is code of its own, but they are checked together.
@@ -385,6 +390,21 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// What can stand in the braces of a call.
+    fn inside_of(&self, call: &Use<'a>) -> Holds<'a> {
+        let Some(block) = call.given.children else {
+            return self.holds;
+        };
+        let slot = call.sig.prop(Symbol::new("children"));
+        let slot = slot.map(|prop| self.c.below_optionals(call.types[prop]));
+        let kind = match call.sig.target {
+            ViewTarget::Node(node) => ViewKind::in_node(node),
+            // Without a slot nothing can stand there. In a thing, things are meant.
+            _ => slot.and_then(ViewKind::of).unwrap_or(call.sig.shows()),
+        };
+        self.holds.inside(kind, call.given.span, block)
+    }
+
     /// What stands in the braces. A node has them as its children, and gets a value for a slot of a component.
     fn children(&mut self, call: &mut Use<'a>, out: &mut Vec<View>) -> Option<(usize, Expr)> {
         let block = call.given.children?;
@@ -401,11 +421,14 @@ impl<'a> Body<'_, 'a> {
                     format!("`{name}` has no property `children`, so nothing can stand in it"),
                 );
                 let mut slots = call.sig.sig.params.iter();
-                if let Some(slot) = slots.find(|p| self.c.below_optionals(p.ty) == TypeTable::VIEW)
-                {
-                    let slot = slot.name;
+                let slot = slots.find_map(|p| {
+                    let kind = ViewKind::of(self.c.below_optionals(p.ty))?;
+                    Some((p.name, kind))
+                });
+                if let Some((slot, kind)) = slot {
+                    let ty = kind.name();
                     diagnostic = diagnostic.note(format!(
-                        "its views are given by name: `{name}({slot}: {{ … }})`; only a property `children: View` gets what stands in braces behind the call"
+                        "its views are given by name: `{name}({slot}: {{ … }})`; only a property `children: {ty}` gets what stands in braces behind the call"
                     ));
                 }
                 if block.stmts.is_empty() {
@@ -435,8 +458,9 @@ impl<'a> Body<'_, 'a> {
         let prop = prop?;
         let id = self.inner_block();
         self.fill(id, |b, out| b.views(block, out));
-        let value = Expr::new(ExprKind::ViewBlock(id), TypeTable::VIEW, block.span);
-        self.c.index.types.push((block.span, TypeTable::VIEW));
+        let shown = self.holds.kind.ty();
+        let value = Expr::new(ExprKind::ViewBlock(id), shown, block.span);
+        self.c.index.types.push((block.span, shown));
         let ty = call.types[prop];
         match self.try_convert(value, ty) {
             Ok(value) => Some((prop, value)),
@@ -446,7 +470,7 @@ impl<'a> Body<'_, 'a> {
                     "component.no_children",
                     brace,
                     format!(
-                        "the property `children` of `{}` is a `{shown}`, and braces hold a `View`",
+                        "the property `children` of `{}` is a `{shown}`, and braces hold views",
                         call.sig.sig.name
                     ),
                 ));
@@ -475,6 +499,12 @@ impl<'a> Body<'_, 'a> {
             }
         }
         let mut values = vec![None; call.sig.cells.len()];
+        // The default of a slot can come from a `command`. Without one, there is nothing in it.
+        for prop in self.taken_from_command(call) {
+            if call.types[prop] == TypeTable::VIEW && !call.own.iter().any(|v| v.prop == prop) {
+                values[prop] = Some(self.empty_slot(TypeTable::VIEW, call.given.name));
+            }
+        }
         if let Some((at, value)) = slot {
             values[at] = Some(Code::constant(value));
         }
@@ -554,8 +584,8 @@ impl<'a> Body<'_, 'a> {
         let comp = call.sig.comp()?;
         let Some(default) = self.default_code(call, comp, prop) else {
             // That there is no value was reported, unless it is a slot.
-            let is_slot = call.types[prop] == TypeTable::VIEW;
-            return is_slot.then(|| self.empty_slot(at));
+            let ty = call.types[prop];
+            return ViewKind::of(ty).map(|_| self.empty_slot(ty, at));
         };
         // It can depend on other properties, which are what this call makes them.
         let mut open = vec![default.clone()];
@@ -580,21 +610,27 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The default of a property as the component says it.
-    fn default_code(&mut self, call: &Use<'a>, comp: CompId, prop: usize) -> Option<Code> {
+    pub(super) fn default_code(
+        &mut self,
+        call: &Use<'a>,
+        comp: CompId,
+        prop: usize,
+    ) -> Option<Code> {
         let cell = call.sig.cells[prop];
         self.c.cell_code(comp, cell, call.given.name);
         let props = &self.c.program.comps[comp].props;
         props.iter().find(|p| p.cell == cell)?.default.clone()
     }
 
-    fn empty_slot(&mut self, span: Span) -> Code {
+    fn empty_slot(&mut self, ty: TyId, span: Span) -> Code {
         let id = self.inner_block();
-        Code::constant(Expr::new(ExprKind::ViewBlock(id), TypeTable::VIEW, span))
+        Code::constant(Expr::new(ExprKind::ViewBlock(id), ty, span))
     }
 
     /// Reports properties without a value.
     pub(super) fn must_have(&mut self, call: &Use<'a>, has_children: bool) {
         let children = Symbol::new("children");
+        let of_command = self.taken_from_command(call);
         let missing: Vec<_> = call
             .sig
             .sig
@@ -603,7 +639,7 @@ impl<'a> Body<'_, 'a> {
             .enumerate()
             .filter(|(i, p)| {
                 !self.c.has_error(p.ty)
-                    && !p.has_default
+                    && (!p.has_default || p.ty != TypeTable::VIEW && of_command.contains(i))
                     && !call.own.iter().any(|v| v.prop == *i)
                     && !(p.name == children && (has_children || call.given.children.is_some()))
             })
@@ -638,7 +674,14 @@ impl<'a> Body<'_, 'a> {
         }
         let shown: Vec<String> = missing
             .iter()
-            .map(|p| format!("`{}: {}`", p.name, self.show(p.ty)))
+            .map(|p| {
+                let ty = match p.has_default {
+                    // Without a command, it can't be `none`.
+                    true => self.c.below_optionals(p.ty),
+                    false => p.ty,
+                };
+                format!("`{}: {}`", p.name, self.show(ty))
+            })
             .collect();
         let shown = match &shown[..] {
             [one] => one.clone(),
@@ -733,13 +776,27 @@ impl<'a> Body<'_, 'a> {
             out.extend(self.one_handler(call, handled.event, None, Some(handled.ast)));
         }
         out.extend(self.led_away(call));
+        out.extend(self.click_alone(call));
+        out.extend(self.shortcut_handlers(call));
         out
     }
 
-    /// With an `href`, a click has something to do already, so nobody has to handle `click`. An empty handler stands for it.
+    /// The handler for a click that only has its command to do.
+    fn click_alone(&mut self, call: &Use<'a>) -> Option<Handler> {
+        call.commands.one.as_ref()?;
+        let event = call.every.event(Symbol::new(EventId::Click.name()))?;
+        let event = EventOf::Every(event);
+        let is_handled = call.handlers.iter().any(|h| h.event == event);
+        if is_handled {
+            return None;
+        }
+        self.one_handler(call, event, None, None)
+    }
+
+    /// With an `href` or a `command`, a click has something to do already, so nobody has to handle `click`. An empty handler stands for it.
     fn led_away(&mut self, call: &Use<'a>) -> Option<Handler> {
         let mut values = call.own.iter().chain(&call.universal);
-        if !values.any(|v| v.name == "href") {
+        if !values.any(|v| v.name == "href" || v.name == COMMAND) {
             return None;
         }
         let needs = |e: &EventSig| e.sig.name == "click" && e.sig.params.is_empty() && !e.optional;
@@ -786,7 +843,9 @@ impl<'a> Body<'_, 'a> {
             types
         };
         let is_key = matches!(event, EventOf::Every(_)) && of.sig.name == "key";
+        let is_click = matches!(event, EventOf::Every(_)) && of.sig.name == EventId::Click.name();
         let handling = Handling {
+            command: call.commands.one.as_ref().filter(|_| is_click),
             guarded: if is_key { &call.guarded[..] } else { &[] },
             last: ast.filter(|h| !is_key || h.guard.is_none()),
             is_asked: false,
@@ -962,7 +1021,7 @@ impl<'o> Finals<'o> {
 
 impl Checker<'_> {
     /// The cells of a component that code of it reads, also through its functions.
-    fn cells_read(&self, comp: CompId, code: &Code) -> Vec<CellId> {
+    pub(super) fn cells_read(&self, comp: CompId, code: &Code) -> Vec<CellId> {
         let mut read = Vec::new();
         let mut funcs: Vec<FuncId> = Vec::new();
         let mut look = |e: &Expr, funcs: &mut Vec<FuncId>| {

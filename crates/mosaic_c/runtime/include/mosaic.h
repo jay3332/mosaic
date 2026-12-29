@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 34 // changes whenever something here changes
+#define MOS_INTERFACE 37 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -402,8 +402,11 @@ void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
 void mos_clipboard_write_text(mos_op *op, mos_str text); // bool
 // These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
 void mos_window_set_title(mos_node inside, mos_str title);
+bool mos_window_announce(mos_node inside, mos_str text, bool urgent); // whether a screen reader can be told here
 void mos_window_close(mos_node inside);
 void mos_window_closing(mos_op *op, mos_node inside); // nothing: somebody wants to close it, and it stays open. Then mos_window_close closes it
+void mos_window_keep_awake(mos_op *op, mos_node inside); // the case of `NotAwake`. The screen stays on as long as this waits
+void mos_window_set_full_screen(mos_op *op, bool on, mos_node inside); // bool: whether it is so now
 void mos_window_open_url(mos_str url);
 // Looks inside this node, the root of the calling instance, for the first one with this `id` among those given to mos_node_named with the instance. 0 is
 // the whole window, and null means every node.
@@ -415,6 +418,7 @@ void mos_focus_back(mos_node inside);
 void mos_focus_clear(void);
 mos_str mos_system_platform(void);
 mos_str mos_system_language(void);
+bool mos_page_is_on_apple(void);
 void mos_print(mos_str line);
 
 // The command line: the intrinsics of std/core/cli.mos. Only programs of mos_main_line have one. For others there are no arguments and no input, and
@@ -463,14 +467,28 @@ mos_image mos_image_pixels(mos_bytes data, int32_t width); // red, green, blue a
 mos_image mos_image_values(const mos_list *data, int32_t width); // of `float`: one number for each
 
 MOS_MAP(mos_dict, mos_str, mos_str, MOS_STR_HASH, MOS_STR_SAME, MOS_KEEP, MOS_STR_DROP, MOS_KEEP, MOS_STR_DROP) // Map<string, string>
-typedef struct MOS_ALIASES mos_request { mos_str url; uint8_t method; mos_dict headers; mos_str body; double timeout; bool redirects; } mos_request;
-typedef struct MOS_ALIASES mos_response { int32_t status; mos_dict headers; mos_str body, url; } mos_response;
+typedef struct MOS_ALIASES mos_request { mos_str url; uint8_t method; mos_dict headers; mos_bytes body; double timeout; bool redirects; int32_t most; } mos_request;
+typedef struct MOS_ALIASES mos_response { int32_t status; mos_dict headers; mos_bytes body; mos_str url; double took; } mos_response; // with any status; 0 is a redirect that a page isn't told more about
 typedef struct MOS_ALIASES mos_http_error {
-  uint8_t tag; // offline, timeout, status, failed
+  uint8_t tag; // offline, timeout, failed as 3. `status` is only for the program
   union { struct { int32_t code; mos_str body; } status; mos_str failed; } as;
 } mos_http_error;
 typedef struct MOS_ALIASES mos_http_result { uint8_t tag; union { mos_response ok; mos_http_error error; } as; } mos_http_result;
 void mos_http_send(mos_op *op, const mos_request *request); // result: mos_http_result
+
+// Connections of sockets. The program gives each a number of its own.
+typedef struct MOS_ALIASES mos_socket_news {
+  uint8_t what; // open, offline, refused, failed, impossible, text, bytes, closed
+  int32_t code;
+  mos_str text;
+  mos_bytes data;
+} mos_socket_news;
+void mos_socket_open(mos_op *op, int32_t line, mos_str url, mos_strs protocols); // mos_socket_news
+void mos_socket_receive(mos_op *op, int32_t line);                               // mos_socket_news
+void mos_socket_send(mos_op *op, int32_t line, mos_str text);                    // nothing, when it has left
+void mos_socket_send_bytes(mos_op *op, int32_t line, mos_bytes data);            // nothing, when it has left
+void mos_socket_close(int32_t line);
+void mos_socket_online(mos_op *op); // nothing, when the network is back
 
 typedef struct MOS_ALIASES mos_file_error { uint8_t tag; mos_str failed; } mos_file_error; // not_found, denied, failed, already_exists
 typedef struct MOS_ALIASES mos_file_text { uint8_t tag; union { mos_str ok; mos_file_error error; } as; } mos_file_text;
@@ -496,6 +514,8 @@ void mos_files_pick(mos_op *op, mos_str name, bool is_folder);    // mos_file_li
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data); // bool
 void mos_notifications_ask(mos_op *op); // bool
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text); // bool
+void mos_notifications_schedule(mos_op *op, mos_str title, mos_str text, double at, mos_str id); // the case of `Scheduled`. `at` is in ms since 1970
+void mos_notifications_withdraw(mos_str id);
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url); // uint8_t: shared, copied, cancelled
 
 // Something that runs on another thread, for functions of foreign libraries. Part of a larger block.
@@ -607,6 +627,7 @@ typedef struct mos_surroundings {
   bool visible; // the window isn't minimized, and in no tab or program in the background
   bool active; // and it has the keyboard
   bool typing; // a field in it has the focus
+  bool full_screen; // it fills the screen
 } mos_surroundings;
 
 void mos_start(const mos_app *app);                    // before anything else

@@ -27,6 +27,10 @@ export component Window {
   state is_replacing = false
   state is_narrow = false
   state height = 800.0
+  /// How high the buttons at the top of a phone are.
+  state top_row = 58px
+  /// How high the button of the menu is, which stands above the panel.
+  state menu = 42px
   /// Whether the person wants something else than the system.
   computed other_look: Theme? = match desk.shade {
     case light => if dark { light_look } else { none }
@@ -145,15 +149,31 @@ export component Window {
     Surface(is_apple: is_apple, is_narrow: is_narrow, covered: covered)
     // Each of these stands alone. A box around them would lie on the board and take its presses.
     if is_narrow {
-      TopRow(is_apple: is_apple)
-      Hint(is_apple: is_apple, align_self: .top, offset_y: 58px, pad_x: space.lg)
+      TopRow(is_apple: is_apple, on resize(size) => top_row = size.height)
+      Hint(is_apple: is_apple, align_self: .top, offset_y: top_row, pad_x: space.lg)
       BottomRow(is_apple: is_apple, room: height - 260.0)
     } else {
       Column(align_self: .top, align: .center, gap: space.sm, pad_top: space.lg) {
         Toolbar(is_narrow: false)
         Hint(is_apple: is_apple)
       }
-      SideColumn(is_apple: is_apple, room: height - 160.0)
+      MainMenu(
+        is_apple: is_apple,
+        is_narrow: false,
+        align_self: .top_start,
+        offset_x: space.lg,
+        offset_y: space.lg,
+        on resize(size) => menu = size.height,
+      )
+      if desk.editor.shows_panel {
+        Island(align_self: .top_start, offset_x: space.lg, offset_y: space.lg + menu + space.md) {
+          Scroll(
+            pad: space.md,
+            width: font.label.size * 16,
+            max_height: 1px * max(height - 88.0 - control.height * 2 / 1px, 100.0),
+          ) { Panel(is_apple: is_apple) }
+        }
+      }
       Row(align_self: .bottom_start, gap: space.sm, offset_x: space.lg, offset_y: -space.lg) {
         ZoomButtons(is_apple: is_apple)
         UndoButtons()
@@ -222,22 +242,6 @@ func is_plain(k: Key) -> bool {
   }
 }
 
-/// The menu, and the panel below it.
-component SideColumn {
-  consume desk
-  property is_apple: bool
-  /// The most that the panel can take of the height.
-  property room: float
-  Column(align_self: .top_start, align: .start, gap: space.md, offset_x: space.lg, offset_y: space.lg) {
-    MainMenu(is_apple: is_apple, is_narrow: false)
-    if desk.editor.shows_panel {
-      Island {
-        Scroll(pad: space.md, width: 224px, max_height: 1px * max(room, 100.0)) { Panel(is_apple: is_apple) }
-      }
-    }
-  }
-}
-
 component HelpButton {
   consume desk
   Island(align_self: .bottom_end, offset_x: -space.lg, offset_y: -space.lg) {
@@ -250,7 +254,7 @@ component HelpButton {
 /// On a phone, what is needed less often is at the top.
 component TopRow {
   property is_apple: bool
-  Row(align_self: .top_start, width: .fill, pad: space.sm, gap: space.sm) {
+  Flow(align_self: .top_start, width: .fill, pad: space.sm, gap: space.sm) {
     MainMenu(is_apple: is_apple, is_narrow: true)
     Spacer()
     ZoomButtons(is_apple: is_apple)

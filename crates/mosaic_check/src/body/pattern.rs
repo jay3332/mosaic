@@ -1,7 +1,7 @@
 //! Patterns: which names they bind, and what they match.
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
-use mosaic_ir::{Dim, EnumId, ExprKind, Pattern, PatternVar, Ty, TyId, TypeTable};
+use mosaic_ir::{Const, Dim, EnumId, ExprKind, Pattern, PatternVar, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, PatternKind};
 
 use super::{Body, VarId, VarKind};
@@ -297,6 +297,9 @@ impl<'a> Body<'_, 'a> {
                 _ => (Pattern::Any, PatKind::Any),
             };
         }
+        if let Some(found) = self.foreign_bool(name, ty, names) {
+            return found;
+        }
         let is_case_place = names.is_case_place(top);
         // Elsewhere a case has its dot.
         if is_case_place {
@@ -362,6 +365,44 @@ impl<'a> Body<'_, 'a> {
         };
         self.report(diagnostic);
         true
+    }
+
+    /// What `True` or `False` means, unless a case is called like this. That is reported.
+    fn foreign_bool(&mut self, name: Ident, ty: TyId, names: &Names) -> Option<(Pattern, PatKind)> {
+        let value = match name.name.as_str() {
+            "True" => true,
+            "False" => false,
+            _ => return None,
+        };
+        if self.enum_case(ty, name.name).is_some() {
+            return None;
+        }
+        let below = self.c.below_optionals(self.c.underlying(ty));
+        let is_bool = matches!(self.c.kind(self.c.underlying(below)), Ty::Bool);
+        // `if let True = x` tests a `bool`. Other values get this name, as they get every other one.
+        if matches!(names.role, Role::Bind(_)) && !(is_bool && names.can_fail) {
+            return None;
+        }
+        let diagnostic = if is_bool || self.c.has_error(ty) {
+            let message = format!("`{}` is written `{value}`", name.name);
+            Diagnostic::error("syntax.keyword", name.span, message).fix(
+                FixStatus::Certain,
+                format!("write `{value}`"),
+                name.span,
+                value.to_string(),
+            )
+        } else {
+            let shown = self.show(ty);
+            let word = name.name;
+            let message =
+                format!("`{word}` is written `{value}`, and a `{shown}` is never `{value}`");
+            Diagnostic::error("match.pattern_type", name.span, message)
+        };
+        self.report(diagnostic);
+        Some(match self.c.kind(self.c.underlying(ty)) {
+            Ty::Bool => (Pattern::Const(Const::Bool(value)), PatKind::Bool(value)),
+            _ => (Pattern::Any, PatKind::Any),
+        })
     }
 
     /// A case that is written as a single word.

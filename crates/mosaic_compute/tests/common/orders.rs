@@ -223,8 +223,12 @@ pub struct Way {
     pub near: bool,
     /// Whether it ends the loops of several items after 65,535 rounds together, and says nothing. Mesa's software did that before version 25.
     pub ends_loops: bool,
+    /// Whether `x + 0.0` is `x` for it, also if that is -0.0. Mesa's software up to version 25 does that, although it promises to keep signs of zero.
+    pub loses_signs: bool,
     /// Whether it promises how sums and products are rounded. If not, exact kernels with them stay on the processor.
     pub rounds: bool,
+    /// Whether a shader for Vulkan can ask it to keep numbers below 2^-126. Otherwise it may take them for 0, as NVIDIA's cards and Mesa 26 do.
+    pub keeps_the_smallest: bool,
     pub compute: Compute,
 }
 
@@ -236,7 +240,9 @@ impl Way {
             strict,
             near,
             ends_loops: false,
+            loses_signs: false,
             rounds: true,
+            keeps_the_smallest: false,
             compute,
         }
     }
@@ -249,6 +255,7 @@ impl Way {
     pub fn judge(&self) -> Judge {
         Judge {
             near: self.near,
+            signs: !self.loses_signs,
             ..Judge::new(self.name, self.strict)
         }
     }
@@ -269,10 +276,19 @@ impl Way {
         self.is_card = !is_virtual && !software.iter().any(|one| card.contains(one));
         let mesa = card
             .split_once("Mesa ")
-            .and_then(|(_, it)| it.split_once('.'));
-        let is_old = mesa.is_some_and(|(it, _)| it.parse::<u32>().is_ok_and(|it| it < 25));
-        self.ends_loops = is_old && card.contains("llvmpipe");
-        self.rounds = !card.contains("SwiftShader");
+            .and_then(|(_, it)| it.split_once('.')?.0.parse().ok());
+        let is_before = |version: u32| {
+            card.contains("llvmpipe") && mesa.is_some_and(|mesa: u32| mesa < version)
+        };
+        self.ends_loops = is_before(25);
+        self.loses_signs = is_before(26);
+        if self.name.starts_with("Vulkan") {
+            let all = mosaic_compute::mosaic_vulkan::Card::all().expect("it has one");
+            let found = all.iter().find(|one| card.starts_with(&one.name));
+            let floats = found.expect("the same").floats;
+            self.rounds = floats.shader_rounding_mode_rte_float32 != 0;
+            self.keeps_the_smallest = floats.shader_denorm_preserve_float32 != 0;
+        }
         true
     }
 }

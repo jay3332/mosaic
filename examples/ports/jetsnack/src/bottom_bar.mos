@@ -42,6 +42,8 @@ component SectionTab {
   property section: Section
   property chosen: bool
   event click()
+  /// Beside the icon, in two of the five parts of the bar. On a phone with large text there is only the icon.
+  computed has_room = font.button.measure(section.title.upper()).width + 48px <= window.width * 2 / 5
 
   Row(
     role: .tab,
@@ -60,7 +62,7 @@ component SectionTab {
     on click,
   ) {
     Icon(section.icon, size: 24px)
-    if chosen {
+    if chosen && has_room {
       Text(
         section.title.upper(),
         font: font.button,

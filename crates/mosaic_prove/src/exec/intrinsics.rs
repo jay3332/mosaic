@@ -19,6 +19,9 @@ type Changed = (Value, Option<Value>);
 /// A list of so many equal items at most is made for each number of them. So a number with zeros in front of it is exact.
 const MOST_FILLED: i64 = 8;
 
+/// What only somebody outside hears of: nothing that the program can read is another one afterwards.
+const ONLY_SAYS: [&str; 1] = ["window.announce"];
+
 /// Up to so many colors, or pairs of them, are looked at one by one.
 const MOST_COLORS: usize = 64;
 
@@ -55,7 +58,7 @@ impl Machine<'_> {
             let stops = self.g.cx.loose_truth(why);
             self.stop_if(stops, &format!("`{}`", func.name));
         }
-        if !info.pure {
+        if !info.pure && !ONLY_SAYS.contains(&&*name) {
             self.services_change();
             let effects = self.effects.clone();
             effects.other(self, func.name.as_str());

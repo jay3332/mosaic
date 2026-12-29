@@ -5,7 +5,11 @@
 
 static node **nodes;
 static uint32_t node_count, node_room, spare; // `spare` is the first number that is free, and `next` of its place the one after it
-static uint32_t root, focus, pressed, dragged, moved;
+static uint32_t root, pressed, dragged, moved;
+uint32_t mcu_focus;
+bool mcu_is_by_key;
+static uint32_t wanted; // gets the focus before the next frame
+static uint32_t in_front, before; // the last layer, and what had the focus before there was one
 static struct mos_frame *window;
 static mos_surroundings around;
 box mcu_window;
@@ -33,10 +37,10 @@ uint32_t mcu_hash(const char *text, size_t bytes) { // FNV-1a
 static fx fixed(double x) { return x >= 100000 ? LIMITLESS : (fx)(x * 64 + (x < 0 ? -0.5 : 0.5)); }
 static fx fixed_f32(float x) { return x >= 100000 ? LIMITLESS : (fx)(x * 64 + (x < 0 ? -0.5f : 0.5f)); }
 
-// A font in 32 bits: 8 for its place in mcu_fonts, 12 for the height of a line and 12 for the space between letters, both in 1/64 px.
+// A font in 32 bits: 6 for its place in mcu_fonts, 14 for the height of a line and 12 for the space between letters, both in 1/64 px.
 static uint32_t pack_font(const mos_font *f) {
-  const mcu_font *font = mcu_font_of((int)(f->size + 0.5), f->weight);
-  return (uint32_t)(font - mcu_fonts) << 24 | ((uint32_t)fixed(f->line) & 0xFFF) << 12 | ((uint32_t)fixed(f->tracking) & 0xFFF);
+  const mcu_font *font = mcu_font_of(f);
+  return (uint32_t)(font - mcu_fonts) << 26 | ((uint32_t)fixed(f->line) & 0x3FFF) << 12 | ((uint32_t)fixed(f->tracking) & 0xFFF);
 }
 static uint32_t pack_icon(const mos_icon *i) { return mcu_hash(i->path->text, i->path->bytes); }
 static mos_color flat(const mos_paint *p) { // of a gradient only the first color
@@ -82,12 +86,12 @@ static void apply(look *l, uint32_t prop, value v) {
       if (v.tag == MOS_TRACKS_COUNT) l->columns = (int16_t)v.as.i32;
       else l->column_min = (int16_t)fixed_f32(v.as.f32);
       break;
-    case MOS_P_VALUE: if (v.as.text && v.as.text->bytes) l->text = v.as.text; break;
+    case MOS_P_VALUE: if (v.as.text && v.as.text->bytes) l->text = v.as.text, l->paint.has_value = true; break;
     case MOS_P_PLACEHOLDER: if (!l->text) l->text = v.as.text; break; // stands before `value`, which has a color of its own
     case MOS_P_TEXT: l->text = v.as.text; break;
     case MOS_P_FONT: {
       uint32_t font = is_large ? pack_font(v.as.large) : v.as.u32;
-      l->font = &mcu_fonts[font >> 24], l->line = font >> 12 & 0xFFF, l->tracking = (int16_t)((int32_t)(font << 20) >> 20);
+      l->font = &mcu_fonts[font >> 26], l->line = font >> 12 & 0x3FFF, l->tracking = (int16_t)((int32_t)(font << 20) >> 20);
       break;
     }
     case MOS_P_DATA: l->icon = is_large ? pack_icon(v.as.large) : v.as.u32; break;
@@ -106,6 +110,11 @@ static void apply(look *l, uint32_t prop, value v) {
     case MOS_P_DISABLED: l->paint.disabled |= v.as.u32 != 0; break;
     case MOS_P_CHECKED: l->paint.checked = v.as.u32 == MOS_TRISTATE_ON; break;
     case MOS_P_SELECTED: l->paint.selected = v.as.u32 != 0; break;
+    case MOS_P_FOCUSABLE: l->paint.focusable = v.as.u32 != 0; break;
+    case MOS_P_FOCUS_RING: l->paint.ring = v.as.u32 & 255 ? v.as.u32 : UNSEEN; break;
+    case MOS_P_READ_ONLY: l->paint.read_only = v.as.u32 != 0; break;
+    case MOS_P_MODAL: l->paint.modal = v.as.u32 != 0; break;
+    case MOS_P_MULTILINE: l->paint.multiline = v.as.u32 != 0; break;
     default: break;
   }
 }
@@ -117,12 +126,21 @@ static void apply_all(look *l, const layer *of, const mos_prop *p, uint32_t coun
   }
 }
 
+// Whether something has the focus, or a view in it does.
+static bool holds_focus(uint32_t n) {
+  for (uint32_t f = mcu_focus; f; f = nodes[f]->parent) {
+    if (f == n) return true;
+  }
+  return false;
+}
+
 // Whether a condition holds, and the place after it.
 static const mos_cond *holds(const mos_cond *c, const layer *of, const node *n, uint32_t number, const look *l, bool *is) {
   const mos_cond *next = c + 1;
   switch (c->what) {
     case MOS_WHEN_INTERACTION:
-      *is = c->which == MOS_IS_PRESSED ? (n->flags & PRESSED) != 0 : c->which == MOS_IS_FOCUSED ? focus == number
+      *is = c->which == MOS_IS_PRESSED ? (n->flags & PRESSED) != 0 : c->which == MOS_IS_FOCUSED ? holds_focus(number)
+          : c->which == MOS_IS_FOCUS_VISIBLE ? mcu_focus == number && (mcu_is_by_key || n->kind == MOS_NODE_TEXT_INPUT)
           : c->which == MOS_IS_DISABLED ? l->paint.disabled : c->which == MOS_IS_CHECKED ? l->paint.checked
           : c->which == MOS_IS_SELECTED ? l->paint.selected : false; // nothing hovers under a finger
       break;
@@ -167,6 +185,7 @@ static void find_look(uint32_t number) {
   } else {
     if (mos_program->font_token) apply(&l, MOS_P_FONT, (value){MOS_TOKEN, 0, {.u32 = mos_program->font_token - 1u}});
     if (mos_program->color_token) apply(&l, MOS_P_COLOR, (value){MOS_TOKEN, 0, {.u32 = mos_program->color_token - 1u}});
+    if (mos_program->focus_token) apply(&l, MOS_P_FOCUS_RING, (value){MOS_TOKEN, 0, {.u32 = mos_program->focus_token - 1u}});
   }
   // Conditions may ask for these, also for ones that a later layer sets.
   for (const layer *a = n->layers; a; a = a->next) {
@@ -204,9 +223,14 @@ static void find_looks(uint32_t number) {
 
 // Nodes ---------------------------------------------------------------------------------------------------------------
 
+static const mos_type shadow_layer = {sizeof(mos_shadow_layer), NULL, NULL};
 static void drop_value(value *v) {
   if (v->from == TEXT) mos_str_drop(v->as.text);
-  if (v->from == COPY && v->as.large) mos_free(v->as.large, sizeof(mos_shadow));
+  if (v->from == COPY) {
+    mos_list *layers = (mos_list *)((mos_shadow *)v->as.large)->layers;
+    if (layers && mos_left(layers)) mos_list_free(layers, &shadow_layer);
+    mos_free(v->as.large, sizeof(mos_shadow));
+  }
 }
 
 static uint32_t new_node(uint32_t kind) {
@@ -275,6 +299,12 @@ typedef struct watcher {
 } watcher;
 static watcher *watchers;
 
+// What looks otherwise with the focus: this, and everything around it.
+static void mark_focus(uint32_t n) {
+  if (n) mcu_mark(n, REPAINT, 0);
+  for (; n; n = nodes[n]->parent) mcu_mark(n, LOOK, LOOK_BELOW);
+}
+
 static void forget(uint32_t n) {
   node *x = nodes[n];
   for (uint32_t c = x->first, next; c; c = next) next = nodes[c]->next, forget(c);
@@ -290,11 +320,16 @@ static void forget(uint32_t n) {
     if (w->node == n) *at = w->next, mos_free(w, sizeof *w);
     else at = &w->next;
   }
-  if (focus == n) focus = 0;
+  if (mcu_focus == n) {
+    mark_focus(n);
+    mcu_focus = 0;
+  }
+  if (wanted == n) wanted = 0;
+  if (before == n) before = 0;
   if (pressed == n) pressed = 0;
   if (dragged == n) dragged = 0;
   if (moved == n) moved = 0;
-  x->next = (uint16_t)spare, spare = n;
+  x->ears = NULL, x->next = (uint16_t)spare, spare = n;
 }
 void mos_node_remove(mos_node n) {
   mcu_mark(n, 0, SIZE_BELOW);
@@ -307,7 +342,7 @@ static void set(uint32_t n, uint32_t slot, value v) {
   for (uint32_t i = slot >> 8; i--;) a = a->next;
   value *at = &a->slots[slot & 255];
   bool same = at->from == v.from && at->tag == v.tag;
-  if (v.from == TEXT) same = same && mos_str_same(at->as.text, v.as.text);
+  if (v.from == TEXT) same = same && mos_str_eq(at->as.text, v.as.text);
   else if (v.from == COPY) same = same && ((mos_shadow *)at->as.large)->layers == ((mos_shadow *)v.as.large)->layers;
   else same = same && at->as.u32 == v.as.u32;
   if (same) {
@@ -316,7 +351,7 @@ static void set(uint32_t n, uint32_t slot, value v) {
   }
   drop_value(at);
   *at = v;
-  mcu_mark(n, LOOK, LOOK_BELOW);
+  mcu_mark(n, v.from == COPY ? LOOK | REPAINT : LOOK, LOOK_BELOW); // a copy can lie where another one was
 }
 void mos_set_f32(mos_node n, uint32_t slot, double x) { set(n, slot, (value){MOS_CONST, 0, {.f32 = (float)x}}); }
 void mos_set_i32(mos_node n, uint32_t slot, int32_t x) { set(n, slot, (value){MOS_CONST, 0, {.i32 = x}}); }
@@ -334,10 +369,10 @@ void mos_set_tracks(mos_node n, uint32_t slot, const mos_tracks *x) {
   if (x->tag == MOS_TRACKS_COUNT) set(n, slot, (value){MOS_CONST, x->tag, {.i32 = x->as.count}});
   else if (x->tag != MOS_TRACKS_LIST) set(n, slot, (value){MOS_CONST, x->tag, {.f32 = (float)x->as.fit.min}});
 }
-void mos_set_shadow(mos_node n, uint32_t slot, const mos_shadow *x) { // only static ones: others would need an owner
-  if (mos_owners((const uint32_t *)x->layers) != MOS_STATIC) return;
+void mos_set_shadow(mos_node n, uint32_t slot, const mos_shadow *x) {
   mos_shadow *copy = mos_alloc(sizeof *copy);
   *copy = *x;
+  if (x->layers) mos_keep(x->layers);
   set(n, slot, (value){COPY, 0, {.large = copy}});
 }
 // Nothing moves by itself here: what is animated is at its end at once.
@@ -404,12 +439,20 @@ static uint32_t deepest(uint32_t n, int x, int y) {
 static uint16_t layers[8]; // the ones that are open, the last on top
 static int layer_count;
 
+// Views around it hear of it too, but not if the focus only moves inside of them.
 static void move_focus(uint32_t to) {
-  if (to == focus) return;
-  uint32_t from = focus;
-  focus = to;
-  if (from) mcu_mark(from, LOOK, LOOK_BELOW), send(from, MOS_ON_BLUR, NULL);
-  if (to && focus == to) mcu_mark(to, LOOK, LOOK_BELOW), send(to, MOS_ON_FOCUS, NULL);
+  uint32_t from = mcu_focus, left[24], entered[24], left_count = 0, entered_count = 0;
+  if (to == from) return;
+  for (uint32_t n = to; n && entered_count < 24; n = nodes[n]->parent) {
+    if (!holds_focus(n)) entered[entered_count++] = n;
+  }
+  mcu_focus = to;
+  for (uint32_t n = from; n && left_count < 24; n = nodes[n]->parent) {
+    if (!holds_focus(n)) left[left_count++] = n;
+  }
+  mark_focus(from), mark_focus(to);
+  for (uint32_t i = 0; i < left_count; i++) send(left[i], MOS_ON_BLUR, NULL);
+  for (uint32_t i = 0; i < entered_count && mcu_focus == to; i++) send(entered[i], MOS_ON_FOCUS, NULL);
 }
 
 static void release(void) {
@@ -437,6 +480,8 @@ static void touched(board_touch t) {
   static bool is_scrolling;
   mos_pointer pointer = {.position = {t.x, t.y}, .window_position = {t.x, t.y}, .kind = 1, .clicks = 1};
   if (t.what == MCU_DOWN) {
+    if (mcu_is_by_key) mark_focus(mcu_focus);
+    mcu_is_by_key = false;
     first = before = t, is_scrolling = false, moved = dragged = 0;
     uint32_t n = 0;
     if (layer_count) {
@@ -479,6 +524,118 @@ static void touched(board_touch t) {
   }
 }
 
+// Keys ----------------------------------------------------------------------------------------------------------------
+
+static bool can_focus(uint32_t n) {
+  const node *x = nodes[n];
+  return x->flags & PLACED && !x->look.paint.disabled && (x->kind == MOS_NODE_TEXT_INPUT || x->look.paint.focusable || hears(n, MOS_ON_CLICK));
+}
+typedef struct stops { uint32_t first, last, before, after; bool is_past; } stops; // `before` and `after` what has the focus
+static void find_stops(uint32_t n, stops *s) {
+  if (n == mcu_focus) {
+    s->is_past = true;
+  } else if (can_focus(n)) {
+    if (!s->first) s->first = n;
+    if (!s->is_past) s->before = n;
+    else if (!s->after) s->after = n;
+    s->last = n;
+  }
+  for (uint32_t c = nodes[n]->first; c; c = nodes[c]->next) {
+    if (!mcu_is_apart(nodes[c])) find_stops(c, s);
+  }
+}
+// Scrolls until it can be seen.
+static void uncover(uint32_t n) {
+  int y0 = nodes[n]->shown.y0 - 6, y1 = nodes[n]->shown.y1 + 6;
+  for (uint32_t p = nodes[n]->parent; p; p = nodes[p]->parent) {
+    if (nodes[p]->kind != MOS_NODE_SCROLL) continue;
+    box in = nodes[p]->shown;
+    fx before = nodes[p]->scrolled;
+    if (y0 < in.y0) scroll(p, in.y0 - y0);
+    else if (y1 > in.y1) scroll(p, y1 - y0 > in.y1 - in.y0 ? in.y0 - y0 : in.y1 - y1);
+    int by = FX_ROUND(before - nodes[p]->scrolled);
+    y0 += by, y1 += by;
+  }
+}
+static uint32_t scroll_in(uint32_t n) {
+  if (nodes[n]->kind == MOS_NODE_SCROLL && nodes[n]->content > nodes[n]->h) return n;
+  for (uint32_t c = nodes[n]->first; c; c = nodes[c]->next) {
+    uint32_t found = mcu_is_apart(nodes[c]) ? 0 : scroll_in(c);
+    if (found) return found;
+  }
+  return 0;
+}
+
+// Tells a text field that it has one letter more, or without `c` one less. The cursor is always at its end.
+static void edit(uint32_t n, mos_char c) {
+  const look *l = &nodes[n]->look;
+  const char *old = l->paint.has_value ? l->text->text : "";
+  uint32_t bytes = l->paint.has_value ? l->text->bytes : 0;
+  if (l->paint.read_only || (!c && !bytes)) return;
+  mos_str more = c ? mos_str_of_char(c) : NULL;
+  if (!c) do bytes--; while (bytes && ((uint8_t)old[bytes] & 0xC0) == 0x80);
+  uint32_t added = c ? more->bytes : 0;
+  char *text = mos_alloc(bytes + added + 1);
+  memcpy(text, old, bytes);
+  if (c) memcpy(text + bytes, more->text, added), mos_str_drop(more);
+  mos_str new = mos_str_utf8(text, bytes + added);
+  mos_free(text, bytes + added + 1);
+  send(n, MOS_ON_CHANGE, &new);
+  mos_str_drop(new);
+}
+
+// First for the views around the focus, from the inside out, until one uses the key.
+static bool offer(uint32_t from, uint32_t code) {
+  uint8_t named = code == MCU_ENTER ? MOS_KEY_ENTER : code == MCU_NEXT || code == MCU_BEFORE ? MOS_KEY_TAB : code == MCU_ESCAPE ? MOS_KEY_ESCAPE
+      : code == MCU_BACKSPACE ? MOS_KEY_BACKSPACE : code == MCU_DELETE ? MOS_KEY_DELETE : code == ' ' ? MOS_KEY_SPACE
+      : code >= MCU_KEY_UP && code <= MCU_KEY_RIGHT ? (uint8_t)(MOS_KEY_UP + code - MCU_KEY_UP) : MOS_KEY_CHARACTER;
+  bool types = named == MOS_KEY_CHARACTER || named == MOS_KEY_SPACE, is_used = false;
+  mos_str text = types ? mos_str_of_char(code) : mos_str_ascii("", 0);
+  mos_key key = {.named = named, .text = text, .modifiers = {.shift = code == MCU_BEFORE}, .base = text};
+  while (from && !hears(from, MOS_ON_KEY)) from = nodes[from]->parent;
+  if (from && !nodes[from]->look.paint.disabled) {
+    mos_handles();
+    for (uint32_t n = from; n && !is_used; n = nodes[n]->parent) {
+      for (const ears *e = nodes[n]->ears; e && !is_used; e = e->next) {
+        for (uint32_t i = 0; i < e->count && !is_used; i++) is_used = e->on[i].event == MOS_ON_KEY && e->on[i].call(e->cx, &key);
+      }
+    }
+    mos_settle();
+  }
+  mos_str_drop(text);
+  return is_used;
+}
+
+static void typed(uint32_t code) {
+  uint32_t within = layer_count ? layers[layer_count - 1] : root;
+  // Without a focus, keys are for the outermost view of the program.
+  if (offer(mcu_focus ? mcu_focus : within == root && nodes[root]->first ? nodes[root]->first : within, code)) return;
+  uint32_t n = mcu_focus;
+  const node *x = n ? nodes[n] : NULL;
+  bool is_field = x && x->kind == MOS_NODE_TEXT_INPUT;
+  if (code == MCU_NEXT || code == MCU_BEFORE) {
+    stops s = {0, 0, 0, 0, false};
+    find_stops(within, &s);
+    uint32_t to = code == MCU_NEXT ? s.after ? s.after : s.first : s.is_past && s.before ? s.before : s.last;
+    mcu_is_by_key = true;
+    mark_focus(n);
+    if (to) uncover(to), move_focus(to);
+  } else if (code == MCU_ESCAPE) {
+    send(within, MOS_ON_DISMISS, NULL);
+  } else if (is_field && code == MCU_ENTER && !x->look.paint.multiline) {
+    send(n, MOS_ON_SUBMIT, NULL);
+  } else if (is_field && ((code >= ' ' && code != MCU_DELETE) || code == MCU_ENTER || code == MCU_BACKSPACE)) {
+    edit(n, code == MCU_BACKSPACE ? 0 : code == MCU_ENTER ? '\n' : code);
+  } else if (n && (code == MCU_ENTER || code == ' ') && !x->look.paint.disabled) {
+    mos_point middle = {(x->shown.x0 + x->shown.x1) / 2, (x->shown.y0 + x->shown.y1) / 2};
+    mos_pointer pointer = {.position = middle, .window_position = middle, .clicks = 1};
+    send(n, MOS_ON_CLICK, &pointer);
+  } else if (code == MCU_KEY_UP || code == MCU_KEY_DOWN) {
+    while (n && nodes[n]->kind != MOS_NODE_SCROLL) n = nodes[n]->parent;
+    if (n || (n = scroll_in(within))) scroll(n, code == MCU_KEY_UP ? 40 : -40);
+  }
+}
+
 // `focus.to` finds the first text field here, whatever its `id` is.
 static uint32_t field_in(uint32_t n) {
   if (nodes[n]->kind == MOS_NODE_TEXT_INPUT) return n;
@@ -491,14 +648,14 @@ static uint32_t field_in(uint32_t n) {
 void mos_focus_to(mos_node inside, const void *instance, mos_str id) {
   MOS_UNUSED(instance), MOS_UNUSED(id);
   uint32_t n = field_in(inside ? inside : root);
-  if (!n || n == focus) return;
-  if (focus) mcu_mark(focus, LOOK, LOOK_BELOW);
-  focus = n;
-  mcu_mark(n, LOOK, LOOK_BELOW);
+  if (n) wanted = n;
 }
 void mos_focus_or(mos_node inside, const void *instance) { MOS_UNUSED(inside), MOS_UNUSED(instance); }
 void mos_focus_back(mos_node inside) { MOS_UNUSED(inside); }
-void mos_focus_clear(void) { focus = 0; }
+void mos_focus_clear(void) {
+  mark_focus(mcu_focus);
+  mcu_focus = wanted = 0;
+}
 void mos_node_named(mos_node n, const void *instance) { MOS_UNUSED(n), MOS_UNUSED(instance); }
 
 // The loop ------------------------------------------------------------------------------------------------------------
@@ -506,6 +663,22 @@ void mos_node_named(mos_node n, const void *instance) { MOS_UNUSED(n), MOS_UNUSE
 static void find_layers(uint32_t n) {
   if (mcu_is_apart(nodes[n]) && layer_count < 8) layers[layer_count++] = (uint16_t)n;
   for (uint32_t c = nodes[n]->first; c; c = nodes[c]->next) find_layers(c);
+}
+
+// A modal layer takes the focus when it opens, and gives it back.
+static void follow_layers(void) {
+  uint32_t now = layer_count ? layers[layer_count - 1] : 0;
+  if (now == in_front) return;
+  if (now && nodes[now]->look.paint.modal) {
+    stops s = {0, 0, 0, 0, false};
+    find_stops(now, &s);
+    if (!in_front) before = mcu_focus;
+    if (!s.is_past) wanted = s.first;
+  } else if (!now) {
+    if (!mcu_focus) wanted = before;
+    before = 0;
+  }
+  in_front = now;
 }
 
 static bool tell_sizes(void) {
@@ -545,6 +718,7 @@ static void frame(void) {
     }
     if (!mos_mounted()) break;
   }
+  follow_layers();
   int dims = 0;
   for (int k = 0; k < layer_count; k++) dims += (nodes[layers[k]]->look.paint.scrim & 255) != 0;
   if (dims != dimmed) dimmed = dims, mcu_damage(mcu_window);
@@ -558,15 +732,21 @@ int mos_main(const mos_app *app, int argc, char **argv) {
   around = (mos_surroundings){.window_width = mcu_window.x1, .window_height = mcu_window.y1, .theme = app->light_theme, .reduced_motion = true,
                               .storage_problem = MOS_NO_CASE, .visible = true, .active = true};
   mos_start(app);
-  root = new_node(MOS_NODE_BOX);
+  root = new_node(MOS_NODE_COLUMN); // that fills the display, as in every window
   nodes[root]->flags = LOOK | SIZE;
   window = mos_window_open(0, root, &around);
   mos_settle();
   for (;;) {
-    frame();
+    for (int i = 0; i < 4 && (!i || wanted); i++) {
+      uint32_t to = wanted;
+      wanted = 0;
+      if (to) move_focus(to);
+      frame();
+    }
     double wake = mos_wake_at();
     board_touch t;
-    if (board_wait(&t, isinf(wake) ? UINT32_MAX : (uint32_t)wake)) touched(t);
-    else mos_wake(board_ms());
+    if (!board_wait(&t, isinf(wake) ? UINT32_MAX : (uint32_t)wake)) mos_wake(board_ms());
+    else if (t.what == MCU_KEY) typed(t.key);
+    else touched(t);
   }
 }

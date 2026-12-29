@@ -5,9 +5,11 @@
 
 mod memory;
 mod pictures;
+mod socket;
 
 use std::any::Any;
 use std::fmt;
+use std::time::Duration;
 
 use mosaic_base::FileId;
 use mosaic_paint::Pixmap;
@@ -20,6 +22,7 @@ pub(crate) use pictures::enlarged;
 pub use pictures::{
     compare_picture, decode_picture, has_same_picture, picture_from, picture_of_values,
 };
+pub use socket::{SocketCall, SocketNews};
 
 use crate::foreign::Name;
 use crate::value::Image;
@@ -75,6 +78,11 @@ pub trait Platform: Any {
     /// Puts text on the clipboard. False if that isn't possible.
     fn copy_text(&mut self, text: &str) -> bool;
 
+    /// Closes a connection of a socket with the code 1000, or gives up connecting. Its number means nothing any more.
+    fn close_socket(&mut self, line: i32) {
+        let _ = line;
+    }
+
     /// Changes the title of a window.
     fn set_title(&mut self, window: u32, title: &str) {
         let _ = (window, title);
@@ -88,6 +96,11 @@ pub trait Platform: Any {
     /// Opens an address in the browser.
     fn open_url(&mut self, url: &str) {
         let _ = url;
+    }
+
+    /// Takes back the message that was planned with this `id`: [`Request::Schedule`].
+    fn withdraw(&mut self, id: &str) {
+        let _ = id;
     }
 
     /// `web`, `macos`, `windows`, `linux`, `ios`, `android` or `terminal`.
@@ -188,7 +201,7 @@ impl StorageProblem {
 /// Something that takes time.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Request {
-    /// `http.send`. The answer is [`Answer::Http`].
+    /// `http.exchange`. The answer is [`Answer::Http`].
     Http {
         /// `GET`, `POST`, …
         method: &'static str,
@@ -196,12 +209,14 @@ pub enum Request {
         url: Str,
         /// Names and values.
         headers: Vec<(Str, Str)>,
-        /// What is sent.
-        body: Str,
+        /// What is sent. The headers say what it is.
+        body: Vec<u8>,
         /// How long to wait, in milliseconds.
         timeout: f64,
         /// Whether an answer that leads elsewhere is followed. If not, it is the answer.
         redirects: bool,
+        /// How many bytes of the answer are wanted. The rest can be left out.
+        most: usize,
     },
     /// Reads a file. The answer is [`Answer::Bytes`].
     ReadFile(Str),
@@ -275,12 +290,37 @@ pub enum Request {
     SaveAs(Str, Vec<u8>),
     /// Asks whether messages of the system may be shown. The answer is [`Answer::Agreed`].
     AskToNotify,
+    /// Fills the screen with a window, or ends that. The answer is [`Answer::Agreed`]: whether it is so now. What the person does
+    /// about it comes as [`Input::WindowFull`](mosaic_scene::Input::WindowFull).
+    FullScreen {
+        /// Which one.
+        window: u32,
+        /// Or not any more.
+        on: bool,
+    },
+    /// Keeps the screen on until [`Platform::cancel`], while this window can be seen. The answer is [`Answer::NotAwake`], and there only is one if
+    /// that isn't possible.
+    KeepAwake {
+        /// Which one.
+        window: u32,
+    },
     /// Shows a message of the system. The answer is [`Answer::Agreed`].
     Notify {
         /// First line.
         title: Str,
         /// The rest.
         text: Str,
+    },
+    /// Shows a message of the system at a time, in the place of the one with the same `id`. The answer is [`Answer::Scheduled`], and comes at once.
+    Schedule {
+        /// First line.
+        title: Str,
+        /// The rest.
+        text: Str,
+        /// When, in ms since 1970.
+        at: f64,
+        /// What [`Platform::withdraw`] knows it by.
+        id: Str,
     },
     /// Hands something to another app. The answer is [`Answer::Shared`].
     Share {
@@ -298,6 +338,8 @@ pub enum Request {
     /// Shows the second window of the app below the prompt, until [`Platform::leave_prompt`]. The answer is [`Answer::Agreed`], and `false` where
     /// there is no prompt.
     ShowAtPrompt,
+    /// Something with a connection of a socket. The answer is [`Answer::Socket`].
+    Socket(SocketCall),
     /// Calls an `async` function of a foreign library. The answer is [`Answer::Foreign`].
     Foreign {
         /// Which one.
@@ -328,8 +370,14 @@ pub enum Answer {
     Agreed(bool),
     /// What became of something that was to be shared.
     Shared(Sharing),
+    /// The screen doesn't stay on, or not any longer.
+    NotAwake(NotAwake),
+    /// Who will show a message at its time.
+    Scheduled(Scheduled),
     /// Text, if there is some.
     Text(Option<Str>),
+    /// What has happened to a connection.
+    Socket(SocketNews),
     /// What a foreign function gave, as for [`Platform::foreign`].
     Foreign(Result<Value, Trap>),
 }
@@ -343,6 +391,26 @@ pub enum Alteration {
     Move,
     /// Gives it a second one, with everything that is in it.
     Copy,
+}
+
+/// Who shows a message at its time, in the order of the cases of the library's `Scheduled`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Scheduled {
+    /// The system, also when the program has ended.
+    BySystem,
+    /// The program, if it still runs.
+    WhileRunning,
+    /// Nobody.
+    Refused,
+}
+
+/// Why the screen can't be kept on, in the order of the cases of the library's `NotAwake`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NotAwake {
+    /// There is nothing here that does it.
+    Unsupported,
+    /// The system has said no.
+    Refused,
 }
 
 /// How sharing ended, in the order of the cases of the library's `ShareResult`.
@@ -364,9 +432,11 @@ pub struct HttpResponse {
     /// Names and values.
     pub headers: Vec<(Str, Str)>,
     /// The content.
-    pub body: Str,
+    pub body: Vec<u8>,
     /// The address that answered, which is another one after redirects.
     pub url: Str,
+    /// How long it was under way. Where the time stands still, it is nothing.
+    pub took: Duration,
 }
 
 /// Why there is no answer to an HTTP request.

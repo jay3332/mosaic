@@ -1,0 +1,253 @@
+## commands of views
+component Editor {
+  property more: List<Command> = []
+  state text = ""
+  state is_off = false
+  state is_open = false
+  state found: Command? = none
+  computed save = Command("Save", icon: .check, keys: Shortcut("s"), disabled: text == "", run: () => text = "")
+  let find = Command("Find", keys: Shortcut.types("/"), run: () => print("find"))
+  Column(commands: [find, save]) {
+    TextInput(text, label: "Text", on change(new) => text = new)
+    Button(command: save)
+    Button("Save it", command: save, disabled: is_off, on click => print("saved"))
+    Button(command: found) { "Found" }
+    IconButton(command: save)
+    Row(command: save, commands: more) { "a row" }
+    Box(command: if is_off { none } else { save }, label: "box", size: 40px)
+    Own(command: save, commands: [find], label: "own")
+    Button(on click => is_open = true) {
+      "Edit"
+      if is_open {
+        Menu(on close => is_open = false) {
+          MenuItem(command: save)
+          MenuItem("Find it", command: find, on click => print("found"))
+        }
+      }
+    }
+  }
+}
+component Own { Box(size: 40px, label: "own") }
+
+## what isn't a command
+component Main {
+  state count = 0
+  let add = Command("Add", keys: Shortcut("j"), run: () => count += 1)
+  Column {
+    Button("a", command: "add")
+    Button("b", command: () => count += 1)
+    Row(commands: add) { "c" }
+    Row(commands: ["d"]) { "$count" }
+    Row(command: Shortcut("j")) { "e" }
+    Row(command: add, command: add) { "f" }
+  }
+}
+>> type.mismatch 5:26 `"add"`: this is a `string`, and a `Command?` is expected
+>> type.mismatch 6:26 `() =>`: this is a function, and a `Command` is expected
+>> type.mismatch 7:19 `add`: this is a `Command`, and a `List<Command>` is expected
+>>   fix (likely): make a list with this one item: 7:19 `add` -> `[add]`
+>> type.mismatch 8:20 `"d"`: this is a `string`, and a `Command` is expected
+>> type.mismatch 9:18 `Shortcut("j")`: this is a `Shortcut`, and a `Command?` is expected
+>> component.duplicate_argument 10:23 `command: add`: `command` is given twice
+>>   10:9 `command: add`: the first time here
+
+## names from a command, which has to be there
+component Main {
+  state add: Command? = none
+  Column {
+    Button()
+    Button(command: add)
+    IconButton()
+    IconButton(icon: .plus)
+    MenuItem()
+    MenuItem(command: add)
+  }
+}
+>> event.unhandled 4:5 `Button`: nothing here handles the event `click` of `Button`
+>>   buttons.mos `click`: declared here
+>>   fix (likely): handle it: 4:12 `` -> `on click { }`
+>> component.missing_property 6:5 `IconButton`: `IconButton` also needs `icon: IconData` and `label: string`
+>>   buttons.mos `icon`: declared here
+>> event.unhandled 6:5 `IconButton`: nothing here handles the event `click` of `IconButton`
+>>   buttons.mos `click`: declared here
+>>   fix (likely): handle it: 6:16 `` -> `on click { }`
+>> component.missing_property 7:5 `IconButton`: `IconButton` also needs `label: string`
+>>   buttons.mos `label`: declared here
+>> event.unhandled 7:5 `IconButton`: nothing here handles the event `click` of `IconButton`
+>>   buttons.mos `click`: declared here
+>>   fix (likely): handle it: 7:27 `` -> `, on click { }`
+>> component.missing_property 8:5 `MenuItem`: `MenuItem` also needs `text: string`
+>>   overlays.mos `text`: declared here
+>> event.unhandled 8:5 `MenuItem`: nothing here handles the event `click` of `MenuItem`
+>>   overlays.mos `click`: declared here
+>>   fix (likely): handle it: 8:14 `` -> `on click { }`
+
+## an event for a shortcut
+component Main {
+  state count = 0
+  Column(on shortcut(k) => count += 1) { "$count" }
+}
+component Other {
+  state count = 0
+  Column(shortcut: "j", hotkey: "j") { "$count" }
+}
+>> event.unknown 3:13 `shortcut`: neither `Column` nor views in general have an event `shortcut`
+>>   note: `Button(command: save)` hears the keys of the command and shows what it does, and `commands: [save, find]` on any view only hears them.
+>> component.unknown_argument 7:10 `shortcut`: `Column` has no property `shortcut`
+>>   note: here it is written as `command: save`
+>>   note: `Button(command: save)` hears the keys of the command and shows what it does, and `commands: [save, find]` on any view only hears them.
+>> component.unknown_argument 7:25 `hotkey`: `Column` has no property `hotkey`
+>>   note: here it is written as `command: save`
+>>   note: `Button(command: save)` hears the keys of the command and shows what it does, and `commands: [save, find]` on any view only hears them.
+
+## handlers that only run a command
+struct Tools { save: Command; find: Command }
+component Main {
+  property tools: Tools
+  let quit = Command("Quit", run: () => print("quit"))
+  property all: List<Command> = []
+  state count = 0
+  computed add = Command("Add", run: () => count += 1)
+  Column {
+    Button("a", on click => add.run())
+    Button("b", on click { add.run() })
+    Button("c", on click => tools.save.run())
+    Button("d", on click => quit.run())
+    Button("e", on click => all[0].run())
+    Row(on click => add.run()) { "$count" }
+    Button("f", on click { add.run(); print("more") })
+    Button("g", command: tools.find, on click => add.run())
+    Row(command: tools.find, on click => add.run()) { "h" }
+    for tool in all key tool.title { Button(tool.title, on click => tool.run()) }
+  }
+}
+>> warning command.run 9:17 `on click => add.run()`: this view doesn't know that it has a command
+>>   note: give it the command itself: then it hears the keys, is `disabled` with it, and leaves the focus in the text that somebody writes
+>>   fix (likely): give the view the command: 9:17 `on click => add.run()` -> `command: add`
+>> warning command.run 10:17 `on click { add.run() }`: this view doesn't know that it has a command
+>>   note: give it the command itself: then it hears the keys, is `disabled` with it, and leaves the focus in the text that somebody writes
+>>   fix (likely): give the view the command: 10:17 `on click { add.run() }` -> `command: add`
+>> warning command.run 11:17 `on click => tools.save.run()`: this view doesn't know that it has a command
+>>   note: give it the command itself: then it hears the keys, is `disabled` with it, and leaves the focus in the text that somebody writes
+>>   fix (likely): give the view the command: 11:17 `on click => tools.save.run()` -> `command: tools.save`
+>> warning command.run 12:17 `on click => quit.run()`: this view doesn't know that it has a command
+>>   note: give it the command itself: then it hears the keys, is `disabled` with it, and leaves the focus in the text that somebody writes
+>>   fix (likely): give the view the command: 12:17 `on click => quit.run()` -> `command: quit`
+>> warning command.run 13:17 `on click => all[0].run()`: this view doesn't know that it has a command
+>>   note: give it the command itself: then it hears the keys, is `disabled` with it, and leaves the focus in the text that somebody writes
+>> warning command.run 14:9 `on click => add.run()`: this view doesn't know that it has a command
+>>   note: give it the command itself: then it hears the keys, is `disabled` with it, and leaves the focus in the text that somebody writes
+>>   fix (likely): give the view the command: 14:9 `on click => add.run()` -> `command: add`
+>> warning command.run 18:57 `on click => tool.run()`: this view doesn't know that it has a command
+>>   note: give it the command itself: then it hears the keys, is `disabled` with it, and leaves the focus in the text that somebody writes
+>>   fix (likely): give the view the command: 18:57 `on click => tool.run()` -> `command: tool`
+
+## commands that are only in a menu
+component Main {
+  state is_open = false
+  state count = 0
+  computed add = Command("Add", keys: Shortcut("j"), run: () => count += 1)
+  computed clear = Command("Clear", keys: Shortcut("l"), run: () => count = 0)
+  computed plain = Command("Plain", run: () => count = 0)
+  let also = Command("Also", keys: Shortcut("i"), run: () => print("also"))
+  Column {
+    Button(command: clear)
+    Button(on click => is_open = true) {
+      "Edit $count"
+      if is_open {
+        Menu(on close => is_open = false) {
+          MenuItem(command: add)
+          MenuItem(command: clear)
+          MenuItem(command: plain)
+          MenuItem(command: also)
+        }
+      }
+    }
+  }
+}
+>> warning command.unheard 14:29 `add`: “Add” is only in a menu, so its keys do nothing while that is closed
+>>   note: add `commands: [add]` to the view around
+>>   fix (likely): let its keys be heard at any time: 8:9 `` -> `(commands: [add])`
+>> warning command.unheard 17:29 `also`: “Also” is only in a menu, so its keys do nothing while that is closed
+>>   note: add `commands: [also]` to the view around
+
+## a command that is only in a menu, inside of a view with text before
+component Main {
+  state is_open = false
+  computed add = Command("Add", keys: Shortcut("j"), run: () => print("add"))
+  Wrap("Title, (1)") {
+    Button(on click => is_open = true) {
+      "Edit"
+      if is_open { Menu(on close => is_open = false) { MenuItem(command: add) } }
+    }
+  }
+}
+component Wrap {
+  property title: string
+  property children: View
+  Column { title; children }
+}
+>> warning command.unheard 7:74 `add`: “Add” is only in a menu, so its keys do nothing while that is closed
+>>   note: add `commands: [add]` to the view around
+>>   fix (likely): let its keys be heard at any time: 4:20 `` -> `, commands: [add]`
+
+## the same keys in one list
+component Main {
+  property is_mac: bool = false
+  let first = Command("First", keys: Shortcut("j"), run: () => print("1"))
+  let second = Command("Second", keys: Shortcut("k"), more_keys: [Shortcut("j")], run: () => print("2"))
+  let third = Command("Third", keys: Shortcut("j", shift: true), run: () => print("3"))
+  Column(commands: [first, second, third]) {
+    Row(commands: [second]) { "a" }
+    Row(commands: [Command("In place", keys: Shortcut.key(.f5), run: () => print("4")), Command("Too", keys: Shortcut.key(.f5), run: () => print("5"))]) { "b" }
+    Row(commands: [Command("Unknown", keys: if is_mac { Shortcut("j") } else { Shortcut("k") }, run: () => print("6")), first]) { "c" }
+  }
+}
+>> shortcut.twice 6:28 `second`: “First” has these keys already, and comes first
+>>   note: only its other keys do “Second” here
+>> shortcut.twice 8:89 `Command("Too", keys: Shortcut.key(.f5), run: () => print("5"))`: “In place” has these keys already, and comes first
+>>   note: no key does “Too” here
+
+## keys that a browser has
+component Main {
+  state count = 0
+  computed add = Command("New", keys: Shortcut("n"), run: () => count += 1)
+  computed quit = Command("Quit", keys: Shortcut("q"), more_keys: [Shortcut("w")], run: () => count = 0)
+  computed other = Command("Other", keys: Shortcut("n", shift: true), more_keys: [Shortcut.types("n")], run: () => count = 0)
+  computed first = Command("First", keys: Shortcut.key(.page_down, command: true), run: () => count = 1)
+  computed close = Command("Close", keys: Shortcut.key(.f4, alt: true), run: () => count = 2)
+  computed free = Command("Free", keys: Shortcut("k"), more_keys: [Shortcut("t")], run: () => count = 3)
+  Column(commands: [add, quit, other, first, close, free]) {
+    Button(command: add)
+    "$count"
+  }
+}
+app Counter {
+  targets { web }
+  window Main(title: "Counter") { Main() }
+}
+>> warning shortcut.browser 3:39 `Shortcut("n")`: in a browser, Ctrl+N opens another window before the program hears it
+>>   note: give the command other `keys`. These can be in its `more_keys`, for where they are free
+>> warning shortcut.browser 4:41 `Shortcut("q")`: on a Mac, ⌘Q quits the program before it hears it
+>>   note: give the command other `keys`. These can be in its `more_keys`, for where they are free
+>> warning shortcut.browser 5:43 `Shortcut("n", shift: true)`: in a browser, Ctrl+Shift+N opens a private window before the program hears it
+>>   note: give the command other `keys`. These can be in its `more_keys`, for where they are free
+>> warning shortcut.browser 6:43 `Shortcut.key(.page_down, command: true)`: in a browser, Ctrl+Page Down goes to another tab before the program hears it
+>>   note: give the command other `keys`. These can be in its `more_keys`, for where they are free
+>> warning shortcut.browser 7:43 `Shortcut.key(.f4, alt: true)`: in a browser on Windows, Alt+F4 closes the window before the program hears it
+>>   note: give the command other `keys`. These can be in its `more_keys`, for where they are free
+
+## keys that no browser has where the app names none
+component Main {
+  state count = 0
+  computed add = Command("New", keys: Shortcut("n"), run: () => count += 1)
+  Button(command: add) { "$count" }
+}
+app Counter { window Main(title: "Counter") { Main() } }
+
+## a command beside something that is dragged
+component Main {
+  state at = 0px
+  computed on = Command("On", keys: Shortcut.key(.f6), run: () => at += 8px)
+  Box(size: 40px, offset_x: at, focusable: true, commands: [on], on drag(d) => at += d.delta.x)
+}

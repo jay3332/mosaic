@@ -14,9 +14,10 @@ export component Transport {
 
   computed position: string = position_text(editor.song.measures, playback.position, editor.song.timebase)
 
-  Row(
+  Flow(
     width: .fill,
-    height: 52px,
+    min_height: control.height + 16px,
+    pad_y: space.xs,
     pad_x: if desk.is_narrow { space.xs } else { space.md },
     gap: if desk.is_narrow { 0px } else { space.xs },
     align: .center,
@@ -97,7 +98,7 @@ component TempoField {
       label: "Tempo in beats per minute",
       hide_label: true,
       input: .decimal,
-      width: if desk.is_narrow { 64px } else { 76px },
+      width: font.small.size * if desk.is_narrow { 32 } else { 38 } / 7,
       on change(text) => draft = text,
       on submit {
         commit()

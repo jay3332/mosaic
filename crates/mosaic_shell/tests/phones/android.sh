@@ -57,6 +57,7 @@ cat > "$work/probe/AndroidManifest.xml" <<'XML'
       <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
     </activity>
     <provider android:name="dev.mosaic.Clipboard" android:authorities="org.mosaic.probe.clipboard" android:exported="false" android:grantUriPermissions="true" />
+    <receiver android:name="dev.mosaic.Notes$Alarm" android:exported="false" />
   </application>
 </manifest>
 XML

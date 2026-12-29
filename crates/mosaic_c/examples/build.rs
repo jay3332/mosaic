@@ -126,6 +126,7 @@ fn main() {
             comps: found.components,
             funcs: found.functions,
             has_windows: false,
+            java: None,
         }
     });
     if let (None, Some(exports)) = (paths.get(1), &exports) {

@@ -58,7 +58,7 @@ export service FakeWeb for http {
   ]
 
   async func send(request: Request) -> Result<Response, HttpError> = if let body = pages[request.url] {
-    .ok(Response(status: 200, headers: [:], body: body))
+    .ok(Response(status: 200, body: .text(body)))
   } else {
     .error(.status(404, ""))
   }
