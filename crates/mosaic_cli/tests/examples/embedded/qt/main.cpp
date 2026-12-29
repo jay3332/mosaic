@@ -53,6 +53,8 @@ static void point(QWidget &widget, QPointF at) {
 static void click(QWidget &widget, QPointF at) {
   point(widget, at);
   const QPointF there = widget.mapToGlobal(at);
+  // Qt does this by itself only for events that come from the system.
+  if (widget.focusPolicy() & Qt::ClickFocus) widget.setFocus(Qt::MouseFocusReason);
   QMouseEvent down(QEvent::MouseButtonPress, at, there, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
   QMouseEvent up(QEvent::MouseButtonRelease, at, there, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
   for (QMouseEvent *event : {&down, &up}) QApplication::sendEvent(&widget, event);
@@ -222,6 +224,9 @@ static void tab() {
   window.activateWindow();
   before->setFocus();
   wait(300);
+  // Nothing is cut off, although a line to write in is much lower and doesn't want to grow.
+  printf("two beside each other have %d by %d and %d by %d\n", left->width(), left->height(), right->width(), right->height());
+  CHECK(left->height() >= left->sizeHint().height() && right->height() >= right->sizeHint().height() && left->sizeHint().height() > 100);
   const QStringList way{"0 ", "1 First", "1 Second", "1 Send", "2 First", "2 Second", "2 Send", "3 "};
   QStringList there{place(widgets)}, back;
   for (int i = 0; i < 7; i++) press(Qt::Key_Tab), there << place(widgets);
@@ -229,49 +234,18 @@ static void tab() {
   printf("there: %s\nback: %s\n", qPrintable(there.join(", ")), qPrintable(back.join(", ")));
   CHECK(there == way && back == way);
 
-  // Only to find out what happens there.
-  for (FieldsWidget *it : {right, left})
-    for (const char *name : {"Second", "First", "Second"}) {
-      after->setFocus();
-      wait(60);
-      const QPointF at = middle(*it, item(*it, QAccessible::EditableText, name));
-      QStringList line{place(widgets)};
-      point(*it, at);
-      line << QString::number(int(it->cursor().shape()));
-      const QPointF there = it->mapToGlobal(at);
-      QMouseEvent down(QEvent::MouseButtonPress, at, there, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
-      QApplication::sendEvent(it, &down);
-      line << place(widgets) << (down.isAccepted() ? "taken" : "left");
-      wait(60);
-      line << place(widgets) << QString::number(int(it->cursor().shape()));
-      QMouseEvent up(QEvent::MouseButtonRelease, at, there, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
-      QApplication::sendEvent(it, &up);
-      line << place(widgets);
-      wait(60);
-      line << place(widgets);
-      wait(500);
-      line << place(widgets) << QString::number(it->inputMethodQuery(Qt::ImEnabled).toBool());
-      printf("%s at %g %g in %d %d of %d %d, window %d %d: %s\n", name, at.x(), at.y(), it->x(), it->y(), it->width(), it->height(), window.width(),
-             window.height(), qPrintable(line.join(", ")));
-      mosaic_tree tree;
-      mosaic_access(it->instance(), &tree);
-      for (size_t i = 0; i < tree.count; i++) {
-        const mosaic_item &one = tree.items[i];
-        printf("  %s %s %g %g %g %g%s\n", one.role, one.label, one.x, one.y, one.width, one.height, one.id == tree.focus ? " focus" : "");
-      }
-    }
-  after->setFocus();
-  wait(60);
-
   // A click goes to a field, and Tab goes on from there.
   click(*right, middle(*right, item(*right, QAccessible::EditableText, "Second")));
   wait(60);
-  printf("after the click: %s\n", qPrintable(place(widgets)));
   CHECK(place(widgets) == "2 Second");
   press(Qt::Key_Tab);
   CHECK(place(widgets) == "2 Send");
   press(Qt::Key_Tab);
   CHECK(place(widgets) == "3 ");
+  // It didn't go out of the right one with Tab this time.
+  click(*right, middle(*right, item(*right, QAccessible::EditableText, "First")));
+  wait(60);
+  CHECK(place(widgets) == "2 First");
   click(*left, middle(*left, item(*left, QAccessible::EditableText, "First")));
   wait(60);
   CHECK(place(widgets) == "1 First");

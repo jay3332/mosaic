@@ -223,6 +223,7 @@ Qt::InputMethodHints hints_of(const QByteArray &kind) {
 
 MosaicView::MosaicView(mosaic_view *view, QWidget *parent) : QWidget(parent), view(view) {
   setFocusPolicy(Qt::StrongFocus);
+  setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum); // never lower than sizeHint()
   setMouseTracking(true);
   setAttribute(Qt::WA_InputMethodEnabled);
   Loop::here().views.append(this);
@@ -245,12 +246,13 @@ void MosaicView::draw(QSize size) {
   if (mosaic_frame(view)) update();
   float width = 0, height = 0;
   mosaic_natural(view, &width, &height);
-  const QSize now(qCeil(width), qCeil(height));
-  if (now != natural) natural = now, updateGeometry();
+  natural = QSize(qCeil(width), qCeil(height));
 }
 
 double MosaicView::follow() {
+  const QSize before = natural;
   draw(size());
+  if (natural != before) updateGeometry();
   const Qt::CursorShape shape = shape_of(mosaic_cursor(view));
   if (cursor().shape() != shape) setCursor(shape);
   QVariantList field;
@@ -445,7 +447,7 @@ connect(review, &ReviewWidget::rated, this, [=](int stars) { review->setStars(st
 - **The stars belong to your program.** `Review` shows what it is given, so a press shows nothing until `setStars` was called. If you want it otherwise, give the component a `state`.
 - **What can cross** are numbers, `bool`, texts, dimensions, colors, enums and structs. An optional number, `bool`, enum or struct is a pointer, and null is `none`. Lists can have numbers, texts, enums and structs in them, and are a pointer and a count: a list of books is `review_set_books(it, books, count)`. For anything else, such as a list in a struct, take a `string` with JSON as the property, and read it with `json.decode` in the component. A build with another type says which one it is.
 - **Everything is on one thread**, the one of the interface.
-- **Its size** is `sizeHint()`: as wide as the component is when no line wraps, and as high as it is at the width that it has now. For a component with long texts, say how wide it may be with `setMaximumWidth`.
+- **Its size** is `sizeHint()`: as wide as the component is when no line wraps, and as high as it is at the width that it has now. For a component with long texts, say how wide it may be with `setMaximumWidth`. No layout makes it lower than that. If yours scrolls, allow it: `setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding)`.
 - **Tab** goes through everything in the component, and then to the next widget. If there is nothing to use in yours, take it out of that order with `setFocusPolicy(Qt::NoFocus)`.
 - `background: color.surface` makes the widget opaque. Without it, what is behind the widget shows through.
 
