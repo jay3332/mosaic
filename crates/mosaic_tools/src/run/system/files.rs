@@ -2,22 +2,42 @@
 
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 use std::{fs, io, thread};
 
-use mosaic_interp::platform::FileFailure;
+use mosaic_interp::Str;
+use mosaic_interp::platform::{Alteration, FileEntry, FileFailure};
 
+use super::disk::{self, Entry, Make, Problem};
 use super::storage::{make_folder, write};
 
 /// Something to do with a file.
 #[derive(Clone, Debug)]
 pub(super) enum Work {
     Read,
-    Write { bytes: Vec<u8>, overwrite: bool },
+    Part {
+        from: i64,
+        to: i64,
+        whole_lines: bool,
+    },
+    Write {
+        bytes: Vec<u8>,
+        overwrite: bool,
+    },
+    Append {
+        bytes: Vec<u8>,
+        make: Make,
+    },
+    Alter {
+        how: Alteration,
+        to: String,
+        make: Make,
+    },
     Remove,
-    List,
+    Entry,
+    Entries,
 }
 
 /// What came out.
@@ -25,15 +45,16 @@ pub(super) enum Work {
 pub(super) enum Done {
     Bytes(Result<Vec<u8>, FileFailure>),
     Nothing(Result<(), FileFailure>),
-    Names(Result<Vec<String>, FileFailure>),
+    Entry(Result<FileEntry, FileFailure>),
+    Entries(Result<Vec<FileEntry>, FileFailure>),
 }
 
-fn failure(error: &io::Error) -> FileFailure {
-    match error.kind() {
-        io::ErrorKind::NotFound => FileFailure::NotFound,
-        io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => FileFailure::Denied,
-        io::ErrorKind::AlreadyExists => FileFailure::AlreadyExists,
-        _ => FileFailure::Other(error.to_string()),
+fn failure(problem: Problem) -> FileFailure {
+    match problem {
+        Problem::NotFound => FileFailure::NotFound,
+        Problem::Denied => FileFailure::Denied,
+        Problem::AlreadyExists => FileFailure::AlreadyExists,
+        Problem::Failed(why) => FileFailure::Other(why),
     }
 }
 
@@ -42,21 +63,38 @@ fn place(folder: &Path, path: &str) -> Result<PathBuf, FileFailure> {
     if path.contains('\0') {
         return Err(FileFailure::NotFound);
     }
-    Ok(folder.join(path))
+    Ok(disk::real(folder.join(path)))
 }
 
-fn list(path: &Path, is_root: bool) -> Result<Vec<String>, FileFailure> {
-    let entries = match fs::read_dir(path) {
-        // The folder of the program is there from the start.
-        Err(error) if is_root && error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        other => other.map_err(|error| failure(&error))?,
-    };
-    let names = entries.map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()));
-    let mut names = names
-        .collect::<io::Result<Vec<_>>>()
-        .map_err(|error| failure(&error))?;
-    names.sort();
-    Ok(names)
+fn given(entry: Entry) -> FileEntry {
+    FileEntry {
+        path: Str::new(&entry.path),
+        name: Str::new(&entry.name),
+        size: entry.size,
+        changed: entry.changed,
+        is_folder: entry.is_folder,
+    }
+}
+
+/// What a program gets for files or folders that somebody has chosen or dropped. Those that can't be used are left out.
+pub fn chosen(paths: &[PathBuf]) -> Vec<FileEntry> {
+    let look = |path: &PathBuf| disk::entry(path, &disk::shown(path)).ok().map(given);
+    paths.iter().filter_map(look).collect()
+}
+
+/// The same for the place that somebody has chosen for a file, which may be there already.
+pub fn chosen_place(path: &Path) -> FileEntry {
+    let shown = disk::shown(path);
+    disk::entry(path, &shown).map_or_else(
+        |_| FileEntry {
+            name: Str::new(&path.file_name().unwrap_or_default().to_string_lossy()),
+            path: Str::new(&shown),
+            size: 0,
+            changed: None,
+            is_folder: false,
+        },
+        given,
+    )
 }
 
 /// Writes a file that isn't there yet.
@@ -78,17 +116,38 @@ fn look_at(path: &Path) -> Look {
     Some((about.modified().ok()?, about.len()))
 }
 
-/// Something that waits until a file isn't as it was.
+/// What a file isn't any more when a wait ends.
+#[derive(Clone, Copy)]
+enum Before {
+    /// How the program saw it last.
+    Known(Look),
+    /// The size and the time that the program has from it.
+    Given(u64, Option<f64>),
+}
+
+impl Before {
+    fn is_now(self, path: &Path) -> bool {
+        match self {
+            Self::Known(look) => look_at(path) == look,
+            Self::Given(size, time) => {
+                fs::metadata(path).is_ok_and(|about| disk::size_and_time(&about) == (size, time))
+            }
+        }
+    }
+}
+
 struct Wait<Id> {
     id: Id,
     path: PathBuf,
-    was: Look,
+    was: Before,
 }
 
 struct Seen<Id> {
     /// How each file was when the program used it last.
     looks: HashMap<PathBuf, Look>,
     waits: Vec<Wait<Id>>,
+    /// What the program changes at this moment.
+    own: Vec<PathBuf>,
     /// Whether a thread looks at the files from time to time.
     is_watched: bool,
 }
@@ -109,6 +168,7 @@ impl<Id: Copy + PartialEq + Send + 'static> Watch<Id> {
         Self(Arc::new(Mutex::new(Seen {
             looks: HashMap::new(),
             waits: Vec::new(),
+            own: Vec::new(),
             is_watched: false,
         })))
     }
@@ -122,33 +182,62 @@ impl<Id: Copy + PartialEq + Send + 'static> Watch<Id> {
         let Ok(place) = place(folder, path) else {
             return self::work(folder, path, work);
         };
-        // Whoever changes the file while it is read has changed it afterwards. While the program writes, nobody looks.
-        if matches!(work, Work::Read) {
-            let look = look_at(&place);
-            let done = self::work(folder, path, work);
-            self.seen().looks.insert(place, look);
-            return done;
+        let mut own = vec![place.clone()];
+        match &work {
+            // Whoever changes the file while it is read has changed it afterwards.
+            Work::Read => {
+                let look = look_at(&place);
+                let done = self::work(folder, path, work);
+                self.seen().looks.insert(place, look);
+                return done;
+            }
+            Work::Part { .. } | Work::Entry | Work::Entries => {
+                return self::work(folder, path, work);
+            }
+            Work::Alter { to, .. } => own.extend(self::place(folder, to)),
+            Work::Write { .. } | Work::Append { .. } | Work::Remove => {}
         }
-        let mut seen = self.seen();
+        self.seen().own.clone_from(&own);
         let done = self::work(folder, path, work);
+        let mut seen = self.seen();
+        seen.own.clear();
         // What the program wasn't able to write is as others have left it.
         if done == Done::Nothing(Ok(())) {
-            let look = look_at(&place);
-            for wait in seen.waits.iter_mut().filter(|wait| wait.path == place) {
-                wait.was = look;
+            let is_own = |path: &Path| own.iter().any(|own| path.starts_with(own));
+            let Seen { looks, waits, .. } = &mut *seen;
+            for wait in waits.iter_mut().filter(|wait| is_own(&wait.path)) {
+                if let Before::Known(look) = &mut wait.was {
+                    *look = look_at(&wait.path);
+                }
             }
-            seen.looks.insert(place, look);
+            for (path, look) in looks.iter_mut().filter(|(path, _)| is_own(path)) {
+                *look = look_at(path);
+            }
+            looks.extend(own.iter().map(|path| (path.clone(), look_at(path))));
         }
         done
     }
 
-    /// Calls `tell` once when the file isn't any more as it was when the program used it last.
-    pub fn wait(&self, folder: &Path, path: &str, id: Id, tell: impl Fn(Id) + Send + 'static) {
+    /// Calls `tell` once when the file isn't any more as it was when the program used it last, or as it is `given`.
+    pub fn wait(
+        &self,
+        folder: &Path,
+        path: &str,
+        given: Option<(u64, Option<f64>)>,
+        id: Id,
+        tell: impl Fn(Id) + Send + 'static,
+    ) {
         let Ok(place) = place(folder, path) else {
             return;
         };
         let mut seen = self.seen();
-        let was = *(seen.looks.entry(place.clone())).or_insert_with_key(|place| look_at(place));
+        let was = match given {
+            Some((size, time)) => Before::Given(size, time),
+            None => {
+                let look = seen.looks.entry(place.clone());
+                Before::Known(*look.or_insert_with_key(|place| look_at(place)))
+            }
+        };
         seen.waits.push(Wait {
             id,
             path: place,
@@ -162,14 +251,22 @@ impl<Id: Copy + PartialEq + Send + 'static> Watch<Id> {
         thread::spawn(move || {
             loop {
                 let mut seen = own.seen();
-                let Seen { looks, waits, .. } = &mut *seen;
+                let Seen {
+                    looks, waits, own, ..
+                } = &mut *seen;
                 waits.retain(|wait| {
-                    let now = look_at(&wait.path);
-                    if now != wait.was {
-                        looks.insert(wait.path.clone(), now);
+                    let is_known = matches!(wait.was, Before::Known(_));
+                    if is_known && own.iter().any(|own| wait.path.starts_with(own)) {
+                        return true;
+                    }
+                    let is_same = wait.was.is_now(&wait.path);
+                    if !is_same {
+                        if is_known {
+                            looks.insert(wait.path.clone(), look_at(&wait.path));
+                        }
                         tell(wait.id);
                     }
-                    now == wait.was
+                    is_same
                 });
                 if waits.is_empty() {
                     seen.is_watched = false;
@@ -189,7 +286,7 @@ impl<Id: Copy + PartialEq + Send + 'static> Watch<Id> {
 /// Does it. `folder` is where paths begin.
 pub(super) fn work(folder: &Path, path: &str, work: Work) -> Done {
     let place = place(folder, path);
-    let of = |error: io::Error| failure(&error);
+    let of = |error: io::Error| failure(error.into());
     match work {
         Work::Read => Done::Bytes(place.and_then(|place| fs::read(place).map_err(of))),
         Work::Write { bytes, overwrite } => {
@@ -197,12 +294,34 @@ pub(super) fn work(folder: &Path, path: &str, work: Work) -> Done {
             Done::Nothing(place.and_then(|place| write(&place, &bytes).map_err(of)))
         }
         Work::Remove => Done::Nothing(place.and_then(|place| fs::remove_file(place).map_err(of))),
-        Work::List => {
-            let is_root = Path::new(path)
-                .components()
-                .all(|part| part == Component::CurDir);
-            Done::Names(place.and_then(|place| list(&place, is_root)))
-        }
+        Work::Part {
+            from,
+            to,
+            whole_lines,
+        } => Done::Bytes(
+            place.and_then(|place| disk::part(&place, from, to, whole_lines).map_err(failure)),
+        ),
+        Work::Append { bytes, make } => Done::Nothing(place.and_then(|place| {
+            let done = disk::append(&place, &bytes, make);
+            done.map(drop).map_err(failure)
+        })),
+        Work::Alter { how, to, make } => Done::Nothing(place.and_then(|from| {
+            let to = self::place(folder, &to)?;
+            let done = match how {
+                Alteration::MakeFolder => disk::make_folder(&from, make),
+                Alteration::Move => disk::rename(&from, &to, make),
+                Alteration::Copy => disk::copy(&from, &to, make),
+            };
+            done.map_err(failure)
+        })),
+        Work::Entry => Done::Entry(place.and_then(|place| {
+            let entry = disk::entry(&place, path);
+            entry.map(given).map_err(failure)
+        })),
+        Work::Entries => Done::Entries(place.and_then(|place| {
+            let entries = disk::entries(&place, path).map_err(failure)?;
+            Ok(entries.into_iter().map(given).collect())
+        })),
     }
 }
 
@@ -226,7 +345,7 @@ mod tests {
         let (tell, told) = std::sync::mpsc::channel();
         let wait = |path: &str, id| {
             let tell = tell.clone();
-            watch.wait(at, path, id, move |id| tell.send(id).unwrap());
+            watch.wait(at, path, None, id, move |id| tell.send(id).unwrap());
         };
         let long = Watch::<u32>::PAUSE * 3;
 
@@ -257,18 +376,44 @@ mod tests {
         let there = Done::Nothing(Err(FileFailure::AlreadyExists));
         assert_eq!(watch.work(at, "d.txt", put(b"", false)), there);
         assert_eq!(told.recv_timeout(Duration::from_secs(20)), Ok(5));
+
+        // A whole folder of the program goes elsewhere, and a file in it is waited for.
+        watch.work(at, "e/f.txt", put(b"", true));
+        wait("e/f.txt", 6);
+        let alter = Work::Alter {
+            how: Alteration::Move,
+            to: "g".to_owned(),
+            make: |path| fs::create_dir_all(path),
+        };
+        assert_eq!(watch.work(at, "e", alter), Done::Nothing(Ok(())));
+        assert!(told.recv_timeout(long).is_err());
+
+        // What a file was like is known.
+        let about = fs::metadata(at.join("g/f.txt")).unwrap();
+        let (size, time) = disk::size_and_time(&about);
+        for (given, id) in [((size, time), 7), ((size + 1, time), 8)] {
+            let tell = tell.clone();
+            watch.wait(at, "g/f.txt", Some(given), id, move |id| {
+                tell.send(id).unwrap();
+            });
+        }
+        assert_eq!(told.recv_timeout(Duration::from_secs(20)), Ok(8));
+        fs::write(at.join("g/f.txt"), "more").unwrap();
+        assert_eq!(told.recv_timeout(Duration::from_secs(20)), Ok(7));
     }
 
     #[test]
     fn files_of_a_program() {
         let folder = TestFolder::new(&[("outside.txt", "there")]);
         let at = &folder.join("files");
-        let names =
-            |names: &[&str]| Done::Names(Ok(names.iter().map(|n| (*n).to_owned()).collect()));
-        assert_eq!(work(at, "", Work::List), names(&[]));
+        let entries = |path: &str| match work(at, path, Work::Entries) {
+            Done::Entries(Ok(all)) => all.iter().map(|file| file.path.to_string()).collect(),
+            _ => vec!["?".to_owned()],
+        };
+        assert_eq!(entries(""), Vec::<String>::new());
         assert_eq!(
-            work(at, "a", Work::List),
-            Done::Names(Err(FileFailure::NotFound))
+            work(at, "a", Work::Entries),
+            Done::Entries(Err(FileFailure::NotFound))
         );
         assert_eq!(
             work(at, "a/b.txt", put(b"one", false)),
@@ -286,8 +431,28 @@ mod tests {
             work(at, "a/b.txt", Work::Read),
             Done::Bytes(Ok(b"two".to_vec()))
         );
-        assert_eq!(work(at, ".", Work::List), names(&["a"]));
-        assert_eq!(work(at, "a", Work::List), names(&["b.txt"]));
+        assert_eq!(entries("."), ["a"]);
+        assert_eq!(entries("a"), ["a/b.txt"]);
+        let part = Work::Part {
+            from: 1,
+            to: 9,
+            whole_lines: false,
+        };
+        assert_eq!(work(at, "a/b.txt", part), Done::Bytes(Ok(b"wo".to_vec())));
+        let more = Work::Append {
+            bytes: b"!".to_vec(),
+            make: |path| fs::create_dir_all(path),
+        };
+        assert_eq!(work(at, "a/b.txt", more), Done::Nothing(Ok(())));
+        let Done::Entry(Ok(file)) = work(at, "a/b.txt", Work::Entry) else {
+            panic!("it is there");
+        };
+        assert_eq!(
+            (&*file.name, file.size, file.is_folder),
+            ("b.txt", 4, false)
+        );
+        assert_eq!(chosen(&[at.join("a/b.txt"), at.join("c")]).len(), 1);
+        assert_eq!(&*chosen_place(&at.join("c.txt")).name, "c.txt");
         assert_eq!(work(at, "a/b.txt", Work::Remove), Done::Nothing(Ok(())));
         assert_eq!(
             work(at, "a/b.txt", Work::Read),

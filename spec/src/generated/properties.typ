@@ -196,7 +196,7 @@
     [`Cursor`], [enum], [`auto`, `arrow`, `pointer`, `text`, `grab`, `grabbing`, `crosshair`, `move`, `resize_horizontal`, `resize_vertical`, `resize_diagonal_up`, `resize_diagonal_down`, `not_allowed`, `wait`, `hidden`],
     [`Drag`], [struct], [`phase: DragPhase`, `start: Point`, `position: Point`, `offset: Point`, `delta: Point`, `velocity: Point`, `size: Size`, `claimed: bool = false`],
     [`DragPhase`], [enum], [`started`, `moved`, `ended`, `cancelled`],
-    [`DropItem`], [enum], [`text(string)`, `file(name: string, data: Bytes)`],
+    [`DropItem`], [enum], [`text(string)`, `file(File)`],
     [`Extent`], [enum], [`auto`, `hug`, `weight(fr)`, `length(px)`, `part(Ratio)`],
     [`FillRule`], [enum], [`nonzero`, `even_odd`],
     [`Fit`], [enum], [`cover`, `contain`, `fill`, `natural`],

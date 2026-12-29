@@ -93,12 +93,22 @@ impl Platform for Outside {
         let denied = FileFailure::Denied;
         let answer = match request {
             Request::Http { .. } => Answer::Http(Err(HttpFailure::Offline)),
-            Request::ReadFile(_) => Answer::Bytes(Err(FileFailure::NotFound)),
-            Request::ListFolder(_) => Answer::Names(Err(FileFailure::NotFound)),
-            Request::WriteFile { .. } | Request::RemoveFile(_) => Answer::Done(Err(denied)),
+            Request::ReadFile(_) | Request::ReadPart { .. } => {
+                Answer::Bytes(Err(FileFailure::NotFound))
+            }
+            Request::Entry(_) => Answer::Entry(Err(FileFailure::NotFound)),
+            Request::Entries(_) => Answer::Entries(Err(FileFailure::NotFound)),
+            Request::WriteFile { .. }
+            | Request::AppendFile { .. }
+            | Request::AlterFiles { .. }
+            | Request::RemoveFile(_) => Answer::Done(Err(denied)),
             // There is nobody else who could change something.
-            Request::FileChanged(_) | Request::StoredChanged(_) => return Ok(()),
-            Request::ChooseFiles { .. } => Answer::Files(Vec::new()),
+            Request::FileChanged(_) | Request::FileDiffers(..) | Request::StoredChanged(_) => {
+                return Ok(());
+            }
+            Request::ChooseFiles { .. } | Request::ChooseFolder | Request::ChoosePlace(_) => {
+                Answer::Files(Vec::new())
+            }
             Request::AskToNotify
             | Request::Notify { .. }
             | Request::SaveAs(..)

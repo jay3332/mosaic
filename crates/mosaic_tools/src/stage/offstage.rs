@@ -7,7 +7,7 @@ use std::rc::Rc;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
-    Answer, Files, Memory, OperationId, Platform, Request, StorageProblem, decode_picture,
+    Answer, Memory, OperationId, Platform, Request, StorageProblem, decode_picture,
     has_same_picture,
 };
 use mosaic_interp::value::Image;
@@ -101,13 +101,13 @@ impl Platform for Offstage {
         let files = &self.memory.files;
         let what = match &request {
             Request::Http { method, url, .. } => format!("{method} {url}"),
-            Request::ReadFile(path) if files.read(path).is_err() => {
+            Request::ReadFile(path) | Request::ReadPart { path, .. } | Request::Entry(path)
+                if !files.exists(path) =>
+            {
                 self.leave(format!("the file {path:?}"));
                 return Ok(());
             }
-            Request::ListFolder(path)
-                if *files == Files::default() || files.list(path).is_err() =>
-            {
+            Request::Entries(path) if files.is_empty() || files.entries(path).is_err() => {
                 self.leave(format!("the files in {path:?}"));
                 return Ok(());
             }

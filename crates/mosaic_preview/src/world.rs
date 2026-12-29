@@ -5,8 +5,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use mosaic_interp::Code;
 use mosaic_interp::platform::{Answer, Request, Sharing};
-use mosaic_interp::{Code, Str};
 use mosaic_ir::Program;
 use mosaic_tools::run::system::{Around, Desk, System};
 
@@ -44,21 +44,6 @@ impl Place {
     }
 }
 
-/// Files that the person chose or dropped: names, media types and contents.
-pub fn read_all(paths: &[PathBuf]) -> Vec<(Str, Str, Vec<u8>)> {
-    let read = |path: &PathBuf| match fs::read(path) {
-        Ok(data) => {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            Some((Str::new(&name), Str::new(""), data))
-        }
-        Err(why) => {
-            tell::note(&format!("{}: {why}", path.display()));
-            None
-        }
-    };
-    paths.iter().filter_map(read).collect()
-}
-
 /// Writes a file in one step: whoever reads it finds the old content or the new one.
 pub fn write(path: &Path, data: &[u8]) -> io::Result<()> {
     // A link stays one.
@@ -90,6 +75,10 @@ pub fn refused(request: &Request) -> Answer {
         Request::Share { .. } => Answer::Shared(Sharing::Copied),
         Request::ChooseFiles { .. } => {
             tell::note("A program in a terminal can't let anybody choose files.");
+            Answer::Files(Vec::new())
+        }
+        Request::ChooseFolder | Request::ChoosePlace(_) => {
+            tell::note("A program in a terminal can't let anybody choose a folder or a place.");
             Answer::Files(Vec::new())
         }
         Request::SaveAs(..) => {
