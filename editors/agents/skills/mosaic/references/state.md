@@ -289,4 +289,5 @@ These are services too: `storage` keeps small values between runs, `files.choose
 - `storage.problem` is `none`, `.full` or `.refused`. A program whose texts matter shows it: `if storage.problem != none { Text("Your changes can't be saved on this device.") }`.
 - `files.write(path, text, overwrite: false)` only makes a new file, and gives `.error(.already_exists)` otherwise.
 - `await storage.changed("key")` and `await files.changed(path)` wait for the next change by another window or program, in a `while true` of a `mount`. Its own changes don't count.
+- `await notifications.schedule("Tea", at: clock.now() + 3min, id: "tea")` plans a message, and `notifications.withdraw("tea")` takes it back. It answers at once: `by_system`, `while_running` (say that the program has to stay open) or `refused`. The same `id` takes the place of the last one, so plan again at each start what matters.
 - `share.send(…)` gives `.shared`, `.copied` or `.cancelled`. After `.copied`, say so: nothing else is seen.

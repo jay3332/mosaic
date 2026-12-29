@@ -366,6 +366,11 @@ impl<'a> Run<'a> {
                 "it needs a window that nobody looks at".to_owned(),
             ));
         }
+        if given.full_screen {
+            return Err(Failed::Untried(
+                "it needs a window that fills the screen".to_owned(),
+            ));
+        }
         let program = &*stage.program;
         let mut world = World::default();
         for (context, value) in &given.contexts {
