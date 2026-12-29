@@ -1,7 +1,7 @@
 # The selection of a TextInput
 
 Status: working
-Updated: 2026-12-29
+Updated: 2026-12-29 22:41 UTC
 Paths: `crates/mosaic_scene/src/{edit,layer.rs,access,input}`, `crates/mosaic_abi`, `crates/mosaic_check/src/body/view`, `crates/mosaic_js/runtime/src/{field,layer}.js`, `crates/mosaic_rt/src`, `std/ui/{views,fields}.mos`
 
 Step 6 of `docs/design/typing.md`: `selection` and `on selection_change` for `TextInput`, `TextField`, `TextArea` and `SearchField`, `enter_submits` as an argument of `TextInput`, `Layer(anchor: .caret)`, undo, redo and copy that go on, and the option that a field is on for assistive technology.
@@ -31,12 +31,31 @@ Step 6 of `docs/design/typing.md`: `selection` and `on selection_change` for `Te
 | 8 `.caret` | `layer_place` with the line of the caret; a press in such a layer leaves the focus | a copy of the field measures the caret, only in programs with this anchor | the prover sees a layer like any other |
 | 9 `enter_submits` | `edit/keys.rs` | `defaultKey`, `enterkeyhint` | `TextInputState` and the shell: "Send" |
 
-In C, `change` always gets a `mos_edited`, whose first field is the text: a function that takes a `mos_str` can read it too. `start` is -1 for a field without `selection`.
+In C, a host that gets `Change` with a selection runs the handlers for `SelectionChange` with a `mos_text_range` first and then those for `Change` with a `mos_str`, in one turn. So handlers for `change` are as they were.
 
 ## Done
 
+- *Scene.* The nine rules, in `edit` and `input`; layers at the caret in `layer.rs`; the chosen option of a list at the caret in `access/around.rs`.
+- *Checker and IR.* `selection` is taken apart into three attributes. If it is always `none`, `opt/views.rs` leaves them out together with the handler, and `enter_submits: false` too.
+- *Library.* `selection`, `on selection_change` and `enter_submits` in `TextInput`; the first two in `TextField`, `TextArea` and `SearchField`. `TextArea` has no `on key` of its own any more. `Anchor.caret`.
+- *Tests of programs.* `view.select(from, to)`, `view.compose(text)`, `view.finish(text)`.
+- *Pages.* The parts `SELECTION`, `SENDS`, `CARET`, `HISTORY` and `CHOSEN` of the runtime.
+- *C.* `MOS_INTERFACE` 40, `mos_text_range`, `enter_submits` in `mosaic_field` and in the shell, which has phones write "Send" on the key.
+- *Prover and fuzzer.* `selection_change` can happen like `change`, with `0 <= start <= end`. `Layer(anchor: .caret)`.
+- *Texts.* Specification 11, 12 (*The selection of a field*), 13 and 19, guide 9 and 14, skill, `language.md`, `additions.md`.
+- `examples/mentions.mos`: the chat of section 5.
+
 ## How it was tested
 
+Not yet: the first run is waiting.
+
 ## Questions
+
+- Rule 6 of the design has a field that gets the focus from code put its caret at the end. Chapter 12 already said: where it was last, and at the end if it never had one. I kept chapter 12. With a `selection`, that counts.
+- Enter with Control submits a `TextInput` with `multiline` on Apple systems too, as `TextArea` did it. Before, only Command did for the bare `TextInput`.
+- `Found.selection`, `Found.composed`, and `cancel`, `paste`, `copy`, `cut` and `correct` on `TestView` of section 14 aren't built. `finish("")` is `cancel`.
+- Programs with fields and commands grow on pages for rule 7, and those with fields and a list with `selected` for `aria-activedescendant`, also without a `selection`.
+
+*Limits on pages.* While something is composed, the caret of the input method within it isn't known. A caret that the program moves far away isn't scrolled into sight by every browser. A test on pages can't undo, and Shift with arrows selects nothing there: use `view.select`.
 
 ## For others
