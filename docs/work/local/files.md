@@ -2,7 +2,7 @@
 
 Status: working
 
-Updated: 2026-12-29 05:30 UTC
+Updated: 2026-12-29 05:33 UTC
 
 Paths: `std/core/{services,input,test}.mos`, `std/ui/panes.mos`, `crates/mosaic_rt/src/services/{disk,files,watch}.rs`, `crates/mosaic_js/runtime/src/files.js`, `crates/mosaic_interp/src/platform`, `crates/mosaic_tools/src/run/system`, and all who use `DropItem.file`
 
@@ -39,6 +39,7 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 30.
 - *Times in tests* are those of the system of the test, not of a `TestClock`, and folders have none. On pages folders never have one.
 - *Only files and folders can be used.* Pipes, sockets and devices are `failed` at once, because opening a pipe could stop all work with files for ever. In a program of the command line, `read` and `read_bytes` take them, as in `tool <(sort a.txt)` and `tool /dev/stdin`. That happens on a thread of its own, for which neither other files nor the end of the program wait.
 - *Unfinished files* have a random name `.mosaic-….new`, and are made only where nothing is, also no link. A copy is made in a folder with such a name that only its owner can look into, and has a random name in there too: where others can write, they could put a folder of their own in the place of the first one, but don't know the second name.
+- *A private file is private from the start.* A copy, and a file that is written again, has its permissions before it has its name. A copied folder has its name for a moment with permissions for its owner alone, and gets its own ones then: a program that is stopped there leaves it like this.
 - *What a stopped program leaves of a copy* stays, and `entries` doesn't show it. Nobody can surely know that its program is gone, for example on a disk that several computers or containers share. The specification and the documentation of `copy` say so.
 - *What files have besides on macOS and Windows*, such as tags of the Finder, comes along with `copy` and with `move` to another disk. That of folders doesn't, because the standard library of Rust can't do it.
 - *On pages others see a folder while it is copied.* I know of no way that all browsers have to give a folder another name when it is complete. A file has its content in one step.
@@ -53,7 +54,10 @@ Step 5 of [`cores.md`](../../design/cores.md#9-files). `MOS_INTERFACE` is 30.
 - `docs/guide/check.py`: nothing in the chapters of this part and in the tutorials, and the tests of chapters 10 and 14 and of the tutorial about logs pass.
 - A program with `mosaic run` on a real disk: a part behind 5 GB, a part beyond the end, one of more than 2 GB (refused), a name that isn't UTF-8, links to nothing and to their own folder, a folder into itself (refused), moving a folder with links to another disk, nothing overwritten, and a file that grows while the program waits.
 
-Not confirmed yet: the tests of the crates, finished programs (C), pages in any browser, and Windows, macOS, iOS and Android.
+**Not confirmed**
+
+- The tests of the crates, finished programs (C), pages in any browser, and Windows, macOS, iOS and Android.
+- Pipes in a finished program of the command line. The test is there: `builds` in `crates/mosaic_cli/tests/program/command_line.rs`. It compiles the library, so it is ignored in runs, and it can't be done on the small server. The test `runs` does the same with `mosaic run`.
 
 ## Questions
 
