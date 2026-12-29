@@ -249,9 +249,9 @@ export component App {
   consume toasts
 
   func remove(book: string) {
-    let before = books
-    books.remove_where(b => b == book)
-    toasts.show("Removed “$book”", action: "Undo", run: () => books = before)
+    let place = books.index_of(book) else { return }
+    books.remove(at: place)
+    toasts.show("Removed “$book”", action: "Undo", run: () => books.insert(book, at: min(place, books.count)))
   }
 
   Page(title: "Books") {
@@ -268,7 +268,7 @@ export component App {
 
 ![Two books, and at the lower edge a dark bar with 'Removed "Dune"' and the button "Undo"](undo.png)
 
-Undoing is easy because lists are values: `before` still is what it was.
+"Undo" puts back this one book, at its old place. Don't keep the whole list from before for that: the message stays for some seconds, and whoever adds a book meanwhile would lose it. The `min` is for books that were removed since.
 
 ## Attached to something
 
