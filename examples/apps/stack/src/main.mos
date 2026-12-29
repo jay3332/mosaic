@@ -121,11 +121,11 @@ export component Main {
     min((self.height - 120px) * 0.5, self.width - 160px)
   }
 
-  /// What is falling now, for somebody who doesn't see it.
-  computed falling: string =
-    if phase is .playing { "${name(game.piece.shape)}, next ${name(game.next)}" } else { "" }
-  watch falling {
-    if falling != "" { window.announce(falling) }
+  /// Says what is falling now, for somebody who doesn't see it.
+  watch (phase is .playing, game.piece.shape, game.next) {
+    if phase is .playing {
+      window.announce("${name(game.piece.shape)}, next ${name(game.next)}")
+    }
   }
 
   /// Falls for as long as it is played. The pace is another one after each level.

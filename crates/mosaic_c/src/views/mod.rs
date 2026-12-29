@@ -334,7 +334,8 @@ impl Host for Views<'_, '_> {
             }
             ExprKind::CallService(service, method, args) => {
                 let pointer = self.whole(&mut fun.needs, *service)?;
-                let (text, fx) = self.service_call(fun, *service, *method, args, None, &pointer)?;
+                let (text, fx) =
+                    self.service_call(fun, *service, *method, args, None, &pointer, None)?;
                 Some(fun.called(text, e.ty, fx))
             }
             ExprKind::MakeView(usage) => self.make_view(fun, usage),
@@ -413,6 +414,7 @@ impl Host for Views<'_, '_> {
             args,
             Some(out.unwrap_or("")),
             &pointer,
+            None,
         )
     }
 

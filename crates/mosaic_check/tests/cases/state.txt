@@ -654,8 +654,8 @@ const has_keyboard = window.active
 >>   note: a function gets it as an argument, from the component that calls it
 >> name.unknown 3:59 `dark`: `dark` is only known in components
 >>   note: a function gets it as an argument, from the component that calls it
->> type.unknown_member 4:30 `depth`: `window` has `width`, `height`, `visible` and `active`, and no `depth`
->> name.not_a_value 4:39 `window`: `window` isn't a value; it has the parts `window.width`, `window.height`, `window.visible` and `window.active`
+>> type.unknown_member 4:30 `depth`: `window` has `width`, `height`, `visible`, `active` and `full_screen`, and no `depth`
+>> name.not_a_value 4:39 `window`: `window` isn't a value; it has the parts `window.width`, `window.height`, `window.visible`, `window.active` and `window.full_screen`
 >> name.unknown 7:23 `window.visible`: `window.visible` is only known in components and services
 >>   note: a function gets it as an argument, from the component that calls it
 >> name.unknown 8:22 `window.active`: `window.active` is only known in components and services

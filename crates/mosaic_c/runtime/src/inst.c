@@ -586,6 +586,15 @@ mos_str mos_title_in(const mos_frame *main) {
 }
 #endif
 
+// Whoever has called a function of a service that the library has written, until that function asks.
+static const mos_inst *caller;
+void mos_called_by(const mos_inst *user) { caller = user; }
+mos_node mos_window_asked(const mos_inst *i) {
+  if (caller) i = caller;
+  caller = NULL;
+  return mos_window_in(i);
+}
+
 static mos_around *around_of(const mos_frame *f) {
   f = main_of(f);
   for (window *w = windows; w; w = w->next)

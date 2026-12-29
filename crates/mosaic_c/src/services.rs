@@ -179,6 +179,19 @@ impl Services {
         self.instance = spread(found, &|func| !is_free(func));
     }
 
+    /// Whether a function of a service may be one of the library that is about the window of whoever calls it.
+    pub fn asks_window(&self, program: &Program, service: ServiceId, method: u32) -> bool {
+        let default = program.services[service].default;
+        let implements = default.and_then(|comp| program.comps[comp].implements.as_ref());
+        let func = implements.and_then(|i| i.methods.get(method as usize));
+        func.is_some_and(|func| match &program.funcs[*func].body {
+            FuncBody::Intrinsic(name) => {
+                name.as_str().starts_with("window.") && works_on_instance(name.as_str())
+            }
+            _ => false,
+        })
+    }
+
     /// The function behind a function of a service, when it is always the same one and needs no instance.
     pub fn function(&self, program: &Program, service: ServiceId, method: u32) -> Option<FuncId> {
         if self.loose.contains(&(service, method)) {
