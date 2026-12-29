@@ -1,7 +1,7 @@
 # Libraries for phones
 
-Status: working
-Updated: 2026-12-29 22:07 UTC
+Status: ready
+Updated: 2026-12-29 22:34 UTC
 Paths: crates/mosaic_c/src/views/java.rs, crates/mosaic_c/runtime/include/mosaic/java.h, crates/mosaic_bundle/{android/java/mosaic/library,ios,src/android/library.rs,src/macos/library.rs}, crates/mosaic_tools/src/build/library.rs, crates/mosaic_rt/src/services/android.rs, docs/guide/{into-android,into-swiftui}.md, crates/mosaic_cli/tests/examples/embedded.py
 
 On `local/phone-library`, from `local/joined`. Item 3 of the list in [embed.md](embed.md): `mosaic build --lib` for Android and iOS.
@@ -34,7 +34,9 @@ After `local/joined` came in: `cargo check --workspace --tests`, the tests of `m
 - `mosaic_bundle`: what is in an `.xcframework`, its list and its module map.
 - `makes_libraries` (ignored, for Linux): the static and the shared library that the same code makes, in a program in C.
 
-**Nothing here has compiled the Swift, or built the library for iOS.** `MosaicView.swift`, the class of the guide and `embedded/uikit/Shop.swift` were only read by a parser, which knows the grammar and no types. The runtime for `aarch64-apple-ios` was only checked with `cargo check`. Expect mistakes in the first run of the same job, `embedded`, on a Mac: it compiles all of it for devices and for the simulator, uses the program there through what VoiceOver finds, and leaves a picture. It doesn't try touches, the keyboard, input methods, a trackpad or VoiceOver itself, and no job opens the `.xcframework` in Xcode.
+**On a Mac of GitHub** (run 52624251786, job "Guide into apple"), the first try passed: it built the library for devices and for the simulator, compiled `MosaicView.swift`, the class of the guide and `embedded/uikit/Shop.swift`, and used the program in the simulator through what VoiceOver finds. The title and the stars go in, the view is as high as its content, there is a picture, the event comes out, and what follows from it goes in. The jobs for Android, React and Qt passed in the same run.
+
+Not tried: touches, the keyboard, input methods, a trackpad, VoiceOver itself, a real device, and the `.xcframework` in Xcode by hand.
 
 ## Decisions to look at
 
