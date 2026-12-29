@@ -207,16 +207,20 @@ impl Look<'_> {
                 let Some(command) = self.known(comp, item) else {
                     continue;
                 };
-                let is_same = |old: &&Known| old.keys.iter().any(|k| command.keys.contains(k));
-                if let Some(first) = before.iter().find(is_same) {
-                    found.push(
-                        Diagnostic::error(
-                            "shortcut.twice",
-                            item.span,
-                            format!("“{}” has these keys already, and comes first", first.title),
-                        )
-                        .note(format!("no key does “{}” here", command.title)),
-                    );
+                let has = |old: &Known, keys: &Keys| old.keys.contains(keys);
+                let is_taken = |keys: &&Keys| before.iter().any(|old| has(old, keys));
+                let taken: Vec<&Keys> = command.keys.iter().filter(is_taken).collect();
+                let first = before
+                    .iter()
+                    .find(|old| taken.iter().any(|keys| has(old, keys)));
+                if let Some(first) = first {
+                    let message =
+                        format!("“{}” has these keys already, and comes first", first.title);
+                    let note = match taken.len() == command.keys.len() {
+                        true => format!("no key does “{}” here", command.title),
+                        false => format!("only its other keys do “{}” here", command.title),
+                    };
+                    found.push(Diagnostic::error("shortcut.twice", item.span, message).note(note));
                 }
                 found.extend(self.taken_keys(&command));
                 before.push(command);
@@ -293,6 +297,9 @@ impl Look<'_> {
         };
         super::around::each_view(program, self.of, &mut menus);
         let commands = menus.commands;
+        let root = comp.blocks.indices().next();
+        // One more for the same place comes when this one is done.
+        let mut room = self.room_at_root(comp);
         for (n, (cell, at)) in commands.iter().enumerate() {
             let Some(cell) = *cell else {
                 continue;
@@ -322,8 +329,8 @@ impl Look<'_> {
                 ),
             )
             .note(format!("add `commands: [{name}]` to the view around"));
-            if of.block.is_none()
-                && let Some((at, before, after)) = self.room_at_root(comp)
+            if (of.block.is_none() || of.block == root)
+                && let Some((at, before, after)) = room.take()
             {
                 let new = format!("{before}commands: [{name}]{after}");
                 found = found.fix(

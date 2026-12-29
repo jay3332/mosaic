@@ -184,7 +184,7 @@ export template Large for Button {
 /// A button that is only an icon. `label` says what it does, to assistive technology and in a tooltip.
 export component IconButton {
   /// The only thing that is seen of it.
-  property icon: IconData? = command?.icon
+  property icon: IconData = command?.icon ?? IconData(name: "", path: "")
   /// What it does, for the tooltip and for screen readers.
   property label: Words = command?.title ?? ""
   /// What it does, with the keys of the command as well. It has the icon and the title of the command if it says no others, and is `disabled`
@@ -222,7 +222,7 @@ export component IconButton {
     when disabled { set opacity = 50%; set cursor = .not_allowed },
     on click,
   ) {
-    if let shown = icon { Icon(shown, size: icon_size) }
+    Icon(icon, size: icon_size)
     Tooltip(label)
   }
 }

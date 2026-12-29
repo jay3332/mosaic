@@ -690,3 +690,18 @@ fn only_commands_have_the_code_for_them() {
         assert_eq!(shown(views), [there; 3], "{views}");
     }
 }
+
+/// The words of a `Button` without any come from its command, and can be empty. Where every button has its own, no style is there for that.
+#[test]
+fn views_that_every_use_gives_leave_no_styles_behind() {
+    let cares_for_empty_texts = |button: &str| {
+        let output = build(&format!(
+            "component Main {{\n state count = 0\n let add = Command(\"Add\", run: () => print(\"add\"))\n {button}\n}}"
+        ));
+        output.files.iter().any(|file| file.text.contains("200b"))
+    };
+    assert!(!cares_for_empty_texts(
+        "Button(on click => count += 1) { \"$count\" }"
+    ));
+    assert!(cares_for_empty_texts("Button(command: add)"));
+}

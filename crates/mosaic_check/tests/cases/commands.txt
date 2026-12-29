@@ -15,7 +15,7 @@ component Editor {
     IconButton(command: save)
     Row(command: save, commands: more) { "a row" }
     Box(command: if is_off { none } else { save }, label: "box", size: 40px)
-    Own(command: save, commands: [find])
+    Own(command: save, commands: [find], label: "own")
     Button(on click => is_open = true) {
       "Edit"
       if is_open {
@@ -68,9 +68,9 @@ component Other {
 
 ## handlers that only run a command
 struct Tools { save: Command; find: Command }
-let quit = Command("Quit", run: () => print("quit"))
 component Main {
   property tools: Tools
+  let quit = Command("Quit", run: () => print("quit"))
   property all: List<Command> = []
   state count = 0
   computed add = Command("Add", run: () => count += 1)
@@ -113,11 +113,11 @@ component Main {
 }
 
 ## the same keys in one list
-let first = Command("First", keys: Shortcut("j"), run: () => print("1"))
-let second = Command("Second", keys: Shortcut("k"), more_keys: [Shortcut("j")], run: () => print("2"))
-let third = Command("Third", keys: Shortcut("j", shift: true), run: () => print("3"))
 component Main {
   property is_mac: bool = false
+  let first = Command("First", keys: Shortcut("j"), run: () => print("1"))
+  let second = Command("Second", keys: Shortcut("k"), more_keys: [Shortcut("j")], run: () => print("2"))
+  let third = Command("Third", keys: Shortcut("j", shift: true), run: () => print("3"))
   Column(commands: [first, second, third]) {
     Row(commands: [second]) { "a" }
     Row(commands: [Command("In place", keys: Shortcut.key(.f5), run: () => print("4")), Command("Too", keys: Shortcut.key(.f5), run: () => print("5"))]) { "b" }
