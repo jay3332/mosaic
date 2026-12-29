@@ -1,6 +1,8 @@
 //! Stages on small programs in memory.
 
+use mosaic_abi::NodeKind;
 use mosaic_interp::tools::Action;
+use mosaic_live::Spot;
 use mosaic_syntax::ast::ItemKind;
 
 use super::*;
@@ -762,4 +764,56 @@ fn what_is_made_of_sizes_grows_with_the_text() {
         "{}",
         words(&mut large)
     );
+}
+
+/// An icon that stays small beside large words is hard to see for those who need them.
+#[test]
+fn icons_and_marks_grow_with_the_text() {
+    let source = "\
+export component A {
+  Column {
+    IconButton(icon: .trash, label: \"Usual\", on click {})
+    IconButton(use Small, icon: .trash, label: \"Small\", on click {})
+    IconButton(use Large, icon: .trash, label: \"Large\", on click {})
+    Button(use Small, icon: .trash, on click {}) { \"Small\" }
+    Button(icon: .trash, on click {}) { \"Usual\" }
+    Button(use Large, icon: .trash, icon_end: .check, on click {}) { \"Large\" }
+    MenuButton(label: \"More\", hide_label: true) { MenuItem(text: \"Open\", on click {}) }
+    Spinner()
+    Badge(\"Paid\", icon: .check)
+    Avatar(name: \"\")
+    Avatar(name: \"Nora Quist\")
+    Checkbox(label: \"Checked\", value: true, on change {})
+    Callout(text: \"Saved\", tone: .success)
+    TextField(label: \"Mail\", value: \"\", error: \"Missing\", on change {})
+    Breadcrumbs(items: [(\"Home\", \"/\"), (\"Trips\", \"/trips\")])
+    Steps(titles: [\"Address\", \"Payment\"], current: 1, numbered: true)
+    Rating(value: 3, on change {})
+    Timeline(label: \"Parcel\", items: [TimelineItem(\"Sent\", icon: .check)])
+  }
+}
+";
+    let small = workspace(&[("main.mos", source)]);
+    let icons = |stage: &mut Stage| {
+        let question = Question {
+            look: Some(seen::ALL),
+            ..Question::default()
+        };
+        let views = stage.answer(&question).views;
+        let shown = views.iter().filter_map(|view| match view.spot {
+            Spot::At([_, _, width, height])
+                if view.kind == NodeKind::Icon || view.name == "Avatar" =>
+            {
+                Some((width, height))
+            }
+            _ => None,
+        });
+        shown.collect::<Vec<_>>()
+    };
+    let size = ("size", "600x3000");
+    let usual = icons(&mut open_one(&small, "A", &[size]));
+    let large = icons(&mut open_one(&small, "A", &[size, ("text-scale", "2")]));
+    assert!(usual.len() > 20, "{usual:?}");
+    let twice: Vec<_> = usual.iter().map(|(w, h)| (w * 2.0, h * 2.0)).collect();
+    assert_eq!(large, twice);
 }

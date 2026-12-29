@@ -235,7 +235,7 @@ export component Keys {
     width: .hug,
     height: .hug,
     // A single letter gets a square key.
-    min_width: 20px,
+    min_width: font.caption.line + 4px,
     text_align: .center,
     overflow: .ellipsis,
     font: font.caption,
@@ -301,9 +301,9 @@ export component Badge {
   property icon: IconData? = none
   Row(
     width: .hug,
-    min_height: 22px,
+    min_height: font.caption.line + 6px,
     // A single digit gets a circle.
-    min_width: 22px,
+    min_width: font.caption.line + 6px,
     justify: .center,
     // Several lines begin below each other beside an icon.
     text_align: if icon == none { .center } else { .start },
@@ -331,7 +331,7 @@ export component Badge {
       case danger => color.on_danger_soft
     },
   ) {
-    if let mark = icon { Icon(mark, size: 12px) }
+    if let mark = icon { Icon(mark, size: control.icon * 3 / 4) }
     text
   }
 }
@@ -355,7 +355,7 @@ export component Dot {
   /// What it means.
   property tone: Tone = .neutral
   Box(
-    size: 8px,
+    size: control.icon / 2,
     radius: radius.full,
     hidden: true,
     background: match tone {
@@ -375,8 +375,9 @@ export component Avatar {
   property name: string
   /// It fills the shape. Without one there are initials.
   property photo: image? = none
-  /// How large it is.
-  property diameter: px = 36px
+  /// How large it is. Where people have set larger text, the default grows with it, and so does a size made from `control.icon`. One in px
+  /// stays as it is.
+  property diameter: px = control.icon * 9 / 4
   /// The same name always has the same color. Between amber and lime, every quiet color looks like mud, so there is none.
   computed hue = float((120 + name.chars().fold(7, (h, c) => (h * 31 + c.code) % 315)) % 360)
   computed letters = name.initials(if diameter < 24px { 1 } else { 2 })
@@ -497,7 +498,7 @@ export component Spinner {
     .loader_circle,
     label: label,
     role: .status,
-    size: 18px,
+    size: control.icon * 9 / 8,
     enter: Transition(rotate: -360deg, motion: linear(900ms), repeats: .forever),
   )
 }
@@ -536,13 +537,13 @@ export component Progress {
 
 /// Stands in for content that is on its way: lines of text by default, as far apart as those of `font.body`.
 ///
-/// Other shapes are one line with a size: `Skeleton(size: 36px, radius: radius.full)` for an `Avatar`, `Skeleton(height: 140px)` for
+/// Other shapes are one line with a size: `Skeleton(size: control.icon * 9 / 4, radius: radius.full)` for an `Avatar`, `Skeleton(height: 140px)` for
 /// a picture, and `Skeleton(height: .auto, aspect: 1.5)` for one that is as high as its width says. Of several next to each other, give all but one `hidden: true`, or people who listen hear "Loading" for each.
 export component Skeleton {
   /// How many lines.
   property rows: int = 1
   /// How high each line is.
-  property row_height: px = 12px
+  property row_height: px = font.body.size * 3 / 4
   if rows == 1 {
     SkeletonBar(width: .fill, height: row_height, role: .status, label: "Loading")
   } else {
@@ -552,7 +553,7 @@ export component Skeleton {
         SkeletonBar(
           index: i,
           height: row_height,
-          width: if row_height <= 24px && i == rows - 1 { 60% } else { 100% },
+          width: if row_height <= font.body.line && i == rows - 1 { 60% } else { 100% },
         )
       }
     }
@@ -587,7 +588,7 @@ export component EmptyState {
   Flow(justify: .center, gap: space.sm, line_gap: space.lg, pad: space.xxl) {
     Column(width: 100%, align: .center, gap: space.xs, text_align: .center) {
       if let mark = icon {
-        Icon(mark, size: 32px, stroke_width: 1.5, color: color.text_muted)
+        Icon(mark, size: control.icon * 2, stroke_width: 1.5, color: color.text_muted)
         Box(height: space.sm)
       }
       Heading(title, level: 3)
@@ -638,7 +639,7 @@ export component Callout {
         case success => .circle_check
         case warning | danger => .circle_exclamation_point
       },
-      size: 18px,
+      size: control.icon * 9 / 8,
       offset_y: 1px,
     )
     // The words fill a line of their own, so there is only a distance to what follows when something does.

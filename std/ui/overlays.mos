@@ -663,7 +663,7 @@ export component MenuButton {
         label: label,
         size: high,
         // One that is alone is a little larger than one beside words.
-        icon_size: min(if height < control.height { icon_size } else { icon_size + 2px }, high),
+        icon_size: min(if height < control.height { icon_size } else { icon_size + control.icon / 8 }, high),
         expanded: open,
         when open { set background = color.hover; set color = color.text },
         on click => open = !open,
