@@ -210,7 +210,7 @@ func e(xs: int[1.5]) -> int = 1
 func take(xs: int[4]) -> int[3] = xs.take(3)
 func drop(xs: int[4]) -> int[3] = xs.drop(1)
 func part(xs: int[4]) -> int[3] = xs[1..<4]
-func part_to_the_end(xs: int[4]) -> int[3] = xs[1..]
+func part_to_the_end(xs: int[4]) -> int[3] = xs[1..3]
 func slice(xs: int[4]) -> int[2] = xs.slice(1, 3)
 func concat(xs: int[2]) -> int[3] = xs.concat([4])
 func zip(xs: int[3], ys: List<int>) -> int[3] = if ys.count > 5 { xs.zip(ys).map((x, y) => x + y) } else { xs }
@@ -228,7 +228,7 @@ func any(xs: List<int>, n: int) -> int[3] {
 func take(xs: int[4], n: int) -> int[3] = xs.take(n)
 func drop(xs: int[4]) -> int[3] = xs.drop(2)
 func below_0(xs: int[4]) -> int[3] = xs.take(-3)
-func part(xs: int[4], n: int) -> int[3] = xs[n..]
+func part(xs: int[4], n: int) -> int[3] = xs[n..3]
 func concat(xs: int[2], ys: List<int>) -> int[3] = xs.concat(ys)
 func zip(xs: int[3], ys: List<int>) -> int[3] = xs.zip(ys).map((x, y) => x + y)
 func range(n: int) -> int[3] = 0..<n

@@ -248,7 +248,7 @@ fn a_list_that_changes_keeps_what_is_known_about_its_count() {
     let mut at = Place::new();
     let list = at.name("items", Kind::Other);
     let part = at.terms.part(list).unwrap();
-    let mut count = at.terms.count(list);
+    let count = at.terms.count(list);
     let grow = |at: &mut Place, more: i128| {
         let (terms, facts) = (&mut at.terms, &mut at.facts);
         let grown = facts.resize(terms, list, &part, more != 0, |terms, count| {
@@ -268,7 +268,6 @@ fn a_list_that_changes_keeps_what_is_known_about_its_count() {
     for _ in 0..50 {
         grow(&mut at, 1);
     }
-    count = at.terms.count(list);
     assert!(at.follows(count, Compare::Ge, 51));
     at.facts.forget(&at.terms, &part);
     at.assume(count, Compare::Ge, 2);
