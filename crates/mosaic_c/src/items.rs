@@ -40,6 +40,10 @@ pub enum Op {
     WriteKey,
     /// Reads a key of an object in JSON.
     ReadKey,
+    /// Writes the entries of a map as a part of an object: those of a `Rest`.
+    WriteRest,
+    /// Reads such an entry into the map.
+    ReadRest,
     /// Reads a whole text, and gives a `Result`.
     Decode,
     /// Packs a value for a function in Rust or JavaScript.
@@ -72,6 +76,8 @@ impl Op {
             Self::Read => "read",
             Self::WriteKey => "write_key",
             Self::ReadKey => "read_key",
+            Self::WriteRest => "write_rest",
+            Self::ReadRest => "read_rest",
             Self::Decode => "decode",
             Self::Pack => "pack",
             Self::Unpack => "unpack",

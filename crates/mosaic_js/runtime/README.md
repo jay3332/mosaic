@@ -217,6 +217,7 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 | tuple; `List`, `Set` | `'[' + … + ']'`; `writeList(v, write)` | `readPart(v, path, 0, read)`; `readList(v, path, read)` |
 | `Map` | `writeMap(v, write, nameOfKey)` | `readMap(v, path, read, readKey)`; keys that are text need neither |
 | struct | text, or `writeFields('"a":' + …, v.$b !== undefined && '"b":' + …)` if fields can be `none` | `readFields(v, path, [['a', readA], ['b', readB, () => other]])`, a list of values. `other` is the default, or `() => undefined` for an optional |
+| struct with a `Rest` | the same, with `writeRest(v.$rest.$values, ['a', 'b'])` as the last one | `readFieldsAndRest(v, path, [['a', readA], …])`: the values of the fields without the `Rest`, and then its map |
 | enum | the name, or `'{"name":' + … + '}'` | `readCase(v, path, names)`; `readVariant(v, path, names, [, readSecond])` with a function for each case that has parts |
 
 A refinement type reads its base and then checks: `bad(path, message)` gives up. `encode` with `pretty` is `pretty(text)`. For a type that can contain itself it is `limited(text)`, which stops the program at more than 1,000 levels.

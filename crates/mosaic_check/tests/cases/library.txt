@@ -102,6 +102,44 @@ func f(ways: Map<string, Way>) -> string = json.encode(ways, names: .camel)
 >> json.same_name 10:69 `.camel`: `by_car` and `byCar` of `Way` would both be `byCar` in JSON
 >>   note: rename one of them, or leave out `names`
 
+## what a struct doesn't know, in JSON
+import json
+struct One { rest: json.Rest = json.Rest(), line2: string }
+struct Two { all: json.Rest, id: int, more: json.Rest }
+struct Page<T> { item: T, rest: json.Rest }
+struct Maybe { a: json.Rest?, b: List<json.Rest>, c: json.Rest }
+struct Names { rest: json.Rest, re_st: int, reSt: Map<string, json.Json> }
+enum Tree { case end case node(List<Tree>, two: Two) }
+func a(one: One) -> string = json.encode(one, names: .camel)
+func b(two: Two) -> string = json.encode(two)
+func c(text: string) -> Map<string, List<Two>>? = json.decode<Map<string, List<Two>>>(text).value
+func d(tree: Tree) -> string = json.encode(tree)
+func e(page: Page<int>) -> string = json.encode(page)
+func f(page: Page<json.Rest>) -> string = json.encode(page)
+func g(page: Page<One>) -> string = json.encode(page)
+func h(maybe: Maybe) -> string = json.encode(maybe)
+func i(text: string) -> json.Rest? = json.decode<json.Rest>(text).value
+func j<T: Codable>(value: T) -> string = json.encode(Page(value, json.Rest()))
+func k(two: Two) -> string = j(two)
+func l(all: List<Two>) -> List<string> = all.map(j)
+func m(names: Names) -> string = json.encode(names, names: .camel)
+func n(one: One) -> bool = one == One(line2: "")
+>> warning naming.case 6:45 `reSt`: field names are written in snake_case, unlike `reSt`
+>> json.two_rests 9:35 `encode`: `all` and `more` of `Two` would both get the names that no field has
+>>   note: remove one of them, or give it the type `Map<string, json.Json>` to have an object with its name
+>> json.two_rests 10:56 `decode`: `all` and `more` of `Two` would both get the names that no field has
+>>   note: remove one of them, or give it the type `Map<string, json.Json>` to have an object with its name
+>> json.two_rests 11:37 `encode`: `all` and `more` of `Two` would both get the names that no field has
+>>   note: remove one of them, or give it the type `Map<string, json.Json>` to have an object with its name
+>> json.two_rests 13:48 `encode`: `item` and `rest` of `Page` would both get the names that no field has
+>>   note: remove one of them, or give it the type `Map<string, json.Json>` to have an object with its name
+>> json.two_rests 18:30 `j`: `all` and `more` of `Two` would both get the names that no field has
+>>   note: remove one of them, or give it the type `Map<string, json.Json>` to have an object with its name
+>> json.two_rests 19:50 `j`: `all` and `more` of `Two` would both get the names that no field has
+>>   note: remove one of them, or give it the type `Map<string, json.Json>` to have an object with its name
+>> json.same_name 20:60 `.camel`: `re_st` and `reSt` of `Names` would both be `reSt` in JSON
+>>   note: rename one of them, or leave out `names`
+
 ## functions that are members
 func f(a: int, b: int) -> int = wrapping_add(a, b)
 >> name.unknown 1:33 `wrapping_add`: there is no name `wrapping_add` here

@@ -65,6 +65,7 @@ fn questions_find_what_they_mean() {
         ("tag input", "ChipField"),
         ("date range", "DateRangeField"),
         ("submenu", "Submenu"),
+        ("passthrough", "Rest"),
         ("color picker", "ColorField"),
         ("slideshow", "Carousel"),
         ("dismissible", "SwipeRow"),

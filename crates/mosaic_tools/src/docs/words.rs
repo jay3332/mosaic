@@ -167,6 +167,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Ratio", "percent percentage fraction share"),
     ("Regex", "regexp regular expression pattern"),
     (
+        "Rest",
+        "unknown extra keep preserve passthrough flatten extensiondata additionalproperties catchall",
+    ),
+    (
         "Result",
         "error failure try success catch errorboundary throw throws exception raise boundary",
     ),

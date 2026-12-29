@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use super::{Eval, ops, put, set};
 use crate::ast::{Field, Kind, Program, Shape, Type};
-use crate::program::{ERROR, JSON_ERROR, OK, RESULT};
+use crate::program::{ERROR, JSON, JSON_ERROR, OK, REST, RESULT};
 use crate::value::{Value, color_text, float_text};
 
 fn quoted(text: &str, out: &mut String) {
@@ -103,7 +103,9 @@ impl Writer<'_> {
                 let entries = entries.iter().map(|(k, v)| (self.key_text(k), v)).collect();
                 self.object(entries);
             }
+            Value::Struct(REST, parts) => self.value(&parts[0]),
             Value::Struct(def, parts) => {
+                let rest = self.program.types[*def].shape.rest();
                 let Shape::Struct(fields) = &self.program.types[*def].shape else {
                     panic!("not a struct")
                 };
@@ -112,19 +114,34 @@ impl Writer<'_> {
                     let default = field.default.as_ref();
                     default.is_none_or(|default| matches!(default.kind, Kind::None))
                 };
-                let entries = (fields.iter().zip(parts.iter()))
-                    .filter(|(field, value)| !matches!(value, Value::None) || !comes_back(field))
-                    .map(|(field, value)| {
-                        (
-                            self.program
-                                .name(field.name.expect("fields have names"))
-                                .to_string(),
-                            value,
-                        )
-                    })
-                    .collect();
+                let mut names = Vec::new();
+                let mut entries = Vec::new();
+                for (i, (field, value)) in fields.iter().zip(parts.iter()).enumerate() {
+                    if rest == Some(i) {
+                        continue;
+                    }
+                    let name = self.program.name(field.name.expect("fields have names"));
+                    names.push(name);
+                    if !matches!(value, Value::None) || !comes_back(field) {
+                        entries.push((name.to_string(), value));
+                    }
+                }
+                // A field counts, also when it is left out.
+                if let Some(rest) = rest
+                    && let Value::Struct(_, values) = &parts[rest]
+                    && let Value::Map(others) = &values[0]
+                {
+                    let others = others
+                        .iter()
+                        .map(|(name, value)| (self.key_text(name), value));
+                    entries.extend(others.filter(|(name, _)| !names.contains(&&**name)));
+                }
                 self.object(entries);
             }
+            Value::Enum(JSON, _, parts) => match &parts[..] {
+                [] => self.out.push_str("null"),
+                all => self.value(&all[0]),
+            },
             Value::Enum(def, case, parts) => {
                 let Shape::Enum(cases) = &self.program.types[*def].shape else {
                     panic!("not an enum")
@@ -458,6 +475,8 @@ fn from_json(
             }
             Value::Map(Rc::new(all))
         }
+        (Type::Named(JSON, _), _) => any(json).ok_or(Unfit)?,
+        (Type::Named(REST, _), Json::Object(entries)) => rest(entries.iter()).ok_or(Unfit)?,
         (Type::Named(def, args), _) => {
             let of = &program.types[*def];
             let given: Vec<_> = of
@@ -476,7 +495,19 @@ fn from_json(
                 }
                 (Shape::Struct(fields), Json::Object(entries)) => {
                     let mut all = Vec::new();
-                    for field in fields {
+                    let place = of.shape.rest();
+                    for (i, field) in fields.iter().enumerate() {
+                        if place == Some(i) {
+                            let is_other = |name: &str| {
+                                let mut fields = fields.iter().enumerate();
+                                !fields.any(|(j, field)| {
+                                    j != i && field.name.is_some_and(|id| program.name(id) == name)
+                                })
+                            };
+                            let others = entries.iter().filter(|(name, _)| is_other(name));
+                            all.push(rest(others).ok_or(Unfit)?);
+                            continue;
+                        }
                         let name = program.name(field.name.expect("fields have names"));
                         let ty = program.filled(&field.ty, &given);
                         all.push(
@@ -552,6 +583,35 @@ fn from_json(
     })
 }
 
+/// What a text says, as a `Json`.
+fn any(json: &Json) -> Option<Value> {
+    let (case, value) = match json {
+        Json::Null => return Some(Value::Enum(JSON, 0, Rc::new(Vec::new()))),
+        Json::Bool(b) => (1, Value::Bool(*b)),
+        Json::Number(text) => (2, Value::Float(text.parse().ok()?)),
+        Json::Text(text) => (3, Value::text(text)),
+        Json::List(items) => (
+            4,
+            Value::list(items.iter().map(any).collect::<Option<_>>()?),
+        ),
+        Json::Object(entries) => (5, by_name(entries.iter())?),
+    };
+    Some(Value::Enum(JSON, case, Rc::new(vec![value])))
+}
+
+fn by_name<'j>(entries: impl Iterator<Item = &'j (String, Json)>) -> Option<Value> {
+    let mut all = Vec::new();
+    for (name, value) in entries {
+        put(&mut all, Value::text(name), any(value)?);
+    }
+    Some(Value::Map(Rc::new(all)))
+}
+
+/// These entries as a `Rest`.
+fn rest<'j>(entries: impl Iterator<Item = &'j (String, Json)>) -> Option<Value> {
+    Some(Value::Struct(REST, Rc::new(vec![by_name(entries)?])))
+}
+
 /// A whole number, however it is written: `1e3` and `5.0` are.
 fn whole(text: &str) -> Option<i128> {
     let (sign, text) = text.strip_prefix('-').map_or((1, text), |t| (-1, t));
@@ -611,5 +671,52 @@ mod tests {
             "[\n  0.5,\n  null,\n  \"a\\\"\\u0001\"\n]"
         );
         assert_eq!(encode(&program, &Value::list(Vec::new()), true), "[]");
+    }
+
+    #[test]
+    fn a_rest_has_the_names_that_no_field_has() {
+        let mut program = Program::empty();
+        let [name, own, maybe, others] =
+            ["Kept", "own", "maybe", "others"].map(|name| program.add_name(name));
+        let field = |name, ty| Field {
+            lent: false,
+            name: Some(name),
+            ty,
+            default: None,
+        };
+        let fields = vec![
+            field(others, Type::Named(REST, Vec::new())),
+            field(own, Type::Bool),
+            field(maybe, Type::Bool.optional()),
+        ];
+        program.types.push(crate::ast::TypeDef {
+            name,
+            params: Vec::new(),
+            shape: Shape::Struct(fields),
+            is_library: false,
+            members: Vec::new(),
+        });
+        let kept = |text: &str| {
+            let read = Reader { text, at: 0 }
+                .value()
+                .ok()
+                .and_then(|json| match json {
+                    Json::Object(entries) => rest(entries.iter()),
+                    _ => None,
+                });
+            let parts = vec![read.expect("an object"), Value::Bool(true), Value::None];
+            encode(
+                &program,
+                &Value::Struct(crate::program::LIBRARY, Rc::new(parts)),
+                false,
+            )
+        };
+        assert_eq!(kept("{}"), r#"{"own":true}"#);
+        assert_eq!(
+            kept(
+                r#"{"b": [null, 1.50], "own": 1, "others": "x", "maybe": 2, "b": {}, "1": false}"#
+            ),
+            r#"{"own":true,"b":{},"others":"x","1":false}"#
+        );
     }
 }
