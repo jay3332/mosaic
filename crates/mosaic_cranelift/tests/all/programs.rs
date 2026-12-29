@@ -1,5 +1,6 @@
 //! The programs that the generator of C and the interpreter are tested with, compared function by function.
 
+use std::collections::BTreeSet;
 use std::panic;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -145,9 +146,11 @@ fn functions(
     let mut rng = Rng(setting("MOSAIC_SEED", 1) as u64);
     let refined = Refined::new(&Rc::new(program.clone()), &mut rng);
     let mut cases = Vec::new();
+    let mut asked = BTreeSet::new();
     for func in funcs {
         let f = &program.funcs[func];
         let of = f.name.to_string();
+        asked.insert(of.clone());
         let params = f.locals.raw[..f.params as usize].to_vec();
         let is_about_languages = languages::is_about(&program, f);
         for _ in 0..if params.is_empty() { 1 } else { many } {
@@ -170,7 +173,9 @@ fn functions(
             });
         }
     }
-    Ok(compare(program, project.sources(), cases))
+    let mut count = compare(program, project.sources(), cases);
+    count.asked = asked;
+    Ok(count)
 }
 
 pub fn file(path: &str) -> String {

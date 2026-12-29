@@ -80,6 +80,8 @@ pub struct Count {
     pub functions: BTreeSet<String>,
     /// What is missing, and the functions that need it.
     pub missing: BTreeMap<String, BTreeSet<String>>,
+    /// All functions that were asked for. Some have a parameter that no value can be made for, or take the interpreter too long.
+    pub asked: BTreeSet<String>,
     /// What went wrong in each function, for one call of it.
     pub wrong: BTreeMap<String, String>,
 }
@@ -88,6 +90,7 @@ impl Count {
     pub fn add(&mut self, other: Self) {
         self.calls += other.calls;
         self.functions.extend(other.functions);
+        self.asked.extend(other.asked);
         for (what, functions) in other.missing {
             self.missing.entry(what).or_default().extend(functions);
         }
@@ -110,6 +113,22 @@ impl Count {
                 what,
                 functions.len(),
                 some.join(", ")
+            );
+        }
+        let seen = |name: &&String| {
+            self.functions.contains(*name)
+                || missing.contains(name)
+                || self.wrong.contains_key(*name)
+        };
+        let unseen: Vec<&str> = (self.asked.iter())
+            .filter(|name| !seen(name))
+            .map(String::as_str)
+            .collect();
+        if !unseen.is_empty() {
+            println!(
+                "  not compared, for want of a value or of time: {} functions, such as {}",
+                unseen.len(),
+                unseen[..unseen.len().min(40)].join(", ")
             );
         }
         let wrong: Vec<&str> = self.wrong.values().map(String::as_str).collect();
