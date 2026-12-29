@@ -54,8 +54,7 @@ async func main(args: List<string>) -> int needs { cli, socket, clock } {
 }
 "#;
 
-const SAID: &str =
-    "hello\ngrüße 🌱\n1 2 255\none ä three\npong\n1\n0b true\nhello\ntrue\n2\n";
+const SAID: &str = "hello\ngrüße 🌱\n1 2 255\none ä three\npong\n1\n0b true\nhello\ntrue\n2\n";
 
 /// Starts the program and gives it a line.
 fn run(mut command: Command, line: &str) -> Ran {

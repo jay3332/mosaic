@@ -790,7 +790,7 @@ A socket is an instance of a service, so there is no object that can be lost, an
 
 **Tests.** `let server = TestSocket()`, then `server.arrive("…")`, `server.sent_texts`, `server.drop()`, `server.accept()`, `server.close(1000, "")`, `server.refuse(403)`. Such an instance is made before the `with` of a `render`, so it can't get the `TestClock` from there. Therefore `accept` is also the moment when the network is back, which connects at once (rule 1), and tests of programs need no clock. The pauses of `Socket` itself go by the `TestClock` and `TestRandom`.
 
-**Targets.** *Web*: `WebSocket`, ~0.7 kB with brotli. *Native*: RFC 6455 over the TLS that HTTP uses, in `mosaic_socket`, without compression. Windows and Apple's systems have functions of their own for it.
+**Targets.** *Web*: `WebSocket`. A small page with a socket has 1.9 kB more with brotli than the same page with one request of `http`, and 3.7 kB more than one that waits for nothing, because tasks, the clock and chance come with it. *Native*: RFC 6455 over the TLS that HTTP uses, in `mosaic_socket`, without compression. Windows and Apple's systems have functions of their own for it.
 
 ## 12 Millions of rows
 

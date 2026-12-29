@@ -313,7 +313,15 @@ fn structs_are_the_same_in_c() {
         code
     );
     same!(out, abi::HttpResult, "mos_http_result", tag, value = "as");
-    same!(out, abi::SocketNews, "mos_socket_news", what, code, text, data);
+    same!(
+        out,
+        abi::SocketNews,
+        "mos_socket_news",
+        what,
+        code,
+        text,
+        data
+    );
     same!(out, abi::FileError, "mos_file_error", tag, failed);
     same!(
         out,
