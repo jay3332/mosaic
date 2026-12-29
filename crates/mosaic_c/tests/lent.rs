@@ -200,7 +200,7 @@ impl Body<'_> {
                 self.line(&format!("sum += {name}.count"));
                 self.lists.push(name);
             }
-            6 | 7 | 8 => {
+            6..=8 => {
                 if let Some(call) = self.call() {
                     if call.starts_with(&format!("read{}(", self.own.unwrap_or(99))) {
                         self.line(&format!("if n > 0 {{ sum += {call} }}"));
