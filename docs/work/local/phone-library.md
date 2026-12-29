@@ -1,7 +1,7 @@
 # Libraries for phones
 
 Status: working
-Updated: 2026-12-29 21:55 UTC
+Updated: 2026-12-29 22:07 UTC
 Paths: crates/mosaic_c/src/views/java.rs, crates/mosaic_c/runtime/include/mosaic/java.h, crates/mosaic_bundle/{android/java/mosaic/library,ios,src/android/library.rs,src/macos/library.rs}, crates/mosaic_tools/src/build/library.rs, crates/mosaic_rt/src/services/android.rs, docs/guide/{into-android,into-swiftui}.md, crates/mosaic_cli/tests/examples/embedded.py
 
 On `local/phone-library`, from `local/joined`. Item 3 of the list in [embed.md](embed.md): `mosaic build --lib` for Android and iOS.
@@ -25,9 +25,14 @@ On `local/phone-library`, from `local/joined`. Item 3 of the list in [embed.md](
 
 **Not tested: anything on a real Android, or with Gradle.** The job `embedded` (`gh workflow run build.yml --ref local/phone-library -f only=embedded`) builds the program of the guide with Gradle and R8, and uses it in an emulator.
 
+### Everything
+
+After `local/joined` came in: `cargo check --workspace --tests`, the tests of `mosaic_c/tests/library.rs`, those for libraries in `mosaic_bundle` and `libraries_need_something_to_give`, and the `.aar` of the guide built once more. Of the ignored tests, `a_program_in_java` and `makes_libraries` pass. `a_program_in_c` passed with the shared library. Its second half, with the static one, needs AddressSanitizer, which wants more address space than was allowed. `only_the_header_is_seen` passed up to its step in C++, for want of `clang++`, and that step worked by hand with `g++`.
+
 ### iOS
 
 - `mosaic_bundle`: what is in an `.xcframework`, its list and its module map.
+- `makes_libraries` (ignored, for Linux): the static and the shared library that the same code makes, in a program in C.
 
 **Nothing here has compiled the Swift, or built the library for iOS.** `MosaicView.swift`, the class of the guide and `embedded/uikit/Shop.swift` were only read by a parser, which knows the grammar and no types. The runtime for `aarch64-apple-ios` was only checked with `cargo check`. Expect mistakes in the first run of the same job, `embedded`, on a Mac: it compiles all of it for devices and for the simulator, uses the program there through what VoiceOver finds, and leaves a picture. It doesn't try touches, the keyboard, input methods, a trackpad or VoiceOver itself, and no job opens the `.xcframework` in Xcode.
 
