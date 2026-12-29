@@ -101,7 +101,9 @@ component SpeakerCircle {
       max_width: 440px,
       max_height: 440px,
     )
-    Column(align: .center, max_width: 260px, pad_x: space.xxl, text_align: .center) {
+    // A long word of the name needs more than that where the text is large
+    let words = max(font.title.longest_word(name) + space.xxl * 2, 260px)
+    Column(align: .center, max_width: words, pad_x: space.xxl, text_align: .center) {
       Text(name, font: font.title, overflow: .ellipsis, max_lines: 2, live: .polite)
       Text("is speaking")
       Box(pad_top: space.md) { Icon(.mic, size: 32px) }

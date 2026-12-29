@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Random programs, and what the specification's model says that they do: `python3 order.py [number] [seed] [size]` writes them to standard output. order.json is what it
-writes without arguments; with a size of 20000 the programs are larger.
+writes without arguments; with a size of 20000 the programs are larger. It writes one after the other, so look whether the last line ends in `]]`
+before you keep the file: on a slow computer, a hundred take a quarter of an hour.
 
 A program is a list of components, of which one can use those behind it. Everything in it is a number. `order.page.js` runs the same programs on the runtime, and
 compares every effect: what is made, removed, watched, mounted, awaited, dropped, and which values are seen on the way.

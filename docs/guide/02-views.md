@@ -104,11 +104,12 @@ You could make a button out of a `Box` and a text. But then you also have to thi
 | A title | `Heading("Books")` |
 | A small label | `Badge("New")` |
 | Something to press | `Button`, `IconButton`, `Link` |
-| Something to fill in | `TextField`, `NumberField`, `Checkbox`, `Switch`, `Select`, `ChipField` for several, `DateField`, `DateRangeField`, `ColorField` |
+| Something to fill in | `TextField`, `NumberField`, `AmountField` for prices and weights, `CodeField` for a code from a message, `Checkbox`, `Switch`, `Select`, `ChipField` for several, `DateField`, `DateRangeField`, `ColorField` |
 | A frame around things that belong together | `Card` |
 | A note that stands out | `Callout("Only two left")` |
 | A text in Markdown, such as the answer in a chat | `Markdown(answer)`, after `import std.markdown.{Markdown}` at the top of the file |
 | A list, a table, folders | `RowList`, `RowGroup`, `Table`, `Tree` |
+| A list that a finger pulls down to get what is new | `PullToRefresh` |
 | Cards or pictures to go through sideways | `Carousel` |
 | Something in front of everything | `Dialog`, `Sheet`, `Menu`, `Popover`, `Tooltip` |
 | A question before unsaved work is lost | `UnsavedChanges` |

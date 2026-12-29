@@ -1,0 +1,18 @@
+// A default that isn't written as `none`, but is `none`: the field is `null` in JSON, whatever the optimizer finds out.
+struct Harbor {
+  name: string
+  open: bool? = [true, true].get(9)
+}
+
+func same<T>(x: T) -> T = x
+
+func main() {
+  print(json.encode(Harbor("a")))
+  print(json.encode(same(Harbor("b"))))
+  print(json.encode(Harbor("c", open: true)))
+}
+
+// prints "{\"name\":\"a\",\"open\":null}"
+// prints "{\"name\":\"b\",\"open\":null}"
+// prints "{\"name\":\"c\",\"open\":true}"
+// ends

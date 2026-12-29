@@ -26,3 +26,55 @@ func sum(from: Digit) -> int {
   return sum
 }
 test "0" { expect sum(9) == 174 && is_far(7) && !is_far(3) }
+
+=== - a call of a function that only reads a state with functions in it
+struct Tab { name: string, act: () -> void }
+type Small = int where self < 10
+component App {
+  state tabs: List<Tab> = []
+  state left: int = 5
+  func size() -> int = tabs.count
+  func work() -> Small {
+    if left >= 10 || size() > 3 { return 1 }
+    return left
+  }
+  mount { let _ = work() }
+  Text("$left")
+}
+test "0" { let _ = render App() }
+
+=== - a loop that looks at a value with functions in it
+struct Tab { name: string, act: () -> void }
+type Small = int where self < 10
+func take(it: Small) -> int = it
+component App {
+  state left: int = 5
+  func work(tabs: List<Tab>) -> int {
+    var sum = 0
+    if left < 10 {
+      for i in 0..<3 { if i < tabs.count { sum += take(left) } }
+    }
+    return sum
+  }
+  mount { let _ = work([]) }
+  Text("$left")
+}
+test "0" { let _ = render App() }
+
+=== - a value of a service after an assignment to a state of the component
+type Small = int where self < 10
+service store {
+  state left: int = 5
+}
+component App {
+  consume store
+  state kept: int = 1
+  func work() -> Small {
+    if store.left >= 10 { return 1 }
+    kept = 2
+    return store.left
+  }
+  mount { let _ = work() }
+  Text("$kept")
+}
+test "0" { let _ = render App() }

@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-29 06:45 UTC
+Updated: 2026-12-29 16:55 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -44,8 +44,16 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
   - `local/microcontroller`: `counter` and `settings` run on an emulated Cortex-M, from the C that the compiler writes. The answer is *go on*. Nobody has begun step 2 of [reach.md](../../design/reach.md), section 4; it is reserved here.
   - **The types of `mosaic.h` that stand for types of the library are `MOS_ALIASES` now.** Without that, GCC 15 for ARM left out the store of an `Extent`. New types there that generated code reads through a cast need it too.
   - **Pages kept the `defer`s of a function that a `mount` calls until the component went away**, in finished pages only, when the optimizer had put the function there. Corpus: `mount_function_defers.mos`.
-  - The finger of tests on pages scrolls, taps and begins to pull as in a browser, and the DOM for Node knows `scrollIntoView`. 2,400 random programs with lists that are pulled find nothing about it any more.
-- **Begun here** (06:45 UTC): `local/kernel-pieces`, the rest of step 14 of `cores.md`: kernels with `over` in a native work use all processors that are free. `mosaic_c/src/code/kernel.rs` and `runtime/src/work.c`.
+  - The finger of tests on pages scrolls, taps and begins to pull as in a browser, and the DOM for Node knows `scrollIntoView`. In 3,900 random programs, of which some have a list that is pulled, nothing differs there any more.
+- **`local/kernel-pieces` is in here** (16:42 UTC): kernels with `over` in a native work use all processors that are free.
+- **For the ninth machine** (16:42 UTC), from *Whole* 52466186403:
+  - The case *carrying, views that are carried and nobody takes* of `mosaic_check --test golden` fails: with the whole library, the notes of `carry.nowhere` and `drop.nothing` also name `Line` and `Branch`, which are types of the library's own tests or views. `check` and `diagnose` differ there. It is yours, and nothing was changed here.
+  - A field whose default is `none` but isn't written as `none` became `null` or was left out in JSON, depending on the optimizer. Repaired in `mono.rs`: how it was written counts, as chapter 4 says. Corpus: `json_default_found_none.mos`.
+  - `mount_function_defers.mos` in the corpus lacked its last lines, which is repaired.
+- **Begun here** (16:47 UTC, 29 December), so please don't:
+  - `local/socket`: step 9 of `cores.md`, the service `socket`, `Socket` and `TestSocket`. It takes `MOS_INTERFACE` 35, after your 33 and 34. It gets files of its own in every runtime and doesn't touch `http`.
+  - `local/device`: step 2 for microcontrollers, a target `device` that can be seen on a computer.
+  - `local/view-calls` (16:55 UTC): your two findings about the native library, input during a call and `mosaic_blur`. The folder `size/` is gone; thank you.
 - `run.mjs` in *Try*: the login here may not change workflows either, so that is for the owner. Until then I run it here after changes of the runtime.
 
 `local/after-pass`, `carry`, `view-names`, `focus-rules`, `cli-show`, `service-generics`, `prelude-switch`, `profile`, `embed`, `controls`, `layout-rules`, `search`, `game` and `input-kinds` are yours, and nobody here begins them. If one of ours is in your way, or you have begun something of it already, write it in `both.md`: it is read here before each new task.

@@ -5,6 +5,7 @@ mod z3;
 
 use mosaic_ir::types::IntTy;
 
+use super::term::LONG;
 use super::*;
 
 const INT: Kind = Kind::Int(IntTy::I32);
@@ -198,6 +199,82 @@ fn lengths_and_indexes() {
     let last = at.terms.compare(Compare::Lt, next, count);
     assert!(!follows(&mut at.terms, &at.facts, last));
     assert_eq!(at.terms.show(fits), "i + 1 <= items.count");
+}
+
+#[test]
+fn counts_follow_from_how_a_list_is_made() {
+    let mut at = Place::new();
+    let (list, n) = (at.name("items", Kind::Other), at.name("n", INT));
+    let own = at.terms.count(list);
+    at.assume(own, Compare::Eq, 4);
+    let mut of = |name: &str, operands: &[Term]| {
+        let made = at.terms.unknown(name, operands, Kind::Other, None);
+        at.terms.count(made)
+    };
+    let both = of("List.concat", &[list, list]);
+    let some = of("List.take", &[list, n]);
+    let rest = of("List.drop", &[list, n]);
+    let pairs = of("List.zip", &[list, list]);
+    let numbers = of("[..]", &[n, n]);
+    assert!(at.follows(both, Compare::Eq, 8));
+    assert!(at.follows(some, Compare::Le, 4));
+    assert!(!at.follows(some, Compare::Ge, 1));
+    assert!(at.follows(pairs, Compare::Eq, 4));
+    assert!(at.follows(numbers, Compare::Eq, 1));
+    let sum = at.terms.plus(some, rest, LONG);
+    assert!(at.follows(sum, Compare::Eq, 4));
+    at.assume(n, Compare::Eq, 3);
+    assert!(at.follows(some, Compare::Eq, 3));
+    assert!(at.follows(rest, Compare::Eq, 1));
+}
+
+/// Each list has the one before it twice, so the last one has too many items for any number, and too many ways to it to go them all.
+#[test]
+fn counts_of_lists_that_double() {
+    let mut at = Place::new();
+    let mut list = at.name("items", Kind::Other);
+    for _ in 0..100 {
+        let operands = [list, list];
+        list = at
+            .terms
+            .unknown("List.concat", &operands, Kind::Other, None);
+    }
+    let count = at.terms.count(list);
+    assert!(!at.follows(count, Compare::Ge, 0));
+}
+
+#[test]
+fn a_list_that_changes_keeps_what_is_known_about_its_count() {
+    let mut at = Place::new();
+    let list = at.name("items", Kind::Other);
+    let part = at.terms.part(list).unwrap();
+    let count = at.terms.count(list);
+    let grow = |at: &mut Place, more: i128| {
+        let (terms, facts) = (&mut at.terms, &mut at.facts);
+        let grown = facts.resize(terms, list, &part, more != 0, |terms, count| {
+            Some(terms.count_and(count, more))
+        });
+        if let Some(grown) = grown {
+            facts.assume_count(terms, grown);
+        }
+    };
+    // Nothing is known, and an item that changes says nothing new.
+    grow(&mut at, 0);
+    assert!(at.facts.is_empty());
+    grow(&mut at, 1);
+    assert!(at.follows(count, Compare::Ge, 1));
+    assert!(!at.follows(count, Compare::Ge, 2));
+    at.assume(count, Compare::Le, 5);
+    for _ in 0..50 {
+        grow(&mut at, 1);
+    }
+    assert!(at.follows(count, Compare::Ge, 51));
+    at.facts.forget(&at.terms, &part);
+    at.assume(count, Compare::Ge, 2);
+    grow(&mut at, 0);
+    grow(&mut at, -1);
+    assert!(at.follows(count, Compare::Ge, 1));
+    assert!(!at.follows(count, Compare::Ge, 2));
 }
 
 #[test]

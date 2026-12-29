@@ -119,14 +119,16 @@ export func buttons() -> List<Words> = ["Save", "Cancel"]
 import std.locale.{Words}
 
 export func weight(kilos: float) -> Words = "$kilos kg"
-# file: languages/en.toml
+# file: languages/de.toml
+"$kilos kg" = "$kilos kg"
 "#,
         r#"
 # file: main.mos
 import std.locale.{Words}
 
 export func weight(kilos: float) -> Words = "${kilos.text()} kg"
-# file: languages/en.toml
+# file: languages/de.toml
+"${kilos.text()} kg" = "${kilos.text()} kg"
 "#,
     ),
     warning(
@@ -138,20 +140,22 @@ export func weight(kilos: float) -> Words = "${kilos.text()} kg"
 import std.locale.{Words}
 
 export func question(name: string) -> Words = "Delete " + name + "?"
-# file: languages/en.toml
+# file: languages/de.toml
+"Delete " = "Lösche "
 "#,
         r#"
 # file: main.mos
 import std.locale.{Words}
 
 export func question(name: string) -> Words = "Delete $name?"
-# file: languages/en.toml
+# file: languages/de.toml
+"Delete $name?" = "$name löschen?"
 "#,
     ),
     warning(
         "language.plain",
         "A text is shown, but isn't translated",
-        "Texts are translated where a `Words` is expected, as in `Text(\"Save\")`. This one becomes a `string` on its way to the screen, and nobody would notice that it stays as it is. The message names the property, field, variable or function that it goes through, and that one should be a `Words`. A `Words` is a text like every other and can be used wherever a `string` can. If the text is right in every language, like a name or a trademark, say so with `raw \"Mosaic\"`.",
+        "Texts are translated where a `Words` is expected, as in `Text(\"Save\")`. This one becomes a `string` on its way to the screen, and nobody would notice that it stays as it is. The message names the property, field, variable or function that it goes through, and that one should be a `Words`. A `Words` is a text like every other and can be used wherever a `string` can. If the text is right in every language, like a name or a trademark, say so with `raw \"Mosaic\"`. Nothing is said while the program has only one language, also if its own has a file for forms such as `$count files`.",
         r#"
 # file: main.mos
 import std.ui.{Heading}
@@ -161,7 +165,7 @@ component Card {
   Heading(title)
 }
 export component Page { Card(title: "Photos") }
-# file: languages/en.toml
+# file: languages/de.toml
 "#,
         r#"
 # file: main.mos
@@ -173,7 +177,8 @@ component Card {
   Heading(title)
 }
 export component Page { Card(title: "Photos") }
-# file: languages/en.toml
+# file: languages/de.toml
+"Photos" = "Fotos"
 "#,
     ),
     error(

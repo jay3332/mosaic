@@ -79,7 +79,7 @@ extend Box { func g() { add(&self.xs, 1) } }
 >>   note: go through the positions instead: `for i in 0..<many.count { many[i] }`
 >> lambda.captured 16:28 `many[0][0]`: a lambda has its own copy of `many`, so it can't change it
 >>   14:7 `many`: the variable is outside of the lambda
->>   note: a `state` can be changed from a lambda, or the lambda can give back the new value
+>>   note: the lambda can give back the new value, or a function outside can change it, with a parameter `mutating many: …` and `&many` in the call
 >> lend.place 20:30 `self.xs`: this changes `self`, and only a `mutating func` can do that
 >>   fix (likely): make `g` mutating: 20:14 `` -> `mutating `
 

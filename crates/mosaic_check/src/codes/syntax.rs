@@ -303,7 +303,7 @@ component Save {
     error(
         "syntax.interpolation",
         "The `$` isn't followed by a value",
-        "In a string, `$name` puts in the value of a name, and `${a + b}` that of any expression. A plain dollar sign is written `\\$`. Braces without a `$` are only text, which gets a warning if they hold a name that is known.",
+        "In a string, `$name` puts in the value of a name, and `${a + b}` that of any expression. A plain dollar sign is written `\\$`. Braces without a `$` are only text, which gets a warning if they hold a name that is known. `$name` ends with the name: `\"$price.text()\"` is the price and then `.text()`, so a member needs braces, as in `${price.text()}`. Where the text is meant, `${price}.text()` says so.",
         r#"
 func price(euros: int) -> string = "$euros € or ${} \$"
 "#,
@@ -325,7 +325,7 @@ func change(own: ((int) -> int)?) -> (int) -> int = own ?? (n => n + 1)
     error(
         "syntax.local_function",
         "Functions aren't declared inside of functions",
-        "A `func` stands in a module, a type, a component or a service. Inside of a function, a lambda with a name does the same.",
+        "A `func` stands in a module, a type, a component or a service. Inside of a function, a lambda with a name does the same, as long as it only reads what is around it. To change a variable of the function, declare the other one outside: with a parameter `mutating rows: List<string>` and `&rows` in the call, or as a `mutating func` of a struct that keeps everything that changes.",
         r#"
 func shout(names: List<string>) -> List<string> {
   func loud(name: string) -> string = name.upper()

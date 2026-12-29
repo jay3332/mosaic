@@ -35,7 +35,10 @@ fn every_template_is_right() {
             let inside = inside.to_string_lossy().replace('\\', "/");
             assert!(!purpose(&inside).is_empty(), "{inside}");
         }
-        assert_eq!(workspace.files().count() + 1, created.files.len());
+        assert_eq!(workspace.files().count() + 2, created.files.len());
+        for file in &created.files {
+            assert!(!purpose(file).is_empty(), "{file}");
+        }
         let text = created.text(Style::default());
         let next = match *name {
             "library" => "mosaic check --watch",

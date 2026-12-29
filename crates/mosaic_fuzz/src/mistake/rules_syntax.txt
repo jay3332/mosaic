@@ -58,6 +58,9 @@ let alpha = "a ${‹1¦›}"
 === syntax.interpolation warning
 const price = 3
 const seventeen = "a ‹$price¦{price}›"
+=== syntax.interpolation warning
+const price = 3
+const seventeen = "a ‹${price.pow(2)}¦$price.pow(2)›"
 === syntax.color
 const seventeen = ‹#ffffff¦#fff›
 === syntax.color

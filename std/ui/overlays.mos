@@ -835,12 +835,12 @@ component Panel {
         }
       }
     }
-    // Its picture ends where the content does.
+    // Its picture ends where the content does, but its focus ring stays inside, also where large text makes it large.
     if has_cross {
       Box(
         align_self: .top_end,
         pad_top: space.xl + (font.heading.line - control.height) / 2,
-        pad_end: space.xl - (control.height - 18px) / 2,
+        pad_end: max(space.xl - (control.height - 18px) / 2, space.xs),
       ) {
         IconButton(
           icon: .x,

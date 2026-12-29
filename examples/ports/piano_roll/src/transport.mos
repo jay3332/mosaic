@@ -128,7 +128,7 @@ func bpm_text(bpm: float) -> string {
 }
 
 /// From 1 to 512. Anything that isn't a number changes nothing.
-func read_bpm(text: string) -> float? = float.parse(text.trim()).map(v => v.clamp(1.0, 512.0))
+func read_bpm(text: string) -> float? = Locale.current().number(text).map(v => v.clamp(1.0, 512.0))
 
 /// Nothing is heard, so one can read what would be played.
 component OutputLine {
@@ -162,7 +162,7 @@ test "the tempo in the field" {
 
 test "reading a tempo" {
   expect read_bpm(" 140 ") == 140.0
-  expect read_bpm("99.5") == 99.5
+  expect read_bpm("99.5") == 99.5 && read_bpm("99,5") == 99.5
   expect read_bpm("0") == 1.0
   expect read_bpm("5000") == 512.0
   expect read_bpm("fast") == none

@@ -272,7 +272,7 @@ They are also faster to begin with: `new Intl.DateTimeFormat` takes 43 µs in No
 
 ## 8 What the checker finds
 
-Nothing of this appears in a program without a folder `languages` and without `language =`.
+Nothing of this appears in a program without a folder `languages` and without `language =`. As long as there is no file for a second language, `language.plain` and `language.pieces` say nothing, and `language.number` only in a program that isn't English: somebody who gives one text of an English program its forms in `en.toml` translates nothing yet.
 
 | Code | | Finds |
 | --- | --- | --- |

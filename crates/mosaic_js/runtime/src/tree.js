@@ -147,6 +147,18 @@ export const memo = (o, bits, f) => {
     return m._v;
   };
 };
+/**
+ * A `let` in views that nobody may need, and that could stop the program: gives a function for its value, which runs `f` when somebody asks for the first time,
+ * and again after it was called with `true`.
+ */
+export const whenAsked = f => {
+  let v, ok = false;
+  return isOld => {
+    if (isOld) ok = false;
+    else if (!ok) v = f(), ok = true;
+    return v;
+  };
+};
 /** Properties of an instance were set by its parent, which is being updated. */
 export const changed = (o, bits) => {
   if (bits) {

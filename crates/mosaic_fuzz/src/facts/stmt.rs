@@ -3,8 +3,8 @@
 use super::Ways;
 use super::expr::{Gives, Route};
 use super::known::{Doubt, Facts, Known, joined};
-use super::places::{Base, Home, Kind, Place, Refined, SAFE, Var};
-use super::write::{Focus, Writer};
+use super::places::{Base, DEPOT, Home, Kind, Place, Refined, SAFE, Var};
+use super::write::{Focus, Layout, Writer};
 
 /// How a block was left: whether its end is never reached, and what is known there.
 type End = (bool, Facts);
@@ -59,7 +59,7 @@ impl Writer {
             self.here.route != Some(Route::Direct) && self.here.may_change != Some(None);
         let runs = u32::from(self.home == Home::State && is_foreseen);
         let blocks = u32::from(self.indent < self.top + 3);
-        let has_floats = self.types.iter().any(|ty| ty.base == Base::Float);
+        let has_floats = self.types.iter().any(|ty| ty.base.can_be_none());
         match self.rng.weighted([
             asks,
             guards * leaves,
@@ -84,10 +84,13 @@ impl Writer {
             3 => self.assign_good(),
             4 => self.name_value(),
             5 => {
+                let all: Vec<usize> = (0..self.vars.len()).collect();
+                let before = self.changes_in(&all);
                 let condition = self.condition(2);
+                let is_pure = before == self.changes_in(&all);
                 let name = self.fresh("ok");
                 self.line(&format!("let {name} = {}", condition.text));
-                self.named(name, condition);
+                self.named(name, condition, is_pure);
             }
             6 => {
                 let text = self.int(3);
@@ -181,14 +184,17 @@ impl Writer {
         false
     }
 
-    /// A state got a value that isn't one of the variables, which ends what is known about computed values.
+    /// A state got a value that isn't one of the variables, which ends what is known about computed values. The checker takes what a service
+    /// has for one of them.
     fn kept_changed(&mut self) {
         if self.home != Home::State {
             return;
         }
         self.calls += 1;
         for (known, focus) in self.facts.iter_mut().zip(&self.foci) {
-            if focus.place.is_computed && matches!(known, Known::Yes { .. }) {
+            let is_told = |var: &usize| self.vars[*var].name.starts_with(DEPOT);
+            let is_computed = focus.place.is_computed || focus.place.vars.iter().any(is_told);
+            if is_computed && matches!(known, Known::Yes { .. }) {
                 *known = Known::Perhaps(Doubt::default());
             }
         }
@@ -196,7 +202,9 @@ impl Writer {
 
     /// A variable with a part whose own refinement type takes all values of this one, and that part.
     fn taker(&self, ty: usize) -> Option<(usize, String)> {
-        let is_safe = |var: &usize| self.vars[*var].kind == Kind::Safe && self.is_changeable(*var);
+        let is_safe = |var: &usize| {
+            self.vars[*var].kind == Kind::Safe && self.is_changeable(*var) && !self.is_told(*var)
+        };
         let var = (0..self.vars.len()).find(is_safe)?;
         let ty = self.types[ty];
         let takes = |part: &&(&str, Base, [i64; 2])| {
@@ -209,7 +217,7 @@ impl Writer {
 
     /// Brings any value between the ends of a type.
     fn clamped(&mut self) {
-        let is_float = |ty: &usize| self.types[*ty].base == Base::Float;
+        let is_float = |ty: &usize| self.types[*ty].base.can_be_none();
         let floats: Vec<usize> = (0..self.types.len()).filter(is_float).collect();
         let ty = if floats.is_empty() || self.rng.chance(30) {
             self.rng.below(self.types.len())
@@ -217,18 +225,17 @@ impl Writer {
             *self.rng.pick(&floats)
         };
         let (name, refined) = (self.type_name(ty), self.types[ty]);
-        // Nothing divided by nothing is a float that isn't a number. Only an upper end brings it into the type.
-        let is_none = refined.base == Base::Float && self.rng.chance(50);
+        // Nothing divided by nothing is a float that isn't a number, and so is what is made of it. Only an upper end brings it into the type.
+        let is_none = refined.base.can_be_none() && self.rng.chance(50);
         let is_open = is_none && (refined.last.is_none() || refined.is_in_two);
         let value = match refined.base {
             Base::Int => self.int(1),
-            Base::Float if is_none => "real(0) / real(0)".to_string(),
-            Base::Float => format!("real({})", self.number()),
-            Base::Char => format!("letter({})", self.number()),
-            Base::List | Base::Stock => refined.certain(),
+            base if is_none => base.none().to_string(),
+            base if !base.is_matched() => refined.certain(),
+            base => base.made_of(&self.number()),
         };
         let text = match refined.base {
-            Base::List | Base::Stock => value,
+            base if !base.is_matched() => value,
             _ if refined.is_in_two => format!("{name}.clamp({name}Wide.clamp({value}))"),
             _ => format!("{name}.clamp({value})"),
         };
@@ -305,7 +312,7 @@ impl Writer {
         if is_state && self.here.route != Some(Route::Direct) && self.rng.chance(15) {
             return self.change_by_value(var);
         }
-        if self.is_hiding() || self.rng.chance(30) {
+        if self.is_hiding() || self.is_told(var) || self.rng.chance(30) {
             let gives = *self.rng.pick(&Gives::ALL);
             let text = self.change(gives).unwrap_or_else(|| self.number());
             return self.line(&format!("let _ = {text}"));
@@ -330,9 +337,8 @@ impl Writer {
     /// A function value changes a state, and is called by a name that the same block or loop declares. The checker collects what a loop
     /// changes before it knows such a name.
     fn change_by_value(&mut self, var: usize) {
-        let Var { name, kind, .. } = self.vars[var].clone();
-        let (act, value) = (self.fresh("act"), self.spoil(kind));
-        let lambda = format!("() => {{ {name} = {value} }}");
+        let (act, set) = (self.fresh("act"), self.spoiling(var));
+        let lambda = format!("() => {{ {set} }}");
         let mut ways = Ways::NONE;
         if self.rng.chance(50) {
             self.line(&format!("let {act}: () -> void = {lambda}"));
@@ -354,7 +360,8 @@ impl Writer {
     fn assign_good(&mut self) {
         let foci = (0..self.foci.len()).filter(|focus| {
             let place = &self.foci[*focus].place;
-            place.is_target && place.vars.iter().all(|var| self.is_changeable(*var))
+            let can_set = |var: &usize| self.is_changeable(*var) && !self.is_told(*var);
+            place.is_target && place.vars.iter().all(can_set)
         });
         let foci: Vec<usize> = foci.collect();
         if foci.is_empty() || self.is_hiding() {
@@ -393,7 +400,7 @@ impl Writer {
                 own_index: true,
                 ..Ways::NONE
             }));
-        } else if matches!(ty.base, Base::List | Base::Stock) {
+        } else if ty.base.is_counted() || ty.base == Base::Stock {
             // Nothing says how many values a list has, or what is in the fields of a struct.
             self.fails(focus);
         } else {
@@ -407,7 +414,9 @@ impl Writer {
         let is_state = may.is_some_and(|var| self.vars[var].home == Home::State);
         let route = match self.here.route {
             Some(route) => route,
-            None if is_state && self.rng.chance(70) => self.hidden_route(),
+            None if is_state && (self.layout != Layout::Own || self.rng.chance(70)) => {
+                self.hidden_route()
+            }
             None => Route::Direct,
         };
         // The ends of a `for` are evaluated once, before its body.
@@ -431,6 +440,7 @@ impl Writer {
             self.apart(|w| w.effect(var, ways));
         }
         let mut after = self.facts.clone();
+        self.begins();
         match rounds {
             Some((head, foci)) => {
                 self.line(&head);
@@ -438,6 +448,8 @@ impl Writer {
                     self.foci.push(focus);
                     self.facts.push(known);
                 }
+                // What the head says counts as something from before.
+                self.begins();
             }
             None => {
                 let count = self.fresh("round");
@@ -576,7 +588,7 @@ impl Writer {
     fn matched(&mut self) -> bool {
         let foci = (0..self.foci.len()).filter(|focus| {
             let ty = self.types[self.foci[*focus].ty];
-            ty.range().is_some() && !matches!(ty.base, Base::List | Base::Stock)
+            ty.range().is_some() && ty.base.is_matched()
         });
         let foci: Vec<usize> = foci.collect();
         if foci.is_empty() {
@@ -722,6 +734,7 @@ impl Writer {
         self.here.is_async = false;
         let route = match here.route {
             Some(route) => route,
+            None if self.layout != Layout::Own => self.hidden_route(),
             None if self.home == Home::State && self.rng.chance(70) => self.hidden_route(),
             None => Route::Direct,
         };

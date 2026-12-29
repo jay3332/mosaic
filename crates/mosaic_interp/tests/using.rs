@@ -5,6 +5,7 @@ mod common;
 
 use std::rc::Rc;
 
+use mosaic_base::Span;
 use mosaic_interp::Runtime;
 use mosaic_interp::platform::Memory;
 
@@ -205,4 +206,59 @@ fn services_that_a_program_uses() {
     let names = ["storage", "clipboard", "system", "log", "window"];
     let printed = "load: nothing\nstore: nothing\nload: value\nforget: value\nload: nothing\ncopy: copied\nnoted by web\nlog: copied\nwait: copied";
     check(&format!("{}\n{SERVICES}", services(&names)), printed);
+}
+
+/// A library does only what it is told, so what is wrong is at one of these places.
+#[test]
+fn a_stop_knows_who_called() {
+    let source = r#"
+func half(n: int) -> int = 10 / n
+func deep(n: int) -> int = if n == 0 { half(0) } else { deep(n - 1) }
+component Half {
+  property by: int
+  Text("${half(by)}")
+}
+component App {
+  state n = 1
+  Column {
+    Half(by: n)
+    Button(on click => n = 0) { "Less" }
+  }
+}
+
+test "a call" {
+  print("${deep(9)}")
+}
+test "a component" {
+  let view = render App()
+  view.find(.button).click()
+}
+"#;
+    let program = Rc::new(common::lower(source));
+    let stop = |test: usize| {
+        let platform = Box::new(Memory::default());
+        let mut runtime = Runtime::new(program.clone(), platform, common::options());
+        runtime.run_test(test).unwrap_err()
+    };
+    let text = |span: Span| &source[span.start as usize..span.end as usize];
+    let trap = stop(0);
+    assert_eq!(trap.span().map(text), Some("10 / n"));
+    let callers: Vec<&str> = trap.callers().map(text).collect();
+    let (outermost, calls) = callers.split_last().unwrap();
+    assert_eq!(calls, ["half(0)", "deep(n - 1)", "deep(9)"]);
+    assert!(outermost.starts_with("test \"a call\""), "{outermost}");
+    // Whose place is asked for: the innermost one that counts.
+    let has = |part: &'static str| move |span: Span| text(span).contains(part);
+    let places = trap.places(has("deep")).unwrap();
+    assert_eq!(
+        (text(places.0), places.1.map(text)),
+        ("deep(n - 1)", Some("10 / n"))
+    );
+    assert_eq!(trap.places(|_| true), Some((trap.span().unwrap(), None)));
+    assert_eq!(trap.places(|_| false), Some((trap.span().unwrap(), None)));
+
+    let trap = stop(1);
+    let callers: Vec<&str> = trap.callers().map(text).collect();
+    // First the call, then the component that it happened in, by its name where it is used.
+    assert_eq!(callers, ["half(by)", "Half"]);
 }

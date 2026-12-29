@@ -182,6 +182,8 @@ struct Compiler<'p> {
     mount_defers: Vec<&'p Expr>,
     /// The items of the `forall`s around an `expect`.
     among: Vec<Among>,
+    /// Expressions that are worked out already, and where.
+    known: Vec<(&'p Expr, Register)>,
     above_locals: Size,
 }
 
@@ -236,6 +238,7 @@ impl<'p> Compiler<'p> {
             mount: false,
             mount_defers: Vec::new(),
             among: Vec::new(),
+            known: Vec::new(),
             above_locals: Size::default(),
         }
     }

@@ -33,10 +33,13 @@ fn new_packages_have_no_problems() {
     }
     let json = folder.run(&["new", "--json", "deep/inside"]).json(0);
     assert_eq!(json.at("name").and_then(Json::as_str), Some("inside"));
+    let ignored = folder.read("deep/inside/.gitignore");
+    assert_eq!(ignored, "/dist/\n/audit.json\n");
     // In the folder where one is.
-    let here = Folder::new(&[(".gitignore", "dist\n")]);
+    let here = Folder::new(&[(".gitignore", "notes\n")]);
     let text = here.run(&["new", "."]).ended(0);
     assert!(!text.contains("cd "), "{text}");
+    assert_eq!(here.read(".gitignore"), "notes\n");
     here.run(&["check"]).ended(0);
 }
 

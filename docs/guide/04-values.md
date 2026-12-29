@@ -217,6 +217,8 @@ export component App {
 | `day.ago(today)` | `yesterday`, `in 3 days` |
 | `names.listed()` | `Austen, Butler, and Morrison` |
 
+The other way round, `Locale.current().number("38.200,5")` reads what somebody typed as people write it in their language, and gives a `float?`. An `AmountField` does it by itself.
+
 Don't put these together from pieces, as in `"€${price}"`: the sign stands behind the number in half of Europe. `"$n"` and `day.iso` are right for files, addresses and other programs, which want the same text everywhere.
 
 ### One book, two books

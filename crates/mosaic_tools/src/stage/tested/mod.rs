@@ -20,8 +20,8 @@ use super::offstage::Offstage;
 use super::subject::{is_name, items};
 use super::{Play, Subject, Surroundings};
 use crate::answer::Failure;
-use crate::test;
 use crate::workspace::Workspace;
+use crate::{report, test};
 
 #[cfg(test)]
 mod tests;
@@ -204,12 +204,14 @@ pub(super) fn run(play: &Play, options: Options) -> Result<Session, Failure> {
 }
 
 /// Why a test has failed: what is wrong, and more about it.
-pub(super) fn why(trap: &Trap) -> (String, Option<String>) {
+pub(super) fn why(trap: &Trap, sources: &SourceMap) -> (String, Option<String>) {
     let mut more = Vec::new();
     if let Some([left, right]) = trap.sides() {
         let (left, right) = test::apart(left, right);
         more.push(format!("left: {left}, right: {right}"));
     }
+    let given = test::given(trap, sources).into_iter();
+    more.extend(given.map(|(what, value)| format!("{what}: {value}")));
     more.extend(trap.turn().map(|turn| format!("it ran because of {turn}")));
     let hint = (!more.is_empty()).then(|| more.join("; "));
     (format!("the test fails here: {}", test::what(trap)), hint)
@@ -224,8 +226,9 @@ pub(super) fn nothing(play: &Play, trap: Option<&Trap>, sources: &SourceMap) -> 
         let failure = Failure::usage(format!("the test `{name}` has nothing on the screen"));
         return failure.hint("It passes, but shows nothing, because it has no `render`.");
     };
-    let place = trap.span().filter(|span| *span != Default::default());
-    let place = place.map_or(String::new(), |span| {
+    let is_own = |span| report::is_of_program(sources, span);
+    let place = report::stop_place(sources, trap, is_own);
+    let place = place.map_or(String::new(), |(span, _)| {
         format!(" at {}", sources.locate(span))
     });
     let message = format!("the test `{name}` fails{place}: {}", test::what(trap));
@@ -233,7 +236,7 @@ pub(super) fn nothing(play: &Play, trap: Option<&Trap>, sources: &SourceMap) -> 
         exit: crate::Exit::Problem,
         ..Failure::usage(message)
     };
-    let failure = match why(trap).1 {
+    let failure = match why(trap, sources).1 {
         Some(more) => failure.hint(more),
         None => failure,
     };

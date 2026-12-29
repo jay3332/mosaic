@@ -21,7 +21,7 @@ mosaic new hello
 cd hello
 ```
 
-There are two files in it. `mosaic.toml` has the name of the program. `src/main.mos` is the program, and files with Mosaic in them always end in `.mos`.
+There are two files in it that you work with. `mosaic.toml` has the name of the program. `src/main.mos` is the program, and files with Mosaic in them always end in `.mos`.
 
 ## The smallest program
 

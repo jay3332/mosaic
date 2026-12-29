@@ -53,7 +53,11 @@ impl Count {
         for Ask { at, doubt, .. } in &written.asks {
             let ways = doubt.map_or("known".to_string(), |ways| ways.to_string());
             let [all, refused] = self.values.entry(ways).or_default();
-            let is_in = |span: &Range<usize>| span.start <= at.start && at.end <= span.end;
+            // Of `store.left`, the checker only marks `left`.
+            let is_in = |span: &Range<usize>| {
+                span.start <= at.start && at.end <= span.end
+                    || at.contains(&span.start) && at.end == span.end
+            };
             *all += 1;
             *refused += u64::from(judged.refused.iter().any(is_in));
         }

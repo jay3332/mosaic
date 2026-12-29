@@ -517,38 +517,6 @@ impl<'p> Gen<'p> {
         }
     }
 
-    /// Declares the variables that `let`s of a block have. They are set with the views, and functions read them as they are, also when something behind
-    /// them has changed since.
-    fn start_lets(&mut self, id: BlockId) {
-        let comp = self.current_comp();
-        let program = self.program;
-        for cell in &program.comps[comp].blocks[id].lets {
-            let of = &program.comps[comp].cells[*cell];
-            let CellKind::Let(code) = &of.kind else {
-                continue;
-            };
-            let bits = self.bits_of(code);
-            let var = self.changing_var(of.name.as_str());
-            // A function can read it after a collection that it came from has been changed in its place.
-            let want = if program.comps[comp].kept.contains(cell.index()) {
-                Want::Keep
-            } else {
-                Want::Read
-            };
-            let (mut stmts, value) = self.apart(|g| g.code(Some(comp), code, want));
-            self.body.cells.bind(*cell, var.into());
-            if bits == 0 {
-                self.frame().make.extend(stmts);
-                self.make(Stmt::constant(var, value));
-                continue;
-            }
-            self.make(Stmt::variable(var, None));
-            stmts.push(Stmt::expr(js::Expr::assign(var.into(), value)));
-            self.piece(bits, stmts);
-            self.frame().lets.push(*cell);
-        }
-    }
-
     /// A block as a function that makes it: `(b, …values) => { … }`. `params` are the names that it binds, with what makes them another value.
     pub(super) fn block_maker(&mut self, id: BlockId, bound: Bound) -> Maker {
         let comp = self.current_comp();

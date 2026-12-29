@@ -304,6 +304,47 @@ async func case19() needs { } {
   print("done")
 }
 
+// Kernels: with lanes, without, for lists of lists, and one that stops.
+kernel mix(a: uint8, b: uint8, t: int) -> uint8 {
+  reference = uint8.clamped((int(a) * (256 - t) + int(b) * t + 128) >> 8)
+  impl simd {
+    let from = a.to_int()
+    return from.shift_left(8).wrapping_add(b.to_int().wrapping_sub(from).wrapping_mul(t)).wrapping_add(.all(128)).shift_right(8).to_uint8_clamped()
+  }
+  verify sampled(1000)
+}
+kernel steps(n: int) -> int {
+  reference {
+    var (at, count) = (n + 1, 0)
+    while at != 1 { at = if at % 2 == 0 { at / 2 } else { 3 * at + 1 }; count += 1 }
+    return count
+  }
+}
+kernel share(n: int, of: int) -> int {
+  reference = 1000 / (n - of)
+}
+
+async func case20() needs { } {
+  let (a, b) = ((0..<100001).map(i => uint8.clamped(i % 256)), (0..<100001).map(i => uint8.clamped(i * 7 % 256)))
+  let out = await in_background(() => mix.over(mix.over(a, b, 77), b, 200))
+  let same = mix.over(mix.over(a, b, 77), b, 200)
+  print("${out.count} ${out == same} ${out.fold(0, (h, x) => (h * 31 + int(x)) % 1000003)}")
+  print("done")
+}
+
+async func case21() needs { } {
+  let all = (0..<3000).map(i => i)
+  let out = await in_background(() => (1..<6).map(k => steps.over(all.map(i => i * k)).fold(0, (h, x) => (h * 31 + x) % 1000003)))
+  print("${out.map(n => "$n").join(" ")} ${steps.over([]).count}")
+  print("done")
+}
+
+async func case22() needs { } {
+  let all = (0..<5000).map(i => i)
+  let out = await in_background(() => share.over(all, 4321))
+  print("${out.count} never")
+}
+
 export component Run0 { mount { await case0() } }
 export component Run1 { mount { await case1() } }
 export component Run2 { mount { await case2() } }
@@ -324,3 +365,6 @@ export component Run16 { mount { await case16() } }
 export component Run17 { mount { await case17() } }
 export component Run18 { mount { await case18() } }
 export component Run19 { mount { await case19() } }
+export component Run20 { mount { await case20() } }
+export component Run21 { mount { await case21() } }
+export component Run22 { mount { await case22() } }

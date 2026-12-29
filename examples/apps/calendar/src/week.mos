@@ -7,8 +7,6 @@ import std.time.{Date, Time}
 import std.ui.{Button, Tone}
 
 const hour = 48px
-/// Left of the days, for "12:00 PM".
-const gutter = 72px
 /// Nothing is drawn lower than this many minutes would be, so that a title fits.
 const least = 25
 
@@ -52,6 +50,11 @@ export component WeekView {
   state time = Time.at(clock.now(), offset: clock.utc_offset(clock.now()))
   state early = false
 
+  /// Seven days have little room on a phone.
+  computed is_narrow = window.width < 600px
+  /// Left of the days, for the hours, also where text is large.
+  computed widest = [10, 22].map(h => font.caption.numeric.measure(Time(h).text()).width).max()
+  computed gutter = max(72px, widest + space.sm + 1px)
   computed days = (0..<7).map(i => start.plus_days(i))
   /// Hours before 7 are folded away, unless something happens then.
   computed first: int = if early {
@@ -80,15 +83,19 @@ export component WeekView {
           when hovered { set background = color.hover },
           on click => choose(day),
         ) {
-          Text(day.weekday.text(.short), font: font.caption, color: color.text_muted)
+          Text(
+            day.weekday.text(if is_narrow { .narrow } else { .short }),
+            font: font.caption,
+            color: color.text_muted,
+          )
           Text(
             "${day.day}",
-            font: font.heading.numeric,
+            font: if is_narrow { font.small.numeric } else { font.heading.numeric },
             color: if day == today { color.on_accent } else { color.text },
             background: if day == today { color.accent } else { .clear },
             radius: radius.full,
-            width: 36px,
-            height: 36px,
+            min_width: if is_narrow { 32px } else { 36px },
+            min_height: if is_narrow { 32px } else { 36px },
             pad_y: space.xs,
             text_align: .center,
           )
@@ -209,6 +216,7 @@ component EventBox {
   property placed: Placed
   event open()
   computed event = placed.event
+  computed longest = font.caption.semibold.longest_word(event.title)
 
   Column(
     role: .button,
@@ -232,7 +240,8 @@ component EventBox {
           event.title,
           font: font.caption.semibold,
           overflow: .ellipsis,
-          max_lines: max(event.length / 20, 1),
+          // No word goes on in the next line.
+          max_lines: if longest <= self.width - space.sm { max(event.length / 20, 1) } else { 1 },
         )
       }
     } else {

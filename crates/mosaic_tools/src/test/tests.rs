@@ -1,5 +1,7 @@
 //! What is said about tests, without the program `mosaic` around it. Its own tests have the rest.
 
+use mosaic_interp::Given;
+
 use super::*;
 use crate::testing::TestFolder;
 
@@ -137,6 +139,121 @@ import std.ui.{Button}
             .any(|one| one.starts_with(what) && one.contains(&format!("--> a.mos:{at}\n")));
         assert!(found, "{what}: {text}");
     }
+}
+
+/// `this isn't true` alone would send people back to write `== ""` instead.
+#[test]
+fn what_a_call_was_given_is_told() {
+    let mut workspace = Workspace::in_memory("app");
+    let code = r#"import std.cli.{TestCli, cli}
+
+func complain_of(line: int) needs { cli } {
+  for n in 1..200 { cli.complain("note $n") }
+  cli.complain("-:$line: a mistake")
+}
+
+test "complains" with { cli: TestCli() } {
+  complain_of(5)
+  cli.print("done")
+  expect cli.complaints.contains("-:4: ")
+}
+test "the start" {
+  let name = "Ada"
+  expect name.starts_with("B")
+}
+test "not" {
+  let names = ["Ada", "Bo"]
+  let one = "Bo"
+  expect !names.contains(one)
+}
+test "empty" {
+  let names = ["Ada", "Bo"]
+  expect names.is_empty
+}
+test "once" {
+  let numbers = [1]
+  expect numbers.concat([2]).contains(numbers.count + 2)
+}
+"#;
+    workspace.set_modules(&[("a.mos", code)]);
+    let tested = run(&workspace, None, None).expect("it has no errors");
+    let text = tested.text(Style::default());
+    let told = |name: &str, line: &str| {
+        let of = text.split("failed: ").find(|one| one.starts_with(name));
+        let of = of.unwrap_or_else(|| panic!("{name}: {text}"));
+        assert!(of.lines().any(|one| one.starts_with(line)), "{line}: {of}");
+    };
+    let complaints = text
+        .lines()
+        .find(|line| line.starts_with("  cli.complaints: …"))
+        .expect(&text);
+    assert!(complaints.contains("-:5: a mistake"), "{complaints}");
+    assert!(complaints.chars().count() < VALUE + 40);
+    told("complains", "  written:");
+    told("complains", "    done");
+    told("complains", "    note 1");
+    told("the start", "  name: \"Ada\"");
+    told("not", "  names: [\"Ada\", \"Bo\"]");
+    told("not", "  one: \"Bo\"");
+    told("empty", "  names: [\"Ada\", \"Bo\"]");
+    told("once", "  numbers.concat([2]): [1, 2]");
+    told("once", "  numbers.count + 2: 3");
+    assert!(!text.contains("\"B\":"), "{text}");
+    let json = tested.json().to_string();
+    assert!(json.contains(r#""what":"names""#), "{json}");
+}
+
+#[test]
+fn long_values_are_cut_around_what_is_nearly_there() {
+    let long = format!("\"{}Total: 12 €{}\"", "x".repeat(5000), "y".repeat(5000));
+    let shown = |func: &str, wanted: &str| {
+        let given = |value: &str, is_constant| Given {
+            span: Span::default(),
+            value: value.to_owned(),
+            is_constant,
+        };
+        let asked = Asked {
+            func: func.to_owned(),
+            given: vec![given(&long, false), given(wanted, true)],
+        };
+        around(&asked, &long)
+    };
+    let near = shown("contains", "\"Total: 13 €\"");
+    assert!(near.contains("xTotal: 12 €y"), "{near}");
+    assert!(near.starts_with('…') && near.ends_with('…'));
+    assert!(near.chars().count() <= VALUE + 2);
+    assert!(shown("contains", "\"q\"").starts_with("\"xx"));
+    assert!(shown("starts_with", "\"y\"").starts_with("\"xx"));
+    assert!(shown("ends_with", "\"x\"").ends_with("yy\""));
+}
+
+/// Nobody can do anything about a line of the library, but about what it was given.
+#[test]
+fn a_stop_in_the_library_is_shown_in_the_program() {
+    let mut workspace = Workspace::in_memory("app");
+    let code = r#"export component Total {
+  state bills = [int.greatest]
+  computed total = bills.sum()
+  Column {
+    Text("Total $total")
+    Button(on click => bills.push(5)) { "Add" }
+  }
+}
+
+test "adds" {
+  let view = render Total()
+  view.find(.button, "Add").click()
+}
+"#;
+    workspace.set_modules(&[("a.mos", code)]);
+    let tested = run(&workspace, None, None).expect("it has no errors");
+    let text = tested.text(Style::default());
+    let first = "error[int.overflow]: the result is too large for its type\n  --> a.mos:3:20\n";
+    assert!(text.contains(first), "{text}");
+    let note = "this leads to std/core/num.mos:";
+    assert!(text.contains(note), "{text}");
+    let json = tested.json().to_string();
+    assert!(json.contains(note), "{json}");
 }
 
 /// Most buttons have a hint, and nobody sees it before pointing at them.

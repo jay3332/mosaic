@@ -181,6 +181,16 @@ impl<'a> Shapes<'a> {
         if let Ty::List(inner) | Ty::Set(inner) = ty {
             ty = self.base(*inner);
         }
+        let form = match ty {
+            Ty::Char => "character",
+            Ty::Color => "color",
+            _ => match self.forms.form(ty) {
+                JsonForm::Instant => "moment",
+                JsonForm::Date => "date",
+                JsonForm::Time => "time",
+                JsonForm::Parts | JsonForm::Any => "",
+            },
+        };
         let (mut choices, mut commands) = ("[]".to_owned(), "[]".to_owned());
         let kind = match ty {
             Ty::Bool => "flag",
@@ -226,7 +236,7 @@ impl<'a> Shapes<'a> {
         json += ",\"usual\":";
         write_text(&mut json, default.unwrap_or_default());
         json += &format!(
-            ",\"kind\":\"{kind}\",\"is_option\":{is_option},\"is_optional\":{is_optional},\"is_many\":{is_many},\
+            ",\"kind\":\"{kind}\",\"form\":\"{form}\",\"is_option\":{is_option},\"is_optional\":{is_optional},\"is_many\":{is_many},\
              \"choices\":{choices},\"commands\":{commands}}}"
         );
         Ok(Place {

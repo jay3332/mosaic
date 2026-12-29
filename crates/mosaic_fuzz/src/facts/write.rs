@@ -1,10 +1,10 @@
 //! Writing a whole program.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use super::expr::{Flag, Gives, Route};
+use super::expr::{Changing, Flag, Gives, Route};
 use super::known::{Facts, Known};
-use super::places::{Base, Home, Kind, Place, Refined, SAFE, Var, read};
+use super::places::{Base, DEPOT, Home, Kind, Place, Refined, SAFE, Var, read};
 use super::{Ask, Ways, Written};
 use crate::rng::Rng;
 
@@ -51,6 +51,17 @@ pub(super) struct Asked {
     pub is_early: bool,
 }
 
+/// Where the states are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Layout {
+    /// In the component or service that has the code.
+    Own,
+    /// In a service that the component uses. Only its functions change them.
+    Depot,
+    /// In the owner of the component, which has properties bound to them. Its events change them.
+    Owner,
+}
+
 /// Writes one program.
 pub(super) struct Writer {
     pub rng: Rng,
@@ -58,6 +69,7 @@ pub(super) struct Writer {
     pub ways: Ways,
     /// Where the function is that has all the code.
     pub home: Home,
+    pub layout: Layout,
     pub here: Here,
     pub vars: Vec<Var>,
     pub types: Vec<Refined>,
@@ -69,6 +81,9 @@ pub(super) struct Writer {
     /// How many calls may have changed any state or field.
     pub calls: u32,
     pub tests: u32,
+    /// The last test before a loop or quantifier in which the checker may see a call that changes something, though there is none. It ends
+    /// what is known about states, also for what follows.
+    pub ended: u32,
     /// The expression around each expression, and the one that is written now.
     pub parents: Vec<u32>,
     pub expression: u32,
@@ -87,10 +102,14 @@ pub(super) struct Writer {
     pub returns: Option<usize>,
     // What is declared around the function because something uses it.
     pub changers: BTreeSet<(Kind, Gives)>,
-    pub setters: BTreeSet<(usize, Gives, bool)>,
+    pub setters: BTreeMap<(usize, Gives, bool), Changing>,
+    /// The variables that a function without parameters and result changes.
+    pub clears: BTreeSet<usize>,
     pub boxes: BTreeSet<usize>,
     pub kept: BTreeSet<usize>,
     pub grows: bool,
+    /// The types for which a generic function looks at the count of a list, and whether it calls a function in between.
+    pub generals: BTreeSet<(usize, bool)>,
     needed: BTreeSet<usize>,
     declared: String,
     pub members: String,
@@ -98,6 +117,8 @@ pub(super) struct Writer {
     names: u32,
     pub indent: usize,
     pub top: usize,
+    /// The first lines of the function, which are written at any time.
+    heads: String,
     lines: String,
 }
 
@@ -115,6 +136,33 @@ const SHARED: &[(&str, &str)] = &[
     (
         "Way",
         "enum Way {\n  case one(int)\n  case two(int, int)\n}\n",
+    ),
+    (
+        "tab(",
+        "struct Tab { name: string, act: () -> void }\nfunc tab(n: int) -> Tab = Tab(\"$n\", () => {})\n",
+    ),
+    (
+        "tabs_of(",
+        "func tabs_of(n: int) -> List<Tab> = List.filled(max(n, 0), tab(1))\n",
+    ),
+    (
+        "word(",
+        "func word(n: int) -> string = \"x\".repeated(max(n, 0))\n",
+    ),
+    ("wide(", "func wide(n: int) -> px = 1px * n\n"),
+    ("long(", "func long(n: int) -> Duration = 1ms * n\n"),
+    (
+        "thin(",
+        "func thin(n: int) -> float32 = (float(n) * 0.5).to_float32()\n",
+    ),
+    (
+        "byte(",
+        "func byte(n: int) -> uint8 = uint8.from(n) ?? 200\n",
+    ),
+    ("big(", "func big(n: int) -> int64 = int64(n)\n"),
+    (
+        "count_of(",
+        "func count_of<T>(xs: List<T>) -> int = xs.count\n",
     ),
     (
         "some(",
@@ -137,6 +185,14 @@ const SHARED: &[(&str, &str)] = &[
     (
         "ran(",
         "func ran(act: () -> void) -> int? needs { } { act(); return none }\n",
+    ),
+    (
+        "Acts(",
+        "struct Acts {\n  act: () -> void\n  func done() -> int needs { } { act(); return 1 }\n}\ntrait Does { func does() -> int needs { } }\nextend Acts: Does { func does() -> int needs { } { act(); return 1 } }\n",
+    ),
+    (
+        "doing(",
+        "func doing<D: Does>(it: D) -> int needs { } = it.does()\n",
     ),
     (
         "Leaves(",
@@ -167,6 +223,11 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         1 => Home::Field,
         _ => Home::State,
     };
+    let layout = match rng.weighted([4, 2, 1]) {
+        1 if home == Home::State => Layout::Depot,
+        2 if home == Home::State => Layout::Owner,
+        _ => Layout::Own,
+    };
     let is_async = home == Home::State && rng.chance(60);
     let mut writer = Writer {
         here: Here {
@@ -183,6 +244,7 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         seed,
         ways,
         home,
+        layout,
         vars: Vec::new(),
         types: Vec::new(),
         foci: Vec::new(),
@@ -191,6 +253,7 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         readers: Vec::new(),
         calls: 0,
         tests: 0,
+        ended: 0,
         parents: vec![0],
         expression: 0,
         whole: 0,
@@ -201,10 +264,12 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         shadows: Vec::new(),
         returns: None,
         changers: BTreeSet::new(),
-        setters: BTreeSet::new(),
+        setters: BTreeMap::new(),
+        clears: BTreeSet::new(),
         boxes: BTreeSet::new(),
         kept: BTreeSet::new(),
         grows: false,
+        generals: BTreeSet::new(),
         needed: BTreeSet::new(),
         declared: String::new(),
         members: String::new(),
@@ -212,6 +277,7 @@ pub(super) fn program(seed: u64, ways: Ways) -> Written {
         names: 0,
         indent: if home == Home::Local { 0 } else { 1 },
         top: if home == Home::Local { 1 } else { 2 },
+        heads: String::new(),
         lines: String::new(),
         rng,
     };
@@ -240,7 +306,10 @@ impl Writer {
         let count = self.rng.range(2, 4) as usize;
         let mut kinds: Vec<Kind> = Vec::new();
         for _ in 0..count {
-            let kind = match self.rng.weighted([5, 2, 1, 5, 4, 2, 1, 2]) {
+            let kind = match self
+                .rng
+                .weighted([10, 4, 2, 10, 8, 4, 2, 4, 4, 3, 2, 2, 2, 2, 2])
+            {
                 0 => Kind::Int,
                 1 => Kind::Float,
                 2 => Kind::Char,
@@ -248,7 +317,14 @@ impl Writer {
                 4 => Kind::List,
                 5 => Kind::Tuple,
                 6 => Kind::Map,
-                _ => Kind::Safe,
+                7 => Kind::Safe,
+                8 => Kind::Tabs,
+                9 => Kind::Text,
+                10 => Kind::Px,
+                11 => Kind::Time,
+                12 => Kind::Thin,
+                13 => Kind::Byte,
+                _ => Kind::Big,
             };
             kinds.push(kind);
         }
@@ -267,12 +343,20 @@ impl Writer {
             } else {
                 self.home
             };
+            let of = if home == Home::State && self.layout == Layout::Depot {
+                DEPOT
+            } else {
+                ""
+            };
             self.vars.push(Var {
-                name: format!("{}{number}", kind.name()),
+                name: format!("{of}{}{number}", kind.name()),
                 kind: *kind,
                 home,
                 changes: 0,
             });
+        }
+        if self.all_at(Home::State).is_empty() {
+            self.layout = Layout::Own;
         }
     }
 
@@ -314,16 +398,13 @@ impl Writer {
         match self.rng.below(100) {
             // A lambda keeps the values that variables have now, but reads states when it is called.
             roll if !states.is_empty() && (roll < 8 || (roll >= 75 && has_state)) => {
-                let name = self.fresh("read");
-                let head = format!("let {name} = () => {}\n", place.text);
-                self.declared_in_head(&head);
-                place = place.read_by(|_| format!("{name}()"));
+                place = self.read_by_value(place, ty.base_type(), is_own);
                 place.vars = states;
                 place.is_function_value = true;
                 place.is_computed = true;
-                self.readers.push((name, place.vars.clone()));
             }
-            8..18 if is_own && self.home != Home::Local => {
+            // If it reads a service or a state with functions, the checker takes each call for one that may change something.
+            8..18 if is_own && self.is_read_by_calls(&place) => {
                 let name = self.fresh("size");
                 let base = ty.base_type();
                 let member = format!("  func {name}() -> {base} = {}\n", place.text);
@@ -333,6 +414,9 @@ impl Writer {
                     // For the checker, such a function may read any state.
                     place.vars = self.all_at(Home::State);
                     place.is_computed = true;
+                } else {
+                    // It mentions the struct as a whole.
+                    place.vars = self.all_at(Home::Field);
                 }
                 self.readers.push((name, place.vars.clone()));
             }
@@ -368,6 +452,84 @@ impl Writer {
             false => Known::No,
         };
         self.facts.push(known);
+    }
+
+    /// A function value that reads a place, and the call that gives its value.
+    fn read_by_value(&mut self, place: Place, ty: &str, is_own: bool) -> Place {
+        let states = self.all_at(Home::State);
+        let name = self.fresh("read");
+        self.readers.push((name.clone(), states.clone()));
+        let form = self.rng.weighted([6, 3, 3, 3, 3, 1, 2]);
+        let params = if form == 6 { "_: int" } else { "" };
+        if is_own && self.is_read_by_calls(&place) && form != 6 && self.rng.chance(25) {
+            let size = self.fresh("size");
+            self.members
+                .push_str(&format!("  func {size}() -> {ty} = {}\n", place.text));
+            self.readers.push((size.clone(), states));
+            self.head(&format!("let {name} = {size}"));
+        } else {
+            // A part with a type of its own would give the lambda that type.
+            let of = match (place.within, form) {
+                (None, _) => String::new(),
+                (Some(_), 6) => format!(": (int) -> {ty}"),
+                (Some(_), _) => format!(": () -> {ty}"),
+            };
+            self.head(&format!("let {name}{of} = ({params}) => {}", place.text));
+        }
+        let word = place.base.word();
+        let small = word.to_lowercase();
+        if form == 1 {
+            self.declare_once(format!(
+                "func called_{small}(get: () -> {ty}) -> {ty} = get()\n"
+            ));
+        }
+        let mut held = String::new();
+        if matches!(form, 2..6) {
+            self.declare_once(format!(
+                "struct Held{word} {{\n  get: () -> {ty}\n  func held() -> {ty} = get()\n}}\ntrait Gives{word} {{ func given() -> {ty} }}\nextend Held{word}: Gives{word} {{ func given() -> {ty} = get() }}\nfunc given_{small}<G: Gives{word}>(it: G) -> {ty} = it.given()\n"
+            ));
+            held = self.fresh("held");
+            self.head(&format!("let {held} = Held{word}({name})"));
+            let states = self.all_at(Home::State);
+            self.readers.push((held.clone(), states));
+        }
+        let text = match form {
+            0 => format!("{name}()"),
+            1 => format!("called_{small}({name})"),
+            2 => format!("{held}.held()"),
+            3 => format!("{held}.given()"),
+            4 => format!("given_{small}({held})"),
+            5 => format!("{held}.get()"),
+            _ => format!("[1].map({name})[0]"),
+        };
+        let mut place = place.read_by(|_| text);
+        place.is_handed_on = form != 0;
+        // The library calls it.
+        place.is_unsure = form == 6;
+        place
+    }
+
+    /// Whether a function of the component or struct can read a place without counting as one that may change states.
+    fn is_read_by_calls(&self, place: &Place) -> bool {
+        let holds_functions = |var: &usize| self.vars[*var].kind == Kind::Tabs;
+        self.home != Home::State
+            || self.layout != Layout::Depot && !place.vars.iter().any(holds_functions)
+    }
+
+    /// Here begins the body of a loop or quantifier. If something in the program holds functions and has a name, the checker takes each
+    /// `name.member` of it in there for a call that may change something.
+    pub fn begins(&mut self) {
+        if self.has_holders() {
+            self.ended = self.tests;
+        }
+    }
+
+    fn has_holders(&self) -> bool {
+        self.vars.iter().any(|var| var.kind == Kind::Tabs)
+            || self
+                .readers
+                .iter()
+                .any(|(name, _)| name.starts_with("held"))
     }
 
     /// Whether the place of a value has a type of its own that fits already, so that nothing ends what is known.
@@ -419,9 +581,10 @@ impl Writer {
         self.lines.push('\n');
     }
 
-    fn declared_in_head(&mut self, line: &str) {
-        self.lines.push_str(&"  ".repeat(self.indent + 1));
-        self.lines.push_str(line);
+    /// Writes a line at the begin of the function.
+    pub fn head(&mut self, text: &str) {
+        let indent = "  ".repeat(self.top);
+        self.heads.push_str(&format!("{indent}{text}\n"));
     }
 
     /// Declares something beside the function.
@@ -463,6 +626,42 @@ impl Writer {
     /// Whether the text must not show what changes.
     pub fn is_hiding(&self) -> bool {
         self.here.route.is_some_and(|route| route != Route::Direct)
+    }
+
+    /// Whether a variable is a state of somebody else, so that only calls can change it.
+    pub fn is_told(&self, var: usize) -> bool {
+        self.layout != Layout::Own && self.vars[var].home == Home::State
+    }
+
+    pub fn is_in_depot(&self, var: usize) -> bool {
+        self.layout == Layout::Depot && self.is_told(var)
+    }
+
+    /// A statement that gives a variable a value.
+    pub fn setting(&self, var: usize, value: &str) -> String {
+        let (name, plain) = (&self.vars[var].name, self.vars[var].plain());
+        match self.layout {
+            Layout::Depot if self.is_told(var) => format!("{DEPOT}set_{plain}({value})"),
+            Layout::Owner if self.is_told(var) => format!("{plain}_change({value})"),
+            _ => format!("{name} = {value}"),
+        }
+    }
+
+    /// The same with a value for which something doesn't hold any more.
+    pub fn spoiling(&mut self, var: usize) -> String {
+        let value = self.spoil(self.vars[var].kind);
+        self.setting(var, &value)
+    }
+
+    /// The function without parameters and result that spoils a variable. In front of a service it is one of the module.
+    pub fn clearing(&mut self, var: usize) -> String {
+        self.clears.insert(var);
+        let start = if self.is_in_depot(var) {
+            "zap"
+        } else {
+            "clear"
+        };
+        format!("{start}_{}", self.vars[var].plain())
     }
 
     /// Whether a variable may be changed here.
@@ -549,6 +748,28 @@ impl Writer {
                 let items: Vec<String> = items.iter().map(i64::to_string).collect();
                 format!("[{}]", items.join(", "))
             }
+            Kind::Px => of(rng, Base::Px, "50px"),
+            Kind::Time => of(rng, Base::Time, "50ms"),
+            Kind::Thin => of(rng, Base::Thin, "50.0"),
+            Kind::Byte => of(rng, Base::Byte, "200"),
+            Kind::Big => of(rng, Base::Big, "100"),
+            Kind::Tabs | Kind::Text => {
+                let n = if types.is_empty() || rng.chance(20) {
+                    *rng.pick(&[0, 12])
+                } else {
+                    rng.pick(&types).bad(rng).min(12)
+                };
+                Refined {
+                    base: match kind {
+                        Kind::Tabs => Base::Tabs,
+                        _ => Base::Text,
+                    },
+                    first: None,
+                    last: None,
+                    is_in_two: false,
+                }
+                .value(n)
+            }
             Kind::Tuple => format!("({}, {})", number(rng), of(rng, Base::Float, "50.0")),
             Kind::Safe => {
                 let [one, all, map] = SAFE.map(|(_, base, [first, last])| {
@@ -611,7 +832,8 @@ impl Writer {
             Some(ty) => self.type_name(ty),
             None => "int".to_string(),
         };
-        let is_service = self.home == Home::State && self.rng.chance(35);
+        let is_service =
+            self.home == Home::State && self.layout == Layout::Own && self.rng.chance(35);
         let views = if self.home == Home::State && !is_service {
             self.views()
         } else {
@@ -623,9 +845,12 @@ impl Writer {
             format!("  Column {{\n{views}    Text(\"\")\n  }}\n")
         };
         let (mut outer, mut inner) = (String::new(), String::new());
+        // What the service or the owner has, and the functions of the module.
+        let (mut depot, mut above, mut beside) = (String::new(), String::new(), String::new());
+        let mut binds = vec!["a: a".to_string(), "b: b".to_string()];
         let mut starts = Vec::new();
-        for var in self.vars.clone() {
-            let (name, ty) = (var.name, var.kind.type_name());
+        for (at, var) in self.vars.clone().iter().enumerate() {
+            let (name, ty) = (var.plain(), var.kind.type_name());
             let numbers = *self.rng.pick(&[["a", "b"], ["b", "a"]]);
             let start = var.kind.start(&mut self.rng, numbers);
             let indent = "  ".repeat(self.top);
@@ -641,6 +866,20 @@ impl Writer {
                     outer.push_str(&format!("  state {name}: {ty} = {first}\n"));
                     inner.push_str(&format!("{indent}{name} = {start}\n"));
                 }
+                Home::State if self.layout == Layout::Depot => {
+                    let first = var.kind.start(&mut self.rng, ["1", "2"]);
+                    depot.push_str(&format!(
+                        "  state {name}: {ty} = {first}\n  func set_{name}(to: {ty}) {{ {name} = to }}\n"
+                    ));
+                    inner.push_str(&format!("{indent}{}\n", self.setting(at, &start)));
+                }
+                Home::State if self.layout == Layout::Owner => {
+                    outer.push_str(&format!(
+                        "  property {name}: {ty}\n  event {name}_change({name}: {ty})\n"
+                    ));
+                    above.push_str(&format!("  state {name}: {ty} = {start}\n"));
+                    binds.push(format!("{name}: bind {name}"));
+                }
                 Home::State => outer.push_str(&format!("  state {name}: {ty} = {start}\n")),
             }
         }
@@ -655,22 +894,41 @@ impl Writer {
             }
         }
         outer.push_str(&self.members);
-        for (var, gives, is_later) in self.setters.clone() {
-            let Var {
-                name, kind, home, ..
-            } = self.vars[var].clone();
+        for ((var, gives, is_later), changing) in self.setters.clone() {
             let (function, result, end) = gives.function();
-            let value = self.spoil(kind);
-            let (start, later, wait) = match (home, is_later) {
-                (Home::Field, _) => ("mutating ", "", ""),
-                (_, true) => ("async ", "_later", "await clock.sleep(1ms); "),
-                _ => ("", "", ""),
+            let set = match changing {
+                Changing::Plain => self.spoiling(var),
+                Changing::Called => format!("{}()", self.clearing(var)),
+                Changing::Lambda => {
+                    format!("let act = () => {{ {} }}; act()", self.spoiling(var))
+                }
+                Changing::Named => format!("let act = {}; act()", self.clearing(var)),
+                Changing::Handed => format!("let _ = run({})", self.clearing(var)),
             };
+            let wait = "await clock.sleep(1ms)";
+            let (start, later, body) = match (self.vars[var].home, is_later) {
+                (Home::Field, _) => ("mutating ", "", set),
+                // A property has its new value only when the views were updated.
+                (_, true) if self.layout == Layout::Owner => {
+                    ("async ", "_later", format!("{set}; {wait}"))
+                }
+                (_, true) => ("async ", "_later", format!("{wait}; {set}")),
+                _ => ("", "", set),
+            };
+            let name = self.vars[var].plain();
             outer.push_str(&format!(
-                "  {start}func {function}_{name}{later}() -> {result} {{ {wait}{name} = {value}; {end} }}\n"
+                "  {start}func {function}_{name}{later}() -> {result} {{ {body}; {end} }}\n"
             ));
         }
-        let lines = self.lines.clone();
+        for var in self.clears.clone() {
+            let (name, set) = (self.clearing(var), self.spoiling(var));
+            if self.is_in_depot(var) {
+                beside.push_str(&format!("func {name}() needs {{ depot }} {{ {set} }}\n"));
+            } else {
+                outer.push_str(&format!("  func {name}() {{ {set} }}\n"));
+            }
+        }
+        let lines = format!("{}{}", self.heads, self.lines);
         let (start, call) = if is_async {
             ("async ", "await ")
         } else {
@@ -689,9 +947,24 @@ impl Writer {
                 "service store {{\n  consume clock, shop\n{outer}  {start}func work(a: int, b: int) -> {result} {{\n{inner}{lines}{end}  }}\n}}\n\
                  component App {{\n  property a: int\n  property b: int\n  consume store\n  mount {{ let _ = {call}store.work(a, b) }}\n  Text(\"\")\n}}\n"
             ),
-            Home::State => format!(
-                "component App {{\n  property a: int\n  property b: int\n  consume clock, shop\n{outer}  {start}func work() -> {result} {{\n{inner}{lines}{end}  }}\n  mount {{ let _ = {call}work() }}\n{root}}}\n"
-            ),
+            Home::State => {
+                let (name, used) = match self.layout {
+                    Layout::Own => ("App", ""),
+                    Layout::Depot => ("App", ", depot"),
+                    Layout::Owner => ("Part", ""),
+                };
+                let part = format!(
+                    "component {name} {{\n  property a: int\n  property b: int\n  consume clock, shop{used}\n{outer}  {start}func work() -> {result} {{\n{inner}{lines}{end}  }}\n  mount {{ let _ = {call}work() }}\n{root}}}\n"
+                );
+                match self.layout {
+                    Layout::Own => part,
+                    Layout::Depot => format!("service depot {{\n{depot}}}\n{beside}{part}"),
+                    Layout::Owner => format!(
+                        "{part}component App {{\n  property a: int\n  property b: int\n{above}  Part({})\n}}\n",
+                        binds.join(", ")
+                    ),
+                }
+            }
         };
         for (i, (a, b)) in inputs.into_iter().enumerate() {
             let run = match self.home {
@@ -712,10 +985,8 @@ impl Writer {
     /// Two numbers for a run of the program, most of which fit the types.
     fn inputs(&mut self) -> (i64, i64) {
         let mut number = || {
-            let numbers = self
-                .types
-                .iter()
-                .filter(|ty| !matches!(ty.base, Base::Char | Base::List));
+            let is_number = |ty: &&Refined| !matches!(ty.base, Base::Char | Base::List);
+            let numbers = self.types.iter().filter(is_number);
             let numbers: Vec<Refined> = numbers.copied().collect();
             let rng = &mut self.rng;
             match rng.below(5) {
