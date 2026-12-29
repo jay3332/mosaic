@@ -165,10 +165,10 @@ export component App {
     assert_eq!(audit.exit(), Exit::Problem);
 }
 
-/// The findings about a criterion for an app that shows this, with what `more` declares.
-fn findings(number: &str, views: &str, more: &str) -> Vec<String> {
+/// The findings about a criterion for an app that shows this.
+fn findings(number: &str, views: &str) -> Vec<String> {
     let main =
-        format!("app Tried {{ window Main {{ Main() }} }}\ncomponent Main {{\n{views}\n}}\n{more}");
+        format!("app Tried {{ window Main {{ Main() }} }}\ncomponent Main {{\n{views}\n}}\n");
     let workspace = open(&main);
     let audit = audit(&workspace, "", false).unwrap();
     assert_eq!(audit.not_tried, Vec::<String>::new());
@@ -196,7 +196,7 @@ fn rows_may_stand_out_of_a_box_without_a_height() {
     Text(\"The last line\")
   }}"
         );
-        findings("1.4.10", &views, "")
+        findings("1.4.10", &views)
     };
     none(&list(""));
     // Here they are behind something.
@@ -215,7 +215,7 @@ fn a_field_behind_its_text_can_be_seen() {
     Box(size: .fill, hidden: true{background}) {{ Text(\"What was typed\") }}
   }}"
         );
-        findings("2.4.11", &views, "")
+        findings("2.4.11", &views)
     };
     none(&field(""));
     assert_eq!(field(", background: color.surface").len(), 1);
@@ -233,13 +233,13 @@ fn an_unseen_box_keeps_presses_from_a_button() {
         )
     };
     let (wide, narrow) = (tools("width: 600px, "), tools("width: 100px, "));
-    none(&findings("2.4.11", &wide, ""));
-    let found = findings("2.5.8", &wide, "");
+    none(&findings("2.4.11", &wide));
+    let found = findings("2.5.8", &wide);
     assert!(
         found[0].contains("what line 5 of `main.mos` makes lies in front"),
         "{found:?}"
     );
-    none(&findings("2.5.8", &narrow, ""));
+    none(&findings("2.5.8", &narrow));
 }
 
 #[test]
@@ -250,7 +250,7 @@ fn a_ring_is_looked_for_where_the_view_is() {
     Button({by}on click {{}}) {{ \"Add\" }}
   }}"
         );
-        findings("2.4.7", &views, "")
+        findings("2.4.7", &views)
     };
     none(&button("offset_x: 40px, offset_y: 40px, "));
     assert_eq!(button("").len(), 1);
@@ -332,7 +332,7 @@ fn an_icon_shows_where_a_choice_is() {
     }}
   }}"
         );
-        findings("1.4.3", &views, "")
+        findings("1.4.3", &views)
     };
     none(&choice("Icon(.minus)"));
     let found = choice("");
