@@ -56,8 +56,8 @@ async func main(args: List<string>) -> int needs { cli, files } {
     case ok(options) => options
     case error(code) => return code
   }
-  let names = match await files.list(options.folder) {
-    case ok(names) => names
+  let names = match await files.entries(options.folder) {
+    case ok(all) => all.map(file => file.name)
     case error(problem) {
       cli.complain("${options.folder}: ${problem.message}")
       return 1

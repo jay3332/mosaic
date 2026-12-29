@@ -71,44 +71,43 @@ export func size_text(bytes: int) -> string {
   return "${(value / 1000.0).fixed(1)} GB"
 }
 
-/// The disk of the computer. The `files` service knows names only, so what can be listed is a
-/// folder, and a size is known after reading.
+/// The disk of the computer.
 export service RealDisk for disk {
   consume files
 
-  func problem(e: FileError, path: string) -> DiskError = match e {
+  /// `to` is where something was to be, if it isn't at `path` itself.
+  func problem(e: FileError, path: string, to: string? = none) -> DiskError = match e {
     case not_found => .missing(path)
     case denied => .denied(path)
     case failed(message) => .failed(message)
-    case already_exists => .failed(e.message)
+    case already_exists => .taken(to ?? path)
   }
 
   async func list(folder: string) -> Result<List<Entry>, DiskError> {
-    let names = (await files.list(folder)).map_error(e => problem(e, folder))?
-    let entries = await names.map_async(async name => {
-      let inside = await files.list(join(folder, name))
-      return Entry(name: name, kind: if inside is .ok { .folder } else { .file })
-    })
-    return .ok(entries)
+    let all = (await files.entries(folder)).map_error(e => problem(e, folder))?
+    return .ok(all.map(file => if file.is_folder {
+      Entry(name: file.name, kind: .folder)
+    } else {
+      Entry(name: file.name, kind: .file, size: (file.size / 1b).truncate())
+    }))
   }
 
   async func read(path: string) -> Result<string, DiskError> =
     (await files.read(path)).map_error(e => problem(e, path))
 
-  async func copy(from: string, to: string) -> Result<void, DiskError> {
-    if let .ok(names) = await files.list(from) {
-      for name in names { await copy(join(from, name), join(to, name))? }
-      return .ok()
-    }
-    let data = (await files.read_bytes(from)).map_error(e => problem(e, from))?
-    return (await files.write_bytes(to, data)).map_error(e => problem(e, to))
-  }
+  async func copy(from: string, to: string) -> Result<void, DiskError> =
+    (await files.copy(from, to)).map_error(e => problem(e, from, to: to))
+
+  async func move(from: string, to: string) -> Result<void, DiskError> =
+    (await files.move(from, to)).map_error(e => problem(e, from, to: to))
 
   async func remove(path: string) -> Result<void, DiskError> =
     (await files.remove(path)).map_error(e => problem(e, path))
 
-  async func make_folder(path: string) -> Result<void, DiskError> =
-    .error(.failed("Folders can't be made here"))
+  async func make_folder(path: string) -> Result<void, DiskError> {
+    if (await files.entry(path)) is .ok { return .error(.taken(path)) }
+    return (await files.make_folder(path)).map_error(e => problem(e, path))
+  }
 }
 
 /// A disk that is only a map of paths to texts. A folder is a path that ends in `/`.

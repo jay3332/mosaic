@@ -226,7 +226,7 @@ component DocumentRow {
   computed letters =
     if is_chosen { glow.fuchsia } else if is_untouched { glow.normal_dim } else { glow.normal }
   computed marks_found = !is_chosen || is_only_one || stash.current.is_filtered
-  /// The original shows when the file was written. That can't be asked here, so the title stands in for it.
+  /// When it was written. The title stands in for that where nobody knows it.
   computed note = if let written_at = document.written_at {
     relative_time(written_at, now, offset: offset)
   } else {

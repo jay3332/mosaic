@@ -93,8 +93,8 @@ export component Main {
 
   func take(items: List<DropItem>) {
     for item in items {
-      if let .file(name, data) = item {
-        song_files.take(name, data)
+      if let .file(file) = item {
+        song_files.take(file)
         return
       }
     }

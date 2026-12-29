@@ -23,8 +23,10 @@ service FakeFiles for files {
     return .ok
   }
 
-  async func choose(types: List<string> = [], many: bool = false) -> List<DropItem> =
-    [.file(name: "chosen.json", data: "[1]".to_bytes())]
+  async func choose(types: List<string> = [], many: bool = false) -> List<File> {
+    texts["/home/chosen.json"] = "[1]"
+    return [File("/home/chosen.json", name: "chosen.json")]
+  }
 }
 
 service FakeWindow for window {

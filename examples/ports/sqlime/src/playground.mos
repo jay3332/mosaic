@@ -124,8 +124,10 @@ export service playground {
   func ask_no_more() { is_asking = false }
 
   async func choose_file() {
-    for item in await files.choose() {
-      if let .file(name, data) = item { open(.of_file(name, data)) }
+    let file = (await files.choose()).first else { return }
+    match await files.read_bytes(file.path) {
+      case ok(data) => open(.of_file(file.name, data))
+      case error(problem) => status = .error("Failed to load ${file.name}: ${problem.message}")
     }
   }
 
