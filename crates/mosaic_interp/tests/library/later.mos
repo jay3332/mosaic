@@ -6,13 +6,16 @@ component Tea {
   consume clock, notifications
   state note = ""
   Column {
-    Button(on click {
-      note = match await notifications.schedule("Tea", text: "It is ready", at: clock.now() + 3min, id: "tea") {
-        case by_system => "The system tells you."
-        case while_running => "Leave this open."
-        case refused => "No message can be shown here."
-      }
-    }) { "Start" }
+    Button(
+      on click {
+        note =
+          match await notifications.schedule("Tea", text: "It is ready", at: clock.now() + 3min, id: "tea") {
+            case by_system => "The system tells you."
+            case while_running => "Leave this open."
+            case refused => "No message can be shown here."
+          }
+      },
+    ) { "Start" }
     Button(on click => notifications.withdraw("tea")) { "Stop" }
     Text(note)
   }
