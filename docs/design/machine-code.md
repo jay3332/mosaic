@@ -605,7 +605,7 @@ The headers define 603 functions with their macros filled in. 359 of them can be
 
 **JSON** is data. In C, each type gets a function that writes it and one that reads it. Here the lowering describes the type: what it is, where its parts are, their names, its default values and conditions. `direct_json.c` walks over that in 380 lines, and calls the same functions of the core for each number, text and message. This is slower than code for each type, and it is much less code to compile.
 
-**Conditions that may stop.** When JSON has a value of a refinement type, `direct_json.c` calls the condition behind a `setjmp`: if it stops, the value isn't of the type, and the program goes on. `T.from(x)` in a program is an ordinary call: if the condition stops, the program does, as in the interpreter. What a condition has allocated before it stopped is lost, because `longjmp` releases nothing. This is so in `mosaic_c`, too, and [the core has to change for it](#what-it-asks-of-others).
+**Conditions that may stop.** A condition of a refinement type that stops counts as not true, as in the interpreter: `T.from(x)` gives `none`, and in JSON the value isn't of the type. The program goes on. So such a condition is called behind a `setjmp`, in `mosc_holds`, and `direct_json.c` does the same. A condition that can't stop is an ordinary call. What it had allocated before it stopped stays allocated.
 
 **Kernels.** The operations on `Lanes<T>` are vectors of the C compiler and can't be called. In development, a kernel runs its *reference* function, which is ordinary Mosaic code and gives the same results. `over` is a loop around it, which the lowering makes, with `mos_stop_counts` for lists that aren't equally long. LLVM has vectors of its own ([section 5](#5-everything-else)).
 
@@ -771,7 +771,7 @@ Once, on 25 December, with more seeds than the tests have. It wasn't done again 
 **What was wrong**, and has a test now:
 
 - A list in JSON that has the same item twice crashed when it was read as a `Set`.
-- `T.from(x)` gave `none` when the condition of `T` stops, for example because it divides by `x`. In the interpreter, that stops the program. `mosaic_c` [has the same mistake](#what-it-asks-of-others).
+- A lambda in an expression saw a list that the same expression changed after the lambda was made. Closures on the stack only borrow what they capture. Now they get an owner of their own when it changes while they are alive (found on 29 December in `own_jobs` of the library's cases).
 - One large function took far too much time and memory: with 10,000 statements, 9.4 s and 5.5 GB. Cranelift keeps a table of all blocks for each variable that is set, and the lowering noted at each branch, for each variable, whether it owns something. Now a variable that is set in one place is a plain value for Cranelift, which most are, blocks are finished as soon as all jumps to them are there, and only owners are noted. The same function takes 1.5 s and 0.7 GB, one with 1,000 statements 0.1 s, and all other programs win a little, too.
 
 **What is left**: when a condition stops while JSON is read, what it had allocated stays allocated. That is a mistake of the core, not of the generator.
@@ -809,12 +809,11 @@ The interpreter needs only the first three rows. So machine code adds 0.17 s for
 
 ## What it asks of others
 
-Only the first five are about what is there now.
+Only the first four are about what is there now.
 
 | Where | What | For |
 | --- | --- | --- |
 | `mosaic_c/runtime/src/base.c`, `num.c` | The words of the interpreter for five stops, which the core says in another way: "position 3 is outside of a list with 1 item", "division by zero", "shift by a negative amount or by more bits than there are", "`round` of NaN isn't an `int`" with the name of the function, "a number can be written with 0 to 100 decimals, not with 101". `mosaic_js/runtime` has the words of the core | A stop says the same everywhere. The tests leave these messages out until then |
-| `mosaic_c/src/code/expr.rs`, `check_refined` | `T.from(x)` stops the program when the condition does, as in the interpreter and in `mosaic_js`. Only for values from outside, in JSON or from foreign functions, a stop means that the value isn't of the type | A program does the same everywhere |
 | `mosaic_c/runtime/src/base.c` | `mos_trying`: what a condition allocated before it stopped is given back. Now `longjmp` loses it, 3 blocks for each value in a small example | JSON from outside can't fill the memory, here and in `mosaic_c` |
 | `mosaic_c/runtime/src/json.c` | Three messages of the interpreter (`json/tape.rs`). A wrong letter inside of a number or a text is named, with its own column: `"-a"` gives "unexpected 'a' in line 1, column 2". A text that ends inside of one gives "the text ends too early". Letters are written as Rust does it, such as `'\n'`. And "a value nested more than 1000 deep can't be written as JSON" has the line. `mosaic_js/runtime/src/json.js` has a third wording for this one | A stop, and an error that a program shows, say the same everywhere |
 | `mosaic_c/src/code/place.rs` | An index of a place that is outside of its list stops at the line of the statement, as in the interpreter. `mosaic_c` names the line of the index, `cx.at(e.span)`. After inlining, that can be a line of another function | Stops name the same line everywhere |
