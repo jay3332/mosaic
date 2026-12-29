@@ -202,7 +202,9 @@ pub fn elsewhere<'a>(
 ) -> Vec<Found<'a>> {
     let mut found = Vec::new();
     for file in project.files() {
-        if file == own || project.is_std(file) {
+        // Of the library, only a few modules have to be imported. The names of the others are known.
+        let is_known = project.is_std(file) && project.path_from(file, own).is_none();
+        if file == own || is_known {
             continue;
         }
         let mut path = None;

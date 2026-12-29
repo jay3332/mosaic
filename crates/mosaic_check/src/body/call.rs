@@ -240,10 +240,9 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn quietly(&mut self, given: Given<'a>) -> Vec<Option<TyId>> {
         let types = self.quiet_arguments(given.args);
         if let Some(block) = given.children {
-            let holds = self.holds;
-            self.only_names(block.span, |b| {
-                b.view_value(block.span, holds, |b, out| b.views(block, out))
-            });
+            let (marks, holds) = (self.c.diagnostics.len(), self.holds);
+            self.view_value(block.span, holds, |b, out| b.views(block, out));
+            self.keep_missing_imports(marks);
         }
         types
     }
@@ -318,22 +317,17 @@ impl<'a> Body<'_, 'a> {
 
     /// Checks a value that stands in a wrong place, so that names in it count as used.
     pub(super) fn quietly_expr(&mut self, value: &'a ast::Expr) -> Expr {
-        self.only_names(value.span, |b| b.expr(value, Some(TypeTable::ERROR)))
-    }
-
-    /// Checks something at `span` that belongs to a mistake. What only follows from that isn't worth a word, but unknown
-    /// names are.
-    fn only_names(&mut self, span: Span, check: impl FnOnce(&mut Self) -> Expr) -> Expr {
         let marks = self.c.diagnostics.len();
         let proved = self.flow.proved.len();
-        let checked = check(self);
+        let checked = self.expr(value, Some(TypeTable::ERROR));
         self.flow.proved.truncate(proved);
+        // What only follows from the missing function isn't worth a word, but unknown names are.
         let new = self.c.diagnostics.split_off(marks);
         let kept = new.into_iter().filter(|d| {
             matches!(
                 d.code,
                 "name.unknown" | "context.not_consumed" | "name.self" | "component.self"
-            ) || !is_inside(d.span, span)
+            ) || !is_inside(d.span, value.span)
         });
         self.c.diagnostics.extend(kept);
         checked
