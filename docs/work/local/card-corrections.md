@@ -1,6 +1,6 @@
 # Corrections for graphics cards from 25 December
-Status: working
-Updated: 2026-12-29 22:02 UTC
+Status: ready
+Updated: 2026-12-29 22:25 UTC
 Paths: `crates/mosaic_compute`, `crates/mosaic_shader`, `crates/mosaic_spirv`
 
 What [`joins.patch`](../unfinished/joins.patch) and `nvidia-rounds` had when the work stopped, on the state of today:
@@ -15,4 +15,6 @@ What [`joins.patch`](../unfinished/joins.patch) and `nvidia-rounds` had when the
 For HLSL the tests still expect that numbers near zero can become 0: what dxc makes for Vulkan never asks to keep them, whatever the driver can do.
 
 ## How it was tested
-Not yet.
+*Try* 52623369260 on GitHub, with Mesa's software and the Vulkan of Chrome: all tests of `mosaic_compute`, `mosaic_shader`, `mosaic_spirv`, `mosaic_vulkan` and `mosaic_check` passed except one of these new ones. It refused the second call, and a kernel is prepared with the first one by now. Corrected, and all 59 tests of the library `mosaic_compute` pass here.
+
+Not tried again on a card of NVIDIA: whether hidden factors in GLSL help there was measured on 25 December only.
