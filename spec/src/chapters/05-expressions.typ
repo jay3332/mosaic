@@ -491,7 +491,7 @@ enum LoadError { case http(HttpError), case format(JsonError) }
 
 async func load(url: string) -> Result<List<int>, LoadError> needs { http } {
   let answer = await http.get(url)?
-  let list = json.decode<List<int>>(answer.body)?
+  let list = json.decode<List<int>>(answer.text)?
   return .ok(list)
 }
 ```

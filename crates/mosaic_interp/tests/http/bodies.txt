@@ -1,0 +1,17 @@
+nothing: as nothing: empty, 0 bytes, ""
+no words: as nothing: empty, 0 bytes, ""
+words: as text/plain;charset=UTF-8: text, 8 bytes, "Grüße\n"
+a table: as text/csv: text, 3 bytes, "a,b"
+bytes: as application/octet-stream: bytes of the type "application/octet-stream", 6 bytes, "\u0000��\r\n�"
+a picture: as image/x-a: bytes of the type "image/x-a", 6 bytes, "\u0000��\r\n�"
+the same bytes: true
+json: as application/json: text, 15 bytes, "{\"größe\":1.5}"
+texts: as application/x-www-form-urlencoded: text, 45 bytes, "a+b=c%26d%3D%C3%BC&%C3%A9=*-._%7E%0D%0A&none="
+a file: as multipart/form-data; boundary=----------------------------------------mosaic1: bytes of the type "multipart/form-data; boundary=----------------------------------------mosaic1", 506 bytes, "------------------------------------------mosaic1\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\ntwo\r\nlines\r\n------------------------------------------mosaic1\r\nContent-Disposition: form-data; name=\"the %22café%22%0D%0A\"; filename=\"the %22café%22%0D%0A\"\r\nContent-Type: image/x-a\r\n\r\n\u0000��\r\n�\r\n------------------------------------------mosaic1\r\nContent-Disposition: form-data; name=\"other\"; filename=\"other\"\r\nContent-Type: application/octet-stream\r\n\r\n-\r\n------------------------------------------mosaic1--\r\n"
+its own type: as text/x-form: text, 3 bytes, "a=b"
+a form in a form: a form can't be inside of a form
+mark: bytes of the type "text/plain", [239, 187, 191, 104, 105], "hi"
+none: empty, [], ""
+missing: 404, 3 characters, "�no", false
+broken: 500, 32000 characters, "aää", true
+end

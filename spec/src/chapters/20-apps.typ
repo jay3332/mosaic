@@ -144,7 +144,7 @@ app Blog {
 }
 ```
 
-- `http.get(a)` with an address $a$ of a file gives a `Response` with the status 200 and what is in the file, on every target and in tests, without a network. A query and a fragment of $a$ don't count. Bytes that aren't UTF-8 give an empty `body`.
+- `http.get(a)` with an address $a$ of a file gives a `Response` with the status 200 and what is in the file, on every target and in tests, without a network. A query and a fragment of $a$ don't count. Its `body` follows from the bytes as that of any other answer (#sec("async-builtin")).
 - On the web each file is also written beside the pages, at its address, and the browser opens a link to it. The type that a server gives it follows from the end of its name.
 - A file is no place in the app: `Router` never shows one.
 

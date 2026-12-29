@@ -66,11 +66,7 @@ export service accounts {
 service Remote for accounts {
   consume http
   async func add(account: NewAccount) -> Result<void, HttpError> {
-    await http.post(
-      "https://api.example.com/accounts",
-      body: json.encode(account),
-      headers: ["Content-Type": "application/json"],
-    )?
+    await http.post("https://api.example.com/accounts", .json(account))?
     return .ok
   }
 }
@@ -90,7 +86,7 @@ struct User { id: int, name: string }
 
 async func load_user(id: int) -> Result<User, HttpError> needs { http } {
   let answer = await http.get("https://api.example.com/users/$id")?
-  return json.decode<User>(answer.body).map_error(e => .failed(e.message))
+  return json.decode<User>(answer.text).map_error(e => .failed(e.message))
 }
 
 component Profile {
@@ -113,6 +109,7 @@ component Profile {
 - `http.get(address, query: ["name": name])` for values in an address, never `"$address?name=$name"`: a `&` in a name would break it. `url.encode(text)` does the same for one piece of a path.
 - `Url.parse(text)` is a `Url?` with `scheme`, `host`, `port`, `path`, `query.get("page")`, `fragment`, and `text()` as the way back.
 - `Request(address, method: .put, headers: …, body: …, timeout: 10s, redirects: false)` with `http.send` is for everything else. `answer.url` is the address that has answered.
+- A body says what it is, and the `Content-Type` comes from that: `.json(value)`, `.text(words)`, `.bytes(data, type: "image/png")`, or `.form([("title", .text(title)), ("photo", .bytes(data, type: "image/jpeg"))])`. Of an answer, `answer.text` is the text and `answer.bytes` the bytes. Not `answer.body`: that is a `Body`, too.
 - Functions outside of components say which services they use: `needs { http, clock }`.
 - `async computed found = search(query)` asks with every letter. For a field, `watch query { await clock.sleep(300ms); asked = query }` and `search(asked)`.
 

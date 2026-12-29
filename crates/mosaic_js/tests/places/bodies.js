@@ -1,0 +1,43 @@
+// Serves the app in the folder in which this runs, and the addresses that it asks. Answers as the server in `crates/mosaic_interp/tests/bodies.rs` does,
+// and prints what the page prints.
+'use strict';
+const { chromium } = require('playwright'), fs = require('fs'), http = require('http');
+const types = { html: 'text/html', js: 'text/javascript', css: 'text/css' };
+let origin;
+
+const server = http.createServer((request, response) => {
+  const parts = [];
+  request.on('data', part => parts.push(part)).on('end', () => {
+    const type = request.headers['content-type'], name = request.url.slice(1);
+    const answer = (status, body, headers = { 'Content-Type': 'text/plain' }) => response.writeHead(status, headers).end(body);
+    if (name === 'same') return answer(200, Buffer.concat(parts), type === undefined ? {} : { 'Content-Type': type, 'X-Sent-Type': type });
+    if (name === 'mark') return answer(200, Buffer.from('\u{feff}hi'));
+    if (name === 'none') return answer(204);
+    if (name === 'missing') return answer(404, Buffer.from([255, 110, 111]));
+    if (name === 'broken') return answer(500, 'a' + 'ä'.repeat(40000));
+    const file = fs.existsSync(name) && fs.statSync(name).isFile() ? name : 'index.html';
+    // The page asks where it comes from.
+    const text = fs.readFileSync(file, 'utf8').replaceAll('http://server.example', origin);
+    answer(200, text, { 'Content-Type': types[file.split('.').at(-1)] ?? 'text/plain' });
+  });
+});
+
+(async () => {
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  origin = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch(), page = await browser.newPage();
+  page.on('pageerror', error => { console.error(error.stack), process.exit(1) });
+  const end = new Promise((resolve, reject) => {
+    setTimeout(() => reject(new Error('the page never comes to its end')), 20000).unref();
+    page.on('console', message => {
+      // Browsers complain about statuses such as 404 by themselves.
+      if (message.type() === 'error') return;
+      console.log(message.text());
+      if (message.text() === 'end') resolve();
+    });
+  });
+  await page.goto(origin + '/');
+  await end;
+  await browser.close();
+  server.close();
+})().catch(error => { console.error(error); process.exit(1) });

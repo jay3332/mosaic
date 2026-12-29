@@ -25,6 +25,7 @@ const LIBRARY: &[&str] = &[
     "Anchor",
     "Axis",
     "Blend",
+    "Body",
     "Border",
     "Bytes",
     "ByteSize",

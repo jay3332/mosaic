@@ -1293,3 +1293,40 @@ component App {
 }
 >> effect.not_pure 8:23 `next`: `sounds.next` has effects, so it can't be called in pure code
 >>   note: a `state` can keep the result, set by `mount`, `watch` or a handler
+
+## what a server has sent is no text by itself
+struct Order { name: string }
+component A {
+  consume http
+  state text = ""
+  state said = ""
+  async func load() {
+    let answer = (await http.get("https://a.example")).value
+    if let answer = answer {
+      text = answer.body
+      said = "got ${answer.body}"
+      let order = json.decode<Order>(answer.body)
+      let data: List<uint8> = answer.body
+      if answer.body == "" { said = "nothing" }
+      let lines = answer.body.lines()
+    }
+    text = answer?.body ?? ""
+  }
+  mount { await load() }
+  Text(text + said)
+}
+
+## a body says what it is
+struct Order { name: string }
+component A {
+  consume http
+  state words = ""
+  mount {
+    await http.post("https://a.example", json.encode(Order("Pen")))
+    await http.post("https://a.example", body: words)
+    await http.post("https://a.example", "words")
+    let request = Request("https://a.example", method: .put, body: json.encode([1, 2]))
+    await http.send(request)
+  }
+  Text(words)
+}

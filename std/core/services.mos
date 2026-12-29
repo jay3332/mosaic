@@ -117,7 +117,7 @@ export enum Method {
 export enum Body {
   /// Nothing, and no `Content-Type`.
   case empty
-  /// A text, sent in UTF-8 as `text/plain;charset=UTF-8`.
+  /// A text, sent in UTF-8 as `text/plain;charset=UTF-8`. An empty one is sent like `.empty`.
   case text(string)
   /// Any bytes, with their type: `.bytes(data, type: "image/png")`. Without one it is `application/octet-stream`.
   case bytes(Bytes, type: string = "")
@@ -305,10 +305,10 @@ func text_of(body: Body) -> string = match body {
 
 func bytes_of(body: Body) -> Bytes = packed(body).value?.0 ?? []
 
-/// A body as it goes out, and its type, which is empty for `.empty`. The error says why it can't be sent.
+/// A body as it goes out, and its type, which is empty if there is nothing to send. The error says why it can't be sent.
 func packed(body: Body) -> Result<(Bytes, string), string> = match body {
   case empty => .ok(([], ""))
-  case text(text) => .ok((text.to_bytes(), "text/plain;charset=UTF-8"))
+  case text(text) => .ok((text.to_bytes(), if text == "" { "" } else { "text/plain;charset=UTF-8" }))
   case bytes(data, type) => .ok((data, type_or_any(type)))
   case form(fields) => packed_form(fields)
 }

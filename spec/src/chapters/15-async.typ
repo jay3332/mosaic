@@ -307,7 +307,7 @@ component Upload {
   "Sending…"
   mount {
     defer if !sent { print("stopped") }
-    let answer = await http.post("https://example.com/notes", text)
+    let answer = await http.post("https://example.com/notes", .text(text))
     sent = answer is .ok
   }
 }
@@ -408,7 +408,7 @@ component Pager {
 async func fetch(page: int) -> Result<List<string>, string> needs { http } {
   let answer = await http.get("https://example.com/items?page=$page")
   match answer {
-    case ok(r) => return .ok(r.body.lines())
+    case ok(r) => return .ok(r.text.lines())
     case error(e) => return .error(e.message)
   }
 }
@@ -427,8 +427,8 @@ service Bank for payments {
   property fee: int = 0
   consume http
   async func charge(cents: int) -> Result<string, string> {
-    let answer = await http.post("https://bank.example/charge", "${cents + fee}")
-    if let .ok(r) = answer { return .ok(r.body) }
+    let answer = await http.post("https://bank.example/charge", .text("${cents + fee}"))
+    if let .ok(r) = answer { return .ok(r.text) }
     return .error("The bank doesn't answer")
   }
 }
@@ -533,7 +533,7 @@ These services are part of every target. Their functions without a body are call
   table.header[Service][What it does][Results, and what can fail],
   [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `time()`: the time of day at that moment. `utc_offset(at)`: how far the clocks of this place are from UTC at that moment. `today`: the date where the person is. The last two are values and not effects. When the person is in another time zone or its rules have changed, and when a new day begins, that is a cause, and everything that has read one of them is worked out again. If the program couldn't run at midnight, the new day begins when it runs again], [Never fail],
   [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict. `int(low, high)`: a whole number from `low` to `high`, each equally likely. If `high` is less than `low`, it is `low`. `id()`: 12 letters and digits], [Never fail],
-  [`http`], [`send(request)`: one HTTP request. `timeout` counts from the call to the last byte. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Redirects are followed, at most 20, unless the request has `redirects: false`. `get` finds the files of the program by itself (#sec("apps-files"))], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
+  [`http`], [`send(request)`: one HTTP request. `timeout` counts from the call to the last byte. The `Body` says what is sent (see below). Redirects are followed, at most 20, unless the request has `redirects: false`. `get` finds the files of the program by itself (#sec("apps-files"))], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
   [], [`get(url)`, `post(url, body)`: `send` with this method. `query` is a map whose pairs are added to the query of the address, as `UrlQuery.from` writes them], [As `send`],
   [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended. `changed(key)` waits until somebody else has changed the value (see below)], [`none` for a key without a value. A change that can't be kept is no failure: see below],
   [], [`save(key, value)`: `set` with the text of `json.encode`. `load(key)`: the value of the text that `get` gives, as `json.decode` reads it (see below)], [`none` for a key without a value, or with a text that doesn't fit],
@@ -553,6 +553,22 @@ These services are part of every target. Their functions without a body are call
 #error-rule("clock.old_date", severity: "warning")[The whole first value of a `state` is `Date.at(clock.now(), clock.utc_offset(…))`, and nothing gives the state another value.]
 
 - `url` in the answer of `http` is the address that has answered, without a fragment.
+- A `Body` is sent as these bytes. The header `Content-Type` has the type in the second column, unless the request has a header with this name, in capital or small letters. `.json(v)` is `.bytes` with the UTF-8 of `json.encode(v)` and the type `application/json`.
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Case][Type][Bytes],
+  [`.empty`], [no header], [None],
+  [`.text(s)`], [`text/plain;charset=UTF-8`, or no header if `s` is empty], [`s` in UTF-8],
+  [`.bytes(b, type: t)`], [`t`, or `application/octet-stream` if `t` is empty], [`b`],
+  [`.form(fields)`, all of them `.text` or `.empty`], [`application/x-www-form-urlencoded`], [The names and values as an HTML form writes them: a space is `+`, and everything but letters, digits and `*-._` is escaped],
+  [`.form(fields)` with `.bytes`], [`multipart/form-data` with a `boundary` that isn't in the content], [One part for each field, in order. In a name, `"`, a carriage return and a line feed are `%22`, `%0D` and `%0A`. A part of `.bytes` has the name of its field as `filename`, and its own type],
+)
+
+- In a form, `.empty` is an empty text, and each line break in a name or a text becomes a carriage return and a line feed. The same form always gives the same bytes. A form inside of a form gives `.failed("a form can't be inside of a form")`, and nothing is sent.
+- The `body` of an answer is `.empty` if no bytes have come, `.text` if all of them are UTF-8 and they don't begin with the byte order mark, and otherwise `.bytes` with the header `Content-Type` as its type. The headers have no influence on the case. An answer never is a `.form`.
+- `text` of a `Request` or a `Response` is the text in the body. Bytes are read as UTF-8 without a byte order mark at the start, and every sequence that isn't UTF-8 is U+FFFD, as the Encoding Standard says it. `bytes` are the bytes that are sent or have come.
+- `.status(code, body)` has the text of the first 64000 bytes of the answer, less a character that is cut there.
 - With `redirects: false`, an answer with the status 301, 302, 303, 307 or 308 and a header `Location` is `.ok`. A browser tells pages nothing about it but that there is one: there, its status is 0, and it has no headers and no body.
 - `storage.problem` is a cell. It says why the last change couldn't be kept: `.full` if there is no room, `.refused` if the program isn't allowed to keep anything, and `none` if it was kept. It gets its value in a turn after the one with `set` or `remove`. After `.full` the change is dropped, and `get` gives the value from before. After `.refused` changes last until the program ends. The program goes on in both cases, and writes a line for developers in every build.
 - `storage.load` with a text that doesn't fit its type prints a line that begins with `error: `, in every build. `storage.save` in the place of a text that doesn't fit the type of the new value sets the old text under the key with `.old` behind it first. `save` and `load` stand beside the service: they use the `get` and `set` of the implementation that is provided, and an implementation can't replace them.
