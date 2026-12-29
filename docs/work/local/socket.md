@@ -1,7 +1,7 @@
 # Sockets
 
 Status: working
-Updated: 2026-12-29 18:28 UTC
+Updated: 2026-12-29 20:45 UTC
 Paths: std/core/sockets.mos, crates/mosaic_socket, crates/mosaic_rt/src/services/socket.rs, crates/mosaic_tools/src/run/system/socket.rs, crates/mosaic_js/runtime/src/socket.js, crates/mosaic_interp/src/{platform/socket.rs,intrinsics/sockets.rs}
 
 Step 9 of [cores](../../design/cores.md#19-order-of-building), with all nine rules of section 11.
@@ -57,3 +57,8 @@ So a page grows by 3.7 kB, or by 1.9 kB if it has tasks already. Cores guessed 0
 - Natively, nothing says that the network is back, so the next try comes after the pause, at most 30 s.
 - `mosaic_socket` loads libcurl itself, because `http` is being changed elsewhere. With a libcurl older than 7.84, starting both at the same moment from two threads isn't safe. One loader for both would be better.
 - The address, memory and race sanitizers can't start on the computer that this was made on, and valgrind isn't there. CI should run them.
+- A program that ends while a connection is still being opened leaves its thread inside of libcurl, while the exit handlers of the libraries that it uses run. `finish` only waits for connections that were open. Nothing has gone wrong with it so far, but drivers of graphics cards did in the same situation, see [card-lists.md](card-lists.md).
+
+## Read again
+
+The protocol, the session, what threads share, the connection of libcurl and the functions of `mosaic_rt` were read once more after merging: nothing to repair. The parts for Windows and Apple were not. Passed after the merge with `joined`: `mosaic_socket`, the library tests of `mosaic_interp`, both programs of `mosaic_cli` with a server, `layout` of `mosaic_rt`, and the cases `services` and `std_modules` of the checker. *Whole* on GitHub has the rest.
