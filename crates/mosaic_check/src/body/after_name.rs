@@ -51,7 +51,7 @@ impl<'a> Body<'_, 'a> {
             is_simple: true,
         };
         let mut len = 0;
-        while let Some(step) = self.step(after.gives, &rest[len..], is_long) {
+        while let Some(step) = self.member_in_text(after.gives, &rest[len..], is_long) {
             if len == 0 && below != ty {
                 after.code.push('?');
             }
@@ -85,7 +85,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The member or index that a text begins with, for a value of a type.
-    fn step(&mut self, ty: TyId, text: &str, is_long: bool) -> Option<Step> {
+    fn member_in_text(&mut self, ty: TyId, text: &str, is_long: bool) -> Option<Step> {
         if self.c.has_error(ty) {
             return None;
         }
@@ -120,7 +120,7 @@ impl<'a> Body<'_, 'a> {
             });
         }
         let found = self.c.value_members(ty, Symbol::new(name), &self.env);
-        let (gives, is_func) = self.gives(found.first()?)?;
+        let (gives, is_func) = self.type_given_by(found.first()?)?;
         let mut step = Step {
             len,
             code: text[..len].to_owned(),
@@ -140,7 +140,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The type of a member that changes nothing, and whether it is called.
-    fn gives(&mut self, member: &Candidate) -> Option<(TyId, bool)> {
+    fn type_given_by(&mut self, member: &Candidate) -> Option<(TyId, bool)> {
         let (func, args, on, is_func) = match member {
             Candidate::CaseName(..) => return Some((TypeTable::STR, false)),
             Candidate::Member { id, args, on } => {
