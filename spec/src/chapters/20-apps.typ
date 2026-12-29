@@ -178,7 +178,7 @@ Outside of the web, the system can open an address or files with the program, wh
 
 A _scheme_ is a small letter and then at least one more small letter, digit, `+`, `-` or `.`. An #term[address of the app] is a text of at most 65536 bytes without control characters that has, after spaces at both ends are taken away, one of the `schemes`, whose letters may be large there, and a colon. What follows the colon, without the slashes that it begins with, is a place in the app when one `/` is put before it, unless it begins with `\\`. So `todo:/lists/7`, `todo://lists/7` and `TODO:lists/7` all lead to `/lists/7`. Any other address does nothing.
 
-When the system opens an address of the app, `arrivals.arrive(p)` is called with the place $p$, in a turn of its own. It says whether somebody has waited for it. A program that doesn't use the service `arrivals` gets `router.push(p)`, and one that uses neither gets nothing. By default, `arrive` does this:
+When the system opens an address of the app, `arrivals.arrive(p)` is called with the place $p$, in a turn of its own. A program that doesn't use the service `arrivals` gets `router.push(p)`, and one that uses neither gets nothing. By default, `arrive` does this:
 
 - If calls of `arrivals.place(q)` wait, and the parts of $p$ and $q$ before the first `?` or `#` are the same, the one of them that has waited longest ends with $p$, and nothing else happens. The next address goes to the next one.
 - Otherwise it calls `router.push(p)`, so a call of `router.leaving()` can keep the page.
@@ -186,7 +186,7 @@ When the system opens an address of the app, `arrivals.arrive(p)` is called with
 `FileType(name, endings, mime, is_own)` is a kind of file, with at least one ending of letters and digits. `is_own` says that the program has invented it. When the system opens files with the program, `arrivals.arrive_files(paths)` is called once for those that were opened together. `arrivals.opened()` waits for such a group and gives its files, as `files.entry` gives them, without those that aren't there. If none of them is, it waits for the next group. Groups wait until somebody asks, in their order. At most 100 wait: when another one comes, the oldest is forgotten.
 
 With `once`, whoever starts the program on `linux` or `windows` while it runs already for the same user gets the one that runs, with the addresses and files that the second start was for, and the second one ends before it has done anything. #choice[If the one that runs doesn't answer soon, the second one goes on as if it were alone.] The other systems start a program only once anyway.
-If somebody has wanted to close a window, a call of `window.closing()` has kept it, and the program ends after it has got something from a second start without another such wish in between, the program is started again for that, unless a call of `arrivals.place` has ended with it or the session ends.
+While the program is ending, it takes nothing any more, so the second one goes on; while `window.closing()` keeps its window, it takes what comes as always, and whoever ends it after that has seen it.
 
 Anybody can have the system open an address, whatever is in it. #note[So an app must not change, send or buy anything only because it was opened at a place.]
 

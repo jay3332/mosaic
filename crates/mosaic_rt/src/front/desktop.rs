@@ -622,9 +622,6 @@ impl Program {
             true => by_program || turns::tell_closing(|of| of == place),
             false => turns::may_close(place, by_program),
         });
-        if !by_program {
-            super::places::closing(!may);
-        }
         if may {
             return self.close(cx, window);
         }
@@ -743,7 +740,6 @@ impl Program {
 
 impl App for Program {
     fn start(&mut self, cx: &mut Shell) {
-        super::places::is_running(true);
         let waker = cx.waker();
         ops::set_waker(move || waker.wake());
         #[cfg(feature = "embed")]
@@ -919,9 +915,6 @@ impl App for Program {
     }
 
     fn notice(&mut self, cx: &mut Shell, notice: Notice) {
-        if notice == Notice::Ending {
-            super::places::is_running(false);
-        }
         if let Notice::Open(addresses) = &notice {
             super::places::arrived(self.app, addresses);
         }
@@ -1114,12 +1107,6 @@ fn run_with(
     };
     change(&mut program);
     let result = mosaic_shell::run(options, program);
-    if is_once {
-        let unseen = super::places::unseen(app);
-        if !unseen.is_empty() {
-            super::places::start_again(&unseen);
-        }
-    }
     match failed.take() {
         Some(why) => Err(why),
         None => result.map_err(|error| error.to_string()),

@@ -138,7 +138,7 @@ impl Headless {
 
     /// Somebody wants to see this place. False if the program has none like it.
     pub fn open_place(&mut self, place: &str) -> bool {
-        let is_place = turns::arrive(0, place) != turns::Told::Nothing;
+        let is_place = turns::arrive(0, place);
         self.settle();
         is_place
     }

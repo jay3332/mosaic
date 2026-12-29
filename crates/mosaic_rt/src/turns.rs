@@ -449,45 +449,34 @@ pub(crate) fn act<R>(window: usize, f: impl FnOnce(&mut Scene, &mut Program) -> 
     result
 }
 
-/// What the program does with a place.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Told {
-    /// It isn't one, or the program has no routes and waits for nothing.
-    Nothing,
-    /// It goes there, unless something in it keeps the page.
-    Goes,
-    /// Somebody has waited for it, with `arrivals.place`.
-    Awaited,
-}
-
-/// Shows a place in the program, such as `/notes/7`: somebody has followed a link to it in this window.
-fn open_place(window: usize, address: &str) {
-    if let Some(Address::Inside(path)) = Address::read(address) {
-        push(window, path);
+/// Shows a place in the program, such as `/notes/7`: somebody has followed a link to it in this window. False if the address isn't one of a
+/// place, or the program has no routes.
+fn open_place(window: usize, address: &str) -> bool {
+    match Address::read(address) {
+        Some(Address::Inside(path)) => tell_place(window, path, |app| app.push),
+        _ => false,
     }
 }
 
 /// The same for somebody outside of the program, who can also give an address with one of its schemes, as in `notes:/notes/7`.
 #[cfg(any(feature = "desktop", feature = "headless", feature = "terminal"))]
-pub(crate) fn arrive(window: usize, address: &str) -> Told {
+pub(crate) fn arrive(window: usize, address: &str) -> bool {
     match Address::read(address) {
         Some(Address::Inside(path)) => arrive_at(window, path),
         _ => arrive_by_scheme(window, address),
     }
 }
 
-/// The system opens an address of the program, in this window.
+/// The system opens an address of the program, in this window. False if it has another scheme, or the program has no routes and doesn't wait for one.
 #[cfg(any(
     feature = "desktop",
     feature = "terminal",
     feature = "headless",
     feature = "test"
 ))]
-pub(crate) fn arrive_by_scheme(window: usize, address: &str) -> Told {
+pub(crate) fn arrive_by_scheme(window: usize, address: &str) -> bool {
     let place = with(|rt| rt.app.place_of(address));
-    place.map_or(Told::Nothing, |place| {
-        arrive_at(window, &format!("/{place}"))
-    })
+    place.is_some_and(|place| arrive_at(window, &format!("/{place}")))
 }
 
 #[cfg(any(
@@ -496,37 +485,27 @@ pub(crate) fn arrive_by_scheme(window: usize, address: &str) -> Told {
     feature = "headless",
     feature = "test"
 ))]
-fn arrive_at(window: usize, path: &str) -> Told {
-    let Some(arrive) = with(|rt| rt.app.arrive) else {
-        return push(window, path);
-    };
-    // SAFETY: nothing of the program runs, and the text is only lent to it.
-    let is_awaited = lend(window, path, |frame, path| unsafe { arrive(frame, path) });
-    if is_awaited {
-        Told::Awaited
-    } else {
-        Told::Goes
-    }
+fn arrive_at(window: usize, path: &str) -> bool {
+    tell_place(window, path, |app| app.arrive.or(app.push))
 }
 
-fn push(window: usize, path: &str) -> Told {
-    let Some(push) = with(|rt| rt.app.push) else {
-        return Told::Nothing;
+fn tell_place(
+    window: usize,
+    path: &str,
+    how: impl FnOnce(&abi::App) -> Option<unsafe extern "C" fn(*mut abi::Frame, abi::TextRef)>,
+) -> bool {
+    let (tell, frame) = with(|rt| (how(rt.app), frame_of(rt.windows.get(window))));
+    let Some(tell) = tell else {
+        return false;
     };
-    // SAFETY: as above.
-    lend(window, path, |frame, path| unsafe { push(frame, path) });
-    Told::Goes
-}
-
-/// Calls the program with a text, in a turn.
-fn lend<R>(window: usize, path: &str, tell: impl FnOnce(*mut abi::Frame, abi::TextRef) -> R) -> R {
-    let frame = with(|rt| frame_of(rt.windows.get(window)));
     let path = give_new(path);
-    let answer = tell(frame, path);
-    // SAFETY: it was made here, and the program has only borrowed it.
-    drop(unsafe { take(path) });
+    // SAFETY: nothing of the program runs. The text is only lent to it, so it is freed here.
+    unsafe {
+        tell(frame, path);
+        drop(take(path));
+    }
     settle();
-    answer
+    true
 }
 
 fn frame_of(window: Option<&Window>) -> *mut abi::Frame {

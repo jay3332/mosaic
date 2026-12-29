@@ -38,6 +38,8 @@ pub(super) struct Single {
     bus: Option<Bus>,
     path: String,
     token: Option<String>,
+    /// Calls that the program doesn't know of yet.
+    calls: Vec<Message>,
 }
 
 /// The id as a name on the bus. None if it can't be one.
@@ -84,6 +86,7 @@ pub(super) fn begin(options: &Options) -> Start {
             bus: Some(bus),
             path,
             token: None,
+            calls: Vec::new(),
         })),
         Some(IS_TAKEN) if hand_over(&mut bus, &name, &path, addresses) => Start::IsElsewhere,
         _ => Start::Goes(None),
@@ -163,29 +166,37 @@ fn opened(member: &str, mut body: Reader<'_>) -> Option<(Vec<String>, Option<Str
 }
 
 impl Single {
-    fn called(&mut self, call: &Message, queue: &mut VecDeque<Item>) {
+    fn called(&mut self, call: Message, queue: &mut VecDeque<Item>) {
         let Some(bus) = &mut self.bus else { return };
         let is_known = call.path == self.path
             && call.interface == APPLICATION
             && ["Open", "Activate"].contains(&&*call.member);
         if !is_known {
             let error = "org.freedesktop.DBus.Error.UnknownMethod";
-            bus.refuse(call, error, "only `Open` and `Activate` are offered here");
+            bus.refuse(&call, error, "only `Open` and `Activate` are offered here");
             return;
         }
         if !is_same_user(bus, &call.sender) {
             let error = "org.freedesktop.DBus.Error.AccessDenied";
-            bus.refuse(call, error, "only for programs of the same user");
+            bus.refuse(&call, error, "only for programs of the same user");
             return;
         }
         let Some((addresses, token)) = opened(&call.member, call.body()) else {
             let error = "org.freedesktop.DBus.Error.InvalidArgs";
-            bus.refuse(call, error, "these are no addresses, or too many");
+            bus.refuse(&call, error, "these are no addresses, or too many");
             return;
         };
-        bus.reply(call, "", |_| {});
+        self.calls.push(call);
         self.token = token;
         queue.push_back(Item::Notice(Notice::Open(addresses)));
+    }
+
+    /// The program has heard of everything, and goes on. If it ends instead, nobody answers, and the other one starts.
+    pub(super) fn goes_on(&mut self) {
+        let Some(bus) = &mut self.bus else { return };
+        for call in self.calls.drain(..) {
+            bus.reply(&call, "", |_| {});
+        }
     }
 
     /// What lets a window have the focus after a call.
@@ -207,7 +218,7 @@ impl Service for Single {
         let is_there = self.bus.as_mut().is_some_and(Bus::exchange);
         while let Some(message) = self.bus.as_mut().and_then(Bus::next) {
             if message.kind == Some(Kind::Call) {
-                self.called(&message, queue);
+                self.called(message, queue);
             }
         }
         if !is_there {
@@ -266,6 +277,7 @@ mod tests {
             bus: Some(first),
             path: path.clone(),
             token: None,
+            calls: Vec::new(),
         };
 
         let given = ["todo:/lists/7", "/home/me/a b.todo"].map(str::to_owned);
@@ -281,6 +293,7 @@ mod tests {
         while !second.is_finished() {
             std::thread::sleep(std::time::Duration::from_millis(1));
             single.pump(&mut queue);
+            single.goes_on();
         }
         second.join().expect("it was handed over");
         _ = daemon.kill();

@@ -1093,16 +1093,15 @@ export service arrivals {
     return waiting.find(w => w.number == number)?.answer ?? at
   }
 
-  /// The system has opened a place in the program. Whoever runs the program calls it. `true` if somebody has waited for it with `place`.
-  func arrive(path: string) -> bool {
+  /// The system has opened a place in the program. Whoever runs the program calls it.
+  func arrive(path: string) {
     for (i, w) in waiting.enumerated() {
       if w.answer == none && w.page == page_of(path) {
         waiting[i].answer = path
-        return true
+        return
       }
     }
     router.push(path)
-    return false
   }
   /// The system has opened these files together. Whoever runs the program calls it.
   func arrive_files(paths: List<string>) {

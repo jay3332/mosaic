@@ -374,14 +374,7 @@ impl<'c, 'p> Views<'c, 'p> {
             };
             out.need_all(self.cx, &needs);
             let name = self.global(format!("{service}_{method}_called"));
-            // `arrive` says whether somebody has waited for the place.
-            let (answer, returns) = match field {
-                "arrive" => ("bool", "return "),
-                _ => ("void", ""),
-            };
-            out.push(&format!(
-                "static {answer} {name}({params}) {{ {returns}{call}; }}\n"
-            ));
+            out.push(&format!("static void {name}({params}) {{ {call}; }}\n"));
             _ = write!(text, ", .{field} = {name}");
         }
         text

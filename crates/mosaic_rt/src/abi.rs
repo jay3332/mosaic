@@ -1035,7 +1035,7 @@ pub struct App {
     pub push: Option<unsafe extern "C" fn(window: *mut Frame, path: TextRef)>,
     pub travelled: Option<unsafe extern "C" fn()>,
     pub right_to_left: Option<unsafe extern "C" fn() -> bool>,
-    pub arrive: Option<unsafe extern "C" fn(window: *mut Frame, path: TextRef) -> bool>,
+    pub arrive: Option<unsafe extern "C" fn(window: *mut Frame, path: TextRef)>,
     pub arrive_files: Option<unsafe extern "C" fn(window: *mut Frame, paths: *mut List<TextRef>)>,
     pub schemes: *const *const c_char,
     pub once: bool,

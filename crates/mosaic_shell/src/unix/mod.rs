@@ -533,6 +533,9 @@ fn turn_until_done(shell: &mut Shell, app: &mut dyn App) -> Result<(), Error> {
         if quit || (!keep && shell.backend.windows().is_empty()) {
             return Ok(());
         }
+        if let Some(single) = &mut shell.backend.common().single {
+            single.goes_on();
+        }
         wait(&mut *shell.backend)?;
     }
 }

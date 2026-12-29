@@ -601,9 +601,8 @@ typedef struct mos_app {
   // It is called when a window opens, after mos_start.
   bool (*right_to_left)(void);
   // Also what the library calls in services by itself. Both are lent.
-  // `arrivals.arrive`: the system has opened an address of the program. True if somebody has waited for it. Null: `push`
-  bool (*arrive)(struct mos_frame *window, mos_str path);
-  void (*arrive_files)(struct mos_frame *window, mos_list *paths); // `arrivals.arrive_files`: it has opened these files
+  void (*arrive)(struct mos_frame *window, mos_str path);           // `arrivals.arrive`: the system has opened an address of the program. Null: `push`
+  void (*arrive_files)(struct mos_frame *window, mos_list *paths);  // `arrivals.arrive_files`: it has opened these files
   const char *const *schemes; // how the addresses of the program begin, and a null behind them. Null if there are none
   bool once;                  // whoever starts the program again gets the one that runs
 } mos_app;
