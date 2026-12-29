@@ -25,3 +25,15 @@ pub fn socket_rules() -> String {
     assert!(text.contains("import std.tasks"));
     text + "\n" + &rules
 }
+
+/// The same as a file.
+#[allow(dead_code, reason = "not everybody wants a file")]
+pub fn socket_rules_file() -> PathBuf {
+    let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR"));
+    let file = folder.join("socket_rules.mos");
+    // Others may write it at the same time, and nobody may read a half of it.
+    let own = folder.join(format!("socket_rules.{}", std::process::id()));
+    fs::write(&own, socket_rules()).expect("a file");
+    fs::rename(&own, &file).expect("a file");
+    file
+}

@@ -1,6 +1,9 @@
 //! The standard library itself, compiled by the checker: the tests in `tests/library`, and `math.mos` against
 //! [`mosaic_ir::math`].
 
+#[path = "library/sockets/joined.rs"]
+mod joined;
+
 use std::rc::Rc;
 
 use mosaic_base::FileId;
@@ -800,6 +803,12 @@ fn services() {
         include_str!("library/services.mos"),
         SERVICES,
     );
+}
+
+#[test]
+fn sockets() {
+    check("sockets.mos", include_str!("library/sockets.mos"), "");
+    check("socket_rules.mos", &joined::socket_rules(), "");
 }
 
 const BACKGROUND: &str = "got 13, now 310

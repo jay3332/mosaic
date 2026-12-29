@@ -480,6 +480,7 @@ dependencies = [
  "mosaic_mcp",
  "mosaic_paint",
  "mosaic_preview",
+ "mosaic_socket",
  "mosaic_text",
  "mosaic_tools",
  "mosaic_tui",
