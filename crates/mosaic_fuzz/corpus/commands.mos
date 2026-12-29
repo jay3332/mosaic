@@ -7,7 +7,7 @@ component App {
   state count = 0
   computed add =
     Command("Add", keys: Shortcut("j"), more_keys: [Shortcut.key(.f8)], disabled: off, run: () => count += 1)
-  Column(commands: [add, Command("Last", keys: Shortcut("l"), run: () => print("last"))]) {
+  Column(commands: [add]) {
     if on { Box(commands: [named("first", "l")]) }
     for n in [1, 2, 3] key n {
       Row(label: "row $n", on click => row = n) {
@@ -20,6 +20,7 @@ component App {
     Button(on click => on = !on) { "switch" }
     Button(on click => off = !off) { "off" }
     Text("$count $row", id: "said")
+    Box(commands: [named("last", "l")])
   }
 
   func named(title: string, letter: string) -> Command =
