@@ -379,9 +379,7 @@ impl<'a> Body<'_, 'a> {
         let name = to.name();
         match self.c.kind(from) {
             // `from` alone is `none` for each number with a fraction.
-            Ty::Float if to == IntTy::I64 => {
-                Some(format!("{name}.from({object}.rounded(to: 0))"))
-            }
+            Ty::Float if to == IntTy::I64 => Some(format!("{name}.from({object}.rounded(to: 0))")),
             Ty::Float | Ty::Float32 if matches!(to, IntTy::I32 | IntTy::I64) => {
                 Some(format!("{name}.from({text})"))
             }
