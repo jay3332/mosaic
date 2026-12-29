@@ -375,8 +375,12 @@ export service TestFiles for files {
     }
     return make_above(join(place, "new"))
   }
-  async func move(from: string, to: string) -> Result<void, FileError> {
+  async func move(from: string, to: string, overwrite: bool = false) -> Result<void, FileError> {
     let (old, new) = (clean(from), clean(to))
+    if overwrite, let file = file_at(old), let there = file_at(new), !file.is_folder && !there.is_folder {
+      if old == new { return .ok }
+      all.remove(new)
+    }
     copy_all(old, new, keeps_time: true)?
     for path in all.keys.filter(path => is_in(path, old)) { all.remove(path) }
     known[old] = -1.0
