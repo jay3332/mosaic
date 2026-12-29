@@ -101,6 +101,7 @@ You could make a button out of a `Box` and a text. But then you also have to thi
 | A note that stands out | `Callout("Only two left")` |
 | A text in Markdown, such as the answer in a chat | `Markdown(answer)`, after `import markdown.{Markdown}` at the top of the file |
 | A list, a table, folders | `RowList`, `RowGroup`, `Table`, `Tree` |
+| A list that a finger pulls down to get what is new | `PullToRefresh` |
 | Cards or pictures to go through sideways | `Carousel` |
 | Something in front of everything | `Dialog`, `Sheet`, `Menu`, `Popover`, `Tooltip` |
 | A question before unsaved work is lost | `UnsavedChanges` |

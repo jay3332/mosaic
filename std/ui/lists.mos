@@ -1102,6 +1102,130 @@ export component SwipeRow {
   }
 }
 
+/// So far the content of a `PullToRefresh` has to move before letting go refreshes.
+const pull_far: px = 64px
+
+/// Content that scrolls and that a finger pulls down to get what is new:
+///
+/// ```mosaic
+/// PullToRefresh(height: .fill, busy: loading, on refresh => load()) {
+///   for mail in mails key mail.id { ListRow(mail.title) }
+/// }
+/// ```
+///
+/// Not everybody can pull, and a mouse never does, so there is a button above the content as well. While `busy` is true, it shows that. If it
+/// didn't work, say so where the content is, such as in a `Callout`.
+export component PullToRefresh {
+  /// What scrolls. Something has to limit the height, as for a `Scroll`.
+  property children: View
+  /// What is new is on its way. Nothing can be asked for meanwhile.
+  property busy: bool = false
+  /// What the button says.
+  property label: Words = "Refresh"
+  /// Leaves the button out. Only where another one does the same without a finger, such as in the `Bar` of the page.
+  property hide_button: bool = false
+  /// Get what is new.
+  event refresh()
+  /// How far a finger holds the content down.
+  state pulled = 0px
+  computed is_far = pulled >= pull_far
+
+  Box(width: .fill, clip: true, align: .top) {
+    Scroll(
+      width: .fill,
+      height: .fill,
+      on pull(p) {
+        pulled = if p.let_go || busy { 0px } else { p.distance }
+        if p.let_go && p.distance >= pull_far && !busy { refresh() }
+      },
+    ) {
+      if !hide_button {
+        Row(width: .fill, justify: .center, pad: space.xs) {
+          Button(use Quiet, icon: .refresh_cw, busy: busy, on click => refresh()) { label }
+        }
+      } else if busy {
+        Row(width: .fill, justify: .center, pad: space.sm) { Spinner() }
+      }
+      children
+    }
+    // In the room that the content leaves above it. The button says the same to those who don't see this.
+    if pulled > 0px {
+      Row(
+        id: "pulled",
+        width: .fill,
+        height: pulled,
+        clip: true,
+        hidden: true,
+        justify: .center,
+        gap: space.sm,
+        color: if is_far { color.text } else { color.text_muted },
+        font: font.small,
+      ) {
+        Icon(
+          .arrow_down,
+          size: control.icon,
+          rotate: if is_far { 180deg } else { 0deg },
+          animate: motion.quick,
+        )
+        Text(if is_far { "Let go to refresh" } else { "Pull to refresh" }, overflow: .ellipsis)
+      }
+    }
+  }
+}
+
+component Inbox {
+  property hide_button: bool = false
+  property rows: int = 3
+  state asked = 0
+  state loading = false
+  Column(width: 320px, height: 400px) {
+    Text("asked $asked", id: "asked")
+    Button(on click => loading = false) { "Arrived" }
+    PullToRefresh(
+      id: "inbox",
+      fill: true,
+      hide_button: hide_button,
+      busy: loading,
+      on refresh {
+        asked += 1
+        loading = true
+      },
+    ) {
+      for i in 0..<rows { ListRow("Letter ${i + 1}") }
+    }
+  }
+}
+
+test "a finger that pulls far enough refreshes, and nobody can ask twice" {
+  for rows in [3, 40] {
+    let view = render Inbox(rows: rows)
+    view.by_id("inbox").pull(40px)
+    expect view.by_id("asked").text == "asked 0"
+    view.by_id("inbox").pull(300px)
+    expect view.by_id("asked").text == "asked 1"
+    view.by_id("inbox").pull(300px)
+    expect view.by_id("asked").text == "asked 1"
+    view.find(.button, label: "Arrived").click()
+    view.by_id("inbox").pull(300px)
+    expect view.by_id("asked").text == "asked 2"
+  }
+}
+
+test "the button does the same without a finger" {
+  let view = render Inbox()
+  view.find(.button, label: "Refresh").click()
+  expect view.by_id("asked").text == "asked 1"
+  view.find(.button, label: "Refresh").click()
+  expect view.by_id("asked").text == "asked 1"
+}
+
+test "without the button, something still says that it is loading" {
+  let view = render Inbox(hide_button: true)
+  expect !view.has(.button, label: "Refresh") && !view.has(.status)
+  view.by_id("inbox").pull(300px)
+  expect view.has(.status, label: "Loading")
+}
+
 /// A push along the line. `on drag` would also take the finger that only wants to scroll the list.
 /// `from` is where the row is when it begins. All lengths are toward the end of the line, so `way` is -1 where lines end on the left.
 gesture Sideways(from: px, way: float) {

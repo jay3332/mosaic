@@ -145,6 +145,9 @@ component Gallery {
       ListRow("Invoice")
     }
 
+    // PullToRefresh
+    PullToRefresh(height: 160px, on refresh => city = "Oslo") { ListRow("Invoice") }
+
     // Carousel
     Carousel("Rooms", item_width: 160px) {
       for room in ["Kitchen", "Hall", "Attic", "Cellar"] {

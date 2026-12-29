@@ -171,6 +171,8 @@ fn questions_find_what_they_mean() {
         ("click outside", "Layer.dismiss"),
         ("right click", "Menu"),
         ("swipe to delete", "SwipeRow"),
+        ("pull to refresh", "PullToRefresh"),
+        ("refreshindicator", "PullToRefresh"),
         ("drag and drop", "DropZone"),
         ("upload a file", "DropZone"),
         ("download a file", "files.save_as"),
