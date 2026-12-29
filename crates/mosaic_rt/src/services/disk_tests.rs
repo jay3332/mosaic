@@ -515,6 +515,31 @@ fn a_private_folder_is_private_from_the_start() {
     });
     assert_eq!(mode(&folder.at("b")), Some(0o700));
     assert_eq!(mode(&folder.at("b/0")), Some(0o640));
+
+    // A private file never has its name with other permissions, neither a copy nor one that is written again.
+    let text = "x".repeat(1 << 20);
+    folder.write("key", &text);
+    fs::set_permissions(folder.at("key"), fs::Permissions::from_mode(0o600)).unwrap();
+    std::thread::scope(|scope| {
+        let works = scope.spawn(|| {
+            for n in 0..20 {
+                folder.copy("key", &format!("keys/{n}")).unwrap();
+                move_by_copy(&folder.at(&format!("keys/{n}")), &folder.at("moved"), false).unwrap();
+                write(&folder.at("moved"), text.as_bytes(), true).unwrap();
+                remove(&folder.at("moved")).unwrap();
+            }
+        });
+        while !works.is_finished() {
+            for name in (0..20)
+                .map(|n| format!("keys/{n}"))
+                .chain(["moved".to_owned()])
+            {
+                let mode = mode(&folder.at(&name));
+                assert!(mode.is_none_or(|mode| mode == 0o600), "{name}: {mode:?}");
+            }
+        }
+        works.join().unwrap();
+    });
 }
 
 #[cfg(unix)]
