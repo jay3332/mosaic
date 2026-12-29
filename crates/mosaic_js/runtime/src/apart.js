@@ -171,8 +171,8 @@ export const dropWork = job => {
 };
 
 /**
- * A worker has left a work at a loop that others can do with it. The pieces of a list that all have the same places as the last time, so they are in the workers
- * already if the list is an old one. If that loop is the whole work, its list is put together here. If not, the work runs once more, and gets it.
+ * A worker has left a work at a loop that others can do with it. The pieces of a list have the same places as the last time, so workers have them already if
+ * the list is an old one. If that loop is the whole work, its list is put together here. If not, the work runs once more, and gets it.
  */
 export const splitWork = (job, [args, lines, paths, n, flags, first, end, said]) => {
   paths.forEach(([path, id], i) => putBack(args, path, id ? job._long.find(([, list]) => crew._ids.get(list) === id)[1] : job._lists[i]));
@@ -287,9 +287,9 @@ export const loosen = value => {
 /** Tests cut everything that can be cut. */
 export const CUT_ALL = false;
 /**
- * What a worker knows about its work. `_isOn`: the next loop can be cut. `_n`: how many loops there were that can be. `_said`: what was decided for each: 0: do it
- * at once, -1: try, or how many pieces of it others have done. The first `_told` of them are from when the work ran before. `_each`: how long an item takes, in
- * ms, for each loop of the program. `_parts`: what others have done. `_cut`: why the work was left. `_sent`: long lists that all workers have got.
+ * What a worker knows about its work. `_isOn`: the next loop can be cut. `_n`: how many loops there were that can be. `_said`: what was decided for each: 0:
+ * do it at once, -1: try, or how many pieces of it others have done. The first `_told` of them are from when the work ran before. `_each`: how long an item
+ * takes, in ms, for each loop of the program. `_parts`: what others have done. `_cut`: why the work was left. `_sent`: long lists that all workers have got.
  */
 export const cutting = {
   _isOn: false, _n: 0, _said: [], _told: 0, _many: 1, _start: 0, _each: [], _parts: [], _lines: undefined, _cut: undefined, _sent: new WeakSet,
@@ -339,7 +339,10 @@ export const inPieces = (f, flags, first, end, args, work) => {
       let more = 5 - left * (1 - 1 / c._many) + performance.now() - c._start;
       if (more < 0) {
         args.forEach((x, i) => takeLong(x, true, lists, [i]));
-        for (const [path, list] of lists) if (!c._sent.has(list)) more += price(list[0]) * list.length * (flags & 2 && path.length < 2 && !path[0] ? 1 : c._many - 1);
+        for (const [path, list] of lists) if (!c._sent.has(list)) {
+          const isCut = flags & 2 && path.length < 2 && !path[0];
+          more += price(list[0]) * list.length * (isCut ? 1 : c._many - 1);
+        }
         if (!(flags & 4)) more += (end - first) * price(some) * 2;
       }
       if (CUT_ALL || more < 0) {
