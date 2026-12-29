@@ -824,6 +824,15 @@ func d(c: char) -> High = High.clamp(c)
 >> type.unknown_member 16:33 `clamp`: `Never` has no `clamp`, because no value fits its condition
 >>   note: `Never.from(…)` gives a `Never?`, which is `none` for other values
 
+## the distance of -0 from zero
+type Up = float where self > 0.0
+func of_px() -> Up = 1px / (-0px).abs()
+func of_float() -> Up = 1.0 / (-0.0).abs()
+func named() -> Up {
+  let zero = -0px
+  return 1px / zero.abs()
+}
+
 ## a field that gets a value ends what is known about functions that read it
 type Pos = int where self >= 1
 struct Stock {

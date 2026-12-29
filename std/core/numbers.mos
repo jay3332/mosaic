@@ -282,7 +282,7 @@ export extend float32 {
 
 export extend px {
   /// Distance from zero.
-  func abs() -> px = if self < 0px { -self } else { self }
+  func abs() -> px = if self < 0px { -self } else if self == 0px { 0px } else { self }
   /// Moved to the nearest end when outside `low` to `high`.
   func clamp(low: px, high: px) -> px = max(low, min(self, high))
   /// The largest multiple of `to` that isn't above it: `10.7px.floor()` is `10px`, and `30px.floor(to: 8px)` is `24px`.
