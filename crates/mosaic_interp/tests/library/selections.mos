@@ -141,7 +141,7 @@ component Chat {
   state at = 0
   computed name: TextRange? = named(text, selection)
   computed found: List<string> = if let range = name {
-    people.where(p => p.lower().starts_with(text.slice(range.start + 1, range.end).lower()))
+    people.filter(p => p.lower().starts_with(text.slice(range.start + 1, range.end).lower()))
   } else {
     []
   }

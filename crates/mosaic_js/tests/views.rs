@@ -167,6 +167,7 @@ const PLACED: &[&str] = &[
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",
     "examples/kernels.mos",
+    "examples/mentions.mos",
     "examples/pomodoro.mos",
     "examples/settings.mos",
     "examples/sketch.mos",
