@@ -48,7 +48,9 @@ typedef struct ink { uint16_t color; uint8_t alpha; } ink; // `alpha` from 0 to 
 
 static ink ink_of(mos_color c, uint32_t opacity) { // 0 to 255
   uint32_t alpha = ((c & 255) * opacity * 32 + 32512) / 65025;
-  return (ink){(uint16_t)((c >> 16 & 0xF800) | (c >> 13 & 0x07E0) | (c >> 11 & 0x001F)), (uint8_t)alpha};
+  // The nearest color that 16 bits have: cutting off the lower bits would make everything darker, and gray a little blue.
+  uint32_t red = ((c >> 24) * 249 + 1014) >> 11, green = ((c >> 16 & 255) * 253 + 505) >> 10, blue = ((c >> 8 & 255) * 249 + 1014) >> 11;
+  return (ink){(uint16_t)(red << 11 | green << 5 | blue), (uint8_t)alpha};
 }
 MOS_INLINE void blend(uint16_t *at, uint32_t color, uint32_t alpha) {
   uint32_t under = *at, over = (color | color << 16) & 0x07E0F81F;

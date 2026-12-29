@@ -340,6 +340,15 @@ impl<'a> Walk<'a> {
         notes
     }
 
+    /// Whether this is only the list of what a service can do. It says nothing about who asks for it, and where.
+    fn is_offered(&self, id: FuncId) -> bool {
+        let Owner::Comp(comp) = self.owner else {
+            return false;
+        };
+        let service = self.program.comps[comp].implements.as_ref();
+        self.here.is_none() && service.is_some_and(|service| service.methods.contains(&id))
+    }
+
     fn function(&mut self, id: FuncId) {
         self.used(Owner::Func(id));
         let FuncBody::Intrinsic(name) = &self.program.funcs[id].body else {
@@ -358,7 +367,9 @@ impl<'a> Walk<'a> {
 
 impl Visitor for Walk<'_> {
     fn func_id(&mut self, id: &FuncId, args: Option<&Vec<TyId>>) {
-        self.function(*id);
+        if !self.is_offered(*id) {
+            self.function(*id);
+        }
         read::walk_type_args(self, args);
     }
 

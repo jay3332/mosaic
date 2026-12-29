@@ -151,6 +151,10 @@ pub(super) fn assets(program: &Program, mut db: FontDb) -> Result<Assets, Vec<Di
         );
         count += 1;
     }
+    // Such as a soft hyphen, which nobody sees anyway.
+    unknown.retain(|c| {
+        !matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    });
     if !unknown.is_empty() {
         let some: String = unknown.iter().take(8).collect();
         notes.push(format!("No font has these letters: `{some}`."));

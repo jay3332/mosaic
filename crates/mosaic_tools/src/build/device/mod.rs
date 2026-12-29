@@ -1,6 +1,8 @@
 //! A program for a chip: C files for the project of a board, and pictures of it on a computer without one.
 
 mod assets;
+#[cfg(test)]
+mod tests;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

@@ -168,6 +168,7 @@ pub(crate) fn missing(program: &Output) -> BTreeSet<String> {
     let (mut declared, mut there) = (BTreeSet::new(), BTreeSet::new());
     for (name, text) in core::files().chain(FILES.iter().copied()) {
         for line in text.lines().filter(begins) {
+            let line = line.split("//").next().unwrap_or(line).trim_end();
             // A definition begins at the start of a line, and a declaration ends with one.
             if line.ends_with(';') && !line.contains('{') {
                 if name.ends_with(".h") {

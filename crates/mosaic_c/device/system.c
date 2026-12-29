@@ -43,6 +43,7 @@ void *memcpy(void *restrict to, const void *restrict from, size_t bytes) {
 // Nothing is kept: a board would bring a place in its flash.
 mos_str mos_storage_get(mos_str key) { return MOS_UNUSED(key), NULL; }
 void mos_storage_set(mos_str key, mos_str value) { MOS_UNUSED(key), MOS_UNUSED(value); }
+void mos_storage_remove(mos_str key) { MOS_UNUSED(key); }
 
 // Letters beyond ASCII stay as they are.
 mos_str mos_unicode_upper(mos_str s) { return mos_str_keep(s); }
