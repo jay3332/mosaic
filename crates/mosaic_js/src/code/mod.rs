@@ -38,6 +38,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use mosaic_base::{BitSet, Idx, IndexVec, SourceMap, Span, Symbol};
 use mosaic_ir::const_intrinsics::JsonNames;
+use mosaic_ir::entries::TAKE;
 use mosaic_ir::json::JsonForms;
 use mosaic_ir::proofs::{Proofs, Range};
 use mosaic_ir::uses::{self, Calls, Uses};
@@ -70,6 +71,8 @@ pub struct Facts<'p> {
     has_pixels: bool,
     /// The types of handles that have an object around the foreign value.
     held: HashSet<OpaqueId>,
+    /// Values are taken out of maps to be changed. See [`mosaic_ir::entries`].
+    takes: bool,
 }
 
 impl<'p> Facts<'p> {
@@ -96,6 +99,8 @@ impl<'p> Facts<'p> {
                 |f| matches!(&f.body, FuncBody::Intrinsic(name) if ["image.pixels", "image.values"].contains(&name.as_str())),
             ),
             held: externs::held(program),
+            takes: (program.funcs.iter())
+                .any(|f| matches!(&f.body, FuncBody::Intrinsic(name) if name.as_str() == TAKE)),
         }
     }
 

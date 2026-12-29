@@ -189,23 +189,20 @@ fn works_do_the_same_in_workers() {
         let ran = compared("cases", CASES, is_dev, Workers::Long, 0);
         // Long lists come in pieces, and go to each worker once.
         assert!(ran[2].count("pieces") > 1 && ran[2].count("back") > 1);
-        assert_eq!((ran[3].count("made"), ran[3].count("works")), (1, 12));
-        assert!(ran[3].count("pieces") < 12, "{:?}", ran[3]);
+        // In a finished page, a slow computer may find a loop worth cutting. `works_in_the_smallest_pieces` looks at lists there.
+        if is_dev {
+            assert_eq!((ran[3].count("made"), ran[3].count("works")), (1, 12));
+            assert_eq!(ran[3].count("lists"), 1, "{:?}", ran[3]);
+        }
         assert!(ran[6].count("made") > 1 && ran[6].count("most") <= 8);
     }
 }
 
-/// Works whose loops several workers do together, as it is worth it.
+/// Works whose loops several workers do together where it is worth it. That depends on the computer, so nothing here asks how often: the decision is in
+/// `runtime/tests/pieces.node.mjs`, with a clock of its own.
 #[test]
 fn works_in_pieces() {
-    let ran = compared("pieces", PIECES, false, Workers::Long, 1);
-    let cuts: Vec<i64> = ran.iter().map(|ran| ran.count("cuts")).collect();
-    assert!(
-        cuts[..8].iter().all(|cuts| *cuts > 0) && cuts[8] == 0,
-        "{cuts:?}"
-    );
-    // The photo goes to each of four workers once, and its lists of a million numbers aren't sent for each piece.
-    assert!(ran[4].count("made") <= 4, "{:?}", ran[4]);
+    compared("pieces", PIECES, false, Workers::Long, 1);
     // Before a page is finished, functions are values, which can't go to a worker.
     compared("pieces", PIECES, true, Workers::Long, 1);
 }
@@ -220,6 +217,12 @@ fn works_in_the_smallest_pieces() {
     ] {
         let ran = compared(name, source, false, Workers::Cut, last);
         assert!(ran.iter().any(|ran| ran.count("cuts") > 0), "{name}");
+        if name == "pieces" {
+            assert!(ran.iter().all(|ran| ran.count("cuts") > 0), "{ran:?}");
+            // Three works of 16 pieces read one list, which each of the four workers gets once at most.
+            let lists = ran[9].count("lists");
+            assert!((1..=4).contains(&lists), "{:?}", ran[9]);
+        }
     }
 }
 
@@ -475,15 +478,10 @@ fn works_that_nobody_waits_for() {
             assert!(is_same, "case{i} after {after} ms: {ran:?}");
         }
     }
-    let soon = &run_with(&folder, "cancelled", &[count - 1], [600, 300])[0];
-    assert!(
-        soon.printed == "begins" && soon.count("there") > 2,
-        "{soon:?}"
-    );
-    let later = &run_with(&folder, "cancelled", &[count - 1], [600, 1500])[0];
-    assert_eq!((&*later.printed, later.count("there")), ("begins", 0));
     // The work itself, and one piece for each worker.
-    assert_eq!((soon.count("works"), later.count("works")), (5, 5));
+    let ran = &run_with(&folder, "ended", &[count - 1], [5, 0])[0];
+    assert_eq!(ran.printed, "begins");
+    assert_eq!((ran.count("works"), ran.count("there")), (5, 0), "{ran:?}");
 }
 
 /// A whole page: in a browser, under several addresses and policies, and where there can't be workers.

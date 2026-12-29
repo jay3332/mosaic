@@ -16,8 +16,9 @@ require('node:vm').runInThisContext(readFileSync(workerData.file, 'utf8'), { fil
 `;
 
 /** What was seen: how many workers were made, are there, and were there at most, how many works they got, how many of them
- * they couldn't do, pieces of lists, parts of loops that others have done, and how often a loop was cut. */
-export const seen = { made: 0, there: 0, most: 0, works: 0, pieces: 0, parts: 0, cuts: 0, forgotten: 0, back: 0, failed: 0 };
+ * they couldn't do, how often a list was sent, and in how many pieces, which are more where the computer is slow, parts of loops
+ * that others have done, and how often a loop was cut. */
+export const seen = { made: 0, there: 0, most: 0, works: 0, lists: 0, pieces: 0, parts: 0, cuts: 0, forgotten: 0, back: 0, failed: 0 };
 
 // The same number everywhere.
 Object.defineProperty(globalThis, 'navigator', { value: { hardwareConcurrency: 5 }, configurable: true });
@@ -36,6 +37,9 @@ export const install = folder => {
     }
     postMessage(data, moved) {
       this._thread.postMessage(data, moved);
+      // The pieces of a list come one after another.
+      if (data.length === 2 && data[0] !== this._list) seen.lists++;
+      this._list = data.length === 2 ? data[0] : undefined;
       seen[data.length === 1 ? 'forgotten' : data.length === 2 ? 'pieces' : data.length === 3 ? 'parts' : 'works']++;
     }
     terminate() {

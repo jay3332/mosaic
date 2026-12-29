@@ -256,7 +256,10 @@ pub(crate) fn generated<T>(
     if options.entry == Entry::App {
         program = with_main(program);
     }
-    let program = apart::cut(program, options);
+    program = apart::cut(program, options);
+    if mosaic_ir::entries::are_put(&program) {
+        mosaic_ir::entries::take(program.to_mut());
+    }
     let facts = Facts::of(&program, options);
     let mut g = Gen::new(&facts, options);
     g.sources = sources;

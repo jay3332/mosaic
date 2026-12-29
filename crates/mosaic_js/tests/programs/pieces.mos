@@ -130,10 +130,20 @@ async func case8() needs { } {
   print("${a.count} ${b.count} ${c.sum()}")
 }
 
-// For the test that nobody waits for it any more: each piece takes some seconds.
+// A long list that every piece reads, in three works.
 async func case9() needs { } {
+  let big = (0..<50000).map(i => i * 3)
+  let n = rows(1600).count
+  for k in 0..<3 {
+    let xs = await in_background(() => (0..<n).map(i => heavy(big[i * 31 + k])))
+    print("${xs.count} ${xs.fold(0, (s, x) => (s * 3 + x) % 1000003)}")
+  }
+}
+
+// For the test that nobody waits for it any more: no computer comes to the end of a piece.
+async func case10() needs { } {
   let n = rows(3).count
   print("begins")
-  let x = await in_background(() => (0..<(40000 * n)).map(i => (0..<40).fold(i, (x, j) => heavy(x + j))))
+  let x = await in_background(() => (0..<(40000 * n)).map(i => (0..<100000).fold(i, (x, j) => heavy(x + j))))
   print("${x.count}")
 }
