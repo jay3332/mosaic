@@ -775,7 +775,7 @@ export component Countdown {
 
   Column(align: .start, font: font.body.numeric) {
     if tiles {
-      Row(role: .text, label: "$name${words_left(left)}", gap: space.sm) {
+      Flow(role: .text, label: "$name${words_left(left)}", gap: space.sm) {
         if left >= 24h { TimeTile(number: days(left), part: .day) }
         if left >= 1h {
           TimeTile(number: left.whole_seconds / 3600 % 24, part: .hour)
@@ -859,20 +859,24 @@ func words_left(time: Duration) -> Words {
 component TimeTile {
   property number: int
   property part: TimePart
+  computed figures = if number < 10 { "0$number" } else { number.text() }
+  /// Where text is large, the number or the word below it needs more than usual.
+  computed room =
+    max(font.title.numeric.longest_word(figures), font.caption.longest_word(part.below(number))) + space.sm
   // The row around it says it in words.
   Column(
     hidden: true,
     align: .center,
     fill: true,
     // The letters of a terminal are wider than those of `font.caption` in a window. Thousands of days are in one line too.
-    min_width: if number >= 1000 { 88px } else if look.ruled { 56px } else { 72px },
-    max_width: 96px,
+    min_width: max(if number >= 1000 { 88px } else if look.ruled { 56px } else { 72px }, room),
+    max_width: max(96px, room),
     pad_x: space.xs,
     pad_y: space.md,
     radius: radius.lg,
     background: color.fill,
   ) {
-    Text(if number < 10 { "0$number" } else { number.text() }, font: font.title.numeric)
+    Text(figures, font: font.title.numeric)
     Text(part.below(number), font: font.caption, color: color.text_muted)
   }
 }

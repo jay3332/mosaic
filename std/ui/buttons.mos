@@ -157,7 +157,7 @@ export template Quiet for Button {
 export template Small for Button {
   set height = control.small
   set room = space.md
-  set font = font.label.with(size: 13px, line: 18px)
+  set font = font.label.with(size: font.label.size * 13 / 14, line: font.label.line * 9 / 10)
   set radius = radius.sm
   set icon_size = 14px
 }
@@ -166,7 +166,7 @@ export template Small for Button {
 export template Large for Button {
   set height = control.large
   set room = space.xl
-  set font = font.label.with(size: 16px, line: 24px)
+  set font = font.label.with(size: font.label.size * 8 / 7, line: font.label.line * 6 / 5)
   set icon_size = 18px
 }
 
@@ -283,7 +283,7 @@ export template Quiet for MenuButton {
 export template Small for MenuButton {
   set height = control.small
   set room = space.md
-  set font = font.label.with(size: 13px, line: 18px)
+  set font = font.label.with(size: font.label.size * 13 / 14, line: font.label.line * 9 / 10)
   set radius = radius.sm
   set icon_size = 14px
 }
@@ -292,7 +292,7 @@ export template Small for MenuButton {
 export template Large for MenuButton {
   set height = control.large
   set room = space.xl
-  set font = font.label.with(size: 16px, line: 24px)
+  set font = font.label.with(size: font.label.size * 8 / 7, line: font.label.line * 6 / 5)
   set icon_size = 18px
 }
 
