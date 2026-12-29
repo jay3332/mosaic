@@ -153,3 +153,25 @@ func shown(mood: Mood, name: string?) -> string = "$mood$name"
 >>   fix (likely): use the name of the case: 9:53 `mood` -> `{mood.name}`
 >> type.not_describable 9:58 `name`: a `string?` can be `none`, which has no text
 >>   note: `??` gives a value for that case: `${x ?? …}`
+
+## a member behind the name in a text that has no braces
+struct Album { name: string, tracks: List<string>, by: Artist?, size: (int, int) }
+struct Artist { name: string; func called(shout: bool = false) -> string = if shout { name.upper() } else { name } }
+struct Version { major: int, note: string }
+extend Version: Describable { func describe() -> string = "v$major" }
+enum Mood { case calm; case busy }
+extend Album { func about() -> string = "$self.name by $by.name" }
+func price(cents: int, code: string) -> string = "$cents.text() of $cents.money(\"EUR\") or $cents.money($code)"
+func long(cents: int) -> string = """
+  $cents.money("EUR")
+  """
+func album(a: Album, artist: Artist, mood: Mood) -> string = "$a.name, $artist.name.count, $artist.called(shout: true), $a.size.0, $mood.name"
+func lists(names: List<string>, rows: List<Album>, ages: Map<string, int>) -> string = "$names.count people, $names[0], $rows.count, $rows[0].name, $ages[\"a\"] $names.first"
+func version(v: Version, name: string) -> string = "$v.major, $v.note.count, $name.count letters, $name.upper()"
+func parts(a: Album) -> string = "$a.tracks and $a.by"
+
+## a text behind the name in a text
+struct Version { major: int, note: string }
+extend Version: Describable { func describe() -> string = "v$major" }
+func files(name: string, v: Version, n: int) -> List<string> =
+  ["Hello $name.", "$name.Next", "$name.png", "$name.count", "in $name.count.txt or $name.count/a", "$v.zip", "$n.", "$n.5", "$n...", "$n.text", "${name}.upper()", "$name.upper", "\$n.text()", "${n}.text()"]

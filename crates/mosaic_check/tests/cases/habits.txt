@@ -933,3 +933,70 @@ func each(count: int) { for i in "1.."<count { print("$i") } }
 >> call.unknown_name 5:36 `fromat`: `shown` has no parameter `fromat`
 >>   fix (likely): use `format`: 5:36 `fromat` -> `format`
 >> type.operator 6:34 `"1.."<count`: `<` can't compare a `string` with an `int`
+
+## sorting downwards
+struct Sale { day: Date, amount: int, name: string }
+func a(xs: List<Sale>) -> List<Sale> = xs.sorted(by: x => x.day, descending: true)
+func b(xs: List<int>) -> List<int> = xs.sorted(reverse: true)
+func c(xs: List<Sale>, is_down: bool) -> List<Sale> = xs.sorted(reversed: is_down, by: x => x.day)
+func d(xs: List<Sale>) -> List<Sale> = xs.sorted(by: x => x.day, ascending: true)
+func e(xs: List<Sale>) -> List<Sale> = xs.sorted(descending: false, by: x => x.day)
+func f(xs: List<Sale>) -> List<Sale> = xs.sorted(by: (a, b) => a.day > b.day)
+func g(xs: List<Sale>) -> List<Sale> = xs.sorted((a, b) => (b.amount - a.amount))
+func h(xs: List<int>) -> List<int> = xs.sorted(by: (a, b) => a - b)
+func i(xs: List<int>) -> List<int> = xs.sorted((a, b) => b < a)
+func j(xs: List<Sale>) -> List<Sale> = xs.sorted(by: (a, b) => a.day.compare(b.day).then(b.name.compare(a.name)))
+func k(xs: List<Sale>) -> List<Sale> = xs.sorted(by: (a, b) => a.day > b.day || a.name > b.name)
+func l(xs: List<Sale>) -> List<Sale> = xs.sorted(by: x => -x.day)
+func m(xs: List<Sale>) -> List<Sale> = xs.sorted(x => -x.name).take(2)
+func n(xs: List<Sale>) -> List<Sale> = xs.sorted(by: x => -x.amount)
+func o(xs: List<Sale>) -> List<Sale> = xs.sorted_with((a, b) => a.day > b.day)
+
+## functions inside of functions that change what is around them
+struct Reader { value: string; rows: List<string> }
+extend Reader {
+  mutating func read() {
+    func end() { value = "" }
+    end()
+  }
+}
+func split(text: string) -> List<string> {
+  var rows: List<string> = []
+  var value = ""
+  var count = 0
+  func end_value() { rows.push(value.trim()); value = "" }
+  func one() { count += 1 }
+  func nested() { let more = () => { count += 1 }; more() }
+  func add(mutating to: int) { to += 1 }
+  for c in text.chars() {
+    if c == ',' { end_value() } else { value += "$c" }
+  }
+  let named = () => { rows = [] }
+  add(&count)
+  return rows
+}
+component Page {
+  state n = 0
+  Button("a", on click { func more() { n += 1 }; more() })
+}
+
+## a list that begins with none
+func a(ids: List<string>, more: List<string?>) -> List<string?> = [none].concat(ids)
+func b(ids: List<string>, more: List<string?>) -> List<string?> = [none].concat(more)
+func c(ids: List<string>, more: List<string?>) -> List<string?> = [none].concat(ids.map(x => x)).concat(more)
+func d(ids: List<string>) -> List<string?> = [none] + ids
+func e(ids: List<string>) -> List<string?> = ids + [none]
+func f(ids: List<int>) -> List<float> = [].concat(ids)
+func g(ids: List<string>) { let all = [none].concat(ids) }
+enum Way { case left; case right }
+func h(ways: List<Way>) -> List<Way>? = [.left].concat(ways)
+component Page {
+  state ids = ["a"]
+  state chosen: string? = none
+  computed choices: List<string?> = [none].concat(ids.map(id => id))
+  Select(options: choices, value: bind chosen, label: "Who", text: id => id ?? "Everybody")
+}
+
+## key paths
+struct Sale { amount: int, name: string }
+func a(xs: List<Sale>) -> List<int> = xs.map(\.amount)

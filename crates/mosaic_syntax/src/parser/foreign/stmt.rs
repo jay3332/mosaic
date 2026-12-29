@@ -632,7 +632,11 @@ impl Parser<'_> {
             FuncBody::Expr(e) => (e.span.start, e.span),
             FuncBody::Block(b) => (b.span.start, b.span),
         };
-        if func.generics.is_empty() && func.needs.is_empty() {
+        if func.params.iter().any(|p| p.is_mutating) {
+            diagnostic = diagnostic.note(
+                "A value can't have `mutating` parameters: declare the function outside of this one.",
+            );
+        } else if func.generics.is_empty() && func.needs.is_empty() {
             let params: Vec<String> = func
                 .params
                 .iter()

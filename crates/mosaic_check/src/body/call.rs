@@ -65,7 +65,16 @@ impl<'a> Body<'_, 'a> {
                 object,
                 name,
                 optional,
-            } if !optional || self.found_in_chain_is(callee) => self.member(callee, object, *name),
+            } if !optional || self.found_in_chain_is(callee) => {
+                let first = match optional {
+                    true => None,
+                    false => self.before_concat(object, *name, want),
+                };
+                match first {
+                    Some(first) => self.value_member(first, object, *name),
+                    None => self.member(callee, object, *name),
+                }
+            }
             ast::ExprKind::Implied(name) => {
                 let want = want.or(self.implied);
                 self.implied(*name, want)

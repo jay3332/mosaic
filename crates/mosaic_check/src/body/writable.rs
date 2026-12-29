@@ -181,15 +181,31 @@ impl<'a> Body<'_, 'a> {
                 );
                 return false;
             }
-            self.report(
-                Diagnostic::error(
-                    "lambda.captured",
-                    span,
-                    format!("a lambda has its own copy of `{name}`, so it can't change it"),
-                )
-                .label(declared, "the variable is outside of the lambda")
-                .note("a `state` can be changed from a lambda, or the lambda can give back the new value"),
-            );
+            let outer = variable.frame + 1;
+            let note = match (self.comp(), name.as_str()) {
+                (Some(_), _) => {
+                    "a `state` can be changed from a lambda, or the lambda can give back the new value".to_owned()
+                }
+                (None, "self") => {
+                    "the lambda can give back the new value, or a `mutating func` beside this one can change it".to_owned()
+                }
+                (None, _) => format!(
+                    "the lambda can give back the new value, or a function outside can change it, with a parameter `mutating {name}: …` and `&{name}` in the call"
+                ),
+            };
+            let mut diagnostic = Diagnostic::error(
+                "lambda.captured",
+                span,
+                format!("a lambda has its own copy of `{name}`, so it can't change it"),
+            )
+            .label(declared, "the variable is outside of the lambda")
+            .note(note);
+            let mut around = self.frames[outer..].iter().filter_map(|f| f.lambda);
+            if let Some(func) = around.find(|at| is_local_function(self.c.text(*at))) {
+                // `finish.rs` takes it from here.
+                diagnostic = diagnostic.label(func, name.as_str());
+            }
+            self.report(diagnostic);
             // The lambda is meant to be another one, so nothing more is said about its use.
             self.frame().is_wrong = true;
             return false;
@@ -418,4 +434,11 @@ impl<'a> Body<'_, 'a> {
         (line == "let" || line.ends_with("{ let") || line.ends_with("; let"))
             .then(|| Span::new(name.file, end - 3, end))
     }
+}
+
+/// Whether the source of a lambda is a function inside of a function, which the parser has reported.
+fn is_local_function(text: &str) -> bool {
+    let text = text.strip_prefix("async").map_or(text, str::trim_start);
+    text.strip_prefix("func")
+        .is_some_and(|rest| rest.starts_with(char::is_whitespace))
 }
