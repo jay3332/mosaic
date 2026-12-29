@@ -86,14 +86,18 @@ export function* alterFiles(change, from, to) {
   if (source._tag) return source;
   if (!(yield* fileEntry(to))._tag) return { _tag: 1, _0: { _tag: 3 } };
   const isFolder = source._0.$is_folder, old = stepsOf(from), steps = stepsOf(to);
-  if (isFolder && old.every((step, i) => step === steps[i])) return { _tag: 1, _0: { _tag: 2, _0: `a folder can't be ${change === 1 ? 'moved' : 'copied'} into itself` } };
+  const intoItself = `a folder can't be ${change === 1 ? 'moved' : 'copied'} into itself`;
+  if (isFolder && old.every((step, i) => step === steps[i])) return { _tag: 1, _0: { _tag: 2, _0: intoItself } };
   const done = yield* withFile(to, true, (folder, name) => oneAtATime(async () => {
     // Another page may have been faster.
     if (await handleIn(folder, name).then(() => true, e => e.name !== 'NotFoundError')) throw { name: 'AlreadyExists' };
+    const there = await inFolder(from, false, handleIn);
+    // One folder has several paths when the person has chosen it and one around it. Handles that can't tell are never written to.
+    if (isFolder && await there.resolve?.(folder)) throw failedWith(intoItself);
+    // Others see a folder while it is copied, because not every browser can give one another name when it is complete.
     try {
-      await copyInto(await inFolder(from, false, handleIn), folder, name);
+      await copyInto(there, folder, name);
     } catch (e) {
-      // Nobody finds half of it there.
       await folder.removeEntry(name, { recursive: true }).catch(() => {});
       throw e;
     }
@@ -101,9 +105,16 @@ export function* alterFiles(change, from, to) {
   }));
   if (done._tag || change > 1) return done;
   // The old one goes only when the new one is complete.
-  const gone = isFolder ? yield* withFile(from, false, (folder, name) => folder.removeEntry(name, { recursive: true })) : yield* removeFile(from);
-  if (gone._tag && !isFolder) yield* removeFile(to);
-  if (!gone._tag && isFolder) wroteFile(from), forget(from);
+  let why;
+  const remove = path => withFile(path, false, async (folder, name) => {
+    await folder.removeEntry(name, { recursive: true }).catch(e => { throw why = e });
+    wroteFile(path), forget(path);
+  });
+  const gone = isFolder ? yield* remove(from) : yield* removeFile(from);
+  if (!gone._tag) return gone;
+  // Without permission nothing was removed, so all is as it was. Otherwise a part of the old folder can be gone.
+  if (isFolder && why?.name !== 'NotAllowedError') return { _tag: 1, _0: { _tag: 2, _0: `the folder was copied, but the old one can't be removed: ${why?.message}` } };
+  yield* remove(to);
   return gone;
 }
 /** Waits until a file has another size or time. Of what the person has chosen nobody tells a page, so it looks once a second. */
@@ -190,8 +201,8 @@ export const handleFrom = async entry => {
   const ask = (of, what) => new Promise((done, refused) => of[what](done, refused));
   if (entry.isFile) return handleOf(await ask(entry, 'file'));
   const all = new Map, reader = entry.createReader();
-  // It gives some of them each time, and none at the end.
-  for (let some; (some = await ask(reader, 'readEntries')).length;) for (const one of some) all.set(one.name, await handleFrom(one));
+  // It gives some of them each time, and none at the end. What can't be read is left out.
+  for (let some; (some = await ask(reader, 'readEntries')).length;) for (const one of some) await handleFrom(one).then(handle => all.set(one.name, handle), () => {});
   return folderOf(entry.name, all);
 };
 /** What is dropped, as the std's `DropItem`. Browsers only tell what it is during the event. */
@@ -199,7 +210,7 @@ export const droppedItems = async data => {
   const text = data.getData('text/plain'), handles = [];
   for (const item of data.items) if (item.kind === 'file') {
     const file = item.getAsFile(), entry = item.webkitGetAsEntry?.(), plain = async () => entry?.isDirectory ? handleFrom(entry) : file && handleOf(file);
-    handles.push(item.getAsFileSystemHandle ? item.getAsFileSystemHandle().then(handle => handle ?? plain(), plain) : plain());
+    handles.push((item.getAsFileSystemHandle ? item.getAsFileSystemHandle().then(handle => handle ?? plain(), plain) : plain()).catch(() => {}));
   }
   const files = (await putChosen((await Promise.all(handles)).filter(handle => handle))).map(file => ({ _tag: 1, _0: file }));
   return text ? [{ _tag: 0, _0: text }, ...files] : files;

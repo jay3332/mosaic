@@ -591,7 +591,25 @@ test('choosing files', async () => {
   const [kept] = await result(() => m.pickPlace('kept.txt', false)), [own] = await result(() => m.pickPlace('', true));
   same([kept.$name, kept.$size, await tagOf(() => m.writeFile(kept.$path, 'saved', true)), await result(() => m.readText('kept.txt')), await result(() => m.openFiles([], true))], ['kept.txt', 0n, 'ok', { _tag: 0, _0: 'saved' }, []]);
   same([await tagOf(() => m.alterFiles(1, own.$path + '/c.png', own.$path + '/d/e.png')), await names('g/d'), await names(own.$path)], ['ok', ['e.png'], ['d']]);
+  // The same folder by two paths, one through the folder around it.
+  await result(() => m.writeFile('g/d/deep/x', '1', true)), globalThis.showDirectoryPicker = async () => (await place.getDirectoryHandle('g')).getDirectoryHandle('d');
+  const [inner] = await result(() => m.pickPlace('', true)), into = change => result(() => m.alterFiles(change, own.$path + '/d', inner.$path + '/deep/new'));
+  same([(await into(2))._0._0, (await into(1))._0._0], ["a folder can't be copied into itself", "a folder can't be moved into itself"]), same([await names('g/d'), await names('g/d/deep')], [['deep', 'e.png'], ['x']]);
+  // One that can only be read stays, and there is no copy. When a part of it may be gone, the copy stays.
+  same([await tagOf(() => m.alterFiles(1, folder.$path, 'g/moved')), await names('g'), await tagOf(() => m.alterFiles(2, folder.$path, 'g/copy')), await names('g/copy')], [1, ['d'], 'ok', ['in', 'one']]);
+  const stuck = m.folderOf('stuck', new Map([['one', m.handleOf(new File(['1'], 'one'))]]));
+  stuck.remove = async () => { throw new DOMException('no more', 'InvalidModificationError') };
+  const [half] = await m.putChosen([stuck]);
+  same([(await result(() => m.alterFiles(1, half.$path, 'g/half')))._0._0, await names('g/half')], ["the folder was copied, but the old one can't be removed: no more", ['one']]);
   dialogs.forEach((name, i) => { globalThis[name] = real[i] }), HTMLInputElement.prototype.click = click, await clean('g', 'kept.txt');
+});
+test('dropped things that can not be read', async () => {
+  const file = name => ({ isFile: true, name, file: done => done(new File(['1'], name)) }), no = (done, refused) => refused(new DOMException('no', 'NotReadableError'));
+  const folder = (name, ...all) => ({ isDirectory: true, name, createReader: () => ({ readEntries: done => done(all.splice(0, 1)) }) });
+  const shut = { isDirectory: true, name: 'shut', createReader: () => ({ readEntries: no }) }, item = entry => ({ kind: 'file', getAsFile: () => null, webkitGetAsEntry: () => entry });
+  const items = [item(shut), item(folder('open', file('a'), { isFile: true, name: 'b', file: no }, shut, file('c'))), { kind: 'file', getAsFile: () => new File([''], 'd'), getAsFileSystemHandle: async () => { throw new Error('no') } }];
+  const files = (await m.droppedItems({ getData: () => '', items })).map(item => item._0);
+  same([files.map(f => f.$name), (await result(() => m.fileEntries(files[0].$path)))._0.map(f => f.$name)], [['open', 'd'], ['a', 'c']]);
 });
 test('sharing: where the system has no sheet, the text is copied', async () => {
   const real = navigator.share, shared = [], as = f => Object.defineProperty(navigator, 'share', { configurable: true, value: f });
