@@ -373,6 +373,16 @@ test('Key.base: the key without Shift and Alt, in Latin letters', () => {
   same(keys.map(([key, code, shiftKey, altKey]) => { const k = m.keyData(new KeyboardEvent('keydown', { key, code, shiftKey: !!shiftKey, altKey: !!altKey })); return [k.$text, k.$base] }),
     [['s', 's'], ['S', 's'], ['a', 'a'], ['\u0441', 'c'], ['\u0421', 'c'], ['>', '.'], ['\u00df', 's'], ['\u00f6', '\u00f6'], [' ', ' '], ['', ''], ['', '']]);
 });
+test('a browser that fills in a field sends keys without a name', () => {
+  listen();
+  const failed = [], hear = e => failed.push(e.message);
+  addEventListener('error', hear);
+  page('<input id=a>', (o, find) => { find('#a')._key = keys });
+  document.querySelector('#a').focus();
+  document.querySelector('#a').dispatchEvent(new Event('keydown', { bubbles: true, cancelable: true }));
+  removeEventListener('error', hear);
+  same(taken(), ['a ']), same(failed, []);
+});
 test('Space and Enter press what is no button', async () => {
   listen();
   let a;
