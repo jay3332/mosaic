@@ -170,11 +170,13 @@ func said(error: HttpError) -> string = error.message
 ## a service that has the name of something else
 import std.files.{files}
 
-component Open {
+component Save {
   consume files
-  Text("Open", on click { await files.open() })
+  Text("Save", on click { await files.save_as("a.txt", "a".to_bytes()) })
 }
->> import
+>> import.unknown_item 1:19 `files`: the module `std.files` has no item `files`
+>>   note: `files` is a service, found behind `consume` and `needs`; another one is in `std.markdown`
+>>   fix (likely): remove `files` from the import: 1:1 `import std.files.{files}…` -> ``
 
 ## an item as a module
 import std.ui.Button

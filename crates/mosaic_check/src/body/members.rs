@@ -95,6 +95,8 @@ pub(super) enum Object<'a> {
     SelfValue,
 }
 
+/// For whoever gives a name to what is saved.
+const SAVE_AS: &str = "`files.save_as(\"notes.txt\", text.to_bytes())` lets a person choose where it is saved, and `files.write(path, text)` writes into the folder of the app";
 /// For whoever looks for a function that sets it.
 const TITLE: &str =
     "a component says the title of its window with `page(title: …)`, and it follows the state";
@@ -444,8 +446,6 @@ impl<'a> Body<'_, 'a> {
                     ("focus", "set" | "request" | "focus") => Some("to"),
                     ("clock", "wait" | "delay") => Some("sleep"),
                     ("files", "load" | "open") => Some("read"),
-                    // `files.save(text, name: "notes.txt")`: what is written into a path has no name.
-                    ("files", "save") if self.is_given_a_name(name.span) => Some("save_as"),
                     ("files", "save") => Some("write"),
                     ("random", "next" | "random") => Some("float"),
                     _ => None,
@@ -454,6 +454,11 @@ impl<'a> Body<'_, 'a> {
                 let is_title = matches!(word, "set_title" | "setTitle" | "title" | "name");
                 if service == "window" && is_title {
                     diagnostic = diagnostic.note(TITLE);
+                } else if (service.as_str(), word) == ("files", "save")
+                    && self.is_given_a_name(name.span)
+                {
+                    // `files.save(text, name: "notes.txt")`: what is written into a path has no name.
+                    diagnostic = diagnostic.note(SAVE_AS);
                 } else if let Some(better) = better.or_else(|| similar(word, names.iter().copied()))
                 {
                     diagnostic = diagnostic.fix(

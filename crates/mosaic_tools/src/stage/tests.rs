@@ -324,9 +324,11 @@ fn one_of_several_views_has_a_number() {
         "\
 component Twice {
   state n = 0
-  Button(\"Save\", on click => n = 1)
-  Button(\"Save\", on click => n = 2)
-  Text(\"$n\")
+  Column {
+    Button(\"Save\", on click => n = 1)
+    Button(\"Save\", on click => n = 2)
+    Text(\"$n\")
+  }
 }
 ",
     )]);

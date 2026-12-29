@@ -38,7 +38,10 @@ component Saves {
     Button("Save", on click { await files.save("notes.txt", "text") })
   }
 }
->> type.unknown_member
+>> type.unknown_member 4:45 `save`: the service `files` has no member `save`
+>>   note: `files.save_as("notes.txt", text.to_bytes())` lets a person choose where it is saved, and `files.write(path, text)` writes into the folder of the app
+>> type.unknown_member 5:43 `save`: the service `files` has no member `save`
+>>   fix (likely): use `write`: 5:43 `save` -> `write`
 
 ## functions of services as values
 service cart { state n = 0; func add(by: int = 1) { n += by }; func is_big(n: int) -> bool = n > 3 }

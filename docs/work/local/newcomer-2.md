@@ -22,7 +22,7 @@ What a newcomer meets, first what most of them do and what costs the most time:
 | 10 | `--after 'click button "Save"'` with two of them didn't say how to take one | A hint says it |
 | 11 | "not tried" in `audit` had the whole screen in one line | Only the reason |
 | 12 | `mosaic fix` left warnings marked `fix:` beside errors without a word | It says how many wait for the errors |
-| 13 | `files.save(text, name: …)` suggested `write` | It suggests `save_as` |
+| 13 | `files.save(text, name: …)` suggested `write` | A note shows `save_as` with its two arguments |
 | 14 | `x.get(i) ?? 0` with values that can be `none` themselves: the note proposed the `??` that was there | It proposes a second one |
 | 15 | `mosaic docs play a sound` showed `asset.bytes`, and `audio` nothing | There is no sound yet, and it says so and names `extern` |
 | 16 | `--after 'scroll 900'` needs a view, and the `Scroll` of a page has no name | `tree` ends its line with an action that works, such as `scroll heading "News" 300` |
