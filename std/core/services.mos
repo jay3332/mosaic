@@ -215,7 +215,7 @@ export service http {
     ))?
     let is_fine = answer.status >= 200 && answer.status < 300
     if !is_fine && (request.redirects || !leads_on(answer)) {
-      return .error(.status(answer.status, body: readable(beginning(answer.body))))
+      return .error(.status(answer.status, body: readable(first_part(answer.body))))
     }
     return .ok(Response(
       answer.status,
@@ -428,7 +428,7 @@ func repaired(data: Bytes) -> string {
 }
 
 /// The first 64 kB. A character that would be cut in two is left out.
-func beginning(data: Bytes) -> Bytes {
+func first_part(data: Bytes) -> Bytes {
   if data.count <= 64000 { return data }
   var end = 64000
   while end > 63997 && data[end] >= 0x80 && data[end] < 0xc0 { end -= 1 }
