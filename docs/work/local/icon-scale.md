@@ -1,7 +1,7 @@
 # Icons and marks grow with the text
 
 Status: working
-Updated: 2026-12-29 22:04 UTC
+Updated: 2026-12-29 22:08 UTC
 Paths: std/ui, crates/mosaic_tools/src/stage/tests.rs
 
 On top of `local/both-next`. It answers the first point under *The library* in `examples-audit.md`.
@@ -52,3 +52,4 @@ None.
 - **`local/newcomer-2`** has the same lines in `buttons.mos`, letter for letter. It also makes the thumb of a `Slider` and the width of a `NumberField` grow, so they are not touched here. Until it is in, the thumb is 36px wide and 18px high at 200 %. Its `Donut` counts 8px for the mark in its list, which is `control.icon / 2` here. A trial merge has no conflict.
 - **`local/shortcuts`** changes `buttons.mos`, `dates.mos`, `overlays.mos` and `pickers.mos`. In `buttons.mos` both change `IconButton`: `icon`, `label` and `Tooltip` there, and here only `icon_size`, two properties below. A trial merge has no conflict in `std/ui`.
 - A `CodeField` with letters and six places is too narrow at 200 % and 320px for a wide letter such as W, which reaches into the next place. That was so before. Digits fit.
+- A `Calendar` is 532px wide at 200 % and is cut off at 320px, as before: its days are as wide as `control.height` and don't get narrower. 45px for each day would be enough for two digits. Making it narrower would also change it at the usual size wherever it has less than 280px, so it is not done here.
