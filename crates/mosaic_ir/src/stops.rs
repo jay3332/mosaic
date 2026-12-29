@@ -22,6 +22,14 @@ pub fn can_stop(program: &Program, condition: FuncId, is_safe: &dyn Fn(&Expr) ->
     search.found
 }
 
+/// Whether running a function could stop the program, or never end. Unlike [`can_stop`], it looks at each statement. `is_safe` is the same as there.
+pub fn func_can_stop(program: &Program, func: FuncId, is_safe: &dyn Fn(&Expr) -> bool) -> bool {
+    let mut search = Search::new(program, is_safe, None);
+    search.has_blocks = true;
+    search.func(func);
+    search.found
+}
+
 /// Whether computing a value in the views of a component could stop the program, or never end. That counts for the cells too that are computed when
 /// it reads them. `has_value` says of a `let` that it isn't one of those, because it was computed before.
 pub fn value_can_stop(
@@ -41,6 +49,8 @@ struct Search<'a> {
     is_safe: &'a dyn Fn(&Expr) -> bool,
     /// For a value in views: whose they are, and which `let`s have their value.
     views: Option<(CompId, &'a dyn Fn(CellId) -> bool)>,
+    /// Looks at each statement of a block.
+    has_blocks: bool,
     /// Computed cells that were looked into.
     cells: BitSet,
     /// Functions that were looked into, and those of them of which nothing is left to look at.
@@ -59,6 +69,7 @@ impl<'a> Search<'a> {
         Self {
             program,
             is_safe,
+            has_blocks: views.is_some(),
             views,
             cells: BitSet::new(),
             entered: BitSet::new(),
@@ -102,7 +113,7 @@ impl<'a> Search<'a> {
             | ExprKind::List(_)
             | ExprKind::Unary(UnaryOp::Not, _) => false,
             // In views, `stmt` looks at each of them.
-            ExprKind::Block(stmts, _) => self.views.is_none() && !stmts.is_empty(),
+            ExprKind::Block(stmts, _) => !self.has_blocks && !stmts.is_empty(),
             ExprKind::Concat(_)
             | ExprKind::Map(_)
             | ExprKind::Token(_)

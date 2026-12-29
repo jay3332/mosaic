@@ -351,6 +351,10 @@ pub fn fixed(of: Fixed) -> &'static [(&'static str, &'static str)] {
             ("ios", ""),
             ("android", ""),
             ("terminal", ""),
+            (
+                "device",
+                "A small chip with a screen, only if the app names it",
+            ),
         ],
         Fixed::WindowArgument => &[
             ("title", "string"),

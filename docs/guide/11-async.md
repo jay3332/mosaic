@@ -178,6 +178,61 @@ Each letter changes `query`, so `search` is called again, and the call for the l
 
 `mount { … }` is similar. It runs once, when the component appears on the screen. With a loop in it, such as `while true { await clock.sleep(1s); seconds += 1 }`, something happens every second for as long as the component is there. A `defer` in it is done when the component goes away.
 
+## Stay connected
+
+A chat, a shared board and the state of a machine need a server that speaks without being asked. For that there are sockets, which other languages call WebSockets. `Socket` connects, and gives a `socket` to everything inside of it:
+
+```mosaic
+import std.sockets.{Socket, socket}
+import std.test.{TestSocket}
+
+export component ChatPage {
+  provide socket = Socket("wss://chat.example/rooms/5") { Room() }
+}
+
+component Room {
+  consume socket
+  state lines: List<string> = []
+  state draft = ""
+
+  Column(pad: space.xl, gap: space.md) {
+    if !socket.connected { "No connection. What you write is sent later." }
+    for line in lines { Text(line) }
+    TextInput(bind draft, label: "Message")
+    Button(
+      disabled: draft == "",
+      on click {
+        socket.send(draft)
+        draft = ""
+      },
+    ) { "Send" }
+  }
+
+  mount {
+    while let text = await socket.next() { lines.push(text) }
+  }
+}
+
+test "what is written without a connection arrives later" {
+  let server = TestSocket()
+  let view = render Room() with { socket: server }
+  server.arrive("Ada: hello")
+  expect view.text.contains("Ada: hello")
+  server.drop()
+  view.find(.text_field, "Message").type("hi")
+  view.find(.button, "Send").click()
+  expect server.sent_texts == []
+  server.accept()
+  expect server.sent_texts == ["hi"]
+}
+```
+
+- The connection is there as long as the views inside. If it breaks, `Socket` connects again by itself, after a second at first and later after half a minute at most.
+- `send` never waits and never fails. Without a connection, messages stay in a queue and go out in their order. If a message must not get lost, let the server answer it: nobody knows whether the last one before a break has arrived.
+- `next` gives the next message, and `none` when it is over for good because the server doesn't want to go on. `socket.problem` says why.
+- Who this is belongs into `hello`, the first message of every connection: `Socket(url, hello: "token $token")`. An address ends up in the logs of servers.
+- For bytes there are `send_bytes` and `next_bytes`. A browser doesn't notice when a server is gone without a word, so a server should send something now and then.
+
 ## What comes from outside
 
 A program can rely on what it has calculated itself. A file that somebody chose, an answer of a server and a text in a field can hold anything. Some of that would stop the program: a division of whole numbers by zero, a position that a list doesn't have, a sum that is larger than an `int`. So look at such values where they come in, and once:

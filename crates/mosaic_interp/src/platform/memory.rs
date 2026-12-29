@@ -9,7 +9,7 @@ use mosaic_scene::{ImageRef, Picture, Str};
 
 use super::{
     Answer, FileFailure, HttpFailure, HttpResponse, OperationId, Platform, Request, Sharing,
-    StorageProblem, decode_picture, made_picture,
+    SocketCall, StorageProblem, decode_picture, made_picture,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;
@@ -225,6 +225,18 @@ impl Memory {
     }
 }
 
+/// Sockets have nobody at the other end.
+fn no_network(call: &SocketCall) -> Result<(), Trap> {
+    let SocketCall::Open { url, .. } = call else {
+        return Ok(());
+    };
+    let message = format!(
+        "a socket for {url} needs the network, which isn't there. Give `socket` a service that answers itself, for example with \
+         `with {{ socket: TestSocket() }}`"
+    );
+    Err(Trap::new(Code::TestOutside, message))
+}
+
 impl Platform for Memory {
     fn random(&mut self) -> f64 {
         self.random.float()
@@ -273,6 +285,7 @@ impl Platform for Memory {
                 Some(true) => Sharing::Shared,
                 _ => Sharing::Cancelled,
             }),
+            Request::Socket(call) => return no_network(&call),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
             Request::ReadInput => Answer::Text(None),
             Request::ShowAtPrompt => Answer::Agreed(false),

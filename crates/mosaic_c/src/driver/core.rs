@@ -16,6 +16,7 @@ const FILES: &[(&str, &str)] = files! {
     "include/mosaic.h"
     "include/mosaic/abi.h"
     "include/mosaic/base.h"
+    "include/mosaic/card.h"
     "include/mosaic/fn.h"
     "include/mosaic/foreign.h"
     "include/mosaic/inst.h"
@@ -71,6 +72,11 @@ const WEB: &[(&str, &str)] = &[
         include_str!("../../../mosaic_rt/web/link.txt"),
     ),
 ];
+
+/// All files of the core, by their paths.
+pub(super) fn files() -> impl Iterator<Item = (&'static str, &'static str)> {
+    FILES.iter().copied()
+}
 
 /// The C files of the core.
 pub(super) fn sources() -> impl Iterator<Item = &'static str> {

@@ -18,6 +18,7 @@ use crate::context::{Cx, Renderer};
 use crate::exports::Exports;
 use crate::file::Pieces;
 use crate::items::{Item, Needs};
+use crate::target::System;
 use crate::testing::Tests;
 
 /// What a program is written for.
@@ -294,6 +295,11 @@ impl<'c, 'p> Views<'c, 'p> {
         out.push(&text);
         match &self.roots.exports {
             Some(exports) => self.define_exports(out, exports),
+            // The program of a board has a `main` of its own, and tells the size of its display.
+            None if self.cx.options.target.system == System::Device => out.push(
+                "void mcu_run(int width, int height);\n\
+                 void mcu_run(int width, int height) { mos_main(&app, width, (char **)(intptr_t)height); }\n",
+            ),
             None => out.push(&format!(
                 "int main(int argc, char **argv) {{ return {main}, argc, argv); }}\n"
             )),

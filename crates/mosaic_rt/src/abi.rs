@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 32;
+pub const INTERFACE: u32 = 35;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -792,6 +792,19 @@ pub struct Stroke {
 #[repr(C)]
 pub struct Op {
     _private: [u8; 0],
+}
+
+/// `mos_socket_news`
+#[repr(C)]
+pub struct SocketNews {
+    /// Open, offline, refused, failed, impossible, text, bytes, closed.
+    pub what: u8,
+    /// The status of a server that refuses, or why it has closed.
+    pub code: i32,
+    /// A message, or why something isn't possible.
+    pub text: TextRef,
+    /// A message.
+    pub data: *mut List<u8>,
 }
 
 /// `mos_request`

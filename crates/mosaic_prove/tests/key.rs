@@ -127,6 +127,7 @@ func other() -> int = 3
             func: reference,
             reference,
             impls: vec![("portable".into(), portable)],
+            card: None,
             verify,
             keep: None,
         });

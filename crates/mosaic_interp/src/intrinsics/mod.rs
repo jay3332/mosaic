@@ -31,6 +31,7 @@ mod look;
 mod numbers;
 pub(crate) use numbers::quick_math;
 mod services;
+mod sockets;
 pub(crate) mod sorting;
 mod test;
 mod text;
@@ -97,6 +98,7 @@ const TABLES: &[&Table] = &[
     look::TABLE,
     numbers::TABLE,
     services::TABLE,
+    sockets::TABLE,
     test::TABLE,
     text::TABLE,
 ];

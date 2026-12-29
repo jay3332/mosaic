@@ -4,6 +4,7 @@
 mod cache;
 mod compiler;
 mod core;
+pub mod device;
 mod error;
 mod flags;
 mod hash;
@@ -72,6 +73,8 @@ pub struct Built {
     pub linked: bool,
     /// Why the program has the renderer for graphics cards, if it has it.
     pub card: Option<Card>,
+    /// Whether it has the part for kernels on graphics cards.
+    pub kernels: bool,
 }
 
 /// One file to compile.
@@ -214,6 +217,7 @@ impl Build<'_> {
             files: units.len(),
             linked,
             card: self.output.card,
+            kernels: self.output.kernels,
         })
     }
 

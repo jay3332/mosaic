@@ -305,6 +305,44 @@ export component Row1 {
 ";
 
 #[test]
+fn services_that_nothing_provides_are_those_that_are_used() {
+    let small = workspace(&[(
+        "main.mos",
+        "\
+import std.sockets.{Socket, socket}
+export component Room {
+  consume socket
+  Text(\"${socket.connected}\")
+}
+export component Page {
+  provide socket = Socket(\"wss://a.example\") { Room() }
+}
+export component Other { Text(\"other\") }
+",
+    )]);
+    let open = |name: &str| {
+        let subject = Subject::find(&small, name).unwrap();
+        let play = Play::new(&small, &subject, &Surroundings::default());
+        let play = play
+            .unwrap_or_else(|refusal| panic!("{}", refusal.answer(&small).text(Style::default())));
+        play.open_services().to_vec()
+    };
+    // `Socket` needs an address, so it isn't the first one.
+    let socket = (
+        "socket".to_owned(),
+        vec!["TestSocket".to_owned(), "Socket".to_owned()],
+    );
+    assert_eq!(open("Room"), [socket]);
+    assert_eq!(open("Other"), []);
+    let shown = words(&mut open_one(
+        &small,
+        "Room",
+        &[("with", "socket=TestSocket")],
+    ));
+    assert!(shown.contains("true"), "{shown}");
+}
+
+#[test]
 fn a_context_that_nothing_provides_is_made_up() {
     let small = workspace(&[(
         "main.mos",

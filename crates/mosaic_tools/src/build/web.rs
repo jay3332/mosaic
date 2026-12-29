@@ -88,6 +88,7 @@ pub fn page(
     };
     let how = OptOptions {
         address_of: Some(mosaic_js::asset_address),
+        versions: false,
         ..if options.develop {
             OptOptions::default()
         } else {

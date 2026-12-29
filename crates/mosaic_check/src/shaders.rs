@@ -12,7 +12,7 @@ use mosaic_ir::{
     BlockId, Code, CompId, CompKind, CompUse, Component, Expr, ExprKind, Func, FuncBody, FuncId,
     JsonOp, Local, Node, Program, RefinedId, Ty, TyId, TypeTable,
 };
-use mosaic_shader::{OnStop, Pixel};
+use mosaic_shader::{Kernel, OnStop, Pixel, Type};
 use mosaic_syntax::ast::{self, ItemKind};
 
 use crate::checker::Checker;
@@ -227,6 +227,89 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+    }
+
+    /// Checks that each kernel with `impl gpu` can run on a graphics card, and that one whose numbers a card may round differently says how far they
+    /// may be off.
+    pub fn kernels_on_cards(&mut self) {
+        let has_card = |kernel: &mosaic_ir::Kernel| kernel.card.is_some();
+        // What isn't right has its message already.
+        if !self.program.kernels.iter().any(has_card)
+            || self.diagnostics.iter().any(Diagnostic::is_error)
+        {
+            return;
+        }
+        let Ok(program) = self.specialized() else {
+            return;
+        };
+        for kernel in program.kernels.iter() {
+            let Some(card) = kernel.card else { continue };
+            let func = &program.funcs[kernel.reference];
+            let params = func.locals.raw.iter().take(func.params as usize);
+            let each: Vec<bool> = params
+                .map(|param| !matches!(program.types.get(param.ty), Ty::List(_)))
+                .collect();
+            match Kernel::new(&program, kernel.reference, &each) {
+                Ok(made) if has_list(&made.result) => {
+                    let problem = Diagnostic::error(
+                        "gpu.unsupported",
+                        card.span,
+                        "a graphics card can't give a list for each item",
+                    );
+                    self.report(problem.label(func.span, "the result has a list in it"));
+                }
+                Ok(made) if !made.exact && card.within.is_none() => self.rounds(card.span),
+                Ok(_) => {}
+                Err(problems) => {
+                    for problem in problems {
+                        let problem = self.outside_of_library(problem);
+                        self.report(problem.label(card.span, "this asks for it"));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Reports a kernel with numbers that aren't whole, and without `within`.
+    fn rounds(&mut self, gpu: Span) {
+        let ast = (self.kernels.all.iter())
+            .map(|info| info.ast)
+            .find(|ast| ast.gpu.is_some_and(|name| name.span == gpu));
+        let Some(ast) = ast else { return };
+        let diagnostic = Diagnostic::error(
+            "kernel.within",
+            gpu,
+            "nothing says how far the numbers from a graphics card may be off",
+        )
+        .note("cards don't all round `float` and `float32` in the same way, and compute with 32 bits; `within 2` allows two units in the last place of a `float32`");
+        let diagnostic = match &ast.verify {
+            Some(verify) => diagnostic.fix(
+                FixStatus::Likely,
+                "allow two units",
+                verify.span.at_end(),
+                " within 2",
+            ),
+            None => {
+                let text = &self.project.sources.file(gpu.file).text;
+                let line = text[..gpu.start as usize]
+                    .rfind('\n')
+                    .map_or(0, |at| at + 1);
+                let line = &text[line..gpu.start as usize];
+                let indent = &line[..line.len() - line.trim_start().len()];
+                let is_alone = line.trim_start().starts_with("impl");
+                let before = match is_alone {
+                    true => format!("\n{indent}"),
+                    false => "; ".to_owned(),
+                };
+                diagnostic.fix(
+                    FixStatus::Likely,
+                    "allow two units",
+                    gpu.at_end(),
+                    format!("{before}verify sampled(10000) within 2"),
+                )
+            }
+        };
+        self.report(diagnostic);
     }
 
     /// Checks that no function keeps what is behind an effect.
@@ -463,6 +546,15 @@ impl<'a> Checker<'a> {
         }
         diagnostic.labels.retain(|label| !is_std(label.span));
         diagnostic
+    }
+}
+
+/// Whether a value on a card has a list in it.
+fn has_list(ty: &Type) -> bool {
+    match ty {
+        Type::List { .. } | Type::Buffer { .. } => true,
+        Type::Struct { fields, .. } => fields.iter().any(|(_, ty)| has_list(ty)),
+        _ => false,
     }
 }
 

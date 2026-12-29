@@ -113,6 +113,7 @@ pub fn build(
     });
     let mut programs = Vec::new();
     let mut card = None;
+    let mut has_kernels = false;
     for goal in &goals {
         let place_of_one = match &work {
             Some(work) => work.join(goal.rust_name()),
@@ -147,7 +148,10 @@ pub fn build(
         };
         let built = whole::build(checked.program.clone(), workspace.sources(), &whole);
         match built {
-            Ok(built) => card = card.or(built.card),
+            Ok(built) => {
+                card = card.or(built.card);
+                has_kernels |= built.kernels;
+            }
             Err(error) => {
                 _ = list.iter().try_for_each(fs::remove_file);
                 return wrong(error).map(Err);
@@ -155,7 +159,12 @@ pub fn build(
         }
         programs.push(program);
     }
-    about.notices = notices(goals[0], front, card.is_some(), &taken.notices);
+    about.notices = notices(
+        goals[0],
+        front,
+        [card.is_some(), has_kernels],
+        &taken.notices,
+    );
     let program = &programs[0];
     let mut content = Content {
         notes: taken.notes.clone(),
@@ -477,8 +486,13 @@ impl Ready {
     }
 }
 
-/// The licenses of everything in a program, with those of the fonts that it brings.
-pub fn notices(host: Target, front: Front, has_card: bool, fonts: &[Notice]) -> String {
+/// The licenses of everything in a program, with the renderer or kernels for graphics cards if it has them, and with those of the fonts that it brings.
+pub fn notices(
+    host: Target,
+    front: Front,
+    [has_card, has_kernels]: [bool; 2],
+    fonts: &[Notice],
+) -> String {
     // As `mosaic_c::whole` makes the library.
     let mut features = match front {
         Front::Line => vec!["command-line"],
@@ -496,6 +510,9 @@ pub fn notices(host: Target, front: Front, has_card: bool, fonts: &[Notice]) -> 
     };
     if has_card {
         features.push("gpu");
+    }
+    if has_kernels {
+        features.push("kernels");
     }
     // Icons are a part of the usual controls.
     let mut all = mosaic_rt::notices::notices(host.rust_name(), &features, true);

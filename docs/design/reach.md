@@ -141,15 +141,15 @@ A target `device`. A board has 200 to 500 kB of memory, some flash, one or two s
 - **Fonts and pictures at build time.** Letters that a program can show are drawn when it is compiled, in the sizes that it uses. The compiler knows all texts that stand in the code. For what a user or a server writes, `mosaic.toml` names the characters. Shaping (Arabic, Hindi) happens for fixed texts only.
 - **`float32`** as a type in `std.num`. Layout on `device` counts in fractions of a pixel, without `float`. A program that computes with `float` gets a warning there, not another result.
 - **Memory that is known before.** `max_memory = "128 kB"` in `mosaic.toml` fails a build like `--max-script` does for a page. The compiler counts what the views, states and fonts need, and names lists that can grow without end, with a way out: a length, or the newest 100. Nobody else in this field does that, and it fits a language that proves things.
-- **The rest of the firmware** is C or Rust. `mosaic build --target device --lib` gives C files and a header for the project of the board: ESP-IDF, Zephyr, STM32Cube, Arduino or Embassy. Mosaic doesn't replace those. Whole firmware in Mosaic, with interrupts, isn't a goal.
-- **To try without a board:** `mosaic run --target device --size 320x240` shows the same painter in a window, with 16-bit colors and the speed of the display.
+- **The rest of the firmware** is C or Rust. `mosaic build --target device` gives C files and a header, `board.h`, for the project of the board: ESP-IDF, Zephyr, STM32Cube, Arduino or Embassy. Mosaic doesn't replace those. Whole firmware in Mosaic, with interrupts, isn't a goal.
+- **To try without a board:** `mosaic render --target device --size 320x240` makes a picture with the same C, in 16-bit colors. `mosaic run --target device` in a window, with the speed of the display, isn't built.
 
 **Steps**
 
 | | What | Works then |
 | --- | --- | --- |
 | 1 | **Find out.** Write `counter` and `settings` by hand against a small C runtime, in QEMU for a Cortex-M. Measure flash, memory, and time for a frame | Whether the goals hold: a counter in 300 kB of flash and 64 kB of memory beside its lines, a frame in 16 ms at 320 × 240 (goals) |
-| 2 | Paint line by line on a computer, compared pixel by pixel with the normal painter | `--target device` in a window |
+| 2 | Paint line by line on a computer, compared pixel by pixel with the normal painter. **Built**, without the window | `mosaic build --target device`, and pictures with `mosaic render --target device` |
 | 3 | The runtime, `float32`, fonts at build time | Examples on QEMU, in CI |
 | 4 | Three boards: a Pico with a display, an ESP32-S3, an STM32 | Examples in the hand. This needs the boards |
 | 5 | The count of the memory, and its warnings | A build that fails before the device does |
@@ -157,6 +157,8 @@ A target `device`. A board has 200 to 500 kB of memory, some flash, one or two s
 If step 1 misses its goals by more than twice, stop there and keep Linux without a desktop.
 
 **Measured** on 29 December 2026 in QEMU, with the C that the compiler writes today on a small scene for chips ([report](../work/local/microcontroller.md)). The counter needs 50 kB of flash on a Cortex-M4F and 61 kB on a Cortex-M0+, and 10 kB of memory beside 10 kB of lines. `settings` needs 192 kB of flash and 57 kB of memory on a Cortex-M4F. Instructions are counted, and times are estimated from them: a whole frame of the counter takes 4 to 5 ms at 100 MHz, a scrolled page of `settings` 7 to 12 ms, and the frame that opens a dialog 62 to 79 ms. Sending a whole frame by SPI with 40 MHz takes 31 ms, so 16 ms hold for what changes, and not for a whole picture on such a display. No goal of the counter is missed by more than twice, so the recommendation is to go on. Nothing has run on a real chip yet.
+
+**Step 2 is built** ([report](../work/local/device.md)). The compiler refuses what a device can't do, at the place in the program that asks for it: `blur`, `rotate`, `draw` with `paint` or `pixel`, pictures, text with parts that look different, `http`, `files`, the clipboard, a second window. The letters and icons that a program can show are drawn at build time already, by the same painter as elsewhere. An app can't name `device` among its `targets` yet, so only `--target device` builds it.
 
 ## 5 Games
 
@@ -330,7 +332,7 @@ A list that Jay found good, with what is there today and what it takes. It is ne
 | 9 | Promises about versions | None | From 1.0 on: what compiles today compiles tomorrow. `language = "2027"` in `mosaic.toml`, and `mosaic fix` moves a program on |
 | 10 | Playground | On the site | Links to what somebody wrote |
 | 11 | Templates | Eight: program, phone with sign-in, dashboard, terminal, command line, game, library, site | |
-| 12 | A part of an existing program | `mosaic build --lib` for C on Linux, macOS and Windows. A guide for each, whose programs were built and used on GitHub: [React](../guide/into-react.md), [SwiftUI](../guide/into-swiftui.md) and [Android](../guide/into-android.md) with a page inside, [Qt](../guide/into-qt.md) with the library | Web and React components: nothing makes them yet, and [web-parts.md](web-parts.md) is the plan. A library for iOS and Android. For the library: screen readers, Tab that leaves again, the natural size, the pointer's form and unfinished input. Lists of texts and structs across the border to C |
+| 12 | A part of an existing program | `mosaic build --lib` for C on Linux, macOS and Windows. A guide for each, whose programs were built and used on GitHub: [React](../guide/into-react.md), [SwiftUI](../guide/into-swiftui.md) and [Android](../guide/into-android.md) with a page inside, [Qt](../guide/into-qt.md) with the library | Web and React components: nothing makes them yet, and [web-parts.md](web-parts.md) is the plan. A library for iOS and Android. For the library, see the list in [embed.md](../work/local/embed.md) |
 | 13 | Profiler | `mosaic profile` counts the steps of each action by line and function, and `mosaic why --updates` says which state caused an update | What layout and painting take, apart from each other. The same for a program that is built |
 | 14–19 | 3D, compute, sound, pads, physics, games | Renderer and compute exist | Section 5. Not needed for a first release |
 

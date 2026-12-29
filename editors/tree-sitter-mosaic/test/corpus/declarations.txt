@@ -884,3 +884,40 @@ trait B { func %(b: Self) -> Self func !() -> Self }
         (operator_name)
         (parameters)
         (type_identifier)))))
+
+================================================================================
+Kernels for graphics cards
+================================================================================
+kernel light(red: float32) -> float32 {
+  reference = red * 0.3
+  impl gpu
+  impl portable = 0.3 * red
+  verify sampled(100) within 2
+}
+--------------------------------------------------------------------------------
+
+(source_file
+  (kernel_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (kernel_reference
+      (binary_expression
+        (identifier)
+        (float)))
+    (kernel_impl
+      (identifier))
+    (kernel_impl
+      (identifier)
+      (binary_expression
+        (float)
+        (identifier)))
+    (kernel_verify
+      (call_expression
+        (identifier)
+        (arguments
+          (integer)))
+      (integer))))
