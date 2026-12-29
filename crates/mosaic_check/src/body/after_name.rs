@@ -209,8 +209,13 @@ impl<'a> Body<'_, 'a> {
             diagnostic.note(format!(
                 "`${{{code} ?? …}}` takes both, and says what is shown for `none`"
             ))
-        } else if self.c.has_error(gives) || !self.c.is_describable(gives, &self.env) {
+        } else if self.c.has_error(gives) {
             diagnostic.note(format!("`${{{code}}}` takes both"))
+        } else if !self.c.is_describable(gives, &self.env) {
+            let given = self.show(gives);
+            diagnostic.note(format!(
+                "`${{{code}}}` takes both, but a `{given}` has no text either"
+            ))
         } else {
             let status = match !has_text && after.is_simple {
                 true => FixStatus::Certain,
