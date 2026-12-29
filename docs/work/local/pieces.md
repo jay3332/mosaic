@@ -46,8 +46,8 @@ Sorting, beside a copy of the library's source in the program. The numbers are m
 
 - `tests/threads.mos`, cases 11 to 19, compared with the interpreter: stops in the middle, `print` in the body, lists in lists, function values that take others along, orders that stop, print or contradict themselves. `works_in_pieces` does it with every loop and sort cut as finely as it can be (`MOS_CUT_ALL`), `works_on_threads` as it is.
 - `runtime/tests/ownership.c` compares which items the sort of the core compares, and in which order, with the source.
-- The tests of the C core, of written programs, of the library in C (`std.rs`), of the optimizer, and the golden files. `std.rs` ran before the sort was changed.
-- Random programs with everything cut: see below.
+- The tests of the C core, of written programs, of the library in C (`std.rs`), of the optimizer, and the golden files.
+- Random programs with every loop and sort cut as finely as it can be, beside the interpreter: about 3,700 before the sort was changed, and 1,200 after it, of which 344 really ran as works (seeds 930000 to 930399, 931000 to 931399, 933000 to 933399). No value differs. 400 more as they are with GCC.
 
 **Only GitHub can say** whether the sanitizers for addresses and races are content: they can't reserve their memory on the machine used here. They haven't run on this branch yet.
 
