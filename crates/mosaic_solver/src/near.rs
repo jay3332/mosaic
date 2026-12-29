@@ -5,7 +5,7 @@
 //! ones besides, and then those about the older ones. A proof that needs no others is a proof.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::engine::{Engine, Status};
 use crate::formula::Formula;
@@ -75,16 +75,28 @@ fn age(vars: &Vars, var: Any) -> (u32, u32) {
 }
 
 fn each_var(formula: &Formula, see: &mut impl FnMut(Any)) {
+    each_var_but(formula, &mut HashSet::new(), see);
+}
+
+/// `done` are parts that occur more than once and were looked at.
+fn each_var_but(formula: &Formula, done: &mut HashSet<usize>, see: &mut impl FnMut(Any)) {
+    if formula.is_shared()
+        && let Some(address) = formula.address()
+        && !done.insert(address)
+    {
+        return;
+    }
+    let mut all = |parts: &[Formula]| {
+        parts.iter().for_each(|part| each_var_but(part, done, see));
+    };
     match formula {
         Formula::Const(_) => {}
         Formula::Bool(var) => see(Any::Bool(*var)),
         Formula::Linear(linear) => each_number(&linear.term, see),
-        Formula::Not(inner) => each_var(inner, see),
-        Formula::And(parts) | Formula::Or(parts) => {
-            parts.iter().for_each(|part| each_var(part, see));
-        }
-        Formula::Iff(parts) => parts.iter().for_each(|part| each_var(part, see)),
-        Formula::Ite(parts) => parts.iter().for_each(|part| each_var(part, see)),
+        Formula::Not(inner) => each_var_but(inner, done, see),
+        Formula::And(parts) | Formula::Or(parts) => all(parts),
+        Formula::Iff(parts) => all(&parts[..]),
+        Formula::Ite(parts) => all(&parts[..]),
     }
 }
 
@@ -201,7 +213,7 @@ impl Solver {
         for &fact in &chosen {
             engine.assert(&self.vars, Fact(fact), &self.facts[fact as usize]);
         }
-        let end = engine.work() + steps;
+        let end = engine.work().saturating_add(steps);
         let mut is_in = vec![false; self.facts.len()];
         chosen.iter().for_each(|fact| is_in[*fact as usize] = true);
         let mut found = Vec::new();
@@ -315,7 +327,7 @@ impl Solver {
             }
             let is_all = needed.is_done();
             let limit = if is_all { steps } else { few.min(steps) };
-            let status = engine.solve(&self.vars, engine.work() + limit);
+            let status = engine.solve(&self.vars, engine.work().saturating_add(limit));
             if let Status::Unsat(step) = status {
                 found = Some(step);
             }
