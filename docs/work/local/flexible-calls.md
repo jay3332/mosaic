@@ -1,7 +1,7 @@
 # Calls without a type by themselves
 
-Status: working
-Updated: 2026-12-28 12:04 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: crates/mosaic_check, crates/mosaic_interp, crates/mosaic_js, crates/mosaic_c, spec/src/chapters
 
 On top of `local/both`. Writing three games in Mosaic showed three gaps.
@@ -16,6 +16,8 @@ Written, not compiled yet:
 - `expect x == none` and `expect x is none` keep what `x` was, and show it with `none` on the other side: in the interpreter, in JavaScript and in C. For `!= none` there is nothing more to say.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 Not yet. New cases in `generics.txt` and `calls.txt`, forms in `nesting.rs`, and `library/waiting.mos` for the interpreter, for JavaScript and for C, which takes the whole folder. What `expect` shows is in `blocks.rs` of the interpreter and in `programs/blocks.mos`, whose messages C compares with it, and `views.rs` asks JavaScript for the same.
 
