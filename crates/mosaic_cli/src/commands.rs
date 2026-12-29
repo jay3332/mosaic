@@ -522,6 +522,8 @@ pub const COMMANDS: &[Command] = &[
                   `wait 1s`, `resize 390x844`, `back`, and `set count 3` for a property.\n\n\
                   A view is named by its role and what it is called, by one of both, or by `#id`. A number after it takes one of several: \
                   `button \"Delete\" 2`. Time stands still but for `wait`, and nothing reaches the network, files or the clock.\n\n\
+                  `wait text \"Saved\"` waits until something says this, `wait gone \"Loading\"` until nothing does any more, and `wait idle` \
+                  until no request, motion or timer is left. Each takes ten seconds at most, or as long as it says: `wait idle 45s`.\n\n\
                   In a program that is running, everything happens as if a person did it, with a real clock, network and files.",
         arguments: &[
             seeing::WHAT,

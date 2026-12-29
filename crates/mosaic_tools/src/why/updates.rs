@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mosaic_abi::PropId;
 use mosaic_base::{SourceMap, Span};
-use mosaic_interp::tools::Turn;
+use mosaic_interp::tools::{Secrets, Turn};
 
 use crate::live;
 use crate::stage::{
@@ -101,11 +101,7 @@ impl Updates {
             }
             let turns = stage.session().take_turns();
             turns.iter().for_each(|turn| update.add(turn));
-            let secrets = stage.session().secrets();
-            for state in &mut update.states {
-                secrets.hide_in(&mut state.from);
-                secrets.hide_in(&mut state.to);
-            }
+            update.hide(&stage.session().secrets());
             update.views(&before, &stage.tree());
             let is_refused = update.refused.is_some();
             all.push(update);
@@ -175,6 +171,14 @@ impl Update {
                     is_seen,
                 }),
             }
+        }
+    }
+
+    /// Takes passwords out of the values of states.
+    pub(crate) fn hide(&mut self, secrets: &Secrets) {
+        for state in &mut self.states {
+            secrets.hide_in(&mut state.from);
+            secrets.hide_in(&mut state.to);
         }
     }
 

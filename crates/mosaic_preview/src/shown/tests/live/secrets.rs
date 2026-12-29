@@ -79,7 +79,9 @@ fn a_person_types_a_password() {
         .log
         .iter()
         .find(|line| line.what.starts_with("change"));
-    assert_eq!(log.expect("it is noted").data, "•••");
+    let log = log.expect("it is noted");
+    // Nor how many keys there were.
+    assert_eq!((log.data.as_str(), log.again), ("•••", 0));
     // The program uses it for everything that it can.
     open.screen.click(Role::Button, "Log in");
     let moment = everything(&mut open);

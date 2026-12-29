@@ -3,6 +3,7 @@
 use mosaic_live::{Program, Question};
 
 use super::{ALL, far, stage, tried};
+use crate::profile::Profile;
 use crate::stage::{Attempt, Play, Stage, Steps, Subject, Surroundings};
 use crate::why::Updates;
 use crate::{Answer, Workspace};
@@ -56,6 +57,8 @@ fn a_password_that_is_typed_at_once() {
     let (text, all) = after("type \"Password\" \"hunter2\"");
     assert!(text.contains("> type \"Password\" •••\n"), "{text}");
     assert!(text.contains("form.word: \"\" -> •••"), "{text}");
+    // Nor how long it is.
+    assert!(!text.contains("before it"), "{text}");
     // What isn't secret is told as always.
     let (other, _) = after("type \"Name\" \"Ada\"");
     assert!(other.contains("> type \"Name\" \"Ada\"\n"), "{other}");
@@ -151,6 +154,9 @@ fn other_commands_with_actions() {
     let updates = Updates::of(&workspace, &subject, &Surroundings::default(), &steps).unwrap();
     is_clean("why", &updates.text(Default::default()));
     is_clean("why", &updates.json().to_string());
+    let profile = Profile::of(&workspace, &subject, &Surroundings::default(), &steps).unwrap();
+    is_clean("profile", &profile.text(Default::default()));
+    is_clean("profile", &profile.json().to_string());
     let around = Surroundings {
         after: actions.to_owned(),
         ..Surroundings::default()

@@ -92,7 +92,10 @@ fn beside(line: &Logged) -> String {
     }
     if line.again > 0 {
         let times = line.again + 1;
-        parts.push(format!("{times} times in {}", time(line.lasted)));
+        parts.push(match line.lasted {
+            lasted if lasted < 1.0 => format!("{times} times"),
+            lasted => format!("{times} times in {}", time(lasted)),
+        });
     }
     if line.updated > 0 {
         parts.push(format!("{} updated", count(line.updated as usize, "view")));

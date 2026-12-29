@@ -38,6 +38,9 @@ What was left out, and why: a port (every user of the computer and every page in
 again), one call for each small question as Slint has it (five calls for a click and what it changed), and running a whole command in the program (each target would need the reader of actions and all
 sentences).
 
+- **Passwords never leave the program.** The one who answers takes them out of all words before they are sent, so no tool has to be trusted with that. `is_secret` says that what was typed or set
+  is one, so the tool doesn't write it either.
+
 ## Finding each other
 
 Each program has a socket that is called like its number, and a table next to the sockets says which program has which number. The same program from the same folder gets its number again when that is

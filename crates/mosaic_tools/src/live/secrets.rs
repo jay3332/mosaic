@@ -61,7 +61,11 @@ pub fn hide(session: &Session, moment: &mut Moment) {
     happened.for_each(|happened| hide(&mut happened.what));
     for line in &mut moment.log {
         hide(&mut line.what);
+        let before = line.data.clone();
         hide(&mut line.data);
+        if line.data != before {
+            line.again = 0;
+        }
         line.why.iter_mut().for_each(hide);
         line.changed.iter_mut().for_each(|one| changed(one, &hide));
         line.sent.iter_mut().for_each(|one| sent(one, &hide));
@@ -92,7 +96,12 @@ fn changed(changed: &mut Changed, hide: &dyn Fn(&mut String)) {
 fn sent(sent: &mut Sent, hide: &dyn Fn(&mut String)) {
     hide(&mut sent.name);
     hide(&mut sent.path);
+    let before = sent.event.clone();
     hide(&mut sent.event);
+    if sent.event != before {
+        // One for each key, so this would say how long it is.
+        sent.before = 0;
+    }
 }
 
 /// How an action is written without what is typed or set by it. Nothing for one that does neither.
@@ -107,7 +116,7 @@ pub(crate) fn without_text(action: &Action) -> Option<String> {
 }
 
 /// Whether an action types into a field for a password. Ask before it is done.
-pub(super) fn types_secret(session: &mut Session, action: &Action) -> bool {
+pub(crate) fn types_secret(session: &mut Session, action: &Action) -> bool {
     let views = match action {
         Action::Type(Some(target), _) => {
             let mut views = session.find(target);
@@ -148,9 +157,14 @@ pub(crate) fn act_aloud(
 ) -> (Result<(), mosaic_interp::Trap>, String) {
     let types = types_secret(session, action);
     let done = session.act(action);
-    let text = match types || has_secret(session, action) {
+    (done, aloud(session, action, types))
+}
+
+/// How an action that was done is written for others. `types_secret` is what [`types_secret`] said before it.
+pub(crate) fn aloud(session: &Session, action: &Action, types_secret: bool) -> String {
+    let text = match types_secret || has_secret(session, action) {
         true => without_text(action),
         false => None,
     };
-    (done, text.unwrap_or_else(|| action.to_string()))
+    text.unwrap_or_else(|| action.to_string())
 }

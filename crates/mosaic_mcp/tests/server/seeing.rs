@@ -405,3 +405,33 @@ fn shows_what_a_test_reaches() {
         "{blocks:?}"
     );
 }
+
+/// What is typed into a field for a password is in no answer, whatever the program does with it.
+#[test]
+fn passwords_are_hidden() {
+    let login = "\
+export component Login {
+  state word = \"\"
+  state said = \"\"
+  Column {
+    TextField(label: \"Password\", value: bind word, input: .password)
+    Button(\"Log in\", on click { said = \"Welcome, $word\"; print(said) }, id: \"in\")
+    Text(said)
+  }
+}
+";
+    let folder = package();
+    folder.write("src/login.mos", login);
+    let after = "type \"Password\" \"hunter2\"; click button \"Log in\"";
+    let arguments = || obj! { "component" => "Login", "after" => after };
+    for tool in ["tree", "render", "why"] {
+        let mut arguments = arguments();
+        if let (Json::Obj(fields), "why") = (&mut arguments, tool) {
+            fields.push(("view".to_owned(), "#in".into()));
+        }
+        let (failed, blocks) = ask(&folder, tool, arguments);
+        let text = blocks.concat();
+        assert!(!failed && !text.contains("hunt"), "{tool}: {text}");
+        assert!(tool != "tree" || text.contains("Welcome, •••"), "{text}");
+    }
+}

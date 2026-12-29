@@ -1,9 +1,9 @@
 # Agents see and use a program that is running, second part, on today's state
 Status: working
-Updated: 2026-12-29 22:27 UTC
+Updated: 2026-12-29 23:17 UTC
 Paths: `crates/mosaic_live`, `crates/mosaic_tools/src/{live,stage}`, `crates/mosaic_preview`, `crates/mosaic_interp/src/{runtime,tools,testing}`, `crates/mosaic_mcp`, `crates/mosaic_cli`, `docs/design/tools.md`, `skills/mosaic`
 
-This goes on from `local/live-2`, which stopped on 25 December. Its report is `docs/work/local/live-2.md` on that branch, and here once it is merged.
+This goes on from `local/live-2`, which stopped on 25 December. Its report is `docs/work/local/live-2.md`.
 
 ## What was there at the start
 **None of `local/live-2` is in `local/joined`.** It left the common state at `8077f5c7c` (25 December, 20:20 UTC). Since then it has 16 commits of its own besides merges, 9 of them only change its report, and no subject of them is in `local/joined`:
@@ -31,3 +31,29 @@ What its plan names, and what there is today:
 | Files through the door for `--follow` | Not there |
 
 **Way chosen: a merge.** Five files collide, each in a few lines, so nothing has to be written anew. One change of the branch is in `mosaic_scene/src/input`, where another machine works: it goes elsewhere.
+
+## What is done
+1. **The work of `live-2` is merged**: `wait text`, `wait gone`, `wait idle`, faster contrasts, answers that are read view by view. `Scene::next_for_pointer` is in `frame.rs`, so `mosaic_scene/src/input` is as it was. It includes scroll bars that are about to go away, so `wait idle` after a scroll takes until they are gone.
+2. **`wait`** works on a stage and in a program that runs. Two rules are new. On a stage, `wait text "Saved" 200ms` lets these 200 ms pass even if the next timer is later, so the answer is about that moment. And a timer that is due after the time counts as something that goes on if its code has come back to it already, such as a clock that counts down.
+3. **Passwords.** `mosaic_interp/src/runtime/secrets.rs` remembers what was in fields for passwords, and which states are bound to them (`secrets/bound.rs` finds these in the program, through properties, computed values, parts of a struct and services). `Secrets::hide` takes that out of a text. `mosaic_tools/src/live/secrets.rs` goes through a whole `Moment` with it, at the end of whatever answers: a stage, and `mosaic run`. `try`, `why --updates`, `profile` and `--after` write their actions without what was typed. The rules are in `docs/design/tools.md`, "Passwords".
+4. **`mosaic log <program> [--since 30s] [--json]`**: `mosaic_tools/src/live/log.rs` keeps the lines, `mosaic_tools/src/stage/logged.rs` writes them. `mosaic_live` has the new words `Question::log` and `Moment::log`, and is at `WORDS` 2.
+5. **Title and end.** While a tool is there, and five seconds more, the title of each window ends with "(used by a tool, Shift+Escape ends that)". Shift+Escape is only taken from the program then.
+6. **After an edit**, a tool that comes gets its first answer after somebody has looked at the files once more (`Order::Look`, `News::Looked` in `source.rs`). It waits ten seconds for that at most.
+
+## What was decided, and why
+- **Text is hidden, not a place.** A password goes on from its field to states, requests, printed lines and other fields. Rules for each of these would always miss one.
+- **A program notes what happens from the first look of a tool on, and until ten minutes after the last one.** The design said that a program does nothing for tools while none is there, and that `log --since 30s` shows what a person did. Both can't be. This way, a program that no tool has ever looked at still pays nothing.
+- **The log keeps words and no values**, because a list from each frame of a game would stay in memory otherwise.
+- **`wait text` with a password finds nothing**, so nobody can find one out by asking.
+
+## Decisions for the owner
+- Whether `mosaic run` should always note what happens, so that `log` works also for what was before the first look. What that costs isn't measured.
+- Whether Shift+Escape is the right key to end it, and whether tools should get in again without a new start of the program.
+- Whether pictures should show a fixed number of dots. `mosaic render` shows as many as there are letters, as the window does.
+
+## What is open
+- Terminals: `tree` and `render` by cells, and a sign there that a tool is in the program.
+- `mosaic mcp` has no `try`, `apps`, `state` and `log`, neither for components nor for programs that run. So `log` isn't there either.
+- Late frames are only noted in windows, not in a terminal and not with `--hidden`, which paints nothing by itself.
+- `mosaic record`, pages, programs from `mosaic build --inspect`, and files through the door for `--follow`.
+- What people will have trouble with (`problems` of `tree`) isn't in the log: to find it, the whole window is painted.
