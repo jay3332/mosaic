@@ -248,6 +248,23 @@ pub extern "C" fn mos_window_close(inside: Number) {
     wish(Wish::Close(window_of(inside)));
 }
 
+/// Goes on in a turn after this one.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_next_turn(op: *mut Op) {
+    let ticket = with(|rt| rt.ops.add(op));
+    crate::ops::arrive(crate::ops::Arrival::Answer(
+        ticket,
+        crate::ops::Answer::Changed,
+    ));
+}
+
+/// `window.closing`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_window_closing(op: *mut Op, inside: Number) {
+    let window = window_of(inside);
+    with(|rt| rt.ops.add_closing(op, window));
+}
+
 /// `window.open_url`
 ///
 /// # Safety

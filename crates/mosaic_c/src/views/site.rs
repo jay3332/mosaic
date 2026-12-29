@@ -3,14 +3,14 @@
 use std::fmt::Write;
 use std::sync::Mutex;
 
-use mosaic_ir::{CellId, CompId, Expr, ExprKind, FuncId, ServiceId, TyId};
+use mosaic_ir::{CellId, CellKind, CompId, Expr, ExprKind, FuncId, ServiceId, TyId};
 
 use super::Views;
 use super::plan::{FrameKind, How, LinkTo, Plan, Source};
 use crate::code::Fun;
 use crate::code::value::{Fx, Own, Stops, Val};
 use crate::file::Pieces;
-use crate::host::{Host, Instance};
+use crate::host::{Host, Instance, Stored};
 use crate::items::{Item, Needs};
 
 /// Code of a component, in one of its frames.
@@ -129,7 +129,7 @@ impl<'v, 'c, 'p> Site<'v, 'c, 'p> {
         }
         let id = self.plan.id;
         match &of.how {
-            How::Stored => self.lent(needs, self.place(cell), ty, SEES),
+            How::Stored | How::Kept => self.lent(needs, self.place(cell), ty, SEES),
             How::Let if self.is_show => self.lent(needs, self.place(cell), ty, SEES),
             How::Computed | How::Given(_) => {
                 needs.add(Item::Computed(id, cell));
@@ -346,6 +346,19 @@ impl Host for Site<'_, '_, '_> {
     fn cell(&self, fun: &mut Fun<'_, '_>, cell: CellId) -> Option<(String, TyId)> {
         fun.need(Item::Inst(self.plan.id));
         Some((self.place(cell), self.plan.comp.cells[cell].ty))
+    }
+
+    fn stored(&self, cell: CellId) -> Option<Stored> {
+        let is_there = matches!(self.plan.cells[cell].how, How::Stored)
+            && self.given(cell).is_none()
+            && !self.over.iter().any(|(c, _)| *c == cell);
+        let of = &self.plan.comp.cells[cell];
+        is_there.then(|| Stored {
+            place: self.place(cell),
+            ty: of.ty,
+            is_state: matches!(of.kind, CellKind::State(_)),
+            is_told: self.plan.changed(cell).is_some(),
+        })
     }
 
     fn changed(&self, fun: &mut Fun<'_, '_>, cell: CellId, _: Option<u32>) {

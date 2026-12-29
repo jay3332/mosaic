@@ -1,9 +1,13 @@
 // `Scroll`, sizes, and lists that only make what is near the visible part.
 import { inOrder, kill, turn, turnInFrame, now } from './tree.js';
 import { eachKeyed, removeNodes } from './block.js';
+import { carrying, standsFor, stepsIn } from './carry.js';
 import { canScroll, chain, isHere, isMirrored, press } from './event.js';
 import { frontLayer, layerOf } from './layer.js';
 import { elementsOf, entering, lessMotion, seen } from './motion.js';
+
+/** How much of a pull beyond the start can be seen at first. The further, the less. The same as in the scene. */
+const GIVES = 0.55;
 
 /** The std's `ScrollPosition` */
 export const scrollPosition = el => ({
@@ -12,17 +16,101 @@ export const scrollPosition = el => ({
   $content: { $width: el.scrollWidth, $height: el.scrollHeight },
   $goal: 0, $name: '', $align: 0,
 });
-export const onScroll = (el, f) => el.addEventListener('scroll', () => {
-  const place = scrollPosition(el), known = el._quiet;
-  el._told = place, el._quiet = undefined;
-  // The program has given this place, which another `Scroll` has told.
-  if (known !== el.scrollLeft + ' ' + el.scrollTop) turn(f, place);
-}, { passive: true });
+const numbersOf = ({ $offset: o, $viewport: v, $content: c }) => [o.$x, o.$y, v.$width, v.$height, c.$width, c.$height].join();
+/** `change`: calls `f` when something is different from what the program knows, which takes all of it for 0 at first. */
+export const onScroll = (el, f) => {
+  const tell = el._tell = (how = turn) => {
+    const place = scrollPosition(el);
+    // Without a box it keeps its place until it is there again.
+    if (!el.getClientRects().length || numbersOf(place) === (el._told ? numbersOf(el._told) : '0,0,0,0,0,0')) return;
+    el._told = place;
+    how(f, place);
+  };
+  el.addEventListener('scroll', () => tell(), { passive: true });
+  // After the turn that makes it, when it is laid out and at the place where it begins.
+  now._later.push([() => {
+    el._follow?.();
+    tell((f, place) => f(place));
+  }]);
+  onGrowth(el, () => tell(turnInFrame));
+};
+/**
+ * `pull`: a finger pulls `el` down beyond its start. What is inside goes along with some of that, as in `pull_for` of the scene. Browsers do this in different
+ * ways or not at all, so theirs is off here.
+ */
+export const onPull = (el, f) => {
+  // `start` is where the finger was when there was nothing left to scroll. Without one, this isn't about pulling.
+  let start, from, ours, pointer, by = 0, moves = new Map, back;
+  const say = (distance, letGo) => turn(f, { $distance: distance, $let_go: letGo });
+  const show = to => {
+    by = to;
+    // Also what has come since, such as a word that says what happens.
+    for (const n of el.children) if (!moves.has(n)) {
+      const move = n.animate({ transform: ['none', 'translateY(9999px)'] }, { duration: 9999, fill: 'both', composite: 'add' });
+      move.pause();
+      moves.set(n, move);
+    }
+    moves.forEach(move => { move.currentTime = to });
+  };
+  const end = counts => {
+    const was = by, backs = [];
+    moves.forEach((move, n) => {
+      move.cancel();
+      if (was && !lessMotion()) backs.push(n.animate({ transform: [`translateY(${was}px)`, 'none'] }, { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)', composite: 'add' }));
+    });
+    if (was) back = { _by: was, _all: backs };
+    moves = new Map, by = 0, start = ours = undefined;
+    if (was) say(counts ? was : 0, true);
+  };
+  // Whoever pulls while the content still goes back catches it where it is: how far the finger would have gone to get it there.
+  const caught = () => {
+    const at = back?._all[0]?.effect.getComputedTiming().progress ?? 1, left = back ? back._by * (1 - at) : 0, view = el.clientHeight;
+    back?._all.forEach(a => a.cancel()), back = undefined;
+    return left > 0 && left < view ? (1 / (1 - left / view) - 1) * view / GIVES : 0;
+  };
+  const isFree = target => {
+    for (let n = target; n !== el; n = n.parentElement) if (!n || n.scrollTop > 0 || n.hasAttribute('data-held')) return false;
+    return !el.hasAttribute('data-held');
+  };
+  el.style.overscrollBehaviorY = 'none';
+  el.addEventListener('pointerdown', e => { pointer = e.pointerId }, { capture: true, passive: true });
+  el.addEventListener('touchstart', e => {
+    const { clientX: x, clientY: y } = e.touches[0];
+    if (e.touches.length > 1) return;
+    from = [x, y];
+    // A finger is never quite still.
+    start = el.scrollTop > 0 ? undefined : y + 10;
+  }, { passive: true });
+  el.addEventListener('touchmove', e => {
+    const { clientX: x, clientY: y } = e.touches[0];
+    if (!from || e.defaultPrevented && !ours || !ours && !isFree(e.target)) return;
+    if (!ours && el.scrollTop > 0) return start = undefined;
+    start ??= y;
+    let beyond = y - start;
+    if (!by && !ours && (beyond <= 0 || Math.abs(x - from[0]) > y - from[1])) return;
+    if (e.cancelable) {
+      e.preventDefault();
+      // What was pressed isn't any more, as when the browser scrolls.
+      if (!ours) ours = true, start -= caught(), e.target.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, composed: true, pointerId: pointer, pointerType: 'touch' }));
+    }
+    beyond = y - start;
+    // Once the browser has left it to this, it doesn't scroll any more.
+    if (ours && beyond < 0) el.scrollTop = -beyond;
+    const view = el.clientHeight, to = beyond > 0 ? view * (1 - 1 / (beyond * GIVES / view + 1)) : 0;
+    if (to !== by) show(to), say(to, false);
+  }, { passive: false });
+  el.addEventListener('touchend', e => { if (!e.touches.length) end(true) });
+  el.addEventListener('touchcancel', () => end(false));
+};
 /** Calls `f` when an element that scrolls, or something directly in it, has another size. Where the content scrolls itself, there can be new children. Gives a function that ends it. */
 export const onGrowth = (el, f) => {
   const sizes = new ResizeObserver(f), each = (nodes, how) => nodes.forEach(n => { if (n.nodeType === 1) sizes[how](n) });
   each([el, ...el.children], 'observe');
-  const list = new MutationObserver(list => list.forEach(r => (each(r.removedNodes, 'unobserve'), each(r.addedNodes, 'observe'))));
+  const list = new MutationObserver(list => {
+    list.forEach(r => (each(r.removedNodes, 'unobserve'), each(r.addedNodes, 'observe')));
+    // What is gone has no new size. An element that is observed anew is told of in any case.
+    if (list.some(r => r.removedNodes.length)) each([el], 'unobserve'), each([el], 'observe');
+  });
   list.observe(el, { childList: true });
   return () => { sizes.disconnect(), list.disconnect() };
 };
@@ -57,11 +145,12 @@ export const leastMove = (now, view, from, size, mirrored) => {
 /** Where `el` has to be scrolled to, as `[scrollLeft, scrollTop]`, to show an element in it. `align` is the std's `ScrollAlign`. */
 export const offsetFor = (el, item, align) => {
   const a = item.getBoundingClientRect(), b = el.getBoundingClientRect(), page = el === document.scrollingElement, mirrored = isMirrored(el);
-  // What stays at the top while the item is scrolled to covers it.
+  // What stays at the top while the item is scrolled to covers it. What comes later is below it.
   let covered = 0;
   for (let n = item; n && n !== el; n = n.parentElement) {
     for (const other of n.parentElement?.children || []) {
-      const { position, top, height } = other === n ? {} : getComputedStyle(other);
+      if (other === n) break;
+      const { position, top, height } = getComputedStyle(other);
       if (position === 'sticky' && top !== 'auto') covered = Math.max(covered, parseFloat(height) || 0);
     }
   }
@@ -72,6 +161,12 @@ export const offsetFor = (el, item, align) => {
     to(el.scrollLeft, el.clientWidth, a.left - (page ? 0 : b.left + el.clientLeft) + el.scrollLeft, a.width, mirrored),
     to(el.scrollTop + covered, el.clientHeight - covered, a.top - (page ? 0 : b.top + el.clientTop) + el.scrollTop, a.height) - covered,
   ];
+};
+/** `focusin`, where something can stay at the top: browsers scroll until a view is in the window, but not until it is below what covers it. */
+export const uncover = ({ target }) => {
+  let el = target.matches(':focus-visible') && target.parentElement;
+  while (el && el !== document.scrollingElement && !/auto|scroll/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+  el && el.scrollTo({ top: offsetFor(el, target, 0)[1], behavior: 'instant' });
 };
 /**
  * The `position` of a `Scroll`. Gives a function for its values, `[goal, x, y, name, align]` as in the std's `ScrollPosition`. Only a new one does something, and
@@ -110,7 +205,9 @@ export const placeScroll = el => {
     at = [el.scrollLeft, el.scrollTop, sizes()];
     el._look?.();
     const now = at[0] + ' ' + at[1];
-    if (now !== before) moved = true, el._quiet = wish && !wish[0] ? now : undefined;
+    if (now !== before) moved = true;
+    // The program knows this place, which another `Scroll` has told, but not the sizes.
+    if (wish && !wish[0] && el._told) el._told = { ...el._told, $offset: scrollPosition(el).$offset };
     if (found?.[1]) stop();
     else end ||= onGrowth(el, () => turnInFrame(go));
   };
@@ -243,6 +340,7 @@ export const eachLazy = (r, items, d) => {
       _items: items,
       _pairs: new Map,      // by number, those that have blocks
       _index: undefined,    // numbers by key
+      _isKeyed: !!key,      //?CARRY
       _added: undefined,    // keys that weren't in the list before it changed last
       _heights: new Map,    // by key, with the gap behind
       _usual: 0,            // their average
@@ -279,7 +377,9 @@ export const scrollerOf = el => {
   return el || document.scrollingElement;
 };
 /** The elements of a block that take space. */
-export const rowsOf = b => elementsOf(b).filter(el => !el._layer);
+export const rowsOf = b => elementsOf(b).filter(el => !el._layer)
+  .flatMap(standsFor)                                          //?CARRY
+;
 /** `d` is 0 if only the scroll or sizes have changed. */
 export const fillLazy = (r, d, again = 9) => {
   const l = r._lazy, el = r._parent, items = l._items, n = items.length, key = r._key, heights = l._heights, topOf = b => rowsOf(b)[0]?.getBoundingClientRect().top;
@@ -320,7 +420,9 @@ export const fillLazy = (r, d, again = 9) => {
   const old = new Map(r._in.map(b => [l._index.get(key(b._v)), b]));
   add(view.height);
   add(view.height * 2, old);
-  old.forEach((b, i) => { if (i !== undefined && isHeld(b)) wanted.add(i) });
+  // Tab goes to those next to one that stays.
+  old.forEach((b, i) => { if (i !== undefined && isHeld(b)) for (const j of [i - 1, i, i + 1]) if (items[j] !== undefined) wanted.add(j) });
+  stepsIn(r).forEach(i => wanted.add(i));                      //?CARRY
   // Those that are still in the list but far away go without a transition.
   r._in = r._in.filter(b => {
     const i = l._index.get(key(b._v)), far = i !== undefined && !wanted.has(i);
@@ -354,4 +456,6 @@ export const fillLazy = (r, d, again = 9) => {
   if ((fresh || d) && again) fillLazy(r, 0, again - 1);
 };
 /** Whether something in a block has the focus, or holds a press, which can belong to a gesture or a drag. */
-export const isHeld = b => elementsOf(b).some(el => [document.activeElement, ...[...press._of.values()].flatMap(p => p._nodes)].some(n => el.contains(n)));
+export const isHeld = b => elementsOf(b).some(el => [document.activeElement, ...[...press._of.values()].flatMap(p => p._nodes)].some(n => el.contains(n))
+  || el.contains(carrying._now?._item)                         //?CARRY
+);

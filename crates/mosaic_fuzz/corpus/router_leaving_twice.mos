@@ -1,0 +1,36 @@
+// Chapter 20, "Routes": all that wait with `router.leaving()` hear of the last wish of a turn, and what lets go in the turn of a wish
+// doesn't hold it back.
+
+component App {
+  consume router
+  state holds = true
+  Column {
+    Text("at ${router.path}", id: "at")
+    Button(on click { router.push("/a"); router.push("/b") }) { "both" }
+    Button(on click { holds = false; router.push("/c") }) { "let go" }
+    if holds {
+      Hold("one")
+      Hold("two")
+    }
+  }
+}
+
+component Hold {
+  property name: string
+  consume router
+  mount { while true { print("$name: ${(await router.leaving()).path}") } }
+  Text(name)
+}
+
+test "script" {
+  let view = render App()
+  view.find(.button, "both").click()
+  print(view.by_id("at").text)
+  view.find(.button, "let go").click()
+  print(view.by_id("at").text)
+}
+// prints "one: /b"
+// prints "two: /b"
+// prints "at /"
+// prints "at /c"
+// ends

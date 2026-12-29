@@ -42,12 +42,11 @@ impl<'p> Gen<'p> {
             Const::Str(text) => self.text(*text),
             Const::Color(c) => js::Expr::int((*c).into()),
             Const::Void => js::Expr::Undefined,
-            Const::Bytes(bytes) if bytes.len() <= FEW_BYTES => js::Expr::Array(
-                bytes
-                    .iter()
-                    .map(|byte| js::Expr::int((*byte).into()))
-                    .collect(),
-            ),
+            Const::Bytes(bytes) if bytes.len() <= FEW_BYTES => {
+                let numbers = bytes.iter().map(|byte| js::Expr::int((*byte).into()));
+                let numbers = js::Expr::Array(numbers.collect());
+                self.list_of(numbers, ty)
+            }
             Const::Bytes(bytes) => {
                 let text = js::Expr::str(&base64(bytes));
                 self.call("bytesFrom", vec![text], Span::default())

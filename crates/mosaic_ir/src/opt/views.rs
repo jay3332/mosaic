@@ -1,5 +1,7 @@
 //! Views and style rules whose conditions are constant.
 
+use std::collections::BTreeSet;
+
 use mosaic_abi::{EventId, PropId};
 use mosaic_base::{BitSet, Idx};
 
@@ -18,6 +20,7 @@ pub(super) fn simplify(program: &mut Program, facts: &Facts) {
     let given = Given {
         is_left_to_right: program.is_left_to_right(),
         read: read_contexts(program),
+        carried: carried_types(program),
     };
     // Where the contents of a block have moved, by component.
     let mut moved: Vec<Vec<BlockId>> = Vec::with_capacity(program.comps.len());
@@ -42,6 +45,28 @@ struct Given {
     is_left_to_right: bool,
     /// The contexts that somebody reads.
     read: BitSet,
+    /// The numbers of the types that its views carry.
+    carried: BTreeSet<i32>,
+}
+
+fn carried_types(program: &Program) -> BTreeSet<i32> {
+    struct Find<'a>(&'a Program, BTreeSet<i32>);
+    impl crate::visit::Visitor for Find<'_> {
+        fn attr(&mut self, attr: &Attr) {
+            if attr.prop == PropId::Carry && !is_none(&attr.value) {
+                self.1.insert(self.0.carried(attr.value.expr.ty));
+            }
+        }
+    }
+    let mut find = Find(program, BTreeSet::new());
+    for comp in program.comps.iter() {
+        crate::visit::Visitor::component(&mut find, comp);
+    }
+    find.1
+}
+
+fn is_none(code: &Code) -> bool {
+    matches!(code.expr.kind, ExprKind::None)
 }
 
 fn read_contexts(program: &Program) -> BitSet {
@@ -65,6 +90,7 @@ fn component(
         program,
         facts,
         given,
+        noticed: facts.noticed_lets(program, id, comp),
         comp: id,
         moved: comp.blocks.indices().collect(),
         blocks: std::mem::take(&mut comp.blocks.raw),
@@ -111,6 +137,8 @@ struct Views<'a> {
     program: &'a Program,
     facts: &'a Facts,
     given: &'a Given,
+    /// The `let`s that run where they stand, and could be noticed there.
+    noticed: BitSet,
     comp: CompId,
     /// The blocks of the component. One that has moved is left empty.
     blocks: Vec<Block>,
@@ -144,7 +172,12 @@ impl Views<'_> {
                 Chosen::Block(block) => {
                     self.settle(block);
                     let inner = &self.blocks[block.index()];
-                    if !inner.params.is_empty() || tells_the_end(&inner.views) {
+                    // The `let`s of a block come before its views.
+                    let mut lets = inner.lets.iter();
+                    if !inner.params.is_empty()
+                        || tells_the_end(&inner.views)
+                        || lets.any(|cell| self.noticed.contains(cell.index()))
+                    {
                         out.push(view);
                         continue;
                     }
@@ -241,6 +274,7 @@ impl Views<'_> {
     fn node(&mut self, id: BlockId, node: &mut Node) {
         self.list(id, &mut node.children);
         self.direction(&mut node.attrs);
+        self.carrying(&mut node.attrs, &mut node.handlers);
         self.rules(&mut node.attrs, &mut node.rules);
         for usage in node
             .comp
@@ -254,7 +288,18 @@ impl Views<'_> {
 
     fn usage(&self, usage: &mut CompUse) {
         self.direction(&mut usage.outer);
+        self.carrying(&mut usage.outer, &mut usage.outer_handlers);
         self.rules(&mut usage.outer, &mut usage.outer_rules);
+    }
+
+    /// Leaves out what a view never carries, and handlers for what no view carries. So a component that can move things costs nothing
+    /// where nobody asks for it.
+    fn carrying(&self, attrs: &mut Vec<Attr>, handlers: &mut Vec<Handler>) {
+        attrs.retain(|attr| attr.prop != PropId::Carry || !is_none(&attr.value));
+        handlers.retain(|handler| {
+            !self.program.is_for_carried(handler)
+                || (self.given.carried).contains(&self.program.numbers(handler.func).0)
+        });
     }
 
     /// Where all runs from left to right, a view doesn't have to say it.

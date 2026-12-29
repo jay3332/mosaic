@@ -199,6 +199,7 @@ const TOTAL: &[&str] = &[
     "map.get",
     "map.keys",
     "map.remove",
+    "map.take",
     "map.values",
     "moment_text",
     "money_digits",
@@ -390,6 +391,7 @@ mod tests {
                     "List.map_async",
                     "first_of",
                     "until_holds",
+                    "next_turn",
                     "in_background",
                     "claim",
                 ]

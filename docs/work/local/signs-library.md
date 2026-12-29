@@ -1,7 +1,7 @@
 # Signs in the library
 
-Status: working
-Updated: 2026-12-28 12:10 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: std/core/{collections,services,types}.mos, crates/mosaic_check/src/{lost_part.rs,body/named_signs.rs}, crates/mosaic_check/src/body/{call,compare,moments}.rs, examples
 
 By the ninth machine: step 5 of [operators.md](../../design/operators.md#11-order-of-building), and `operator.lost_part` of step 6. On `local/both`.
@@ -18,6 +18,8 @@ By the ninth machine: step 5 of [operators.md](../../design/operators.md#11-orde
 **Not as designed:** the signs of numbers, `Point` and `Instant` aren't written down as `intrinsic func +(…)`. The comments of the types name them, so `mosaic docs Instant` shows them. Traits find them without it.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 With the build of a98e60af0: `mosaic check` is clean and `mosaic test` passes for the 17 programs that were changed (`glass`, `sketch`, `notes`, `stack`, and in `ports` all but `jless`, `piano_roll`, `puzzles` and `seven_guis`, which had nothing to change). `sqlime` has one warning, `access.heading_jump`, as before. Every line of the changes was read.
 

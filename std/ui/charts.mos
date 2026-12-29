@@ -248,15 +248,15 @@ draw ChartPlot(
   /// As many names as there is room for, each in the middle below its value.
   func write_names(canvas: Canvas, place: ChartPlace) {
     // Where fewer than three would stay, or a bar out of a few would have none, all are cut instead.
-    let each = one_of(canvas, place, names)
+    let (_, each) = kept(canvas, place, names)
     let is_cut = each > 1 && (each * 2 >= names.count || kind is .bars && names.count <= 4)
     let shown = if is_cut {
       names.map(name => fitting(canvas, name, max(place.slot - 8px, 40px)))
     } else {
       names
     }
-    let every = one_of(canvas, place, shown)
-    var i = first_of(every)
+    let (first, every) = kept(canvas, place, shown)
+    var i = first
     while i < shown.count {
       canvas.text(
         shown[i],
@@ -268,20 +268,23 @@ draw ChartPlot(
       i += every
     }
   }
-  /// Every how many of these names there is room for one.
-  func one_of(canvas: Canvas, place: ChartPlace, names: List<string>) -> int {
+  /// The first name that is written, and every how many of them there is room for one. The last name is that of today or of this month, so it
+  /// stays if it can. Where it would stick out at the side, as many are missing at the end as at the start.
+  func kept(canvas: Canvas, place: ChartPlace, names: List<string>) -> (int, int) {
     let widths = names.map(name => canvas.measure(name, font.caption))
-    var every = 1
-    while every < names.count && !has_room(place, widths, every) { every += 1 }
-    return every
+    let last = names.count - 1
+    for every in 1..<max(names.count, 1) {
+      for first in [last % every, last % every / 2] {
+        if has_room(place, widths, first, every) { return (first, every) }
+      }
+    }
+    return (max(last, 0) / 2, max(names.count, 1))
   }
-  /// The first name when some are left out, so that as many are missing at the end as at the start.
-  func first_of(every: int) -> int = (names.count - 1) % every / 2
   /// Whether every so many names fit between the sides without touching each other. Where some are left out, the others get more room.
-  func has_room(place: ChartPlace, widths: List<px>, every: int) -> bool {
+  func has_room(place: ChartPlace, widths: List<px>, first: int, every: int) -> bool {
     let gap = if every == 1 { 8px } else { 20px }
     var free = 0px
-    var i = first_of(every)
+    var i = first
     while i < widths.count {
       if place.from_start(i) - widths[i] / 2 < free { return false }
       free = place.from_start(i) + widths[i] / 2 + gap

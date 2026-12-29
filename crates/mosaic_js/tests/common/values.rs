@@ -148,7 +148,9 @@ impl Writer<'_> {
                 E::cond(is_none, E::str("-"), some)
             }
             Ty::List(item) => {
-                let list = checked("checkList", x);
+                let is_byte =
+                    *program.types.get(base(program, *item)) == Ty::Int(mosaic_ir::IntTy::U8);
+                let list = checked(if is_byte { "checkBytes" } else { "checkList" }, x);
                 let give = self.of(*item);
                 self.all("[", list, give, "]")
             }
@@ -198,4 +200,5 @@ globalThis.checkInt = x => typeof x === 'number' && x % 1 === 0 && !Object.is(x,
 globalThis.checkFloat = x => typeof x === 'number' ? Object.is(x, -0) ? '-0' : '' + x : wrong('a float', x);
 globalThis.checkText = x => typeof x === 'string' ? x.length + ':' + x : wrong('a text', x);
 globalThis.checkList = x => Array.isArray(x) ? x : wrong('a list', x);
+globalThis.checkBytes = x => x?.constructor?.name === 'Uint8Array' ? [...x] : wrong('bytes', x);
 ";

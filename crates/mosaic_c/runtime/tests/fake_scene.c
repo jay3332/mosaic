@@ -463,6 +463,19 @@ void mos_node_exist(mos_node n, const uint32_t *items, uint32_t count) {
   for (uint32_t i = 0; i < count; i++)
     if (items[i] >= at(n)->total || (i && items[i - 1] >= items[i])) wrong("there is no such item, or they aren't in order", n);
 }
+// Nothing is picked up here.
+void mos_node_carry(mos_node n, int32_t what, mos_bring *bring, void *cx) {
+  at(n), MOS_UNUSED(bring), MOS_UNUSED(cx);
+  if (fake_log) printf("  %u: carries %s\n", n, what ? "something" : "nothing");
+}
+void mos_node_takes(mos_node n, const mos_take *takes, uint32_t count, void *cx) {
+  at(n), MOS_UNUSED(takes), MOS_UNUSED(cx);
+  if (fake_log) printf("  %u: takes %u of what is carried\n", n, count);
+}
+void mos_node_items(mos_node n, const uint32_t *count, void *f, uint32_t pos, const mos_places *places, uint32_t places_count, mos_at from) {
+  at(n), MOS_UNUSED(count), MOS_UNUSED(f), MOS_UNUSED(pos), MOS_UNUSED(places), MOS_UNUSED(places_count), MOS_UNUSED(from);
+}
+void mos_node_items_end(const uint32_t *count) { MOS_UNUSED(count); }
 void fake_ranges(mos_node n, const mos_range *ranges, uint32_t count) { memcpy(at(n)->ranges, ranges, count * sizeof *ranges), at(n)->range_count = count; }
 uint32_t fake_total(mos_node n) { return at(n)->total; }
 void mos_node_draw(mos_node n, void (*paint)(void *cx, mos_canvas *canvas, mos_size size), void *cx) { at(n)->paint = paint, at(n)->painter = cx; }
@@ -827,6 +840,7 @@ void mos_clipboard_write_text(mos_op *op, mos_str text) {
 }
 void mos_window_set_title(mos_node inside, mos_str title) { MOS_UNUSED(inside), printf("  title: %.*s\n", FAKE_TEXT(title)); }
 void mos_window_close(mos_node inside) { MOS_UNUSED(inside), printf("  the window closes\n"); }
+void mos_window_closing(mos_op *op, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(inside); } // nobody wants to close it
 void mos_window_open_url(mos_str url) { printf("  opens %.*s\n", FAKE_TEXT(url)); }
 void mos_node_named(mos_node n, const void *instance) { MOS_UNUSED(n), MOS_UNUSED(instance); }
 void mos_focus_to(mos_node inside, const void *instance, mos_str id) {
@@ -894,6 +908,7 @@ void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data, bool overwr
 }
 void mos_files_remove(mos_op *op, mos_str path) { later(op, FILE_REMOVE, path, NULL); }
 void mos_files_changed(mos_op *op, mos_str path) { MOS_UNUSED(path), later(op, CHANGED, NULL, NULL); }
+void mos_next_turn(mos_op *op) { later(op, CHANGED, NULL, NULL); }
 void mos_storage_changed(mos_op *op, mos_str key) { MOS_UNUSED(key), later(op, CHANGED, NULL, NULL); }
 void mos_files_list(mos_op *op, mos_str folder) { later(op, FILE_LIST, folder, NULL); }
 void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types), MOS_UNUSED(many), later(op, FILE_CHOOSE, NULL, NULL); }

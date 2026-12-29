@@ -231,6 +231,11 @@ impl<'p> Gen<'p> {
                 out.push(Stmt::expr(self.call("on", args, Span::default())));
             }
         }
+        // A page in which only links do something has no script, and needs none for this.
+        if self.views.has_heads && !found.is_empty() {
+            let args = vec![js::Expr::str("focusin"), self.of_runtime("uncover")];
+            out.push(Stmt::expr(self.call("on", args, Span::default())));
+        }
         let document = || js::Expr::global("document");
         if found.contains(&Listener::Click) && !found.contains(&Listener::Key) {
             let args = vec![js::Expr::str("keydown"), self.of_runtime("onRepeat")];

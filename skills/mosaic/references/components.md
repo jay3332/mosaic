@@ -28,6 +28,7 @@
 | Several actions behind one button | `MenuButton(icon: .ellipsis, label: "More", hide_label: true)` with `MenuItem`s; `shows:` for something else than the label | |
 | Actions for what is under the pointer | `on context_menu => open = true` and `if open { Menu(at_pointer: true, on close => open = false) { … } }`; `Submenu("Move to") { … }` in it. Offer the same in a `MenuButton` | |
 | Something needs an answer first | `Dialog` | |
+| Unsaved work, and somebody closes the window or goes to another page | `UnsavedChanges(when: draft != saved, on save => save())` anywhere in the form | A dialog of your own at each way out |
 | A longer side task | `Sheet`, which comes from below on a phone, where a `Dialog` stays in the middle | A dialog that scrolls |
 | Details of something in the content: a thread, an invoice | `DetailLayout(title: …, open: …, details: …, on close => …) { … }` | A column on wide windows and a `Sheet` on narrow ones, by hand |
 | Something attached to a control | `Popover` | |
@@ -43,6 +44,7 @@
 | Questions and answers, reports, more on demand | `Disclosure("…", text: …, end: Badge(…)) { … }`, several of them in a `RowGroup` | A list of bare ones |
 | What happened one after the other: stops, a parcel, a failure | `Timeline(label: …, items: [TimelineItem("Solved", time: "12:26", text: …, tone: .success)])` | A `Row` for each, by hand |
 | Several of many, for one action | `chosen: bind picked` on a `RowList`, `Table`, `TileList` or `Tree`, and a `SelectionBar` in the place of the toolbar while some are chosen | A `Checkbox` in each row by hand, or a button in each row alone |
+| Moving rows or items of a tree to other places | `on move(row, before) => tasks.place(row, before: before, by: t => t.id)` on the `Table`, `on move(id, into, before)` on the `Tree`. For cards and rows of your own, `carry` and `on drop`: [input.md](input.md) | `on drag` with sums of heights |
 | Photos, files, covers side by side | `TileList(…, tile: p => …)`, which knows the arrow keys and `chosen` | A `Grid` of things that can be pressed |
 | Things with the same facts to compare | `Table`, with a `row:` that it shows on phones, and there with a button to sort | Cards, or a second list for phones |
 | Photos over the whole window, to look through and enlarge | `PhotoViewer(photos: album, first: 3, on close => …)` with `Photo(picture, label: …)` | A `Dialog` with an `Image` |

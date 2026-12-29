@@ -171,7 +171,7 @@ for (const [sole, owners] of [[true, false], [false, false], [true, true], [fals
     const before = new Map(Array.from(stage.querySelectorAll('p'), p => [p.textContent.trim().split('#')[1], p]));
     set(items);
     same(texts(), next.map(b => `${b.key}:${b.text}#${b.id}`), 'round ' + round);
-    same(taken(), owners ? [...removed, ...added] : added, 'effects of round ' + round);
+    same(taken(), owners ? [...added, ...removed] : added, 'effects of round ' + round);
     stage.querySelectorAll('p').forEach(p => { const id = p.textContent.trim().split('#')[1]; if (before.has(id) && before.get(id) !== p) wrong++ });
     model = next;
   }

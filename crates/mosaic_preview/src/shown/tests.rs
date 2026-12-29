@@ -41,8 +41,11 @@ impl Folder {
         folder
     }
 
+    /// All at once: whoever looks in between would read half of it, and there would be news about that too.
     fn file(&self, name: &str, text: &str) {
-        fs::write(self.0.join(name), text).unwrap();
+        let new = self.0.with_extension("new");
+        fs::write(&new, text).unwrap();
+        fs::rename(&new, self.0.join(name)).unwrap();
     }
 
     fn write(&self, text: &str) {

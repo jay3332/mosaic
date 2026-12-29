@@ -45,6 +45,7 @@ pub(crate) fn plan<'p>(
         frames: Vec::new(),
         frame_of: comp.blocks.iter().map(|_| usize::MAX).collect(),
         sees_theme: facts.sees_theme,
+        targets: &facts.targets,
         spots: Vec::new(),
         spot_of: comp.blocks.iter().map(|_| None).collect(),
         spot: None,
@@ -136,6 +137,7 @@ pub(crate) fn plan<'p>(
         cells[cell].frame = of.block.map_or(0, |b| frame_of[b]);
         cells[cell].how = match &of.kind {
             CellKind::Computed(_) => How::Computed,
+            CellKind::Let(_) if comp.kept.contains(cell.index()) => How::Kept,
             CellKind::Let(_) if cells[cell].frame == 0 => How::Computed,
             CellKind::Let(_) => How::Let,
             CellKind::Prop
@@ -326,6 +328,10 @@ fn number(cx: &Cx, plan: &mut Plan) {
         provided.push((pos, reads::of(program, id, &code.expr)));
     });
     for (pos, reads) in provided {
+        // Whoever asks for it could do so before the views have set the `let`.
+        if reads.cells.intersects(&plan.comp.kept) {
+            continue;
+        }
         plan.gives.insert(pos, bit(next));
         plan.gives_from.insert(pos, plan.sources(&reads));
         next += 1;
@@ -403,6 +409,7 @@ struct Builder<'a, 'c, 'p> {
     frame_of: IndexVec<BlockId, usize>,
     /// Code of the program looks at themes.
     sees_theme: bool,
+    targets: &'a BTreeSet<(i32, i32)>,
     spots: Vec<Spot>,
     spot_of: IndexVec<BlockId, Option<usize>>,
     /// The spot around the views that are looked at.
@@ -575,6 +582,7 @@ impl<'p> Builder<'_, '_, 'p> {
                     key: key.as_ref(),
                     frame,
                     lazy: false,
+                    places: super::carry::places(cx.program, self.targets, id, *body),
                     waits: waits(cx, id, iter) || key.as_ref().is_some_and(|k| waits(cx, id, k)),
                     line: *span,
                 })
@@ -695,7 +703,8 @@ impl<'p> Builder<'_, '_, 'p> {
         let name = self.piece_name(&kind, usage.span);
         let is_one = yield_of(self.cx, usage.comp, &mut Vec::new()) == Yield::One;
         let program = self.cx.program;
-        let theme = theme_of(&usage.outer);
+        let theme = attr_of(&usage.outer, PropId::Theme);
+        let carry = attr_of(&usage.outer, PropId::Carry);
         let around = self.spot;
         self.enter_spot(theme, &kind, usage.span);
         let pos = self.position(has_nodes && !is_one);
@@ -708,6 +717,7 @@ impl<'p> Builder<'_, '_, 'p> {
                     &usage.outer_handlers,
                     &usage.outer_gestures,
                     theme,
+                    carry,
                 ))
             }
             Ok(None) => None,
@@ -735,7 +745,9 @@ impl<'p> Builder<'_, '_, 'p> {
         handlers: &'p [Handler],
         gestures: &'p [CompUse],
         theme: Option<&'p Code>,
+        carry: Option<&'p Code>,
     ) -> LayerPiece<'p> {
+        let program = self.cx.program;
         let sees = |event: EventId| {
             handlers
                 .iter()
@@ -749,6 +761,11 @@ impl<'p> Builder<'_, '_, 'p> {
             handlers,
             gestures: gestures.iter().map(|g| self.usage(g, false)).collect(),
             theme,
+            carry: carry.map(|value| Carry {
+                value,
+                what: program.carried(value.expr.ty),
+                is_optional: program.types.without_optional(value.expr.ty) != value.expr.ty,
+            }),
             wait,
             spot: self.spot.filter(|_| theme.is_some() && self.sees_theme),
         }
@@ -786,7 +803,8 @@ impl<'p> Builder<'_, '_, 'p> {
         let kind = names::plain(node.kind.name()).to_lowercase();
         let name = self.piece_name(&kind, node.span);
         let program = self.cx.program;
-        let theme = theme_of(&node.attrs);
+        let theme = attr_of(&node.attrs, PropId::Theme);
+        let carry = attr_of(&node.attrs, PropId::Carry);
         let around = self.spot;
         self.enter_spot(theme, &kind, node.span);
         let pos = if node.handlers.iter().any(|h| {
@@ -814,7 +832,7 @@ impl<'p> Builder<'_, '_, 'p> {
                 }
             }
         };
-        let layer = self.layer(&name, made, &node.handlers, &node.gestures, theme);
+        let layer = self.layer(&name, made, &node.handlers, &node.gestures, theme, carry);
         let mut children = self.list(&node.children);
         self.leave_spot(around);
         let is_lazy = node.kind == mosaic_abi::NodeKind::Column
@@ -904,11 +922,10 @@ fn first_span(comp: &Component, block: BlockId) -> Option<mosaic_base::Span> {
     })
 }
 
-fn theme_of(attrs: &[mosaic_ir::Attr]) -> Option<&Code> {
-    attrs
-        .iter()
-        .find(|a| a.prop == PropId::Theme)
-        .map(|a| &a.value)
+/// The value of a property that isn't part of the style.
+fn attr_of(attrs: &[mosaic_ir::Attr], prop: PropId) -> Option<&Code> {
+    let attr = attrs.iter().find(|a| a.prop == prop);
+    attr.map(|a| &a.value)
 }
 
 fn is_true(e: &mosaic_ir::Expr) -> bool {

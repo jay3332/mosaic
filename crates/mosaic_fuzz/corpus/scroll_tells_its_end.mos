@@ -1,0 +1,20 @@
+// Chapter 13: with `stick_to_end`, the first place that a `Scroll` tells is its end, and it tells once for content that is added.
+component App {
+  state count = 10
+  Column {
+    Button(on click => count += 2) { "more" }
+    Scroll(height: 60px, width: 100px, stick_to_end: true, on change(p) => print("${p.offset.y} ${p.content.height} ${p.at_end}")) {
+      for i in 0..<count key i { Box(width: .fill, height: 20px) }
+    }
+  }
+}
+test "script" {
+  let view = render App() at (200px, 200px)
+  view.find(.button).click()
+  view.find(.button).click()
+}
+
+// prints "140px 200px true"
+// prints "180px 240px true"
+// prints "220px 280px true"
+// ends

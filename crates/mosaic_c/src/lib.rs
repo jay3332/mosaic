@@ -15,10 +15,10 @@ mod file;
 pub mod host;
 pub mod items;
 mod known;
+mod lent;
 mod maps;
 mod names;
 mod parallel;
-mod pieces;
 pub mod services;
 mod sorts;
 pub mod target;
@@ -96,7 +96,7 @@ pub fn generate_program(
             .filter(|func| !code::task::lasting(program, *func).is_empty())
             .collect();
         let mut program = early::lower(background::lower(
-            sorts::lower(Cow::Borrowed(program), sources),
+            entries(sorts::lower(Cow::Borrowed(program), sources)),
             options,
         ));
         for func in stay {
@@ -138,7 +138,7 @@ pub fn generate_with(
 ) -> Output {
     parallel::with_stack(|| {
         let program = early::lower(background::lower(
-            sorts::lower(Cow::Borrowed(program), sources),
+            entries(sorts::lower(Cow::Borrowed(program), sources)),
             options,
         ));
         let cx = Cx::new(&program, sources, options);
@@ -147,4 +147,12 @@ pub fn generate_with(
         code::locale::add_languages(&cx, &mut output);
         output
     })
+}
+
+/// Lets values that are changed in a map leave it meanwhile, so they aren't copied.
+fn entries(mut program: Cow<Program>) -> Cow<Program> {
+    if mosaic_ir::entries::are_put(&program) {
+        mosaic_ir::entries::take(program.to_mut());
+    }
+    program
 }

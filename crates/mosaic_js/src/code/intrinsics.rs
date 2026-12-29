@@ -64,6 +64,15 @@ impl<'p> Gen<'p> {
             let range = self.facts.range(inner);
             return self.narrowed(value, to, range);
         }
+        if let Some(known) = self.read_growing(e, &name, args) {
+            return known;
+        }
+        if let Some(piece) = name.strip_prefix(mosaic_ir::pieces::MAY) {
+            return self.may_cut(piece, args, self.at);
+        }
+        if name == mosaic_ir::pieces::DO {
+            return self.in_pieces(args, self.at);
+        }
         let types: Vec<TyId> = args.iter().map(|arg| arg.ty).collect();
         let parts: Vec<_> = (args.iter().enumerate())
             .map(|(i, arg)| {
@@ -170,18 +179,25 @@ impl<'p> Gen<'p> {
             }
             "list.concat" => {
                 let item = of(self, 0);
+                if self.types.is_bytes(ret) {
+                    return self.call("joinBytes", vec![next(), next()], at);
+                }
                 let all = method(next(), "concat", vec![next()]);
                 self.items_shared(all, item)
             }
             "list.join" => method(next(), "join", vec![next()]),
             "list.filled" => {
                 let args = vec![next(), next()];
-                self.call("filled", args, at)
+                let is_bytes = self.types.is_bytes(ret);
+                self.call(if is_bytes { "filledBytes" } else { "filled" }, args, at)
             }
             "list.map_async" => {
                 let owner = self.owner();
                 let args = vec![owner, next(), next(), next()];
-                self.call("mapAsync", args, at)
+                // What it gives is known by the function that changes an item.
+                let gives_bytes = matches!(self.types.get(types[1]), Ty::Func { ret, .. }
+                    if *self.types.get(*ret) == Ty::Int(IntTy::U8));
+                self.call(if gives_bytes { "mapBytes" } else { "mapAsync" }, args, at)
             }
             "first_of" => {
                 let args = vec![self.owner(), next()];
@@ -234,6 +250,7 @@ impl<'p> Gen<'p> {
                     (true, false) => self.call("keysBy", vec![map], at),
                     (false, false) => self.call("valuesBy", vec![map], at),
                 };
+                let list = self.list_of(list, ret);
                 self.items_shared(list, if is_keys { *key } else { *value })
             }
             "set.from" => {
@@ -250,7 +267,8 @@ impl<'p> Gen<'p> {
                 } else {
                     method(set, "values", Vec::new())
                 };
-                self.items_shared(spread(items), item)
+                let items = self.list_of(spread(items), ret);
+                self.items_shared(items, item)
             }
             "set.contains" => {
                 let (set, item) = (next(), next());
@@ -444,14 +462,13 @@ impl<'p> Gen<'p> {
         let is_list: Vec<bool> = (params.iter().zip(&types[1..]))
             .map(|(param, given)| of(*param) != of(*given))
             .collect();
-        let _ = ret;
         let columns: Vec<_> = args.map(|arg| self.stable("list", arg)).collect();
         let lists: Vec<_> = (columns.iter().zip(&is_list))
             .filter(|(_, is_list)| **is_list)
             .map(|(column, _)| column.clone())
             .collect();
         let Some(first) = lists.first().cloned() else {
-            return js::Expr::Array(Vec::new());
+            return self.list_of(js::Expr::Array(Vec::new()), ret);
         };
         if lists.len() > 1 {
             let check = self.call("sameCounts", lists, at);
@@ -485,7 +502,7 @@ impl<'p> Gen<'p> {
             }),
             body,
         }))));
-        result
+        self.list_of(result, ret)
     }
 
     /// `function* () { return value }()`: steps for something that is ready at once.
@@ -529,6 +546,8 @@ fn in_test(name: &str) -> Option<&'static str> {
         "files.save_as" | "notifications.ask" | "notifications.show" => "testRefuse",
         "share.send" => "testShare",
         "files.changed" | "storage.changed" => "testNever",
+        "next_turn" => "testNextTurn",
+        "window.closing" => "testClosing",
         "clipboard.read_text" => "testPaste",
         "clipboard.write_text" => "testCopy",
         "window.close" | "window.open_url" => "idle",
@@ -597,6 +616,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "cli.screen" => "noInput",
         "clock.sleep" => "sleep",
         "until_holds" => "untilHolds",
+        "next_turn" => "nextTurn",
         "clock.frame" => "frame",
         "random.float" => "randomFloat",
         "http.send" => "send",
@@ -617,6 +637,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "clipboard.read_text" => "readClipboard",
         "clipboard.write_text" => "writeClipboard",
         "window.close" => "closeWindow",
+        "window.closing" => "stayOpen",
         "window.open_url" => "openUrl",
         "focus.clear" => "clearFocus",
         "system.language" => "language",

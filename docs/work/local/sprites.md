@@ -1,7 +1,7 @@
 # Many pictures with one call
 
-Status: working
-Updated: 2026-12-28 13:31 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: std/core/drawing.mos, crates/mosaic_paint, crates/mosaic_gpu, crates/mosaic_scene, crates/mosaic_interp, crates/mosaic_c, crates/mosaic_rt, crates/mosaic_js, one name each in crates/mosaic_bind and crates/mosaic_check, spec/src/chapters/11-layout.typ, docs/guide/16-drawing.md, docs/design/reach.md
 
 By the ninth machine, on top of `local/both-next`. `canvas.sprites(sheet, list, smooth: true)` with the struct `Sprite`, as [reach.md 5](../../design/reach.md#many-pictures-at-once) now says it.
@@ -17,6 +17,8 @@ By the ninth machine, on top of `local/both-next`. `canvas.sprites(sheet, list, 
 - **Specification, guide, design, `mosaic docs`**, and `drawSprite` leads to `sprites` in messages.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 **Nothing in Rust has been compiled, and no test has run**: this machine can't build these crates. The JavaScript hasn't run either. What was done here:
 

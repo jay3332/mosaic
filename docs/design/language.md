@@ -429,6 +429,7 @@ component TrackList {
 ## 8 Views
 
 A view block contains: component calls, string expressions (become `Text`), other `View` expressions, `if`/`else`, `match`, `for`, `let`, and `provide`.
+A `let` in it keeps the value that the views were updated with last, also when a handler, a function value or a task reads it: after `left = 100`, a `let few = left` is still the old number, until the views are updated. A `state` and a `computed` are always what they are now.
 
 ```mosaic
 component Rows {
@@ -678,6 +679,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 | `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
 | `change` | `(position: ScrollPosition)` (on `Scroll`) |
+| `pull` | `(p: Pull)` (on `Scroll`) with `distance` and `let_go`: a finger pulls it down beyond its start. With this handler, a list shorter than its view can be pulled too |
 | `drop` | `(items: List<DropItem>)`. While something is dragged over it, a view that listens to `drop` is hovered |
 
 - Pointer events go to the topmost view under the pointer, also when it doesn't listen, and then outward. A `click` is handled by the innermost view with an `on click`.

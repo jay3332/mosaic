@@ -50,7 +50,7 @@ use std::fmt::Write;
 
 use mosaic_base::{Idx, IndexVec, Span};
 use mosaic_ir::uses::Uses;
-use mosaic_ir::{Expr, Local, LocalId, TyId};
+use mosaic_ir::{CellId, Expr, Local, LocalId, TyId};
 
 use crate::context::Cx;
 use crate::host::Host;
@@ -192,6 +192,8 @@ pub struct Fun<'c, 'p> {
     borrowed: Vec<(String, Vec<Val>, Vec<TyId>)>,
     /// Lists that a loop around this opened.
     opened: Vec<opened::Opened>,
+    /// Numbers of the instance that a loop around this has read before, with their names in C.
+    numbers: Vec<(CellId, String)>,
     /// How many locals at the start are parameters or captured.
     given: usize,
     /// Operations whose checks may be done before the loop that is being written: see `sure.rs`.
@@ -241,6 +243,7 @@ impl<'c, 'p> Fun<'c, 'p> {
             on_stack: None,
             borrowed: Vec::new(),
             opened: Vec::new(),
+            numbers: Vec::new(),
             given: 0,
             sure: None,
             has_defer,
@@ -274,6 +277,7 @@ impl<'c, 'p> Fun<'c, 'p> {
         self.slots.clear();
         self.scopes.clear();
         self.opened.clear();
+        self.numbers.clear();
         self.temps = 0;
         self.names = Names::default();
         self.waits = 0;
@@ -850,6 +854,11 @@ impl<'c, 'p> Fun<'c, 'p> {
 
     /// Reads a local.
     pub(crate) fn read_local(&mut self, id: LocalId, e: &Expr) -> Val {
+        if self.vars[id].is_none()
+            && let Some(list) = self.part_as_list(id, self.locals[id].ty)
+        {
+            return list;
+        }
         let var = self.var(id);
         let ty = self.locals[id].ty;
         let fx = Fx {

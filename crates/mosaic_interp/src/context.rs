@@ -266,6 +266,11 @@ impl Cx<'_> {
         self.runtime.show_test(window, is_shown)
     }
 
+    /// Whether the window of a test would close. If not, what waits for that goes on.
+    pub fn close(&mut self, window: u32) -> Result<bool, Trap> {
+        self.runtime.close_test(window)
+    }
+
     /// The title that the components of a window say with `page`, or an empty text.
     pub fn title(&mut self, window: u32) -> Result<Value, Trap> {
         self.runtime.title(window)

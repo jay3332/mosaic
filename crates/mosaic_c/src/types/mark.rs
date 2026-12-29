@@ -281,7 +281,7 @@ impl Cx<'_> {
         };
         out.need_all(self, &needs);
         out.push(&format!(
-            "static bool {name}_mark(const void *fn) {{\n{captured}{calls}{marks}  return true;\n}}\n"
+            "MOS_LOCAL bool {name}_mark(const void *fn) {{\n{captured}{calls}{marks}  return true;\n}}\n"
         ));
     }
 }

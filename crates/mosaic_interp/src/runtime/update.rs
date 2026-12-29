@@ -67,11 +67,23 @@ impl Runtime {
             return Ok(());
         }
         self.go_deeper()?;
-        scope.clear(Flags::VIEWS_IN.and(Flags::DUE));
         let plan = scope.plan.clone();
         let Some(block) = plan.blocks.get(scope.block) else {
+            scope.clear(Flags::VIEWS_IN.and(Flags::DUE));
             return Ok(());
         };
+        if flags.has(Flags::DUE) {
+            for kept in &block.kept {
+                if self.is_due(scope, kept.value.at)? {
+                    self.work()?;
+                    let value = self.run_let(kept, scope)?;
+                    self.rebind(scope, [(kept.index, value)]);
+                }
+            }
+        }
+        // Another value of a `let` can be news for what is in here.
+        let flags = scope.flags.get();
+        scope.clear(Flags::VIEWS_IN.and(Flags::DUE));
         let mut items = scope.contents.take();
         let mut result = Ok(());
         let due = flags.has(Flags::DUE);

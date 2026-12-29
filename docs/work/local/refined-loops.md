@@ -1,7 +1,7 @@
 # Refinement types: loops, function values, arguments, traits and `clamp`
 
-Status: working
-Updated: 2026-12-28 13:39 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: crates/mosaic_check (`src/body/{order,changes,proof,terms,infer,loops,convert,type_args}.rs`, `src/refine`, `src/{traits,members,lacking}.rs`), crates/mosaic_fuzz (`src/facts`, `tests/facts`), spec/src/chapters/04-types.typ
 
 By the ninth machine, on `local/both-next`. **None of it was ever compiled**, because `mosaic_check` is too large for this machine.
@@ -23,10 +23,12 @@ Written for the findings of [chapter 4](../findings/chapter-4.md) that were in `
 
 ## Still open
 
-- **`view_names`**: a `let` of a view is computed again when a handler reads it after a change, and the `if` around the view doesn't count then. The same happens through a second `let` that reads the first (tried: it gives 101 instead of 6). A property keeps its value (tried).
+- **`view_names`** (closed since: [view-names](view-names.md)): a `let` of a view is computed again when a handler reads it after a change, and the `if` around the view doesn't count then. The same happens through a second `let` that reads the first (tried: it gives 101 instead of 6). A property keeps its value (tried).
 - `rules` (9-10.3) and `during_updates` weren't part of this.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 - Only `rustfmt` ran over the Rust code, so it can be parsed.
 - With the command from before these changes, the programs of the new cases are accepted where they are wrong, and have no other error. The places and most of the words in `refine.txt` come from similar programs that it refuses. The notes about loops and arguments, the note about traits, `-0`, and "no value fits its condition" are written by hand.
@@ -34,7 +36,7 @@ Written for the findings of [chapter 4](../findings/chapter-4.md) that were in `
 
 ## Questions
 
-1. Should a handler see the `let`s of its view as they were when it began? That would close `view_names` without refusing a program, but it changes chapter 14, and programs that read a `let` after a change to get the new value. To refuse it instead, the checker would have to forbid lambdas to read such a `let` at all.
+1. (Yes, see [view-names](view-names.md).) Should a handler see the `let`s of its view as they were when it began? That would close `view_names` without refusing a program, but it changes chapter 14, and programs that read a `let` after a change to get the new value. To refuse it instead, the checker would have to forbid lambdas to read such a `let` at all.
 
 ## For others
 

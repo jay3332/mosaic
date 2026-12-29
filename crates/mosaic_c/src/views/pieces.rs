@@ -107,11 +107,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         t
     }
 
-    /// Computes the `let`s of a block.
+    /// Computes the `let`s of a block, except those that are computed when something looks at them.
     pub(super) fn lets(&mut self, t: &mut Text<'v, 'c, 'p>, block: BlockId) {
         for cell in &self.plan.comp.blocks[block].lets {
             let (of, how) = (&self.plan.comp.cells[*cell], &self.plan.cells[*cell].how);
-            let (CellKind::Let(code), How::Let) = (&of.kind, how) else {
+            let (CellKind::Let(code), How::Let | How::Kept) = (&of.kind, how) else {
                 continue;
             };
             let bits = self.bits(&reads::of(self.views.cx.program, self.plan.id, &code.expr));
@@ -169,6 +169,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             self.show_use(t, inner, &inside);
         }
         self.slots(t, &node.layer, &at, "0", When::Both);
+        self.carries(t, &node.layer, &at, When::Both);
         for gesture in &node.layer.gestures {
             self.show_use(t, gesture, &inside);
         }
@@ -242,6 +243,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 self.theme(t, outer, &root, When::New);
                 t.line(&format!("mos_node_layer({root}, &{style});"));
                 self.slots(t, outer, &root, &number, When::New);
+                self.carries(t, outer, &root, When::New);
                 self.listen(t, outer, &root);
                 self.appear(t, outer, &format!("&{field}->inst.frame"), 0);
             }
@@ -325,6 +327,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         if let Some(theme) = outer.theme {
             bits |= self.bits(&reads::of(program, self.plan.id, &theme.expr));
         }
+        bits |= self.carry_bits(outer);
         for gesture in &outer.gestures {
             for (_, code) in &gesture.usage.props {
                 bits |= self.bits(&reads::of(program, self.plan.id, &code.expr));
@@ -344,6 +347,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let text = t.aside(deeper, |t| {
             self.theme(t, outer, &root, When::Later);
             self.slots(t, outer, &root, &number, When::Later);
+            self.carries(t, outer, &root, When::Later);
             let place = Place {
                 parent: root.clone(),
                 end: "0".into(),
@@ -428,6 +432,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 field
             };
             self.slots(&mut body, outer, "root", &number, When::New);
+            self.carries(&mut body, outer, "root", When::New);
             let place = Place {
                 parent: "root".into(),
                 end: "0".into(),
@@ -584,17 +589,18 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             Provides::Context(context, code) => {
                 t.need(Item::Context(context));
                 let get = self.views.get_context(self.plan, provide.pos);
+                let is_lazy = self.is_instance() && self.plan.gives.contains_key(&provide.pos);
                 let mut body = t.aside(1, |t| {
                     t.line(&format!("{field}.owner = f;"));
-                    if self.is_instance() {
+                    if is_lazy {
                         t.line(&format!("{field}.in = &self->inst;"));
                         t.line(&format!("{field}.get = {get};"));
                         // It is a piece of the views like any other, also if nobody reads it.
                         t.line(&format!("{get}(&self->inst);"));
                     }
                 });
-                if !self.is_instance() {
-                    // The value isn't there before the item is, so it is computed at once.
+                if !is_lazy {
+                    // The value isn't there before the item or the `let` is, so it is computed at once.
                     let site = self.site();
                     let bits =
                         self.bits(&reads::of(self.views.cx.program, self.plan.id, &code.expr));

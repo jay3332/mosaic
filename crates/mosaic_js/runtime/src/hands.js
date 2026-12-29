@@ -2,11 +2,12 @@
 // `{ _el, _events }`, and a `Found` is an element. What a person would do is sent as events of the DOM, together with what a browser does by itself after them,
 // because it does that only for real ones. So the code of a program runs as it does for people.
 import { stop, stopped } from './stop.js';
-import { inside, untilIdle } from './outside.js';
-import { waits } from './task.js';
+import { closing, inside, untilIdle } from './outside.js';
+import { waits, wake } from './task.js';
 import { advance } from './test.js';
 import { child, kill, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
+import { carryAlong, carrying } from './carry.js';
 import { isBefore } from './effect.js';
 import { count, graphemes } from './text.js';
 import { canScroll, isDisabled, isLink, isMirrored, nearest, isApple } from './event.js';
@@ -61,6 +62,7 @@ export const rest = () => {
       const top = el.scrollTop;
       const isMoved = el._follow?.();
       if (isMoved || el.scrollTop !== top) el.dispatchEvent(new Event('scroll'));
+      el._tell?.();
     });
     const sizes = [...measured, ...scrolls].map(el => el.clientWidth + 'x' + el.scrollHeight + ' ' + el.scrollTop).join();
     if (sizes === old && !isMoved
@@ -94,6 +96,7 @@ export const holdMotion = () => {
 };
 export const passMotion = ms => {
   hands._time += ms;
+  carryAlong(ms)?.dispatchEvent(new Event('scroll'));            //?CARRY
   plays.forEach((start, a) => {
     if (a.playState === 'idle') return plays.delete(a);
     if (a.playState !== 'paused') return;
@@ -427,6 +430,11 @@ export const textOf = view => linesOf([...using(view).children], behind());
 // A view that was found is looked at even if something is in front of it.
 export const textIn = el => isPiece(viewOf(el)) ? el.textContent : linesOf([viewOf(el)], () => false);
 export const titleBy = view => titleIn(view._up) ?? '';
+/** What was read out while something was carried with keys. */
+export const announcedBy = view => {
+  using(view);
+  return carrying._said.filter(([el]) => el === view._el).slice(-100).map(said => said[1]);
+};
 export const spokenBy = view => itemsIn(using(view)).map(i => [
   i._label,
   /^(text|image|group)$/.test(i._role) ? '' : i._role === 'heading' && i._level ? `heading level ${i._level}` : i._role.replace('_', ' '),
@@ -607,6 +615,16 @@ export const dragBy = (el, by, ms, to) => {
   }
   releaseAt(at, from[2]);
 };
+/** Files and text come from another program, and are let go in the middle. */
+export const dropOnto = (el, items) => {
+  const target = reach(el)[2];
+  ['dragenter', 'dragover', 'drop'].forEach(type => {
+    const e = new Event(type, { bubbles: true, cancelable: true, composed: true });
+    e._items = items;
+    target.dispatchEvent(e);
+  });
+  rest();
+};
 /** Turns the wheel. */
 export const scrollBy = (el, by) => {
   const at = hoverOver(el), x = by.$x * (isMirrored(el) ? -1 : 1), y = by.$y;
@@ -618,6 +636,20 @@ export const scrollBy = (el, by) => {
     }
   }
   rest();
+};
+/** Pulls with a finger. A browser says so with events of its own for pointers and for touches, and not every one has a `TouchEvent` to make. */
+export const pullBy = (el, by) => {
+  const [x, y, target] = reach(el);
+  const point = (type, y, more) => mouse(type, [x, y, target], { pointerId: 2, pointerType: 'touch', ...more });
+  const touch = (type, ...at) => {
+    const e = new Event(type, { bubbles: true, cancelable: true, composed: true });
+    e.touches = at.map(y => ({ identifier: 0, target, clientX: x, clientY: y }));
+    target.dispatchEvent(e);
+    rest();
+  };
+  point('pointerdown', y, { buttons: 1, pressure: .5 }), touch('touchstart', y);
+  for (let i = 1; i <= 10; i++) point('pointermove', y + by * i / 10, { button: -1, buttons: 1 }), touch('touchmove', y + by * i / 10);
+  point('pointerup', y + by), touch('touchend');
 };
 export const focusHere = el => {
   viewOf(el);
@@ -705,13 +737,18 @@ export const tab = back => {
 /** Nothing has the focus, and Tab goes on from an element, or from where it was if it is gone by then. Browsers do this by themselves, but not for a test. */
 export const tabGoesOnAt = el => {
   const place = hands._view._place = [];
-  for (let up; (up = el?.parentNode) && el !== document.body; el = up) place.push([el, [...up.children].slice([...up.children].indexOf(el) + 1)]);
+  for (let up; (up = el?.parentNode) && el !== document.body; el = up) {
+    const all = [...up.children], i = all.indexOf(el);
+    place.push([el, i, all.slice(i + 1)]);
+  }
 };
 /** Which of the stops is the next one from there. Those with a `tab_index` above 0 aren't in the order of the tree. */
 export const nextFromPlace = list => {
   const place = hands._view._place || [], at = place.findIndex(([n]) => n.isConnected);
   if (at < 0) return 0;
-  const [around] = place[at], next = place[at - 1]?.[1].find(n => n.parentNode === around), first = list.filter(n => n.tabIndex > 0).length;
+  const [around] = place[at], first = list.filter(n => n.tabIndex > 0).length, isThere = n => n.parentNode === around;
+  // What was behind something that is gone, or if nothing of that is there, what stands in its place now.
+  const [, before, behind] = place[at - 1] || [], next = at ? behind.find(isThere) || around.children[before] : null;
   const isAfter = n => next ? n === next || isBefore(next, n) : isBefore(around, n) && !(at && around.contains(n));
   const found = list.slice(first).findIndex(isAfter);
   return found < 0 ? list.length : first + found;
@@ -757,6 +794,16 @@ export const resizeTo = (view, width, height) => {
   setSize(...view._size = [width, height]);
   dispatchEvent(new Event('resize'));
   rest();
+};
+/** `view.close()`: whether nothing in it keeps the window open. What does so goes on. */
+export const wantsToClose = view => {
+  using(view);
+  rest();
+  const isIn = o => o && (o === view._up || isIn(o._up)), told = [...closing].filter(t => isIn(t._owner));
+  told.forEach(t => closing.delete(t));
+  told.forEach(t => wake(t));
+  rest();
+  return !told.length;
 };
 export const hideWindow = view => {
   using(view);

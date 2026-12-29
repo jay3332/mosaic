@@ -24,6 +24,8 @@ impl Gen {
             u32::from(has.keyed) * 3,
             named,
             u32::from(has.results) * 2,
+            // Pages have them as another kind of list.
+            u32::from(has.sizes) * 3,
         ]) {
             0 => self.random_type(depth - 1).list(),
             1 => self.random_type(depth - 1).optional(),
@@ -37,7 +39,8 @@ impl Gen {
                 Rc::new(self.random_type(depth - 1)),
             ),
             5 => self.named_type(depth - 1).unwrap_or(INT),
-            _ => crate::program::result(self.random_type(depth - 1), self.plain_type()),
+            6 => crate::program::result(self.random_type(depth - 1), self.plain_type()),
+            _ => Type::Int(IntKind::U8).list(),
         }
     }
 

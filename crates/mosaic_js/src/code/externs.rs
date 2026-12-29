@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    CompId, Dim, ExternId, FuncBody, FuncId, IntTy, OpaqueId, Program, Ty, TyId, TypeTable, print,
+    CompId, Dim, ExternId, FuncBody, FuncId, OpaqueId, Program, Ty, TyId, TypeTable, print,
     stops::can_stop,
 };
 
@@ -313,9 +313,7 @@ impl<'p> Gen<'p> {
                 let is_none = js::Expr::binary(Binary::Eq, value, js::Expr::Undefined);
                 js::Expr::cond(is_none, js::Expr::Undefined, given)
             }
-            Ty::List(item) if *self.types.get(*item) == Ty::Int(IntTy::U8) => {
-                new("Uint8Array", vec![value])
-            }
+            Ty::List(_) if self.types.is_bytes(ty) => method(value, "slice", Vec::new()),
             Ty::List(item) => match self.giver(*item) {
                 Some(give) => method(value, "map", vec![give]),
                 None => method(value, "slice", Vec::new()),
@@ -522,7 +520,7 @@ impl<'p> Gen<'p> {
             return self.call("takeIf", vec![value, test], nowhere());
         }
         let of = self.types.get(ty);
-        let is_bytes = matches!(of, Ty::List(item) if *self.types.get(*item) == Ty::Int(IntTy::U8));
+        let is_bytes = self.types.is_bytes(ty);
         let mut simple = |name, more: Vec<js::Expr>| {
             let mut args = vec![v.clone()];
             args.extend(more);

@@ -415,6 +415,7 @@ impl<'p> Gen<'p> {
         } = made;
         let has_key = key.is_some();
         let r = self.spot(place, func, is_owner, Some(uses | in_place), key);
+        self.note_items(r, body);
         let all = bits | uses | key_bits;
         let mut before = Vec::new();
         self.up_to(r, &mut before);
@@ -518,6 +519,8 @@ impl<'p> Gen<'p> {
                 let f = js::Func::giving(vec![c], code);
                 js::Expr::method(js::Expr::global("Array"), "from", vec![list, f.into()])
             }
+            // Whoever goes through them asks for new lists, which `map` of bytes doesn't give.
+            _ if self.types.is_bytes(ty) => spread(list),
             _ => list,
         }
     }

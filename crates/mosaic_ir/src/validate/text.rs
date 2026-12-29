@@ -1,17 +1,25 @@
 //! Checks that what the text of a program decides is written down, and covers what is still there (see [`crate::text`]).
 
-use mosaic_base::Idx;
+use mosaic_base::{BitSet, Idx};
 
 use super::{Validator, cell_names};
 use crate::{
-    CellKind, Code, CompId, Sides, print, text,
+    CellId, CellKind, Code, CompId, Sides, print, text,
     visit::{Visitor, read},
 };
 
 impl Validator<'_> {
-    pub(super) fn text(&mut self, id: CompId) {
+    /// `named_lets` are the `let`s of the component that functions name.
+    pub(super) fn text(&mut self, id: CompId, named_lets: &BitSet) {
         let program = self.program;
         let comp = &program.comps[id];
+        for cell in comp.kept.iter() {
+            let decl = comp.cells.get(CellId::new(cell));
+            let is_let = decl.is_some_and(|decl| matches!(decl.kind, CellKind::Let(_)));
+            self.ensure(is_let, || {
+                format!("cell {cell} is recorded as a `let` that functions name but isn't one")
+            });
+        }
         let named = text::uses_size(comp);
         let Some(uses) = comp.uses_size else {
             let mut kinds = comp.cells.iter().map(|cell| &cell.kind);
@@ -21,6 +29,14 @@ impl Validator<'_> {
             });
             return;
         };
+        self.ensure(
+            named_lets.iter().all(|cell| comp.kept.contains(cell)),
+            || {
+                let named = cell_names(program, Some(id), named_lets);
+                let kept = cell_names(program, Some(id), &comp.kept);
+                format!("functions name the `let`s {named} but only {kept} are recorded")
+            },
+        );
         for (side, is_named, is_used) in [
             ("width", named.width, uses.width),
             ("height", named.height, uses.height),

@@ -241,6 +241,7 @@ impl Cx<'_> {
             };
             args.push(match self.params(one)[p] {
                 Param::Given => self.copy(needs, *ty, &place),
+                Param::Part => format!("{place}->at, {place}->head.count"),
                 _ if layout.by_pointer() => crate::types::owners::address(&place),
                 _ => place,
             });

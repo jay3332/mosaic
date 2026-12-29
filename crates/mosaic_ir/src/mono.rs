@@ -893,6 +893,7 @@ impl<'a> Mono<'a> {
                 Vec::new()
             },
             uses_size: source.uses_size,
+            kept: source.kept.clone(),
             span: source.span,
         };
         let members = source.funcs.clone();
@@ -982,6 +983,7 @@ pub(crate) fn empty_component(of: &Component) -> Component {
         implements: None,
         specs: Vec::new(),
         uses_size: of.uses_size,
+        kept: BitSet::new(),
         span: of.span,
     }
 }

@@ -67,6 +67,10 @@ impl<'p> Gen<'p> {
                 } else {
                     let changes = self.is_changed(*local);
                     let found = self.value(value, Want::Keep);
+                    if changes && self.declare_growing(*local, &found) {
+                        self.at = outer;
+                        return;
+                    }
                     let name = self.local_name(*local);
                     let var = if changes {
                         self.changing_var(name)
@@ -93,6 +97,7 @@ impl<'p> Gen<'p> {
                     None => self.bind(pattern, &subject, value.ty),
                     Some(or_else) => {
                         let test = self.test(pattern, &subject, value.ty);
+                        self.own_taken(pattern, value);
                         if let Some(test) = test {
                             let (or_else, ()) = self.apart(|g| g.into(or_else, Dest::Discard));
                             self.out

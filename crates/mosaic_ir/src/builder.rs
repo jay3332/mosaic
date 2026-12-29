@@ -230,6 +230,7 @@ impl Builder {
             implements: None,
             specs: Vec::new(),
             uses_size: None,
+            kept: BitSet::new(),
             span: Span::default(),
         })
     }

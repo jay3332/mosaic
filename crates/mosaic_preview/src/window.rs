@@ -337,7 +337,7 @@ impl Windows {
                     cx.set_title(view.window, &title);
                 }
             }
-            Wish::Close(number) => self.close(cx, number),
+            Wish::Close(number) => self.ask_to_close(cx, number, true),
             Wish::Open(url) => drop(cx.open_url(&url)),
             Wish::Copy(text) => cx.write_clipboard(&text),
             Wish::Paste(id) => self.waiting.push((cx.read_clipboard(), Waiting::Text(id))),
@@ -415,6 +415,21 @@ impl Windows {
     }
 
     /// Closes a window. The first one ends the program.
+    /// Closes a window, unless something in the program wants to ask before that.
+    fn ask_to_close(&mut self, cx: &mut Shell, number: u32, by_program: bool) {
+        if let Some(shown) = &mut self.shown
+            && shown.use_window(number)
+            && !shown.may_close(by_program)
+        {
+            // The question may be in any window.
+            for view in &self.views {
+                cx.request_frame(view.window);
+            }
+            return;
+        }
+        self.close(cx, number);
+    }
+
     fn close(&mut self, cx: &mut Shell, number: u32) {
         if number == 0 {
             return self.end(cx);
@@ -511,10 +526,11 @@ impl App for Windows {
             return;
         };
         if event == Event::CloseRequested {
+            shown.pass(now);
             let mut views = self.views.iter();
             let view = views.find(|view| view.window == window);
             let number = view.map_or(0, |view| view.number);
-            self.close(cx, number);
+            self.ask_to_close(cx, number, false);
             return self.after(cx);
         }
         shown.pass(now);

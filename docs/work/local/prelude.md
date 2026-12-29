@@ -1,7 +1,7 @@
 # The small prelude
 
-Status: working
-Updated: 2026-12-28 16:43 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: crates/mosaic_check, crates/mosaic_ir, crates/mosaic_tools/src/{diff,docs,fix,stage}, crates/mosaic_lsp/src, crates/mosaic_fuzz/src, places that read themes and services by name in mosaic_js, mosaic_c, mosaic_interp and mosaic_prove, docs/work/small-prelude.md
 
 By the ninth machine, for [small-prelude.md](../small-prelude.md). `origin/prelude-base` is merged on top of `local/both-next`. The state `c65b4bfdb` compiled on GitHub at the first attempt, and `ac98714b2` ran through the tests of `mosaic_check` (Try 52325964366). What they showed is corrected. **Not compiled yet**: that `Plain` is left out of programs.
@@ -79,6 +79,8 @@ What the moves showed, and what was corrected in the checker:
 6. Step 4 compares with a binary from before the switch, so one has to be kept.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 **Without the variable** (`mosaic check --json` and `mosaic test --json` of every package and single file in the repository, and `mosaic docs` with 49 questions):
 

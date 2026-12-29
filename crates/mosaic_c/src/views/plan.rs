@@ -39,6 +39,8 @@ pub(crate) enum How {
     Given(u32),
     /// In a field that the views compute before they look at it. Other code calls a function that computes it.
     Let,
+    /// In a field that the views compute at the start of its block, whether they look at it or not. Functions read what is there.
+    Kept,
     /// Only what the function gives: there are too many to remember them all.
     Fresh,
     /// In what the window knows: the way to it, and its number.
@@ -165,10 +167,21 @@ pub(crate) struct LayerPiece<'p> {
     pub handlers: &'p [Handler],
     pub gestures: Vec<UsePiece<'p>>,
     pub theme: Option<&'p Code>,
+    pub carry: Option<Carry<'p>>,
     /// The field that says whether it had its first layout, if someone wants to know.
     pub wait: Option<String>,
     /// The number of its [`Spot`], if it has a theme that code looks at.
     pub spot: Option<usize>,
+}
+
+/// `carry:`
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Carry<'p> {
+    pub value: &'p Code,
+    /// The number of its type, without its optional.
+    pub what: i32,
+    /// Only what is optional can be nothing.
+    pub is_optional: bool,
 }
 
 /// A view with a theme of its own, in a program whose code looks at themes.
@@ -246,6 +259,8 @@ pub(crate) struct ForPiece<'p> {
     pub frame: usize,
     /// Only the items exist that can be seen.
     pub lazy: bool,
+    /// The targets of the program whose places can be between its items: see `carry`.
+    pub places: Vec<(i32, i32, bool)>,
     pub waits: bool,
     pub line: mosaic_base::Span,
 }
@@ -331,7 +346,7 @@ pub(crate) struct Plan<'p> {
     /// since it was computed last.
     pub may_stop: u32,
     /// Values that are provided by the instance itself, by position: the bit that says that they have to be computed, which is also the one in
-    /// `dirty` for one that has changed.
+    /// `dirty` for one that has changed. Those that depend on a `let` which the views set aren't here: the views compute them too.
     pub gives: BTreeMap<u32, u32>,
     /// What each of these depends on.
     pub gives_from: BTreeMap<u32, BTreeSet<Source>>,
@@ -363,7 +378,10 @@ impl<'p> Plan<'p> {
     /// The sources in what some code reads.
     pub fn sources(&self, reads: &Reads) -> BTreeSet<Source> {
         let mut found: BTreeSet<Source> = (reads.cells.iter().map(CellId::new))
-            .filter(|cell| !matches!(self.cells[*cell].how, How::Computed | How::Let | How::Fresh))
+            .filter(|cell| {
+                let how = &self.cells[*cell].how;
+                !matches!(how, How::Computed | How::Let | How::Kept | How::Fresh)
+            })
             .map(|cell| match self.comp.cells[cell].kind {
                 CellKind::SelfWidth => Source::Width,
                 _ => Source::Cell(cell),

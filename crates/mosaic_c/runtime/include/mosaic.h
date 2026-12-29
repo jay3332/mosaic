@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 26 // changes whenever something here changes
+#define MOS_INTERFACE 32 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -152,6 +152,7 @@ enum {
   MOS_KEY_OTHER = MOS_KEY_F1 + 12,
 };
 typedef struct mos_scroll_position { mos_point offset; mos_size viewport, content; uint8_t goal; mos_str name; uint8_t align; } mos_scroll_position;
+typedef struct mos_pull { double distance; bool let_go; } mos_pull;
 typedef struct mos_drop_item {
   uint8_t tag; // MOS_DROP_…
   union { mos_str text; struct { mos_str name; mos_bytes data; } file; } as;
@@ -249,7 +250,7 @@ void mos_set_icon(mos_node node, uint32_t slot, const mos_icon *value);
 
 // Handlers. The library calls `call` with what a node was made to listen with, and then mos_settle: that is a turn.
 // `data` depends on the event: mos_pointer for clicks and pointers, bool for hover, mos_drag, mos_wheel, mos_key, mos_size for
-// resize, mos_scroll_position, mos_drop_items for drop, mos_str for change, and null for the rest. True means that a key was used.
+// resize, mos_scroll_position, mos_pull, mos_drop_items for drop, mos_str for change, and null for the rest. True means that a key was used.
 typedef struct mos_handler {
   uint32_t event; // MOS_ON_…
   bool (*call)(void *cx, const void *data);
@@ -287,6 +288,31 @@ void mos_node_lazy(mos_node node, void (*items)(void *cx, const mos_range *range
 void mos_node_splice(mos_node node, uint32_t at, uint32_t taken, uint32_t put);
 // The views in it are now those of these items, in order. After mos_node_splice, once they are there.
 void mos_node_exist(mos_node node, const uint32_t *items, uint32_t count);
+
+// What views carry to other places, and what takes it. The library finds the views and the places, and asks the program for the values. Types are told
+// apart by numbers, and 0 is none.
+//
+// `carry`: `bring` calls `to(with, value, hash)` with a pointer to the value and the hash of its key, and gives what that gives. It calls nothing for
+// `none`. `what` is 0 as long as that is the value; when it changes, this is called again. `cx` is the frame that the value is from.
+typedef bool mos_brought(void *with, const void *value, uint32_t hash);
+typedef bool mos_bring(void *cx, mos_brought *to, void *with);
+void mos_node_carry(mos_node node, int32_t what, mos_bring *bring, void *cx);
+// `on drop`: `value` points to what was carried, and `before` to that of the item behind the new place, or is null. `what` is -1 for files and text from
+// other programs, a mos_drop_items. With a condition, `call` says whether it holds, and does nothing else if it `asks`. Can be called several times.
+typedef struct mos_take {
+  int32_t what, before;
+  bool is_asked;
+  bool (*call)(void *cx, const void *value, const void *before, bool asks);
+} mos_take;
+void mos_node_takes(mos_node node, const mos_take *takes, uint32_t count, void *cx);
+// A `for` whose views are children of the node, and whose items carry what goes between those of a target, always or maybe. `count` is that of its
+// mos_each, by which mos_node_items_end finds it before it is taken away; the `for` is at `pos` of the frame `f`, and at `at` in the source.
+typedef struct mos_places {
+  int32_t what, before;
+  bool is_sure;
+} mos_places;
+void mos_node_items(mos_node node, const uint32_t *count, void *f, uint32_t pos, const mos_places *places, uint32_t places_count, mos_at at);
+void mos_node_items_end(const uint32_t *count);
 
 // `draw`. Called while painting, and only looks at the program.
 typedef struct mos_canvas mos_canvas;
@@ -362,6 +388,7 @@ void mos_op_dropped(mos_op *op);
 double mos_time(void);                         // ms since some moment; never goes back, and stands still during a turn. For timers
 double mos_clock_now(void);                    // ms since 1970, when the turn began
 double mos_clock_utc_offset(double at);        // ms
+void mos_next_turn(mos_op *op);                // nothing: as soon as this turn is over
 void mos_clock_frame(mos_op *op);              // result: double, ms from now to that frame
 double mos_random_float(void);                 // 0 up to 1
 mos_str mos_storage_get(mos_str key);          // null is none
@@ -373,6 +400,7 @@ void mos_clipboard_write_text(mos_op *op, mos_str text); // bool
 // These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
 void mos_window_set_title(mos_node inside, mos_str title);
 void mos_window_close(mos_node inside);
+void mos_window_closing(mos_op *op, mos_node inside); // nothing: somebody wants to close it, and it stays open. Then mos_window_close closes it
 void mos_window_open_url(mos_str url);
 // Looks inside this node, the root of the calling instance, for the first one with this `id` among those given to mos_node_named with the instance. 0 is
 // the whole window, and null means every node.

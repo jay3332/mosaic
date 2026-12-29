@@ -2,6 +2,7 @@
 import { now, top, turn } from './tree.js';
 import { setContext } from './env.js';
 import { chain, nearest, outOf, reached, tell, isHere, isLink, isApple, isDisabled, keyData, keyNumber, isMirrored, noteKey } from './event.js';
+import { carryKey, pickByKey } from './carry.js';
 import { frontLayer, dismissTop, isBehind, layerOf, placing, tabAround } from './layer.js';
 
 /**
@@ -121,6 +122,7 @@ export const autofocus = el => { now._auto ||= () => { if (el.isConnected) giveF
 export const onKeyDown = e => {
   // An input method is still at work.
   if (e.isComposing || e.keyCode === 229) return;
+  if (carryKey(e)) return;                                                                                          //?CARRY
   noteKey(e);                                                                                                       //?KIND
   let at = document.activeElement;
   if (!at || at === document.body) {
@@ -181,6 +183,7 @@ export const defaultKey = e => {
   const el = document.activeElement || document.body, key = keyNumber(e.key), plain = !e.ctrlKey && !e.metaKey && !e.altKey;
   // In a field with several lines, Enter alone begins a new one.
   if (key === 1 && el._submit && (el.localName === 'input' ? plain : isApple() ? e.metaKey : e.ctrlKey)) return turn(el._submit, e, el), true;   //?FIELD
+  if (pickByKey(e, el, key)) return true;                                                                           //?CARRY
   if (!plain) return false;
   if (key === 1 || key === 3) {
     let itself = el.localName === 'button', clicks = el._click && !/^(input|textarea)$/.test(el.localName);

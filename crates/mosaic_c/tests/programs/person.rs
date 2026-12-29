@@ -303,8 +303,20 @@ impl Person {
                 self.rt.set_look(self.look);
                 self.settle();
             }
+            "close" => {
+                if let Some(window) = self.window()
+                    && self.rt.may_close(window, false)
+                {
+                    self.rt.close(window);
+                }
+                self.settle();
+            }
             "finish" => {}
             _ => panic!("{line}: nobody here can do that"),
+        }
+        // The program waits for its works after each step.
+        while self.window().is_some() && self.rt.stopped().is_none() && self.rt.finish_work() {
+            self.settle();
         }
     }
 
