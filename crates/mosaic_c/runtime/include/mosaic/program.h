@@ -27,6 +27,7 @@
 #pragma GCC diagnostic ignored "-Wunused-const-variable"
 #pragma GCC diagnostic ignored "-Wbool-compare"
 #pragma GCC diagnostic ignored "-Wtype-limits"
+#pragma GCC diagnostic ignored "-Wstringop-overflow" // for a push to `mos_no_items`, which never has room: GCC doesn't see that
 #endif
 
 typedef mos_canvas *mos_canvas_at; // what the program passes on while it paints

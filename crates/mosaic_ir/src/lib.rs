@@ -31,6 +31,7 @@ pub mod carry;
 pub mod const_intrinsics;
 mod direction;
 pub mod effects;
+pub mod entries;
 pub mod expr;
 mod guards;
 pub mod intrinsics;

@@ -92,6 +92,7 @@ impl Gen {
             n(has.lent && !self.lending.is_empty() && self.lambdas == 0, 9),
             n(!self.open_funcs.is_empty(), 14),
             n(!self.families.is_empty() && self.lambdas == 0, 5),
+            n(self.lambdas == 0, 4),
         ]);
         match way {
             1 => self.assign(d).into_iter().collect(),
@@ -154,6 +155,7 @@ impl Gen {
             13 => self.lend(d),
             14 => self.use_open(d).into_iter().collect(),
             15 => self.mutate_by_trait(d).into_iter().collect(),
+            16 => self.entry(d),
             _ => vec![self.let_stmt(d)],
         }
     }

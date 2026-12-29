@@ -85,12 +85,16 @@ mos_list *mos_sort_apart(mos_list *given, const mos_type *type, mos_sort_level *
 void mos_say(mos_str line);
 #else
 // For compilers without what threads need: in place.
-MOS_INLINE mos_task *mos_background_apart(const mos_work_kind *kind, mos_fn *given, void (*mark)(const void *fn)) {
+MOS_INLINE mos_task *mos_background_apart(const mos_work_kind *kind, mos_fn *given, bool (*mark)(const void *fn)) {
   MOS_UNUSED(mark);
   return mos_background(kind, given);
 }
 MOS_INLINE void mos_mark_all(const void *block, void (*inside)(const void *block)) { MOS_UNUSED(block), MOS_UNUSED(inside); }
 MOS_INLINE void mos_mark_text(mos_str s) { MOS_UNUSED(s); }
+MOS_INLINE bool mos_mark_fn(const void *fn) {
+  MOS_UNUSED(fn);
+  return true;
+}
 MOS_INLINE void mos_mark_calls(void) {}
 MOS_INLINE void mos_mark_foreign(mos_foreign f) { MOS_UNUSED(f); }
 MOS_INLINE void mos_say(mos_str line) { mos_print(line); }

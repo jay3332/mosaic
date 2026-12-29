@@ -28,7 +28,7 @@ pub(crate) const ADDRESS: &str = "work.js?xxxxxxxxxxxx";
 
 /// Modules of the runtime that need no page.
 const EVERYWHERE: &[&str] = &[
-    "stop", "number", "text", "value", "color", "json", "moment", "locale",
+    "stop", "number", "text", "value", "bytes", "color", "json", "moment", "locale",
 ];
 
 /// Functions of other modules that need none either.
@@ -37,11 +37,13 @@ const ALSO: &[&str] = &["once", "print"];
 /// Names of the browser that mean the same in a worker.
 const GLOBALS: &[&str] = &[
     "Array",
+    "ArrayBuffer",
     "BigInt",
     "BigInt64Array",
     "BigUint64Array",
     "Boolean",
     "DataView",
+    "Date",
     "Error",
     "Float32Array",
     "Float64Array",
@@ -449,4 +451,45 @@ pub(crate) fn finished(app: &mut String, worker: &mut String) {
 /// The address as a value of the script.
 pub(crate) fn address() -> js::Expr {
     js::Expr::Str(Symbol::new(ADDRESS))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::js::Vars;
+    use crate::runtime::Parts;
+
+    /// Functions of those modules that do need the page.
+    const OF_PAGE: [&str; 4] = ["atStop", "bytesFrom", "localeHere", "startPage"];
+
+    /// A name of the browser that is missing in [`GLOBALS`] keeps works in the page, and nobody is told.
+    #[test]
+    fn what_needs_no_page_can_leave_it() {
+        let mut names: Vec<_> = runtime::names_of(EVERYWHERE).into_iter().collect();
+        names.sort_by_key(|name| name.as_str().to_owned());
+        let mut stay = Vec::new();
+        for name in &names {
+            let mut script = Script::default();
+            let mut runtime = Runtime::with(Parts::all());
+            let name: &'static str = name.as_str().to_owned().leak();
+            let var = runtime.var(&mut script.vars, name);
+            script.exports.push((var, Symbol::new(name)));
+            runtime.link(&mut script);
+            let used = reached(&script, std::iter::once(var));
+            for (item, _) in script.items.iter().zip(used).filter(|(_, used)| *used) {
+                let part = script.vars.name(item.var);
+                if !(names.contains(&part) || ALSO.contains(&part.as_str()))
+                    || asks_more(&script, item)
+                {
+                    stay.push(format!("{name}: {part}"));
+                }
+            }
+        }
+        stay.retain(|line| {
+            !OF_PAGE
+                .iter()
+                .any(|name| line.starts_with(&format!("{name}: ")))
+        });
+        assert!(stay.is_empty(), "{}", stay.join("\n"));
+    }
 }

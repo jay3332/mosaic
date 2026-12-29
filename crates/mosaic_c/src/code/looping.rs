@@ -2,8 +2,8 @@
 
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    Const, Expr, ExprKind, Iter, LocalId, Pattern, PatternVar, Quantifier, Stmt, StmtKind, TyId,
-    TypeTable,
+    Const, Expr, ExprKind, Iter, LocalId, Pattern, PatternVar, Place, PlaceRoot, Quantifier, Stmt,
+    StmtKind, TyId, TypeTable,
 };
 
 use super::args::Want;
@@ -443,6 +443,15 @@ impl<'p> Fun<'_, 'p> {
 
     /// `for x in xs`
     fn each(&mut self, pattern: &'p Pattern, of: &'p Expr, body: &'p Expr) {
+        if let Some((place, call)) = self.appended(pattern, of, body) {
+            self.enter();
+            let val = self.intrinsic_mut("list.append", place, std::slice::from_ref(of), call);
+            if !self.is_dead {
+                self.forget(val, call.ty);
+            }
+            self.leave();
+            return;
+        }
         // The characters of a text are read one after the other, without making a list of them.
         let of = match &of.kind {
             ExprKind::Call(func, _, args) if self.cx.is_intrinsic(*func, "string.chars") => {
@@ -504,6 +513,48 @@ impl<'p> Fun<'_, 'p> {
         }
         self.close(opened);
         self.leave();
+    }
+
+    /// The list that gets all items of another one, for `for x in xs { list.push(x) }`: they can be copied at once.
+    fn appended(
+        &self,
+        pattern: &Pattern,
+        of: &'p Expr,
+        body: &'p Expr,
+    ) -> Option<(&'p Place, &'p Expr)> {
+        let Pattern::Bind(PatternVar::Local(item)) = pattern else {
+            return None;
+        };
+        let call = match &body.kind {
+            ExprKind::Block(stmts, None) => match &stmts[..] {
+                [
+                    Stmt {
+                        kind: StmtKind::Expr(call),
+                        ..
+                    },
+                ] => call,
+                _ => return None,
+            },
+            _ => body,
+        };
+        let ExprKind::CallMut(func, _, place, args) = &call.kind else {
+            return None;
+        };
+        let layouts = &self.cx.layouts;
+        let is_push = self.cx.is_intrinsic(*func, "list.push")
+            && matches!(&args[..], [Expr { kind: ExprKind::Local(id), .. }] if id == item)
+            && matches!(place.root, PlaceRoot::Local(_))
+            && place.path.is_empty();
+        let is_same = matches!(layouts.get(of.ty).repr, Repr::List(_))
+            && layouts.base(of.ty) == layouts.base(place.ty)
+            && !layouts.is_held(of.ty)
+            && !layouts.is_held(place.ty);
+        // Those that the loop reads without making a list.
+        let is_part = self.lent_part(of).is_some()
+            || self.held_flat(of).is_some()
+            || self.cut(of).is_some()
+            || matches!(&of.kind, ExprKind::Call(func, ..) if self.cx.is_intrinsic(*func, "string.chars"));
+        (is_push && is_same && !is_part).then_some((place, call))
     }
 
     /// What a loop goes through, as a place that stays as it is. `keeps`: something may change where it comes from.

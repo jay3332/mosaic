@@ -26,13 +26,13 @@ enum Step {
 }
 
 /// A place whose path has been followed as far as something is changed where it is.
-struct Spot {
+pub(super) struct Spot {
     /// Can be assigned.
-    get: js::Expr,
+    pub(super) get: js::Expr,
     /// The same for the first time that it is read, when it may have to be checked.
-    checked: js::Expr,
+    pub(super) checked: js::Expr,
     /// What its value has in `_own` if it may be changed.
-    owner: js::Expr,
+    pub(super) owner: js::Expr,
     ty: TyId,
     /// The rest of the path: fields of structs that are replaced.
     fields: Vec<u32>,
@@ -208,7 +208,7 @@ impl<'p> Gen<'p> {
     }
 
     /// Makes the value of a spot one that may be changed where it is, and gives a short name for it.
-    fn take(&mut self, spot: &Spot, is_root: bool) -> js::Expr {
+    pub(super) fn take(&mut self, spot: &Spot, is_root: bool) -> js::Expr {
         let name = match self.types.get(spot.ty) {
             Ty::List(_) | Ty::Tuple(_) => "ownList",
             Ty::Map(key, _) if self.types.is_simple_key(*key) => "ownMap",
@@ -418,6 +418,10 @@ impl<'p> Gen<'p> {
     pub(super) fn assign(&mut self, place: &'p Place, value: &'p Expr) {
         if place.path.is_empty() {
             let found = self.value(value, Want::Keep);
+            if let Some(to) = self.growing_root(place.root) {
+                self.assign_growing(to, found);
+                return;
+            }
             let root = self.root(place.root);
             if *self.types.get(value.ty) == Ty::Void {
                 self.out.push(js::Stmt::expr(found));
@@ -545,6 +549,10 @@ impl<'p> Gen<'p> {
             let name = intrinsics::normalized(name.as_str());
             let parts: Vec<_> = args.iter().map(|arg| (arg, Want::Store)).collect();
             let (mut steps, mut values) = self.path(place, &parts);
+            if let Some(to) = self.growing_root(place.root) {
+                self.push_growing(to, values.pop().expect("the item"));
+                return (js::Expr::Undefined, Held::New);
+            }
             self.settle_values(place.root, &mut steps, &mut values, &from, true);
             let is_root = steps.is_empty();
             let mut spot = self.follow(place.root, steps);
@@ -554,6 +562,12 @@ impl<'p> Gen<'p> {
                 "structs around a collection that changes"
             );
             spot.ty = place.ty;
+            if self.types.is_bytes(place.ty) {
+                let is_safe = self.facts.is_safe(e);
+                let item = self.change_bytes(&name, spot, is_root, values, is_safe, is_used);
+                self.changed(place.root);
+                return (item, Held::Moved);
+            }
             let container = self.take(&spot, is_root);
             self.changed(place.root);
             let is_safe = self.facts.is_safe(e);
@@ -707,7 +721,7 @@ impl<'p> Gen<'p> {
 }
 
 /// Whether an expression uses a variable.
-fn mentions(e: &js::Expr, var: Var) -> bool {
+pub(super) fn mentions(e: &js::Expr, var: Var) -> bool {
     struct Search(Var, bool);
     impl Visit for Search {
         fn expr(&mut self, e: &js::Expr) {

@@ -295,7 +295,7 @@ impl<'p> Gen<'p> {
                 let values = js::Expr::Array(self.values(&parts));
                 match self.types.get(e.ty) {
                     Ty::Set(item) => self.set_of(values, *item),
-                    _ => values,
+                    _ => self.list_of(values, e.ty),
                 }
             }
             ExprKind::Map(entries) => self.map(entries, e.ty),

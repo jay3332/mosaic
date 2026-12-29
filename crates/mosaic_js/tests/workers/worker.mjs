@@ -8,7 +8,7 @@ const { parentPort, workerData } = require('node:worker_threads'), { readFileSyn
 globalThis.location = { search: workerData.search };
 globalThis.postMessage = (...all) => {
   if (!all.length) throw TypeError('1 argument required, but only 0 present');
-  parentPort.postMessage(all[0]);
+  parentPort.postMessage(...all);
 };
 for (const [name, event] of [['onmessage', 'message'], ['onmessageerror', 'messageerror']])
   Object.defineProperty(globalThis, name, { set: f => parentPort.on(event, data => f({ data })) });
@@ -28,14 +28,14 @@ export const install = folder => {
     constructor(address) {
       const [name, search] = address.split('?');
       this._thread = new Thread(INSIDE, { eval: true, workerData: { file: resolve(folder, name), search: '?' + search } });
-      this._thread.on('message', data => { if (data?.length === 1) seen.back++; if (data === 0) seen.failed++; if (!this._gone) this.onmessage({ data }) });
+      this._thread.on('message', data => { if (data?.length === 2) seen.back++; if (data === 0) seen.failed++; if (!this._gone) this.onmessage({ data }) });
       this._thread.on('messageerror', () => { if (!this._gone) this.onmessageerror({}) });
       this._thread.on('error', error => { if (!this._gone) this.onerror({ error, preventDefault() {} }) });
       this._thread.unref();
       seen.made++, seen.most = Math.max(seen.most, ++seen.there);
     }
-    postMessage(data) {
-      this._thread.postMessage(data);
+    postMessage(data, moved) {
+      this._thread.postMessage(data, moved);
       seen[data.length === 1 ? 'forgotten' : data.length === 2 ? 'pieces' : 'works']++;
     }
     terminate() {

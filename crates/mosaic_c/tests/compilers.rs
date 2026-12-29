@@ -61,6 +61,13 @@ fn sources() -> Vec<PathBuf> {
             .map(|e| e.path());
         all.extend(files.filter(|p| p.extension().is_some_and(|e| e == "mos")));
     }
+    // To look into something: only the files with these names, as in `tests/programs`.
+    if let Ok(only) = std::env::var("PROGRAMS") {
+        all.retain(|p| {
+            p.file_stem()
+                .is_some_and(|name| only.split(',').any(|o| *o == *name))
+        });
+    }
     all.sort();
     all
 }
