@@ -5,7 +5,7 @@ use std::{env, fs};
 
 use mosaic_base::Diagnostic;
 use mosaic_base::progress::{self, What};
-use mosaic_bundle::{AndroidLibrary, IosLibrary, Package, Program, android_library, ios_library};
+use mosaic_bundle::{AndroidLibrary, IosLibrary, Package, android_library, ios_library};
 use mosaic_c::driver::Built;
 use mosaic_c::target::{Arch, System};
 use mosaic_c::whole::{self, Front, Whole};
@@ -191,7 +191,9 @@ fn for_android(
     uses_network: bool,
     out: &Path,
 ) -> Result<Package, mosaic_bundle::Error> {
-    let programs = made.iter().map(|(_, file, _)| Program::read(file));
+    let programs = made
+        .iter()
+        .map(|(_, file, _)| mosaic_bundle::Program::read(file));
     let programs: Vec<_> = programs.collect::<Result<_, _>>()?;
     // They are the same for each processor.
     let classes = made.into_iter().next().map(|(_, _, built)| built.classes);
