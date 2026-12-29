@@ -31,9 +31,21 @@ if (inBrowser.length) {
   const css = readFileSync(join(here, '../reset.css'), 'utf8'), layout = /## Stylesheet\n+```css\n(.*?)```/s.exec(readFileSync(join(here, '../../../../docs/design/css-mapping.md'), 'utf8'))[1], pages = new Map, folder = join(here, '../../../../spec/model/scenarios');
   // What the specification's scenarios have to print.
   const scenarios = Object.fromEntries(readdirSync(folder).map(f => [f.slice(0, -4), /\/\* log\n(.*?)\*\//s.exec(readFileSync(join(folder, f), 'utf8'))[1].trimEnd().split('\n')]));
+  let lastPart;
   const server = createServer((request, answer) => {
     const [, page, rest] = request.url.split('/');
-    if (page === 'echo') {
+    if (page === 'parts') {
+      // Answers that come in parts. `closed` says whether the connection of the last one that went on was closed.
+      const write = (text, wait) => new Promise(done => setTimeout(() => { answer.write(text), done() }, wait));
+      if (rest === 'closed') return answer.end(`${lastPart}`);
+      answer.writeHead(rest === 'missing' ? 404 : 200, { 'content-type': 'text/plain', ...rest === 'short' && { 'content-length': 10 } });
+      (async () => {
+        await write('one', 0), await write('two', 100);
+        if (rest === 'short') return setTimeout(() => answer.destroy(), 100);
+        if (rest !== 'on') return answer.end();
+        lastPart = 'open', answer.on('close', () => { lastPart = 'closed' });
+      })();
+    } else if (page === 'echo') {
       // For tests of `http`.
       const body = [];
       request.on('data', part => body.push(part)).on('end', () => {

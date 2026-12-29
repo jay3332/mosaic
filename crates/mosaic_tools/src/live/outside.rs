@@ -20,6 +20,7 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
     let asked = "asked for";
     match request {
         Request::Http { method, url, .. } => (asked, format!("{method} {url}")),
+        Request::HttpPart { .. } => ("waits for", "a part of an answer".to_owned()),
         Request::ReadFile(path) => ("read", format!("the file {path:?}")),
         Request::ReadPart { path, from, to, .. } => {
             ("read", format!("the file {path:?} from {from} to {to}"))
@@ -33,7 +34,7 @@ pub(crate) fn request_of(request: &Request) -> (&'static str, String) {
         ),
         Request::AlterFiles { how, from, to, .. } => match how {
             Alteration::MakeFolder => ("made", format!("the folder {from:?}")),
-            Alteration::Move => ("moved", format!("{from:?} to {to:?}")),
+            Alteration::Move | Alteration::Replace => ("moved", format!("{from:?} to {to:?}")),
             Alteration::Copy => ("copied", format!("{from:?} to {to:?}")),
         },
         Request::FileChanged(path) | Request::FileDiffers(path, ..) => {
@@ -207,6 +208,10 @@ impl<P: Platform> Platform for Watched<P> {
 
     fn close_socket(&mut self, line: i32) {
         self.inner.close_socket(line);
+    }
+
+    fn close_http(&mut self, line: i32) {
+        self.inner.close_http(line);
     }
 
     fn close_window(&mut self, window: u32) {

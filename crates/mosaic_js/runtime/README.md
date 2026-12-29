@@ -593,6 +593,7 @@ n0._motion = settle;                               // animate
 | Mosaic | Runtime |
 |---|---|
 | `http.exchange`, of which `http.send` is made | `yield* send(request)`: `$body` is bytes in both directions, `$most` says how many are wanted, and every status is an answer |
+| `http.new_line`, `http.open`, `http.is_there`, `http.hear` and `http.hang_up`, of which `http.parts` is made | `newAnswer()`, `yield* openAnswer(id, request)` gives an answer without a body, `hasAnswer(id)`, `yield* hearAnswer(id, timeout)` the next bytes, or none at the end, `closeAnswer(id)` |
 | `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away. `storage.problem` is the cell `storageHere()`, read with `follow`: `undefined`, 0 for `.full` or 1 for `.refused` |
 | `files` | `yield* readText readBytes removeFile fileEntry fileEntries`; `yield* writeFile(path, data, overwrite)`; `yield* appendFile(path, data)`; `yield* readPartOf(path, from, to, whole)`; `yield* alterFiles(change, from, to)`; `yield* fileDiffers(path, isKnown, size, time)`: pages tell each other what they have written through a `BroadcastChannel`; `yield* openFiles(types, many)` and `yield* pickPlace(name, isFolder)`, lists of `File`; `saveFile(name, data)`. What the person has chosen or dropped is in `chosenHere`, and has paths such as `chosen/3/cat.png` |
 | `cli` | `noWords() notInLine() writeLine(text) noEnd()`, `yield* noInput()`: a page has no command line |

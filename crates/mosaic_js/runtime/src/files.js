@@ -77,33 +77,35 @@ export const forget = path => {
   const place = stepsOf(path).join('/');
   for (const known of changing._known.keys()) if (known === place || known.startsWith(place + '/')) changing._known.delete(known);
 };
-/** Makes a folder, moves or copies: 0, 1 and 2. */
+/** Makes a folder, moves, copies, or moves over a file: 0, 1, 2 and 3. */
 export function* alterFiles(change, from, to) {
   if (!change) return yield* withFile(from, true, async (folder, name) => {
     if (name) await folder.getDirectoryHandle(name, { create: true }).catch(e => { throw e.name === 'TypeMismatchError' ? { name: 'AlreadyExists' } : e });
   });
   const source = yield* fileEntry(from);
   if (source._tag) return source;
-  if (!(yield* fileEntry(to))._tag) return { _tag: 1, _0: { _tag: 3 } };
-  const isFolder = source._0.$is_folder, old = stepsOf(from), steps = stepsOf(to);
-  const intoItself = `a folder can't be ${change === 1 ? 'moved' : 'copied'} into itself`;
+  const place = yield* fileEntry(to), isFolder = source._0.$is_folder, old = stepsOf(from), steps = stepsOf(to);
+  const replaces = change === 3 && !place._tag && !isFolder && !place._0.$is_folder;
+  if (!place._tag && !replaces) return { _tag: 1, _0: { _tag: 3 } };
+  if (replaces && old.join('/') === steps.join('/')) return { _tag: 0, _0: undefined };
+  const intoItself = `a folder can't be ${change === 2 ? 'copied' : 'moved'} into itself`;
   if (isFolder && old.every((step, i) => step === steps[i])) return { _tag: 1, _0: { _tag: 2, _0: intoItself } };
   const done = yield* withFile(to, true, (folder, name) => oneAtATime(async () => {
     // Another page may have been faster.
-    if (await handleIn(folder, name).then(() => true, e => e.name !== 'NotFoundError')) throw { name: 'AlreadyExists' };
+    if (!replaces && await handleIn(folder, name).then(() => true, e => e.name !== 'NotFoundError')) throw { name: 'AlreadyExists' };
     const there = await inFolder(from, false, handleIn);
     // One folder has several paths when the person has chosen it and one around it. Handles that can't tell are never written to.
     if (isFolder && await there.resolve?.(folder)) throw failedWith(intoItself);
-    // Others see a folder while it is copied, because not every browser can give one another name when it is complete.
+    // A file is there when all of it is written. Others see a folder while it is copied, because not every browser can give one another name when it is complete.
     try {
       await copyInto(there, folder, name);
     } catch (e) {
-      await folder.removeEntry(name, { recursive: true }).catch(() => {});
+      if (!replaces) await folder.removeEntry(name, { recursive: true }).catch(() => {});
       throw e;
     }
     wroteFile(to), forget(to);
   }));
-  if (done._tag || change > 1) return done;
+  if (done._tag || change === 2) return done;
   // The old one goes only when the new one is complete.
   let why;
   const remove = path => withFile(path, false, async (folder, name) => {
@@ -114,7 +116,7 @@ export function* alterFiles(change, from, to) {
   if (!gone._tag) return gone;
   // Without permission nothing was removed, so all is as it was. Otherwise a part of the old folder can be gone.
   if (isFolder && why?.name !== 'NotAllowedError') return { _tag: 1, _0: { _tag: 2, _0: `the folder was copied, but the old one can't be removed: ${why?.message}` } };
-  yield* remove(to);
+  if (!replaces) yield* remove(to);
   return gone;
 }
 /** Waits until a file has another size or time. Of what the person has chosen nobody tells a page, so it looks once a second. */
@@ -244,8 +246,9 @@ export function* testAlter(change, from, to) {
   const old = pathOf(from), place = change ? pathOf(to) : old, no = (tag, why) => ({ _tag: 1, _0: { _tag: tag, _0: why } });
   if (!change && isFolder(old)) return yield later(fileResult());
   if (change && !hasPath(old)) return yield later(no(0));
-  if (hasPath(place)) return yield later(no(3));
-  if (change && isFolder(old) && (place + '/').startsWith(old + '/')) return yield later(no(2, `a folder can't be ${change === 1 ? 'moved' : 'copied'} into itself`));
+  if (change === 3 && place === old && !isFolder(old)) return yield later(fileResult());
+  if (hasPath(place) && (change !== 3 || isFolder(place) || isFolder(old))) return yield later(no(3));
+  if (change && isFolder(old) && (place + '/').startsWith(old + '/')) return yield later(no(2, `a folder can't be ${change === 2 ? 'copied' : 'moved'} into itself`));
   const file = foldersAbove(place).find(p => inside._files.has(p));
   if (file !== undefined) return yield later(no(2, `"${file}" is a file, not a folder`));
   for (const p of foldersAbove(place)) inside._folders.add(p);
@@ -253,11 +256,11 @@ export function* testAlter(change, from, to) {
   const isIn = p => change && (p === old || p.startsWith(old + '/')), there = p => place + p.slice(old.length);
   for (const p of [...inside._folders].filter(isIn)) {
     inside._folders.add(there(p));
-    if (change === 1) inside._folders.delete(p);
+    if (change !== 2) inside._folders.delete(p);
   }
   for (const [p, data] of [...inside._files].filter(([p]) => isIn(p))) {
-    inside._files.set(there(p), data), inside._times.set(there(p), change === 1 ? inside._times.get(p) : inside._passed);
-    if (change === 1) inside._files.delete(p);
+    inside._files.set(there(p), data), inside._times.set(there(p), change === 2 ? inside._passed : inside._times.get(p));
+    if (change !== 2) inside._files.delete(p);
   }
   altered();
   return yield later(fileResult());

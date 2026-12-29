@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 41;
+pub const INTERFACE: u32 = 42;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -910,6 +910,24 @@ pub struct HttpResult {
 pub union HttpValue {
     /// Tag 0.
     pub ok: Response,
+    /// Tag 1.
+    pub error: HttpError,
+}
+
+/// `mos_http_part`
+#[repr(C)]
+pub struct HttpPart {
+    /// 0 is ok.
+    pub tag: u8,
+    /// The payload.
+    pub value: HttpPartValue,
+}
+
+/// The payload of an [`HttpPart`].
+#[repr(C)]
+pub union HttpPartValue {
+    /// Tag 0.
+    pub ok: *mut List<u8>,
     /// Tag 1.
     pub error: HttpError,
 }

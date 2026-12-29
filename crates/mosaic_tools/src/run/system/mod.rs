@@ -8,6 +8,7 @@
 mod disk;
 mod files;
 mod http;
+mod parts;
 mod socket;
 mod storage;
 
@@ -37,6 +38,7 @@ pub use self::files::{chosen, chosen_place, save};
 
 use self::files::{Done, Watch, Work};
 use self::http::{Call, Reply, UnderWay};
+use self::parts::Flow;
 use self::socket::{Sockets, told};
 use self::storage::Storage;
 
@@ -63,6 +65,7 @@ pub enum Wish {
 #[derive(Debug)]
 enum Found {
     Http(Result<Reply, HttpFailure>),
+    HttpPart(Result<Vec<u8>, HttpFailure>),
     File(Done),
     Agreed(bool),
     Socket(News),
@@ -176,6 +179,8 @@ pub struct System {
     files: Option<Sender<Job>>,
     watch: Watch<OperationId>,
     requests: HashMap<OperationId, UnderWay>,
+    /// Answers that come in parts, by the numbers that the program has for them.
+    answers: HashMap<i32, Arc<Flow>>,
     /// None until the program has one.
     sockets: Option<Sockets>,
     /// Messages for later, each with whether it still is to be shown.
@@ -277,6 +282,7 @@ impl System {
             files: None,
             watch: Watch::new(),
             requests: HashMap::new(),
+            answers: HashMap::new(),
             sockets: None,
             plans: HashMap::new(),
             awake: HashSet::new(),
@@ -423,6 +429,9 @@ impl Drop for System {
         for plan in self.plans.values() {
             plan.store(false, Ordering::Relaxed);
         }
+        for answer in self.answers.values() {
+            answer.close();
+        }
     }
 }
 
@@ -452,6 +461,7 @@ impl Platform for System {
                 timeout,
                 redirects,
                 most,
+                line,
             } => {
                 let headers = headers.iter().map(|(n, v)| (n.to_string(), v.to_string()));
                 let mut call = Call {
@@ -466,9 +476,27 @@ impl Platform for System {
                 if !call.has("user-agent") && !self.agent.is_empty() {
                     call.headers.push(("User-Agent".into(), self.agent.clone()));
                 }
+                if line != 0 {
+                    self.close_http(line);
+                    call.timeout = f64::INFINITY;
+                    match Flow::open(call) {
+                        Ok(flow) => {
+                            self.answers.insert(line, flow.clone());
+                            self.on_thread(Some(id), move || Found::Http(flow.head(timeout)));
+                        }
+                        Err(why) => self.on_thread(Some(id), move || Found::Http(Err(why))),
+                    }
+                    return Ok(());
+                }
                 let under_way = UnderWay::default();
                 self.requests.insert(id, under_way.clone());
                 self.on_thread(Some(id), move || Found::Http(http::send(&call, &under_way)));
+            }
+            Request::HttpPart { line, timeout } => {
+                // Without the connection, nobody waits for the answer.
+                if let Some(flow) = self.answers.get(&line).cloned() {
+                    self.on_thread(Some(id), move || Found::HttpPart(flow.next(timeout)));
+                }
             }
             Request::ReadFile(path) => match self.given_pipe(&path) {
                 // Nobody waits for whoever writes into it, but this read.
@@ -575,6 +603,7 @@ impl Platform for System {
                         took: reply.took,
                     }
                 })),
+                Found::HttpPart(part) => Answer::HttpPart(part),
                 Found::File(Done::Bytes(bytes)) => Answer::Bytes(bytes),
                 Found::File(Done::Nothing(done)) => Answer::Done(done),
                 Found::File(Done::Entry(entry)) => Answer::Entry(entry.map(files::given)),
@@ -601,6 +630,12 @@ impl Platform for System {
         self.watch.cancel(id);
         if self.awake.remove(&id) {
             self.desk.wish(Wish::Sleep(id));
+        }
+    }
+
+    fn close_http(&mut self, line: i32) {
+        if let Some(flow) = self.answers.remove(&line) {
+            flow.close();
         }
     }
 

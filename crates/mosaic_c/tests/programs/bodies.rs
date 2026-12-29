@@ -3,6 +3,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use crate::native::{Kind, Native};
@@ -11,6 +12,30 @@ use crate::source::Case;
 
 /// A million times the same byte, packed with gzip.
 const PACKED: &[u8] = include_bytes!("../../../mosaic_interp/tests/http/packed.gz");
+
+/// Whether nobody wanted more of `/on`, which has no end.
+static IS_CLOSED: AtomicBool = AtomicBool::new(false);
+
+/// Answers that come in parts, with a pause behind each: the head of the answer with its length, and what is sent.
+fn parts(path: &str) -> Option<(Option<usize>, Vec<Vec<u8>>)> {
+    let texts = |all: &[&[u8]]| all.iter().map(|part| part.to_vec()).collect();
+    Some(match path {
+        "/events" => (
+            None,
+            texts(&[
+                b"id: 1\ndata: Gr\xc3",
+                b"\xbc\xc3\x9fe\n\n: still here\n\nevent: b",
+                b"\r\ndata: 1\r",
+                b"\ndata: 2\r\n\r\ndata: never",
+            ]),
+        ),
+        "/lines" => (None, texts(&[b"{\"a\": 1}\n{\"a\"", b": 2}"])),
+        "/cut" => (Some(10), texts(&[b"xxx", b"xx"])),
+        "/film" => (Some(3_000_000), vec![vec![b'x'; 1_500_000]; 2]),
+        "/cut-film" => (Some(3_000_000), vec![vec![b'x'; 1_500_000]]),
+        _ => return None,
+    })
+}
 
 /// Reads a request, and answers as the server in `crates/mosaic_interp/tests/bodies.rs` does.
 fn answer(mut stream: TcpStream) -> std::io::Result<()> {
@@ -36,10 +61,20 @@ fn answer(mut stream: TcpStream) -> std::io::Result<()> {
     let mut sent = vec![0; length];
     reader.read_exact(&mut sent)?;
     let text = "Content-Type: text/plain\r\n".to_owned();
+    const OPEN: &str = "HTTP/1.1 200 OK\r\nConnection: close\r\n";
     let mut words = first.split(' ');
     let method = words.next().unwrap_or("");
     let path = words.next().unwrap_or("");
     let port = host.rsplit(':').next().unwrap_or("");
+    if let Some((length, parts)) = parts(path) {
+        let length = length.map_or(String::new(), |n| format!("Content-Length: {n}\r\n"));
+        write!(stream, "{OPEN}{length}\r\n")?;
+        for part in parts {
+            stream.write_all(&part)?;
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        return Ok(());
+    }
     let lead = |to: &str| ("302 Found", format!("Location: {to}\r\n"), Vec::new());
     let (status, headers, body) = match path {
         "/seen" => {
@@ -60,6 +95,25 @@ fn answer(mut stream: TcpStream) -> std::io::Result<()> {
             "Content-Encoding: gzip\r\n".to_owned(),
             PACKED.to_vec(),
         ),
+        "/silent" => {
+            write!(stream, "{OPEN}\r\nx")?;
+            // Until the other side closes it.
+            _ = reader.read(&mut [0]);
+            return Ok(());
+        }
+        "/on" => {
+            IS_CLOSED.store(false, Ordering::Relaxed);
+            write!(stream, "{OPEN}\r\n")?;
+            while stream.write_all(b"x").is_ok() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            IS_CLOSED.store(true, Ordering::Relaxed);
+            return Ok(());
+        }
+        "/closed" => {
+            let is_closed = IS_CLOSED.load(Ordering::Relaxed);
+            ("200 OK", text, is_closed.to_string().into_bytes())
+        }
         "/nowhere" => ("302 Found", String::new(), b"nowhere".to_vec()),
         "/round" | "/slowly-round" => {
             if path == "/slowly-round" {
@@ -67,6 +121,7 @@ fn answer(mut stream: TcpStream) -> std::io::Result<()> {
             }
             lead(path)
         }
+        "/led" => lead("/lines"),
         "/file" => lead("file:///etc/passwd"),
         "/far" => lead(&format!("http://localhost:{port}/seen")),
         "/far-and-back" => lead(&format!("http://localhost:{port}/back")),
@@ -108,7 +163,8 @@ fn same_as(name: &str, source: &str, expected: &str) {
     let address = listener.local_addr().expect("it has a port");
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            _ = answer(stream);
+            // An answer that waits doesn't keep others from theirs.
+            std::thread::spawn(|| answer(stream));
         }
     });
     let source = source.replace("http://server.example", &format!("http://{address}"));
@@ -132,6 +188,13 @@ fn bodies_there_and_back() {
     let source = include_str!("../../../mosaic_interp/tests/http/bodies.mos");
     let expected = include_str!("../../../mosaic_interp/tests/http/bodies.txt");
     same_as("bodies.mos", source, expected);
+}
+
+#[test]
+fn answers_in_parts() {
+    let source = include_str!("../../../mosaic_interp/tests/http/parts.mos");
+    let expected = include_str!("../../../mosaic_interp/tests/http/parts.txt");
+    same_as("parts.mos", source, expected);
 }
 
 #[test]

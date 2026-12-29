@@ -180,6 +180,48 @@ Each letter changes `query`, so `search` is called again, and the call for the l
 
 `mount { … }` is similar. It runs once, when the component appears on the screen. With a loop in it, such as `while true { await clock.sleep(1s); seconds += 1 }`, something happens every second for as long as the component is there. A `defer` in it is done when the component goes away.
 
+## Take an answer while it comes
+
+`http.get` gives an answer when all of it is there. A service that writes its answer word by word would leave people waiting for a minute, and a film doesn't fit into memory. For these there are functions that are called while the answer comes:
+
+```mosaic
+import std.http.{Request}
+import std.test.{TestHttp}
+
+component Answer {
+  property question: string
+  consume http
+  state words = ""
+  state problem = ""
+
+  mount {
+    let request = Request("https://bot.example/ask", method: .post, body: .json(question))
+    let result = await http.events(request, event: e => words += e.data)
+    if let .error(e) = result { problem = e.message }
+  }
+
+  Column(gap: space.sm) {
+    Text(words)
+    if problem != "" { Text(problem, color: color.danger) }
+  }
+}
+
+test "shows an answer while it is written" {
+  let server = TestHttp()
+  let view = render Answer("What is a cat?") with { http: server }
+  server.arrive("data: A small\n\n")
+  expect view.text.contains("A small")
+  server.arrive("data:  tiger\n\n")
+  server.finish()
+  expect view.text.contains("A small tiger")
+}
+```
+
+- `http.events` is for *server-sent events*, which most services of this kind have. `http.lines` gives one line after the other, for those that send a piece of JSON in each. `http.parts` gives the bytes as they come.
+- `await http.download(Request(url), to: "films/cat.mp4", received: t => progress = t.share)` writes a file, and says how far it is. `t.share` is `none` if the server doesn't say how much there will be. The file is there when all of it has come.
+- When the component goes away, the connection is closed, and nothing is called any more.
+- `timeout` is the longest silence here. An answer may take an hour, as long as something comes every 30 seconds.
+
 ## Stay connected
 
 A chat, a shared board and the state of a machine need a server that speaks without being asked. For that there are sockets, which other languages call WebSockets. `Socket` connects, and gives a `socket` to everything inside of it:

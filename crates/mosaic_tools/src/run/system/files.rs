@@ -337,6 +337,7 @@ pub(super) fn work(folder: &Path, path: &str, work: Work) -> Done {
                 Alteration::MakeFolder => disk::make_folder(&from, make),
                 Alteration::Move => disk::rename(&from, &to, make),
                 Alteration::Copy => disk::copy(&from, &to, make),
+                Alteration::Replace => disk::move_over(&from, &to, make),
             };
             done.map_err(failure)
         })),

@@ -138,6 +138,10 @@ impl Platform for Offstage {
         self.memory.close_socket(line);
     }
 
+    fn close_http(&mut self, line: i32) {
+        self.memory.close_http(line);
+    }
+
     fn stored(&mut self, key: &str) -> Option<Str> {
         self.memory.stored(key)
     }

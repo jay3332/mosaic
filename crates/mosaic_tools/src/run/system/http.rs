@@ -4,7 +4,7 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStderr, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -20,7 +20,7 @@ pub(super) struct Call {
     pub url: String,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
-    /// ms until the last byte.
+    /// ms until the last byte. For an answer in parts, others count the time, and this is infinite.
     pub timeout: f64,
     /// Whether an answer that leads elsewhere is followed.
     pub redirects: bool,
@@ -90,8 +90,9 @@ impl Call {
 
     /// The options for `curl`. It reads them from its input, because everybody on this computer can see the arguments of a program.
     fn options(&self, head: &Path, body: Option<&Path>) -> String {
-        let mut out =
-            String::from("silent\nshow-error\ncompressed\ngloboff\nsuppress-connect-headers\n");
+        let mut out = String::from(
+            "silent\nshow-error\nno-buffer\ncompressed\ngloboff\nsuppress-connect-headers\n",
+        );
         if self.redirects {
             out.push_str("location\nmax-redirs = 20\n");
         }
@@ -141,10 +142,10 @@ impl Call {
 }
 
 /// A file for `curl`, which nobody else can read, and which is gone afterwards.
-struct Private(PathBuf);
+pub(super) struct Private(pub PathBuf);
 
 impl Private {
-    fn new(content: &[u8]) -> io::Result<Self> {
+    pub fn new(content: &[u8]) -> io::Result<Self> {
         use std::hash::BuildHasher;
         let secret = std::hash::RandomState::new().hash_one(std::process::id());
         let path = std::env::temp_dir().join(format!("mosaic-{secret:016x}"));
@@ -167,31 +168,16 @@ impl Drop for Private {
 
 /// Sends it, and waits for all of the answer.
 pub(super) fn send(call: &Call, under_way: &UnderWay) -> Result<Reply, HttpFailure> {
-    if let Some(problem) = call.problem() {
-        return Err(HttpFailure::Other(problem.to_owned()));
-    }
     let start = Instant::now();
     let Done {
         head,
         body,
         told,
         code,
-    } = run(call, under_way).map_err(|why| {
-        HttpFailure::Other(match why.kind() {
-            io::ErrorKind::NotFound => {
-                "requests need the program `curl`, which isn't installed".to_owned()
-            }
-            _ => format!("`curl` can't be started: {why}"),
-        })
-    })?;
-    match code {
-        Some(0) => {}
-        // Nobody wanted the rest.
-        _ if body.len() >= call.most => {}
-        // No address for the proxy or the server, or nobody there.
-        Some(5..=7) => return Err(HttpFailure::Offline),
-        Some(28) => return Err(HttpFailure::Timeout),
-        _ => return Err(HttpFailure::Other(reason(&told))),
+    } = run(call, under_way)?;
+    // Otherwise, nobody wanted the rest.
+    if code != Some(0) && body.len() < call.most {
+        return Err(failure(code, &told));
     }
     let url = told.lines().find_map(|line| line.strip_prefix(MARK));
     let url = url.unwrap_or(&call.url);
@@ -200,6 +186,26 @@ pub(super) fn send(call: &Call, under_way: &UnderWay) -> Result<Reply, HttpFailu
     reply.took = start.elapsed();
     reply.url = url.split('#').next().unwrap_or_default().to_owned();
     Ok(reply)
+}
+
+/// Why there is no `curl`.
+pub(super) fn not_started(why: &io::Error) -> HttpFailure {
+    HttpFailure::Other(match why.kind() {
+        io::ErrorKind::NotFound => {
+            "requests need the program `curl`, which isn't installed".to_owned()
+        }
+        _ => format!("`curl` can't be started: {why}"),
+    })
+}
+
+/// What a code of `curl` means, which isn't 0, with what it has said.
+pub(super) fn failure(code: Option<i32>, told: &str) -> HttpFailure {
+    match code {
+        // No address for the proxy or the server, or nobody there.
+        Some(5..=7) => HttpFailure::Offline,
+        Some(28) => HttpFailure::Timeout,
+        _ => HttpFailure::Other(reason(told)),
+    }
 }
 
 /// `curl: (35) Something` as `Something`.
@@ -226,63 +232,80 @@ struct Done {
     code: Option<i32>,
 }
 
-fn run(call: &Call, under_way: &UnderWay) -> io::Result<Done> {
-    let head = Private::new(&[])?;
-    let body = match &call.body[..] {
-        [] => None,
-        content => Some(Private::new(content)?),
+/// Starts `curl`, and hands it to `keep`. Gives its outputs.
+pub(super) fn start(
+    call: &Call,
+    head: &Private,
+    keep: impl FnOnce(Child),
+) -> Result<(Option<ChildStdout>, Option<ChildStderr>, Option<Private>), HttpFailure> {
+    if let Some(problem) = call.problem() {
+        return Err(HttpFailure::Other(problem.to_owned()));
+    }
+    let begin = || -> io::Result<_> {
+        let body = match &call.body[..] {
+            [] => None,
+            content => Some(Private::new(content)?),
+        };
+        let child = Command::new("curl")
+            // Not what the person has set for typing it: this has to come first.
+            .args(["--disable", "--config", "-"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        Ok((child, body))
     };
-    let mut child = Command::new("curl")
-        // Not what the person has set for typing it: this has to come first.
-        .args(["--disable", "--config", "-"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
+    let (mut child, body) = begin().map_err(|why| not_started(&why))?;
     let (input, output, told) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-    {
-        let mut state = under_way.0.lock().unwrap_or_else(PoisonError::into_inner);
+    keep(child);
+    if let Some(mut input) = input {
+        // If it is gone, its other outputs say why.
+        let options = call.options(&head.0, body.as_ref().map(|body| &*body.0));
+        let _ = input.write_all(options.as_bytes());
+    }
+    Ok((output, told, body))
+}
+
+fn run(call: &Call, under_way: &UnderWay) -> Result<Done, HttpFailure> {
+    let head = Private::new(&[]).map_err(|why| not_started(&why))?;
+    let state = || under_way.0.lock().unwrap_or_else(PoisonError::into_inner);
+    // The body is needed until the end.
+    let (output, told, _body) = start(call, &head, |mut child| {
+        let mut state = state();
         if state.is_over {
             let _ = child.kill();
         }
         state.child = Some(child);
-    }
-    if let Some(mut input) = input {
-        // If it is gone, its other outputs say why.
-        let _ = input.write_all(
-            call.options(&head.0, body.as_ref().map(|b| &*b.0))
-                .as_bytes(),
-        );
-    }
-    let mut all = Vec::new();
-    if let Some(output) = output {
-        // Without anybody who reads the rest, it ends by itself.
-        output.take(call.most as u64).read_to_end(&mut all)?;
-    }
-    // One line at most, so it can't have waited for this.
-    let mut words = Vec::new();
-    if let Some(mut told) = told {
-        told.read_to_end(&mut words)?;
-    }
-    let child = {
-        let mut state = under_way.0.lock().unwrap_or_else(PoisonError::into_inner);
-        state.child.take()
+    })?;
+    let wait = || -> io::Result<Done> {
+        let mut all = Vec::new();
+        if let Some(output) = output {
+            // Without anybody who reads the rest, it ends by itself.
+            output.take(call.most as u64).read_to_end(&mut all)?;
+        }
+        // One line at most, so it can't have waited for this.
+        let mut words = Vec::new();
+        if let Some(mut told) = told {
+            told.read_to_end(&mut words)?;
+        }
+        let child = state().child.take();
+        let code = match child {
+            Some(mut child) => child.wait()?.code(),
+            None => None,
+        };
+        // Bytes, because a server can send anything.
+        Ok(Done {
+            head: String::from_utf8_lossy(&fs::read(&head.0)?).into_owned(),
+            body: all,
+            told: String::from_utf8_lossy(&words).into_owned(),
+            code,
+        })
     };
-    let code = match child {
-        Some(mut child) => child.wait()?.code(),
-        None => None,
-    };
-    // Bytes, because a server can send anything.
-    Ok(Done {
-        head: String::from_utf8_lossy(&fs::read(&head.0)?).into_owned(),
-        body: all,
-        told: String::from_utf8_lossy(&words).into_owned(),
-        code,
-    })
+    wait().map_err(|why| not_started(&why))
 }
 
 /// Of several answers, as with a redirect, the last one counts. What a server adds behind the body counts nowhere.
-fn read(heads: &str) -> Reply {
+pub(super) fn read(heads: &str) -> Reply {
     let mut reply = Reply::default();
     let mut is_over = false;
     for line in heads.lines() {

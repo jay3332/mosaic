@@ -195,7 +195,7 @@ fn problem(env: &mut Env, class: &JClass) -> Result<HttpProblem> {
     })
 }
 
-fn request<'a>(env: &mut Env<'a>, class: &JClass, call: &Call) -> Result<JObject<'a>> {
+fn request<'a>(env: &mut Env<'a>, class: &JClass, call: &Call, number: i32) -> Result<JObject<'a>> {
     let url = env.new_string(&call.url)?;
     let method = env.new_string(call.method)?;
     let headers = env.new_object_array(
@@ -215,7 +215,7 @@ fn request<'a>(env: &mut Env<'a>, class: &JClass, call: &Call) -> Result<JObject
     env.call_static_method(
         class,
         jni_str!("send"),
-        jni_sig!((url: JString, method: JString, headers: [JString], body: [jbyte], timeout: jint, redirects: jboolean, most: jint) -> [java.lang.Object]),
+        jni_sig!((url: JString, method: JString, headers: [JString], body: [jbyte], timeout: jint, redirects: jboolean, most: jint, number: jint) -> [java.lang.Object]),
         &[
             (&url).into(),
             (&method).into(),
@@ -224,6 +224,7 @@ fn request<'a>(env: &mut Env<'a>, class: &JClass, call: &Call) -> Result<JObject
             timeout.into(),
             redirects.into(),
             i32::try_from(call.most).unwrap_or(i32::MAX).into(),
+            number.into(),
         ],
     )?
     .l()
@@ -259,10 +260,55 @@ fn read(env: &mut Env, answer: JObject) -> Result<Reply> {
     })
 }
 
-pub(super) fn send(call: &Call) -> std::result::Result<Reply, HttpProblem> {
-    let result = java(|env, class| match request(env, class, call) {
+fn no_java<T>() -> std::result::Result<T, HttpProblem> {
+    Err(HttpProblem::Failed("Java isn't there".to_owned()))
+}
+
+/// With a number of [`begin`], the body isn't in the reply: [`next`] gives it. Otherwise 0.
+pub(super) fn send(call: &Call, number: i32) -> std::result::Result<Reply, HttpProblem> {
+    let result = java(|env, class| match request(env, class, call, number) {
         Ok(answer) => read(env, answer).map(Ok),
         Err(_) => problem(env, class).map(Err),
     });
-    result.unwrap_or_else(|| Err(HttpProblem::Failed("Java isn't there".to_owned())))
+    result.unwrap_or_else(no_java)
+}
+
+/// The number for an answer in parts.
+pub(super) fn begin() -> std::result::Result<i32, HttpProblem> {
+    let number = java(|env, class| {
+        env.call_static_method(class, jni_str!("begin"), jni_sig!(() -> jint), &[])?
+            .i()
+    });
+    number.map_or_else(no_java, Ok)
+}
+
+/// Waits for more of an answer. Nothing at its end.
+pub(super) fn next(number: i32) -> std::result::Result<Vec<u8>, HttpProblem> {
+    let result = java(|env, class| {
+        let part = env.call_static_method(
+            class,
+            jni_str!("next"),
+            jni_sig!((number: jint) -> [jbyte]),
+            &[number.into()],
+        );
+        let Ok(part) = part else {
+            return problem(env, class).map(Err);
+        };
+        let part = env.cast_local::<JByteArray>(part.l()?)?;
+        env.convert_byte_array(part).map(Ok)
+    });
+    result.unwrap_or_else(no_java)
+}
+
+/// Ends an answer in parts, also while another thread waits for something of it.
+pub(super) fn close(number: i32) {
+    java(|env, class| {
+        env.call_static_method(
+            class,
+            jni_str!("close"),
+            jni_sig!((number: jint) -> void),
+            &[number.into()],
+        )?;
+        Ok(())
+    });
 }

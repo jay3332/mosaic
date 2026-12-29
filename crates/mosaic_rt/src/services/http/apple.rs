@@ -1,7 +1,6 @@
 //! HTTP on Apple systems, with `NSURLSession`.
 
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::time::Duration;
 
 use block2::Block;
@@ -10,49 +9,49 @@ use objc2::runtime::ProtocolObject;
 use objc2::{ClassType, DeclaredClass, declare_class, msg_send_id, mutability};
 use objc2_foundation::{
     NSData, NSError, NSHTTPURLResponse, NSMutableURLRequest, NSObject, NSObjectProtocol, NSString,
-    NSURL, NSURLRequest, NSURLSession, NSURLSessionConfiguration, NSURLSessionDataDelegate,
-    NSURLSessionDataTask, NSURLSessionDelegate, NSURLSessionTask, NSURLSessionTaskDelegate,
+    NSURL, NSURLRequest, NSURLResponse, NSURLSession, NSURLSessionConfiguration,
+    NSURLSessionDataDelegate, NSURLSessionDataTask, NSURLSessionDelegate,
+    NSURLSessionResponseDisposition, NSURLSessionTask, NSURLSessionTaskDelegate,
 };
 
-use super::{Call, Reply};
-use crate::ops::{Dropped, HttpProblem};
+use super::{Call, Reply, Taker};
+use crate::ops::HttpProblem;
 
-/// What a [`Taker`] knows.
-struct Taken {
-    redirects: bool,
-    /// How many bytes are wanted.
-    most: usize,
-    body: Mutex<Vec<u8>>,
-    answer: Sender<Result<Reply, HttpProblem>>,
+/// What the system tells, in this order.
+enum News {
+    Head(Reply),
+    Part(Vec<u8>),
+    End(Option<HttpProblem>),
 }
 
-impl Taken {
-    fn body(&self) -> MutexGuard<'_, Vec<u8>> {
-        self.body.lock().unwrap_or_else(PoisonError::into_inner)
-    }
+/// What a [`Teller`] knows.
+struct Told {
+    redirects: bool,
+    /// Only one thing waits there, so that the system waits, too, when nobody takes it.
+    news: SyncSender<News>,
 }
 
 declare_class!(
-    /// Takes an answer as it comes.
-    struct Taker;
+    /// Tells what comes of an answer.
+    struct Teller;
 
     // SAFETY: all threads can use what it has, and nothing is done when it is freed.
-    unsafe impl ClassType for Taker {
+    unsafe impl ClassType for Teller {
         type Super = NSObject;
         type Mutability = mutability::Immutable;
-        const NAME: &'static str = "MosaicTaker";
+        const NAME: &'static str = "MosaicTeller";
     }
 
-    impl DeclaredClass for Taker {
-        type Ivars = Taken;
+    impl DeclaredClass for Teller {
+        type Ivars = Told;
     }
 
-    unsafe impl NSObjectProtocol for Taker {}
+    unsafe impl NSObjectProtocol for Teller {}
 
-    unsafe impl NSURLSessionDelegate for Taker {}
+    unsafe impl NSURLSessionDelegate for Teller {}
 
     // SAFETY: the types are those of the methods.
-    unsafe impl NSURLSessionTaskDelegate for Taker {
+    unsafe impl NSURLSessionTaskDelegate for Teller {
         #[method(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:)]
         fn redirect(
             &self,
@@ -74,40 +73,38 @@ declare_class!(
         fn complete(
             &self,
             _session: &NSURLSession,
-            task: &NSURLSessionTask,
+            _task: &NSURLSessionTask,
             error: Option<&NSError>,
         ) {
-            let taken = self.ivars();
-            let body = std::mem::take(&mut *taken.body());
-            // With enough bytes, the error is that it was cancelled.
-            let error = error.filter(|_| body.len() < taken.most);
-            let _ = taken.answer.send(match error {
-                Some(error) => Err(problem(error)),
-                None => read(task, body),
-            });
+            let _ = self.ivars().news.send(News::End(error.map(problem)));
         }
     }
 
     // SAFETY: as above.
-    unsafe impl NSURLSessionDataDelegate for Taker {
+    unsafe impl NSURLSessionDataDelegate for Teller {
+        #[method(URLSession:dataTask:didReceiveResponse:completionHandler:)]
+        fn respond(
+            &self,
+            _session: &NSURLSession,
+            _task: &NSURLSessionDataTask,
+            response: &NSURLResponse,
+            go_on: &Block<dyn Fn(NSURLSessionResponseDisposition)>,
+        ) {
+            let _ = self.ivars().news.send(News::Head(read(response)));
+            go_on.call((NSURLSessionResponseDisposition::NSURLSessionResponseAllow,));
+        }
+
         #[method(URLSession:dataTask:didReceiveData:)]
-        fn receive(&self, _session: &NSURLSession, task: &NSURLSessionDataTask, data: &NSData) {
-            let taken = self.ivars();
-            let mut body = taken.body();
-            let bytes = data.bytes();
-            let count = bytes.len().min(taken.most - body.len());
-            body.extend_from_slice(&bytes[..count]);
-            if body.len() == taken.most {
-                // SAFETY: always possible.
-                unsafe { task.cancel() };
-            }
+        fn receive(&self, _session: &NSURLSession, _task: &NSURLSessionDataTask, data: &NSData) {
+            let part = data.bytes().to_vec();
+            let _ = self.ivars().news.send(News::Part(part));
         }
     }
 );
 
-impl Taker {
-    fn new(taken: Taken) -> Retained<Self> {
-        let this = Self::alloc().set_ivars(taken);
+impl Teller {
+    fn new(told: Told) -> Retained<Self> {
+        let this = Self::alloc().set_ivars(told);
         // SAFETY: the initializer of `NSObject`.
         unsafe { msg_send_id![super(this), init] }
     }
@@ -154,13 +151,10 @@ fn problem(error: &NSError) -> HttpProblem {
     }
 }
 
-/// What a task has got.
-fn read(task: &NSURLSessionTask, body: Vec<u8>) -> Result<Reply, HttpProblem> {
-    let nothing = || HttpProblem::Failed("There was no answer".to_owned());
+fn read(response: &NSURLResponse) -> Reply {
     // SAFETY: an address with http or https always has a response of this class.
     unsafe {
-        let response = task.response().ok_or_else(nothing)?;
-        let response = &*Retained::as_ptr(&response).cast::<NSHTTPURLResponse>();
+        let response = &*std::ptr::from_ref(response).cast::<NSHTTPURLResponse>();
         let all = response.allHeaderFields();
         let (names, values) = all.to_vecs();
         let text = |object: &objc2::runtime::AnyObject| {
@@ -168,21 +162,21 @@ fn read(task: &NSURLSessionTask, body: Vec<u8>) -> Result<Reply, HttpProblem> {
             (*std::ptr::from_ref(object).cast::<NSString>()).to_string()
         };
         let headers = names.into_iter().zip(values);
-        Ok(Reply {
+        Reply {
             status: response.statusCode() as i32,
             headers: headers
                 .map(|(name, value)| (text(name), from_bytes(text(value))))
                 .collect(),
-            body,
+            body: Vec::new(),
             url: response
                 .URL()
                 .and_then(|url| url.absoluteString())
                 .map_or_else(String::new, |url| url.to_string()),
-        })
+        }
     }
 }
 
-pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem> {
+pub(super) fn send(call: &Call, taker: &mut dyn Taker) -> Result<(), HttpProblem> {
     autoreleasepool(|_| {
         let url = NSString::from_str(&in_ascii(&call.url));
         // SAFETY: all of these get what their documentation wants.
@@ -205,36 +199,49 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
             let how = NSURLSessionConfiguration::ephemeralSessionConfiguration();
             how.setHTTPShouldSetCookies(false);
             how.setURLCache(None);
-            if call.timeout.is_finite() {
+            if call.in_parts {
+                // The taker counts the time, and the system would end a silence of one minute.
+                const LONG: f64 = 7.0 * 24.0 * 3600.0;
+                how.setTimeoutIntervalForRequest(LONG);
+            } else if call.timeout.is_finite() {
                 let seconds = (call.timeout / 1000.0).max(0.001);
                 how.setTimeoutIntervalForRequest(seconds);
                 how.setTimeoutIntervalForResource(seconds);
             }
-            let (answer, answers) = mpsc::channel();
-            let taker = Taker::new(Taken {
+            let (news, told) = mpsc::sync_channel(1);
+            let teller = Teller::new(Told {
                 redirects: call.redirects,
-                most: call.most,
-                body: Mutex::default(),
-                answer,
+                news,
             });
             // The session keeps it as long as it needs it, and calls it on one thread at a time.
             let session = NSURLSession::sessionWithConfiguration_delegate_delegateQueue(
                 &how,
-                Some(ProtocolObject::from_ref(&*taker)),
+                Some(ProtocolObject::from_ref(&*teller)),
                 None,
             );
             let task = session.dataTaskWithRequest(&request);
             task.resume();
             session.finishTasksAndInvalidate();
+            let nothing = || HttpProblem::Failed("There was no answer".to_owned());
+            let mut has_head = false;
             loop {
-                match answers.recv_timeout(Duration::from_millis(100)) {
-                    Ok(answer) => return answer,
-                    // It is told afterwards, with an error.
-                    Err(RecvTimeoutError::Timeout) if dropped.is() => task.cancel(),
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => {
-                        return Err(HttpProblem::Failed("There was no answer".to_owned()));
+                let goes_on = match told.recv_timeout(Duration::from_millis(100)) {
+                    Ok(News::Head(reply)) => {
+                        has_head = true;
+                        taker.head(reply);
+                        true
                     }
+                    Ok(News::Part(bytes)) => taker.part(&bytes),
+                    Ok(News::End(Some(problem))) => return Err(problem),
+                    Ok(News::End(None)) if has_head => return Ok(()),
+                    Ok(News::End(None)) | Err(RecvTimeoutError::Disconnected) => {
+                        return Err(nothing());
+                    }
+                    Err(RecvTimeoutError::Timeout) => !taker.is_over(),
+                };
+                if !goes_on {
+                    task.cancel();
+                    return Ok(());
                 }
             }
         }

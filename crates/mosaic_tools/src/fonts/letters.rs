@@ -217,6 +217,8 @@ fn gives(name: &str) -> Option<Gives> {
         | "files.write"
         | "files.write_bytes"
         | "http.exchange"
+        | "http.hear"
+        | "http.open"
         | "json.decode"
         | "storage.get"
         | "string.from_bytes"

@@ -811,6 +811,12 @@ fn sockets() {
     check("socket_rules.mos", &joined::socket_rules(), "");
 }
 
+#[test]
+fn answers_in_parts() {
+    let source = include_str!("library/answers_in_parts.mos");
+    check("answers_in_parts.mos", source, "");
+}
+
 const BACKGROUND: &str = "got 13, now 310
 started
 a works

@@ -462,10 +462,13 @@ pub unsafe extern "C" fn mos_files_change(op: *mut Op, what: i32, from: TextRef,
                 1 => watch::change(&[from.clone(), to.clone()], || {
                     disk::rename(&from, &to, make)
                 }),
-                _ => watch::change(std::slice::from_ref(&to), || {
+                2 => watch::change(std::slice::from_ref(&to), || {
                     disk::copy(&from, &to, make)?;
                     date(&to, time);
                     Ok(())
+                }),
+                _ => watch::change(&[from.clone(), to.clone()], || {
+                    disk::move_over(&from, &to, make)
                 }),
             }
         };

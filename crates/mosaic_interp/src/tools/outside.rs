@@ -138,6 +138,10 @@ impl Platform for Recorder {
         self.inner.close_socket(line);
     }
 
+    fn close_http(&mut self, line: i32) {
+        self.inner.close_http(line);
+    }
+
     fn stored(&mut self, key: &str) -> Option<Str> {
         let stored = self.inner.stored(key);
         self.note(Outside::Stored(stored.clone()));

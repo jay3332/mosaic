@@ -58,6 +58,8 @@ pub struct Memory {
     pub changed_pictures: Vec<PathBuf>,
     pictures: Vec<(FileId, String, Pixmap)>,
     http: Vec<Script>,
+    /// What is left of answers that are given in parts.
+    parts: HashMap<i32, Vec<u8>>,
     choices: VecDeque<Vec<(Str, Str, Vec<u8>)>>,
     /// How often files were chosen.
     chosen: usize,
@@ -110,6 +112,7 @@ impl Default for Memory {
             changed_pictures: Vec::new(),
             pictures: Vec::new(),
             http: Vec::new(),
+            parts: HashMap::new(),
             choices: VecDeque::new(),
             chosen: 0,
             places: VecDeque::new(),
@@ -259,7 +262,7 @@ impl Memory {
         self.unseen.retain(|unseen| unseen != what);
     }
 
-    fn http(&mut self, method: &str, url: &str) -> Result<Answer, Trap> {
+    fn http(&mut self, method: &str, url: &str, line: i32) -> Result<Answer, Trap> {
         let script = self
             .http
             .iter_mut()
@@ -285,6 +288,12 @@ impl Memory {
             // As a server's answer has it: what stands behind `#` isn't sent.
             response.url = Str::new(url.split('#').next().unwrap_or_default());
         }
+        if line != 0
+            && let Ok(response) = &mut answer
+        {
+            let body = std::mem::take(&mut response.body);
+            self.parts.insert(line, body);
+        }
         Ok(Answer::Http(answer))
     }
 }
@@ -309,7 +318,14 @@ impl Platform for Memory {
     fn start(&mut self, id: OperationId, request: Request) -> Result<(), Trap> {
         self.requests.push(request.clone());
         let answer = match request {
-            Request::Http { method, url, .. } => self.http(method, &url)?,
+            Request::Http {
+                method, url, line, ..
+            } => self.http(method, &url, line)?,
+            // All of it is the first part.
+            Request::HttpPart { line, .. } => {
+                let rest = self.parts.get_mut(&line);
+                Answer::HttpPart(Ok(rest.map(std::mem::take).unwrap_or_default()))
+            }
             Request::ReadFile(path) => {
                 self.saw(&Watched::File(Files::path(&path)));
                 Answer::Bytes(self.files.read(&path).map(<[u8]>::to_vec))
@@ -342,6 +358,7 @@ impl Platform for Memory {
                     Alteration::MakeFolder => self.files.make_folder(&from),
                     Alteration::Move => self.files.move_to(&from, &to, false),
                     Alteration::Copy => self.files.move_to(&from, &to, true),
+                    Alteration::Replace => self.files.replace(&from, &to),
                 })
             }
             Request::ReadPart {
@@ -418,6 +435,10 @@ impl Platform for Memory {
     fn cancel(&mut self, id: OperationId) {
         self.ready.retain(|(other, _)| *other != id);
         self.watching.retain(|(other, _)| *other != id);
+    }
+
+    fn close_http(&mut self, line: i32) {
+        self.parts.remove(&line);
     }
 
     fn stored(&mut self, key: &str) -> Option<Str> {
@@ -774,6 +795,24 @@ impl Files {
         }
         Ok(())
     }
+
+    /// Moves a file, also over another one.
+    pub fn replace(&mut self, from: &str, to: &str) -> Result<(), FileFailure> {
+        let (old, new) = (Self::path(from), Self::path(to));
+        if !self.has(&old) {
+            return Err(FileFailure::NotFound);
+        }
+        if self.has(&new) {
+            if self.is_folder(&old) || self.is_folder(&new) {
+                return Err(FileFailure::AlreadyExists);
+            }
+            if old == new {
+                return Ok(());
+            }
+            self.all.remove(&new);
+        }
+        self.move_to(from, to, false)
+    }
 }
 
 #[cfg(test)]
@@ -1058,6 +1097,7 @@ mod tests {
             timeout: 30_000.0,
             redirects: true,
             most: 1000,
+            line: 0,
         }
     }
 

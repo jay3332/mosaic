@@ -33,6 +33,9 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("cli.put", "mos_cli_put", ACTS),
     ("clock.now", "mos_clock_now", SEES),
     ("focus.clear", "mos_focus_clear", ACTS),
+    ("http.hang_up", "mos_http_close", ACTS),
+    ("http.is_there", "mos_http_is_there", SEES),
+    ("http.new_line", "mos_http_line", ACTS),
     ("notifications.withdraw", "mos_notifications_withdraw", ACTS),
     ("page_is_on_apple", "mos_page_is_on_apple", Fx::NONE),
     ("random.float", "mos_random_float", ACTS),
@@ -74,6 +77,8 @@ const LATER: &[(&str, &str, &str)] = &[
         "mos_file_done",
     ),
     ("http.exchange", "mos_http_send", "mos_http_result"),
+    ("http.hear", "mos_http_hear", "mos_http_part"),
+    ("http.open", "mos_http_open", "mos_http_result"),
     ("next_turn", "mos_next_turn", "uint8_t"),
     ("notifications.ask", "mos_notifications_ask", "bool"),
     (

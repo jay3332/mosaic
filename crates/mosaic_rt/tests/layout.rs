@@ -317,6 +317,7 @@ fn structs_are_the_same_in_c() {
         code
     );
     same!(out, abi::HttpResult, "mos_http_result", tag, value = "as");
+    same!(out, abi::HttpPart, "mos_http_part", tag, value = "as");
     same!(
         out,
         abi::SocketNews,

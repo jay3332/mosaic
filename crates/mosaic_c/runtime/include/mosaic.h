@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 41 // changes whenever something here changes
+#define MOS_INTERFACE 42 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -476,6 +476,14 @@ typedef struct MOS_ALIASES mos_http_error {
 typedef struct MOS_ALIASES mos_http_result { uint8_t tag; union { mos_response ok; mos_http_error error; } as; } mos_http_result;
 void mos_http_send(mos_op *op, const mos_request *request); // result: mos_http_result
 
+// Answers that come in parts, each with a number that `mos_http_line` gives. `mos_http_close` ends one, also while something of it is waited for.
+typedef struct MOS_ALIASES mos_http_part { uint8_t tag; union { mos_bytes ok; mos_http_error error; } as; } mos_http_part;
+int32_t mos_http_line(void);
+void mos_http_open(mos_op *op, int32_t line, const mos_request *request); // mos_http_result, without a body. `timeout` is that of the silence
+bool mos_http_is_there(int32_t line);                                     // from `mos_http_open` to `mos_http_close`
+void mos_http_hear(mos_op *op, int32_t line, double timeout);             // mos_http_part: the next bytes, or none at the end
+void mos_http_close(int32_t line);
+
 // Connections of sockets. The program gives each a number of its own.
 typedef struct MOS_ALIASES mos_socket_news {
   uint8_t what; // open, offline, refused, failed, impossible, text, bytes, closed
@@ -505,7 +513,7 @@ void mos_files_part(mos_op *op, mos_str path, int64_t from, int64_t to, bool who
 void mos_files_append(mos_op *op, mos_str path, mos_bytes data);          // mos_file_done
 void mos_files_entry(mos_op *op, mos_str path);       // mos_file_entry
 void mos_files_entries(mos_op *op, mos_str folder);   // mos_file_entries
-void mos_files_change(mos_op *op, int32_t what, mos_str from, mos_str to); // mos_file_done. Makes the folder `from`, moves, copies
+void mos_files_change(mos_op *op, int32_t what, mos_str from, mos_str to); // mos_file_done. Makes the folder `from`, moves, copies, moves over a file
 // Nothing, once the file has another size or time than these, or -INFINITY for a time that nobody knows. Unless `is_known`: by somebody else, since the
 // program last read or wrote it.
 void mos_files_changed(mos_op *op, mos_str path, bool is_known, int64_t size, double time);

@@ -83,6 +83,11 @@ pub trait Platform: Any {
         let _ = line;
     }
 
+    /// Closes the connection of a [`Request::Http`] with this number, which means nothing any more.
+    fn close_http(&mut self, line: i32) {
+        let _ = line;
+    }
+
     /// Changes the title of a window.
     fn set_title(&mut self, window: u32, title: &str) {
         let _ = (window, title);
@@ -217,6 +222,16 @@ pub enum Request {
         redirects: bool,
         /// How many bytes of the answer are wanted. The rest can be left out.
         most: usize,
+        /// With another number than 0, only what comes in front of the body is the answer, and [`Request::HttpPart`] asks for the rest. A
+        /// connection that had this number is closed.
+        line: i32,
+    },
+    /// Waits for the next bytes of the body of an answer. The answer is [`Answer::HttpPart`], and empty at the end.
+    HttpPart {
+        /// The number of its request.
+        line: i32,
+        /// The longest silence, in milliseconds.
+        timeout: f64,
     },
     /// Reads a file. The answer is [`Answer::Bytes`].
     ReadFile(Str),
@@ -251,7 +266,7 @@ pub enum Request {
         /// As for [`Request::WriteFile`].
         time: f64,
     },
-    /// Makes a folder, moves or copies. The answer is [`Answer::Done`]. Nothing is overwritten.
+    /// Makes a folder, moves or copies. The answer is [`Answer::Done`]. Nothing is overwritten, but with [`Alteration::Replace`].
     AlterFiles {
         /// Which of these.
         how: Alteration,
@@ -354,6 +369,8 @@ pub enum Request {
 pub enum Answer {
     /// For [`Request::Http`], also for statuses that say that it failed.
     Http(Result<HttpResponse, HttpFailure>),
+    /// For [`Request::HttpPart`].
+    HttpPart(Result<Vec<u8>, HttpFailure>),
     /// The content of a file.
     Bytes(Result<Vec<u8>, FileFailure>),
     /// Nothing but whether it worked.
@@ -391,6 +408,8 @@ pub enum Alteration {
     Move,
     /// Gives it a second one, with everything that is in it.
     Copy,
+    /// Gives a file another path in one step, also when another file has it.
+    Replace,
 }
 
 /// Who shows a message at its time, in the order of the cases of the library's `Scheduled`.

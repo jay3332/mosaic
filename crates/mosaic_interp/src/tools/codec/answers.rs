@@ -268,6 +268,10 @@ fn answer(answer: &Answer) -> Json {
             };
             one("http", result(done, response, http_failure))
         }
+        Answer::HttpPart(done) => {
+            let bytes = |bytes: &Vec<u8>| hex(bytes).into();
+            one("http part", result(done, bytes, http_failure))
+        }
         Answer::Bytes(done) => {
             let bytes = |bytes: &Vec<u8>| hex(bytes).into();
             one("bytes", result(done, bytes, file_failure))
@@ -333,6 +337,10 @@ fn read_answer(json: &Json) -> Option<Answer> {
                 })
             };
             Answer::Http(read_result(value, response, read_http_failure)?)
+        }
+        "http part" => {
+            let bytes = |json: &Json| from_hex(json.as_str()?);
+            Answer::HttpPart(read_result(value, bytes, read_http_failure)?)
         }
         "bytes" => {
             let bytes = |json: &Json| from_hex(json.as_str()?);
