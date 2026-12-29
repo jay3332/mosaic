@@ -12,7 +12,7 @@ use super::Look;
 use crate::hash::Set;
 
 /// Events that come with moving or by themselves, so that a handler for them is no other way to do something.
-const NO_WAY: [EventId; 11] = [
+const NO_WAY: [EventId; 12] = [
     EventId::Drag,
     EventId::PointerMove,
     EventId::PointerCancel,
@@ -24,6 +24,8 @@ const NO_WAY: [EventId; 11] = [
     EventId::Pull,
     EventId::Focus,
     EventId::Blur,
+    // It only offers a key to the commands, whose functions are found where they are made.
+    EventId::Shortcut,
 ];
 
 /// Fields of a `Drag` that are also right for a press that doesn't move, as on a slider: it goes to where the press is.
@@ -36,6 +38,7 @@ impl Look<'_> {
         let program = self.program;
         let mut all = Handlers {
             is_drawing: false,
+            is_in_views: true,
             program,
             drags: Vec::new(),
             others: Vec::new(),
@@ -44,6 +47,7 @@ impl Look<'_> {
         if all.drags.is_empty() {
             return;
         }
+        all.is_in_views = false;
         for func in &program.funcs {
             if func.owner.is_some_and(|(comp, _)| comp == self.of) {
                 read::walk_func(&mut all, func);
@@ -80,6 +84,8 @@ struct Handlers<'p> {
     program: &'p Program,
     /// What is looked at is something to draw on: a line can't be drawn without moving.
     is_drawing: bool,
+    /// Functions that are made here belong to a command, or to somebody else who runs them.
+    is_in_views: bool,
     drags: Vec<Handler>,
     others: Vec<FuncId>,
 }
@@ -127,6 +133,15 @@ impl Visitor for Handlers<'_> {
         let outer = std::mem::replace(&mut self.is_drawing, is_drawing);
         read::walk_comp_use(self, usage);
         self.is_drawing = outer;
+    }
+
+    fn expr(&mut self, e: &Expr) {
+        if let ExprKind::Closure(func, _) = e.kind
+            && self.is_in_views
+        {
+            self.others.push(func);
+        }
+        read::walk_expr(self, e);
     }
 
     fn handler(&mut self, handler: &Handler) {
