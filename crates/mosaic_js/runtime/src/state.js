@@ -33,7 +33,7 @@ export const lookForStates = () => {
   for (const o of asking._all) {
     const el = rootNodeOf(o), is = o._is, isIn = target => !!el && chain(target).includes(el);
     const next = {
-      _hovered: isIn(asking._over) || !!el?.hasAttribute('data-over'),
+      _hovered: isIn(asking._over),
       // Once a view has claimed a press, only that view is pressed.
       _pressed: [...asking._down.values()].some(isIn) && !el.parentNode.closest?.('[data-held]') && !el.querySelector('[data-held]'),
       _focused: isIn(asking._focus),

@@ -706,18 +706,37 @@ impl Eval<'_> {
                         items = kept;
                         Value::Unit
                     }
-                    "move" => {
-                        let Some(from) =
-                            position(arg(&args, 0, "from").expect("from"), items.len())
-                        else {
+                    "place" => {
+                        let item = first(&args).clone();
+                        let by = arg(&args, 2, "by").expect("by").clone();
+                        let own = self.apply(&by, vec![item.clone()])?;
+                        let next = match arg(&args, 1, "before").expect("before") {
+                            Value::Some(next) => Some(self.apply(&by, vec![(**next).clone()])?),
+                            _ => None,
+                        };
+                        let (mut at, mut rest) = (None, Vec::new());
+                        for x in &items {
+                            let key = self.apply(&by, vec![x.clone()])?;
+                            if at.is_none() && next.as_ref().is_some_and(|next| next.same_key(&key))
+                            {
+                                at = Some(rest.len());
+                            }
+                            if !key.same_key(&own) {
+                                rest.push(x.clone());
+                            }
+                        }
+                        rest.insert(at.unwrap_or(rest.len()), item);
+                        items = rest;
+                        Value::Unit
+                    }
+                    "swap" => {
+                        let at = |n: usize, name: &'static str| {
+                            position(arg(&args, n, name).expect(name), items.len())
+                        };
+                        let (Some(i), Some(j)) = (at(0, "i"), at(1, "j")) else {
                             return stop("list.index");
                         };
-                        let item = items.remove(from);
-                        let Some(to) = position(arg(&args, 1, "to").expect("to"), items.len() + 1)
-                        else {
-                            return stop("list.index");
-                        };
-                        items.insert(to, item);
+                        items.swap(i, j);
                         Value::Unit
                     }
                     _ => panic!("List.{name}"),

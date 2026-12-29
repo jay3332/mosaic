@@ -75,6 +75,8 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("activate", "click"),
     same("dblclick", "double_click"),
     same("double_tap", "double_click"),
+    same("right_click", "context_menu"),
+    same("secondary_click", "context_menu"),
     same("fill", "type"),
     same("input", "type"),
     same("type_text", "type"),

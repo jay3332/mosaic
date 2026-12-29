@@ -173,7 +173,7 @@ impl Scene {
             };
             let (first, last) = geometry.visible(node, inner, &pixel);
             let children = &node.children.as_slice()[first as usize..last as usize];
-            inside.extend(children.iter().filter(|&&c| !self.nodes[c].is_layer()));
+            inside.extend(children.iter().filter(|&&c| !self.nodes[c].is_apart()));
             if node.has(Flags::HAS_Z) {
                 self.nodes.sort_by_z(&mut inside);
             }
@@ -306,7 +306,7 @@ impl Scene {
     }
 
     /// The child of a view that another view is or is in.
-    pub(super) fn child_around(&self, view: u32, inside: NodeId) -> Option<u32> {
+    pub(crate) fn child_around(&self, view: u32, inside: NodeId) -> Option<u32> {
         let ix = self.there(inside)?;
         self.around(ix).find(|&at| self.nodes[at].parent == view)
     }

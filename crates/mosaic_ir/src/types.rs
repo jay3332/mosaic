@@ -250,6 +250,13 @@ impl TypeTable {
     pub fn get(&self, id: TyId) -> &Ty {
         &self.list[id]
     }
+    /// The type inside of an optional, or the type itself.
+    pub fn without_optional(&self, id: TyId) -> TyId {
+        match self.get(id) {
+            Ty::Optional(inner) => *inner,
+            _ => id,
+        }
+    }
     /// Number of types.
     pub fn len(&self) -> usize {
         self.list.len()

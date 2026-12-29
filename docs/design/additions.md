@@ -18,7 +18,7 @@ Each part was designed, then judged by somebody who wrote programs with it on pa
 | [9](#9-scrolling-to-a-place) | `Scroll(position: …)`, and scrolls that hold on to what is in sight | the first is built, the second isn't | 2 | large |
 | [10](#10-storage-keeps-values) | `storage` keeps values, not only text | built, as `load` and `save` | 2 | small |
 | [11](#11-contexts-without-a-default) | `context today: Date`, `context.missing`, `service.missing`, `provide.outer` | built | 2 | medium |
-| [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | not built | 3 | large |
+| [12](#12-carrying-views) | Carrying views to another place: `carry`, `on drop(task: Task, before: Task?)` | built for the checker and the interpreter, also with keys, `Grip` and lazy columns; not yet for JavaScript, C and the terminal | 3 | large |
 | [13](#13-fields-for-numbers-and-times) | A `NumberField` that one can type in, and `TimeField` | built | 3 | small |
 | [14](#14-is-anybody-looking-and-keys-that-are-let-go) | `window.visible`, `window.active`, `on key_up` | built | 3 | medium |
 | [15](#15-sound) | `asset` for sounds, `sounds`, `player`, `PlayerBar` | not built | 4 | large |
@@ -672,7 +672,7 @@ In this order, each after two real programs have used what comes before it.
 
 ## 17 What five translated programs asked for
 
-*Missing* of the small additions: `focus.back()` (43), and in tests `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40). `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. Lambdas that take a tuple apart (32), `{ … }` for any `View` (68), tokens of libraries (27), the two corners of `Anchor` (50), `Motions` (28) and `watch` of a part of a struct (60) are built.
+*Missing* of the small additions: `focus.back()` (43). `rounded(to:)` of a `float` counts decimals (44). Of the designs: 1 to 3. Lambdas that take a tuple apart (32), `{ … }` for any `View` (68), tokens of libraries (27), the two corners of `Anchor` (50), `click(at:)`, `context_menu(at:)` and `press_text` in tests (40), `Motions` (28) and `watch` of a part of a struct (60) are built.
 
 Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`local/ports.md`](../work/local/ports.md), entries 1 to 71 with the smallest example of each). What is a plain mistake is on the board. These are the decisions about the language. A number in brackets is the entry there.
 
@@ -699,7 +699,7 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 - `focus.back()`: to where the focus was before this component took it (43).
 - `clock.until(moment)`, for a beat that doesn't come later each time (42).
 - `x.rounded(to: 5)`, and a `float32` prints its own shortest text (44). `int.parse(text, base: 16)` and `n.text(base: 16)` (54). `float.parse` reads `5.` and `.5`, because people type them (53). `text.has("//", at: i)` (46). `list.insert_all(items, at:)` and `list.remove(from:, to:)` (55). `FileError.message` (47). `ease(…)` and `curve(…)` with a `delay` that can be left out (51). The two missing corners of `Anchor` (50).
-- Tests: `click(at:)`, `context_menu(at:)` and `press("t", alt: true)` (40).
+- Tests: `click(at:)`, `context_menu(at:)` and `press_text("t", Modifiers(alt: true))` (40).
 
 **To be designed**, in this order:
 

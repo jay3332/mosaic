@@ -299,14 +299,28 @@ impl<'c, 'p> Views<'c, 'p> {
         let mut fx = ANYTHING;
         for (val, arg) in fun.operands(&wants).into_iter().zip(args) {
             fx = fx.and(val.fx);
-            let Ty::Struct(id, _) = self.cx.program.types.get(self.cx.layouts.base(arg.ty)) else {
-                texts.push(val.text);
-                continue;
+            let type_of = |ty| self.cx.program.types.get(self.cx.layouts.base(ty));
+            let given = type_of(arg.ty);
+            let (id, is_optional) = match given {
+                Ty::Struct(id, _) => (*id, false),
+                Ty::Optional(of) if let Ty::Struct(id, _) = type_of(*of) => (*id, true),
+                _ => {
+                    texts.push(val.text);
+                    continue;
+                }
             };
-            // The library gets the parts: of a `Point`, or of `Modifiers`.
+            // The library gets the parts: of a `Point`, or of `Modifiers`. For an optional one, it first gets whether there is one.
             let val = fun.spill(val, arg.ty);
-            let count = self.cx.program.structs[*id].fields.len() as u32;
-            texts.extend((0..count).map(|i| val.member(self.cx.layouts.field_name(*id, i))));
+            let mut value = String::new();
+            if is_optional {
+                texts.push(val.member("has"));
+                value.push_str("value.");
+            }
+            let count = self.cx.program.structs[id].fields.len() as u32;
+            texts.extend(
+                (0..count)
+                    .map(|i| val.member(&format!("{value}{}", self.cx.layouts.field_name(id, i)))),
+            );
         }
         if fun.is_dead {
             return Some(Val::constant("0", Own::Plain));
@@ -319,7 +333,9 @@ impl<'c, 'p> Views<'c, 'p> {
         texts.push(self.cx.at(e.span));
         let call = format!("{start}_{name}({})", texts.join(", "));
         Some(match name {
-            "find_all" | "spoken" => fun.called(format!("({c_type}){call}"), e.ty, fx),
+            "announced" | "find_all" | "spoken" => {
+                fun.called(format!("({c_type}){call}"), e.ty, fx)
+            }
             "bounds" => {
                 let (temp, _) = fun.temp();
                 fun.stmt(&format!("const mos_bounds {temp} = {call}"), fx);

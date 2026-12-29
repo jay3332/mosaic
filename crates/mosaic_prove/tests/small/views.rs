@@ -421,7 +421,7 @@ impl Small {
                 for (i, param) in handler.params.iter().enumerate() {
                     // Of the scene's events only those that give a string are used with a name.
                     let ty = known.as_ref().map_or(T::STR, |params| params[i].1);
-                    env.local(param.name, ty, false);
+                    env.local(param.name.name, ty, false);
                 }
                 let body = self.block(&handler.body, None, &mut env, true);
                 let func = self.b.func("on", &[], T::VOID, |_| body);

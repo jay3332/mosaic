@@ -506,7 +506,7 @@ impl<'p> Plan<'p> {
                 of.node.kind,
                 (&of.style, &of.layer.slots),
                 Some(of.comp),
-                of.element.meaning(of.node, &of.layer),
+                of.element.meaning(of.node),
                 &name,
             );
             self.nodes[id].view = view;
@@ -649,7 +649,7 @@ impl<'p> Plan<'p> {
                     *view,
                     (style, &layer.slots),
                     Some(of.comp),
-                    plan.element.meaning(plan.node, &plan.layer),
+                    plan.element.meaning(plan.node),
                     self.program.comps[comp].name.as_str(),
                 );
             }

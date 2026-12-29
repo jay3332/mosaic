@@ -139,7 +139,6 @@ impl<'p> Views<'p> {
         Meaning {
             disabled_around: true,
             has_theme: self.made.nights.contains(&number(node)),
-            takes_drops: takes_drops(node),
             focus_inside: node
                 .children
                 .iter()
@@ -229,11 +228,6 @@ fn root_node<'p>(program: &'p Program, usage: &CompUse) -> &'p Node {
         View::Comp(usage) => root_node(program, usage),
         _ => unreachable!("only nodes and calls are made"),
     }
-}
-
-/// Something can be dropped on some of the views.
-pub fn takes_drops(node: &Node) -> bool {
-    number(node).is_multiple_of(5)
 }
 
 fn has_attr(node: &Node, prop: PropId) -> bool {

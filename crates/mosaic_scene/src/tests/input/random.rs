@@ -10,7 +10,7 @@ use mosaic_paint::Pixmap;
 
 use super::super::{Call, Spec, World, px, view};
 use super::POINTER;
-use crate::node::bit;
+use crate::node::{LIFTED, bit};
 use crate::test_util::Random;
 use crate::{
     Button, DragPhase, EventData, Input, Key, Modifiers, NamedKey, NodeId, Point, PointerAction,
@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// How many times to try something, more if `MOSAIC_THOROUGH` says so.
-fn count(normal: u32) -> u32 {
+pub(super) fn count(normal: u32) -> u32 {
     let times = std::env::var("MOSAIC_THOROUGH").ok();
     normal * times.and_then(|v| v.parse().ok()).unwrap_or(1)
 }
@@ -290,6 +290,13 @@ fn make(scene: &mut Scene, r: &mut Random, depth: u32, disabling: bool) -> NodeI
             spec = spec.on(EventId::Blur);
         }
     }
+    match r.below(12) {
+        0 => spec = spec.carry(1),
+        1 => spec = spec.takes(1, 0),
+        2 => spec = spec.takes(1, 1),
+        3 => spec = spec.p(PropId::Grip, Value::Bool(true)),
+        _ => {}
+    }
     let node = spec.build(scene);
     for slot in 0..SLOTS.len() {
         let value = value(r, slot, disabling);
@@ -350,6 +357,11 @@ fn change(scene: &mut Scene, r: &mut Random, disabling: bool, claims: &mut Vec<C
             let to = Point::new(0.0, r.below(100) as f32);
             scene.scroll_to(node, to);
             format!("scroll {node:?} to {to:?}")
+        }
+        11 if node != root => {
+            let number = r.below(2) as i32;
+            scene.set_carry(node, number);
+            format!("{node:?} carries {number}")
         }
         _ => String::new(),
     }
@@ -649,8 +661,10 @@ fn check_state(world: &World, log: &[String], seed: u64) {
         Interaction::Pressed,
         Interaction::Focused,
         Interaction::FocusVisible,
+        Interaction::Carried,
+        Interaction::Targeted,
     ];
-    let mask = mask.into_iter().fold(0, |mask, what| mask | bit(what));
+    let mask = mask.into_iter().fold(LIFTED, |mask, what| mask | bit(what));
     for ix in scene.nodes.alive() {
         let (is, should) = (scene.nodes[ix].state & mask, scene.expected_state(ix));
         if is != should {
@@ -663,9 +677,8 @@ fn check_state(world: &World, log: &[String], seed: u64) {
         .filter(|&node| scene.is(node, Interaction::Hovered))
         .collect();
     if let Some(fresh) = scene.fresh_hover() {
-        // Something dragged over the window can add one more.
         let missing = fresh.iter().find(|node| !hovered.contains(node));
-        if missing.is_some() || hovered.len() > fresh.len() + 1 {
+        if missing.is_some() || hovered.len() > fresh.len() {
             fail(format!("hovered are {hovered:?} instead of {fresh:?}"));
         }
     }

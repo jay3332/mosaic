@@ -55,6 +55,7 @@ impl Scene {
         host: &mut dyn Host,
     ) -> bool {
         self.input.pointer = position;
+        self.look_elsewhere();
         if self.input.hover.at.is_some_and(|at| at != position) {
             self.input.hover.at = Some(position);
             self.update_hover(time);

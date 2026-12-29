@@ -125,6 +125,7 @@ pub(super) fn input(input: &Input) -> Json {
                 AssistAction::Decrement => ("decrement", None),
                 AssistAction::SetText(text) => ("set_text", Some(text.to_string())),
                 AssistAction::ScrollIntoView => ("scroll_into_view", None),
+                AssistAction::Move => ("move", None),
             };
             list([
                 "assist".into(),
@@ -223,6 +224,7 @@ pub(super) fn read_input(json: &Json) -> Option<Input> {
                 "decrement" => AssistAction::Decrement,
                 "set_text" => AssistAction::SetText(text(typed)?),
                 "scroll_into_view" => AssistAction::ScrollIntoView,
+                "move" => AssistAction::Move,
                 _ => return None,
             },
         },

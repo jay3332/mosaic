@@ -245,7 +245,7 @@ pub fn parts<'a>(node: Node<'a>, v: Visitor<'_, 'a>) {
         },
         Node::Handler(handler) => {
             v(Node::Ident(&handler.event));
-            idents(&handler.params, v);
+            params(&handler.params, v);
             if let Some(guard) = &handler.guard {
                 condition(&guard.cond, v);
             }

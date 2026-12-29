@@ -4,7 +4,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
     CompId, Const, Expr, ExprKind, FuncBody, FuncId, LocalId, Stmt, StmtKind, TyId, TypeTable,
 };
-use mosaic_syntax::ast::{self, Ident};
+use mosaic_syntax::ast;
 
 use super::super::instance::Waits;
 use super::super::{Body, Brings, Ret, VarKind};
@@ -17,10 +17,12 @@ use crate::text::has_word;
 /// The handlers that one event has in a call or a phase.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Handling<'s, 'a> {
-    /// Those with a condition, which only `key` can have, in the order in which they are asked.
+    /// Those with a condition, which only `key` and `drop` can have, in the order in which they are asked.
     pub guarded: &'s [&'a ast::Handler],
     /// The one without.
     pub last: Option<&'a ast::Handler>,
+    /// The last parameter of the event says that somebody only asks whether a condition holds.
+    pub is_asked: bool,
 }
 
 impl<'a> Body<'_, 'a> {
@@ -34,8 +36,11 @@ impl<'a> Body<'_, 'a> {
         types: &[TyId],
         is_key: bool,
         bound: Option<&Bound<'a>>,
-        Handling { guarded, last: ast }: Handling<'_, 'a>,
+        handling: Handling<'_, 'a>,
     ) -> FuncId {
+        let Handling {
+            guarded, last: ast, ..
+        } = handling;
         let (comp, block) = self.here();
         let name = event.sig.name;
         let first = guarded.first().copied().or(ast);
@@ -45,7 +50,7 @@ impl<'a> Body<'_, 'a> {
         );
         let waits = ast.map(|h| Waits::of(&h.body)).unwrap_or_default();
         let can_wait = waits.waits || waits.spawns;
-        let gives = is_key && (!can_wait || waits.returns || !guarded.is_empty());
+        let gives = !guarded.is_empty() || is_key && (!can_wait || waits.returns);
         let id = self.new_handler(comp, name, span);
         let ret = if gives {
             TypeTable::BOOL
@@ -74,7 +79,7 @@ impl<'a> Body<'_, 'a> {
         let code = self.apart(|b| {
             b.scoped(|b| {
                 if !guarded.is_empty() {
-                    return b.first_that_uses(event, types, guarded, ast, span);
+                    return b.first_that_uses(event, types, handling, span);
                 }
                 b.handler_params(event, types, ast);
                 let mut stmts = Vec::new();
@@ -116,11 +121,11 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn handler_params(&mut self, event: &EventSig, types: &[TyId], ast: Option<&'a ast::Handler>) {
-        let written: &[Ident] = ast.map_or(&[], |h| &h.params);
+        let written = ast.map_or(&[][..], |h| &h.params);
         for (i, ty) in types.iter().enumerate() {
-            match written.get(i) {
+            match written.get(i).map(|param| param.name) {
                 Some(name) if name.name != sym().underscore => {
-                    let (var, _) = self.declare(*name, *ty, VarKind::LambdaParam);
+                    let (var, _) = self.declare(name, *ty, VarKind::LambdaParam);
                     self.vars[var].used |= written.len() > types.len();
                 }
                 Some(name) => {
@@ -142,11 +147,11 @@ impl<'a> Body<'_, 'a> {
         types: &[TyId],
         ast: Option<&'a ast::Handler>,
     ) {
-        let written: &[Ident] = ast.map_or(&[], |h| &h.params);
+        let written = ast.map_or(&[][..], |h| &h.params);
         let Some(extra) = written.get(types.len()..).filter(|e| !e.is_empty()) else {
             return;
         };
-        let (first, last) = (extra[0].span, extra[extra.len() - 1].span);
+        let (first, last) = (extra[0].name.span, extra[extra.len() - 1].name.span);
         let name = event.sig.name;
         let brings = match &event.sig.params[..] {
             [] => format!("`{name}` brings nothing"),
@@ -159,16 +164,15 @@ impl<'a> Body<'_, 'a> {
         let mut diagnostic = Diagnostic::error("event.parameters", first.to(last), brings);
         // Those that the handler uses are the ones that it means.
         let body = ast.map_or("", |h| self.c.text(h.body.span));
-        let used = written.iter().filter(|n| has_word(body, n.name.as_str()));
-        let mut kept: Vec<&str> = used.map(|n| n.name.as_str()).collect();
+        let names = written.iter().map(|param| param.name.name.as_str());
+        let mut kept: Vec<&str> = (names.clone())
+            .filter(|name| has_word(body, name))
+            .collect();
         if kept.len() <= types.len() {
             if kept.is_empty() {
-                kept = written[..types.len()]
-                    .iter()
-                    .map(|n| n.name.as_str())
-                    .collect();
+                kept = names.take(types.len()).collect();
             }
-            let all = written[0].span.to(last);
+            let all = written[0].name.span.to(last);
             let place = match kept.len() {
                 0 => self.parens_around(all, all),
                 _ => Some(all),
@@ -179,11 +183,11 @@ impl<'a> Body<'_, 'a> {
             }
         }
         self.report(diagnostic);
-        for name in extra {
+        for name in extra.iter().map(|param| param.name) {
             if name.name == sym().underscore {
                 continue;
             }
-            let (var, _) = self.declare(*name, TypeTable::ERROR, VarKind::LambdaParam);
+            let (var, _) = self.declare(name, TypeTable::ERROR, VarKind::LambdaParam);
             self.vars[var].used = true;
         }
     }
@@ -290,7 +294,7 @@ pub(super) fn brings(event: &EventSig, types: &[TyId], ast: Option<&ast::Handler
     let is_named = !written.is_empty();
     Brings {
         names: if is_named {
-            written.iter().map(|name| name.name).collect()
+            written.iter().map(|param| param.name.name).collect()
         } else {
             event.sig.params.iter().map(|param| param.name).collect()
         },
