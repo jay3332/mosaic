@@ -544,6 +544,8 @@ impl Reach<'_> {
             FuncBody::Intrinsic(name) => {
                 self.is_free &= mosaic_ir::intrinsics::info(name.as_str()).pure
                     || name.as_str() == "print"
+                    // Which kernel it is stands in the first argument, and that is looked at too.
+                    || name.as_str() == "kernel.over"
                     || name.as_str() == pieces::DO
                     || name.as_str().starts_with(pieces::MAY);
                 let is_small = |ty: TyId| {
