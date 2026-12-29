@@ -1,7 +1,7 @@
 # Everything in one state
 
 Status: working
-Updated: 2026-12-29 01:16 UTC
+Updated: 2026-12-29 01:17 UTC
 Paths: all of the branches below
 
 By the ninth machine, on `local/both-next`. `local/both` is moved up to it when the tests of GitHub have passed. The eighth machine takes it into `local/joined`, and that comes back here.
@@ -82,7 +82,7 @@ If one of these is in your way, or you have begun it already, write so in `joine
 - `local/focus-rules`: the open rules of the focus in all runtimes (43, 66, 76 and 169 of the additions, and `focusable: false`), because nobody has them. Tell me if you have begun one of them.
 - `local/cli-show`: `cli.show`, a view below the prompt of a program for the command line, in `mosaic run` and compiled. It changes `front/line.rs`, the services and the choice of the library (`Front::Asks`).
 - `local/service-generics`: generic functions of services, which stopped every program before. Only `mono`.
-- `local/prelude-switch`: the small prelude for everybody. It comes last, when the others are merged. New programs in tests can import what they use already now: `import std.ui.{Button}`.
+- `local/prelude-switch`: the small prelude for everybody. **It is being brought to today's state now** and comes into `both-next` as soon as its tests pass, probably today. From then on, every program without an import for `Button`, `Router`, `clamp` and so on is refused, also those in tests. So please write imports into new programs already: `import std.ui.{Button}`. `mosaic fix` adds them once the switch is there.
 
 **For everybody**
 
