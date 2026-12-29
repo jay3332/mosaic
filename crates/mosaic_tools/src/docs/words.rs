@@ -39,7 +39,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("Codable", "serializable serialize deserialize save"),
     ("Code", "monospace pre snippet"),
-    ("ColorField", "colorpicker color picker input swatch palette"),
+    (
+        "ColorField",
+        "colorpicker color picker input swatch palette",
+    ),
     (
         "Column",
         "vertical vstack stack flex div below lazyvstack lazycolumn listview listviewbuilder",
