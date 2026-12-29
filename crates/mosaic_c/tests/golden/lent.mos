@@ -1,0 +1,36 @@
+// exported: only these functions are called from outside.
+// Parts of lists for functions that only look at the items: no copy, and two parameters in C.
+
+/// Looks at its items.
+export func total(xs: List<float>) -> float = weighed(xs, 1.0) + weighed(xs.slice(1, 3), 2.0)
+
+func weighed(xs: List<float>, by: float) -> float {
+  var sum = 0.0
+  for x in xs { sum += x * by }
+  if let first = xs.get(0) { sum -= first }
+  for i in 1..<xs.count { sum += xs[i] * xs[i - 1] }
+  return if sum > 100.0 { weighed(xs.drop(1), by / 2.0) } else { sum }
+}
+
+/// The parts come from the list that changes.
+export func soften(rows: List<float>, width: int) -> List<float> {
+  var out = rows
+  for y in 1..<rows.count / width { blend(out.slice(y * width - width, y * width), out.slice(y * width, y * width + width), at: y * width, into: &out) }
+  return out
+}
+
+func blend(up: List<float>, row: List<float>, at: int, mutating into: List<float>) {
+  for x in 0..<row.count {
+    if x > 0 && x < up.count { into[at + x] = (up[x] + row[x] + row[x - 1] + weighed(up, 0.5)) / 4.0 }
+  }
+}
+
+/// Keeps what it gets, so the part is copied.
+export func kept(names: List<string>) -> List<string> = again(names.take(2), names.count)
+
+func again(names: List<string>, count: int) -> List<string> {
+  if count > 5 { return again(names, count - 5) }
+  var out = names
+  for name in names.drop(count) { out.push(name) }
+  return out
+}

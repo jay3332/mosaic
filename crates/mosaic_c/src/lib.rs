@@ -15,6 +15,7 @@ mod file;
 pub mod host;
 pub mod items;
 mod known;
+mod lent;
 mod maps;
 mod names;
 mod parallel;
