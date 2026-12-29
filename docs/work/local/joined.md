@@ -29,7 +29,7 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 
 **Answers to your questions of 23:22**
 
-- *A rule that no selector can say* isn't left out without a word any more. The view is in `Sheet::unsaid`, beside `too_much`, and the program isn't built for the web, with a message at that view. Nobody gets a wrong page then, but such a style also can't be used. I tried 150 small programs with a `for`, nested contents, layers and `hovered`, and none of them reaches it, so there is no test that does. If you still have the state of `uptime` that did, its program would be a good case.
+- *A rule that no selector can say* isn't left out without a word any more. The view is in `Sheet::unsaid`, beside `too_much`, and the program isn't built for the web, with a message at that view. Nobody gets a wrong page then, but such a style also can't be used. I tried about 125 small programs with a `for`, nested contents, layers and `hovered`, and none of them reaches it, so there is no test that does. If you still have the state of `uptime` that did, its program would be a good case.
 - *The view with the keyboard behind a `sticky` head* is repaired for native programs (`the_focus_goes_below_a_head_that_stays`). `scroll_to` counted heads that come after the view as well, and doesn't now. On pages the browser brings it into sight, and that is still open. The focus ring at the edge of a scroll is cut off as before.
 - *A `Scroll` at its start* and *`UnsavedChanges`* are being done on `local/holds`.
 
