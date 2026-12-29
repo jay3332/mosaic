@@ -1,7 +1,7 @@
 # More ways to look for holes in what the checker knows
 
 Status: working
-Updated: 2026-12-29 02:25 UTC
+Updated: 2026-12-29 02:47 UTC
 Paths: crates/mosaic_fuzz (`src/facts`, `tests/facts`), crates/mosaic_interp/src/runtime/remove.rs
 
 By the ninth machine, on `local/more-facts`, on top of the two repairs of 2026-12-28 (`800b9876f` and `665403e73`).
@@ -17,7 +17,7 @@ The programs of `mosaic-fuzz run facts` try these now. None of the six was there
 5. **Lists of structs with functions**, and generic functions over `List<T>` that look at `count`, also with a call in between.
 6. **`px`, `Duration`, `float32`, `uint8`, `int64`, and the length of a text**, also with values that are no numbers.
 
-**How a finding is judged** had a hole of its own: when the code of `exit` stopped because a value broke its type, the interpreter went on with the value from before, so nobody heard of it. Now it stops there (`layer_exits` in `remove.rs`). Without that, no hole about `exit` could be found.
+**How a finding is judged** had a hole of its own: when the code of `exit` stopped because a value broke its type, the interpreter went on with the value from before, so nobody heard of it. Now it stops there (`layer_exits` in `remove.rs`). Tried by hand: without that, programs whose `exit` gets a wrong value pass.
 
 **Before the repairs** (`cc1f7fbd8`), 10,000 programs find these holes. The number is that of the first program:
 
@@ -34,7 +34,7 @@ A thousand programs take 19.2 seconds here, and took 17.6 before this work. With
 
 ## Still open
 
-- **Right programs that are refused since `665403e73`.** Both were accepted before it, and pass their tests with the command from before. They are in `tests/facts/refused.txt`:
+- **Right programs that are refused since the repairs.** Both pass their tests with a command from before the two. By reading, the reason is `is_later` in `Facts::same` of `665403e73`: in code that runs later, a parameter and what the views see of it no longer count as the same value. They are in `tests/facts/refused.txt`:
 
   ```mosaic
   func row(n: int, tell: (int) -> void) -> View = Column {
@@ -59,7 +59,7 @@ A thousand programs take 19.2 seconds here, and took 17.6 before this work. With
 ## How it was tested
 
 - Try 52425457435: all tests of `mosaic_fuzz` pass. In `mosaic_interp`, only `library` fails, with the same lines about `std/ui/lists.mos` as in run 52402864427, before this work. `clippy` stops at three places in `make/belong.rs`, `make/ui.rs` and `print/items.rs`, which this work doesn't touch, so it has said nothing about the new code.
-- The run for the newest code (`c2d3625cf`, which only counts refused values better) still waits for its turn.
+- Not compiled yet: `c2d3625cf`, the only code since that run. It changes how the table of `run facts` counts refused values. Its run (try.yml with `mosaic_fuzz`) waits in the queue.
 - The state after the repairs with the command of Tool 52426504601, the one before them with that of Tool 52427652985. That was the branch `local/more-facts-before`, which is deleted.
 - `tests/facts/handed.mos` has right programs with all of this, which must stay accepted.
 
