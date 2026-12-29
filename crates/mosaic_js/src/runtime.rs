@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING BACK TITLE STATE LATE RELEASE CARRY DEV
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING BACK TITLE STATE CUT LATE RELEASE CARRY DEV
 }
 
 /// Parts that follow from others.
@@ -197,6 +197,8 @@ pub struct Runtime {
     vars: HashMap<&'static str, Var>,
     /// Besides those that follow from the functions that are used.
     pub parts: Parts,
+    /// For tests: works do every loop in pieces that can be cut.
+    pub(crate) cuts_all: bool,
 }
 
 impl Runtime {
@@ -214,6 +216,11 @@ impl Runtime {
             .vars
             .entry(name)
             .or_insert_with(|| vars.add(Symbol::new(name)))
+    }
+
+    /// The variable of a function that the program asks for.
+    pub(crate) fn known(&self, name: &str) -> Option<Var> {
+        self.vars.get(name).copied()
     }
 
     /// Whether the program asks for one of these parts and functions.
@@ -285,6 +292,8 @@ impl Runtime {
                 item.value = Expr::Num(f64::from(flags));
             } else if script.vars.name(item.var).as_str() == "WORKS_AT" {
                 item.value = crate::code::apart::address();
+            } else if self.cuts_all && script.vars.name(item.var).as_str() == "CUT_ALL" {
+                item.value = Expr::Bool(true);
             } else {
                 scope::resolve(&mut item.value, &top, &script.vars);
             }

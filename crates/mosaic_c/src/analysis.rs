@@ -189,6 +189,7 @@ impl Analysis {
         layouts: &Layouts,
         services: &Services,
         exports: &[FuncId],
+        is_develop: bool,
     ) -> Self {
         let scan = |body: Option<&Expr>| {
             let mut scan = Scan {
@@ -272,7 +273,17 @@ impl Analysis {
             .map(|sites| sites.relies || sites.globals.iter().any(|g| globals[*g].relies))
             .collect();
         let relies = spread(program, relies, &edges);
-        let params = params(program, calls, layouts, &values, &called);
+        let parts = if is_develop {
+            // Files are made one by one there, and a change in one could change how a function in another one is called.
+            Vec::new()
+        } else {
+            crate::lent::parts(program, layouts, |func| {
+                values.contains_key(&func)
+                    || exports.contains(&func)
+                    || program.refined.iter().any(|r| r.condition == func)
+            })
+        };
+        let params = params(program, calls, layouts, &values, &called, &parts);
         let asks = |sites: Sites| Asks {
             funcs: (sites.calls.iter())
                 .chain(sites.values.iter().map(|(f, _)| f))
@@ -537,12 +548,16 @@ fn params(
     layouts: &Layouts,
     values: &HashMap<FuncId, TyId>,
     called: &IndexVec<FuncId, bool>,
+    parts: &[(FuncId, u32)],
 ) -> IndexVec<FuncId, Vec<Param>> {
     let mut params: IndexVec<FuncId, Vec<Param>> = program
         .funcs
         .iter()
         .map(|f| vec![Param::Lent; f.params as usize])
         .collect();
+    for (func, p) in parts {
+        params[*func][*p as usize] = Param::Part;
+    }
     let mut open = Vec::new();
     for (id, f) in program.funcs.iter_enumerated() {
         let is_lambda = values.contains_key(&id) && (!called[id] || f.captures > 0);
@@ -552,7 +567,11 @@ fn params(
             let local = &f.locals[mosaic_ir::LocalId(f.captures + p as u32)];
             if p == 0 && f.inout_self {
                 *how = Param::Changed;
-            } else if is_written && !is_lambda && layouts.get(local.ty).counted {
+            } else if is_written
+                && !is_lambda
+                && *how == Param::Lent
+                && layouts.get(local.ty).counted
+            {
                 if f.is_async {
                     *how = Param::Given;
                 } else {
@@ -624,7 +643,15 @@ impl Owners<'_, '_> {
                 FuncBody::Intrinsic(name) => {
                     takes_over(&intrinsics::normalized(name.as_str()), i + first)
                 }
-                _ => self.params[func].get(i + first) == Some(&Param::Given),
+                _ => match self.params[func].get(i + first) {
+                    // The list that a part comes from stays where it is.
+                    Some(Param::Part) => {
+                        let all = crate::lent::cut(self.program, arg);
+                        self.all(all.unwrap_or_else(|| vec![arg]), false);
+                        continue;
+                    }
+                    how => how == Some(&Param::Given),
+                },
             };
             self.go(arg, own);
         }

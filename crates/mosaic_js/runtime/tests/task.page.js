@@ -95,7 +95,8 @@ test('what a removed owner starts runs up to its first wait, and calls that are 
 test('the first of several cancels the others, newest first, in the step in which it ends', () => {
   const time = testClock(), o = root();
   const part = (name, ms) => () => function* () { log.push('+' + name); try { if (ms) yield* sleep(ms); return name } finally { log.push('-' + name) } }();
-  const said = (...works) => function* () { log.push('is ' + (yield* m.firstOf(o, works))) }();
+  // Not in one expression: `taken` makes a new list meanwhile.
+  const said = (...works) => function* () { const found = yield* m.firstOf(o, works); log.push('is ' + found) }();
   turn(() => start(o, said(part('a', 5), part('b', 3), part('c', 3)))), same(taken(), ['+a', '+b', '+c']);
   time.advance(3), same(taken(), ['-b', '-c', '-a', 'is b']);
   turn(() => start(o, said(part('a', 5), part('b', 0), part('c', 3)))), same(taken(), ['+a', '+b', '-b', '-a', 'is b']);

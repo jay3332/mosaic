@@ -1,0 +1,183 @@
+//! Functions that only look at the items of a list get a part of one without a copy in native programs. Others keep the list or change it, also the
+//! one that the part comes from.
+
+struct Grid {
+  cells: List<float>
+  small: float[4]
+  names: List<string>
+}
+
+func total(xs: List<float>) -> float {
+  var sum = 0.0
+  for x in xs { sum += x }
+  for i in 0..<xs.count { if i % 2 == 0 { sum += xs[i] / 2.0 } else { sum -= xs[i] / 4.0 } }
+  if let first = xs.get(0) { sum += first * 100.0 }
+  return sum
+}
+
+// A part of a part, and a function that calls itself.
+func largest(xs: List<int>) -> int {
+  if xs.count == 0 { return -1 }
+  if xs.count == 1 { return xs[0] }
+  let middle = xs.count / 2
+  return max(largest(xs.slice(0, middle)), largest(xs.slice(middle)))
+}
+
+func position(xs: List<int>, of: int, from: int) -> int {
+  if xs.count == 0 { return -1 }
+  let middle = xs.count / 2
+  if xs[middle] == of { return from + middle }
+  if xs[middle] < of { return position(xs.drop(middle + 1), of, from + middle + 1) }
+  return position(xs.take(middle), of, from)
+}
+
+// Hands the whole and a part on.
+func both(xs: List<float>, name: string) -> string {
+  let start = xs.slice(0, 2)
+  let rest = xs.slice(2)
+  return "$name: ${total(xs)} ${total(start)} ${total(rest)} ${start.count} ${rest.count}"
+}
+
+// The items have owners.
+func joined(names: List<string>, by: string) -> string {
+  var out = ""
+  for (i, name) in names.enumerated() {
+    if i > 0 { out += by }
+    out += name
+  }
+  let last = names.get(names.count - 1) ?? "nobody"
+  return "$out (${names.count}, last $last)"
+}
+
+func longest(names: List<string>) -> string {
+  var best = ""
+  for name in names { if name.count > best.count { best = name } }
+  return best
+}
+
+// Keeps its list, so it needs an own one.
+func kept(xs: List<int>) -> List<int> {
+  var out = xs
+  out.push(xs.count)
+  return out
+}
+
+func maybe_kept(xs: List<int>, keep: bool) -> List<int> {
+  if keep { return xs }
+  return [largest(xs)]
+}
+
+// Changes the list that a part comes from.
+func soften(up: List<float>, row: List<float>, at: int, mutating into: List<float>) {
+  for x in 0..<row.count {
+    into[at + x] = (row[x] + up[x]) / 2.0
+    if x > 0 { into[at + x] += row[x - 1] }
+  }
+}
+
+func add_all(others: List<int>, mutating to: List<int>) -> int {
+  var sum = 0
+  for x in others {
+    to.push(x)
+    sum += x
+  }
+  for i in 0..<others.count { to[i] += others[others.count - 1 - i] }
+  return sum
+}
+
+func xs_five() -> int = 5
+
+func say(what: string) -> int {
+  print(what)
+  return 1
+}
+
+func ints(xs: List<int>) -> string = "[" + xs.map(x => "$x").join(" ") + "]"
+func floats(xs: List<float>) -> string = "[" + xs.map(x => "$x").join(" ") + "]"
+
+func text(chars: List<char>) -> string {
+  var out = string.from_chars(chars.slice(1))
+  out += string.from_chars(chars)
+  for c in chars.drop(2) { out += "$c." }
+  return out
+}
+
+func with_defer(xs: List<int>) -> int {
+  defer { print("done with ${xs.count}") }
+  let part = xs.slice(1, 3)
+  return part.count + largest(part) + xs[0]
+}
+
+const primes: List<int> = [2, 3, 5, 7, 11, 13, 17]
+
+func main() {
+  var grid = Grid(cells: [1.0, 2.0, 3.0, 4.0, 5.0], small: [1.0, 2.0, 3.0, 4.0], names: ["Ada", "Grace", "Barbara", "Edsger"])
+  print("${total(grid.cells)} ${total(grid.cells.slice(1, 3))} ${total(grid.cells.slice(4, 2))} ${total(grid.cells.slice(0 - xs_five(), 99))}")
+  print("${total(grid.small)} ${total(grid.small.slice(1))} ${total([7.0, 8.0].slice(1))} ${total([])}")
+  print(both(grid.cells, "cells"))
+  print(both(grid.small, "small"))
+  print(both(grid.cells.drop(4), "one"))
+  print("${largest(primes)} ${largest(primes.slice(2, 4))} ${largest([])} ${largest([3, 9, 4].drop(1))}")
+  print("${position(primes, 11, 0)} ${position(primes, 12, 0)} ${position(primes.drop(3), 17, 3)}")
+  print(joined(grid.names, ", "))
+  print(joined(grid.names.slice(1, 3), "+"))
+  print(joined(grid.names.drop(9), "-"))
+  print("${longest(grid.names.take(2))} ${longest(grid.names.slice(3))}")
+  print("${ints(kept(primes.take(2)))} ${ints(maybe_kept(primes.drop(5), keep: true))} ${ints(maybe_kept(primes.drop(5), keep: false))}")
+  // Both parts come from the list that changes.
+  var cells = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+  let before = cells
+  soften(cells.slice(0, 3), cells.slice(1, 4), at: 2, into: &cells)
+  print("${floats(cells)} ${floats(before)}")
+  soften(cells, cells, at: 0, into: &cells)
+  print("${floats(cells)}")
+  var many = [1, 2, 3]
+  print("${add_all(many, to: &many)} ${ints(many)}")
+  print("${add_all(many.slice(1, 3), to: &many)} ${ints(many)}")
+  // The order of evaluation stays.
+  let n132 = total(grid.cells.slice(say("start"), say("end") + 2)) + float(largest(primes.slice(say("again"), 4)))
+  print("$n132")
+  print(text("abcd".chars()))
+  print(text("xyz".chars().drop(1)))
+  print("${with_defer(primes)} ${with_defer(primes.drop(3))}")
+  // A list that is made in between, and one that ends before the call.
+  for n in 1..3 {
+    let row = [n, n * 2, n * 3, n * 4]
+    print("${largest(row.take(n))} ${largest(row.drop(n))} ${ints(kept(row.take(n)))}")
+  }
+  grid.cells = grid.cells.drop(1)
+  print("${total(grid.cells.take(1))}")
+  // What is stopped tells the same place.
+  print("${largest(primes[2..<5])} ${total(grid.cells[0..<9])}")
+}
+
+// prints "118 205.25 0 118"
+// prints "110.5 211.25 812 0"
+// prints "cells: 118 103 315 2 3"
+// prints "small: 110.5 103 307.5 2 2"
+// prints "one: 507.5 507.5 0 1 0"
+// prints "17 7 -1 9"
+// prints "4 -1 6"
+// prints "Ada, Grace, Barbara, Edsger (4, last Edsger)"
+// prints "Grace+Barbara (2, last Barbara)"
+// prints " (0, last nobody)"
+// prints "Grace Edsger"
+// prints "[2 3 2] [13 17] [17]"
+// prints "[1 2 1.5 4.5 6.5 6] [1 2 3 4 5 6]"
+// prints "[1 3 3.5 6 11 12.5]"
+// prints "6 [4 4 4 1 2 3]"
+// prints "8 [8 8 4 1 2 3 4 4]"
+// prints "start"
+// prints "end"
+// prints "again"
+// prints "212.25"
+// prints "bcdabcdc.d."
+// prints "zyz"
+// prints "done with 7"
+// prints "done with 4"
+// prints "9 22"
+// prints "1 4 [1 1]"
+// prints "4 8 [2 4 2]"
+// prints "9 12 [3 6 9 3]"
+// prints "203"
+// stops with program.panic
