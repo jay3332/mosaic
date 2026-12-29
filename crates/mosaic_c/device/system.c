@@ -17,6 +17,7 @@ void mos_stopped(const char *code, const char *message, size_t bytes, const char
   board_stop(code, message, bytes);
 }
 
+#ifdef MCU_ALONE
 void abort(void) { board_stop("abort", "the core gave up", 16); }
 
 // Those of the small C library go byte by byte.
@@ -37,6 +38,7 @@ void *memcpy(void *restrict to, const void *restrict from, size_t bytes) {
   while (bytes--) *p++ = *q++;
   return to;
 }
+#endif
 
 // Nothing is kept: a board would bring a place in its flash.
 mos_str mos_storage_get(mos_str key) { return MOS_UNUSED(key), NULL; }

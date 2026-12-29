@@ -1,13 +1,7 @@
 // Paints what changed, a few lines at a time, in 16 bits for each pixel: 5 of red, 6 of green, 5 of blue.
 #include "scene.h"
 
-// The pixels that are being made. More lines need fewer walks over the views, and more memory.
-#ifndef MCU_LINES
-#define MCU_LINES 16
-#endif
-#ifndef MCU_WIDTH
-#define MCU_WIDTH 320
-#endif
+// The pixels that are being made.
 static uint16_t pixels[MCU_WIDTH * MCU_LINES];
 static box band; // what they show. It is as wide as what has to be painted
 

@@ -258,6 +258,7 @@ fn zig_target(target: Target) -> String {
         System::Ios { .. } => "ios",
         System::Android => "linux-android",
         System::Wasm => "wasi",
+        System::Device => "freestanding",
     };
     format!("{arch}-{system}")
 }
