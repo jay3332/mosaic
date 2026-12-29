@@ -1,6 +1,6 @@
 # Somebody new, the second time
 Status: working
-Updated: 2026-12-29 05:27 UTC
+Updated: 2026-12-29 05:29 UTC
 Paths: the report, docs/guide, crates/mosaic_check/src, crates/mosaic_tools/src, crates/mosaic_locale/src/number.rs, std/ui/{buttons,charts,fields}.mos, std/core/numbers.mos
 
 ## Done
@@ -14,7 +14,7 @@ What a newcomer meets, first what most of them do and what costs the most time:
 | 2 | A `Map` with a struct as its key can't be saved. The message says why, but no way out, and the guide says "any plain value" | Message, chapter 10 and `docs Codable` name `entries` and `Map.from` |
 | 3 | `render Shop()` with an `app`: "`Shop` is none". The guide doesn't say how a program with routes is tested | Message and chapter 14 |
 | 4 | "Nothing found" stands there while the answer is on its way, copied from chapter 11 | Chapter 11 asks for `.ready` |
-| 5 | The recipe for whole cents in `AmountField` stops the program for amounts above 21 million, and its `high` is a billion. There is no obvious way from `float` to `int64` | The recipe, `round`, `int64.from` and chapter 4 say it |
+| 5 | The recipe for whole cents in `AmountField` stops the program for amounts above 21 million, and its `high` is a billion. There is no obvious way from `float` to `int64` | The recipe, `round`, `int64.from`, chapter 4 and the message for a `float` in the place of an `int64` say it |
 | 6 | `12.345,60` in an English `AmountField` silently became 12.35 | It is 12345.60 |
 | 7 | A `Donut` with short amounts sticks out in 320 pixels, and nobody but the library can change it | The list goes below the ring |
 | 8 | `import std.files.{files}`: "`files` is in `std.markdown`" | It says that it is a service |
@@ -40,7 +40,7 @@ Larger things, with a proposal each:
 - **Fields in a `Flow`.** `NumberField` and `Switch` take the whole line: 750 pixels for one digit. A field for a number could hug by default where the parent is a `Flow`.
 - **Shadows of a toast.** `audit` counts text under the shadow of a toast as too little contrast in the dark (4.21:1). The rule for open layers should hold for `Toasts`, too.
 - **Lines of a `Chart`.** If `format` rounds, the same words stand beside several lines: 8 °C, 8 °C, 7 °C. The step could grow until all words are different.
-- **`x.get(i) ?? 0` with a list of values that may be missing** leaves a `float??` with one `??`, and the note proposes `??`, which is there already. It should propose a second one.
+- **`x.get(i) ?? 0` with a list of values that may be missing** is still a `float?` after one `??`, and the note proposes `??`, which is there already. It should propose a second one.
 - **`files.save(text, name: …)`** suggests `write`, and `save_as` is meant.
 - **The page itself has no name to scroll.** `--after 'scroll 900'` needs a view, and `tree` names none for the `Scroll` of the page.
 - **`mosaic docs`**: `play a sound` and `audio` find nothing useful, and `undo` names `History.undo` without a word about `History`.
