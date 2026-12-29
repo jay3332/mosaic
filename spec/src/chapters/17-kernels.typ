@@ -147,8 +147,8 @@ kernel light(red: uint8, green: uint8, blue: uint8) -> int {
   impl gpu
 }
 
-async func measure(red: List<uint8>, green: List<uint8>, blue: List<uint8>) -> int =
-  await in_background(() => light.over(red, green, blue).max() ?? 0)
+async func measure(red: List<uint8>, green: List<uint8>, blue: List<uint8>) -> int needs { } =
+  await in_background(() => light.over(red, green, blue).max_by(x => x) ?? 0)
 ```
 
 A card is only asked by `over` in a work of `in_background` (#sec("async-background")). Nothing waits for it but this work.

@@ -146,6 +146,8 @@ kernel alpha(n: bool) -> bool { reference = !n; impl portable = !n; verify ‹ex
 kernel alpha(n: bool) -> bool { reference = !n; impl portable = !n; verify sampled(‹10¦0›) }
 === kernel.refuted prove
 kernel alpha(n: bool) -> bool { reference = !n; impl portable = ‹!n¦n›; verify exhaustive }
+=== kernel.within
+kernel alpha(x: float) -> float { reference = x / 3.0; impl «gpu»‹; verify sampled(10) within 2¦› }
 === kernel.too_many_inputs prove
 kernel alpha(n: ‹bool¦string›) -> int { reference = 1; impl portable = 1; verify exhaustive }
 === kernel.keep
