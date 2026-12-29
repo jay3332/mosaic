@@ -66,6 +66,7 @@
 //! - `mosaic approve` needs what [`crate::test`] finds. Tests make a program of their own, because they need no subject.
 
 mod fonts;
+mod logged;
 mod notes;
 mod offstage;
 mod outside;
@@ -94,6 +95,7 @@ use mosaic_paint::Pixmap;
 use mosaic_scene::Size;
 
 pub use fonts::OwnFonts;
+pub use logged::Lines;
 pub use notes::Notes;
 pub(crate) use notes::stop_text;
 pub use offstage::Offstage;

@@ -2,7 +2,7 @@
 
 use mosaic_base::json::Json;
 use mosaic_base::obj;
-use mosaic_live::{Difference, Differs, Happened, Problem};
+use mosaic_live::{Changed, Difference, Differs, Happened, Problem};
 
 use super::super::Notes;
 use super::super::notes::{problems_json, stop_json, stop_text};
@@ -143,7 +143,7 @@ impl Step {
 }
 
 /// What is different about a value: `.name: "" -> "Ana"`.
-fn difference(Differs { at, kind }: &Differs) -> String {
+pub(in crate::stage) fn difference(Differs { at, kind }: &Differs) -> String {
     let some = |items: &[String], count: usize| {
         let mut text = items
             .iter()
@@ -261,6 +261,37 @@ fn problem(problem: &Problem, style: Style) -> String {
     )
 }
 
+/// Each part of a state that is different.
+pub(in crate::stage) fn state_json(state: &Changed) -> impl Iterator<Item = Json> + '_ {
+    state.parts.iter().map(|part| {
+        let mut fields = vec![
+            (
+                "name".to_owned(),
+                Json::from(format!("{}{}", state.name, part.at)),
+            ),
+            ("path".into(), state.path.as_str().into()),
+        ];
+        let mut add = |name: &str, value: Json| fields.push((name.to_owned(), value));
+        let texts =
+            |all: &[String]| Json::Arr(all.iter().map(|text| text.as_str().into()).collect());
+        match &part.kind {
+            Difference::Other { from, to } => {
+                add("from", from.as_str().into());
+                add("to", to.as_str().into());
+            }
+            Difference::New { items, count } => {
+                add("new", texts(items));
+                add("count", (*count as u32).into());
+            }
+            Difference::Gone { items, count } => {
+                add("gone", texts(items));
+                add("count", (*count as u32).into());
+            }
+        }
+        Json::Obj(fields)
+    })
+}
+
 fn came_json(came: &Came) -> Json {
     let goes_on = came.goes_on.iter().map(|what| what.as_str().into());
     obj! {
@@ -283,7 +314,7 @@ fn short(text: &str) -> String {
 }
 
 /// A time for people.
-pub(super) fn time(ms: f64) -> String {
+pub(in crate::stage) fn time(ms: f64) -> String {
     match ms {
         ms if ms < 1000.0 => format!("{}ms", ms.ceil()),
         ms if ms < 60_000.0 => format!("{}s", (ms / 100.0).ceil() / 10.0),
@@ -379,36 +410,7 @@ impl Answer for Tried {
             Json::Arr(all.collect())
         };
         let steps = self.steps.iter().map(|step| {
-            let states = step.states.iter().flat_map(|state| {
-                state.parts.iter().map(|part| {
-                    let mut fields = vec![
-                        (
-                            "name".to_owned(),
-                            Json::from(format!("{}{}", state.name, part.at)),
-                        ),
-                        ("path".into(), state.path.as_str().into()),
-                    ];
-                    let mut add = |name: &str, value: Json| fields.push((name.to_owned(), value));
-                    let texts = |all: &[String]| {
-                        Json::Arr(all.iter().map(|text| text.as_str().into()).collect())
-                    };
-                    match &part.kind {
-                        Difference::Other { from, to } => {
-                            add("from", from.as_str().into());
-                            add("to", to.as_str().into());
-                        }
-                        Difference::New { items, count } => {
-                            add("new", texts(items));
-                            add("count", (*count as u32).into());
-                        }
-                        Difference::Gone { items, count } => {
-                            add("gone", texts(items));
-                            add("count", (*count as u32).into());
-                        }
-                    }
-                    Json::Obj(fields)
-                })
-            });
+            let states = step.states.iter().flat_map(state_json);
             let sent = step.sent.iter().map(|sent| {
                 obj! {
                     "name" => sent.name.as_str(),

@@ -423,6 +423,11 @@ pub(crate) fn only(scene: &Scene, found: Vec<NodeId>, what: &str) -> Result<Node
 /// Most views that a message lists.
 const MOST_LISTED: usize = 100;
 
+/// What a message calls a view: `button "Save"`.
+pub(crate) fn name_of(scene: &Scene, view: NodeId) -> String {
+    name(&describe(scene, view))
+}
+
 /// What a message calls an item.
 fn name(item: &Item) -> String {
     let role = match item.role {

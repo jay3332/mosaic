@@ -242,6 +242,7 @@ pub struct Runtime {
     keeping: Option<Box<keep::Keeping>>,
     /// Notes what happens, if somebody wants to know.
     recorder: Option<Box<trace::Recorder>>,
+    watch: trace::Watch,
     /// What was in fields for passwords.
     secrets: secrets::Kept,
 }
@@ -467,6 +468,7 @@ impl Runtime {
             names: None,
             keeping: None,
             recorder: None,
+            watch: Default::default(),
             secrets: Default::default(),
             platform,
             program,

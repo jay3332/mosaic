@@ -7,7 +7,7 @@
 use mosaic_interp::tools::{Lookout, Waited};
 use mosaic_live::{Act, Asked, Door, Hello, Lost, Places, Refused};
 use mosaic_scene::Size;
-use mosaic_tools::live::{Journal, Trace, lookout};
+use mosaic_tools::live::{Journal, Log, Trace, lookout};
 
 use crate::preview::{Preview, asked_about};
 use crate::source::{Bell, ring};
@@ -20,6 +20,12 @@ const RESIZING: f64 = 1000.0;
 /// While a tool waits for something, somebody looks at least this often, in ms. A window that nobody sees gets no frames.
 const LOOKS: f64 = 100.0;
 
+/// So long after a tool has gone away, the program still notes what happens, in ms: agents look, let a person do something, and ask then.
+const AFTERWARDS: f64 = 600_000.0;
+
+/// The time between two pictures on most displays, in ms. What needs more comes late.
+const FRAME: f64 = 1000.0 / 60.0;
+
 /// The door of a program, and what tools wait for.
 pub struct Live {
     door: Door,
@@ -27,8 +33,14 @@ pub struct Live {
     pub trace: Trace,
     /// What has happened in it.
     journal: Journal,
+    /// The same for people, also some time after the last tool.
+    log: Log,
+    /// Until when the log goes on, if somebody has begun it.
+    logs_until: Option<f64>,
     /// A tool is there, so everything is noted.
     is_used: bool,
+    /// A tool got an answer since the last frame.
+    has_answered: bool,
     waiting: Vec<Waiting>,
     /// Only the person can say how large the window is.
     has_fixed_size: bool,
@@ -78,6 +90,9 @@ impl Live {
             door: door.ok()?,
             trace: Trace::default(),
             journal: Journal::default(),
+            log: Log::default(),
+            logs_until: None,
+            has_answered: false,
             is_used: false,
             waiting: Vec::new(),
             has_fixed_size,
@@ -109,7 +124,12 @@ impl Live {
     }
 
     /// Another program is there now, also if it is only a new version. What has happened before means nothing in it.
-    pub fn anew(&mut self, program: &mut Preview) {
+    pub fn anew(&mut self, program: &mut Preview, now: f64) {
+        let logs = self.logs_until.is_some();
+        if logs {
+            self.note(Some(program), false);
+            self.log.say(now, "another version of the program");
+        }
         program.session.take_turns();
         self.journal.clear();
         let lookouts = self.waiting.iter_mut();
@@ -127,14 +147,28 @@ impl Live {
         let is_used = self.door.is_used();
         if is_used != self.is_used {
             self.is_used = is_used;
-            self.trace.listen(is_used);
             self.journal.clear();
-            if let (false, Some(program)) = (is_used, &mut program) {
-                program.session.stop_tracing();
-            }
         }
-        if !is_used {
+        if is_used {
+            if self.logs_until.is_none() {
+                self.trace.listen(true);
+                self.log.begin(now);
+            }
+            self.logs_until = Some(now + AFTERWARDS);
+        } else {
             self.waiting.clear();
+            match self.logs_until {
+                None => {}
+                Some(until) if now < until => self.note(program, false),
+                Some(_) => {
+                    self.logs_until = None;
+                    self.trace.listen(false);
+                    self.log = Log::default();
+                    if let Some(program) = program {
+                        program.session.stop_tracing();
+                    }
+                }
+            }
             return;
         }
         if let Some(program) = &mut program {
@@ -147,7 +181,7 @@ impl Live {
             self.finish(program.as_deref_mut(), trouble, now);
         }
         self.finish(program.as_deref_mut(), trouble, now);
-        self.note(program);
+        self.note(program, false);
     }
 
     /// Does what a question wants done.
@@ -187,7 +221,10 @@ impl Live {
                 None
             }
             (Some(act), Some(program)) => {
+                // What the person did until now isn't the tool's.
+                self.note(Some(program), false);
                 let acted = program.act(act);
+                self.note(Some(program), true);
                 waiting.is_secret = acted.is_secret;
                 acted.refused
             }
@@ -219,7 +256,8 @@ impl Live {
                 asked.answer(Err(Lost::Mistakes(why)));
                 continue;
             };
-            self.note(Some(program));
+            self.note(Some(program), false);
+            self.has_answered = true;
             let mut moment = program.tell(&self.journal, asked.question(), now);
             if asked.question().notes {
                 moment.waits_for = self.trace.waiting();
@@ -228,16 +266,39 @@ impl Live {
             moment.refused = moment.refused.or(refused);
             moment.is_secret = is_secret;
             moment.waited = waited.map(|waited| program.waited(waited));
+            if let Some(within) = asked.question().log {
+                (moment.log, moment.log_left_out, moment.log_noted) = self.log.tell(within, now);
+            }
             mosaic_tools::live::hide(&program.session, &mut moment);
             asked.answer(Ok(moment));
         }
     }
 
-    /// Notes what has happened since the last time.
-    fn note(&mut self, program: Option<&mut Preview>) {
-        let turns = program.map(|program| program.session.take_turns());
-        self.journal
-            .add(turns.unwrap_or_default(), self.trace.take());
+    /// Notes what has happened since the last time, and whether a tool did it.
+    fn note(&mut self, program: Option<&mut Preview>, by_tool: bool) {
+        let happened = self.trace.take();
+        let mut turns = Vec::new();
+        if let Some(program) = program {
+            turns = program.session.take_turns();
+            program.log(&mut self.log, &turns, &happened, by_tool);
+        }
+        if self.is_used {
+            self.journal.add(turns, happened);
+        }
+    }
+
+    /// A frame needed so many ms for the code with the places of all views, and to paint.
+    pub fn frame_took(&mut self, code: f64, paint: f64, now: f64) {
+        let has_answered = std::mem::take(&mut self.has_answered);
+        if self.logs_until.is_none() || code + paint <= FRAME {
+            return;
+        }
+        let mut why =
+            format!("{code:.0}ms for the code and the places of views, {paint:.0}ms to paint");
+        if has_answered {
+            why.push_str(". A tool got an answer in it");
+        }
+        self.log.late(now, code + paint, why);
     }
 }
 

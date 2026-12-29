@@ -110,6 +110,11 @@ const KEYS: [(&str, NamedKey); 28] = {
 };
 
 impl Action {
+    /// A time as `wait` takes it, `30s` or `500ms`, in ms.
+    pub fn duration(text: &str) -> Option<f64> {
+        duration(text)
+    }
+
     /// The one for `z` or `shift+z`.
     pub(super) fn shortcut(key: &str) -> Self {
         match key.strip_prefix("shift+") {
@@ -638,7 +643,7 @@ fn length(text: &str) -> Option<f32> {
 }
 
 /// A time in ms.
-fn duration(text: &str) -> Option<f64> {
+pub(super) fn duration(text: &str) -> Option<f64> {
     let units = [
         ("ms", 1.0),
         ("min", 60_000.0),

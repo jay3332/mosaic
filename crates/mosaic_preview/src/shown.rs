@@ -163,7 +163,7 @@ impl Shown {
     }
 
     /// Gives a place here to each window of a program that is new or was changed. What is known about it stays.
-    fn arrange(&mut self) {
+    fn arrange(&mut self, now: f64) {
         let Some(program) = &self.program else {
             return;
         };
@@ -202,7 +202,7 @@ impl Shown {
             }
         });
         if let (Some(live), Some(program)) = (&mut self.live, &mut self.program) {
-            live.anew(program);
+            live.anew(program, now);
         }
     }
 
@@ -222,7 +222,7 @@ impl Shown {
                     Some(program) => program.load(*loaded, now)?,
                     None => self.begin(*loaded, now)?,
                 }
-                self.arrange();
+                self.arrange(now);
                 self.look_for_stop(now);
             }
             News::Trouble(trouble) => {
@@ -339,7 +339,7 @@ impl Shown {
                     if let Some(last) = self.last.clone() {
                         // It has started before with the same.
                         let _ = self.begin(last, now);
-                        self.arrange();
+                        self.arrange(now);
                     }
                 }
                 _ => {}
@@ -620,6 +620,13 @@ impl Shown {
     /// Paints a part of the last frame.
     pub fn paint(&mut self, painter: &mut dyn Painter, area: IRect) {
         self.both().for_each(|one| one.paint(painter, area));
+    }
+
+    /// Says how many ms the last frame took: the code with the places of all views, and painting.
+    pub fn took(&mut self, code: f64, paint: f64, now: f64) {
+        if let Some(live) = &mut self.live {
+            live.frame_took(code, paint, now);
+        }
     }
 
     /// The scenes of the last frame, from the lowest to the highest, for a terminal.

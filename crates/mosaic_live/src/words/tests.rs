@@ -132,6 +132,7 @@ fn questions_come_back() {
                 down_to: None,
             }),
             since: Some(0),
+            log: Some(30_000.0),
         };
         assert_eq!(ask_back(&question), question);
     }
@@ -326,6 +327,24 @@ fn moments_come_back() {
             scale: 1.5,
             data: vec![1, 2, 3, 255, 0, 0, 0, 0],
         }),
+        log: vec![
+            Logged {
+                ago: 1500.5,
+                what: "change text_field \"Name\"".into(),
+                data: "\"Ada\"".into(),
+                by_tool: true,
+                again: 2,
+                lasted: 300.0,
+                took: 0.25,
+                updated: 3,
+                changed: vec![Changed::default()],
+                sent: vec![Sent::default()],
+                why: Some("31ms to paint".into()),
+            },
+            Logged::default(),
+        ],
+        log_left_out: 5,
+        log_noted: 60_000.0,
         entry: 99,
         changed: vec![Changed {
             name: "Row[2].draft".into(),

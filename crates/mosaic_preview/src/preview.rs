@@ -9,14 +9,14 @@ use mosaic_base::json::Json;
 use mosaic_base::{SourceMap, obj};
 use mosaic_interp::data::Data;
 use mosaic_interp::platform::{Answer, OperationId};
-use mosaic_interp::tools::{Beside, Given, Lookout, Session, Setup, Waited, Wrong};
+use mosaic_interp::tools::{Beside, Given, Lookout, Session, Setup, Turn, Waited, Wrong};
 use mosaic_interp::{Look, Options, Value};
-use mosaic_live::{Act, Moment, Pixels, Question};
+use mosaic_live::{Act, Happened, Moment, Pixels, Question};
 use mosaic_paint::{IRect, Painter};
 use mosaic_scene::{Ask, DropItem, Frame, Input, Point, Scene, Size, Str, TextInputState};
 use mosaic_shell::{Drop, Event, WindowOptions};
 use mosaic_text::FontDb;
-use mosaic_tools::live::{self, Acted, Journal, Origin, Trace, Watched};
+use mosaic_tools::live::{self, Acted, Journal, Log, Origin, Trace, Watched};
 use mosaic_tools::report::count;
 use mosaic_tools::run::system::{Desk, Wish};
 use mosaic_tools::run::watchdog::Watchdog;
@@ -550,6 +550,13 @@ impl Preview {
             }
         }
         self.wishes.extend(wishes);
+    }
+
+    /// Writes down what has happened.
+    pub fn log(&self, log: &mut Log, turns: &[Turn], happened: &[Happened], by_tool: bool) {
+        let origin = origin(&self.session, &self.sources, self.is_touched());
+        log.add(turns, self.session.program(), origin, self.start, by_tool);
+        log.went_out(happened, self.start + self.session.now());
     }
 
     /// Does something for a tool as a person would in this window, and says why if that can't be done.

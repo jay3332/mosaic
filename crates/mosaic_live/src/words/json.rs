@@ -9,9 +9,9 @@ use mosaic_abi::{EventId, NodeKind, Role};
 use mosaic_base::json::{Json, Reader, write_text};
 
 use super::{
-    Act, Cell, CellKind, Changed, Difference, Differs, Happened, Hello, Instance, Item, Keys, Look,
-    Lost, Moment, Named, Open, Paint, Pixels, Place, Problem, Question, Refused, STATES, Scrolled,
-    Sent, Spot, Stop, Until, View, WORDS, Wait, Waited, Window,
+    Act, Cell, CellKind, Changed, Difference, Differs, Happened, Hello, Instance, Item, Keys,
+    Logged, Look, Lost, Moment, Named, Open, Paint, Pixels, Place, Problem, Question, Refused,
+    STATES, Scrolled, Sent, Spot, Stop, Until, View, WORDS, Wait, Waited, Window,
 };
 
 /// The largest number that JSON is sure to keep.
@@ -369,6 +369,7 @@ objects! {
     Changed { name, path, parts }
     Sent { name, path, event, before }
     Happened { kind, what }
+    Logged { ago, what, data, by_tool, again, lasted, took, updated, changed, sent, why }
     Stop { code, message, hint, place, line }
 }
 
@@ -872,6 +873,9 @@ impl Moment {
             fields.add_list("changed", &self.changed);
             fields.add_list("sent", &self.sent);
             fields.add_list("happened", &self.happened);
+            fields.add_list("log", &self.log);
+            fields.add_if(self.log_left_out > 0, "log_left_out", &self.log_left_out);
+            fields.add_if(self.log_noted > 0.0, "log_noted", &self.log_noted);
             fields.add_some("stop", &self.stop);
             if let Some(picture) = &self.picture {
                 fields.out.push_str(",\"picture\":");
@@ -928,6 +932,9 @@ impl Moment {
                 "changed" => set(&mut out.changed, value),
                 "sent" => set(&mut out.sent, value),
                 "happened" => set(&mut out.happened, value),
+                "log" => set(&mut out.log, value),
+                "log_left_out" => set(&mut out.log_left_out, value),
+                "log_noted" => set(&mut out.log_noted, value),
                 "stop" => set(&mut out.stop, value),
                 "picture" => {
                     out.picture = picture(value, pixels.take().unwrap_or_default());

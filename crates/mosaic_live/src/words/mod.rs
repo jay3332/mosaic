@@ -55,6 +55,8 @@ pub struct Question {
     pub paint: Option<Paint>,
     /// What has happened after this [entry](Moment::entry). 0 is everything that the program still knows.
     pub since: Option<u64>,
+    /// Everything that has happened in the last so many ms, one after the other.
+    pub log: Option<f64>,
 }
 
 /// Something that a person would do. A whole gesture each, so that nothing stays pressed when a tool goes away.
@@ -256,8 +258,42 @@ pub struct Moment {
     pub sent: Vec<Sent>,
     /// What went out of the program since then: requests, stored values, printed lines.
     pub happened: Vec<Happened>,
+    /// What [`Question::log`] asked for, the oldest first.
+    pub log: Vec<Logged>,
+    /// How many lines there were before that.
+    pub log_left_out: u64,
+    /// For how many ms the program notes what happens. A program does that from the first time on that a tool looks at it.
+    pub log_noted: f64,
     /// Why the program has stopped.
     pub stop: Option<Stop>,
+}
+
+/// Something that has happened in a program, with what came of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Logged {
+    /// How many ms ago it began.
+    pub ago: f64,
+    /// `click button "Save"`, `a timer`, `asked for GET https://example.com`, `a late frame`.
+    pub what: String,
+    /// What came with it, such as the text of a field.
+    pub data: String,
+    /// A tool did it, and not a person.
+    pub by_tool: bool,
+    /// How often the same happened again directly after it. The rest is about all of them: the first and the last value of a state, and the
+    /// most time.
+    pub again: u32,
+    /// How many ms there are from the first to the last of them.
+    pub lasted: f64,
+    /// How many ms the code needed.
+    pub took: f64,
+    /// How many views got something new.
+    pub updated: u32,
+    /// States that are different.
+    pub changed: Vec<Changed>,
+    /// Events that components of the program have sent.
+    pub sent: Vec<Sent>,
+    /// Why the program stopped, or a frame came late.
+    pub why: Option<String>,
 }
 
 /// A window that is open.
@@ -629,7 +665,7 @@ impl fmt::Debug for Pixels {
 }
 
 /// Which words there are. A larger number has more of them: every version still knows those before.
-pub const WORDS: u32 = 1;
+pub const WORDS: u32 = 2;
 
 /// Who a program is. It says so itself, also while it is busy.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

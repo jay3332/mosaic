@@ -25,6 +25,7 @@ use super::{
 use crate::live::{SECRET, act_of, named, without_text};
 use crate::workspace::Workspace;
 
+pub(super) use answer::{difference, state_json, time};
 pub use changes::{Changes, Moved, Part, ViewChange};
 pub use steps::{Steps, Told};
 pub use wait::Came;

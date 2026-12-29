@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 
 use mosaic_interp::platform::{Answer, OperationId, Request};
 use mosaic_interp::{Look, Str};
@@ -559,12 +560,18 @@ impl App for Windows {
         let Some(shown) = self.shown_in(window) else {
             return Damage::NONE;
         };
+        let start = Instant::now();
         let frame = shown.frame(target.time);
+        let code = start.elapsed();
         if self.shown_in(window).is_none() {
             self.after(cx);
             return Damage::NONE;
         }
         let changed = self.paint(&mut target, &frame);
+        if let Some(shown) = &mut self.shown {
+            let ms = |time: Duration| time.as_secs_f64() * 1000.0;
+            shown.took(ms(code), ms(start.elapsed() - code), cx.now());
+        }
         self.tell_changes(cx, window);
         if std::mem::take(&mut self.is_first) {
             let number = self.shown.as_ref().and_then(Shown::number);

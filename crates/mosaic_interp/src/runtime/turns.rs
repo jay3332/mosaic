@@ -60,6 +60,9 @@ impl Runtime {
     pub(super) fn begin_turn(&mut self) {
         self.is_in_turn = true;
         self.begun = None;
+        if self.is_traced() {
+            self.watch.begin();
+        }
         // Any window can depend on any service.
         self.windows
             .iter_mut()

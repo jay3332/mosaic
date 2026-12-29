@@ -2,7 +2,7 @@
 //! [`Secrets`](mosaic_interp::tools::Secrets).
 
 use mosaic_interp::tools::{Action, Given, HIDDEN, Session};
-use mosaic_live::{Difference, Moment};
+use mosaic_live::{Changed, Difference, Moment, Sent};
 use mosaic_scene::{NamedKey, NodeId};
 
 /// The word of [`STATES`](mosaic_live::STATES) for a field with a password.
@@ -52,33 +52,47 @@ pub fn hide(session: &Session, moment: &mut Moment) {
     made_up.for_each(|(_, value)| hide(value));
     moment.waits_for.iter_mut().for_each(hide);
     moment.printed.iter_mut().for_each(hide);
-    for changed in &mut moment.changed {
-        hide(&mut changed.name);
-        hide(&mut changed.path);
-        for part in &mut changed.parts {
-            hide(&mut part.at);
-            match &mut part.kind {
-                Difference::Other { from, to } => {
-                    hide(from);
-                    hide(to);
-                }
-                Difference::New { items, .. } | Difference::Gone { items, .. } => {
-                    items.iter_mut().for_each(hide);
-                }
-            }
-        }
-    }
-    for sent in &mut moment.sent {
-        hide(&mut sent.name);
-        hide(&mut sent.path);
-        hide(&mut sent.event);
-    }
+    moment
+        .changed
+        .iter_mut()
+        .for_each(|one| changed(one, &hide));
+    moment.sent.iter_mut().for_each(|one| sent(one, &hide));
     let happened = moment.happened.iter_mut();
     happened.for_each(|happened| hide(&mut happened.what));
+    for line in &mut moment.log {
+        hide(&mut line.what);
+        hide(&mut line.data);
+        line.why.iter_mut().for_each(hide);
+        line.changed.iter_mut().for_each(|one| changed(one, &hide));
+        line.sent.iter_mut().for_each(|one| sent(one, &hide));
+    }
     if let Some(stop) = &mut moment.stop {
         hide(&mut stop.message);
         stop.hint.iter_mut().for_each(hide);
     }
+}
+
+fn changed(changed: &mut Changed, hide: &dyn Fn(&mut String)) {
+    hide(&mut changed.name);
+    hide(&mut changed.path);
+    for part in &mut changed.parts {
+        hide(&mut part.at);
+        match &mut part.kind {
+            Difference::Other { from, to } => {
+                hide(from);
+                hide(to);
+            }
+            Difference::New { items, .. } | Difference::Gone { items, .. } => {
+                items.iter_mut().for_each(hide);
+            }
+        }
+    }
+}
+
+fn sent(sent: &mut Sent, hide: &dyn Fn(&mut String)) {
+    hide(&mut sent.name);
+    hide(&mut sent.path);
+    hide(&mut sent.event);
 }
 
 /// How an action is written without what is typed or set by it. Nothing for one that does neither.

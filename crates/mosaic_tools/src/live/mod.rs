@@ -6,6 +6,7 @@
 
 mod act;
 mod journal;
+mod log;
 mod notation;
 mod outside;
 mod running;
@@ -22,6 +23,7 @@ use mosaic_scene::{NodeId, ProblemKind};
 
 pub use act::{Acted, act, act_of, named};
 pub use journal::Journal;
+pub use log::Log;
 pub use notation::read_value;
 pub(crate) use outside::request_of;
 pub use outside::{Trace, Watched};
