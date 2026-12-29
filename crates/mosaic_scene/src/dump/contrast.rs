@@ -9,7 +9,7 @@ use mosaic_layout::Rect;
 use mosaic_paint::{Color, IRect, Pixmap, Renderer};
 use mosaic_text::{FontDb, GlyphFormat, GlyphRun, Paragraph};
 
-use super::boxes::is_covered;
+use super::boxes::{is_behind_layer, is_shaded};
 use super::problems::{Detail, Found, ProblemKind};
 use super::sight::Sight;
 use crate::node::Content;
@@ -325,9 +325,11 @@ pub(super) fn faint(sight: &Sight<'_>, pictures: &Pictures, out: &mut Vec<Found>
         match &sight.node(n).content {
             Content::Text(_) | Content::Input(_) => letters(sight, pictures, n, out),
             Content::Icon(_) if says_something(sight, n) => {
-                let r = sight.own_box(n);
+                let area = sight.visible_box(n, &sight.own_box(n));
                 let mut samples = Vec::new();
-                pictures.collect(&sight.visible_box(n, &r), &mut samples);
+                if !is_shaded(sight, n, &area) {
+                    pictures.collect(&area, &mut samples);
+                }
                 if let Some(low) = low(&mut samples)
                     && low.contrast < LARGE_TEXT - SLACK
                 {
@@ -389,7 +391,7 @@ fn letters(sight: &Sight<'_>, pictures: &Pictures, n: usize, out: &mut Vec<Found
             if is_cut {
                 area = area.intersect(&own);
             }
-            if area.is_empty() {
+            if area.is_empty() || is_shaded(sight, n, &area) {
                 continue;
             }
             let span = (run.span, run.size);
@@ -531,7 +533,7 @@ fn edge(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> Option<Sample> {
             let clip = &sight.all[n].found.clip;
             let can_be_seen = places.iter().all(|&(x, y)| {
                 let place = pixel(x, y);
-                clip.contains(&place) && !is_covered(sight, n, &place)
+                clip.contains(&place) && !is_behind_layer(sight, n, &place)
             });
             if !can_be_seen {
                 continue;

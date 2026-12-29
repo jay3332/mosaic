@@ -8,7 +8,8 @@ use mosaic_abi::{
 use super::interfaces::{DARK, LIGHT, PHOTO, all, gradient, icon, photo};
 use super::{Spec, World, block, column, px, row, string, text, view};
 use crate::{
-    AccessActions, Called, Checks, Cond, NodeId, Point, Problem, ProblemKind, Scene, Size, Value,
+    AccessActions, Called, Checks, Cond, NodeId, Point, Problem, ProblemKind, Scene, ShadowLayer,
+    Size, Value,
 };
 
 type Kind = ProblemKind;
@@ -808,6 +809,22 @@ fn what_a_layer_covers_is_not_faint() {
     for color in [0xffff_ffff, 0x7070_70ff, 0x0000_00ff] {
         expect("covered", &mut page(field(), vec![layer(color)]), &[]);
     }
+    // Its shadow takes contrast from what is beside it.
+    let shadow = ShadowLayer {
+        x: 0.0,
+        y: 0.0,
+        blur: 1.0,
+        spread: 100.0,
+        color: 0x0000_0080,
+        inset: false,
+    };
+    let small = view(NodeKind::Layer)
+        .p(PropId::Anchor, Value::Enum(Anchor::Window as u8))
+        .size(200.0, 100.0)
+        .fill(0xffff_ffff)
+        .p(PropId::Shadow, Value::Shadow([shadow].into()));
+    let weak = field().border(1.0, 0x8a8a_8aff);
+    expect("shaded", &mut page(weak, vec![small]), &[]);
     // One that can be seen through hides nothing.
     let pale = field().border(1.0, 0xeeee_eeff);
     let mut seen = page(pale.clone(), vec![layer(0xffff_ff20)]);
