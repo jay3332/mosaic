@@ -115,7 +115,7 @@ app Greeter {
     error(
         "app.target",
         "There is no such target",
-        "The targets are `web`, `macos`, `windows`, `linux`, `ios`, `android` and `terminal`. Without `targets`, an app is made for all of them.",
+        "The targets are `web`, `macos`, `windows`, `linux`, `ios`, `android`, `terminal` and `device`. Without `targets`, an app is made for all of them but `device`, which is a small chip with a screen.",
         r#"
 component Hello { Text("Hello") }
 

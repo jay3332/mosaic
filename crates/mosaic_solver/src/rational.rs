@@ -624,6 +624,9 @@ impl FromStr for Rational {
     /// Reads `12`, `-0.25` and `3/4`, exactly.
     fn from_str(text: &str) -> Result<Self, ParseRationalError> {
         if let Some((num, den)) = text.split_once('/') {
+            if den.contains('/') {
+                return Err(ParseRationalError);
+            }
             let (num, den) = (Self::from_str(num)?, Self::from_str(den)?);
             return if den.is_zero() {
                 Err(ParseRationalError)
@@ -865,7 +868,7 @@ mod tests {
         ] {
             assert_eq!(text.parse::<Rational>().unwrap().to_string(), expected);
         }
-        for text in ["", "-", "1.", ".5", "1/0", "1e3", "x", "1.-5"] {
+        for text in ["", "-", "1.", ".5", "1/0", "1e3", "x", "1.-5", "1/2/3"] {
             assert_eq!(text.parse::<Rational>(), Err(ParseRationalError), "{text}");
         }
         let long = "123456789012345678901234567890";

@@ -941,29 +941,29 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 
 **Next**
 
-1. **HTTP bodies** (small): `text`, `bytes` and `form` in both directions. Today a program can't send a picture.
+1. **HTTP bodies** (small): `text`, `bytes` and `form` in both directions. Written on `local/http-bodies`, being tested.
 2. **Large tables** (medium): built in the library, for a `Table` with more than 200 rows ([report](../work/local/large-tables.md)). Only the rows near the visible part exist, the head stays in sight, and the arrow keys, Home, End, Page Up and Page Down go to all rows. Missing in the runtimes: a row that gets the focus is scrolled to the edge of the visible part, and so behind the head, and nothing tells assistive technology how many rows there are.
 3. **`UnsavedChanges(when: changed, on save => …)`** (small): built ([report](../work/local/controls.md)). It asks before a window closes or the page changes, on [`window.closing()` and `router.leaving()`](asks-the-system.md#before-a-window-closes).
-4. **Real files** (medium): `files.entries(folder)` with name, size, date and whether it is a folder; make, move, copy; choose a folder; the path of a chosen file, so that "Save" writes to it.
-5. **Notifications** (small): `at:` a time. A timer on a phone needs it. Buttons, answers and `to:` a route are designed in [`asks-the-system.md`](asks-the-system.md).
-6. **Arrow keys by place in a `.both` group** (small): Down in a grid of photos goes to the next one sideways today. One paragraph in chapter 13.
+4. **Real files** (medium): `files.entries(folder)` with name, size, date and whether it is a folder; make, move, copy; choose a folder; the path of a chosen file, so that "Save" writes to it. Written on `local/files`, being tested.
+5. **Notifications** (small): `at:` a time is written on `local/announce`, being tested. Buttons, answers and `to:` a route are designed in [`asks-the-system.md`](asks-the-system.md).
+6. **Arrow keys by place in a `.both` group** (small): built.
 7. **The text size that the user has chosen** (medium): [designed](asks-the-system.md#the-color-and-the-text-size-of-the-user), as one line in an `app`.
-8. **Languages** (large): on the board as `languages`. The texts of `std/ui` belong to it, and `language()` isn't a cell yet.
+8. **Languages** (large): built ([languages.md](languages.md)).
 
 **Then**
 
 9. **Caret and selection of a field** (medium): `selection: bind selection` on `TextInput`, for mentions and smileys. Positions count scalar values like `slice`, and are always between two clusters.
 10. **Several windows** (medium): first a level for each window in chapter 15, with `router`, `window` and `focus` in it; then the windows of chapter 20; then `window.open("/notes/7")`.
-11. **Choosing several rows of a `Tree`** (small), as `RowList`, `Table` and `TileList` do it ([21](#21-what-the-third-round-of-the-look-asked-for)). To assistive technology, a property that says that several can be chosen.
-12. **HTTP that lasts** (medium): `await http.send(request, part: bytes => …)`. A socket is an instance of a service, `provide socket = Socket(url) { … }`, with `send`, `next` and `connected`. No handles in states.
+11. **Choosing several rows of a `Tree`** (small): built, `chosen: bind picked`.
+12. **HTTP that lasts** (medium): a `Socket` is built (`std.sockets`). Missing is an answer that comes in parts: `await http.send(request, part: bytes => …)`.
 13. **`InputKind`** (small): built. `username`, `given_name`, `family_name`, `organization`, `street`, `city`, `region`, `postal_code`, `country`, and `card_name`, `card_number`, `card_expiry` and `card_code`.
 14. **Addresses that arrive while a program runs** (small): links and files opened by the system. `desktop.rs` drops them. Signing in needs this first.
-15. **Shortcuts that are written once** (medium): `Keys("n")` as a value that shows itself for the system, and one `Command` for menu, palette, tooltip and key. The menu bar of macOS later.
-16. **Saying something that isn't on the screen** (small): one function that reads a text to a screen reader. `stack` has a line of 0px height for it.
-17. **Full screen, and keeping the screen awake** (small): `window.set_full_screen`, `window.keep_awake`.
+15. **Shortcuts that are written once** (medium): `Keys("n")` as a value that shows itself for the system is built, and one `command` for menu, palette, tooltip and key is written on `local/shortcuts`, being tested. The menu bar of macOS later.
+16. **Saying something that isn't on the screen** (small): `window.announce`, written on `local/announce`, being tested.
+17. **Full screen, and keeping the screen awake** (small): written on `local/announce`, being tested.
 18. **Marks in text** (medium): `background` for a `Span`, and colored parts in a `TextInput` that don't change widths, for code, links and spelling. A colored copy behind a `<textarea>` breaks lines elsewhere (tried).
 19. **High contrast** (small): the shell knows it, the `Base` theme should follow.
-20. **Programs for the command line** (small): arguments, input from a pipe, an exit code, and a window below the prompt. [reach.md 2](reach.md#2-the-command-line) says how.
+20. **Programs for the command line** (small): built ([guide](../guide/21-command-line.md)).
 21. **More controls** (large, one at a time): all of them are built, `PullToRefresh`, `AmountField`, `CodeField`, menus at the pointer (`Menu(at_pointer: true)`), `Submenu`, `ChipField`, `DateRangeField`, `ColorField`, `Carousel`, `SwipeRow`, and `main_places` of a `SidebarLayout`, a bar at the bottom for phones.
 
 **Can wait**

@@ -107,14 +107,16 @@ fn is_plain(e: &Expr) -> bool {
     matches!(e.kind, ExprKind::Local(_) | ExprKind::Const(_))
 }
 
+/// Two functions `over`, their kernels, and the parameter of the second one that gets the list of the first.
+type Pair = (FuncId, FuncId, KernelId, KernelId, usize);
+
 struct Rows {
     /// The program with everything that is new.
     known: Program,
     versions: bool,
     /// Whether a kernel can stop, by its number.
     stops: Vec<bool>,
-    /// By the two functions `over`, their kernels and the place of the parameter.
-    made: HashMap<(FuncId, FuncId, KernelId, KernelId, usize), (FuncId, KernelId)>,
+    made: HashMap<Pair, (FuncId, KernelId)>,
     has_changed: bool,
 }
 

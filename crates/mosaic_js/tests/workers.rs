@@ -19,6 +19,7 @@ use mosaic_js::{Entry, Options, Workers, files_of_script, generate};
 
 const CASES: &str = include_str!("programs/workers.mos");
 const PIECES: &str = include_str!("programs/pieces.mos");
+const CARDS: &str = include_str!("programs/cards.mos");
 /// The cases of native programs, whose threads do the same.
 const THREADS: &str = include_str!("../../mosaic_c/tests/threads.mos");
 
@@ -143,19 +144,21 @@ fn run_with(folder: &Path, how: &str, cases: &[usize], times: [u32; 2]) -> Vec<R
     args.extend(numbers.iter().map(String::as_str));
     let printed = common::node(&tests, "run.mjs", &args);
     let lines = printed.lines().map(|line| Json::parse(line).expect("JSON"));
-    let ran = lines.map(|line| {
-        let [printed, end, seen] = line.as_arr().expect("a list") else {
-            panic!("three things: {line:?}")
-        };
-        let printed = printed.as_arr().expect("a list").iter();
-        let printed: Vec<_> = printed.filter_map(Json::as_str).collect();
-        Ran {
-            printed: printed.join("\n"),
-            end: end.as_str().expect("an end").to_owned(),
-            seen: seen.clone(),
-        }
-    });
-    ran.collect()
+    lines.map(|line| ran(&line)).collect()
+}
+
+/// What a line of the script says.
+fn ran(line: &Json) -> Ran {
+    let [printed, end, seen] = line.as_arr().expect("a list") else {
+        panic!("three things: {line:?}")
+    };
+    let printed = printed.as_arr().expect("a list").iter();
+    let printed: Vec<_> = printed.filter_map(Json::as_str).collect();
+    Ran {
+        printed: printed.join("\n"),
+        end: end.as_str().expect("an end").to_owned(),
+        seen: seen.clone(),
+    }
 }
 
 /// What each case does with these workers, after it was compared with the same in the page.
@@ -230,6 +233,61 @@ fn works_in_the_smallest_pieces() {
 fn works_of_native_programs() {
     for is_dev in [true, false] {
         compared("threads", THREADS, is_dev, Workers::Long, 0);
+    }
+}
+
+/// The kernels of works do the same on a card, for which the browser has one that computes with the processor. And they do it where the card is lost, or full.
+#[test]
+fn kernels_on_a_card() {
+    if !common::has_browser() || common::is_other_engine() {
+        return;
+    }
+    for (is_dev, workers) in [
+        (false, Workers::Cut),
+        (true, Workers::Cut),
+        (false, Workers::Long),
+    ] {
+        let (here, count) = build("cards", CARDS, is_dev, Workers::Never);
+        let (apart, _) = build("cards", CARDS, is_dev, workers);
+        let page = |folder: &Path| std::fs::read_to_string(folder.join("app.js")).expect("a file");
+        assert!(
+            !page(&apart).contains("mo_main"),
+            "the page never computes with a card"
+        );
+        let all: Vec<usize> = (0..count).collect();
+        let right = run(&here, "right", &all);
+        // Without a browser it is the same as before.
+        let without = run(&apart, "right", &all);
+        let what = |ran: &Ran| (ran.printed.clone(), ran.end.clone());
+        for (i, (ran, right)) in without.iter().zip(&right).enumerate() {
+            assert_eq!(what(ran), what(right), "case{i} without a card");
+        }
+        for how in ["right", "none", "lost", "full"] {
+            let folder = apart.to_str().expect("a path that is text");
+            let mut args = vec![folder, how];
+            let numbers: Vec<String> = all.iter().map(ToString::to_string).collect();
+            args.extend(numbers.iter().map(String::as_str));
+            let mut found = common::app::browser("cards.mjs", &args).into_iter();
+            let has_card = found.next().and_then(|has| has.as_bool()) == Some(true);
+            for (i, (line, right)) in found.zip(&right).enumerate() {
+                let ran = ran(&line);
+                assert_eq!(
+                    what(&ran),
+                    what(right),
+                    "case{i}, card: {how}, dev: {is_dev}, {workers:?}"
+                );
+                if workers == Workers::Long {
+                    assert_eq!(
+                        ran.count("submits"),
+                        0,
+                        "a page doesn't use one that is only software"
+                    );
+                } else if how == "right" && has_card {
+                    assert!(ran.count("submits") > 0, "case{i} never used the card");
+                }
+            }
+            println!("{how}: a card is there: {has_card}");
+        }
     }
 }
 
