@@ -76,6 +76,19 @@ export extend<E> TestView<E> {
   /// }
   /// ```
   intrinsic func close() -> bool
+  /// The system opens an address of the program, as when somebody presses a link to it in a browser. `true` if it leads to a place in the program:
+  /// it has to begin with one of the `schemes` of the `app`.
+  ///
+  /// ```mosaic
+  /// test "a link leads to the list" {
+  ///   let view = render Main()
+  ///   expect view.open("todo:/lists/7")
+  ///   expect view.has(.heading, "Groceries")
+  /// }
+  /// ```
+  intrinsic func open(address: string) -> bool
+  /// The system opens these files with the program, all together. `arrivals.opened()` gives them, if there are files with these paths.
+  intrinsic func open_files(paths: List<string>)
   /// Closes the program and opens it again, to see what it remembers. All of its states begin anew, and so does `events`. What is in `storage`
   /// and `files` is still there. The services that `with` gives and the clock go on, all others begin anew too. Something that was found
   /// before has to be found again.
