@@ -194,7 +194,8 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 | `enum` without payloads | number of the case |
 | other enums | `{ _tag, _0, _1, … }`. `Result` has the cases 0 `ok` and 1 `err`; `Load` 0 `loading`, 1 `failed`, 2 `ready` |
 | tuple | array |
-| `List`, `Map`, `Set` | `Array`, `Map`, `Set`. Keys that aren't primitive: `getBy setBy removeBy keysBy valuesBy insertBy setFrom` with a function that makes a text of a key, the same for equal ones. |
+| `Bytes`, which is `List<uint8>` | `Uint8Array`, see [Bytes](#bytes) |
+| other `List`, `Map`, `Set` | `Array`, `Map`, `Set`. Keys that aren't primitive: `getBy setBy removeBy keysBy valuesBy insertBy setFrom` with a function that makes a text of a key, the same for equal ones. |
 | `Color` | number `0xrrggbbaa`; `hex mix covered contrast oklch …` |
 | functions, events | functions |
 
@@ -217,6 +218,25 @@ o._u = d => { if (d & 2) refresh(children, d); c._p(open) };   // the contents d
 | enum | the name, or `'{"name":' + … + '}'` | `readCase(v, path, names)`; `readVariant(v, path, names, [, readSecond])` with a function for each case that has parts |
 
 A refinement type reads its base and then checks: `bad(path, message)` gives up. `encode` with `pretty` is `pretty(text)`. For a type that can contain itself it is `limited(text)`, which stops the program at more than 1,000 levels.
+
+### Bytes
+
+A `Uint8Array` takes a tenth of the memory of an array, is copied ten times faster, and goes to a worker, a file or `fetch` as it is. It can't grow, so `src/bytes.js` has two ways to make one longer. The generator chooses (`code/bytes.rs`):
+
+```js
+let out = noBytes, n = 0;                          // var out: Bytes = [], if a loop pushes to it and nothing else changes it in place
+out = room(out, n), out[n++] = b;                  // out.push(b)
+return cut(out, n);                                // return out. `out.count` is `n`, `out[i]` is `itemBefore(out, n, i)`
+
+data = pushByte(data, 1, b);                       // data.push(b) everywhere else: cells, fields, parameters
+data = insertByte(data, 1, b, i);                  // data.insert(b, at: i)
+data = dropByte(ownList(data, 1), i);              // data.remove(at: i)
+```
+
+- In the first way the variable is the whole buffer, and `n` says how much of it counts. What `cut` gave stays as it is, because nothing before the end is written again. So such a variable must not be changed by index.
+- In the second way the list is a view into a longer buffer, and each change of its length makes a new view, which takes the place of the old one. This takes about 50 ns, and an array about 10.
+- A view may be shorter than its buffer. Whoever gives one to somebody who looks at `buffer`, or who may keep it, copies it first: foreign functions get `slice()`.
+- **Lists of other numbers are arrays.** Reading them isn't faster as `Int32Array` or `Float64Array`, and making short ones takes several times longer: 20 numbers are copied in 31 ns as an array, and in about 280 as a typed one. Most lists of programs are short.
 
 ## 6. Ownership
 
@@ -265,6 +285,15 @@ watch(o, () => share(items), save, sameItems);
 - for types without collections inside. Structs of ints and strings are never changed in place, see below, so they can be in many places.
 
 It is needed for a value that goes **into a collection or struct**, even if its slot isn't used afterwards: as its owner is `1` or an old container, a later check could find that number by chance. `share` makes it nobody's.
+
+*Out of a map and back.* `var list = m[k] ?? []`, `list.push(x)`, `m[k] = list` is a change of an entry in three steps. `mosaic_ir/src/entries.rs` finds those in which nobody can read `m` before the entry is written again. There the variable borrows the list, and gives it back:
+
+```js
+m = ownMap(m, 1);
+list = lend(m.get(k), m) ?? [];                    // its owner was `m`, and is the slot now
+list = ownList(list, 1), list.push(share(x));
+m.set(k, keep(list, m));                           // and `m` again
+```
 
 *Many at once.* `slice`, `filter`, `concat`, `reversed`, `sorted` put the same items into a second list. If items are collections, or structs with collections that are changed in place, use `shareAll(items)` on them, unless the result replaces the only list that they were in: `rows = rows.filter(…)` needs nothing.
 
@@ -342,7 +371,9 @@ serveWorks([work]);
 - `src/apart.js` is both sides. The generator says which works can leave (`code/apart.rs`): only data goes in and comes out, nothing of the page is reached, and there is something in it that can take a while. All others are `work(…)`. `app.js` has the functions too, because they run there if there can't be a worker.
 - `work.js` is a classic script beside `app.js`, and is loaded when the first work begins. Its address ends with a number for what is in it. Both scripts have the same short names for properties, so a page must never work with the script of another version: the worker compares the number with its own and ends if it is another one.
 - What goes in is made nobody's with `share`, as for all that keeps a value. Neither side changes it after that, so a copy can't be told from the original. `loosen` takes the owners out of values first, because the browser would copy them too.
-- Lists with more than 1,000 items go in pieces of about 1 ms, and the page does other things after 4 ms. A worker keeps these lists, and gets a number instead the next time. `crew._gone` tells it which ones it can forget.
+- Lists with more than 1,000 items go in pieces of about 1 ms, also those in fields of structs and in tuples (`takeLong`), and the page does other things after 4 ms. A worker keeps these lists, and gets a number instead the next time. `crew._gone` tells it which ones it can forget.
+- Pieces of lists of numbers are packed into an `Int32Array` or a `Float64Array`, which is handed over, and are arrays again on the other side. For floats the page needs a tenth of the time.
+- `Bytes` go as one block: a copy is made and handed over, as somebody in the page may still have the original. The way back is the same.
 - There are as many workers as processors but one, at least 2 and at most 8. They begin with the first work that finds none free, and end after 30 s without one.
 - A worker that can't do something says `0`, whatever the reason. Then the work runs in the page, once more, and stops there with the right words at the right place. If a worker never begins (a policy, an old browser, no file), there are none from then on. Nobody is told.
 - A cancelled work that runs may go on for a second, because another worker would need the lists again. Then its worker is ended.
@@ -424,6 +455,7 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `wheel` | `onWheel(n0, w => …)` | the `Wheel` |
 | `drop` | `onDrop(n0, items => …)` | |
 | `change` of a `Scroll` | `onScroll(n0, p => …)` | the `ScrollPosition` |
+| `pull` of a `Scroll` | `onPull(n0, p => …)` | the `Pull` |
 | `resize`, `appear`, `disappear` | `watchSize`, `mount`, `gone` | |
 
 If only a part of `Pointer` is used, take that part: `placeOf(e, n0)`, `e.shiftKey`.
@@ -448,7 +480,7 @@ mayClaim(n0);                                      // if one of them calls `clai
 
 ## 10. Focus, keys, text fields
 
-- `focus.to("id")`: `focusTo(o, 'id')`, or `focusOn(n1)` if the generator knows the node. `focus.clear()`: `clearFocus()`. `autofocus`: `autofocus(n1)` when the node is made. All act at the end of the turn. `focusTo` finds only nodes that belong to the instance, so a component that calls it sets `n1._by = o` on its nodes that have an `id`, and calls `rootOf(c1._n, o)` for the roots of components that it uses, if those can have one.
+- `focus.to("id")`: `focusTo(o, 'id')`, or `focusOn(n1)` if the generator knows the node. `focus.back()`: `focusBack(o)`. `focus.clear()`: `clearFocus()`. `autofocus`: `autofocus(n1)` when the node is made. All act at the end of the turn. `focusTo` finds only nodes that belong to the instance, so a component that calls it sets `n1._by = o` on its nodes that have an `id`, and calls `rootOf(c1._n, o)` for the roots of components that it uses, if those can have one.
 - `n0._group = 0`, `1`, `2`: `focus_group` with `.vertical`, `.horizontal`, `.both`.
 - Handlers for `key` get keys from the view that has the focus outwards. Without a focus the layer in front gets them, of those that are modal or have a handler for `dismiss`, or else the root view of the program. A tooltip never does.
 - Enter and Space click, but only Enter follows a link, as the browser does it with an `<a>`. Escape dismisses, arrows move in groups and call `_more` and `_less`, unless a handler has used the key.
@@ -499,6 +531,7 @@ n0._motion = settle;                               // animate
 ## 13. Scroll, `lazy`, `layout`, `draw`
 
 - `stickToEnd(n0)` when it is made. `n0` is the element that scrolls, the one with `Sy` or `Sx`; the same for `onScroll`. Every change of the size of something directly in it counts.
+- `onScroll(n0, f)` comes after both of these. It compares the place and the sizes with what it has told last, which is 0 at first: in a turn of its own right after the one that made the element, after each `scroll`, and when the element or something directly in it has another size.
 - `position`: `const place = placeScroll(n0)` when it is made, and `place([goal, x, y, name, align])` in `_u`, with the parts of `ScrollPosition`. Only a new value does something, and not one that the element has told. It goes there in the first phase after the views are in the page, and again whenever something in it has grown, until it is there or a `scroll` comes that it didn't make.
 - `Column(lazy: true)` with a `for`: `eachLazy(r, items, d)` instead of `eachKeyed` or `each`. The place is all of its element. Blocks are made less than one screen away, and removed with their state when they are more than two away, unless they have the focus or are held: by a press, a gesture, or as the place where a drag began. A scroll that brings or takes blocks plays no `enter` or `exit`; the program adding or removing an item does. The space for the others is a margin of the block behind them and the padding of the element, so neither can be set by the program while it runs. `b._v` is the pair of the item and its number here.
 - `layout`: `const again = arranging(n0, fixed, (children, limits) => size)`. `fixed` is 1 if nothing around it asks how wide it wants to be (the width is given, or everything up to something with a given width stretches or fills), 2 if the height is given, 3 for both. Without 1, `arrange` runs once more with all the room there is. A child has `$measure(width)`, `$place(x, y, width, height)`, `$width`, `$height`, `$natural_width`. Call `again()` in `_u` when something that it reads has changed. Changes in the children are noticed. The CSS is in CSS.md.
@@ -510,7 +543,7 @@ n0._motion = settle;                               // animate
 - `<a href>` works by itself, and would run `javascript:…` too. So an address that is known when the program is built is only written if `mosaic_abi::Address::read` accepts it, and any other is set with `setLink(n0, href)`, never by itself: programs show addresses that strangers have written. For a link that may lead into the app: `n0._go = place => router.$push(place)`, set if the program uses the service `router`. The runtime calls it if `isInternal(href)`. A click with a modifier key stays with the browser. A link with controls in it is `<div role=link tabindex=0 href>` and not `<a>`, because HTML allows no control in a link; `onClick` follows it as the browser follows an `<a>`, which is the part `OPENS`.
 - The browser follows an `<a>` without any script. `LINK` and `on('click', onClick)` are only for programs in which a script has a say in that: with `ROUTER`, `OPENS` or `PRESS`, with a view that can be `disabled`, or with listeners for `click`, `key` or layers. A link doesn't click what is around it, isn't followed after a drag, and so on.
 - A program that lives below the root of its site begins with `site._path = '/shop'`. The places that the program sees, as in `router`, are without it. Addresses in the page have it: `setLink` adds it, and the generator writes it into the HTML.
-- The service `router` is compiled from the standard library. At its end: `followHistory(o, () => history, v => { history = v, mark(o, 1) })`; the first value of `history` is `visited()`. An empty `history` stands for `/`. Only the router of the standard library follows the browser, and only in an app. One that the program has written itself hears of links.
+- The service `router` is compiled from the standard library. At its end: `followHistory(o, () => history, visit)` with its function `visit`, which may refuse; the first value of `history` is `visited()`. An empty `history` stands for `/`. Only the router of the standard library follows the browser, and only in an app. One that the program has written itself hears of links.
 - `route` blocks: `const [which, values] = route(['/', '/notes/:id', '/files/*rest'], place) || []`, then `choose(r, which ?? 9, d, values)`. The generator sorts the patterns as the specification says. Values that are the same text aren't new: compare them.
 
 ## 15. Platform services
@@ -525,7 +558,7 @@ n0._motion = settle;                               // animate
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end, which also tells of a new day. `zoneOffset(zone, ms)` is for the clocks of another place, in `std.facts` |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
 | notifications, sharing | `yield* askToNotify()`, `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
-| `window` | `openUrl closeWindow` |
+| `window` | `openUrl closeWindow`, `yield* stayOpen()`: while a task waits there, `beforeunload` has the browser ask |
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
 | `image.bytes` | `imageFrom(bytes)`, an address that begins with `data:` |

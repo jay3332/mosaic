@@ -47,6 +47,8 @@ const CASES: &[&str] = &[
     "[JSON.parse('{\"a\": [1, -2.5e3, \"x\\\\u0041\", true, null], \"b\": {}}'), JSON.stringify('a\"\\n\\u2028'), (() => { try { JSON.parse('{') } catch (e) { return e instanceof SyntaxError } })()]",
     "[null.x, 1]",
     "[Array.from(new Intl.Segmenter('en').segment('a\u{e9}!'), part => part.segment), [...new TextEncoder().encode('\u{e9}')], [[195, 169], [255]].map(bytes => { try { return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes)) } catch { return 'no text' } })]",
+    "(() => { const a = new Uint8Array([1, 2, 300, -1]), b = new Uint8Array(4); b.set(a), b[1] = 7, b[9] = 1; const c = b.subarray(0, 2); c[0] = 5; const d = new Uint8Array(b.buffer, 0, 3); d.copyWithin(1, 0); return [[...a], [...b], [...c], [...d], b.buffer.byteLength, a.slice(1, -1).length, a[4], a[0.5], a.length] })()",
+    "[new Uint8Array([3, 4]).join(), [...new Uint8Array(3).fill(258)], new Uint8Array([1, 2]).every(x => x > 0), new Uint8Array([1, 2]).reduce((a, b) => a + b, ''), new Uint8Array([5]) + '', Array.isArray(new Uint8Array), new Uint8Array() instanceof Uint8Array, [...new Uint8Array([1, 2, 3, 4, 5]).copyWithin(3, 0)]]",
     "undefined()",
     "`a${1 + 1}b${[1, 2]}c${null}`",
     "[encodeURIComponent('crème/a b%'), decodeURIComponent('cr%C3%A8me%2Fa%20b%25'), (() => { try { return decodeURIComponent('%zz') } catch { return 'no address' } })()]",

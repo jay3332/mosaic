@@ -1,0 +1,304 @@
+//! A photo editor: everything that takes long runs beside the window, on all processors, and the photo follows the sliders as fast as it can.
+
+import std.binary.{ByteOrder, encode}
+
+/// A photo as light: three numbers for each pixel, for red, green and blue, from 0 to 1. Twice as much light is a number twice as large.
+struct Photo {
+  width: int
+  light: List<float32>
+  computed height: int = light.count / max(width * 3, 1)
+}
+
+/// What the sliders say. All of them are 0 for the photo as it is.
+struct Look {
+  exposure: float = 0.0
+  contrast: float = 0.0
+  warmth: float = 0.0
+  color: float = 0.0
+  sharpness: float = 0.0
+}
+
+/// A developed photo as `image.pixels` takes it, and how many pixels have each of 64 brightnesses.
+struct Print {
+  width: int
+  pixels: Bytes
+  counts: List<int>
+}
+
+extend Photo {
+  /// Red, green or blue of a pixel. Outside of the photo it is the one at the edge.
+  func at(x: int, y: int, channel: int) -> float =
+    float(light[(y.clamp(0, height - 1) * width + x.clamp(0, width - 1)) * 3 + channel])
+
+  /// Each row is computed by itself, so in the background they are shared among all processors.
+  func developed(by: Look) -> Print {
+    let look = by
+    let rows = (0..<height).map(y => row(y, look))
+    let counts = rows.fold(List.filled(64, 0), (sum, row) => sum.zip(row.counts).map(pair => pair.0 + pair.1))
+    return Print(width, pixels: rows.flat_map(row => row.pixels), counts: counts)
+  }
+
+  func row(y: int, look: Look) -> Print {
+    // One more step of exposure is twice the light. Warm light has more red and less blue.
+    let gain = 2.0.pow(look.exposure)
+    let gains = (gain * (1.0 + 0.3 * look.warmth), gain, gain * (1.0 - 0.3 * look.warmth))
+    let slope = 4.0.pow(look.contrast)
+    var pixels: Bytes = List.filled(width * 4, 255)
+    var counts = List.filled(64, 0)
+    for x in 0..<width {
+      let red = sharp(x, y, 0, look.sharpness) * gains.0
+      let green = sharp(x, y, 1, look.sharpness) * gains.1
+      let blue = sharp(x, y, 2, look.sharpness) * gains.2
+      let gray = 0.21 * red + 0.72 * green + 0.07 * blue
+      let color = 1.0 + look.color
+      let r = shown(gray + (red - gray) * color, slope)
+      let g = shown(gray + (green - gray) * color, slope)
+      let b = shown(gray + (blue - gray) * color, slope)
+      pixels[x * 4] = r
+      pixels[x * 4 + 1] = g
+      pixels[x * 4 + 2] = b
+      counts[(int(r) * 21 + int(g) * 72 + int(b) * 7) / 400 % 64] += 1
+    }
+    return Print(width, pixels, counts)
+  }
+
+  /// What a pixel has more than those around it is added to it.
+  func sharp(x: int, y: int, channel: int, sharpness: float) -> float {
+    let here = at(x, y, channel)
+    if sharpness == 0.0 { return here }
+    let around = at(x - 1, y, channel) + at(x + 1, y, channel) + at(x, y - 1, channel) + at(x, y + 1, channel)
+    return max(here + (here - around / 4.0) * 2.0 * sharpness, 0.0)
+  }
+}
+
+/// Light as a number of a screen, with the contrast around a middle gray.
+func shown(light: float, slope: float) -> uint8 {
+  let level = max(light, 0.0).pow(1.0 / 2.2)
+  return uint8.from((((level - 0.5) * slope + 0.5).clamp(0.0, 1.0) * 255.0).round()) ?? 255
+}
+
+/// A lake in the evening, because an example has no camera.
+func evening(width: int, height: int) -> Photo {
+  let rows = (0..<height).map(y => {
+    var row: List<float32> = []
+    for x in 0..<width {
+      let (r, g, b) = lake(float(x) / float(height), float(y) / float(height))
+      row.push(r.to_float32())
+      row.push(g.to_float32())
+      row.push(b.to_float32())
+    }
+    return row
+  })
+  return Photo(width, light: rows.flat_map(row => row))
+}
+
+func lake(x: float, y: float) -> (float, float, float) {
+  let shore = 0.6
+  // Water shows what is above it, moved by waves.
+  let depth = max(y - shore, 0.0)
+  let up = if y < shore {
+    y
+  } else {
+    shore - depth * 1.4 + 0.012 * (depth * 260.0 / (0.3 + depth)).sin()
+  }
+  let side = if y < shore { x } else { x + 0.006 * (depth * 190.0 + x * 9.0).sin() }
+  let far = 0.44 + 0.05 * (side * 4.1).sin() + 0.02 * (side * 11.3 + 1.0).sin()
+  let near = 0.53 + 0.03 * (side * 6.7 + 2.0).sin() + 0.008 * (side * 37.0).sin()
+  let sun = (1.0 - (side - 1.05).hypot(up - 0.36) * 1.6).clamp(0.0, 1.0)
+  let glow = sun * sun * sun
+  let dim = if y < shore { 1.0 } else { 0.7 }
+  let (r, g, b) = if up > near {
+    (0.012, 0.016, 0.03)
+  } else if up > far {
+    (0.07 + 0.1 * glow, 0.06 + 0.04 * glow, 0.11)
+  } else {
+    (0.16 + up * 0.7 + glow, 0.13 + up * 0.3 + glow * 0.62, 0.3 + up * 0.1 + glow * 0.25)
+  }
+  return (r * dim, g * dim, b * dim)
+}
+
+/// The print as a file that every program for pictures opens: a head of 54 bytes, then the rows from the bottom up, each filled to four bytes.
+func bitmap(print: Print) -> Bytes {
+  let (width, height) = (print.width, print.pixels.count / max(print.width * 4, 1))
+  let rows = (0..<height).map(y => {
+    let from = (height - 1 - y) * width * 4
+    var row: Bytes = []
+    for x in 0..<width {
+      row.push(print.pixels[from + x * 4 + 2])
+      row.push(print.pixels[from + x * 4 + 1])
+      row.push(print.pixels[from + x * 4])
+    }
+    while row.count % 4 != 0 { row.push(0) }
+    return row
+  })
+  let body = rows.flat_map(row => row)
+  let little = ByteOrder.little
+  let sizes = [54 + body.count, 0, 54, 40, width, height].flat_map(n => encode(n, little))
+  let kind = encode(uint16(1), little).concat(encode(uint16(24), little))
+  let rest = [0, body.count, 2835, 2835, 0, 0].flat_map(n => encode(n, little))
+  return "BM".to_bytes().concat(sizes).concat(kind).concat(rest).concat(body)
+}
+
+export component App {
+  /// How large the photo is. Tests take a small one.
+  property across: int = 480
+  property down: int = 300
+  consume files
+  state look = Look()
+  state saves = false
+  state note = ""
+
+  async computed photo = in_background(() => evening(across, down))
+  async computed developed = develop(photo.value, look)
+
+  async func develop(photo: Photo?, look: Look) -> Print? {
+    let photo = photo else { return none }
+    return await in_background(() => photo.developed(by: look))
+  }
+
+  /// Saves what is there at the moment of the press, whatever happens to the sliders meanwhile.
+  async func save() {
+    let photo = photo.value else { return }
+    saves = true
+    let look = look
+    let data = await in_background(() => bitmap(photo.developed(by: look)))
+    note = if await files.save_as("lake.bmp", data) { "Saved, ${data.count / 1000} kB" } else { "Not saved" }
+    saves = false
+  }
+
+  computed is_wide = self.width >= 720px
+
+  Column(width: .fill, height: .fill) {
+    Row(
+      role: .toolbar,
+      label: "Photo",
+      height: control.bar,
+      pad_x: space.lg,
+      gap: space.md,
+      border_bottom: color.line,
+    ) {
+      Text("Darkroom", font: font.label, fill: true)
+      Text(note, font: font.caption, color: color.text_muted, live: .polite)
+      Button("Reset", use Quiet, disabled: look == Look(), on click => look = Look())
+      Button("Save", busy: saves, disabled: photo.value == none, on click => save())
+    }
+    if is_wide {
+      Row(fill: true, align: .stretch) {
+        Paper(developed.value ?? none)
+        Column(width: 280px, border_start: color.line) { Controls(look: bind look, counts: counts) }
+      }
+    } else {
+      Column(fill: true, align: .stretch) {
+        Paper(developed.value ?? none)
+        Column(height: 50%, border_top: color.line) { Controls(look: bind look, counts: counts) }
+      }
+    }
+  }
+
+  computed counts = (developed.value ?? none)?.counts ?? []
+}
+
+component Paper {
+  property print: Print?
+  Column(fill: true, pad: space.lg, align: .center, justify: .center, background: color.surface_sunken) {
+    if let print = print {
+      Image(
+        image.pixels(print.pixels, width: print.width),
+        label: "A lake in the evening",
+        width: .fill,
+        height: .fill,
+        fit: .contain,
+      )
+    } else {
+      Spinner("The photo develops")
+    }
+  }
+}
+
+component Controls {
+  property look: Look
+  property counts: List<int>
+  event change(look: Look)
+  Scroll(height: .fill) {
+    Column(pad: space.lg, gap: space.lg) {
+      Histogram(counts)
+      Dial("Exposure", value: look.exposure, on change(v) => change(look.with(exposure: v)))
+      Dial("Contrast", value: look.contrast, on change(v) => change(look.with(contrast: v)))
+      Dial("Warmth", value: look.warmth, on change(v) => change(look.with(warmth: v)))
+      Dial("Color", value: look.color, on change(v) => change(look.with(color: v)))
+      Dial("Sharpness", value: look.sharpness, on change(v) => change(look.with(sharpness: v)))
+    }
+  }
+}
+
+component Dial {
+  property label: string
+  property value: float
+  event change(value: float)
+  Slider(
+    label: label,
+    value: value,
+    low: -1.0,
+    high: 1.0,
+    step: 0.05,
+    name: v => "${(v * 100.0).round()}",
+    on change,
+  )
+}
+
+/// How bright the pixels are, from black to white.
+draw Bars(counts: List<int>, tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    let most = max(counts.fold(1, (a, b) => max(a, b)), 1)
+    for (i, count) in counts.enumerated() {
+      let height = size.height * (float(count) / float(most)).sqrt()
+      canvas.fill_rect(
+        Rect(size.width * float(i) / 64.0, size.height - height, size.width / 64.0, height),
+        tint,
+      )
+    }
+  }
+}
+
+component Histogram {
+  property counts: List<int>
+  Bars(counts, tint: color.text_muted, role: .image, label: "Histogram", width: .fill, height: 72px)
+}
+
+test "nothing changes without a look" {
+  let photo = Photo(2, light: [0.0, 0.0, 0.0, 1.0, 1.0, 1.0])
+  let print = photo.developed(by: Look())
+  expect print.pixels == [0, 0, 0, 255, 255, 255, 255, 255]
+  expect print.counts[0] == 1
+  expect print.counts[63] == 1
+}
+
+test "more light makes everything brighter, but not beyond white" {
+  let photo = evening(24, 16)
+  let (before, after) = (photo.developed(by: Look()), photo.developed(by: Look(exposure: 0.5)))
+  expect forall pair in before.pixels.zip(after.pixels) { pair.0 <= pair.1 }
+}
+
+test "a file has its head and all rows" {
+  let data = bitmap(evening(5, 3).developed(by: Look()))
+  // Five pixels take 15 bytes, and a row is filled to 16.
+  expect data.count == 54 + 16 * 3
+  expect data.slice(0, 2) == "BM".to_bytes()
+}
+
+test "the photo follows the sliders" {
+  let view = render App(across: 24, down: 16)
+  expect view.has(.image, "A lake in the evening")
+  expect view.find(.button, "Reset").disabled
+  view.find(.slider, "Exposure").focus()
+  view.press(.right)
+  expect !view.find(.button, "Reset").disabled
+  view.find(.button, "Reset").click()
+  expect view.find(.button, "Reset").disabled
+}
+
+app Darkroom {
+  title = "Darkroom"
+  targets { web, windows, macos, linux }
+  window App(width: 1100px, height: 720px) { App() }
+}

@@ -287,13 +287,27 @@ pub(crate) fn editor(input: &TextInput) -> (i32, i32) {
         Purpose::Search => TEXT,
         Purpose::Email => TEXT | 0x20,
         Purpose::Url => TEXT | 0x10,
-        Purpose::Name => TEXT | 0x60 | WORDS,
+        Purpose::Name | Purpose::GivenName | Purpose::FamilyName | Purpose::CardName => {
+            TEXT | 0x60 | WORDS
+        }
+        // Postal addresses.
+        Purpose::Organization
+        | Purpose::Street
+        | Purpose::City
+        | Purpose::Region
+        | Purpose::Country => TEXT | 0x70 | WORDS,
+        // In capital letters.
+        Purpose::PostalCode => TEXT | 0x70 | 0x1000,
+        // Without suggestions.
+        Purpose::Username => TEXT | 0x8_0000,
+        // A date.
+        Purpose::CardExpiry => 0x4 | 0x10,
         Purpose::Password => TEXT | 0x80,
         Purpose::Phone => PHONE,
         // With a sign.
         Purpose::Number => NUMBER | 0x1000,
         Purpose::Decimal => NUMBER | 0x1000 | 0x2000,
-        Purpose::OneTimeCode => NUMBER,
+        Purpose::OneTimeCode | Purpose::CardNumber | Purpose::CardCode => NUMBER,
     };
     let lines = input.multiline && kind & 0xf == TEXT;
     let enter = match input.purpose {

@@ -1,6 +1,7 @@
 //! `focus.to("emial")`, where no view that it can find has this `id`.
 //!
-//! Only a component is asked whose `id`s are all written out. One that is computed could be the one that is meant.
+//! Only a component is asked whose `id`s are all written out, and those of all the components that can be around it. One that is computed could be the
+//! one that is meant.
 
 use mosaic_abi::PropId;
 use mosaic_base::diagnostic::closest;
@@ -13,7 +14,7 @@ use mosaic_ir::{
 
 use super::has_any;
 use crate::comps::rules::walk::blocks_of;
-use crate::hash::Set;
+use crate::hash::{Map, Set};
 use crate::text::list_of_names;
 
 /// The `id`s of the views that belong to a component.
@@ -172,6 +173,56 @@ impl Visitor for Ids<'_> {
     }
 }
 
+/// Who uses which components. `focus.to` looks in the one that calls, and then in those around it.
+#[derive(Default)]
+struct Users {
+    by: Map<CompId, Vec<CompId>>,
+    /// Used by a function that belongs to no component, so it can be any.
+    anywhere: Set<CompId>,
+    now: Option<CompId>,
+}
+
+impl Users {
+    fn of(program: &Program) -> Self {
+        let mut users = Self::default();
+        for (id, comp) in program.comps.iter_enumerated() {
+            users.now = Some(id);
+            users.component(comp);
+        }
+        for func in &program.funcs.raw {
+            users.now = func.owner.map(|(comp, _)| comp);
+            users.func(func);
+        }
+        users
+    }
+
+    /// The component and all those that can be around it, or `None` if nobody knows.
+    fn around(&self, comp: CompId) -> Option<Vec<CompId>> {
+        let mut all = vec![comp];
+        let mut seen = Set::from_iter([comp]);
+        let mut at = 0;
+        while let Some(&comp) = all.get(at) {
+            if self.anywhere.contains(&comp) {
+                return None;
+            }
+            let users = self.by.get(&comp).into_iter().flatten();
+            all.extend(users.copied().filter(|&user| seen.insert(user)));
+            at += 1;
+        }
+        Some(all)
+    }
+}
+
+impl Visitor for Users {
+    fn comp_use(&mut self, usage: &CompUse) {
+        match self.now {
+            Some(user) => self.by.entry(usage.comp).or_default().push(user),
+            None => drop(self.anywhere.insert(usage.comp)),
+        }
+        read::walk_comp_use(self, usage);
+    }
+}
+
 /// The text of a call of `focus.to`, if it is written out.
 fn wanted(program: &Program, e: &Expr) -> Option<(Symbol, Span)> {
     let ExprKind::CallService(service, method, values) = &e.kind else {
@@ -212,31 +263,49 @@ pub(super) fn lost(
     let named = Named::of(program);
     calls.retain(|(comp, ..)| !named.0.contains(comp));
     calls.sort_unstable_by_key(|(comp, _, at)| (comp.0, at.start));
+    if calls.is_empty() {
+        return Vec::new();
+    }
+    let users = Users::of(program);
     let mut found = Vec::new();
     for calls in calls.chunk_by(|a, b| a.0 == b.0) {
-        let ids = Ids::of(program, is_made, calls[0].0);
-        if ids.is_open {
+        let Some(around) = users.around(calls[0].0) else {
+            continue;
+        };
+        let all: Vec<Ids> = (around.iter())
+            .map(|&comp| Ids::of(program, is_made, comp))
+            .collect();
+        if all.iter().any(|ids| ids.is_open) {
             continue;
         }
-        let lost = calls.iter().filter(|(_, id, _)| !ids.known.contains(id));
-        found.extend(lost.map(|(_, id, at)| no_view(*id, *at, &ids.known)));
+        let mut known: Vec<Symbol> = all.into_iter().flat_map(|ids| ids.known).collect();
+        known.sort_unstable_by_key(|id| id.as_str());
+        known.dedup();
+        let is_alone = around.len() == 1;
+        let lost = calls.iter().filter(|(_, id, _)| !known.contains(id));
+        found.extend(lost.map(|(_, id, at)| no_view(*id, *at, &known, is_alone)));
     }
     found
 }
 
-fn no_view(id: Symbol, at: Span, known: &[Symbol]) -> Diagnostic {
+fn no_view(id: Symbol, at: Span, known: &[Symbol], is_alone: bool) -> Diagnostic {
     let found = Diagnostic::warning(
         "focus.no_view",
         at,
         format!("no view here has the `id` \"{id}\", so nothing gets the focus"),
     );
-    if known.is_empty() {
-        return found
-            .note("an `id` belongs to the component that writes it, and this one has none");
-    }
-    let found = found.note(format!(
-        "an `id` belongs to the component that writes it, and this one has {}",
+    let who = if is_alone {
+        "this one has"
+    } else {
+        "this one and those around it have"
+    };
+    let names = if known.is_empty() {
+        "none".to_owned()
+    } else {
         list_of_names(known.iter())
+    };
+    let found = found.note(format!(
+        "an `id` belongs to the component that writes it, and {who} {names}"
     ));
     let is_simple = |id: &str| !id.contains(['"', '\\', '$']) && !id.contains(char::is_control);
     match closest(id.as_str(), known.iter().map(|id| id.as_str())) {

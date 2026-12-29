@@ -45,7 +45,9 @@ impl Runtime {
             self.stack.unwind(depth);
             return Err(trap);
         }
+        self.count_entry();
         let result = self.run_frames(outside);
+        self.count_exit();
         if result.is_err() {
             self.stack.unwind(depth);
         }
@@ -143,7 +145,7 @@ impl Runtime {
                         if $cond {
                             self.ticks -= 1;
                             if self.ticks == 0 {
-                                if check!(self.tick()) {
+                                if check!(self.tick(&chunk, pc!(), None)) {
                                     self.stack.frames.last_mut().expect("a frame runs").pc = $to;
                                     return Ok(());
                                 }
@@ -705,7 +707,7 @@ impl Runtime {
                             v: av,
                         } => {
                             self.ticks -= 1;
-                            if self.ticks == 0 && check!(self.tick()) {
+                            if self.ticks == 0 && check!(self.tick(&chunk, pc!(), Some(func))) {
                                 // It goes on with this call.
                                 self.stack.frames.last_mut().expect("a frame runs").pc =
                                     pc!() as Pc - 1;
@@ -825,9 +827,12 @@ impl Runtime {
     /// Takes stock: has the program run for too long? True if it is a work in the background that has to make room for a picture now.
     #[cold]
     #[inline(never)]
-    fn tick(&mut self) -> Result<bool, Trap> {
-        self.ticks = TICKS;
-        self.steps = self.steps.saturating_add(u64::from(TICKS));
+    fn tick(&mut self, chunk: &Chunk, pc: usize, calls: Option<FuncId>) -> Result<bool, Trap> {
+        self.ticks = self.stride();
+        self.steps = self.steps.saturating_add(u64::from(self.ticks));
+        if self.counter.is_some() {
+            self.count_step(chunk.spans[pc - 1], calls);
+        }
         if self.step_limit.is_some_and(|most| self.steps > most) {
             return Err(Trap::new(
                 Code::Interrupted,

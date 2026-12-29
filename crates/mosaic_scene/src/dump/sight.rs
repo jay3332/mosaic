@@ -393,10 +393,14 @@ fn cover(paint: &crate::Paint) -> f32 {
 /// How people use a view, if they do.
 fn control(scene: &Scene, ix: u32) -> Option<Control> {
     let node = &scene.nodes[ix];
-    let (mut is_link, mut focusable, mut is_skipped) = (false, false, false);
+    let (mut is_link, mut focusable, mut is_skipped, mut is_left_out) =
+        (false, false, false, false);
     scene.each_value(ix, Group::Meaning, |prop, value| match prop {
         PropId::Href => is_link = matches!(value, Value::Str(to) if !to.is_empty()),
-        PropId::Focusable => focusable = yes(value),
+        PropId::Focusable => {
+            focusable = yes(value);
+            is_left_out = !focusable;
+        }
         PropId::TabIndex => is_skipped = whole(value) < 0,
         _ => {}
     });
@@ -405,7 +409,7 @@ fn control(scene: &Scene, ix: u32) -> Option<Control> {
     let control = Control {
         is_used: is_pressed || has_steps,
         takes_keys: is_pressed || focusable,
-        is_skipped,
+        is_skipped: is_skipped || is_left_out,
     };
     (control.is_used || control.takes_keys).then_some(control)
 }

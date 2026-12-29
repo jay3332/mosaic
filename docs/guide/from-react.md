@@ -98,7 +98,7 @@ export component BookList {
 
 ## What you can leave at home
 
-A bundler, a formatter, a linter, a test runner, a router, a library for state, one for forms, one for animations, one for charts, one for icons, and a set of components. All of this is in the one command and the library. What you want to keep from npm can be called with `extern js`, see [chapter 18](18-other-languages.md). A component in Mosaic can also be used in a program with React.
+A bundler, a formatter, a linter, a test runner, a router, a library for state, one for forms, one for animations, one for charts, one for icons, and a set of components. All of this is in the one command and the library. What you want to keep from npm can be called with `extern js`, see [chapter 18](18-other-languages.md). A component in Mosaic can also be used in a program with React: see [Into React](into-react.md).
 
 ---
 

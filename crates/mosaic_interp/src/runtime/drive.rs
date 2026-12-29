@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use mosaic_base::Symbol;
+use mosaic_ir::outside::FromOutside;
 use mosaic_ir::{BlockId, CellId, CellKind, CompId, CompKind, ServiceId, TokenId, TyId};
 use mosaic_scene::{Called, Host, Line, Scene, Size};
 
@@ -201,11 +202,13 @@ impl Runtime {
         if places.len() < 2 {
             return nowhere("this is the first one");
         }
+        let before: List = places.iter().take(places.len() - 1).collect();
+        if self.call_from_outside(FromOutside::Visit, 0, &mut [Value::List(before.clone())]) {
+            return self.stopped.clone().map_or(Ok(()), Err);
+        }
         self.turn("going back", |rt| {
             let index = rt.place_of(&router, history) as u16;
-            let before = places.iter().take(places.len() - 1);
-            rt.now
-                .write(&router, index, Value::List(before.collect::<List>()));
+            rt.now.write(&router, index, Value::List(before));
             Ok(())
         });
         self.stopped.clone().map_or(Ok(()), Err)

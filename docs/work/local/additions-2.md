@@ -1,7 +1,7 @@
 # More of the additions: today, contexts, guards, times, storage
 
-Status: working
-Updated: 2026-12-28 16:00 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: `docs/design/additions.md`, `crates/mosaic_syntax`, `crates/mosaic_check`, `crates/mosaic_ir`, `crates/mosaic_interp`, `crates/mosaic_js`, `crates/mosaic_c`, `crates/mosaic_rt`, `crates/mosaic_preview`, `std/core`, `std/ui/dates.mos`, and the specification, guide, skill, examples and tests for these
 
 ## Done
@@ -20,6 +20,8 @@ Paths: `docs/design/additions.md`, `crates/mosaic_syntax`, `crates/mosaic_check`
 - 4, `offset_x: 50%`: done later, see [offset-percent.md](offset-percent.md).
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 - Compiled here: `mosaic_abi` and `mosaic_syntax`, each with its tests. All other Rust, the C and the JavaScript were not compiled or run, and **no test in Rust has run**. The expected texts of new cases and goldens were written by hand; those for `storage` follow messages of a finished command.
 - A copy of `TimeField` in a program of its own passes its 7 tests, and copies of `save` and `load` pass 4, both in the interpreter with a finished command. `storage.load` itself, and `TimeField` in the library, have not run.

@@ -2,8 +2,8 @@
 // `{ _el, _events }`, and a `Found` is an element. What a person would do is sent as events of the DOM, together with what a browser does by itself after them,
 // because it does that only for real ones. So the code of a program runs as it does for people.
 import { stop, stopped } from './stop.js';
-import { inside, untilIdle } from './outside.js';
-import { waits } from './task.js';
+import { closing, inside, untilIdle } from './outside.js';
+import { waits, wake } from './task.js';
 import { advance } from './test.js';
 import { child, kill, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
@@ -61,6 +61,7 @@ export const rest = () => {
       const top = el.scrollTop;
       const isMoved = el._follow?.();
       if (isMoved || el.scrollTop !== top) el.dispatchEvent(new Event('scroll'));
+      el._tell?.();
     });
     const sizes = [...measured, ...scrolls].map(el => el.clientWidth + 'x' + el.scrollHeight + ' ' + el.scrollTop).join();
     if (sizes === old && !isMoved
@@ -619,6 +620,20 @@ export const scrollBy = (el, by) => {
   }
   rest();
 };
+/** Pulls with a finger. A browser says so with events of its own for pointers and for touches, and not every one has a `TouchEvent` to make. */
+export const pullBy = (el, by) => {
+  const [x, y, target] = reach(el);
+  const point = (type, y, more) => mouse(type, [x, y, target], { pointerId: 2, pointerType: 'touch', ...more });
+  const touch = (type, ...at) => {
+    const e = new Event(type, { bubbles: true, cancelable: true, composed: true });
+    e.touches = at.map(y => ({ identifier: 0, target, clientX: x, clientY: y }));
+    target.dispatchEvent(e);
+    rest();
+  };
+  point('pointerdown', y, { buttons: 1, pressure: .5 }), touch('touchstart', y);
+  for (let i = 1; i <= 10; i++) point('pointermove', y + by * i / 10, { button: -1, buttons: 1 }), touch('touchmove', y + by * i / 10);
+  point('pointerup', y + by), touch('touchend');
+};
 export const focusHere = el => {
   viewOf(el);
   if (focusables([el])[0] !== el || !isShown(el) || behind()(el)) unreachable(el, "can't have the focus");
@@ -636,7 +651,8 @@ export const strike = (named, text, held) => {
 export const keyDown = (named, text, held = {}) => {
   const el = document.activeElement || document.body, command = held.$control || held.$meta;
   const goes = sendKey('keydown', named, text, held);
-  if (goes && el === (document.activeElement || document.body)) afterKey(el, named, text, held, command);
+  // A handler for Tab may have closed what had the focus. The browser goes on from what has it now.
+  if (goes && (named === 2 || el === (document.activeElement || document.body))) afterKey(el, named, text, held, command);
   rest();
 };
 export const keyUp = (named, text, held = {}) => {
@@ -756,6 +772,16 @@ export const resizeTo = (view, width, height) => {
   setSize(...view._size = [width, height]);
   dispatchEvent(new Event('resize'));
   rest();
+};
+/** `view.close()`: whether nothing in it keeps the window open. What does so goes on. */
+export const wantsToClose = view => {
+  using(view);
+  rest();
+  const isIn = o => o && (o === view._up || isIn(o._up)), told = [...closing].filter(t => isIn(t._owner));
+  told.forEach(t => closing.delete(t));
+  told.forEach(t => wake(t));
+  rest();
+  return !told.length;
 };
 export const hideWindow = view => {
   using(view);

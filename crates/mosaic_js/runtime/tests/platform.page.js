@@ -24,10 +24,25 @@ const routed = start => {
   const { addEventListener: real } = globalThis;
   if (routed.last) removeEventListener('popstate', routed.last);
   globalThis.addEventListener = (type, f) => real(type, routed.last = f);
-  program(up => { o = child(up), o._n = document.createElement('div'), list = m.visited(), m.followHistory(o, () => list, v => { list = v, mark(o, 1) }); return o });
+  program(up => { o = child(up), o._n = document.createElement('div'), list = m.visited(), m.followHistory(o, () => list, v => { if (!routed.holds) list = v, mark(o, 1) }); return o });
   globalThis.addEventListener = real;
   return { list: () => list, go: l => turn(() => { list = l, mark(o, 1) }) };
 };
+test('a page that is kept stays in the history of the browser', async () => {
+  const { list, go } = routed('/start'), all = ['/start', '/a', '/b'];
+  go(all.slice(0, 2)), go(all);
+  try {
+    // Back, two back, and forward: each time the browser returns.
+    routed.holds = true;
+    for (const by of [-1, -2]) history.go(by), await pause(80), same([list(), history.state, location.pathname], [all, all, '/b'], by);
+    // The program goes back all the same, and later forward again.
+    routed.holds = false, go(all.slice(0, 2)), await until(() => location.pathname === '/a'), await pause(20);
+    routed.holds = true, history.forward(), await pause(80), same([list(), history.state, location.pathname], [all.slice(0, 2), all.slice(0, 2), '/a']);
+    routed.holds = false;
+    const length = history.length;
+    go(all), await until(() => location.pathname === '/b'), await pause(20), same([history.state, history.length], [all, length]);
+  } finally { routed.holds = false }
+});
 test('the history of the browser follows the list of the service, and the other way round', async () => {
   const from = location.href, first = m.currentPlace();
   const { list, go } = routed(first), length = history.length;
@@ -316,7 +331,7 @@ test('random numbers that are the same everywhere', () => {
 });
 test('files', async () => {
   same(await result(() => m.readText('nothing.txt')), { _tag: 1, _0: { _tag: 0 } });
-  await result(() => m.writeFile('dir/a.txt', 'häßlich', true)), await result(() => m.writeFile('dir/b', [255, 0], true));
+  await result(() => m.writeFile('dir/a.txt', 'häßlich', true)), await result(() => m.writeFile('dir/b', Uint8Array.of(255, 0), true));
   // Three at the same time: one of them makes the file.
   const made = await new Promise(done => {
     let o;
@@ -325,7 +340,7 @@ test('files', async () => {
     turn(() => ['one', 'two', 'three'].forEach(text => start(o, function* () { all.push(yield* m.writeFile('dir/new', text, false)), all.length === 3 && done(all) }())));
   });
   same(made.map(r => r._tag && r._0._tag).sort(), [0, 3, 3]), same(await result(() => m.readText('dir/new')), { _tag: 0, _0: 'one' }), same(await result(() => m.writeFile('dir', '', false)), { _tag: 1, _0: { _tag: 3 } }), await result(() => m.removeFile('dir/new'));
-  same(await result(() => m.readText('dir/a.txt')), { _tag: 0, _0: 'häßlich' }), same(await result(() => m.readBytes('dir/b')), { _tag: 0, _0: [255, 0] });
+  same(await result(() => m.readText('dir/a.txt')), { _tag: 0, _0: 'häßlich' }), same(await result(() => m.readBytes('dir/b')), { _tag: 0, _0: Uint8Array.of(255, 0) });
   same([(await result(() => m.readText('dir/b')))._0._tag, await result(() => m.listFiles('dir'))], [2, { _tag: 0, _0: ['a.txt', 'b'] }]);
   await result(() => m.removeFile('dir/a.txt')), same((await result(() => m.listFiles('dir')))._0, ['b']), await result(() => m.removeFile('dir')), same((await result(() => m.listFiles('dir')))._tag, 1);
 });

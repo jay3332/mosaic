@@ -4,6 +4,7 @@
 //! the difference, what is written stands in the change itself and not in a constant.
 
 use mosaic_base::Span;
+use mosaic_ir::entries::TAKE;
 use mosaic_ir::{
     BinaryOp, CellId, Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, PlaceStep, Stmt, Ty,
     TyId, intrinsics,
@@ -26,13 +27,13 @@ enum Step {
 }
 
 /// A place whose path has been followed as far as something is changed where it is.
-struct Spot {
+pub(super) struct Spot {
     /// Can be assigned.
-    get: js::Expr,
+    pub(super) get: js::Expr,
     /// The same for the first time that it is read, when it may have to be checked.
-    checked: js::Expr,
+    pub(super) checked: js::Expr,
     /// What its value has in `_own` if it may be changed.
-    owner: js::Expr,
+    pub(super) owner: js::Expr,
     ty: TyId,
     /// The rest of the path: fields of structs that are replaced.
     fields: Vec<u32>,
@@ -208,7 +209,7 @@ impl<'p> Gen<'p> {
     }
 
     /// Makes the value of a spot one that may be changed where it is, and gives a short name for it.
-    fn take(&mut self, spot: &Spot, is_root: bool) -> js::Expr {
+    pub(super) fn take(&mut self, spot: &Spot, is_root: bool) -> js::Expr {
         let name = match self.types.get(spot.ty) {
             Ty::List(_) | Ty::Tuple(_) => "ownList",
             Ty::Map(key, _) if self.types.is_simple_key(*key) => "ownMap",
@@ -321,7 +322,9 @@ impl<'p> Gen<'p> {
                 let text = self.key(key_ty);
                 self.call("setBy", vec![map, text, key, value], Span::default())
             }
-        } else if spot.fields.is_empty() {
+        } else if self.is_whole(spot.ty, &spot.fields) {
+            // Nothing of the old value is read, which would check its position.
+            let value = self.replaced(js::Expr::Undefined, spot.ty, &spot.fields, value);
             let to = match (spot.get, spot.checked) {
                 // `xs[at(xs, i)] = value`
                 (js::Expr::Index(parts, false), js::Expr::Call(_)) if !is_checked => {
@@ -345,6 +348,20 @@ impl<'p> Gen<'p> {
             kind: js::tree::StmtKind::Expr(set),
             at: self.at,
         });
+    }
+
+    /// Whether a path leads to all that there is in a value: each struct on the way has only this field.
+    fn is_whole(&self, ty: TyId, path: &[u32]) -> bool {
+        let mut ty = ty;
+        path.iter().all(|&field| {
+            let count = match self.types.get(ty) {
+                Ty::Struct(id, _) => self.program.structs[*id].fields.len(),
+                Ty::Tuple(parts) => parts.len(),
+                _ => return false,
+            };
+            ty = part(self.program, ty, &PlaceStep::Field(field));
+            count == 1
+        })
     }
 
     /// A struct or tuple like another one, with another value for one field.
@@ -402,6 +419,10 @@ impl<'p> Gen<'p> {
     pub(super) fn assign(&mut self, place: &'p Place, value: &'p Expr) {
         if place.path.is_empty() {
             let found = self.value(value, Want::Keep);
+            if let Some(to) = self.growing_root(place.root) {
+                self.assign_growing(to, found);
+                return;
+            }
             let root = self.root(place.root);
             if *self.types.get(value.ty) == Ty::Void {
                 self.out.push(js::Stmt::expr(found));
@@ -414,10 +435,20 @@ impl<'p> Gen<'p> {
             self.changed(place.root);
             return;
         }
-        let (mut steps, mut values) = self.path(place, &[(value, Want::Store)]);
+        // A variable that nobody reads any more gives what it has to the map, which may change it then.
+        let is_given = self.facts.takes
+            && matches!(place.path[..], [PlaceStep::Key(_)])
+            && self.types.owns(value.ty)
+            && matches!(value.kind, ExprKind::Local(id) if self.local_held(value, id) == Held::Moved);
+        let want = if is_given { Want::Keep } else { Want::Store };
+        let (mut steps, mut values) = self.path(place, &[(value, want)]);
         self.settle_values(place.root, &mut steps, &mut values, &[value], false);
         let spot = self.follow(place.root, steps);
-        let value = values.pop().expect("the value");
+        let mut value = values.pop().expect("the value");
+        if is_given {
+            let args = vec![value, spot.owner.clone()];
+            value = self.call("keep", args, Span::default());
+        }
         self.write_spot(spot, value, false);
         self.changed(place.root);
     }
@@ -529,6 +560,10 @@ impl<'p> Gen<'p> {
             let name = intrinsics::normalized(name.as_str());
             let parts: Vec<_> = args.iter().map(|arg| (arg, Want::Store)).collect();
             let (mut steps, mut values) = self.path(place, &parts);
+            if let Some(to) = self.growing_root(place.root) {
+                self.push_growing(to, values.pop().expect("the item"));
+                return (js::Expr::Undefined, Held::New);
+            }
             self.settle_values(place.root, &mut steps, &mut values, &from, true);
             let is_root = steps.is_empty();
             let mut spot = self.follow(place.root, steps);
@@ -538,6 +573,12 @@ impl<'p> Gen<'p> {
                 "structs around a collection that changes"
             );
             spot.ty = place.ty;
+            if self.types.is_bytes(place.ty) {
+                let is_safe = self.facts.is_safe(e);
+                let item = self.change_bytes(&name, spot, is_root, values, is_safe, is_used);
+                self.changed(place.root);
+                return (item, Held::Moved);
+            }
             let container = self.take(&spot, is_root);
             self.changed(place.root);
             let is_safe = self.facts.is_safe(e);
@@ -646,6 +687,27 @@ impl<'p> Gen<'p> {
                 };
                 (value, Held::Moved)
             }
+            // Its entry stays, as it is written again before somebody reads it.
+            TAKE => {
+                let key = next();
+                let value = if is_simple {
+                    js::Expr::method(of.clone(), "get", vec![key])
+                } else {
+                    let text = self.key(key_ty.expect("maps have keys"));
+                    let key = js::Expr::call(text, vec![key], Span::default());
+                    let entry = js::Expr::method(of.clone(), "get", vec![key]);
+                    js::Expr::Index(Box::new((entry, js::Expr::int(1))), true)
+                };
+                let Some(Ty::Map(_, item)) = Some(self.types.get(ty)) else {
+                    unreachable!("only maps have entries");
+                };
+                if self.types.owns(*item) {
+                    let args = vec![value, of];
+                    (self.call("lend", args, Span::default()), Held::Moved)
+                } else {
+                    (value, Held::New)
+                }
+            }
             "map.remove" if is_simple && !is_used => {
                 (js::Expr::method(of, "delete", vec![next()]), Held::New)
             }
@@ -691,7 +753,7 @@ impl<'p> Gen<'p> {
 }
 
 /// Whether an expression uses a variable.
-fn mentions(e: &js::Expr, var: Var) -> bool {
+pub(super) fn mentions(e: &js::Expr, var: Var) -> bool {
     struct Search(Var, bool);
     impl Visit for Search {
         fn expr(&mut self, e: &js::Expr) {

@@ -75,6 +75,8 @@ impl Folder {
         }
         // Programs of a test wait for tools of the same test, or for none.
         command.env("MOSAIC_LIVE", "off");
+        // The list of packages of a test is a folder in it if it needs one, and never the one that everybody has.
+        command.env("MOSAIC_PACKAGES", self.0.join(".list"));
         command
     }
 

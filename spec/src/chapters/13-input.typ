@@ -31,6 +31,7 @@ If a view in the chain, or one around the layer, is `disabled` or became `inert`
   [`context_menu`], [first], [the secondary button, or the menu key or Shift F10 on the focused view],
   [`drag`], [first], [see #sec("input-claims")],
   [`wheel`], [first], [see #sec("input-wheel")],
+  [`pull`], [the `Scroll` that the finger moves], [see #sec("input-wheel")],
   [`drop`], [first], [something is released over the view],
   [`key`], [see #sec("input-keyboard")], [a key goes down, or repeats],
   [`key_up`], [the view that used the key], [the key is let go, see #sec("input-keys")],
@@ -159,9 +160,34 @@ A wheel or trackpad goes to the chain of the view that is hit. From the inside o
 If a view in the chain is `disabled`, handlers for `wheel` don't count, and a `Scroll` still moves.
 `delta` is in `px`. A wheel that counts lines moves by 100px for three of them, and one that counts pages by the height of the window.
 
-A `Scroll` that has moved, or whose content or visible part has another size than before, calls `change` with its position, once a frame at most, before the frame is painted. This is also so if it moved because its content became smaller, or through `focus` or `position` (#sec("layout-scroll")). `x` counts from the start side. What it gives has the goal `.nowhere`.
-A `Scroll` whose position is 0 after its first layout hasn't moved. One that starts elsewhere, because of `position`, `stick_to_end` or a position that was kept, calls `change` after it.
+A `Scroll` whose position, content or visible part is another one than it has told last calls `change` with its position, once a frame at most, before the frame is painted. If something changes again in the same frame, because of what `change` has done, it calls it in the next one. This is also so if it moved because its content became smaller, or through `focus` or `position` (#sec("layout-scroll")). `x` counts from the start side. What it gives has the goal `.nowhere`.
+A new `Scroll` counts as one that has told a position and sizes of 0. So it calls `change` after its first layout, also at its start, in a turn of its own after the `mount`s, and it does so with the place to which `position`, `stick_to_end` or a kept position has led it. With `position: bind place`, `place` says from then on where it is. One without content and without a size has nothing to tell, and one that a `layout` leaves out tells nothing until it is placed.
 How a scroll goes on after the finger is lifted, or bounces at its ends, is up to the platform. A `TextInput` with more text than room does the same, but never bounces. `position` is always between the limits of #sec("layout-scroll").
+
+*Pulling.* A `Scroll` with a handler for `pull` that isn't `.horizontal` can also be moved down by a finger while it is at its start, and also when its content isn't higher than its visible part. The content follows the finger less the further it is, on every platform, and also if the user wants less motion. `distance` says how far the content has moved. The `Scroll` calls `pull` when that has changed, also with `0px` when the finger has brought the content back.
+When the last finger that moves it is lifted while the content is pulled, it calls `pull` with the last `distance` and `let_go: true`. If the press is taken away instead, `distance` is `0px` in this call. After that the content goes back by itself, and `pull` isn't called for it.
+A mouse, a wheel and keys never pull.
+
+#example[A list that people pull down to get what is new. The button is for everybody without a touchscreen:
+```mosaic
+component News {
+  state pulled = 0px
+  event refresh()
+  Column {
+    Button("Refresh", on click => refresh())
+    Scroll(
+      height: 400px,
+      on pull(p) {
+        if p.let_go && p.distance >= 64px { refresh() }
+        pulled = if p.let_go { 0px } else { p.distance }
+      },
+    ) {
+      if pulled >= 64px { "Let go to refresh" }
+      "Nothing new"
+    }
+  }
+}
+```]
 
 #choice[Whether there are scroll bars is up to the platform. A press of the mouse on one moves it and reaches no view.]
 
@@ -418,7 +444,7 @@ A view can have the focus if it is a control, has `focusable: true` or is what k
 #note[So a view around a form gets `focus` once when the user goes into the form, and `blur` once on leaving it, but nothing in between.]
 
 *Order.* Tab goes through the _stops_. These are the views that can have the focus and whose `tab_index` isn't negative: first those with a `tab_index` above 0, in ascending order, then all others. Those that are equal are in the order of the tree, in which the content of a layer is where the layer is written.
-`tab_index: -1` leaves a view out. It can still get the focus by a press or by `focus.to`.
+`tab_index: -1` leaves a view out, and so does `focusable: false` on a control, whatever its `tab_index`. It can still get the focus by a press or by `focus.to`.
 While a layer is modal, Tab goes through the stops in it and in the layers in front of it, and from the last of them to the first. In a window it may go to the controls of the system in between.
 
 *Focus groups.* A view belongs to the innermost view with `focus_group` around it. The items of a group are the views that belong to it and would be stops otherwise, and together they are one stop.
@@ -431,14 +457,23 @@ The item that Tab goes to is the first of these that exists:
 
 A group that gets the focus from code, as below, or a view with a group in it whose first view with a possible focus is an item, gives it to the same one. If an item has it already, it stays there.
 
-Inside, the items are in the order of the tree, whatever their `tab_index`. Down goes to the next one in a `.vertical` group, Right in a `.horizontal` one, and both do in a `.both` one. Up and Left go to the previous one. After the last item comes the first. Home and End go to the first and the last.
+Inside, the items are in the order of the tree, whatever their `tab_index`. Down goes to the next one in a `.vertical` group, and Right in a `.horizontal` one. Up and Left go to the previous one. After the last item comes the first. Home and End go to the first and the last.
+
+In a `.both` group, the arrows go where they point, by the boxes of the items in the window. Two items are in the same line if their boxes share at least half of the lower one's height, and in the same column if they share at least half of the narrower one's width.
+- Left and Right go to the nearest item on that side in the same line. If there is none, they go to the previous and the next one in the order, or the other way round where one writes from right to left.
+- Down and Up go to the nearest item in the same column that is in a line below or above. If the lines there have none in this column, it is the item of the nearest line whose middle is nearest to the side. After the last line comes the first. If all items are in one line, they go to the next and the previous one in the order.
+
 If the focused item is a `TextInput`, only Up and Down do this, and only if it has a single line.
 
-*Moving it from code.* `focus.to("id")` acts when the views have been updated at the end of the turn. It looks for the first view in the order of the tree that has this `id` and belongs to the component that calls, or that attaches the gesture that does: the views that it makes itself, in its layers too, and the root views of the components that it uses, as in `SearchField(id: "search")`, but nothing else inside of those. If that can't have the focus, the first view in it that can is taken. If there is none, nothing happens.
-#error-rule("focus.no_view", severity: "warning")[The `id` in a call of `focus.to` in a component is written out, and no view has it that the call could find. Nothing is reported if one of the `id`s that it looks at is computed, or if the outermost view of the component can get one from outside. In development and in tests, a call that finds nothing is reported when it happens, whatever its `id` is.]
+*Moving it from code.* `focus.to("id")` acts when the views have been updated at the end of the turn. It looks for the first view in the order of the tree that has this `id` and belongs to the component that calls, or that attaches the gesture that does: the views that it makes itself, in its layers too, and the root views of the components that it uses, as in `SearchField(id: "search")`, but nothing else inside of those. If there is none, it looks in the same way in the component whose code uses this one, then in the one around that, and so on. If the view that it finds can't have the focus, the first view in it that can is taken. If there is none, nothing happens.
+#note[An `id` is a name in the component that writes it. What stands in the braces of a use belongs to the component that writes it there, and not to the one that shows it.]
+#error-rule("focus.no_view", severity: "warning")[The `id` in a call of `focus.to` in a component is written out, and no view has it that the call could find. Nothing is reported if one of the `id`s that it looks at is computed, also in a component that can be around it, or if the outermost view of the component can get one from outside. In development and in tests, a call that finds nothing is reported when it happens, whatever its `id` is.]
 The last call in a turn wins. If it finds no view, it is as if the turn had no call. Without a call, the first new view with `autofocus` gets the focus that can have it, or has a view in it that can: then the first of these is taken, as with `focus.to`. So `autofocus` works on a use of a component. It counts only when the view is made.
 
-If the view with the focus is removed or can't have it any longer, nothing has the focus after the turn.
+`focus.back()` gives the focus back to what had it last outside of the component that calls, if that is still there and can have it, or else to what had it before that. Nothing happens if the focus is outside of the component already. It also works if the component goes away in this turn and takes the focus with it.
+
+If the view with the focus is removed or can't have it any longer, nothing has the focus after the turn, and `focused` holds for no view. The place stays where it was: the views around it get their `blur` only when the focus goes to a view outside of them, and no `focus` if it goes to one inside. So a game that stops `on blur` goes on when its own button "Play" is gone.
+`focus.is_typing` says whether a `TextInput` has the focus, and is a value that views can read. It changes before `blur` and `focus` run, and is `false` after a field with the focus is gone. With several windows it is about the one that has the keyboard.
 From a view that isn't a stop, Tab goes on from its place in the tree. If nothing has the focus, it goes on from the place where it was last, or from the view that was pressed last, whichever is later. At first it goes to the first stop.
 
 *Layers.* When a layer is shown that is modal, or in which something has `autofocus`, it takes the focus: the first view with `autofocus`, or else the first stop, or else the layer itself.

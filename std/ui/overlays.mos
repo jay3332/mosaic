@@ -134,6 +134,8 @@ struct MenuHost {
   leave: (string) -> void = _ => {}
   /// Tells which one has the keyboard: its text, or nothing.
   marked: (string) -> void = _ => {}
+  /// The text of the one with the keyboard, or nothing. An open `Submenu` goes away when it is another one.
+  marked_now: string = ""
   pointed: () -> void = () => {}
 }
 context menu: MenuHost = MenuHost()
@@ -145,10 +147,35 @@ export component Menu {
   property label: Words = "Menu"
   /// From here on it scrolls. Without it, it is as high as its entries, if the window has room for them.
   property max_height: px = .unlimited
-  /// `MenuItem`s, and `MenuLine`s between groups of them.
+  /// It opens where the pointer is, and not below the view that it is written in: for `on context_menu => open = true`.
+  property at_pointer: bool = false
+  /// `MenuItem`s and `Submenu`s, and `MenuLine`s between groups of them.
   property children: View
   /// Something was chosen, or Escape or a press beside it. Make the condition of the `if` false here, or it stays.
   event close()
+  MenuPanel(
+    label: label,
+    max_height: max_height,
+    anchor: if at_pointer { .pointer } else { .below },
+    on leave => close(),
+    on choose => close(),
+  ) { children }
+}
+
+/// The entries of a `Menu` or a `Submenu`.
+component MenuPanel {
+  property label: Words
+  property max_height: px = .unlimited
+  property anchor: Anchor
+  /// It opens from an entry of another menu, and the arrow key that leads back closes it.
+  property is_inner: bool = false
+  /// The keyboard goes into it when it opens, to the first entry of an inner one.
+  property takes_focus: bool = true
+  property children: View
+  /// Escape, or a press beside it.
+  event leave()
+  /// Something in it was chosen, so everything closes.
+  event choose()
   consume clock, focus
   state entries: List<MenuEntry> = []
   state marked = ""
@@ -166,6 +193,11 @@ export component Menu {
     room
   }
 
+  /// The first entry of an inner menu that can be chosen gets the keyboard.
+  func enter(entry: MenuEntry) {
+    if is_inner && takes_focus && !entry.is_disabled() && entries.all(e => e.is_disabled()) { entry.mark() }
+    entries.push(entry)
+  }
   /// Goes to the next entry that begins with what was typed.
   func seek(letter: string) {
     let now = clock.now()
@@ -186,18 +218,25 @@ export component Menu {
   }
 
   Layer(
-    anchor: .below,
-    gap: space.xs,
+    anchor: anchor,
+    gap: if anchor is .pointer { 0px } else { space.xs },
     width: .hug,
     // A menu that has room on neither side of its button lies over it.
     max_width: min(400px, window.width - space.sm),
-    pad: free_around(min(length + 2px, highest), room: window.height),
-    modal: true,
+    pad: if is_inner {
+      Insets(0px)
+    } else {
+      free_around(min(length + 2px, highest), room: window.height)
+    },
+    // The entry of an inner one stays in reach.
+    modal: !is_inner,
+    // Its first entry stands beside the one that opens it.
+    offset_y: if is_inner { -space.xs - 1px } else { 0px },
     focus_group: .vertical,
     transform_origin: .top_start,
     enter: Transition(opacity: 0%, scale: 0.97),
     exit: .fade,
-    on dismiss => close(),
+    on dismiss => leave(),
   ) {
     Scroll(
       max_height: highest,
@@ -216,7 +255,7 @@ export component Menu {
         text_align: .start,
         // It has the keyboard until somebody goes to an entry, and shows that by being there.
         focusable: true,
-        autofocus: true,
+        autofocus: !is_inner,
         tab_index: -1,
         when focus_visible { set focus_ring = .clear },
         on hover(inside) => if !inside { focus.to("menu") },
@@ -224,7 +263,11 @@ export component Menu {
         on key(k) {
           is_by_pointer = false
           if k.named is .tab {
-            close()
+            if is_inner { choose() } else { leave() }
+            return true
+          }
+          if is_inner && k.leads_back(direction) {
+            leave()
             return true
           }
           if k.is(.character) {
@@ -237,11 +280,12 @@ export component Menu {
         provide menu = MenuHost(
           has_icons: entries.any(e => e.has_icon),
           has_checks: entries.any(e => e.has_check),
-          close: () => close(),
+          close: () => choose(),
           is_by_pointer: is_by_pointer,
-          enter: entry => entries.push(entry),
+          enter: entry => enter(entry),
           leave: text => entries.remove_where(e => e.text() == text),
           marked: text => marked = text,
+          marked_now: marked,
           pointed: () => is_by_pointer = true,
         ) {
           children
@@ -343,6 +387,195 @@ export component MenuItem {
       }
     }
   }
+}
+
+/// An entry of a `Menu` that opens another one beside it, for what belongs together and is needed less often.
+///
+/// `Submenu("Move to") { for folder in folders { MenuItem(folder.name, on click => move(folder)) } }`
+export component Submenu {
+  /// What its entries have in common.
+  property text: Words
+  /// Before the words.
+  property icon: IconData? = none
+  /// Shown, but it can't be opened now.
+  property disabled: bool = false
+  /// `MenuItem`s, and `MenuLine`s between groups of them.
+  property children: View
+  consume menu, focus, clock
+  state open = false
+  /// It was opened with a key, which goes on in there.
+  state is_by_key = false
+  /// Another entry of this menu has the pointer or the keyboard.
+  computed is_left = menu.marked_now != "" && menu.marked_now != text
+
+  func show(by_key: bool) {
+    is_by_key = by_key
+    open = true
+  }
+  watch is_left {
+    // On its way to the other menu, the pointer may come over the next entry.
+    if is_left && open {
+      if !is_by_key { await clock.sleep(250ms) }
+      if is_left { open = false }
+    }
+  }
+
+  Row(
+    id: "entry",
+    role: .menu_item,
+    label: text,
+    disabled: disabled,
+    expanded: open,
+    height: control.entry,
+    pad_x: space.sm,
+    gap: space.sm,
+    radius: radius.md,
+    font: font.small,
+    cursor: .pointer,
+    color: color.text,
+    when focused || open { set background = color.hover },
+    when pressed { set background = color.press },
+    focus_ring: color.focus_edge,
+    when focus_visible { set shadow = shadow.focus },
+    when focus_visible && menu.is_by_pointer { set focus_ring = .clear; set shadow = .off },
+    when disabled { set opacity = 50%; set cursor = .not_allowed },
+    on appear => menu.enter(MenuEntry(
+      text: () => text,
+      is_disabled: () => disabled,
+      has_icon: icon != none,
+      has_check: false,
+      mark: () => focus.to("entry"),
+    )),
+    on disappear => menu.leave(text),
+    on focus => menu.marked(text),
+    on blur => menu.marked(""),
+    on pointer_move(p) {
+      // An open one gets the keyboard back when the pointer was at another entry for a moment.
+      if !disabled && !(p.kind is .touch) && (!open || is_left) {
+        menu.pointed()
+        focus.to("entry")
+        show(by_key: false)
+      }
+    },
+    on click => show(by_key: false),
+    on key(k) {
+      if !k.leads_on(direction) && !k.is(.enter) && !k.is(.space) { return false }
+      show(by_key: true)
+      return true
+    },
+  ) {
+    if let mark = icon {
+      Icon(mark, size: control.icon, color: color.text_muted)
+    } else if menu.has_icons {
+      Box(size: control.icon)
+    }
+    Text(text, overflow: .ellipsis)
+    Spacer()
+    Icon(.chevron_forward, size: control.icon, color: color.text_muted)
+    if open {
+      MenuPanel(
+        label: text,
+        anchor: .after,
+        is_inner: true,
+        takes_focus: is_by_key,
+        on leave => open = false,
+        on choose => menu.close(),
+      ) { children }
+    }
+  }
+}
+
+component NestedMenus {
+  state open = false
+  state last = "nothing"
+  Column(pad: space.xl, gap: space.lg, align: .start) {
+    Box(
+      width: 200px,
+      height: 80px,
+      background: color.surface_sunken,
+      role: .group,
+      label: "Place",
+      on context_menu => open = true,
+    ) {
+      Text(last)
+      Button("Open", on click => open = true)
+      if open {
+        Menu(at_pointer: true, on close => open = false) {
+          MenuItem("Rename", icon: .pencil, on click => last = "rename")
+          Submenu("Move to", icon: .folder) {
+            MenuItem("Inbox", on click => last = "inbox")
+            MenuItem("Archive", on click => last = "archive")
+            Submenu("Projects") { MenuItem("Mosaic", on click => last = "mosaic") }
+          }
+          Submenu("Color") { MenuItem("Red", on click => last = "red") }
+          MenuLine()
+          MenuItem("Delete", danger: true, on click => last = "delete")
+        }
+      }
+    }
+  }
+}
+
+test "a menu inside another opens with the pointer" {
+  let clock = TestClock()
+  let view = render NestedMenus() with { clock }
+  view.find(.button, "Open").click()
+  expect view.has(.menu_item, "Rename") && !view.has(.menu_item, "Inbox")
+  view.find(.menu_item, "Move to").hover()
+  expect view.has(.menu_item, "Inbox")
+  view.find(.menu_item, "Inbox").hover()
+  clock.advance(1s)
+  expect view.has(.menu_item, "Inbox")
+  view.find(.menu_item, "Inbox").click()
+  expect view.has(.text, "inbox") && !view.has(.menu)
+}
+
+test "it goes away when the pointer stays at another entry" {
+  let clock = TestClock()
+  let view = render NestedMenus() with { clock }
+  view.find(.button, "Open").click()
+  view.find(.menu_item, "Move to").hover()
+  view.find(.menu_item, "Rename").hover()
+  expect view.has(.menu_item, "Inbox")
+  clock.advance(300ms)
+  expect !view.has(.menu_item, "Inbox") && view.has(.menu_item, "Rename")
+  view.find(.menu_item, "Move to").hover()
+  view.find(.menu_item, "Color").hover()
+  clock.advance(300ms)
+  expect !view.has(.menu_item, "Inbox") && view.has(.menu_item, "Red")
+}
+
+test "a pointer that comes back keeps the inner menu" {
+  let clock = TestClock()
+  let view = render NestedMenus() with { clock }
+  view.find(.button, "Open").click()
+  view.find(.menu_item, "Move to").hover()
+  view.find(.menu_item, "Rename").hover()
+  clock.advance(100ms)
+  view.find(.menu_item, "Move to").hover()
+  clock.advance(1s)
+  expect view.has(.menu_item, "Inbox")
+}
+
+test "the arrow keys go in and out" {
+  let view = render NestedMenus()
+  view.find(.button, "Open").click()
+  view.press(.down)
+  view.press(.down)
+  expect view.find(.menu_item, "Move to").focused
+  view.press(.right)
+  expect view.find(.menu_item, "Inbox").focused
+  view.press(.down)
+  view.press(.down)
+  view.press(.right)
+  expect view.find(.menu_item, "Mosaic").focused
+  view.press(.left)
+  expect view.find(.menu_item, "Projects").focused && !view.has(.menu_item, "Mosaic")
+  view.press(.escape)
+  expect view.find(.menu_item, "Move to").focused && !view.has(.menu_item, "Inbox")
+  view.press(.enter)
+  view.press(.enter)
+  expect view.has(.text, "inbox") && !view.has(.menu)
 }
 
 component LongMenu {
@@ -505,8 +738,9 @@ export component Dialog {
   /// Buttons at the end, the main one last. A way to cancel is added before them. Several go into a `Row`, or into a function that returns
   /// them, and then they stand below each other where the window is too narrow. Without any, there is a cross beside the title.
   property actions: View? = none
-  /// The words on the button that closes it.
-  property cancel: Words = "Cancel"
+  /// The words on the button that closes it: "Cancel" if there are `actions`. Without them, `cancel: "Done"` gives the dialog this one
+  /// button in place of the cross.
+  property cancel: Words? = none
   /// It was cancelled, with the button, the cross, Escape or a press beside it. Make the condition of the `if` false here.
   event close()
 
@@ -526,8 +760,8 @@ export component Dialog {
     Panel(
       title: title,
       actions: actions,
-      cancel: cancel,
-      has_cross: actions == none,
+      cancel: cancel ?? (if actions == none { "" } else { "Cancel" }),
+      has_cross: actions == none && (cancel ?? "") == "",
       border: color.line,
       radius: radius.xl,
       on close,
@@ -577,7 +811,7 @@ component Panel {
         Column(
           pad_x: space.xl,
           pad_top: space.xs,
-          pad_bottom: if actions == none { space.xl } else { space.sm },
+          pad_bottom: if actions == none && cancel == "" { space.xl } else { space.sm },
           gap: space.lg,
           font: font.small,
           on resize(size) => length = size.height,
@@ -586,7 +820,7 @@ component Panel {
           provide card_pad = space.xl { children }
         }
       }
-      if let buttons = actions {
+      if actions != none || cancel != "" {
         Endings(
           gap: space.sm,
           pad_x: space.xl,
@@ -597,7 +831,7 @@ component Panel {
           if cancel != "" {
             Button(on click => close()) { cancel }
           }
-          buttons
+          if let buttons = actions { buttons }
         }
       }
     }
@@ -644,6 +878,209 @@ layout Endings(gap: px) {
     }
     return Size(limits.width, y - gap)
   }
+}
+
+/// Asks before unsaved work is lost: when somebody closes the window, and when they go to another page of the app. Write it anywhere in the
+/// form or the editor that it is about. It takes no room.
+///
+/// ```mosaic
+/// UnsavedChanges(when: draft != note.text, on save => save(draft))
+/// ```
+///
+/// There are three answers: go on editing, discard the changes, or save them. Whoever saves leaves as soon as `when` is false. So a save may
+/// take a while, and one that fails leaves the question where it is. Without `on save` there are only the first two.
+///
+/// On the web, a browser asks in its own words when somebody closes the tab, and the question here is only for other pages of the app. Phones
+/// end programs without a word, so a long text is better kept in `storage` too.
+export component UnsavedChanges {
+  /// Whether there is something to lose, such as `draft != saved`.
+  property when: bool
+  /// The question. By itself, it is "Save your changes?" or "Discard your changes?".
+  property title: Words = ""
+  /// What it means, or why a save has failed.
+  property text: Words = "If you leave now, they are lost."
+  /// It is being saved. The button shows that.
+  property busy: bool = false
+  /// Save them, and make `when` false when that is done.
+  event save?()
+  consume router, window
+  state asks = false
+  /// Where they wanted to go. `none` is out of the window.
+  state way: Leaving? = none
+
+  func leave() {
+    asks = false
+    if let place = way { router.leave(place) } else { window.close() }
+  }
+
+  // Nothing is lost any more, so whoever wanted to go goes.
+  watch when {
+    if asks && !when { leave() }
+  }
+
+  if when {
+    Asking(
+      title: if title != "" {
+        title
+      } else if save != none {
+        "Save your changes?"
+      } else {
+        "Discard your changes?"
+      },
+      text: text,
+      answers: answers(),
+      is_open: asks,
+      on ask(place) {
+        way = place
+        asks = true
+      },
+      on close => asks = false,
+    )
+  }
+
+  func answers() -> View {
+    if save != none {
+      Button(on click => leave()) { "Discard" }
+      Button(use Primary, busy: busy, on click => save()) { "Save" }
+    } else {
+      Button(use Danger, on click => leave()) { "Discard" }
+    }
+  }
+}
+
+/// Keeps the window and the page as long as it is there, and shows the question.
+component Asking {
+  property title: Words
+  property text: Words
+  property answers: View
+  property is_open: bool
+  event ask(way: Leaving?)
+  event close()
+  consume router, window
+  mount {
+    while true {
+      await window.closing()
+      ask(none)
+    }
+  }
+  mount {
+    while true { ask(await router.leaving()) }
+  }
+
+  if is_open {
+    Dialog(title: title, cancel: "Keep editing", actions: answers, on close) { text }
+  }
+}
+
+component Letter {
+  property can_save: bool = true
+  property works: bool = true
+  property is_slow: bool = false
+  consume clock, router
+  state draft = ""
+  state kept = ""
+  state saving = false
+
+  async func keep() {
+    saving = true
+    if is_slow { await clock.sleep(1s) }
+    saving = false
+    if works { kept = draft }
+  }
+
+  Column(gap: space.md) {
+    Text("At ${router.path}")
+    TextField("Letter", value: bind draft)
+    Button(on click => router.push("/letters")) { "All letters" }
+    if can_save {
+      UnsavedChanges(when: draft != kept, busy: saving, on save => await keep())
+    } else {
+      UnsavedChanges(when: draft != kept)
+    }
+    Text("Kept: $kept", id: "kept")
+  }
+}
+
+component Said {
+  property says_done: bool = false
+  event closed()
+  Dialog(title: "Saved", cancel: if says_done { "Done" } else { none }, on close => closed()) {
+    "All changes are kept."
+  }
+}
+
+test "a dialog without actions has a cross, or one button with the words that it gets" {
+  let cross = render Said()
+  expect cross.has(.button, "Close") && !cross.has(.button, "Cancel")
+  let done = render Said(says_done: true)
+  expect !done.has(.button, "Close")
+  done.find(.button, "Done").click()
+  expect done.events.count == 1
+}
+
+test "nothing is asked when there is nothing to lose" {
+  let view = render Letter()
+  expect view.close()
+  view.find(.button, "All letters").click()
+  expect view.text.contains("At /letters") && !view.has(.dialog)
+}
+
+test "another page waits for the answer" {
+  let view = render Letter()
+  view.find(.text_field).type("Dear Ana")
+  view.find(.button, "All letters").click()
+  expect view.has(.dialog, "Save your changes?")
+  // The page is behind the question, so it is only looked at without it.
+  view.find(.button, "Keep editing").click()
+  expect !view.has(.dialog) && !view.text.contains("At /letters")
+  // It asks again, and nothing is kept when they are discarded.
+  view.find(.button, "All letters").click()
+  view.find(.button, "Discard").click()
+  expect !view.has(.dialog) && view.text.contains("At /letters")
+  expect !view.text.contains("Kept: Dear Ana")
+}
+
+test "saving goes on to where somebody wanted to go" {
+  let view = render Letter()
+  view.find(.text_field).type("Dear Ana")
+  view.find(.button, "All letters").click()
+  view.find(.button, "Save").click()
+  expect !view.has(.dialog) && view.text.contains("At /letters")
+  expect view.text.contains("Kept: Dear Ana")
+}
+
+test "a slow save leaves when it is done, and one that fails doesn't leave" {
+  let clock = TestClock()
+  let slow = render Letter(is_slow: true) with { clock }
+  slow.find(.text_field).type("Dear Ana")
+  slow.find(.button, "All letters").click()
+  slow.find(.button, "Save").click()
+  expect slow.has(.dialog)
+  clock.advance(2s)
+  expect !slow.has(.dialog) && slow.text.contains("At /letters")
+  let fails = render Letter(works: false)
+  fails.find(.text_field).type("Dear Ana")
+  fails.find(.button, "All letters").click()
+  fails.find(.button, "Save").click()
+  expect fails.has(.dialog)
+  fails.find(.button, "Keep editing").click()
+  expect !fails.text.contains("At /letters") && fails.text.contains("Kept: ")
+}
+
+test "the window stays until there is an answer" {
+  let view = render Letter(can_save: false)
+  view.find(.text_field).type("Dear Ana")
+  expect !view.close()
+  expect view.has(.dialog, "Discard your changes?") && !view.has(.button, "Save")
+  view.find(.button, "Keep editing").click()
+  expect !view.has(.dialog) && !view.close()
+}
+
+test "it takes no room" {
+  let view = render Letter()
+  let before = view.by_id("kept").bounds.y
+  view.find(.text_field).type("Dear Ana")
+  expect view.by_id("kept").bounds.y == before
 }
 
 /// A panel that slides in from an edge, for details and longer tasks. Show it with `if`. For details that stand beside the content where

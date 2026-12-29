@@ -70,12 +70,15 @@ pub(super) struct Around {
 pub(super) struct Sight {
     is_shown: bool,
     has_keyboard: bool,
+    /// A field in it has the focus.
+    pub is_typing: bool,
 }
 
 impl Sight {
     pub const FRONT: Self = Self {
         is_shown: true,
         has_keyboard: true,
+        is_typing: false,
     };
 
     /// `window.visible`
@@ -442,8 +445,17 @@ impl Runtime {
         });
     }
 
+    /// The focus has come to a field in a window, or has left it.
+    pub(super) fn window_typing(&mut self, window: u32, is_typing: bool) {
+        self.change_sight("a field that gets or loses the focus", |at, sight| {
+            if at == window {
+                sight.is_typing = is_typing;
+            }
+        });
+    }
+
     fn change_sight(&mut self, cause: &str, change: impl Fn(u32, &mut Sight)) {
-        let known = |sight: Sight| (sight.is_visible(), sight.is_active());
+        let known = |sight: Sight| (sight.is_visible(), sight.is_active(), sight.is_typing);
         let mut changed = Vec::new();
         for (at, window) in (0..).zip(&mut self.windows) {
             let before = window.around.sight;
@@ -464,20 +476,29 @@ impl Runtime {
         });
     }
 
-    /// Lets the services follow whether any window can be seen, and whether any has the keyboard. In a turn, after something about a window has
+    /// Lets the services follow whether any window can be seen, whether any has the keyboard, and whether that one has the focus in a field. In a turn, after something about a window has
     /// changed. While no window is open, it stays as it was.
     fn look_everywhere(&mut self) {
         let mut open = self.windows.iter().filter(|window| !window.is_closed);
         let Some(first) = open.next() else {
             return;
         };
-        let either = |a: Sight, b: &Window| Sight {
-            is_shown: a.is_visible() || b.around.sight.is_visible(),
-            has_keyboard: a.is_active() || b.around.sight.is_active(),
+        let either = |a: Sight, b: &Window| {
+            let b = b.around.sight;
+            Sight {
+                is_shown: a.is_visible() || b.is_visible(),
+                has_keyboard: a.is_active() || b.is_active(),
+                is_typing: match (a.is_active(), b.is_active()) {
+                    (true, false) => a.is_typing,
+                    (false, true) => b.is_typing,
+                    _ => a.is_typing || b.is_typing,
+                },
+            }
         };
         let nothing = Sight {
             is_shown: false,
             has_keyboard: false,
+            is_typing: false,
         };
         let anywhere = open.fold(either(nothing, first), either);
         if std::mem::replace(&mut self.nowhere.sight, anywhere) != anywhere {
@@ -605,6 +626,45 @@ impl Runtime {
         for top in self.tops() {
             mark_environment(&top, window);
         }
+    }
+
+    /// Somebody wants to close a window. True if that may be done, with [`close`](Self::close). If not, something in it waits with
+    /// `window.closing`, and has heard of it now. With the first window all others close too, so those count as well.
+    ///
+    /// `by_program` is for `window.close()`: the program doesn't ask itself about the window that it closes.
+    pub fn may_close(&mut self, window: u32, by_program: bool) -> bool {
+        let is_last = window == 0 || self.windows().all(|open| open == window);
+        self.tell_closing(|of| (is_last || of == window) && !(by_program && of == window))
+    }
+
+    /// Lets go on what waits with `window.closing` in some of the windows, each in a turn. True if nothing did.
+    fn tell_closing(&mut self, is_meant: impl Fn(u32) -> bool) -> bool {
+        // After a stop, nobody can answer.
+        if self.stopped.is_some() {
+            return true;
+        }
+        let (told, others) = std::mem::take(&mut self.closing)
+            .into_iter()
+            .partition::<Vec<_>, _>(|(_, window)| is_meant(*window));
+        self.closing = others;
+        let is_free = told.is_empty();
+        for (task, _) in told {
+            // One that was told before may have ended it.
+            if task.state.get() != crate::task::State::Cancelled {
+                task.pending.take();
+                self.go_on("somebody wants to close a window", &task, Value::Void);
+            }
+        }
+        is_free
+    }
+
+    /// `view.close()` in a test.
+    pub(crate) fn close_test(&mut self, window: u32) -> Result<bool, Trap> {
+        self.leave_test()?;
+        self.run_until_idle()?;
+        let is_free = self.tell_closing(|of| of == window);
+        self.run_until_idle()?;
+        Ok(is_free)
     }
 
     /// Closes a window. When it was the first one, the whole program ends. True if it goes on.

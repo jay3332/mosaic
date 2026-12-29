@@ -99,9 +99,10 @@ impl Platform for Outside {
             // There is nobody else who could change something.
             Request::FileChanged(_) | Request::StoredChanged(_) => return Ok(()),
             Request::ChooseFiles { .. } => Answer::Files(Vec::new()),
-            Request::AskToNotify | Request::Notify { .. } | Request::SaveAs(..) => {
-                Answer::Agreed(false)
-            }
+            Request::AskToNotify
+            | Request::Notify { .. }
+            | Request::SaveAs(..)
+            | Request::ShowAtPrompt => Answer::Agreed(false),
             Request::Share { .. } => Answer::Shared(Sharing::Cancelled),
             Request::ReadClipboard | Request::ReadInput => Answer::Text(None),
             Request::Foreign { function, .. } => {

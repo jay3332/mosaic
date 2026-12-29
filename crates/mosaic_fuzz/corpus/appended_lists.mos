@@ -1,0 +1,106 @@
+//! `for x in xs { out.push(x) }` appends the whole list at once in native programs. The lists that it reads stay as they are, also when
+//! the first one is shared with the result, or when both are the same.
+
+struct Note {
+  text: string
+  parts: List<string>
+}
+
+func numbers(n: int) -> List<int> = (0..<n).map(i => i * i)
+
+func notes(n: int) -> List<Note> = (0..<n).map(i => Note("note $i", parts: List.filled(i, "p$i")))
+
+func row(list: List<int>) -> string = list.map(n => "$n").join(" ")
+
+func shown(notes: List<Note>) -> string = notes.map(n => "${n.text}(${n.parts.join("+")})").join(" ")
+
+func all(lists: List<List<int>>) -> List<int> {
+  var out: List<int> = []
+  for list in lists {
+    for x in list { out.push(x) }
+  }
+  return out
+}
+
+func twice(given: List<Note>) -> List<Note> {
+  var out = given
+  for x in out { out.push(x) }
+  out[0] = Note("new", parts: [])
+  return out
+}
+
+/// The first list becomes the result, and is changed afterwards.
+func marked(first: List<int>, more: List<int>) -> List<int> {
+  var out: List<int> = []
+  for x in first { out.push(x) }
+  out.push(-1)
+  if !out.is_empty { out[0] = 100 }
+  for x in more { out.push(x) }
+  return out
+}
+
+func rows(n: int) -> List<List<int>> {
+  var out: List<List<int>> = [[], []]
+  for i in 0..<n {
+    for x in numbers(i) { out[i % 2].push(x) }
+  }
+  return out
+}
+
+component App {
+  state n = 0
+  computed lists = (0..<n).map(i => numbers(i))
+  Column {
+    Button(
+      "more",
+      on click {
+        n += 1
+        let first = numbers(n)
+        let some = notes(n)
+        print("${row(all(lists))}")
+        print("${row(lists.flat_map(list => list))} ${lists.count}")
+        print("${row(marked(first, first))} / ${row(first)}")
+        print("${rows(n).map(list => row(list)).join(" / ")}")
+        print(shown(twice(some)))
+        print(shown(some))
+        print(shown((0..<n).flat_map(i => notes(i))))
+      },
+    )
+    Text("$n")
+  }
+}
+
+test "lists are appended" {
+  let view = render App()
+  for _ in 0..<4 { view.find(.button, "more").click() }
+}
+
+// prints ""
+// prints " 1"
+// prints "100 -1 0 / 0"
+// prints " / "
+// prints "new() note 0()"
+// prints "note 0()"
+// prints ""
+// prints "0"
+// prints "0 2"
+// prints "100 1 -1 0 1 / 0 1"
+// prints " / 0"
+// prints "new() note 1(p1) note 0() note 1(p1)"
+// prints "note 0() note 1(p1)"
+// prints "note 0()"
+// prints "0 0 1"
+// prints "0 0 1 3"
+// prints "100 1 4 -1 0 1 4 / 0 1 4"
+// prints "0 1 / 0"
+// prints "new() note 1(p1) note 2(p2+p2) note 0() note 1(p1) note 2(p2+p2)"
+// prints "note 0() note 1(p1) note 2(p2+p2)"
+// prints "note 0() note 0() note 1(p1)"
+// prints "0 0 1 0 1 4"
+// prints "0 0 1 0 1 4 4"
+// prints "100 1 4 9 -1 0 1 4 9 / 0 1 4 9"
+// prints "0 1 / 0 0 1 4"
+// prints "new() note 1(p1) note 2(p2+p2) note 3(p3+p3+p3) note 0() note 1(p1) note 2(p2+p2) note 3(p3+p3+p3)"
+// prints "note 0() note 1(p1) note 2(p2+p2) note 3(p3+p3+p3)"
+// prints "note 0() note 0() note 1(p1) note 0() note 1(p1) note 2(p2+p2)"
+// ends

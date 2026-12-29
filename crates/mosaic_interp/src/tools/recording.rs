@@ -35,6 +35,8 @@ pub enum Step {
     Look(Look),
     /// This place has other clocks.
     Travelled,
+    /// Somebody wants to close a window, which something in it may hold open: the window, and whether that is the program.
+    Close(u32, bool),
     /// Somebody has followed a link from outside.
     Open(String),
     /// The windows have another size.

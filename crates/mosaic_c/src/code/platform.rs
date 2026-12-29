@@ -29,6 +29,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("cli.fact", "mos_cli_fact", Fx::NONE),
     ("cli.finish", "mos_cli_finish", ACTS),
     ("cli.given", "mos_cli_given", Fx::NONE),
+    ("cli.leave", "mos_cli_leave", ACTS),
     ("cli.put", "mos_cli_put", ACTS),
     ("clock.now", "mos_clock_now", SEES),
     ("focus.clear", "mos_focus_clear", ACTS),
@@ -47,6 +48,7 @@ const NOW: &[(&str, &str, Fx)] = &[
 /// Functions that give it later, to a `mos_op`, with the type that the library gives.
 const LATER: &[(&str, &str, &str)] = &[
     ("cli.chunk", "mos_cli_chunk", "mos_str"),
+    ("cli.screen", "mos_cli_screen", "bool"),
     ("clipboard.read_text", "mos_clipboard_read_text", "mos_str"),
     ("clipboard.write_text", "mos_clipboard_write_text", "bool"),
     ("clock.frame", "mos_clock_frame", "double"),
@@ -64,10 +66,12 @@ const LATER: &[(&str, &str, &str)] = &[
         "mos_file_done",
     ),
     ("http.send", "mos_http_send", "mos_http_result"),
+    ("next_turn", "mos_next_turn", "uint8_t"),
     ("notifications.ask", "mos_notifications_ask", "bool"),
     ("notifications.show", "mos_notifications_show", "bool"),
     ("share.send", "mos_share_send", "uint8_t"),
     ("storage.changed", "mos_storage_changed", "uint8_t"),
+    ("window.closing", "mos_window_closing", "uint8_t"),
 ];
 
 impl Cx<'_> {
@@ -335,6 +339,9 @@ impl<'p> Fun<'_, 'p> {
             let call = format!("mos_focus_to(0, 0, {})", id.text);
             return self.called(call, e.ty, id.fx.and(ACTS));
         }
+        if name == "focus.back" {
+            return self.called("mos_focus_back(0)".to_owned(), e.ty, ACTS);
+        }
         if name == "window.close" {
             return self.called("mos_window_close(0)".into(), e.ty, ACTS);
         }
@@ -571,6 +578,12 @@ impl<'p> Fun<'_, 'p> {
                 Repr::Struct(_) => format!("(const mos_request *){text}"),
                 _ => text,
             });
+        }
+        if name == "window.closing" {
+            // Without a component around it, this is about the first window, as `window.close`.
+            let host = self.host;
+            let of = host.task_owner(self, e);
+            texts.push(of.map_or("0".into(), |of| format!("mos_window_in({of})")));
         }
         let ty = match self.cx.program.types.get(self.cx.layouts.base(e.ty)) {
             mosaic_ir::Ty::Task(of) => *of,

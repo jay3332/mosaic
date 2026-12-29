@@ -103,6 +103,7 @@ void mos_test_press(mos_test_view view, uint32_t key, bool shift, bool control, 
 void mos_test_hold(mos_test_view view, uint32_t key, bool shift, bool control, bool alt, bool meta, mos_at at);
 void mos_test_release(mos_test_view view, uint32_t key, mos_at at);
 void mos_test_hide(mos_test_view view, mos_at at);
+bool mos_test_close(mos_test_view view, mos_at at);
 void mos_test_show(mos_test_view view, mos_at at);
 void mos_test_shortcut(mos_test_view view, mos_str text, bool shift, mos_at at);
 void mos_test_press_text(mos_test_view view, mos_str text, bool shift, bool control, bool alt, bool meta, mos_at at);
@@ -121,6 +122,7 @@ void mos_found_type(mos_found of, mos_str text, mos_at at);
 void mos_found_drag(mos_found of, double x, double y, double over, mos_opt_u32 to, mos_at at);
 void mos_found_drop(mos_found of, const mos_list *items, mos_at at); // of `mos_drop_item`
 void mos_found_scroll(mos_found of, double x, double y, mos_at at);
+void mos_found_pull(mos_found of, double by, mos_at at);
 mos_found mos_found_find(mos_found of, uint32_t role, mos_str label, mos_at at);
 mos_list *mos_found_find_all(mos_found of, uint32_t role, mos_at at);
 mos_str mos_found_text(mos_found of, mos_at at);

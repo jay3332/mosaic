@@ -24,6 +24,8 @@ pub enum Front {
     Terminal,
     /// On the command line: it reads and writes there, and shows nothing.
     Line,
+    /// The same, and it shows something below the prompt now and then: `cli.show`.
+    Asks,
     /// Nowhere: it paints pictures and does what a script says. For tests.
     Hidden,
 }
@@ -64,7 +66,7 @@ fn features(
     }
     let mut all = vec!["images"];
     // A terminal has fonts and shapes text itself, and nothing else has any use for them.
-    let is_plain = |front: &Front| matches!(front, Front::Terminal | Front::Line);
+    let is_plain = |front: &Front| matches!(front, Front::Terminal | Front::Line | Front::Asks);
     let has_fonts = is_library || !fronts.iter().all(is_plain);
     if has_fonts {
         all.push("shaping");
@@ -83,9 +85,10 @@ fn features(
                     all.extend(["x11", "wayland"]);
                 }
             }
-            Front::Terminal | Front::Line if is_library => {}
+            Front::Terminal | Front::Line | Front::Asks if is_library => {}
             Front::Terminal => all.push("terminal"),
             Front::Line => all.push("command-line"),
+            Front::Asks => all.extend(["terminal", "command-line"]),
             Front::Hidden if is_library => all.push("bundled-fonts"),
             // The same letters on every machine.
             Front::Hidden => all.extend(["headless", "bundled-fonts"]),
@@ -107,6 +110,7 @@ fn installed_libraries_have_what_programs_need() {
         ("TERMINAL", System::MacOs, Front::Terminal),
         ("TERMINAL", System::Linux { musl: false }, Front::Terminal),
         ("LINE", System::Linux { musl: false }, Front::Line),
+        ("ASKS", System::Linux { musl: false }, Front::Asks),
     ] {
         let plain = features(system, &[front], false, false, false);
         if front == Front::Window {

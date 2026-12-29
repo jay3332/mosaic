@@ -115,6 +115,9 @@ pub trait Platform: Any {
         self.print(text.strip_suffix('\n').unwrap_or(text));
     }
 
+    /// What [`Request::ShowAtPrompt`] shows has its answer, or nobody wants to give one. Its last picture stays.
+    fn leave_prompt(&mut self) {}
+
     /// The program for the command line is done, and has given its code.
     fn finish(&mut self, code: u8) {
         let _ = code;
@@ -249,6 +252,9 @@ pub enum Request {
     ReadClipboard,
     /// Reads from standard input what comes next, up to the end of a line. The answer is [`Answer::Text`], and nothing at the end.
     ReadInput,
+    /// Shows the second window of the app below the prompt, until [`Platform::leave_prompt`]. The answer is [`Answer::Agreed`], and `false` where
+    /// there is no prompt.
+    ShowAtPrompt,
     /// Calls an `async` function of a foreign library. The answer is [`Answer::Foreign`].
     Foreign {
         /// Which one.

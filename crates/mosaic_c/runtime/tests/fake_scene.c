@@ -827,12 +827,15 @@ void mos_clipboard_write_text(mos_op *op, mos_str text) {
 }
 void mos_window_set_title(mos_node inside, mos_str title) { MOS_UNUSED(inside), printf("  title: %.*s\n", FAKE_TEXT(title)); }
 void mos_window_close(mos_node inside) { MOS_UNUSED(inside), printf("  the window closes\n"); }
+void mos_window_closing(mos_op *op, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(inside); } // nobody wants to close it
 void mos_window_open_url(mos_str url) { printf("  opens %.*s\n", FAKE_TEXT(url)); }
 void mos_node_named(mos_node n, const void *instance) { MOS_UNUSED(n), MOS_UNUSED(instance); }
 void mos_focus_to(mos_node inside, const void *instance, mos_str id) {
   MOS_UNUSED(instance);
   printf("  focus to %.*s in %u\n", FAKE_TEXT(id), inside);
 }
+void mos_focus_or(mos_node inside, const void *instance) { MOS_UNUSED(inside), MOS_UNUSED(instance); }
+void mos_focus_back(mos_node inside) { MOS_UNUSED(inside), printf("  focus back\n"); }
 void mos_focus_clear(void) { printf("  no focus\n"); }
 mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }
@@ -841,6 +844,8 @@ mos_strs mos_cli_given(void) { return (mos_strs)mos_list_new(0, sizeof(mos_str))
 bool mos_cli_fact(uint8_t about) { return MOS_UNUSED(about), false; }
 void mos_cli_put(mos_str text, bool is_complaint) { printf("  %s: %.*s", is_complaint ? "complains" : "writes", FAKE_TEXT(text)); }
 void mos_cli_chunk(mos_op *op) { later(op, CLIPBOARD, NULL, NULL); }
+void mos_cli_screen(mos_op *op) { later(op, YES, NULL, NULL); }
+void mos_cli_leave(void) {}
 void mos_cli_finish(int32_t code) { printf("  ends with %d\n", code); }
 // What makes a picture the same as another one: where it is from, how wide it is, and its text or bytes.
 typedef struct fake_image { struct mos_image_data shared; int32_t width; uint32_t count; bool is_values; uint8_t data[]; } fake_image;
@@ -890,6 +895,7 @@ void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data, bool overwr
 }
 void mos_files_remove(mos_op *op, mos_str path) { later(op, FILE_REMOVE, path, NULL); }
 void mos_files_changed(mos_op *op, mos_str path) { MOS_UNUSED(path), later(op, CHANGED, NULL, NULL); }
+void mos_next_turn(mos_op *op) { later(op, CHANGED, NULL, NULL); }
 void mos_storage_changed(mos_op *op, mos_str key) { MOS_UNUSED(key), later(op, CHANGED, NULL, NULL); }
 void mos_files_list(mos_op *op, mos_str folder) { later(op, FILE_LIST, folder, NULL); }
 void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types), MOS_UNUSED(many), later(op, FILE_CHOOSE, NULL, NULL); }
@@ -1001,7 +1007,7 @@ void mos_stopped(const char *code, const char *message, size_t bytes, const char
 
 // Turns ---------------------------------------------------------------------------------------------------------------
 
-static mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true};
+static mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE, true, true, false};
 
 // Everything is as large as it says, or as what it is in without its padding.
 static double number_of_prop(mos_node n, uint32_t prop) {

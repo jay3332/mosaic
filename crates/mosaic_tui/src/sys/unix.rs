@@ -344,7 +344,7 @@ pub(crate) struct Terminal {
     output: RawFd,
     /// Opened if the standard input is something else.
     _input: Option<File>,
-    /// The same terminal as the standard output, see [`open_again`].
+    /// The same terminal as that output, see [`open_again`].
     _output: Option<File>,
     /// What it hasn't taken yet.
     left: Vec<u8>,
@@ -359,7 +359,15 @@ pub(crate) struct Terminal {
     raw: libc::termios,
 }
 
-/// Opens the terminal of the standard output once more, so that nothing ever waits for it. The standard output itself
+/// Which output goes to a terminal: the standard one, or with `errors` that for mistakes if the standard one is something else.
+fn shown_at(errors: bool) -> Option<RawFd> {
+    if io::stdout().is_terminal() {
+        return Some(libc::STDOUT_FILENO);
+    }
+    (errors && io::stderr().is_terminal()).then_some(libc::STDERR_FILENO)
+}
+
+/// Opens the terminal of an output once more, so that nothing ever waits for it. The output itself
 /// can't be changed that way, as the shell has the same one. None if that isn't allowed, as after `su`; the program waits
 /// for a slow terminal then.
 fn open_again(output: RawFd, how: libc::c_int) -> Option<File> {
@@ -378,24 +386,24 @@ fn open_again(output: RawFd, how: libc::c_int) -> Option<File> {
 }
 
 impl Terminal {
-    /// Whether the output of the program goes to a terminal.
-    pub fn is_there() -> bool {
-        io::stdout().is_terminal()
+    /// Whether the output of the program goes to a terminal, or with `errors` at least that for mistakes.
+    pub fn is_there(errors: bool) -> bool {
+        shown_at(errors).is_some()
     }
 
-    /// Takes over the terminal. Nothing is sent to it yet. With `drops`, input that nobody reads is dropped in the end.
-    pub fn open(drops: bool) -> io::Result<Self> {
-        let own_output = open_again(libc::STDOUT_FILENO, libc::O_WRONLY);
-        let output = own_output
-            .as_ref()
-            .map_or(libc::STDOUT_FILENO, AsRawFd::as_raw_fd);
+    /// Takes over the terminal. Nothing is sent to it yet. A program that has all of it needs the standard output there, and input that nobody
+    /// reads is dropped in the end.
+    pub fn open(full_screen: bool) -> io::Result<Self> {
+        let place = shown_at(!full_screen).ok_or(io::ErrorKind::NotFound)?;
+        let own_output = open_again(place, libc::O_WRONLY);
+        let output = own_output.as_ref().map_or(place, AsRawFd::as_raw_fd);
         let (input, own_input) = if io::stdin().is_terminal() {
             (libc::STDIN_FILENO, None)
         } else {
             // What the program is given through a pipe is its own business.
             let tty = File::open("/dev/tty").or_else(|e| {
                 // Nothing says that this is its terminal, but it is shown there.
-                open_again(libc::STDOUT_FILENO, libc::O_RDONLY).ok_or(e)
+                open_again(place, libc::O_RDONLY).ok_or(e)
             })?;
             (tty.as_raw_fd(), Some(tty))
         };
@@ -425,7 +433,7 @@ impl Terminal {
         PIPE.store(writer.as_raw_fd(), Ordering::Release);
         ARRIVED.store(0, Ordering::Release);
         OUTPUT.store(output, Ordering::Release);
-        DROPS.store(drops, Ordering::Release);
+        DROPS.store(full_screen, Ordering::Release);
         // They are needed until the very end, whatever that is.
         let before: &'static libc::termios = Box::leak(Box::new(before));
         MODES.store(std::ptr::from_ref(before).cast_mut(), Ordering::Release);

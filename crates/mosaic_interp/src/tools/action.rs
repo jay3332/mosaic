@@ -18,6 +18,8 @@ pub enum Action {
     Click(Target),
     /// `double_click <view>`
     DoubleClick(Target),
+    /// `context_menu <view>`: with the secondary button of the mouse.
+    ContextMenu(Target),
     /// `hover <view>`
     Hover(Target),
     /// `focus <view>`
@@ -114,9 +116,10 @@ impl Action {
     }
 
     /// The words that actions begin with.
-    pub const VERBS: [&str; 13] = [
+    pub const VERBS: [&str; 14] = [
         "click",
         "double_click",
+        "context_menu",
         "hover",
         "focus",
         "type",
@@ -164,6 +167,7 @@ impl Action {
         Ok(match verb.as_str() {
             "click" => Self::Click(Target::of(rest, verb)?),
             "double_click" => Self::DoubleClick(Target::of(rest, verb)?),
+            "context_menu" => Self::ContextMenu(Target::of(rest, verb)?),
             "hover" => Self::Hover(Target::of(rest, verb)?),
             "focus" => Self::Focus(Target::of(rest, verb)?),
             "type" => {
@@ -248,6 +252,10 @@ impl Action {
                 let node = find(session, target)?;
                 Hands::new(session).click(node, 2)
             }
+            Self::ContextMenu(target) => {
+                let node = find(session, target)?;
+                Hands::new(session).context_menu(node, None)
+            }
             Self::Hover(target) => {
                 let node = find(session, target)?;
                 Hands::new(session).hover(node).map(drop)
@@ -324,6 +332,7 @@ impl fmt::Display for Action {
         match self {
             Self::Click(target) => write!(f, "click {target}"),
             Self::DoubleClick(target) => write!(f, "double_click {target}"),
+            Self::ContextMenu(target) => write!(f, "context_menu {target}"),
             Self::Hover(target) => write!(f, "hover {target}"),
             Self::Focus(target) => write!(f, "focus {target}"),
             Self::Type(None, text) => write!(f, "type {}", quoted(text)),
@@ -717,6 +726,7 @@ mod tests {
         same(
             r##"click #save; double_click "Ana \"A\" de; Vries"; hover button; focus button "x" 2"##,
         );
+        same(r#"context_menu list_item "Milk"; press menu"#);
         same(r#"drag slider "Volume" 100,-2.5; scroll list 0,300; resize 390x844"#);
         same(
             r#"press shift+tab; press control+page_up; press a; press +; shortcut "s"; shortcut "shift+z""#,

@@ -138,7 +138,7 @@ static const struct {
     {"grip", KIND_BOOL},
 };
 static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", 0};
-static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", "key_up", 0};
+static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", "key_up", "pull", 0};
 static const char *const align_names[] = {"start", "center", "end", "stretch", "baseline", "top_start", "top", "top_end", "bottom_start", "bottom", "bottom_end", 0};
 static const char *const justify_names[] = {"start", "center", "end", "between", "around", "evenly", 0};
 static const char *const axis_names[] = {"vertical", "horizontal", "both", 0};
@@ -159,5 +159,5 @@ static const char *const anchor_names[] = {"window", "window_top", "window_botto
 static const char *const role_names[] = {"generic", "button", "link", "heading", "text", "image", "text_field", "search_field", "checkbox", "switch", "radio", "radio_group", "slider", "stepper", "progress", "combo_box", "list_box", "option", "list", "list_item", "tree", "tree_item", "table", "table_row", "cell", "column_header", "tab_list", "tab", "tab_panel", "menu", "menu_bar", "menu_item", "dialog", "alert_dialog", "alert", "status", "tooltip", "group", "toolbar", "form", "separator", "main", "navigation", "banner", "footer", "aside", "article", "region", "search", 0};
 static const char *const tristate_names[] = {"unset", "off", "on", "mixed", 0};
 static const char *const live_names[] = {"off", "polite", "assertive", 0};
-static const char *const input_names[] = {"text", "email", "url", "phone", "number", "decimal", "search", "password", "new_password", "one_time_code", "name", 0};
+static const char *const input_names[] = {"text", "email", "url", "phone", "number", "decimal", "search", "password", "new_password", "one_time_code", "name", "username", "given_name", "family_name", "organization", "street", "city", "region", "postal_code", "country", "card_name", "card_number", "card_expiry", "card_code", 0};
 static const char *const is_names[] = {"hovered", "pressed", "focused", "focus_visible", "disabled", "selected", "checked", "carried", "targeted", 0};

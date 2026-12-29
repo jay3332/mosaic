@@ -146,7 +146,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "focus and keys",
-            parts: &[FOCUS, GROUP, STEPS, RELEASE],
+            parts: &[FOCUS, BACK, GROUP, STEPS, RELEASE],
             functions: &["keyData"],
             modules: &["focus"],
             ..NO_USE
@@ -162,6 +162,7 @@ const USES: &[Use] = {
             name: "scrolling",
             functions: &[
                 "onScroll",
+                "onPull",
                 "stickToEnd",
                 "placeScroll",
                 "onPressed",
@@ -241,7 +242,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "contexts, services and themes",
-            parts: &[SCOPE, THEME, WAYS, DIRECTION, PROBLEM],
+            parts: &[SCOPE, THEME, WAYS, DIRECTION, PROBLEM, TYPING],
             modules: &["env"],
             ..NO_USE
         },
@@ -278,7 +279,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "lists, sets and maps",
-            modules: &["value"],
+            modules: &["value", "bytes"],
             ..NO_USE
         },
         Use {

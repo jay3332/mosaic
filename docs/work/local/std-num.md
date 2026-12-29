@@ -1,7 +1,7 @@
 # Traits for signs: `std.num`
 
-Status: working
-Updated: 2026-12-28 12:35 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: std/core/num.mos, std/core/collections.mos, crates/mosaic_check/src/{signs,library,bounds}.rs, examples/ports/fluid, spec/src/chapters/{04,07}
 
 By the ninth machine: step 7 of [traits.md](../../design/traits.md#10-order-of-building), as decided at its top. On `local/trait-members`.
@@ -14,6 +14,8 @@ By the ninth machine: step 7 of [traits.md](../../design/traits.md#10-order-of-b
 - `fluid` writes `mixed` once instead of three times, with a trait of its own that lists the signs.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 Not yet.
 

@@ -140,6 +140,7 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
             storage_problem: rt.storage_problem as u8,
             visible: true,
             active: true,
+            typing: false,
         }
     });
     make_window(scene, size, around, |root, around| {
@@ -166,6 +167,7 @@ pub(crate) fn open_unseen() {
             // As in the interpreter, where a program without a window doesn't wait for somebody to look.
             visible: true,
             active: true,
+            typing: false,
         }
     });
     // SAFETY: the program has this window, and nothing of it runs.
@@ -222,7 +224,12 @@ fn make_window(
 }
 
 /// Closes a window while others stay open, which is a turn.
-#[cfg(any(feature = "desktop", feature = "test", feature = "embed"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "test",
+    feature = "embed",
+    all(feature = "command-line", feature = "terminal")
+))]
 pub(crate) fn close(window: usize) {
     let frame = with(|rt| std::mem::replace(&mut rt.windows[window].frame, std::ptr::null_mut()));
     if !frame.is_null() {
@@ -322,6 +329,36 @@ pub(crate) fn storage_problem() {
     }
 }
 
+/// Somebody wants to close a window. True if that may be done. If not, something in it waits with `window.closing()`, and has heard of it now, in
+/// a turn for each. With the first window all others close too, so those count as well.
+///
+/// `by_program` is for `window.close()`: the program doesn't ask itself about the window that it closes.
+#[cfg(any(feature = "desktop", feature = "terminal", feature = "headless"))]
+pub(crate) fn may_close(window: usize, by_program: bool) -> bool {
+    let is_last = window == 0
+        || with(|rt| {
+            let mut windows = rt.windows.iter().enumerate();
+            windows.all(|(at, other)| at == window || !other.is_open())
+        });
+    tell_closing(|of| (is_last || of == window) && !(by_program && of == window))
+}
+
+/// Lets go on what waits with `window.closing()` in some of the windows. True if nothing did.
+#[cfg(any(
+    feature = "desktop",
+    feature = "terminal",
+    feature = "headless",
+    feature = "test"
+))]
+pub(crate) fn tell_closing(is_meant: impl Fn(usize) -> bool) -> bool {
+    let told = with(|rt| rt.ops.take_closing(is_meant));
+    let is_free = told.is_empty();
+    for ticket in told {
+        ops::finish(ticket, ops::Answer::Changed);
+    }
+    is_free
+}
+
 /// Changes whether a window can be seen or has the keyboard, and tells the program, which is a turn. Nothing has the keyboard that can't be seen.
 fn sight(window: usize, change: impl FnOnce(&mut Window)) {
     let changed = with(|rt| {
@@ -330,6 +367,18 @@ fn sight(window: usize, change: impl FnOnce(&mut Window)) {
         change(this);
         this.around.active = this.around.visible && this.has_keyboard;
         (this.is_open() && this.around != before).then_some((this.frame, this.around))
+    });
+    if let Some((frame, around)) = changed {
+        tell_around(frame, &around);
+    }
+}
+
+/// A field in a window has got the focus, or has lost it, which is a turn. The scene is lent to the program.
+pub(crate) fn typing(window: usize, is_typing: bool) {
+    let changed = with(|rt| {
+        let this = &mut rt.windows[window];
+        this.around.typing = is_typing;
+        this.is_open().then_some((this.frame, this.around))
     });
     if let Some((frame, around)) = changed {
         tell_around(frame, &around);

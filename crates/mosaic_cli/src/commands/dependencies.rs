@@ -1,12 +1,17 @@
-//! `mosaic add`, `mosaic remove` and `mosaic update`.
+//! `mosaic search`, `mosaic add`, `mosaic remove` and `mosaic update`.
 
 use std::path::PathBuf;
 
 use mosaic_tools::dependencies::Dependencies;
+use mosaic_tools::packages::Found;
 use mosaic_tools::{Exit, Failure};
 
 use crate::arguments::Call;
 use crate::output::Output;
+
+pub fn search(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    output.answer(&Found::of(&call.names())?)
+}
 
 pub fn add(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     let name = call.value("name");

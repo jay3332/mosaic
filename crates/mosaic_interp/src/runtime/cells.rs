@@ -219,6 +219,7 @@ impl Runtime {
             Some(Environment::StorageProblem) => {
                 (self.storage.known.map(|why| Value::case(why as u32, []))).into()
             }
+            Some(Environment::Typing) => Value::Bool(sight.is_typing),
             None => Value::Void,
         })
     }

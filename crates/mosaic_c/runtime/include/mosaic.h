@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 26 // changes whenever something here changes
+#define MOS_INTERFACE 31 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -152,6 +152,7 @@ enum {
   MOS_KEY_OTHER = MOS_KEY_F1 + 12,
 };
 typedef struct mos_scroll_position { mos_point offset; mos_size viewport, content; uint8_t goal; mos_str name; uint8_t align; } mos_scroll_position;
+typedef struct mos_pull { double distance; bool let_go; } mos_pull;
 typedef struct mos_drop_item {
   uint8_t tag; // MOS_DROP_…
   union { mos_str text; struct { mos_str name; mos_bytes data; } file; } as;
@@ -249,7 +250,7 @@ void mos_set_icon(mos_node node, uint32_t slot, const mos_icon *value);
 
 // Handlers. The library calls `call` with what a node was made to listen with, and then mos_settle: that is a turn.
 // `data` depends on the event: mos_pointer for clicks and pointers, bool for hover, mos_drag, mos_wheel, mos_key, mos_size for
-// resize, mos_scroll_position, mos_drop_items for drop, mos_str for change, and null for the rest. True means that a key was used.
+// resize, mos_scroll_position, mos_pull, mos_drop_items for drop, mos_str for change, and null for the rest. True means that a key was used.
 typedef struct mos_handler {
   uint32_t event; // MOS_ON_…
   bool (*call)(void *cx, const void *data);
@@ -362,6 +363,7 @@ void mos_op_dropped(mos_op *op);
 double mos_time(void);                         // ms since some moment; never goes back, and stands still during a turn. For timers
 double mos_clock_now(void);                    // ms since 1970, when the turn began
 double mos_clock_utc_offset(double at);        // ms
+void mos_next_turn(mos_op *op);                // nothing: as soon as this turn is over
 void mos_clock_frame(mos_op *op);              // result: double, ms from now to that frame
 double mos_random_float(void);                 // 0 up to 1
 mos_str mos_storage_get(mos_str key);          // null is none
@@ -373,10 +375,15 @@ void mos_clipboard_write_text(mos_op *op, mos_str text); // bool
 // These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
 void mos_window_set_title(mos_node inside, mos_str title);
 void mos_window_close(mos_node inside);
+void mos_window_closing(mos_op *op, mos_node inside); // nothing: somebody wants to close it, and it stays open. Then mos_window_close closes it
 void mos_window_open_url(mos_str url);
 // Looks inside this node, the root of the calling instance, for the first one with this `id` among those given to mos_node_named with the instance. 0 is
 // the whole window, and null means every node.
 void mos_focus_to(mos_node inside, const void *instance, mos_str id);
+// If the call before finds nothing, this is asked: the component around that one.
+void mos_focus_or(mos_node inside, const void *instance);
+// Gives it back to what had it last outside of this node, the root of the calling instance, if that is still there.
+void mos_focus_back(mos_node inside);
 void mos_focus_clear(void);
 mos_str mos_system_platform(void);
 mos_str mos_system_language(void);
@@ -388,6 +395,8 @@ mos_strs mos_cli_given(void);                // the name that the program was ca
 bool mos_cli_fact(uint8_t about);
 void mos_cli_put(mos_str text, bool is_complaint);
 void mos_cli_chunk(mos_op *op);              // result: mos_str, null is the end
+void mos_cli_screen(mos_op *op);             // result: bool. Shows the second window of the app below the prompt until mos_cli_leave
+void mos_cli_leave(void);
 void mos_cli_finish(int32_t code);           // ends the program when the turn is over
 
 // Texts in the language of somebody: the intrinsics of std/core/locale.mos and dates.mos. `languages` is a text of the program with the tables
@@ -561,6 +570,7 @@ typedef struct mos_surroundings {
   uint8_t storage_problem; // why the last mos_storage_set or mos_storage_remove didn't work, as `StorageProblem?`: 0 no room, 1 not allowed, or MOS_NO_CASE
   bool visible; // the window isn't minimized, and in no tab or program in the background
   bool active; // and it has the keyboard
+  bool typing; // a field in it has the focus
 } mos_surroundings;
 
 void mos_start(const mos_app *app);                    // before anything else

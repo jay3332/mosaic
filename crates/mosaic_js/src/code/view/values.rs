@@ -402,8 +402,11 @@ impl<'p> Gen<'p> {
 
     /// `Row(todo)` with the values that everything has now: in a function, or after `let`s of the code around it.
     fn given_view(&mut self, usage: &'p CompUse) -> js::Expr {
-        let values = self.use_arguments(usage);
+        let mut values = self.use_arguments(usage);
         let count = values.len();
+        if self.view_facts().asks_focus.has(usage.comp) {
+            values.push(self.owner());
+        }
         let view = match self.views.calls.get(&address(usage)) {
             Some(var) => *var,
             None => {
@@ -439,6 +442,11 @@ impl<'p> Gen<'p> {
         let mut body = vec![Stmt::constant(c, made), set("_n", Self::member(c, "_n"))];
         if !plan.is_fixed(usage.comp) {
             body.push(set("_e", Self::member(c, "_e")));
+        }
+        if facts.asks_focus.has(usage.comp) {
+            // `focus.to` goes on in the component that has given the values.
+            let set = js::Expr::assign(Self::member(c, "_for"), part(v, count));
+            body.push(Stmt::expr(set));
         }
         let moving: Vec<js::Expr> = (self.program.comps[usage.comp].props.iter().enumerate())
             .filter(|(_, prop)| facts.moving.contains(&(usage.comp, prop.cell)))
@@ -530,7 +538,7 @@ impl<'p> Gen<'p> {
                     None => self.missing("`claim()` outside of a gesture"),
                 }
             }
-            "focus.to" => {
+            "focus.back" | "focus.to" => {
                 self.uses(crate::runtime::Part::FOCUS);
                 let listener = super::events::Listener::MouseDown;
                 self.hears(listener);
@@ -540,6 +548,9 @@ impl<'p> Gen<'p> {
                 if comp.is_some_and(|comp| matches!(comp.kind, CompKind::Gesture { .. })) {
                     // It looks in the component that attaches the gesture. What is around the instance can be a block.
                     owner = owner.member("_for");
+                }
+                if name == "focus.back" {
+                    return self.call("focusBack", vec![owner], at);
                 }
                 self.call("focusTo", vec![owner, next()], at)
             }
@@ -816,6 +827,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "testview.press_text" => "pressText",
         "testview.type" => "typeText",
         "testview.resize" => "resizeTo",
+        "testview.close" => "wantsToClose",
         "testview.hide" => "hideWindow",
         "testview.show" => "showWindow",
         "testview.spoken" => "spokenBy",
@@ -833,6 +845,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "found.focus" => "focusHere",
         "found.drag" => "dragBy",
         "found.scroll" => "scrollBy",
+        "found.pull" => "pullBy",
         "found.text" => "textIn",
         "found.label" => "labelOf",
         "found.value" => "valueOf",

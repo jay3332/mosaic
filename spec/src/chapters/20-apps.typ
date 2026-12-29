@@ -103,6 +103,9 @@ The built-in component `Router` shows the view of the current route. It has no r
 #error-rule("route.address")[With its values, a pattern isn't an address: it doesn't begin with `/`, has nothing between two `/` or behind the last one, has a part `.` or `..`, or has a `?`, a `#`, a `\` or a control character.]
 #error-rule("route.duplicate")[A route in a `for` gives an address that it or another route has given, or one that differs from such an address only in upper and lower case. A file has the address of another route. Or a route has an address inside of that of a file, as `/a/b` is inside of `/a`. In a build for the web, this is also the error for a route with the name of a file or a folder that the build writes itself, such as `/app.js`.]
 
+*Before the page changes.* While a call of `router.leaving()` waits, a wish that leads to another page isn't carried out, whether it comes from the program, from a link or from the buttons of a browser. Another page is a place that differs before the first `?` or `#`. If something still waits when the turn of the wish is over, all these calls end in the next turn with a value `Leaving`, whose `path` is the place that was wished for, and the place stays as it is. If nothing waits any more, the wish is carried out then. Of several wishes in one turn, the last one is given.
+`router.leave(way)` carries out the wish in a `Leaving` without asking, whoever waits. A `Leaving` that is dropped does nothing. When the user goes back or forward in a browser and the page stays, the browser goes back to the address of the page that is shown.
+
 *`Redirect(to: p)`* of the library is a view that calls `router.replace(p)` when it is made and shows nothing. `for (old, now) in moved { route "$old" => Redirect(to: now) }` keeps old addresses alive.
 
 #error-rule("route.circle")[Routes that show only a `Redirect`, with addresses that are written out, lead to each other in a circle. What stands behind a `?` or a `#` and a `/` at the end make no difference.]
@@ -240,6 +243,17 @@ In a program without `run`, there are no arguments and no input, `is_terminal` a
 - `--help` writes the help, which is made from the documentation comments, to the output and gives `.error(0)`.
 - A mistake is written to the standard error, and gives `.error(2)`.
 
+`cli.show<T>(view)` shows the view that `view(answer)` makes below the prompt, with the themes and the rules of the target `terminal`. It takes the whole width, and as many lines as it needs.
+
+- The first call of `answer(v)` ends it: the result is `v`. `T` is `Codable`. The view is drawn once more after that turn, without the focus, and these lines stay where they are.
+- The key Escape ends it with `none`, if nothing in the view handles that key.
+- Ctrl+C ends the program as `SIGINT` does.
+- It is drawn on the output if that is a terminal, and otherwise on the standard error. If neither is one, or there is no terminal to type in, the result is `none` at once, and `view` isn't called.
+- One view is shown at a time. Another call waits until it has ended.
+- What the program writes meanwhile is written afterwards, in its order.
+
+In a test, `render CliView()` renders what is shown at the moment.
+
 #error-rule("cli.options")[`T` isn't such a type, or a field has a type that can't be written as one word, comes after an argument that takes all others, or is an option whose name is taken.]
 
 #example[`remind --count=3 "Water the plants"`
@@ -273,9 +287,9 @@ All rules of the language are the same on all targets, unless they name one. The
 #table(
   columns: (auto, 1fr),
   table.header[Target][Differences],
-  [`web`], [The place is the address (#sec("apps-routes")). The first screen comes as HTML (#sec("apps-first-screen")). `window.close()` works only where the browser allows it],
+  [`web`], [The place is the address (#sec("apps-routes")). The first screen comes as HTML (#sec("apps-first-screen")). `window.close()` works only where the browser allows it. While `window.closing()` waits, the browser asks the user in its own words before it leaves the page, and the call goes on waiting],
   [`macos`], [The shortcut key is Command, elsewhere it is Control (#sec("input-keyboard"))],
-  [`ios` `android`], [One window, without a mouse unless one is attached. Going back on Android calls `router.back()` if `can_go_back`, and otherwise leaves the app],
+  [`ios` `android`], [One window, without a mouse unless one is attached. Going back on Android calls `router.back()` if `can_go_back`, and otherwise leaves the app, which `window.closing()` can keep from happening. Nothing else that ends an app there waits for it],
   [`terminal`], [Lengths are whole cells (#sec("layout-rounding")). All fonts are the one of the terminal. Pictures, shadows, blur, `rotate` and `scale` can be left out or shown in a simpler way. Colors are the nearest ones that the terminal has],
 )
 

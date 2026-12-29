@@ -140,6 +140,14 @@ impl Shown {
         self.turn_to(before);
     }
 
+    /// Whether the window may be closed: see [`Preview::may_close`].
+    pub fn may_close(&mut self, by_program: bool) -> bool {
+        let number = self.pane().number;
+        // What lies over the program is nothing that it could answer behind.
+        self.pane().over.is_some()
+            || (self.program.as_mut()).is_none_or(|program| program.may_close(number, by_program))
+    }
+
     /// Closes the window. If it is the first one, the program ends.
     pub fn close(&mut self) {
         let number = self.pane().number;

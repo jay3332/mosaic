@@ -65,6 +65,14 @@ pub(super) const TABLE: &Table = &[
         Now(|cx, a| look(cx, a, |scene, node| testing::describe(scene, node).label)),
     ),
     (
+        "found.pull",
+        Now(|cx, a| {
+            hands(cx, a, |hands, node, a| {
+                hands.pull(node, a[1].as_float() as f32)
+            })
+        }),
+    ),
+    (
         "found.scroll",
         Now(|cx, a| {
             hands(cx, a, |hands, node, a| {
@@ -88,6 +96,10 @@ pub(super) const TABLE: &Table = &[
     ),
     ("testrandom.float", Now(random)),
     ("testview.by_id", Now(by_id)),
+    (
+        "testview.close",
+        Now(|cx, a| cx.close(window(&a[0])).map(Value::from)),
+    ),
     ("testview.events", Now(|cx, a| cx.events(window(&a[0])))),
     ("testview.find", Now(find)),
     ("testview.find_all", Now(find_all)),

@@ -7,7 +7,7 @@ use mosaic_base::{SourceMap, Span};
 use mosaic_interp::tools::Turn;
 
 use crate::stage::{
-    self, Changes, Notes, Refusal, Stage, Steps, Subject, Surroundings, Tree, ViewChange,
+    self, Changes, Notes, Play, Refusal, Stage, Steps, Subject, Surroundings, Tree, ViewChange,
 };
 use crate::workspace::Workspace;
 
@@ -78,8 +78,9 @@ impl Updates {
         around: &Surroundings,
         steps: &Steps,
     ) -> Result<Self, Refusal> {
-        let mut stage = Stage::open(workspace, subject, around)?;
-        stage.session().trace();
+        let mut play = Play::new(workspace, subject, around)?;
+        play.traces = true;
+        let mut stage = Stage::of(play)?;
         stage.session().take_turns();
         let mut all = Vec::new();
         for told in &steps.all {
@@ -114,7 +115,8 @@ impl Updates {
 }
 
 impl Update {
-    fn add(&mut self, turn: &Turn) {
+    /// What a turn has changed and updated.
+    pub(crate) fn add(&mut self, turn: &Turn) {
         for change in &turn.changes {
             let name = format!("{}.{}", change.path, change.cell);
             let by = change.by.iter().map(|by| (by.function.clone(), by.span));
@@ -137,9 +139,8 @@ impl Update {
             let is_value = PropId::from_name(&ran.part).is_some();
             let is_seen = !is_value
                 || turn.updated.iter().any(|updated| {
-                    let is_part = updated.props.iter().any(|prop| *prop == ran.part)
-                        || updated.props.is_empty();
-                    is_part && updated.path.starts_with(&ran.path)
+                    updated.props.iter().any(|prop| *prop == ran.part)
+                        && updated.path.starts_with(&ran.path)
                 });
             let known = self
                 .ran

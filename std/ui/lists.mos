@@ -227,13 +227,15 @@ export component RowList<T> {
   /// Keys of items that are gone stay in the set. So act on the items: `items.filter(i => picked.contains(i.id))`.
   property chosen: Set<string>? = none
   /// What a row is called, for assistive technology: "Choose Invoice 17". Only a list with both `chosen` and `on select` needs it. Without it,
-  /// the rows are numbered.
+  /// the rows are numbered. In all other lists a row is called by all of its words, so a test finds it with `view.find_all(.table_row)[0]`.
   property name: ((T) -> Words)? = none
   /// A row was pressed. A button in a row still does only what it does.
   event select?(item: T)
   event chosen_change?(chosen: Set<string>)
-  consume focus
+  consume focus, only_near
   state choosing = Choosing()
+  /// The row that gets the keyboard, if it may not exist yet.
+  state wanted: int? = none
   computed opens = selectable ?? (select != none)
   computed pressable = opens || chosen != none
 
@@ -247,7 +249,7 @@ export component RowList<T> {
     if shift {
       chosen_change(choosing.walk(from, next: to, chosen: chosen ?? [], keys: keys()))
     }
-    focus.to("row-${key(items[to])}")
+    if only_near != none { wanted = to } else { focus.to("row-${key(items[to])}") }
   }
 
   func choice(i: int, item: T, chosen: Set<string>) -> View =
@@ -275,40 +277,180 @@ export component RowList<T> {
   ) {
     Column {
       if items.is_empty { Nothing(shown: empty) }
-      for (i, item) in items.enumerated() key key(item) {
-        // The same motion for both, so that the list keeps its height when some rows take the place of others.
-        Column(
-          role: if pressable { .generic } else { .list_item },
-          enter: Transition(opacity: 0%, collapse: true, motion: motion.settle),
-          exit: Transition(opacity: 0%, collapse: true, motion: motion.settle),
-          animate: motion.settle,
-          border_top: if i > 0 && look.ruled { Border(color.line) } else { .off },
-        ) {
-          provide in_row_group = false {
-            if let before = chosen {
-              choice(i, item, before)
-            } else if opens {
-              Box(
-                use RowLook(
-                  pressable: true,
-                  ground: if key(item) == selected { color.accent_soft } else { .clear },
-                ),
-                role: .table_row,
-                selected: key(item) == selected,
-                // The arrow keys go from row to row, and Tab to the buttons in one.
-                focus_group: .horizontal,
-                on click => select(item),
-              ) {
-                Box(role: .cell) { row(item) }
-              }
-            } else {
-              row(item)
-            }
-          }
+      if let show = only_near {
+        show(items.count, i => key(items[i]), pressable, wanted, row => wanted = row, i => near_row(i))
+      } else {
+        for (i, item) in items.enumerated() key key(item) {
+          // The same motion for both, so that the list keeps its height when some rows take the place of others.
+          Column(
+            role: if pressable { .generic } else { .list_item },
+            enter: Transition(opacity: 0%, collapse: true, motion: motion.settle),
+            exit: Transition(opacity: 0%, collapse: true, motion: motion.settle),
+            animate: motion.settle,
+            border_top: line_above(i),
+          ) { line(i, item) }
         }
       }
     }
   }
+
+  func near_row(i: int) -> View =
+    Column(role: if pressable { .generic } else { .list_item }, border_top: line_above(i)) {
+      // A list inside of a row is one of its own.
+      provide only_near = none {
+        if let item = items.get(i) { line(i, item) }
+      }
+    }
+
+  func line_above(at: int) -> Border = if at > 0 && look.ruled { Border(color.line) } else { .off }
+
+  func line(i: int, item: T) -> View {
+    provide in_row_group = false {
+      if let before = chosen {
+        choice(i, item, before)
+      } else if opens {
+        Box(
+          use RowLook(
+            pressable: true,
+            ground: if key(item) == selected { color.accent_soft } else { .clear },
+          ),
+          role: .table_row,
+          selected: key(item) == selected,
+          // The arrow keys go from row to row, and Tab to the buttons in one.
+          focus_group: .horizontal,
+          on click => select(item),
+        ) {
+          Box(role: .cell) { row(item) }
+        }
+      } else {
+        row(item)
+      }
+    }
+  }
+}
+
+/// Set around the `RowList` of a long `Table`: what makes only the rows near the visible part. It isn't in `RowList` itself, so that programs
+/// without a `Table` don't bring it along.
+context only_near: ((int, (int) -> string, bool, int?, (int?) -> void, (int) -> View) -> View)? = none
+
+func many_rows(
+  count: int,
+  key: (int) -> string,
+  can_focus: bool,
+  wanted: int?,
+  want: (int?) -> void,
+  row: (int) -> View,
+) -> View = ManyRows(
+  count: count,
+  key: key,
+  can_focus: can_focus,
+  wanted: wanted,
+  on wanted_change(row) => want(row),
+  row: row,
+)
+
+/// With more rows than this, a `Table` makes only those near the visible part.
+const most_at_once: int = 200
+
+/// How many rows Page Up and Page Down go on by.
+const rows_of_page: int = 10
+
+/// Many rows below each other, of which only those near the visible part of the page or of the `Scroll` around them exist.
+///
+/// The arrow keys, Page Up, Page Down, Home and End go from row to row, also to one that doesn't exist yet. Then something empty stands in for
+/// it about where it will be, and gets the keyboard. That scrolls there, so the row is made, and it takes the keyboard.
+component ManyRows {
+  property count: int
+  property key: (int) -> string
+  property row: (int) -> View
+  /// The rows can have the keyboard.
+  property can_focus: bool
+  /// The row that is to get the keyboard.
+  property wanted: int?
+  event wanted_change(row: int?)
+  consume focus
+  /// The row that had the keyboard last. As long as it has it, it exists.
+  state last = 0
+  state has_it = false
+  /// The height of all rows. For those that don't exist it is a guess.
+  state height = 0px
+  computed usual = height / max(count, 1)
+  /// The place of the first and of the last row is known, and that of others is guessed best from the row that has the keyboard.
+  computed from_last = has_it && wanted != 0 && wanted != count - 1
+
+  func press(k: Key, at: int) -> bool {
+    if !can_focus || k.command || k.modifiers != Modifiers() || focus.is_typing { return false }
+    wanted_change(match k.named {
+      case down => row_after(at, by: 1, shift: false, count: count)
+      case up => row_after(at, by: -1, shift: false, count: count)
+      case page_down => min(at + rows_of_page, count - 1)
+      case page_up => max(at - rows_of_page, 0)
+      case home => 0
+      case end => count - 1
+      case _ => return false
+    })
+    return true
+  }
+
+  // If the row exists, it answers after this, and the last one that asks for the keyboard gets it.
+  watch wanted {
+    if wanted != none { focus.to("stand-in") }
+  }
+
+  // What is in a row has no say in how wide it is, and no style has to ask for it.
+  Box(width: .fill) {
+    Column(lazy: true, width: .fill, on resize(size) => height = size.height) {
+      for i in 0..<count key key(i) {
+        OneOfMany(
+          id: "line-${key(i)}",
+          wanted: wanted == i,
+          on key(k) => press(k, at: i),
+          on focus {
+            last = i
+            has_it = true
+          },
+          on blur => has_it = false,
+          on here {
+            focus.to("line-${key(i)}")
+            wanted_change(none)
+          },
+        ) {
+          row(i)
+          if from_last && last == i, let to = wanted {
+            Box(height: 0px, align: .top) { stand_in(to, by: usual * (to - i)) }
+          }
+        }
+      }
+    }
+    if !from_last, let to = wanted {
+      Box(height: 0px, align: .top, align_self: .top) { stand_in(to, by: usual * to) }
+    }
+  }
+
+  func stand_in(to: int, by: px) -> View = Box(
+    id: "stand-in",
+    width: .fill,
+    height: usual,
+    offset_y: by,
+    focusable: true,
+    tab_index: -1,
+    label: "Row ${to + 1}",
+    on key(k) => press(k, at: to),
+  )
+}
+
+/// A row that says when it exists and is to get the keyboard.
+component OneOfMany {
+  property wanted: bool
+  property children: View
+  event here()
+  mount {
+    if wanted { here() }
+  }
+  watch wanted {
+    if wanted { here() }
+  }
+  Column(width: .fill) { children }
 }
 
 /// Pictures, files and other things side by side, as many in a row as there is room for.
@@ -822,10 +964,209 @@ export component ListRow {
     }
 }
 
+/// Something that can be done with a row in a `SwipeRow`.
+export struct SwipeAction {
+  /// What it does, beginning with a verb.
+  name: Words
+  icon: IconData
+  act: () -> void
+  /// It destroys something, and is red.
+  danger: bool = false
+}
+
+/// A row that can be swiped to the side, so that a finger reaches what else can be done with it: `SwipeRow("Lunch with Mia", actions:
+/// [SwipeAction("Archive", icon: .archive, act: () => archive(mail)), SwipeAction("Delete", icon: .trash, act: () => remove(mail), danger:
+/// true)]) { ListRow(mail.title) }`.
+///
+/// A short swipe toward the start of the line shows the actions as buttons. A long one does the last of them, so give that one a way
+/// back, such as "Undo" in a message. Not everybody can swipe: a menu at the end of the row has the same actions.
+///
+/// It stands in a `RowGroup`, or is the `row` of a `RowList`. A press on it still sends the `select` of the list, and a swipe doesn't.
+export component SwipeRow {
+  /// What the row is about, for the name of its menu.
+  property label: Words
+  /// What can be done, from first to last. More than three have no room.
+  property actions: List<SwipeAction>
+  /// The row, usually a `ListRow`.
+  property children: View
+  /// Leaves the menu out. Only where the same can be done in another way that doesn't need a finger, such as on the page of the row.
+  property hide_menu: bool = false
+  consume in_row_group
+  state offset = 0px
+  state held = false
+
+  /// How wide the actions are together. A part of the row stays in sight on a narrow phone, because a press on it closes them.
+  computed all = min(space.group * 2.0 * float(actions.count), self.width * 0.75)
+  /// So far, the last action is done.
+  computed far = max(self.width * 0.6, all + space.group)
+
+  func act(action: SwipeAction) {
+    offset = 0px
+    action.act()
+  }
+  // Another number of them has another width.
+  watch actions.count { offset = 0px }
+
+  Box(
+    width: .fill,
+    // The line of a `RowGroup` goes on above the menu.
+    border_top: if in_row_group && look.ruled { Border(color.line) } else { .off },
+    height: .hug,
+    // The ring of the focus needs the room outside.
+    clip: offset != 0px,
+    use Sideways(
+      from: offset,
+      way: if direction is .right_to_left { -1.0 } else { 1.0 },
+      on move(to) {
+        held = true
+        offset = if actions.is_empty { 0px } else { to.clamp(-self.width, 0px) }
+      },
+      on end(to, speed) {
+        held = false
+        if to < -far {
+          offset = 0px
+          if let last = actions.last { last.act() }
+        } else {
+          offset = if speed < -300px || speed <= 300px && to < -min(all / 2.0, 48px) { -all } else { 0px }
+        }
+      },
+      on cancel {
+        held = false
+        offset = 0px
+      },
+    ),
+  ) {
+    if offset != 0px {
+      Row(width: .fill, height: .fill, justify: .end) {
+        for (i, action) in actions.enumerated() key i {
+          let is_last = i == actions.count - 1
+          Column(
+            role: .button,
+            label: action.name,
+            width: if is_last && offset < -all {
+              all / float(actions.count) - offset - all
+            } else {
+              all / float(actions.count)
+            },
+            height: .fill,
+            align: .center,
+            justify: .center,
+            gap: space.xxs,
+            pad_x: space.xs,
+            font: font.caption,
+            cursor: .pointer,
+            background: if action.danger { color.danger } else { color.fill },
+            color: if action.danger { color.on_danger } else { color.text },
+            // There is no room for a ring around it.
+            focus_ring: color.focus_edge,
+            when focus_visible { set shadow = shadow.focus },
+            on click => act(action),
+          ) {
+            Icon(action.icon, size: control.icon)
+            Text(action.name, overflow: .ellipsis)
+          }
+        }
+      }
+    }
+    Row(
+      width: .fill,
+      offset_x: offset,
+      background: if offset != 0px { color.surface } else { .clear },
+      animate: if held { .instant } else { motion.settle },
+    ) {
+      Box(fill: true, min_width: 0px) {
+        provide in_row_group = false { children }
+      }
+      if !hide_menu && !actions.is_empty {
+        // A list cuts off what is outside of it, also the ring of the button.
+        Box(pad_end: space.xs) {
+          MenuButton(label: "More: $label", icon: .ellipsis, hide_label: true) {
+            for (i, action) in actions.enumerated() key i {
+              MenuItem(action.name, icon: action.icon, danger: action.danger, on click => act(action))
+            }
+          }
+        }
+      }
+    }
+    // A press on the row that was pushed away brings it back, and does nothing else.
+    if offset != 0px && !held {
+      Box(
+        width: .fill,
+        height: .fill,
+        offset_x: offset,
+        role: .button,
+        label: "Close",
+        on click => offset = 0px,
+      )
+    }
+  }
+}
+
+/// A push along the line. `on drag` would also take the finger that only wants to scroll the list.
+/// `from` is where the row is when it begins. All lengths are toward the end of the line, so `way` is -1 where lines end on the left.
+gesture Sideways(from: px, way: float) {
+  event move(offset: px)
+  event end(offset: px, speed: px)
+  event cancel()
+  consume clock
+  state start: Point = .zero
+  state base = 0px
+  /// Where the finger was in the last tenth of a second.
+  state track: List<(Instant, px)> = []
+
+  func add(x: px) {
+    let now = clock.now()
+    track.push((now, x))
+    track.remove_where(p => now - p.0 > 100ms)
+  }
+  /// In px per second. A finger that rested before it was lifted isn't fast any more.
+  func speed() -> px {
+    let first = track.first else { return 0px }
+    let last = track.last else { return 0px }
+    let time = last.0 - first.0
+    return if time > 0s { (last.1 - first.1) / (time / 1s) } else { 0px }
+  }
+
+  when idle {
+    on pointer_down(p) {
+      start = p.position
+      base = from
+      track = []
+      go pressed
+    }
+  }
+  when pressed {
+    on pointer_move(p) {
+      let way = p.position - start
+      if way.x.abs() > 10px && way.x.abs() > way.y.abs() {
+        claim()
+        go pushing
+      }
+    }
+    on pointer_up => go idle
+  }
+  when pushing {
+    on pointer_move(p) {
+      add(p.position.x * way)
+      move(base + (p.position.x - start.x) * way)
+    }
+    on pointer_up(p) {
+      add(p.position.x * way)
+      end(base + (p.position.x - start.x) * way, speed())
+      go idle
+    }
+    on pointer_cancel {
+      cancel()
+      go idle
+    }
+  }
+}
+
 /// What is at the start, the words, and what is at the end.
 ///
 /// The end is as wide as it wants to be, and the words get the rest. Where both don't fit, a short title stays whole, and a long one
-/// keeps a part that can be recognized: a third, or about eight letters where that is not more than half.
+/// keeps a part that can be recognized: a third, or about eight letters where that is not more than half. If that leaves too little for the
+/// end, it goes below the words, so that no number breaks. Only what is longer than a whole line wraps beside them.
 ///
 /// All share the middle that they have as long as nothing wraps. What wraps and gets higher than that begins at the top, so that the first
 /// lines stand side by side, and the icons and buttons of all rows at the same place.
@@ -840,6 +1181,16 @@ layout RowParts(gap: px, end_top: px) {
     let room = min(limits.width - begin, words.natural_width + between + wish) - between
     let least = min(words.natural_width, max(room / 3, min(80px, room / 2)))
     let taken = max(min(wish, room - least), 0px)
+    let whole = limits.width - begin
+    if ends && taken < wish && wish <= whole {
+      let first = start.measure(width: start.natural_width).height
+      let second = words.measure(width: whole).height
+      let top = max(first, second)
+      if begin > 0px { start.place(x: 0px, y: 0px, width: start.natural_width) }
+      words.place(x: begin, y: 0px, width: whole)
+      children[2].place(x: limits.width - wish, y: top - end_top, width: wish)
+      return Size(limits.width, top + children[2].measure(width: wish).height)
+    }
     let rest =
       if limits.width == px.unlimited { room - taken } else { limits.width - begin - between - taken }
 
@@ -1050,7 +1401,12 @@ export struct TableColumn<T> {
   descending: bool = false
 }
 
-/// Things with the same facts, compared line by line. Its cells have their padding, and all rows are made at once.
+/// Things with the same facts, compared line by line. Its cells have their padding.
+///
+/// It doesn't scroll by itself. With more than 200 rows, its head stays in sight, and only the rows near the visible part exist, as in a
+/// `Column(lazy: true)`: a component in a cell loses its state when it is scrolled far away. That goes by the page, or by the `Scroll` around the
+/// table. For a table that scrolls alone, put it into one: `Scroll(height: 400px) { Table(…) }`. The arrow keys, Home, End, Page Up and Page
+/// Down go to all rows that can be pressed or chosen, also to those that don't exist yet.
 ///
 /// It sorts the rows that it was given. With `Pagination` these are one page, so when somebody presses a title, sort the whole list, too:
 ///
@@ -1102,8 +1458,17 @@ export component Table<T> {
   /// The last one counts most. Those before it decide where that one makes no difference.
   state orders: List<Sorting> = [Sorting(sorted_by, descending: descending)]
   state choosing = Choosing()
+  /// There are many, or there were. What is in the rows would begin anew if this changed back.
+  state is_long = rows.count > most_at_once
+  /// The row that gets the keyboard, if there are many.
+  state wanted: int? = none
+  /// How far it is scrolled sideways, for the head and the rows.
+  state side: ScrollPosition = .start
   computed opens = selectable ?? (select != none)
 
+  watch rows.count > most_at_once {
+    if rows.count > most_at_once { is_long = true }
+  }
   watch (sorted_by, descending) { put(Sorting(sorted_by, descending: descending)) }
 
   computed shown: List<T> = orders.fold(
@@ -1150,7 +1515,7 @@ export component Table<T> {
     if shift {
       chosen_change(choosing.walk(from, next: to, chosen: chosen ?? [], keys: keys()))
     }
-    focus.to("row-${key(shown[to])}")
+    if is_long { wanted = to } else { focus.to("row-${key(shown[to])}") }
   }
 
   /// What a row is called: the first of its cells that has words.
@@ -1170,19 +1535,21 @@ export component Table<T> {
             on sort(column) => press(column),
           )
         }
-        RowList(
-          label: label,
-          items: shown,
-          key: key,
-          row: row,
-          empty: empty,
-          selectable: opens,
-          selected: selected,
-          chosen: chosen,
-          name: item => name(item),
-          on select,
-          on chosen_change,
-        )
+        provide only_near = if is_long { many_rows } else { none } {
+          RowList(
+            label: label,
+            items: shown,
+            key: key,
+            row: row,
+            empty: empty,
+            selectable: opens,
+            selected: selected,
+            chosen: chosen,
+            name: item => name(item),
+            on select,
+            on chosen_change,
+          )
+        }
       },
     ) { table() }
   } else {
@@ -1190,93 +1557,120 @@ export component Table<T> {
   }
 
   func table() -> View = ListSurface {
-    Scroll(axis: .horizontal) {
-      Column(role: .table, label: label, min_width: least, width: .fill, font: font.small) {
-        if let before = chosen {
-          ChoiceParts(
-            role: .table_row,
-            room: space.lg + control.mark,
-            border_bottom: if look.ruled { Border(color.line) } else { .off },
-            focus_group: .horizontal,
-          ) {
-            Box(role: .column_header, label: "Choose") {
-              Checkbox(
-                label: "Choose all",
-                hide_label: true,
-                value: choice == .on,
-                mixed: choice == .mixed,
-                disabled: rows.is_empty,
-                on change(_) => chosen_change(if choice == .on {
-                  without(keys(), before)
-                } else {
-                  with_all(keys(), before)
-                }),
-              )
-            }
-            Row(height: control.line, pad_x: space.lg, gap: space.lg) { titles() }
+    if is_long {
+      // The head sticks to the top of what scrolls the page, which it can't do inside of a scroll that goes sideways.
+      Column(role: .table, label: label, width: .fill, font: font.small) {
+        Box(sticky: .top, z: 1, background: color.surface_raised) {
+          Scroll(axis: .horizontal, position: bind side) {
+            Column(min_width: least, width: .fill) { head() }
           }
-        } else {
-          Row(
-            role: .table_row,
-            height: control.line,
-            pad_x: space.lg,
-            gap: space.lg,
-            border_bottom: color.line,
-            focus_group: .horizontal,
-          ) { titles() }
         }
         if rows.is_empty { Nothing(shown: empty) }
-        Column(focus_group: .vertical) {
-          for (i, item) in shown.enumerated() key key(item) {
-            if let before = chosen {
-              ChoiceRow(
-                id: "row-${key(item)}",
-                role: .table_row,
-                label: words(item),
-                name: name(item),
-                chosen: before.contains(key(item)),
-                is_open: opens && key(item) == selected,
-                selected: opens && key(item) == selected,
-                opens: opens,
-                some: choice != .off,
-                border_top: line_above(i),
-                on open => select(item),
-                on turn(shift) => chosen_change(choosing.turn(i, shift: shift, chosen: before, keys: keys())),
-                on step(by, shift) => step(i, by: by, shift: shift),
-                on all => chosen_change(with_all(keys(), before)),
-                on clear => chosen_change([]),
-              ) { TableCells(item: item, columns: columns) }
-            } else if opens {
-              TableCells(
-                item: item,
-                columns: columns,
-                use RowLook(
-                  pressable: true,
-                  ground: if key(item) == selected { color.accent_soft } else { .clear },
-                ),
-                role: .table_row,
-                label: words(item),
-                selected: key(item) == selected,
-                border_top: line_above(i),
-                min_height: control.line + if i > 0 && look.ruled { 5px } else { 4px },
-                // The arrow keys go from row to row, and Tab to the buttons in one.
-                focus_group: .horizontal,
-                on click => select(item),
-              )
-            } else {
-              TableCells(
-                item: item,
-                columns: columns,
-                role: .table_row,
-                selected: key(item) == selected,
-                background: if key(item) == selected { color.accent_soft } else { .clear },
-                border_top: line_above(i),
-                min_height: control.line + if i > 0 && look.ruled { 5px } else { 4px },
-              )
-            }
+        Scroll(axis: .horizontal, position: bind side) {
+          Column(min_width: least, width: .fill, focus_group: .vertical) {
+            ManyRows(
+              count: shown.count,
+              key: i => key(shown[i]),
+              can_focus: opens || chosen != none,
+              wanted: bind wanted,
+              row: i => near_row(i),
+            )
           }
         }
       }
+    } else {
+      Scroll(axis: .horizontal) {
+        Column(role: .table, label: label, min_width: least, width: .fill, font: font.small) {
+          head()
+          if rows.is_empty { Nothing(shown: empty) }
+          Column(focus_group: .vertical) {
+            for (i, item) in shown.enumerated() key key(item) { line(i, item) }
+          }
+        }
+      }
+    }
+  }
+
+  func head() -> View {
+    if let before = chosen {
+      ChoiceParts(
+        role: .table_row,
+        room: space.lg + control.mark,
+        border_bottom: if look.ruled { Border(color.line) } else { .off },
+        focus_group: .horizontal,
+      ) {
+        Box(role: .column_header, label: "Choose") {
+          Checkbox(
+            label: "Choose all",
+            hide_label: true,
+            value: choice == .on,
+            mixed: choice == .mixed,
+            disabled: rows.is_empty,
+            on change(_) =>
+              chosen_change(if choice == .on { without(keys(), before) } else { with_all(keys(), before) }),
+          )
+        }
+        Row(height: control.line, pad_x: space.lg, gap: space.lg) { titles() }
+      }
+    } else {
+      Row(
+        role: .table_row,
+        height: control.line,
+        pad_x: space.lg,
+        gap: space.lg,
+        border_bottom: color.line,
+        focus_group: .horizontal,
+      ) { titles() }
+    }
+  }
+
+  func near_row(i: int) -> View {
+    if let item = shown.get(i) { line(i, item) }
+  }
+
+  func line(i: int, item: T) -> View {
+    if let before = chosen {
+      ChoiceRow(
+        id: "row-${key(item)}",
+        role: .table_row,
+        label: words(item),
+        name: name(item),
+        chosen: before.contains(key(item)),
+        is_open: opens && key(item) == selected,
+        selected: opens && key(item) == selected,
+        opens: opens,
+        some: choice != .off,
+        border_top: line_above(i),
+        on open => select(item),
+        on turn(shift) => chosen_change(choosing.turn(i, shift: shift, chosen: before, keys: keys())),
+        on step(by, shift) => step(i, by: by, shift: shift),
+        on all => chosen_change(with_all(keys(), before)),
+        on clear => chosen_change([]),
+      ) { TableCells(item: item, columns: columns) }
+    } else if opens {
+      TableCells(
+        item: item,
+        columns: columns,
+        use RowLook(pressable: true, ground: if key(item) == selected { color.accent_soft } else { .clear }),
+        role: .table_row,
+        label: words(item),
+        selected: key(item) == selected,
+        border_top: line_above(i),
+        min_height: control.line + if i > 0 && look.ruled { 5px } else { 4px },
+        // The arrow keys go from row to row, and Tab to the buttons in one.
+        focus_group: .horizontal,
+        on click => select(item),
+      )
+    } else {
+      TableCells(
+        item: item,
+        columns: columns,
+        role: .table_row,
+        selected: key(item) == selected,
+        background: if key(item) == selected { color.accent_soft } else { .clear },
+        border_top: line_above(i),
+        min_height: control.line + if i > 0 && look.ruled { 5px } else { 4px },
+      )
     }
   }
 
@@ -1871,6 +2265,116 @@ test "the box above a table chooses all rows or none" {
   expect view.text.contains("chosen: \n")
 }
 
+/// More bills than are made at once, on a page that scrolls.
+component ManyBills {
+  property count: int = 1000
+  property choose: bool = false
+  property narrow: bool = false
+  event open(id: string)
+  state bills = (0..<count).map(i => Bill("b$i", "Client $i"))
+  state picked: Set<string> = []
+  Scroll(width: .fill, height: 100%) {
+    Column {
+      Row(height: 60px) {
+        Button(on click => bills = bills.slice(0, 3)) { "Few" }
+        Button(on click => bills = []) { "None" }
+        Text("${picked.count} chosen")
+      }
+      Table(
+        label: "Bills",
+        rows: bills,
+        key: b => b.id,
+        columns: [
+          TableColumn(
+            "Client",
+            text: b => b.client,
+            order: (a, b) => a.id.count.compare(b.id.count).then(a.id.compare(b.id)),
+          ),
+          TableColumn("Number", text: b => b.id),
+        ],
+        least_width: 600px,
+        row: if narrow { b => ListRow(title: b.client) } else { none },
+        chosen: if choose { picked } else { none },
+        on chosen_change(chosen) => picked = chosen,
+        on select(b) => open(b.id),
+      )
+    }
+  }
+}
+
+test "of many rows only those near the visible part exist" {
+  for narrow in [false, true] {
+    let view = render ManyBills(narrow: narrow, on open(_) {}) at (400px, 600px)
+    let count = view.find_all(.table_row).count
+    expect count > 10 && count < 60
+    view.find(.table_row, if narrow { "Client 5" } else { "Client 5, b5" }).click()
+    expect view.events == [.open("b5")]
+  }
+  // All of a table that isn't long.
+  expect (render ManyBills(count: 200, on open(_) {}) at (700px, 600px)).find_all(.table_row).count == 201
+}
+
+test "the head of a long table stays in sight, and goes sideways with the rows" {
+  let view = render ManyBills(on open(_) {}) at (400px, 600px)
+  let place = () => view.find(.column_header, "Client").bounds
+  let before = place()
+  view.find(.table_row, "Client 5, b5").focus()
+  view.press(.end)
+  expect before.y > 60px && place().y >= 0px && place().y < 40px
+  expect view.find(.table_row, "Client 999, b999").bounds.y > place().y
+  view.find(.table_row, "Client 999, b999").scroll(by: Point(100px, 0px))
+  expect place().x == before.x - 100px
+}
+
+test "the keys go to rows that don't exist yet" {
+  for narrow in [false, true] {
+    let view = render ManyBills(narrow: narrow, on open(_) {}) at (400px, 600px)
+    let row = (at: int) => view.find(.table_row, if narrow { "Client $at" } else { "Client $at, b$at" })
+    row(0).focus()
+    view.press(.end)
+    expect row(999).focused
+    view.press(.up)
+    expect row(998).focused
+    view.press(.page_up)
+    view.press(.page_up)
+    expect row(978).focused
+    view.press(.home)
+    expect row(0).focused
+    view.press(.page_down)
+    view.press(.down)
+    expect row(11).focused
+    view.press(.enter)
+    expect view.events == [.open("b11")]
+  }
+}
+
+test "a long table can be sorted, and rows in it chosen" {
+  let view = render ManyBills(choose: true, on open(_) {}) at (700px, 600px)
+  view.find(.table_row, "Client 0, b0").focus()
+  view.press(.space)
+  // Shift goes around at no end.
+  view.press(.down, Modifiers(shift: true))
+  view.press(.down, Modifiers(shift: true))
+  expect view.text.contains("3 chosen") && view.find(.table_row, "Client 2, b2").focused
+  view.find(.checkbox, "Choose all").click()
+  expect view.text.contains("1000 chosen")
+  view.find(.column_header, "Client").click()
+  view.find(.column_header, "Client").click()
+  view.find_all(.table_row)[1].focus()
+  expect view.find(.table_row, "Client 999, b999").focused
+}
+
+test "a long table can get short and empty" {
+  let view = render ManyBills(on open(_) {}) at (700px, 600px)
+  view.find(.button, "Few").click()
+  expect view.find_all(.table_row).count == 4
+  view.find(.table_row, "Client 0, b0").focus()
+  view.press(.up)
+  expect view.find(.table_row, "Client 2, b2").focused
+  view.find(.button, "None").click()
+  expect view.has(.column_header, "Client") && view.text.contains("Nothing here")
+}
+
 test "Shift and a press take everything from the last one" {
   let keys = ["a", "b", "c", "d", "e"]
   var choosing = Choosing()
@@ -2056,4 +2560,206 @@ test "the arrow keys lead from a box that was pressed back to the tiles" {
   view.press(.right, Modifiers(shift: true))
   expect view.find(.table_row, "c").focused
   expect view.text.contains("chosen: b c\n")
+}
+
+component Mails {
+  state mails = ["Lunch with Mia", "Invoice", "Holidays"]
+  state done = ""
+  Column(pad_y: space.lg, width: 100%) {
+    for mail in mails key mail {
+      SwipeRow(
+        mail,
+        actions: [
+          SwipeAction("Archive", icon: .archive, act: () => done = "archived $mail"),
+          SwipeAction("Delete", icon: .trash, act: () => mails.remove_where(m => m == mail), danger: true),
+        ],
+      ) { ListRow(mail, text: "Some words of it") }
+    }
+    Text(done)
+  }
+}
+
+component Debt {
+  property is_wide: bool
+  RowGroup(width: if is_wide { 600px } else { 260px }) {
+    ListRow(title: "Milk and bread", text: "For Ana and Ben") {
+      Text("€99,999.99", id: "sum", font: font.title.numeric)
+      IconButton(icon: .trash, label: "Remove", on click {})
+    }
+  }
+}
+
+test "a number at the end of a row goes below the words before it breaks" {
+  let wide = render Debt(is_wide: true)
+  let narrow = render Debt(is_wide: false)
+  let height = wide.by_id("sum").bounds.height
+  expect narrow.by_id("sum").bounds.height == height
+  let title = narrow.find_all(.text)[0].bounds
+  expect narrow.by_id("sum").bounds.y >= title.y + title.height
+  let button = narrow.find(.button, "Remove").bounds
+  expect button.x + button.width <= 260px
+}
+
+test "a short swipe shows the actions, and a long one does the last" {
+  let view = render Mails()
+  view.resize(width: 400px, height: 400px)
+  view.find(.text, "Invoice").drag(by: Point(-70px, 0px), over: 400ms)
+  expect view.has(.text, "Invoice")
+  view.find(.button, "Archive").click()
+  expect view.has(.text, "archived Invoice")
+  expect !view.has(.button, "Archive")
+  view.find(.text, "Invoice").drag(by: Point(-330px, 0px), over: 400ms)
+  expect !view.has(.text, "Invoice")
+}
+
+test "where lines end on the left, a row follows a finger to the right" {
+  let view = render Mails() with { direction: .right_to_left }
+  view.resize(width: 400px, height: 400px)
+  let before = view.find(.text, "Invoice").shown.box.x
+  view.find(.text, "Invoice").drag(by: Point(-70px, 0px), over: 400ms)
+  expect !view.has(.button, "Archive")
+  view.find(.text, "Invoice").drag(by: Point(70px, 0px), over: 400ms)
+  expect view.has(.button, "Archive") && view.find(.text, "Invoice").shown.box.x > before
+  view.find(.button, "Close").click()
+  view.find(.text, "Invoice").drag(by: Point(330px, 0px), over: 400ms)
+  expect !view.has(.text, "Invoice")
+}
+
+component OneMail {
+  state is_locked = false
+  Column(width: 380px) {
+    RowGroup {
+      SwipeRow(
+        "Invoice",
+        actions: if is_locked {
+          []
+        } else {
+          [
+            SwipeAction("Archive", icon: .archive, act: () => {}),
+            SwipeAction("Delete", icon: .trash, act: () => {}),
+          ]
+        },
+      ) { ListRow("Invoice") }
+      ListRow("Holidays")
+    }
+    Button("Lock", on click => is_locked = true)
+  }
+}
+
+test "a row whose actions go away while they are shown comes back" {
+  let view = render OneMail()
+  let before = view.find(.text, "Invoice").shown.box.x
+  view.find(.text, "Invoice").drag(by: Point(-70px, 0px), over: 400ms)
+  expect view.find(.text, "Invoice").shown.box.x < before
+  view.find(.button, "Lock").click()
+  expect view.find(.text, "Invoice").shown.box.x == before && !view.has(.button, "Close")
+}
+
+component ThreeActions {
+  state done = ""
+  Column(pad: space.lg) {
+    SwipeRow(
+      "Invoice",
+      actions: [
+        SwipeAction("Answer", icon: .reply, act: () => done = "answered"),
+        SwipeAction("Archive", icon: .archive, act: () => done = "archived"),
+        SwipeAction("Delete", icon: .trash, act: () => done = "deleted", danger: true),
+      ],
+    ) { ListRow("Invoice") }
+    Text(done)
+  }
+}
+
+test "three actions leave a part of the row on a narrow phone" {
+  let view = render ThreeActions() at (320px, 300px)
+  view.find(.text, "Invoice").drag(by: Point(-70px, 0px), over: 400ms)
+  expect view.has(.button, "Answer")
+  view.find(.button, "Close").click()
+  expect !view.has(.button, "Answer")
+  view.find(.text, "Invoice").drag(by: Point(-70px, 0px), over: 400ms)
+  view.find(.button, "Answer").click()
+  expect view.has(.text, "answered")
+}
+
+test "the menu of a row in a group has room for its ring" {
+  let view = render OneMail()
+  let menu = view.find(.button, "More: Invoice").bounds
+  let group = view.find(.group).bounds
+  expect menu.x + menu.width + 4px <= group.x + group.width
+}
+
+test "a press on an opened row only closes it" {
+  let view = render Mails()
+  view.resize(width: 400px, height: 400px)
+  view.find(.text, "Invoice").drag(by: Point(-70px, 0px), over: 400ms)
+  expect view.has(.button, "Archive")
+  view.find(.button, "Close").click()
+  expect !view.has(.button, "Archive")
+  expect !view.has(.menu_item, "Delete")
+}
+
+test "a small push does nothing, and the menu has all" {
+  let view = render Mails()
+  view.resize(width: 400px, height: 400px)
+  view.find(.text, "Invoice").drag(by: Point(-20px, 0px), over: 400ms)
+  expect !view.has(.button, "Delete")
+  view.find(.button, "More: Invoice").click()
+  view.find(.menu_item, "Delete").click()
+  expect !view.has(.text, "Invoice")
+}
+
+component PressedMails {
+  state mails = ["Invoice", "Lunch", "Report"]
+  state opened = ""
+  state log = ""
+  state picked: Set<string> = []
+  property choose: bool = false
+  Column(width: 380px) {
+    Text("opened $opened, did $log, chosen ${picked.count}")
+    if choose {
+      RowList(
+        label: "Mails",
+        items: mails,
+        key: m => m,
+        chosen: bind picked,
+        name: m => m,
+        on select(m) => opened = m,
+        row: m => swiped(m),
+      )
+    } else {
+      RowList(label: "Mails", items: mails, key: m => m, on select(m) => opened = m, row: m => swiped(m))
+    }
+  }
+  func swiped(m: string) -> View =
+    SwipeRow(
+      m,
+      actions: [
+        SwipeAction("Archive", icon: .archive, act: () => log = "archive $m"),
+        SwipeAction(
+          "Delete",
+          icon: .trash,
+          act: () => {
+            log = "delete $m"
+            mails = mails.filter(x => x != m)
+          },
+          danger: true,
+        ),
+      ],
+    ) { ListRow(m) }
+}
+test "a press on a row that can be swiped opens it, and a swipe doesn't" {
+  for choose in [false, true] {
+    let view = render PressedMails(choose: choose)
+    view.find(.table_row, "Lunch").click()
+    expect view.has(.text, "opened Lunch, did , chosen 0")
+    view.find(.table_row, "Report").drag(Point(-120px, 0px))
+    expect view.has(.text, "opened Lunch, did , chosen 0")
+    expect view.has(.button, "Delete")
+    view.find(.button, "Archive").click()
+    expect view.has(.text, "opened Lunch, did archive Report, chosen 0")
+    view.find(.button, "More: Invoice").click()
+    view.find(.menu_item, "Delete").click()
+    expect view.has(.text, "opened Lunch, did delete Invoice, chosen 0")
+    expect !view.has(.text, "Invoice")
+  }
 }

@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 26;
+pub const INTERFACE: u32 = 31;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -509,6 +509,14 @@ pub struct ScrollPosition {
     pub align: u8,
 }
 
+/// `mos_pull`
+#[repr(C)]
+#[allow(missing_docs)]
+pub struct Pull {
+    pub distance: f64,
+    pub let_go: bool,
+}
+
 /// `mos_drop_item`: a text, or a file with name and data.
 #[repr(C)]
 pub struct DropItem {
@@ -920,6 +928,7 @@ pub struct Surroundings {
     pub storage_problem: u8,
     pub visible: bool,
     pub active: bool,
+    pub typing: bool,
 }
 
 /// A slice for a pointer and a count, where null is fine without items.

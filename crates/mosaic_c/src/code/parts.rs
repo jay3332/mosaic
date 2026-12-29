@@ -110,7 +110,9 @@ impl<'p> Fun<'_, 'p> {
             // A new list is held here. Whatever else a call gives gets a second owner.
             return matches!(list.kind, ExprKind::Call(..));
         };
-        let from = spot.local;
+        let Some(from) = spot.local() else {
+            return false;
+        };
         let Some(var) = &self.vars[from] else {
             return false;
         };
@@ -177,7 +179,7 @@ impl<'p> Fun<'_, 'p> {
         if self.is_dead {
             return true;
         }
-        let keeps = Spot::of(args[0]).is_none();
+        let keeps = Spot::of(args[0]).is_none_or(|spot| spot.local().is_none());
         let name = self.local_name(id);
         let part = self.make_part(vals, args[0], keeps, &name);
         let at = self.names.unique(format!("{name}_at"));

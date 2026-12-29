@@ -97,7 +97,9 @@ pub fn build(
     let name = format!("{}{}", about.command, goals[0].program_suffix());
     // Packages take the programs from there.
     let work = (!kinds.is_empty()).then(|| folder.path().join(".program"));
-    let front = if app.is_command {
+    let front = if app.is_command && app.windows.len() > 1 {
+        Front::Asks
+    } else if app.is_command {
         Front::Line
     } else if in_terminal {
         Front::Terminal
@@ -458,6 +460,10 @@ impl Ready {
                     plain: one("libmosaic_rt_line.a")?,
                     card: None,
                 },
+                Front::Asks => Self {
+                    plain: one("libmosaic_rt_asks.a")?,
+                    card: None,
+                },
                 Front::Terminal => Self {
                     plain: one("libmosaic_rt_terminal.a")?,
                     card: None,
@@ -476,6 +482,7 @@ pub fn notices(host: Target, front: Front, has_card: bool, fonts: &[Notice]) -> 
     // As `mosaic_c::whole` makes the library.
     let mut features = match front {
         Front::Line => vec!["command-line"],
+        Front::Asks => vec!["images", "terminal", "command-line"],
         Front::Terminal => vec!["images", "terminal"],
         _ => vec![
             "images",

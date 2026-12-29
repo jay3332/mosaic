@@ -75,6 +75,9 @@ pub enum Wait {
     Frame,
     /// Until this function gives `true`.
     Until(Rc<Closure>),
+    /// Until somebody wants to close the window of the component that calls: [`Runtime::may_close`](crate::Runtime::may_close). The result is
+    /// `void`.
+    Closing,
     /// An operation of the platform. When it has finished, [`Finish`] makes the result.
     Operation(Request, Finish),
 }

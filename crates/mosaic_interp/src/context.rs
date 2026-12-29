@@ -6,11 +6,12 @@ use mosaic_base::Span;
 use mosaic_ir::{EnumId, Func, FuncId, Program, StructId, Ty, TyId};
 use mosaic_locale::Languages;
 use mosaic_paint::{Backdrop, Sampled};
-use mosaic_scene::{ArrangeCx, Canvas, Host, Scene, Size, Str};
+use mosaic_scene::{ArrangeCx, Canvas, Host, Scene, Size};
 
 use crate::drawing::Images;
 use crate::instance::Scope;
 use crate::platform::Platform;
+use crate::runtime::FocusWish;
 use crate::value::{Image, same_image};
 use crate::{Closure, Code, Runtime, Trap, Value};
 
@@ -147,9 +148,9 @@ impl Cx<'_> {
         self.runtime.part_default(id, case, part)
     }
 
-    /// `focus.to` and, without an id, `focus.clear`: acts when the turn is over. The last call in a turn wins.
-    pub fn focus(&mut self, id: Option<Str>) {
-        self.runtime.request_focus(id);
+    /// `focus.to`, `focus.back` and `focus.clear`: acts when the turn is over. The last call in a turn wins.
+    pub(crate) fn focus(&mut self, wish: FocusWish) {
+        self.runtime.request_focus(wish);
     }
 
     /// The window that `window.close` is about.
@@ -263,6 +264,11 @@ impl Cx<'_> {
     /// Has the window of a test hidden, or shown again.
     pub fn show(&mut self, window: u32, is_shown: bool) -> Result<(), Trap> {
         self.runtime.show_test(window, is_shown)
+    }
+
+    /// Whether the window of a test would close. If not, what waits for that goes on.
+    pub fn close(&mut self, window: u32) -> Result<bool, Trap> {
+        self.runtime.close_test(window)
     }
 
     /// The title that the components of a window say with `page`, or an empty text.

@@ -60,7 +60,10 @@ impl Visitor for Finder<'_, '_> {
 
     fn expr(&mut self, e: &Expr) {
         self.found.states |= match &e.kind {
-            ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => self.c.call_changes(*func),
+            ExprKind::Call(func, _, args) => {
+                self.c.call_changes(*func) || self.c.may_call_back(*func, args)
+            }
+            ExprKind::CallMut(func, ..) => self.c.call_changes(*func),
             ExprKind::CallTrait { of, method, .. } => {
                 let func = self.c.program.traits[*of].methods[*method as usize];
                 self.c.call_changes(func)
@@ -82,6 +85,15 @@ impl Visitor for Finder<'_, '_> {
 }
 
 impl Checker<'_> {
+    /// Whether a function of another language gets a function value here that can change states. A lambda says itself what it does. Of any other
+    /// value, nobody knows it here.
+    pub(super) fn may_call_back(&self, func: FuncId, args: &[Expr]) -> bool {
+        self.asks_foreign(func)
+            && args.iter().any(|arg| {
+                !matches!(arg.kind, ExprKind::Closure(..)) && self.may_hold_function(arg.ty)
+            })
+    }
+
     /// Whether a call can change states. The head of a function of a component doesn't say it, but [`Self::look_whether_reads`] may have
     /// found that it only reads them.
     pub(crate) fn call_changes(&self, func: FuncId) -> bool {
@@ -147,14 +159,17 @@ impl Checker<'_> {
             return false;
         }
         let is_consumed = |name| of.consumed.iter().any(|it| it.name.name == name);
-        let is_other = |name| of.members.contains_key(&name) || is_consumed(name);
+        let is_own = |name| of.members.contains_key(&name);
+        let is_other = |name| is_own(name) || is_consumed(name);
         // A place with another name is a variable of the function itself.
         if does
             .places
             .iter()
             .any(|(name, _)| name.is_none_or(is_other))
             || does.names.iter().any(|name| is_consumed(*name))
-            || does.calls.iter().any(|name| self.needing.contains(name))
+            || does.uses(&self.needing, is_own)
+            // It only reads, but gives something else each time.
+            || does.uses(&self.asking, is_own)
         {
             return false;
         }
@@ -180,13 +195,18 @@ impl Checker<'_> {
     }
 
     /// The names in some code, also in its lambdas, or nothing if it calls something that nobody can look into.
-    fn names_used_by(&self, look: impl FnOnce(&mut Assigned, &Set<Symbol>)) -> Option<Vec<Symbol>> {
+    fn names_used_by(
+        &self,
+        comp: CompId,
+        look: impl FnOnce(&mut Assigned, &Set<Symbol>),
+    ) -> Option<Vec<Symbol>> {
         let mut does = Assigned {
             with_lambdas: true,
             ..Assigned::default()
         };
         look(&mut does, &self.mutating);
-        let calls_outside = does.calls.iter().any(|name| self.needing.contains(name));
+        let is_own = |name| self.comps[comp].members.contains_key(&name);
+        let calls_outside = does.uses(&self.needing, is_own) || does.uses(&self.asking, is_own);
         (!does.calls_value && !calls_outside).then_some(does.names)
     }
 
@@ -202,7 +222,7 @@ impl Checker<'_> {
             return None;
         }
         let value = of.cells.get(cell)?.value?;
-        open.extend(self.names_used_by(|does, mutating| does.expr(value, mutating))?);
+        open.extend(self.names_used_by(comp, |does, mutating| does.expr(value, mutating))?);
         while let Some(name) = open.pop() {
             if seen.contains(&name) {
                 continue;
@@ -223,7 +243,7 @@ impl Checker<'_> {
                         return None;
                     }
                     let body = ast.body.as_ref()?;
-                    open.extend(self.names_used_by(|does, mutating| match body {
+                    open.extend(self.names_used_by(comp, |does, mutating| match body {
                         ast::FuncBody::Expr(e) => does.expr(e, mutating),
                         ast::FuncBody::Block(block) => does.in_block(block, mutating),
                     })?);
@@ -233,7 +253,7 @@ impl Checker<'_> {
                     if change == Change::Derived {
                         let value = of.cells.get(cell)?.value?;
                         open.extend(
-                            self.names_used_by(|does, mutating| does.expr(value, mutating))?,
+                            self.names_used_by(comp, |does, mutating| does.expr(value, mutating))?,
                         );
                     }
                     let ty = self.cell_type(comp, cell, self.program.comps[comp].span);

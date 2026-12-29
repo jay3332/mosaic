@@ -1,7 +1,7 @@
 # Offsets in parts of the view's own size
 
-Status: working
-Updated: 2026-12-28 16:10 UTC
+Status: ready
+Updated: 2026-12-29 05:31 UTC
 Paths: `docs/design/additions.md` (section 4), `std/core/style.mos`, `std/ui`, `crates/mosaic_abi`, `crates/mosaic_check`, `crates/mosaic_ir/src/offsets.rs`, `crates/mosaic_scene`, `crates/mosaic_interp`, `crates/mosaic_rt`, `crates/mosaic_c/runtime`, `crates/mosaic_js`, `crates/mosaic_prove`, `crates/mosaic_tools/src/why`, `crates/mosaic_fuzz`, and the specification, guide, skills and ports
 
 ## Done
@@ -25,6 +25,8 @@ Paths: `docs/design/additions.md` (section 4), `std/core/style.mos`, `std/ui`, `
 - A view with `rotate` whose transition has a part goes there on a way that isn't quite straight. Both ends are right.
 
 ## How it was tested
+
+*Whole* 52447904835 passed in all its parts on deb91a294 of `local/joined`, with all of this in it.
 
 - **None of this has run as a whole.** Compiled here: `mosaic_abi` with its tests. All other Rust and the JavaScript were only read. The C of `examples/todo.c` and `tests/fake_scene.c` was looked at by `gcc -fsyntax-only`, which said nothing.
 - The new library test `own_parts.mos` can't run with a finished command. A copy with the same distances written in `px` passes its 6 tests in the interpreter, so what it expects is right for these numbers.

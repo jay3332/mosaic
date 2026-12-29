@@ -1,0 +1,52 @@
+// Chapter 20, "Routes": while something waits with `router.leaving()`, no other page is shown. It gets the place, and `router.leave` goes there.
+
+component App {
+  consume router
+  state holds = true
+  state way: Leaving? = none
+  Column {
+    Text("at ${router.path}", id: "at")
+    Text("to ${way?.path ?? "nowhere"}", id: "to")
+    Button(on click => router.push("/notes/2")) { "push" }
+    Button(on click => router.push("?sort=name")) { "sort" }
+    Button(on click => router.replace("/other")) { "replace" }
+    Button(on click => router.back()) { "back" }
+    Button(on click => router.visit(["/"])) { "visit" }
+    Button(on click => holds = !holds) { "hold" }
+    Button(on click { if let to = way { router.leave(to) }; way = none }) { "leave" }
+    if holds { Hold(on asked(to) => way = to) }
+  }
+}
+
+component Hold {
+  event asked(to: Leaving)
+  consume router
+  mount { while true { asked(await router.leaving()) } }
+  Text("holds")
+}
+
+test "script" {
+  let view = render App()
+  let press = (name: string) => {
+    view.find(.button, name).click()
+    print("$name: ${view.by_id("at").text}, ${view.by_id("to").text}")
+  }
+  for name in ["push", "sort", "leave", "back", "leave", "replace", "leave", "hold", "push", "back", "push", "hold", "visit", "leave"] {
+    press(name)
+  }
+}
+// prints "push: at /, to /notes/2"
+// prints "sort: at /?sort=name, to /notes/2"
+// prints "leave: at /notes/2, to nowhere"
+// prints "back: at /notes/2, to /?sort=name"
+// prints "leave: at /?sort=name, to nowhere"
+// prints "replace: at /?sort=name, to /other"
+// prints "leave: at /other, to nowhere"
+// prints "hold: at /other, to nowhere"
+// prints "push: at /notes/2, to nowhere"
+// prints "back: at /other, to nowhere"
+// prints "push: at /notes/2, to nowhere"
+// prints "hold: at /notes/2, to nowhere"
+// prints "visit: at /notes/2, to /"
+// prints "leave: at /, to nowhere"
+// ends
