@@ -386,6 +386,16 @@ impl Runtime {
         itself.into_iter().chain(calls).collect()
     }
 
+    /// Where the component is called that a view is written in, and those around these calls, the innermost first.
+    pub(crate) fn users_of(
+        &self,
+        window: u32,
+        node: mosaic_scene::NodeId,
+    ) -> Vec<mosaic_base::Span> {
+        let view = self.view_of(window, node);
+        view.map_or(Vec::new(), |view| view.scope.calls())
+    }
+
     /// The calls whose outermost view a node is, the innermost first, and the view itself: what is called, and where.
     pub fn calls_of(
         &self,

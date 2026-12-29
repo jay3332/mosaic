@@ -636,9 +636,9 @@ impl Shown {
 
     /// Why the program has stopped.
     fn reason(&self, trap: &Trap) -> Json {
-        let mut json = trap
-            .span()
-            .map_or(obj! {}, |span| place(&self.play.sources, span));
+        let sources = &self.play.sources;
+        let at = trap.places(|span| mosaic_tools::report::is_of_program(sources, span));
+        let mut json = at.map_or(obj! {}, |(span, _)| place(sources, span));
         if let Json::Obj(fields) = &mut json {
             fields.insert(0, ("message".into(), trap.message().into()));
         }

@@ -705,18 +705,16 @@ impl<'a> Body<'_, 'a> {
                 )
             }
             (Ty::List(a), Ty::List(b)) if self.fits(a, b) => {
-                let item = self.show(b);
-                match (self.c.kind(a), self.c.kind(b)) {
-                    (Ty::Int(_), Ty::Float) => replace(
-                        diagnostic.note("only a value itself is converted, not what is inside of it"),
-                        FixStatus::Likely,
-                        "convert each item".into(),
-                        format!("{object}.map(x => float(x))"),
-                    ),
-                    _ => diagnostic.note(format!(
-                        "only a value itself is converted, not what is inside of it; `map` can make a list of `{item}`"
-                    )),
-                }
+                let item = match (self.c.kind(a), self.c.kind(b)) {
+                    (Ty::Int(_), Ty::Float) => "float(x)",
+                    _ => "x",
+                };
+                replace(
+                    diagnostic.note("only a value itself is converted, not what is inside of it"),
+                    FixStatus::Likely,
+                    "convert each item".into(),
+                    format!("{object}.map(x => {item})"),
+                )
             }
             (Ty::List(a), Ty::Set(b)) if a == b => replace(
                 diagnostic,
@@ -724,6 +722,9 @@ impl<'a> Body<'_, 'a> {
                 "make a set of it".into(),
                 format!("Set.from({text})"),
             ),
+            (Ty::Bool | Ty::Int(_) | Ty::Float, Ty::Enum(..)) if self.is_lang_enum(Some(target), "Order") => {
+                diagnostic.note("`a.compare(b)` gives an `Order`, and `b.compare(a)` the opposite one")
+            }
             // `assert accessible`
             (Ty::Func { ret, params, .. }, _)
                 if self.knows_views() && params == [TypeTable::VIEW_REF] && self.fits(ret, to) =>

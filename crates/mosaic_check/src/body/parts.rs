@@ -210,7 +210,8 @@ impl<'a> Body<'_, 'a> {
         let func = self.c.func_named(place.ty, "set_part")?;
         let item = self.item_type(place.ty)?;
         self.effect(EffectKind::Call(func), span);
-        self.changed(&place, span);
+        self.wrote(&place, span);
+        self.mutated(&place, func, &values);
         let call = ExprKind::CallMut(func, vec![item], Box::new(place), values);
         Some(Stmt {
             kind: StmtKind::Expr(Expr::new(call, TypeTable::VOID, span)),

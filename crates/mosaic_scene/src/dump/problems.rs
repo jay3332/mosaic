@@ -27,6 +27,8 @@ pub enum ProblemKind {
     Overlap,
     /// A text ends early without "…".
     CutText,
+    /// A word goes on in the next line, because there is no room for it.
+    BrokenWord,
     /// A control is too small to hit.
     Small,
     /// Something can hardly be told from what is behind it.
@@ -52,6 +54,7 @@ impl ProblemKind {
             Self::Outside => "outside",
             Self::Overlap => "overlap",
             Self::CutText => "cut text",
+            Self::BrokenWord => "broken word",
             Self::Small => "too small",
             Self::Contrast => "contrast",
             Self::NoName => "no name",
@@ -75,8 +78,8 @@ pub struct Problem {
     pub other: Option<NodeId>,
     /// What was measured: a contrast, or a length in px.
     pub found: f32,
-    /// The least that it should be, or for [`Outside`](ProblemKind::Outside), [`Overlap`](ProblemKind::Overlap) and
-    /// [`CutText`](ProblemKind::CutText) the most, which is 0.
+    /// The least that it should be, or for [`Outside`](ProblemKind::Outside), [`Overlap`](ProblemKind::Overlap),
+    /// [`CutText`](ProblemKind::CutText) and [`BrokenWord`](ProblemKind::BrokenWord) the most, which is 0.
     pub needed: f32,
     /// How many more views have the same problem for the same reason, like the other rows of a list.
     pub more: u32,
@@ -125,6 +128,8 @@ pub(super) struct Found {
     /// The color of the letters and of what is behind them.
     pub colors: Option<(u32, u32)>,
     pub event: Option<EventId>,
+    /// The two parts of a word.
+    pub parts: Option<[String; 2]>,
     more: u32,
 }
 
@@ -141,6 +146,7 @@ impl Found {
             span: None,
             colors: None,
             event: None,
+            parts: None,
             more: 0,
         }
     }
@@ -200,6 +206,7 @@ impl Scene {
         let sight = Sight::new(self);
         let mut found = Vec::new();
         boxes::cut_texts(&sight, &mut found);
+        boxes::broken_words(&sight, &mut found);
         boxes::outside(&sight, &mut found);
         boxes::overlaps(&sight, &mut found);
         boxes::empty(&sight, &mut found);
@@ -360,6 +367,16 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
                 "{me} ends before it is over, without a sign of that. Use `overflow: .ellipsis`, or let it wrap."
             ),
         },
+        ProblemKind::BrokenWord => {
+            let [first, rest] = found
+                .parts
+                .as_ref()
+                .map_or(["", ""], |parts| parts.each_ref().map(String::as_str));
+            quote(&mut out, "", &format!("{first}{rest}"));
+            let _ = write!(out, " in {me} has no room in one line, so");
+            quote(&mut out, " ", rest);
+            out.write_str(" is below it. Give the text more space, let what is beside it shrink or go below it, or use `overflow: .ellipsis`.")
+        }
         ProblemKind::Small => {
             let r = node.rect();
             let (w, h) = (short(r.width), short(r.height));

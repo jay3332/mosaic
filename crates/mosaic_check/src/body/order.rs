@@ -49,6 +49,9 @@ pub(super) struct Parts {
 /// A part that was checked.
 struct Done {
     at: u32,
+    /// What was known where it began, also by the parts before it: a condition in one of them can say something about all that follows, if its
+    /// other branch leaves.
+    start: Facts,
     changes: Changes,
     proved: Range<usize>,
 }
@@ -94,13 +97,14 @@ impl Body<'_, '_> {
         }
         let proved = self.flow.proved.len();
         self.known_at(parts, at.start);
+        let start = self.flow.fork();
         let value = check(self);
         // A lambda that is a part itself is called when all of them have their values.
         let changes = match is_lambda(&value) {
             true => Changes::default(),
             false => self.changes_of(&value),
         };
-        self.is_done(parts, at.start, changes, proved);
+        self.is_done(parts, at.start, start, changes, proved);
         value
     }
 
@@ -116,8 +120,9 @@ impl Body<'_, '_> {
         }
         let proved = self.flow.proved.len();
         self.known_at(parts, at.start);
+        let start = self.flow.fork();
         let value = convert(self);
-        self.is_done(parts, at.start, Changes::default(), proved);
+        self.is_done(parts, at.start, start, Changes::default(), proved);
         value
     }
 
@@ -144,11 +149,18 @@ impl Body<'_, '_> {
         }
     }
 
-    fn is_done(&mut self, parts: &mut Parts, at: u32, changes: Changes, proved: usize) {
+    fn is_done(
+        &mut self,
+        parts: &mut Parts,
+        at: u32,
+        start: Facts,
+        changes: Changes,
+        proved: usize,
+    ) {
         if !changes.is_empty() {
             for later in parts.done.iter().filter(|done| done.at > at) {
                 let proved = later.proved.clone();
-                self.prove_again(proved, &parts.start, &changes, Ended::Before);
+                self.prove_again(proved, &later.start, &changes, Ended::Before);
             }
             parts.last_change = parts.last_change.max(Some(at));
         }
@@ -156,6 +168,7 @@ impl Body<'_, '_> {
         if !changes.is_empty() || !proved.is_empty() {
             parts.done.push(Done {
                 at,
+                start,
                 changes,
                 proved,
             });
@@ -168,7 +181,8 @@ impl Body<'_, '_> {
         for i in which {
             let proved = &mut self.flow.proved[i];
             let terms = &mut self.c.terms;
-            let Some(gone) = proved.facts.end_old(terms, old, &changed, changes.states) else {
+            let gone = proved.facts.end_old(terms, old, &changed, changes.states);
+            let Some(gone) = gone else {
                 continue;
             };
             let (id, span) = (proved.id, proved.span);

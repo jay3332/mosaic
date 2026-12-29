@@ -821,9 +821,9 @@ export enum InputKind {
   case url
   /// A phone number. Phones show large digits.
   case phone
-  /// A whole number. Phones show digits. For an amount, a `NumberField` also reads it and has steps.
+  /// A whole number. Phones show digits. For a number of things, a `NumberField` also reads it and has steps.
   case number
-  /// A number that can have a part after the point. Phones show digits and the sign for it.
+  /// A number that can have a part after the point. Phones show digits and the sign for it. For an amount, an `AmountField` also reads it.
   case decimal
   /// Something to look for. It makes the field a `.search_field`.
   case search

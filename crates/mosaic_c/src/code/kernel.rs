@@ -141,17 +141,19 @@ impl Cx<'_> {
             lists,
         );
         let mut start = String::new();
-        let args = format!(
-            "(out->at, {}, count)",
-            (0..types.len())
-                .map(|p| if is_list(p) {
-                    format!("x{p}->at")
-                } else {
-                    format!("x{p}")
-                })
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
+        let is_apart = self.runs_apart(kernel.func, func.ret, &types);
+        let args = (0..types.len())
+            .map(|p| match (is_apart, is_list(p)) {
+                (true, true) => format!("r->x{p} + from"),
+                (true, false) => format!("r->x{p}"),
+                (false, true) => format!("x{p}->at"),
+                (false, false) => format!("x{p}"),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let out_at = if is_apart { "r->out + from" } else { "out->at" };
+        let args = format!("({out_at}, {args}, count)");
+        let given = if is_apart { "" } else { " out" };
         if let Some(wide) = versions.wide {
             needs.add(Item::Wide(wide));
             let loop_text = self.lane_loop(wide, &name, &params, &types, func.ret, lists);
@@ -163,7 +165,7 @@ impl Cx<'_> {
             );
             _ = write!(
                 start,
-                "#if defined(MOS_WIDE)\n  if (mos_has_avx2()) {{\n    {name}_lanes_wide{args};\n    return out;\n  }}\n#endif\n"
+                "#if defined(MOS_WIDE)\n  if (mos_has_avx2()) {{\n    {name}_lanes_wide{args};\n    return{given};\n  }}\n#endif\n"
             );
         }
         match versions.lanes {
@@ -177,6 +179,28 @@ impl Cx<'_> {
         if versions.lanes.is_some() {
             // The compiler leaves it out when nothing calls it.
             text = text.replacen("static void", "MOS_LOCAL void", 1);
+        }
+        if is_apart {
+            let fields = (0..types.len()).map(|p| match is_list(p) {
+                true => format!("const {} *x{p}", c_types[p]),
+                false => format!("{}x{p}", self.param_ty(&mut needs, types[p])),
+            });
+            let fields = fields.collect::<Vec<_>>().join("; ");
+            _ = write!(
+                text,
+                "typedef struct {name}_all {{ {ret} *out; {fields}; }} {name}_all;\n\
+                 static void {name}_part(const void *cx, uint32_t from, uint32_t count) {{\n  \
+                 const {name}_all *r = (const {name}_all *)cx;\n{start}}}\n\
+                 static mos_pieces {name}_pieces;\n"
+            );
+            let values = (0..types.len()).map(|p| match is_list(p) {
+                true => format!("x{p}->at"),
+                false => format!("x{p}"),
+            });
+            let values = values.collect::<Vec<_>>().join(", ");
+            start = format!(
+                "  {name}_all all = {{out->at, {values}}};\n  mos_run_apart(&{name}_pieces, {name}_part, &all, count);\n"
+            );
         }
         let result = self.list_of(func.ret);
         let result = self.ty(&mut needs, result).to_owned();
@@ -212,6 +236,12 @@ impl Cx<'_> {
         );
         out.need_all(self, &needs);
         out.push_function(&text);
+    }
+
+    /// Whether several threads can do the loop together, if a work runs the kernel.
+    fn runs_apart(&self, kernel: FuncId, ret: TyId, params: &[TyId]) -> bool {
+        self.in_works.contains(&kernel)
+            && (params.iter().chain([&ret])).all(|ty| !self.layouts.get(*ty).counted)
     }
 
     /// The loop over a function for one set of values.

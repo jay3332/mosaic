@@ -715,7 +715,7 @@ func f(xs: List<int>) -> bool {
 >>   note: `forall` and `exists` end as soon as the answer is known, so nobody could tell how often this happens
 >> lambda.captured 8:43 `n`: a lambda has its own copy of `n`, so it can't change it
 >>   3:7 `n`: the variable is outside of the lambda
->>   note: a `state` can be changed from a lambda, or the lambda can give back the new value
+>>   note: the lambda can give back the new value, or a function outside can change it, with a parameter `mutating n: …` and `&n` in the call
 
 ## a lambda that a mutating function could keep
 struct Kept {

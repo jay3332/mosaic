@@ -130,7 +130,7 @@ impl<'a> Body<'_, 'a> {
         frame.must_wait = made.must_wait;
         frame.params = params as u32;
         frame.handler = made.brings;
-        self.states_changed();
+        self.begins_later();
         let code = self.apart(|b| b.scoped(code));
         let frame = self.leave();
         self.flow.back(facts);

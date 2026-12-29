@@ -37,6 +37,8 @@ const FIELDS: &[&str] = &[
     "TextArea",
     "SearchField",
     "NumberField",
+    "AmountField",
+    "CodeField",
     "DateField",
     "DateRangeField",
     "TimeField",

@@ -324,7 +324,7 @@ The entry for exactly this number is taken, if there is one. Otherwise it is the
 #error-rule("language.pieces", severity: "warning")[Several texts for people are put together: with `+`, with a literal in a hole, or as a `Text` whose parts depend on a condition.]
 #error-rule("language.number", severity: "warning")[A hole of a text for people has a `float`, `Date`, `Time` or `Duration` without a function that writes it in the language.]
 
-The warnings are only given for a package with `language` or with a file for a language.
+`language.missing` and `language.unused` are only given for a package with a file for a language. `language.plain` and `language.pieces` need a file for another language than that of the package, and so does `language.number` if this one is English.
 
 == Naming <declarations-naming>
 

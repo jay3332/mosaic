@@ -237,13 +237,14 @@ fn criterion_of(kind: ProblemKind, around: &Around) -> Option<&'static str> {
         ProblemKind::Small => "2.5.8",
         ProblemKind::Keyboard => "2.1.1",
         ProblemKind::FocusRing => "2.4.7",
-        ProblemKind::Outside | ProblemKind::Overlap | ProblemKind::CutText => {
-            match (around.is_narrow, around.has_large_text) {
-                (true, _) => "1.4.10",
-                (_, true) => "1.4.4",
-                _ => return None,
-            }
-        }
+        ProblemKind::Outside
+        | ProblemKind::Overlap
+        | ProblemKind::CutText
+        | ProblemKind::BrokenWord => match (around.is_narrow, around.has_large_text) {
+            (true, _) => "1.4.10",
+            (_, true) => "1.4.4",
+            _ => return None,
+        },
         ProblemKind::Empty | ProblemKind::Link | ProblemKind::Shortcut => return None,
     })
 }
