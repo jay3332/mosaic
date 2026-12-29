@@ -409,7 +409,11 @@ fn local_function_with(span: Span, variables: &[&Label]) -> Diagnostic {
     )
     .note(how);
     for variable in variables {
-        diagnostic = diagnostic.label(variable.span, "the variable is outside of the function");
+        let what = match variable.message.as_str() {
+            "self" => "`self` belongs to this function",
+            _ => "the variable is outside of the function",
+        };
+        diagnostic = diagnostic.label(variable.span, what);
     }
     diagnostic
 }

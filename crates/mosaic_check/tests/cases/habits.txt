@@ -994,7 +994,7 @@ component Page {
   state ids = ["a"]
   state chosen: string? = none
   computed choices: List<string?> = [none].concat(ids.map(id => id))
-  Select(options: choices, value: bind chosen, label: "Who", text: id => id ?? "Everybody")
+  Select(options: choices, value: bind chosen, label: "Who", name: id => id ?? "Everybody")
 }
 
 ## key paths
