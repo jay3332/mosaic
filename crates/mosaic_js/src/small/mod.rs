@@ -17,6 +17,9 @@ use count::Counts;
 
 /// Makes a script smaller.
 pub fn make_small(script: &mut Script) {
+    if let Some(worker) = &mut script.worker {
+        make_small(worker);
+    }
     let mut counts = Counts::new(script.vars.len());
     for item in &script.items {
         counts.shared(item.var);

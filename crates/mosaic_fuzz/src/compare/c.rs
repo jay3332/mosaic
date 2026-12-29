@@ -4,11 +4,12 @@ use std::process::Command;
 use std::rc::Rc;
 use std::time::Duration;
 
-use mosaic_base::{IndexVec, SourceMap, Symbol};
+use mosaic_base::SourceMap;
 use mosaic_c::driver::{Build, Compiler, Links};
 use mosaic_c::{File, Options, Target};
-use mosaic_ir::{Expr, ExprKind, Func, FuncBody, FuncId, Optimize, Program, Ty, TypeTable};
+use mosaic_ir::{FuncId, Optimize, Program};
 
+use super::apart::in_works;
 use super::batch::{self, Batch, Unbuilt};
 use super::check::{Accepted, Checker};
 use super::levels::Level;
@@ -149,28 +150,6 @@ const SCENE: [(&str, &str); 4] = [
         include_str!("../../../mosaic_c/runtime/tests/names.h"),
     ),
 ];
-
-/// A program in which each of these functions runs in the background, in a new function that waits for it.
-fn in_works(program: &Program, mains: &[FuncId]) -> (Program, Vec<FuncId>) {
-    let mut program = program.clone();
-    let task = program.types.intern(Ty::Task(TypeTable::VOID));
-    let mains = (mains.iter())
-        .map(|main| {
-            let of = program.funcs[*main].clone();
-            let work = Expr::new(ExprKind::Background(*main, Vec::new()), task, of.span);
-            let body = Expr::new(ExprKind::Await(Box::new(work)), TypeTable::VOID, of.span);
-            program.funcs.push(Func {
-                name: Symbol::new(&format!("{}_apart", of.name)),
-                locals: IndexVec::default(),
-                is_async: true,
-                is_pure: false,
-                body: FuncBody::Expr(body),
-                ..of
-            })
-        })
-        .collect();
-    (program, mains)
-}
 
 impl Batch for C {
     fn build(&mut self, program: &Rc<Program>, mains: &[FuncId]) -> Result<(), Unbuilt> {
