@@ -625,7 +625,7 @@ fn the_runtime_is_no_ones_in_the_source_map() {
 fn only_what_carries_has_the_code_for_it() {
     let shown = |views: &str| {
         let source = format!(
-            "component Main {{\n state names: List<string> = [\"a\", \"b\"]\n state open = false\n {views}\n}}"
+            "import std.input.{{DropItem}}\nimport std.ui.{{Tree, TreeItem}}\ncomponent Main {{\n state names: List<string> = [\"a\", \"b\"]\n state open = false\n {views}\n}}"
         );
         build(&source)
     };

@@ -122,6 +122,8 @@ export component App {
 Cards go to another column, songs into a list, rows up and down. For this you need no `drag`. One view says what it carries, another says what it takes, and Mosaic does what is between:
 
 ```mosaic
+import std.ui.{Grip}
+
 struct Song { id: int, title: string }
 
 export component Queue {

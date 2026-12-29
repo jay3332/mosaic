@@ -13,6 +13,8 @@
 Something that goes to another place, such as a card, a row or a file, needs no `drag`. One view has `carry`, another takes it with `drop`:
 
 ```mosaic
+import std.ui.{CardButton}
+
 struct Task { id: string, title: string, stage: string }
 
 component Lane {
