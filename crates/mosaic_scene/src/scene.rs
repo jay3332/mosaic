@@ -956,6 +956,10 @@ impl Scene {
     fn image_came(&mut self, image: ImageRef) {
         for (ix, place) in self.pictures.came(image) {
             match place {
+                Shows::Content if self.nodes[ix].is_thing() => {
+                    self.in_space(Step::Cover(ix));
+                    continue;
+                }
                 Shows::Content => self.mark_layout(ix, false),
                 Shows::Background => {}
                 Shows::Scrim => self.damage.all(),
@@ -978,6 +982,10 @@ impl Scene {
         let nodes: Vec<u32> = self.nodes.alive().collect();
         for ix in nodes {
             let node = &self.nodes[ix];
+            if node.picture_on() == Some(image) {
+                self.in_space(Step::Cover(ix));
+                continue;
+            }
             let own = matches!(&node.content, Content::Image(i) if i.source == image);
             let drawn = matches!(&node.content, Content::Canvas(d) if d.shows(image));
             if own && resized {
@@ -999,6 +1007,7 @@ impl Scene {
     pub fn each_image(&self, f: &mut dyn FnMut(ImageRef)) {
         for ix in self.nodes.alive() {
             let node = &self.nodes[ix];
+            node.picture_on().into_iter().for_each(&mut *f);
             match &node.content {
                 Content::Image(own) => f(own.source),
                 Content::Canvas(drawn) => drawn.each_image(f),

@@ -5,6 +5,7 @@
 //! that show a scene.
 #![forbid(unsafe_code)]
 
+mod beside;
 mod camera;
 mod made;
 mod numbers;
@@ -16,10 +17,11 @@ use mosaic_3d::{
     Cover, Environment, Id, Light, Material, Matrix, Mesh, Painter, Place, Scene, Thing, Turn,
     Vec3, vec3,
 };
-use mosaic_abi::{Align, Around, Between, NodeKind, PropId, Shot};
+use mosaic_abi::{Align, Around, Between, NodeKind, Pixels, PropId, Shot, Take};
 
+use beside::{Beside, Job};
 use camera::Sight;
-use made::{Form, Kept, Surroundings, WHITE};
+use made::{Film, Form, Kept, Surroundings, WHITE};
 use numbers::Numbers;
 
 /// Everything in the scenes of one window.
@@ -33,7 +35,9 @@ pub struct Space {
     shapes: Kept<Mesh>,
     materials: Kept<Material>,
     lights: Kept<Environment>,
+    pictures: Kept<Film>,
     painter: Painter,
+    beside: Option<Beside>,
 }
 
 /// A scene or a thing. A scene is at the origin.
@@ -46,6 +50,8 @@ struct One {
     /// Nothing for a group.
     shown: Option<Shown>,
     opacity: f32,
+    /// What lies on it.
+    picture: Option<Arc<Film>>,
     /// The point of the shape that lies at its place, and from which places in it count.
     origin: Vec3,
     /// What the renderer calls it, as soon as it has it.
@@ -104,6 +110,14 @@ impl Space {
     /// Without anything in it.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The same, but another thread can paint. That is for programs that somebody looks at: their pictures come a little later.
+    pub fn beside() -> Self {
+        Self {
+            beside: Beside::new(),
+            ..Self::default()
+        }
     }
 
     fn one(&mut self, number: u32) -> Option<&mut One> {
@@ -219,7 +233,13 @@ struct Parent {
 impl One {
     fn thing(&self) -> Thing {
         match &self.shown {
-            Some(Shown::Mesh(form, material)) => Thing::Mesh(form.mesh.clone(), material.clone()),
+            Some(Shown::Mesh(form, material)) => {
+                let material = match &self.picture {
+                    Some(picture) => Arc::new(made::covered(material, picture)),
+                    None => material.clone(),
+                };
+                Thing::Mesh(form.mesh.clone(), material)
+            }
             Some(Shown::Light(light)) => Thing::Light(*light),
             None => Thing::Group,
         }
@@ -282,7 +302,11 @@ impl mosaic_abi::Space for Space {
         if self.one(number).is_some() {
             self.ones[number as usize] = None;
             self.free.push(number);
-            self.worlds.remove(&number);
+            if self.worlds.remove(&number).is_some()
+                && let Some(beside) = &self.beside
+            {
+                beside.forget(number);
+            }
         }
     }
 
@@ -357,6 +381,27 @@ impl mosaic_abi::Space for Space {
         }
     }
 
+    fn cover(&mut self, number: u32, picture: Option<Pixels<'_>>) {
+        let picture = picture.and_then(|picture| {
+            let key = Box::new([picture.id as u32, (picture.id >> 32) as u32]);
+            let mut is_fine = true;
+            let made = self.pictures.by_key(key, || {
+                let made = made::film(&picture);
+                is_fine = made.is_some();
+                Arc::new(made.unwrap_or_default())
+            });
+            is_fine.then_some(made)
+        });
+        let Some(one) = self.one(number) else {
+            return;
+        };
+        one.picture = picture;
+        one.changed = true;
+        if let Some(world) = self.world(number) {
+            world.changed = true;
+        }
+    }
+
     fn between(
         &self,
         kind: NodeKind,
@@ -388,14 +433,36 @@ impl mosaic_abi::Space for Space {
             let mut view = larger.view;
             view.background = world.light.background;
             let picture = painter.paint(&mut world.scene, &view);
-            let rows = picture.pixels().chunks_exact(view.width as usize);
-            for (row, from) in to.chunks_exact_mut(width).zip(rows.skip(larger.top)) {
-                row.copy_from_slice(&from[larger.left..][..width]);
-            }
+            larger.cut(picture.pixels(), width, to);
         } else {
             to.fill(0);
         }
         self.painter = painter;
+    }
+
+    fn ask(&mut self, scene: u32, shot: &Shot, is_calm: bool) -> bool {
+        let Some(beside) = self.beside.take_if(|beside| beside.is_there()) else {
+            return false;
+        };
+        if let Some(world) = self.settle(scene) {
+            world.scene.update();
+            let (copy, background) = (world.scene.clone(), world.light.background);
+            let job = Job::new(scene, copy, world.sight, background, *shot);
+            beside.ask(job, is_calm);
+        }
+        self.beside = Some(beside);
+        true
+    }
+
+    fn finished(&mut self, take: &mut Take<'_>) -> bool {
+        let Some(beside) = self.beside.as_ref().filter(|beside| beside.is_there()) else {
+            return false;
+        };
+        let (all, more) = beside.finished();
+        for done in all {
+            take(done.number, done.size, &done.pixels);
+        }
+        more
     }
 }
 
@@ -477,6 +544,40 @@ mod tests {
             put(&mut two, number, size, [0.0; 3], size[0] - 1.0);
         }
         assert_eq!(picture(&mut two, second), wanted);
+    }
+
+    #[test]
+    fn another_thread_paints_the_same() {
+        let mut space = Space::beside();
+        let scene = scene(&mut space);
+        let one = block(&mut space, [2.0, 1.0, 2.0], [0.0; 3], 1.0);
+        space.arrange(scene, &[one]);
+        let wanted = picture(&mut space, scene);
+        let shot = Shot {
+            width: 64,
+            height: 48,
+            room: [0, 0, 64, 48],
+        };
+        // The first comes from something that isn't so anymore.
+        put(&mut space, one, [1.0; 3], [5.0; 3], 0.0);
+        assert!(space.ask(scene, &shot, false));
+        put(&mut space, one, [2.0, 1.0, 2.0], [0.0; 3], 1.0);
+        assert!(space.ask(scene, &shot, true));
+        let mut last = Vec::new();
+        let begun = std::time::Instant::now();
+        while space.finished(&mut |number, size, pixels| {
+            assert_eq!((number, size), (scene, [64, 48]));
+            last = pixels.to_vec();
+        }) {
+            assert!(begun.elapsed().as_secs() < 50, "it never ends");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(last == wanted);
+        // One that is gone gets no picture, also not if another one has its number.
+        space.ask(scene, &shot, false);
+        space.remove(scene);
+        assert_eq!(space.add(NodeKind::SceneView), scene);
+        while space.finished(&mut |_, _, _| panic!("there is none")) {}
     }
 
     #[test]

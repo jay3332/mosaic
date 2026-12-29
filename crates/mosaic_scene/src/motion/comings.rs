@@ -264,7 +264,7 @@ impl Scene {
     }
 
     /// Whether a node plays its `enter` again and again.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "space"))]
     pub(crate) fn is_repeating(&self, ix: u32) -> bool {
         let going = super::moving(self, ix).and_then(|moving| moving.going.as_ref());
         going.is_some_and(Going::repeats)

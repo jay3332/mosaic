@@ -11,7 +11,7 @@ mod space;
 
 pub use address::Address;
 pub use day::Day;
-pub use space::{Around, Between, Kept, Shot, Space};
+pub use space::{Around, Between, Kept, Pixels, Shot, Space, Take};
 
 /// Declares a C-like enum with names, lookup by name, and lookup by number.
 macro_rules! named_enum {
@@ -504,6 +504,8 @@ props! {
     Environment = "environment": Numbers, Paint, animatable;
     /// Which light a lamp gives. Its color is that of its material.
     Beam = "beam": Numbers, Paint, animatable;
+    /// What lies on a mesh, multiplied with the color of its material.
+    Picture = "picture": Image, Paint;
 }
 
 impl PropId {

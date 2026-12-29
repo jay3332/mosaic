@@ -641,3 +641,29 @@ component App {
     near(span(&mut session, 200, red), (26, 174));
     assert_eq!(session.next(), None);
 }
+
+/// Its first row is at the top, and it is multiplied with the color. What can be seen through shows what is behind.
+#[test]
+fn a_picture_lies_on_a_thing() {
+    let source = r#"
+component App {
+  state is_other = false
+  computed one = image.values([1, 0, 0, 0], width: 2)
+  computed other = image.values([0, 0, 0, 1], width: 2)
+  Column(align: .start) {
+    Scene3D(.decorative, camera: front, size: 200px, background: #ffffff) {
+      Mesh(.panel(1, 1), material: Material(#ff0000, lit: false), picture: if is_other { other } else { one })
+    }
+    Button(on click => is_other = !is_other) { "Go" }
+  }
+}"#;
+    let size = Size::new(200.0, 300.0);
+    let mut session = start_with(&format!("{FRONT}{source}"), size, false);
+    let corners = |session: &mut Session| {
+        let picture = session.picture();
+        [(75, 75), (125, 75), (75, 125), (125, 125)].map(|(x, y)| picture.get(x, y) == RED)
+    };
+    assert_eq!(corners(&mut session), [true, false, false, false]);
+    click(&mut session, "Go");
+    assert_eq!(corners(&mut session), [false, false, false, true]);
+}

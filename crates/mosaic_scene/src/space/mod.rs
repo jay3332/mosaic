@@ -13,9 +13,9 @@ mod nothing;
 mod things;
 
 #[cfg(not(feature = "space"))]
-pub(crate) use nothing::{SpaceNode, Spaces, ThingNode, between};
+pub(crate) use nothing::{SpaceNode, Spaces, ThingNode, between, waits_for_picture};
 #[cfg(feature = "space")]
-pub(crate) use things::{SpaceNode, Spaces, ThingNode, between};
+pub(crate) use things::{SpaceNode, Spaces, ThingNode, between, waits_for_picture};
 
 /// What there is to do for scenes. Most of it is about one node.
 #[derive(Clone, Copy)]
@@ -27,6 +27,8 @@ pub(crate) enum Step {
     Arranged(u32),
     /// Its values are new.
     Describe(u32),
+    /// The picture on it may be another one now.
+    Cover(u32),
     /// It comes or goes, and looks different for a while.
     Moved(u32),
     /// It may have another size.
@@ -37,4 +39,6 @@ pub(crate) enum Step {
     Tell,
     /// Its picture isn't right anymore.
     Paint(u32),
+    /// Pictures that were painted beside the program may be finished.
+    Fetch,
 }

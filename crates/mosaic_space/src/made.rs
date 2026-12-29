@@ -6,10 +6,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 use mosaic_3d::{
-    Background, Cover, Environment, Light, Material, Mesh, Parts, Place, Shape, Vec3, vec3,
+    Background, Cover, Edge, Environment, Light, Look, Material, Mesh, Parts, Picture, Pictures,
+    Place, Shape, Textures, Vec3, vec3,
 };
 
-use mosaic_abi::{Between, NodeKind, PropId};
+use mosaic_abi::{Between, NodeKind, Pixels, PropId};
 
 use crate::numbers::Numbers;
 
@@ -55,7 +56,11 @@ impl<T> Default for Kept<T> {
 
 impl<T> Kept<T> {
     pub fn get(&mut self, numbers: &[f32], make: impl FnOnce(Numbers) -> Arc<T>) -> Arc<T> {
-        let key: Box<[u32]> = numbers.iter().map(|v| v.to_bits()).collect();
+        let key = numbers.iter().map(|v| v.to_bits()).collect();
+        self.by_key(key, || make(Numbers(numbers)))
+    }
+
+    pub fn by_key(&mut self, key: Box<[u32]>, make: impl FnOnce() -> Arc<T>) -> Arc<T> {
         if let Some(found) = self.all.get(&key).and_then(Weak::upgrade) {
             return found;
         }
@@ -63,7 +68,7 @@ impl<T> Kept<T> {
             self.all.retain(|_, one| one.strong_count() > 0);
             self.full = 2 * self.all.len().max(32);
         }
-        let new = make(Numbers(numbers));
+        let new = make();
         self.all.insert(key, Arc::downgrade(&new));
         new
     }
@@ -202,6 +207,57 @@ fn shape(mut n: Numbers) -> Mesh {
         "disc" => Mesh::disc(a, b.min(a)),
         "ring" => Mesh::torus(a, b * 0.5),
         _ => Mesh::plane(a, b),
+    }
+}
+
+/// A picture that can lie on things.
+#[derive(Default)]
+pub(crate) struct Film {
+    textures: Textures,
+    is_opaque: bool,
+}
+
+/// What a picture is for the renderer. Nothing if it can't be one.
+pub(crate) fn film(from: &Pixels) -> Option<Film> {
+    let plain = |pixel: &u32| {
+        let [r, g, b, a] = pixel.to_le_bytes();
+        let own = |v: u8| match a {
+            0 => 0,
+            _ => ((u32::from(v) * 255 + u32::from(a) / 2) / u32::from(a)).min(255) as u8,
+        };
+        [own(r), own(g), own(b), a]
+    };
+    let picture = Picture {
+        width: from.width,
+        height: from.height,
+        pixels: from.pixels.iter().map(plain).collect(),
+    };
+    let is_opaque = picture.pixels.iter().all(|[.., a]| *a == 255);
+    let look = Look {
+        edges: [Edge::Hold; 2],
+        sharp: false,
+    };
+    let pictures = Pictures {
+        color: Some(&picture),
+        ..Pictures::default()
+    };
+    let textures = Textures::pack(&pictures, is_opaque, look).ok()?;
+    Some(Film {
+        textures,
+        is_opaque,
+    })
+}
+
+/// A material with something on it. Where that can be seen through, so can the whole.
+pub(crate) fn covered(material: &Material, with: &Film) -> Material {
+    let cover = match material.cover {
+        Cover::Whole if !with.is_opaque => Cover::Partly,
+        cover => cover,
+    };
+    Material {
+        cover,
+        textures: with.textures.clone(),
+        ..material.clone()
     }
 }
 

@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use mosaic_abi::{Around, Between, EventId, NodeKind, PropId, Role, Shot, Space};
+use mosaic_abi::{Around, Between, EventId, NodeKind, PropId, Role, Shot, Space, Take};
 
 use super::{Call, Spec, World, column, row, string, view};
 use crate::{EventData, NodeId, Seen, Size, Value};
@@ -368,4 +368,92 @@ fn a_scene_that_is_too_large_has_fewer_pixels() {
     world.check();
     assert_eq!(asked().len(), 2);
     assert_eq!(world.at(nothing)[2], 0.0);
+}
+
+thread_local! {
+    /// The pictures that [`Late`] has finished, and whether more follow.
+    static FINISHED: RefCell<(Vec<u32>, bool)> = const { RefCell::new((Vec::new(), false)) };
+}
+
+/// Paints beside the program: pictures of 2 by 1 pixels, when the test says so.
+struct Late;
+
+impl Space for Late {
+    fn add(&mut self, _: NodeKind) -> u32 {
+        1
+    }
+
+    fn remove(&mut self, _: u32) {}
+
+    fn arrange(&mut self, _: u32, _: &[u32]) {}
+
+    fn describe(&mut self, _: u32, _: &[(PropId, &[f32])]) {}
+
+    fn between(&self, _: NodeKind, _: PropId, _: &[f32], _: &[f32], _: &mut dyn FnMut(Between)) {}
+
+    fn around(&mut self, _: u32) -> Around {
+        Around {
+            middle: [0.0; 3],
+            radius: 1.0,
+            height: 1.0,
+        }
+    }
+
+    fn paint(&mut self, _: u32, _: &Shot, _: &mut [u32]) {
+        panic!("it paints beside the program");
+    }
+
+    fn ask(&mut self, _: u32, shot: &Shot, is_calm: bool) -> bool {
+        ASKED.with(|asked| {
+            let what = format!("{} by {}, calm: {is_calm}", shot.width, shot.height);
+            asked.borrow_mut().push(what);
+        });
+        FINISHED.with(|finished| finished.borrow_mut().1 = true);
+        true
+    }
+
+    fn finished(&mut self, take: &mut Take<'_>) -> bool {
+        FINISHED.with(|finished| {
+            let (pictures, more) = &mut *finished.borrow_mut();
+            for color in pictures.drain(..) {
+                take(1, [2, 1], &[color, color]);
+            }
+            *more
+        })
+    }
+}
+
+#[test]
+fn pictures_from_another_thread_come_later() {
+    let mut world = World::new(400.0, 300.0);
+    world.scene.use_space(|| Box::new(Late));
+    asked();
+    let finish = |colors: &[u32], more: bool| {
+        FINISHED.with(|finished| *finished.borrow_mut() = (colors.to_vec(), more));
+    };
+    let scene = world.add(scene().slot(PropId::Turn, 0).with([mesh(1.0)]));
+    let first = world.frame();
+    assert_eq!(asked(), ["100 by 60, calm: false"]);
+    // It looks again soon, and nothing is painted until something comes.
+    assert_eq!(first.next, Some(world.scene.now + 8.0));
+    assert!(world.frame().damage.is_empty());
+    let red = RED.swap_bytes();
+    finish(&[red], true);
+    let frame = world.frame();
+    assert!(!frame.damage.is_empty() && frame.next.is_some());
+    assert_eq!(dot(&world, 50, 30), RED);
+    // While another one is painted, the last one stays.
+    world.set(scene, 0, numbers(&[30.0]));
+    assert!(world.frame().damage.is_empty());
+    assert_eq!(asked(), ["100 by 60, calm: false"]);
+    assert_eq!(dot(&world, 50, 30), RED);
+    finish(&[BLUE.swap_bytes()], false);
+    assert_eq!(world.frame().next, None);
+    assert_eq!(dot(&world, 50, 30), BLUE);
+    // One that is gone while it is painted.
+    world.set(scene, 0, numbers(&[40.0]));
+    world.frame();
+    world.scene.remove(scene);
+    finish(&[red], false);
+    assert_eq!(world.frame().next, None);
 }

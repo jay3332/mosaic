@@ -151,6 +151,8 @@ export intrinsic component Group {
 export intrinsic component Mesh {
   property shape: Shape
   property material: Material = Material()
+  /// What is on it, multiplied with the color of the material: as large as each side of a box or a panel, and once around whatever is round.
+  property picture: image? = none
   /// The point of it that lies at `at`: `.bottom` stands there. `none` is the middle.
   property origin: Align? = none
   property children: ScenePart? = none
