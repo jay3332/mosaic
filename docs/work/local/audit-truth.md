@@ -1,7 +1,7 @@
 # False alarms of `mosaic audit`
 
 Status: working
-Updated: 2026-12-29 21:09 UTC
+Updated: 2026-12-29 22:09 UTC
 Paths: `crates/mosaic_scene/src/{canvas.rs,dump,input/hit.rs,tests}`, `crates/mosaic_interp/src/runtime/frames.rs`, `crates/mosaic_interp/tests/library/own_sizes.mos`, `crates/mosaic_tools/src/audit`, `docs/design/tools.md`
 
 The seven kinds are those in `docs/work/local/examples-audit.md`. Most of these checks are in `mosaic_scene`, so `mosaic render`, `mosaic tree` and the warnings of `mosaic test` change with the audit.
@@ -32,4 +32,4 @@ None.
 
 ## For others
 
-- `examples/ports/drawing_board`: `SideColumn` in `window.mos` should only be as wide as what is in it, or let presses through, see 7. It isn't repaired here, because `local/examples-audit` changes this program.
+- `SideColumn` of `examples/ports/drawing_board`, see 7, is repaired on `local/side-column`.
