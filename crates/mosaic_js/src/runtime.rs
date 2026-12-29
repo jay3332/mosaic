@@ -14,7 +14,7 @@ macro_rules! modules {
     };
 }
 modules! {
-    "stop" "number" "text" "value" "color" "json" "moment" "tree" "block" "task" "work" "apart" "watch" "env" "event" "state" "focus" "layer" "field" "scroll" "motion" "carry" "style" "router"
+    "stop" "number" "text" "value" "bytes" "color" "json" "moment" "tree" "block" "task" "work" "apart" "watch" "env" "event" "state" "focus" "layer" "field" "scroll" "motion" "carry" "style" "router"
     "canvas" "shader" "effect" "ruler" "arrange" "service" "outside" "test" "hands" "extern" "locale" "again"
 }
 

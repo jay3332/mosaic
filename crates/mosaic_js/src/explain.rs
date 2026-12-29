@@ -285,7 +285,7 @@ const USES: &[Use] = {
         },
         Use {
             name: "lists, sets and maps",
-            modules: &["value"],
+            modules: &["value", "bytes"],
             ..NO_USE
         },
         Use {

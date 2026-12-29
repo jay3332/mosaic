@@ -53,12 +53,12 @@ export const trim = s => {
   while (end && /\p{White_Space}/u.test(s[end - 1])) end--;
   return s.slice(0, end).replace(/^\p{White_Space}+/u, '');
 };
-export const toBytes = s => [...new TextEncoder().encode(s)];
+export const toBytes = s => new TextEncoder().encode(s);
 /** The bytes of a file that is part of the program, in base64. */
-export const bytesFrom = text => Array.from(atob(text), c => c.charCodeAt());
+export const bytesFrom = text => Uint8Array.from(atob(text), c => c.charCodeAt());
 export const fromBytes = bytes => {
   try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new Uint8Array(bytes));
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {}
 };
 export const fromCode = code => code >= 0 && code <= 0x10ffff && code >> 11 !== 0x1b ? code : undefined;

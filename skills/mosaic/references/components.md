@@ -28,6 +28,7 @@
 | Several actions behind one button | `MenuButton(icon: .ellipsis, label: "More", hide_label: true)` with `MenuItem`s; `shows:` for something else than the label | |
 | Actions for what is under the pointer | `on context_menu => open = true` and `if open { Menu(at_pointer: true, on close => open = false) { … } }`; `Submenu("Move to") { … }` in it. Offer the same in a `MenuButton` | |
 | Something needs an answer first | `Dialog` | |
+| Unsaved work, and somebody closes the window or goes to another page | `UnsavedChanges(when: draft != saved, on save => save())` anywhere in the form | A dialog of your own at each way out |
 | A longer side task | `Sheet`, which comes from below on a phone, where a `Dialog` stays in the middle | A dialog that scrolls |
 | Details of something in the content: a thread, an invoice | `DetailLayout(title: …, open: …, details: …, on close => …) { … }` | A column on wide windows and a `Sheet` on narrow ones, by hand |
 | Something attached to a control | `Popover` | |

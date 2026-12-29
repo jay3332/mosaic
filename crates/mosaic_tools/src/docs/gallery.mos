@@ -286,6 +286,9 @@ component Gallery {
       ) { "It can't be brought back." }
     }
 
+    // UnsavedChanges
+    UnsavedChanges(when: people != [], on save => people = [])
+
     // PhotoViewer
     if is_open {
       PhotoViewer(

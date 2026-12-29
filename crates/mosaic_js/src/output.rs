@@ -254,6 +254,9 @@ pub(crate) fn generated<T>(
     if options.entry == Entry::App {
         program = with_main(program);
     }
+    if mosaic_ir::entries::are_put(&program) {
+        mosaic_ir::entries::take(program.to_mut());
+    }
     let facts = Facts::of(&program, options);
     let mut g = Gen::new(&facts, options);
     g.sources = sources;

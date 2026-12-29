@@ -397,6 +397,9 @@ fn pairs_times(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
 }
 
 fn power_of_two(k: i32) -> f64 {
+    if k > -127 && k < 128 {
+        return f64::from(f32::from_bits((k + 127) as u32 * 8388608));
+    }
     let mut result = 1.0;
     let mut base = if k < 0 { 0.5 } else { 2.0 };
     let mut left = k.abs();
@@ -423,22 +426,27 @@ fn scaled(x: f64, k: i32) -> f64 {
 fn split_exponent(x: f64) -> (f64, i32) {
     let mut m = x;
     let mut k = 0;
-    if m < 2.2250738585072014e-308 {
-        m *= 18014398509481984.0;
-        k = -54;
-    }
-    let mut step = 512;
-    let mut size: f64 = 1.3407807929942597e154;
-    while step > 0 {
-        if m >= size {
-            m /= size;
-            k += step;
-        } else if m * size < 2.0 {
-            m *= size;
-            k -= step;
+    if x > 1e-30 && x < 1e30 {
+        k = ((x as f32).to_bits() / 8388608) as i32 - 127;
+        m = x * power_of_two(-k);
+    } else {
+        if m < 2.2250738585072014e-308 {
+            m *= 18014398509481984.0;
+            k = -54;
         }
-        step /= 2;
-        size = size.sqrt();
+        let mut step = 512;
+        let mut size: f64 = 1.3407807929942597e154;
+        while step > 0 {
+            if m >= size {
+                m /= size;
+                k += step;
+            } else if m * size < 2.0 {
+                m *= size;
+                k -= step;
+            }
+            step /= 2;
+            size = size.sqrt();
+        }
     }
     if m > 1.4142135623730951 {
         return (m / 2.0, k + 1);
@@ -568,29 +576,20 @@ fn ln_pair(x: f64) -> (f64, f64) {
     let s = plus(s1, (((above - p) - e) - s1 * below.1) / below.0);
     let z = pairs_times(s, s);
     let c = z.0;
-    let tail = 0.1111111111111111
-        + c * (0.09090909090909091
-            + c * (0.07692307692307693
-                + c * (0.06666666666666667
-                    + c * (0.058823529411764705
-                        + c * (0.05263157894736842
-                            + c * (0.047619047619047616
-                                + c * (0.043478260869565216
-                                    + c * (0.04
-                                        + c * (0.037037037037037035
-                                            + c * 0.034482758620689655)))))))));
-    let r7 = pairs_plus((0.14285714285714285, 7.93016446160826e-18), times(c, tail));
-    let r5 = pairs_plus((0.2, -1.1102230246251566e-17), pairs_times(z, r7));
-    let r3 = pairs_plus(
-        (0.3333333333333333, 1.850371707708594e-17),
-        pairs_times(z, r5),
-    );
-    let cubic = pairs_times(pairs_times(s, z), r3);
-    let half = pairs_plus(s, cubic);
-    let whole = pairs_plus(
-        (n * 0.6931471803691238, 0.0),
-        times(n, 1.9082149292705877e-10),
-    );
+    let tail = c
+        * (0.2
+            + c * (0.14285714285714285
+                + c * (0.1111111111111111
+                    + c * (0.09090909090909091
+                        + c * (0.07692307692307693
+                            + c * (0.06666666666666667
+                                + c * (0.058823529411764705
+                                    + c * (0.05263157894736842
+                                        + c * (0.047619047619047616
+                                            + c * 0.043478260869565216)))))))));
+    let r3 = plus(0.3333333333333333, 1.850371707708594e-17 + tail);
+    let half = pairs_plus(s, pairs_times(pairs_times(s, z), r3));
+    let whole = plus(n * 0.6931471803691238, n * 1.9082149292705877e-10);
     pairs_plus(whole, (2.0 * half.0, 2.0 * half.1))
 }
 fn exp_sum(x: f64, y: f64) -> f64 {
@@ -637,32 +636,7 @@ fn exp_narrow(x: f64) -> f64 {
     (1.0 + (r + r * c / (2.0 - c))) * power_of_two(k as i32)
 }
 fn ln_narrow(x: f64) -> f64 {
-    let mut m = x;
-    let mut k = 0;
-    if m < 5.421010862427522e-20 {
-        m *= 7.922816251426434e28;
-        k = -96;
-    }
-    let mut step = 64;
-    let mut size: f64 = 18446744073709551616.0;
-    while step > 0 {
-        if m >= size {
-            m /= size;
-            k += step;
-        } else if m * size < 2.0 {
-            m *= size;
-            k -= step;
-        }
-        step /= 2;
-        size = size.sqrt();
-    }
-    if m > 1.4142135623730951 {
-        m /= 2.0;
-        k += 1;
-    } else if m < 0.7071067811865476 {
-        m *= 2.0;
-        k -= 1;
-    }
+    let (m, k) = split_exponent(x);
     let n = f64::from(k);
     let f = m - 1.0;
     let s = f / (2.0 + f);

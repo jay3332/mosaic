@@ -519,6 +519,8 @@ impl<'p> Gen<'p> {
                 let f = js::Func::giving(vec![c], code);
                 js::Expr::method(js::Expr::global("Array"), "from", vec![list, f.into()])
             }
+            // Whoever goes through them asks for new lists, which `map` of bytes doesn't give.
+            _ if self.types.is_bytes(ty) => spread(list),
             _ => list,
         }
     }

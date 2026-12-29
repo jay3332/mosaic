@@ -51,6 +51,7 @@ fn questions_find_what_they_mean() {
         ("modal", "Dialog"),
         ("popup window", "Dialog"),
         ("confirm delete", "Dialog"),
+        ("beforeunload", "UnsavedChanges"),
         ("dropdown", "Select"),
         ("dropdown menu", "Menu"),
         ("pick a date", "DateField"),

@@ -27,8 +27,7 @@ impl<'a> Browser<'a> {
         }
         let text = self.text(given)?;
         if tool == "TextEncoder" {
-            let bytes = text.bytes().map(|byte| V::Num(f64::from(byte)));
-            return Ok(V::list(bytes.collect()));
+            return Ok(V::bytes(text.as_bytes().to_vec()));
         }
         // Below the first mark that joins the character before it, only one pair belongs together.
         if text.contains("\r\n") || text.chars().any(|c| c >= '\u{300}') {

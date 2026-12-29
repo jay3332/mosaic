@@ -219,7 +219,7 @@ export const moveLift = (l, x, y) => {
 };
 /** Out of the front, but not yet in its place. Without that, a browser would close it when it is moved in the document. */
 export const unfront = el => { if (!el._layer) keepFocus(() => el.removeAttribute('popover')) };
-export const putBack = el => {
+export const putHome = el => {
   unfront(el);
   el.classList.remove('lifted', 'turned');
   ['--cx', '--cy', '--cw', '--ch', '--ct'].forEach(name => el.style.removeProperty(name));
@@ -493,7 +493,7 @@ export const landCarried = c => {
     c._from.removeAttribute('data-carried');
     document.documentElement.classList.remove('carrying');
     // One that the program has removed goes away from where it was let go, unless something else shows it.
-    if (el !== item || !item._leaves) putBack(item);
+    if (el !== item || !item._leaves) putHome(item);
     if (el !== item && item._leaves) item.remove();
     item._stand?.remove();
     // Now, so that nothing is less high for a moment, and is scrolled back.
@@ -528,7 +528,7 @@ export const endLanding = () => {
   carrying._landing = undefined;
   l._play.cancel();
   l._el.style.marginBlockStart = l._el._stand.style.marginBlockStart;
-  putBack(l._el);
+  putHome(l._el);
 };
 
 // Presses. A `p` is one of `press._of`.

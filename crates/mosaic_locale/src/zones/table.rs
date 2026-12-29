@@ -104,7 +104,8 @@ pub(super) fn of_packed<'a>(bytes: &'a [u8], zone: &str) -> Option<&'a [u8]> {
     }
     let number = |from: usize| usize::try_from(whole(bytes.get(from..from + 4)?)).ok();
     let (index, data) = (number(12)?, number(16)?);
-    let entry = bytes.get(index..data)?.chunks_exact(ENTRY).find(|entry| {
+    let (entries, _) = bytes.get(index..data)?.as_chunks::<ENTRY>();
+    let entry = entries.iter().find(|entry| {
         let name = &entry[..40];
         let end = name.iter().position(|byte| *byte == 0).unwrap_or(40);
         &name[..end] == zone.as_bytes()

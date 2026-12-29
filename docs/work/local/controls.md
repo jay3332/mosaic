@@ -1,7 +1,7 @@
 # More controls
 
 Status: working
-Updated: 2026-12-29 00:43 UTC
+Updated: 2026-12-29 01:40 UTC
 Paths: std/ui/{pickers,dates,overlays,navigation}.mos, std/core/dates.mos, site/previews/src/{chip_field,date_range_field}.mos
 
 By the ninth machine: a part of entry 21 in [additions.md](../../design/additions.md#what-is-still-missing).
@@ -14,11 +14,12 @@ By the ninth machine: a part of entry 21 in [additions.md](../../design/addition
 - `Carousel`: things of the same width in a row, with arrows and points below. Nothing moves by itself, and a swipe ends anywhere, not at the next item: `Scroll` has nothing for that.
 - `SwipeRow` and `SwipeAction`: a short swipe shows buttons, a long one does the last action, and a menu at the end has the same ones for everybody who can't swipe. The examples *compass* and *jetsnack* have their own, which delete at once and could use this.
 - `Submenu`, and `Menu(at_pointer: true)` for `on context_menu`. A submenu opens under the pointer or with the arrow key that leads on, and stays for a moment while the pointer crosses another entry.
+- `UnsavedChanges(when: …, on save => …)`, on what the eighth machine built in [holds.md](holds.md): asks when somebody closes the window or goes to another page. If the question is open and nothing is unsaved any more, it leaves, so a slow save needs nothing more, and one that fails leaves the question there.
 - `SidebarLayout(main_places: Row { NavItem(…) … })`: a bar at the bottom where the window is narrow.
 
 ## How it was tested
 
-On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). In C it is still to run.
+On GitHub, all together on `local/profile`: `mosaic_js` with a browser and Node, and `mosaic_interp` (Try 52411557751); `mosaic_cli`, `mosaic_tools`, `mosaic_live`, `mosaic_preview` and `mosaic_play` (Try 52417124090). In C, `mosaic_c`, `mosaic_rt` and `mosaic_tui` (Try 52423726002).
 
 - Each with tests in its file of the library, run as a program with the command of Tool 52386407382. Pictures in light and dark were looked at, the menus also in a window 330px wide.
 - Not tried: a phone, a screen reader.

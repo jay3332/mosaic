@@ -15,7 +15,7 @@ export const takeNumber = v => typeof v === 'number' ? v : refuse();
 export const takeNarrow = v => typeof v === 'number' && Object.is(Math.fround(v), v) ? v : refuse();
 export const takeText = v => typeof v === 'string' ? v.toWellFormed() : refuse();
 export const takeChar = v => [...takeText(v)].length === 1 ? takeText(v).codePointAt() : refuse();
-export const takeBytes = v => v instanceof Uint8Array ? [...v] : takeList(v, x => takeInt(x, 0, 255));
+export const takeBytes = v => new Uint8Array(v instanceof Uint8Array ? v : takeList(v, x => takeInt(x, 0, 255)));
 export const takeList = (v, take) => Array.isArray(v) ? Array.from(v, x => take(x)) : refuse();
 export const takeTuple = (v, n) => Array.isArray(v) && v.length === n ? v : refuse();
 export const takeSet = (v, take) => v instanceof Set ? Array.from(v, x => take(x)) : refuse();

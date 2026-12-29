@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-29 00:12 UTC
+Updated: 2026-12-29 03:30 UTC
 Paths: conflicts only
 
 By the eighth machine. `local/both` with `local/works` (works in the background on threads), `local/command-line` and `local/reads` in it. Begun at 12:02 UTC from `local/both` at 0f674aaa9; what comes to that branch later is taken in here. Whoever works on `local/both` needn't do this.
@@ -28,7 +28,11 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 - `every_function_is_there` of `mosaic_rt` passes without the feature `command-line` too, which is what CI runs.
 - **Pages wrote past the end of a list without stopping** (01:26 UTC, found by random program 52449): `list[8].name = …`, when the struct has only this one field. Nothing of the old item was read, and with that the check was gone. Corpus: `position_of_the_only_field.mos`.
 - **Begun here** (01:28 UTC): `local/typed-lists`, step 12 of `cores.md`: `Bytes`, then other lists of numbers, as typed arrays on pages. It touches the lists in `mosaic_js/src/code` (not `code/view`) and `runtime/src/{value,list,extern,service}.js`.
+- **Next here** (02:43 UTC), on the same branch after that: one `map` in a work on pages shared among several workers, the rest of step 13. It touches `mosaic_js/src/code/apart.rs` and `runtime/src/apart.js`.
 - `UnsavedChanges` can be built now, on `window.closing()` and `router.leaving()`: `holds.md` shows how. It is yours, with the other views of the library.
+- **Native loops that change a list in a `state`** (01:58 UTC) work on it where it is, as with a `var`: one owner and one length before the loop, one mark after it and only if something was written, and numbers of the instance are read once. A blur over 118 million items takes 109 ms and not 228. Only where nothing else in the loop can see the states change (`Calm` in `opened.rs`). About 1,300 random programs agree; corpus: `loops_over_states.mos`.
+- **A watch ran twice in one round on pages** when it was the first to use a service: the service was put in front of what was being visited (`walk` in `tree.js`). Found as an endless chain that ended one round late (random program 52870). Corpus: `watch_that_makes_a_service.mos`.
+- For your random programs: 942377 and 941000 of `pure` make constants of a trait too large (`const.stops`), so the program is refused. 49353 of `ui` doubles a text on each tick until the memory is full. 53046 stops only in development pages, from a `let` that no view reads: that is `values_that_nobody_needs`.
 - **Whole run 52414726209** on 4e71cc5f9: everything passes, sanitizers for lists in pieces too, except two. `mosaic_c --test compilers`: a program in many files didn't declare `Order` where a list is sorted, which is repaired here. And the one word of the checker's golden case that you have already.
 - **`local/web-workers`**: step 13 of cores.md: works of pages in web workers. It changes `mosaic_js` and a part of `mosaic_fuzz`.
 - `local/prover-time` is done and in here: `Help` of the drawing board takes a fifth of the time in the prover, with the same answers for everything.
@@ -78,6 +82,18 @@ Whoever wants it otherwise writes so in its own report. What one finds in the ot
 - A preview wakes at midnight only if its program uses the clocks of the place.
 - `const` without `export` in a module of the page's runtime is allowed.
 - Random programs offer each typed character to `on key(…) if …`, as the implementations do.
+- **A photo editor** is among the examples (`examples/darkroom.mos`), the second program of `cores.md` section 1. It has no file of a camera, because nothing gives the pixels of a file to a program yet: that would be `image.pixels` the other way around, for `Photo.decode`. It found three things, all repaired:
+  - `float.pow` took 124 ns, where the library of C takes 15. It takes 61 now: the exponent of a number is read from its bits, and the logarithm has 66 bits, not 100. `ln` takes 8 to 11 ns, not 25. In 20 million tries, `ln`, `exp`, `log2`, `log10`, `cbrt` and `float32.pow` gave the same bits as before. `pow` differs in 3 of 10,000, and is as often the nearest number as before (90 of 100, never more than one step away).
+  - On pages, a work in the background that uses the bits of a number (`to_bits`, `encode`, and `pow` since today) ran in the window and not in a worker, because `ArrayBuffer` wasn't on the list of what a worker has. Nobody was told. Dates were missing on it too. A test goes through the whole runtime now and names the four functions that need the page.
+  - A photo with 2.3 million pixels is developed in 0.53 s, not 0.94, on one thread, and in 0.1 s on eight. On a page it takes 2.3 s, not 3.1, half of which is the way to the worker and back: typed lists are for that.
+- In native programs, `for x in xs { out.push(x) }` appends the whole list at once, and so does `flat_map` (`appended_lists.mos`). 800 MB in rows of 4 kB take 50 ms and not 790.
+- The message for `targets = [.web]` in an `app` says `targets { .web }`, which is refused as well: it should say `targets { web }`. That is in the checker, so I leave it to the ninth machine.
+- **Collecting in a map doesn't copy the lists any more** in native programs: `var list = m[k] ?? []`, `list.push(x)`, `m[k] = list`, and also `m[k]?.push(x)`, `m[k] = m[k].concat(…)` and the same with texts. The value leaves the map meanwhile, if nobody can read the map before it is back (`mosaic_ir/src/entries.rs`, `taken_entries.mos`). 80,000 times took 140 ms and takes 2. Random programs write this pattern now. Pages do the same with `lend` and `keep`: 40,000 times took about 200 ms and takes 3.
+- **Whole 52434503852** found four things in the photo editor and the tests, all repaired: marks for threads in C without threads, a false warning of GCC for a push to the empty list, the comparison with the interpreter before a long work has ended, and a test of the preview that could read half of a file.
+- **`local/typed-lists` is in here**: `Bytes` is a `Uint8Array` on pages. For `local/files`: what `files` gets and gives there is one too, so build on this.
+- `Debt` in `std/ui/lists.mos` is narrow by default: with 600px it stuck out of the 390px that the tests of the interpreter have.
+- For the checker, if you have time: random programs find a list with the right count that is refused with `refine.unproved` as `int[3]` or `int[4]` (`pure` 951541 and 971362 of `mosaic-fuzz` as it is here). The small forms that I tried are accepted.
+- **Reserved: `local/pulled`**, the wish of `both.md`: `ScrollPosition` gets `pulled: px`, how far a finger has pulled it down beyond its start, and `is_held: bool`, false in the `change` that comes when the finger lets go. So a view to refresh a list needs nothing else. It changes `mos_scroll_position`; if `carry` is in first, I take the next number of the interface.
 
 ## Where the two lines met
 - **Handles of libraries** (`foreign.c`): one that keeps others open has the lines of those at its top. A work on another thread takes all lines of its handles, and never waits while it runs. The list of open handles and what is closed change only with a lock, and `close` of a library is never called with it. At its end a program waits for the calls that have a line before it closes anything.
