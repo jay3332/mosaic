@@ -1,6 +1,6 @@
 # Somebody new, the second time
 Status: working
-Updated: 2026-12-29 16:40 UTC
+Updated: 2026-12-29 17:41 UTC
 Paths: the report, docs/guide, crates/mosaic_check/src, crates/mosaic_tools/src, crates/mosaic_locale/src/number.rs, std/ui/{buttons,charts,fields}.mos, std/core/numbers.mos, crates/mosaic_js/runtime/src/locale.js, crates/mosaic_interp/src/tools/action.rs
 
 ## Done
@@ -30,7 +30,8 @@ What a newcomer meets, first what most of them do and what costs the most time:
 
 ## How it was tested
 - Try 52475000909 for ed80c23c8, with `mosaic_check mosaic_tools mosaic_locale mosaic_interp mosaic_js`: the tests of the library, `mosaic_locale` with its comparison of pages, and clippy pass. Three failures were from here and are repaired: two cases of the checker whose fix led to another error, and a test without a `Column`. Five others were in the branches before.
-- The next one, 52565831318 for 961d6db2f, is on its way, also with `mosaic_cli`.
+- Try 52565831318 for 961d6db2f, also with `mosaic_cli`: everything ran, and nothing from here failed. `mosaic_js` and `mosaic_locale` pass completely. Four tests that failed before did so again, and are repaired in what is taken in since. A message about what is carried named types of the library, which `both-next` has repaired (6c335ed92, taken over). The run took a minute more than its hour, so it counts as cancelled.
+- A last one for the newest commit, with `mosaic_check mosaic_tools mosaic_locale mosaic_interp mosaic_cli`, is on its way.
 - The changed chapters with `docs/guide/check.py`, and the changed files of the library as copies with the command of 29 December, also as pictures at 1x and 2x.
 
 ## Questions
