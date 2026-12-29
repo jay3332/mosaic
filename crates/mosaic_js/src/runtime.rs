@@ -14,7 +14,7 @@ macro_rules! modules {
     };
 }
 modules! {
-    "stop" "number" "text" "value" "bytes" "color" "json" "moment" "tree" "block" "task" "work" "apart" "watch" "env" "event" "state" "focus" "layer" "field" "scroll" "motion" "carry" "style" "router"
+    "stop" "number" "text" "value" "bytes" "color" "json" "moment" "tree" "block" "task" "work" "apart" "card" "watch" "env" "event" "state" "focus" "layer" "field" "scroll" "motion" "carry" "style" "router"
     "canvas" "shader" "effect" "ruler" "arrange" "service" "socket" "outside" "test" "hands" "extern" "locale" "again"
 }
 
@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME WAYS DIRECTION TASKS UNTIL WATCH ASYNC SETTLE TIME LOOP GONE UNDO ENDS PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING BACK TITLE STATE CUT LATE RELEASE CARRY DEV
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LOST LINK OPENS ROUTER FILES ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TYPING BACK TITLE STATE CUT CARD LATE RELEASE CARRY DEV
 }
 
 // Each has a bit in `Parts`.

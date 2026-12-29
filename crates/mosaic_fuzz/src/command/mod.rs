@@ -291,7 +291,12 @@ pub fn be_quiet() {
 /// in builds that aren't optimized.
 pub fn on_large_stack<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> T {
     let thread = std::thread::Builder::new()
-        .stack_size(1 << 30)
+        // Frames are several times smaller in optimized builds, and hunts there have little memory left for it.
+        .stack_size(if cfg!(debug_assertions) {
+            1 << 30
+        } else {
+            256 << 20
+        })
         .spawn(run)
         .expect("a thread can start");
     thread

@@ -12,7 +12,7 @@ use super::ops::fround;
 use super::{Gen, Want};
 use crate::Entry;
 use crate::js::tree::{Binary, FuncKind, StmtKind as Js, Unary};
-use crate::js::{self, Stmt};
+use crate::js::{self, Stmt, Var};
 
 /// What is certain about a call.
 #[derive(Clone, Copy)]
@@ -73,6 +73,11 @@ impl<'p> Gen<'p> {
         if name == mosaic_ir::pieces::DO {
             return self.in_pieces(args, self.at);
         }
+        let card = if name == "kernel.over" {
+            self.on_card(args, e.ty)
+        } else {
+            None
+        };
         let types: Vec<TyId> = args.iter().map(|arg| arg.ty).collect();
         let parts: Vec<_> = (args.iter().enumerate())
             .map(|(i, arg)| {
@@ -84,6 +89,9 @@ impl<'p> Gen<'p> {
             })
             .collect();
         let values = self.values(&parts);
+        if card.is_some() {
+            return self.over(values, &types, e.ty, card, self.at);
+        }
         let range = |i: usize| args.get(i).and_then(|arg| self.facts.range(arg));
         let known = Known {
             is_safe: self.facts.is_safe(e),
@@ -434,7 +442,7 @@ impl<'p> Gen<'p> {
             "system.platform" => js::Expr::str("web"),
             "kernel.over" => {
                 let args: Vec<_> = rest.collect();
-                self.over(args, types, ret, at)
+                self.over(args, types, ret, None, at)
             }
             _ if name.starts_with("lanes.") => {
                 unreachable!("only versions of kernels have lanes, and their references run here")
@@ -453,9 +461,20 @@ impl<'p> Gen<'p> {
     }
 
     /// `kernel.over(…)`: the reference for each set of values, in a loop.
-    fn over(&mut self, args: Vec<js::Expr>, types: &[TyId], ret: TyId, at: Span) -> js::Expr {
+    /// `card` is what a graphics card needs to know of the kernel, if it can do this.
+    fn over(
+        &mut self,
+        args: Vec<js::Expr>,
+        types: &[TyId],
+        ret: TyId,
+        card: Option<Var>,
+        at: Span,
+    ) -> js::Expr {
         let mut args = args.into_iter();
-        let kernel = args.next().expect("the kernel");
+        let mut kernel = args.next().expect("the kernel");
+        if card.is_some() {
+            kernel = self.stable("kernel", kernel);
+        }
         let Ty::Func { params, .. } = self.types.get(types[0]) else {
             unreachable!("the first argument is the kernel");
         };
@@ -475,34 +494,58 @@ impl<'p> Gen<'p> {
             let check = self.call("sameCounts", lists, at);
             self.out.push(Stmt::expr(check));
         }
-        let result = self.save("result", js::Expr::Array(Vec::new()));
+        let count = first.member("length");
+        let call = |i: Var| {
+            let values = (columns.iter().zip(&is_list))
+                .map(|(column, is_list)| {
+                    let column = column.clone();
+                    if *is_list {
+                        column.index(i.into())
+                    } else {
+                        column
+                    }
+                })
+                .collect();
+            js::Expr::call(kernel.clone(), values, at)
+        };
+        let none = js::Expr::Array(Vec::new());
+        let result = if card.is_some() {
+            let var = self.changing_var("result");
+            self.out.push(Stmt::variable(var, Some(none)));
+            var.into()
+        } else {
+            self.save("result", none)
+        };
         let i = self.var("i");
-        let values = (columns.into_iter().zip(is_list))
-            .map(|(column, is_list)| {
-                if is_list {
-                    column.index(i.into())
-                } else {
-                    column
-                }
-            })
-            .collect();
-        let one = js::Expr::call(kernel, values, at);
+        let one = call(i);
         let body = vec![Stmt::expr(js::Expr::method(
             result.clone(),
             "push",
             vec![one],
         ))];
-        let count = first.member("length");
-        self.out.push(Stmt::new(Js::For(Box::new(js::tree::For {
+        let whole = Stmt::new(Js::For(Box::new(js::tree::For {
             first: Some(Stmt::variable(i, Some(js::Expr::int(0)))),
-            test: Some(js::Expr::binary(Binary::Lt, i.into(), count)),
+            test: Some(js::Expr::binary(Binary::Lt, i.into(), count.clone())),
             next: Some(js::Expr::Update {
                 up: true,
                 prefix: false,
                 of: Box::new(i.into()),
             }),
             body,
-        }))));
+        })));
+        if let Some(card) = card {
+            let i = self.var("i");
+            let one = js::Func::giving(vec![i], call(i)).into();
+            let args = vec![card.into(), js::Expr::Array(columns), count.clone(), one];
+            let list = self.call("onCard", args, at);
+            let list = js::Expr::Assign(None, Box::new((result.clone(), list)));
+            let may = self.call("mayCard", vec![count], at);
+            // The page only keeps the loop, see `apart::uncut`.
+            let on_card = Js::If(may, vec![Stmt::expr(list)], vec![whole]);
+            self.out.push(Stmt::new(on_card));
+        } else {
+            self.out.push(whole);
+        }
         self.list_of(result, ret)
     }
 
