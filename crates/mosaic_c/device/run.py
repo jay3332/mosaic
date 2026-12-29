@@ -84,7 +84,6 @@ def built(name, chip, out, options):
     folder.mkdir(exist_ok=True)
     steps = ",".join('{%s,{%d,%d,%d}}' % (f'"{n}"' if n else 0, x, y, what) for n, what, x, y in program["steps"])
     flags = [*CHIPS[chip][1], "-mthumb", options.level, "-std=gnu11", "-ffunction-sections", "-fdata-sections", "-ffp-contract=off", "-fno-builtin-malloc",
-             "-fno-strict-aliasing",  # generated C reads an `Extent` as a `mos_extent`, and GCC 15 leaves out the store before that
              "-fno-tree-loop-distribute-patterns",  # `memset` isn't a call of itself
              "-DMOS_CHUNK=1024", f"-I{CORE}/include", f"-I{HERE}", f"-DMCU_LINES={options.lines}", *options.define]
     ours = ["-Wall", "-Wextra"]

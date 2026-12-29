@@ -113,7 +113,7 @@ Times are in ms. The dialog dims everything behind it and has a large soft shado
 
 ## What surprised
 
-1. **A bug for all targets, or at least a risk.** Generated C reads its own `Extent` through a pointer to `mos_extent` (`*(const mos_extent *)&t1`). The rules of C for aliasing forbid that, and GCC 15 for ARM leaves out the store: the marks of radio buttons had no width. `-fno-strict-aliasing` repairs it, and `run.py` sets it. `driver/flags.rs` doesn't, for any target. A small example came out right with GCC 12 on x86-64, so it may only be luck there. `MOS_ALIASES` on the types of `mosaic.h`, or the flag, would settle it.
+1. **A mistake for all targets, repaired since.** Generated C read its own `Extent` through a pointer to `mos_extent` (`*(const mos_extent *)&t1`). The rules of C for aliasing forbid that, and GCC 15 for ARM left out the store: the marks of radio buttons had no width. The types of `mosaic.h` that stand for types of the library are `MOS_ALIASES` now, and the pictures are right without `-fno-strict-aliasing`.
 2. **The program is the largest part of settings, not the runtime.** Half of its flash is generated code. Some of it is for a mouse, a keyboard and terminals; how much, I haven't measured.
 3. **The first draft of the painter took 2 to 4 times as many instructions.** Shadows below opaque cards, square roots for corners, and `memset` of the small C library, which goes byte by byte, cost the most.
 4. **A slider for the size of text needs all sizes.** ASCII from 12 to 24 px takes 142 kB of flash. Here the nearest size that was drawn is shown.
@@ -151,4 +151,4 @@ Step 4 is where the estimates become numbers. One board is enough to check the r
 
 ## For others
 
-The aliasing of `mos_extent` (surprise 1) should be repaired in `mosaic_c` for all targets. I left it alone, because others work there.
+The aliasing of `mos_extent` (surprise 1) is repaired on `local/joined`.

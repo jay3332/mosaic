@@ -552,13 +552,15 @@ export const pressAt = (at, button = 0) => {
   const detail = isNext ? old._clicks + 1 : 1, buttons = button || 1;
   hands._view._press = { _x: x, _y: y, _button: button, _time: hands._time, _clicks: detail };
   mouse('pointerdown', at, { button, buttons, pressure: .5, detail });
-  // Not prevented, it gives the focus to what can have it.
-  if (mouse('mousedown', at, { button, buttons, detail }) && at[2].isConnected) {
-    const el = nearest(at[2], n => n.matches && focusables([n])[0] === n);
-    if (el) el.focus();
-    else document.activeElement?.blur(), tabGoesOnAt(at[2]);
-  }
+  focusBy(at, { button, buttons, detail });
   rest();
+};
+/** `mousedown`. Not prevented, it gives the focus to what can have it. */
+const focusBy = (at, more) => {
+  if (!mouse('mousedown', at, more) || !at[2].isConnected) return;
+  const el = nearest(at[2], n => n.matches && focusables([n])[0] === n);
+  if (el) el.focus();
+  else document.activeElement?.blur(), tabGoesOnAt(at[2]);
 };
 export const releaseAt = (at, from, button = 0) => {
   const before = nearest(at[2], n => n.contains(from)), detail = hands._view._press?._clicks || 1;
@@ -627,7 +629,7 @@ export const scrollBy = (el, by) => {
 export const pullBy = (el, by) => {
   const [x, y, target] = reach(el), step = by / 10;
   const point = (type, y, more) => mouse(type, [x, y, target], { pointerId: 2, pointerType: 'touch', ...more });
-  let scrolls;
+  let scrolls, moved = 0;
   const touch = (type, ...at) => {
     const e = new Event(type, { bubbles: true, cancelable: !scrolls, composed: true });
     e.touches = at.map(y => ({ identifier: 0, target, clientX: x, clientY: y }));
@@ -640,15 +642,22 @@ export const pullBy = (el, by) => {
     const at = y + step * i;
     if (!scrolls) point('pointermove', at, { button: -1, buttons: 1 });
     if (!touch('touchmove', at)) continue;
+    // A finger is never quite still, so the first 10 pixels move nothing.
+    const now = Math.sign(by) * Math.max(Math.abs(step * i) - 10, 0);
+    if (!now) continue;
     const scroll = scrolls || nearest(target, n => n === document || canScroll(n, 0, -step));
     if (!scroll || scroll === document) continue;
     if (!scrolls) scrolls = scroll, point('pointercancel', at);
-    scroll.scrollBy({ left: 0, top: -step, behavior: 'instant' });
+    scroll.scrollBy({ left: 0, top: moved - now, behavior: 'instant' }), moved = now;
     scroll.dispatchEvent(new Event('scroll'));
     rest();
   }
   if (!scrolls) point('pointerup', y + by);
-  touch('touchend');
+  // After a finger that has hardly moved, a browser does what a mouse would.
+  if (touch('touchend') && !scrolls && Math.abs(by) <= 10 && target.isConnected) {
+    const at = [x, y, target];
+    moveTo(at), focusBy(at, { button: 0, buttons: 1, detail: 1 }), mouse('mouseup', at, { detail: 1 }), mouse('click', at, { detail: 1 }), rest();
+  }
 };
 export const focusHere = el => {
   viewOf(el);
