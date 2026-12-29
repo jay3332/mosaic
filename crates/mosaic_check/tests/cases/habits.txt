@@ -954,9 +954,9 @@ import std.ui.{Button}
 ## colors made as members of the type
 func colors() -> List<Color> = [Color.rgb(1, 2, 3), Color.oklch(0.5, 0.1, 20.0)]
 >> type.unknown_member 1:39 `rgb`: `Color` has no member `rgb`
->>   fix (certain): use `rgb` alone: 1:33 `Color.` -> ``
+>>   fix (certain): use `rgb` alone: 1:33 `Color.` -> ``, 1:1 `` -> `import std.style.{rgb}\n\n`
 >> type.unknown_member 1:59 `oklch`: `Color` has no member `oklch`
->>   fix (certain): use `oklch` alone: 1:53 `Color.` -> ``
+>>   fix (certain): use `oklch` alone: 1:53 `Color.` -> ``, 1:1 `` -> `import std.style.{oklch}\n\n`
 
 ## patterns that look into a struct
 struct User { name: string, age: int }

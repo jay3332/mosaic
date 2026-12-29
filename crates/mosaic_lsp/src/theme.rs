@@ -82,10 +82,11 @@ impl<'a> Look<'a> {
             funcs: HashMap::new(),
         };
         for (theme, file) in chain.into_iter().rev() {
-            // Functions of a theme can call those beside it. `call` knows those without a body, such as `rgb`.
+            // Functions of a theme can call those beside it. `call` itself knows those without a body, and the `rgb` of the library.
             for item in &project.parsed(file).module.items {
                 if let ItemKind::Func(func) = &item.kind
                     && func.body.is_some()
+                    && !(func.name.name == "rgb" && project.is_std(file))
                 {
                     look.funcs.entry(func.name.name).or_insert(func);
                 }

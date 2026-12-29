@@ -207,7 +207,7 @@ fn views_get_containers_and_lose_them() {
     assert!(bare.contains("  Page {\n    Text(\"\"\"\n"), "{bare}");
     assert!(bare.contains("\n    Text(\"two\")\n  }"), "{bare}");
     // One view can't become two where only one can be.
-    let outer = actions(&mut session, "Pa‸ge", Some("refactor"));
+    let outer = actions(&mut session, "  Pa‸ge", Some("refactor"));
     assert_eq!(outer.len(), 4, "{outer:?}");
     let mistakes = session.codes();
     for new in [wrapped, bare] {

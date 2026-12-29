@@ -799,7 +799,7 @@ import std.num.{float3}
 >> name.unknown 7:20 `vec4`: there is no name `vec4` here
 >>   note: `float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.
 >> type.unknown_member 8:18 `rgb`: `Color` has no member `rgb`
->>   fix (certain): use `rgb` alone: 8:12 `Color.` -> ``
+>>   fix (certain): use `rgb` alone: 8:12 `Color.` -> ``, 12:24 `` -> `\nimport std.style.{rgb}`
 
 ## words of shaders that stand for something else
 func walk(xs: List<int>) -> int {

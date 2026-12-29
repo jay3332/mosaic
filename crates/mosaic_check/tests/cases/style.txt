@@ -1218,7 +1218,7 @@ import std.ui.{Base}
 >> type.mismatch 6:27 `"var(--accent)"`: this is a `string`, and a `Paint` is expected
 >>   fix (likely): write `color.accent`: 6:27 `"var(--accent)"` -> `color.accent`
 >> type.mismatch 6:51 `"rgb(1, 2, 3)"`: this is a `string`, and a `Color` is expected
->>   fix (likely): write it without quotes: 6:51 `"rgb(1, 2, 3)"` -> `rgb(1, 2, 3)`
+>>   fix (likely): write it without quotes: 6:51 `"rgb(1, 2, 3)"` -> `rgb(1, 2, 3)`, 17:21 `` -> `\nimport std.style.{rgb}`
 >> type.mismatch 6:76 `"0.5"`: this is a `string`, and a `Ratio` is expected
 >>   fix (likely): write `50%`: 6:76 `"0.5"` -> `50%`
 >> type.mismatch 7:27 `"url(a.png)"`: this is a `string`, and a `Paint` is expected
@@ -1298,7 +1298,7 @@ import std.ui.{Base}
 >> type.mismatch 5:36 `"100vh"`: this is a `string`, and an `Extent` is expected
 >>   note: `window.width` and `window.height` are the size of the window, and `.fill` takes the space that is left
 >> type.mismatch 5:57 `"rgba(0, 0, 0, 0.5)"`: this is a `string`, and a `Paint` is expected
->>   fix (likely): write `rgb(0, 0, 0, 50%)`: 5:57 `"rgba(0, 0, 0, 0.5)"` -> `rgb(0, 0, 0, 50%)`
+>>   fix (likely): write `rgb(0, 0, 0, 50%)`: 5:57 `"rgba(0, 0, 0, 0.5)"` -> `rgb(0, 0, 0, 50%)`, 11:21 `` -> `\nimport std.style.{rgb}`
 >> type.mismatch 5:87 `"2px solid #ff0000"`: this is a `string`, and a `Border` is expected
 >>   fix (likely): write `Border(#ff0000, 2px)`: 5:87 `"2px solid #ff0000"` -> `Border(#ff0000, 2px)`
 >> type.mismatch 6:21 `"italic 600 14px/20px 'Open Sans', serif"`: this is a `string`, and a `Font` is expected

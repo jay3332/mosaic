@@ -236,10 +236,10 @@ fn without_an_app() {
         let all: Vec<_> = all.map(|(comp, pile)| format!("{comp}: {pile}")).collect();
         all.join(", ")
     };
-    assert_eq!(shown(false), "App: Base, Inner: BaseDark, Other: Base");
+    assert_eq!(shown(false), "App: Plain, Inner: BaseDark, Other: Plain");
     assert_eq!(
         shown(true),
-        "App: BaseDark, Inner: BaseDark, Other: BaseDark"
+        "App: PlainDark, Inner: BaseDark, Other: PlainDark"
     );
 }
 

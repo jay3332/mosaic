@@ -688,8 +688,6 @@ fn plain_patterns() {
 }
 
 const PLAIN_PATTERNS: &str = r#"
-import std.regex.{Regex}
-
 test "which patterns are plain text" {
   let plain = (pattern: string) => Regex.parse(pattern).value?.plan.plain?.text
   expect plain("a b\\.") == "a b." && plain("é") == "é"

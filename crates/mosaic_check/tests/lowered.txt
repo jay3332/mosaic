@@ -573,7 +573,6 @@ component main.Page {
     main.Inner {}
   }
 }
-import std.ui.{Base}
 
 ## what is provided
 context size: int = 1
@@ -703,7 +702,6 @@ component main.Page {
     }
   }
 }
-import std.ui.{Base}
 
 ## generic components
 component Listing<T> { property items: List<T>; property children: (T) -> View; Column { for i in items key 1 { children(i) } } }
@@ -923,7 +921,6 @@ component main.Page {
     }
   }
 }
-import std.ui.{Base}
 
 ## a template that depends on the size
 component Panel {
