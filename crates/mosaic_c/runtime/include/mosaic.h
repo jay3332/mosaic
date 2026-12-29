@@ -402,6 +402,7 @@ void mos_window_set_title(mos_node inside, mos_str title);
 bool mos_window_announce(mos_node inside, mos_str text, bool urgent); // whether a screen reader can be told here
 void mos_window_close(mos_node inside);
 void mos_window_closing(mos_op *op, mos_node inside); // nothing: somebody wants to close it, and it stays open. Then mos_window_close closes it
+void mos_window_keep_awake(mos_op *op, mos_node inside); // the case of `NotAwake`. The screen stays on as long as this waits
 void mos_window_set_full_screen(mos_op *op, bool on, mos_node inside); // bool: whether it is so now
 void mos_window_open_url(mos_str url);
 // Looks inside this node, the root of the calling instance, for the first one with this `id` among those given to mos_node_named with the instance. 0 is

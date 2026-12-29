@@ -31,6 +31,9 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use windows_sys::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use windows_sys::Win32::System::Power::{
+    ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState,
+};
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::System::Threading::{
     CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, INFINITE, SetWaitableTimer,
@@ -44,7 +47,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::app::App;
 use crate::clipboard::{Board, Content, Form, Offer, Order};
-use crate::event::{Appearance, Notice, RequestId, WindowState};
+use crate::event::{Appearance, NotAwake, Notice, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
 use crate::options::{
     Cursor, Dialog, Edge, Notification, Options, Presentation, TextInput, WindowId, WindowOptions,
@@ -408,6 +411,19 @@ fn last_error(what: &str) -> Error {
 
 pub(crate) fn watch_session(_: &mut dyn Backend) {
     session::watch();
+}
+
+pub(crate) fn keep_awake(_: &mut dyn Backend, on: bool) {
+    let wanted = if on {
+        ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED
+    } else {
+        ES_CONTINUOUS
+    };
+    // SAFETY: only flags. It holds for this thread, which lives as long as the program.
+    let before = unsafe { SetThreadExecutionState(wanted) };
+    if on && before == 0 {
+        reactor::queue(Item::Notice(Notice::NotAwake(NotAwake::Refused)));
+    }
 }
 
 /// Shows it, or shows it instead of the one that has the number already.

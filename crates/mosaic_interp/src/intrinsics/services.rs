@@ -142,6 +142,16 @@ pub(super) const TABLE: &Table = &[
         }),
     ),
     ("window.closing", Later(|_, _| Ok(Wait::Closing))),
+    (
+        "window.keep_awake",
+        Later(|cx, _| {
+            let window = cx.window();
+            wait(Request::KeepAwake { window }, |_, answer| match answer {
+                Answer::NotAwake(why) => Ok(Value::case(why as u32, [])),
+                other => wrong(&other),
+            })
+        }),
+    ),
     ("window.open_url", Now(open_url)),
     (
         "window.set_full_screen",

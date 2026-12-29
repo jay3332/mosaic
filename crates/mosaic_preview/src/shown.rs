@@ -104,6 +104,11 @@ impl Shown {
         &self.panes[self.at]
     }
 
+    /// Whether the window that everything is about now can be seen.
+    pub fn can_be_seen(&self) -> bool {
+        !self.pane().is_hidden
+    }
+
     /// Whether the window that everything is about now fills the screen.
     pub fn is_full(&self) -> bool {
         self.pane().is_full

@@ -474,6 +474,11 @@ public class MosaicActivity extends Activity
         updateBars();
     }
 
+    /** Keeps the screen on, as long as this can be seen. */
+    void keepAwake(boolean on) {
+        view.setKeepScreenOn(on);
+    }
+
     void setTransparent() {
         view.setZOrderOnTop(true);
         view.getHolder().setFormat(PixelFormat.RGBA_8888);

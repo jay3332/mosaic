@@ -240,6 +240,12 @@ pub enum Request {
         /// Or not any more.
         on: bool,
     },
+    /// Keeps the screen on until [`Platform::cancel`], while this window can be seen. The answer is [`Answer::NotAwake`], and there only is one if
+    /// that isn't possible.
+    KeepAwake {
+        /// Which one.
+        window: u32,
+    },
     /// Shows a message of the system. The answer is [`Answer::Agreed`].
     Notify {
         /// First line.
@@ -291,10 +297,21 @@ pub enum Answer {
     Agreed(bool),
     /// What became of something that was to be shared.
     Shared(Sharing),
+    /// The screen doesn't stay on, or not any longer.
+    NotAwake(NotAwake),
     /// Text, if there is some.
     Text(Option<Str>),
     /// What a foreign function gave, as for [`Platform::foreign`].
     Foreign(Result<Value, Trap>),
+}
+
+/// Why the screen can't be kept on, in the order of the cases of the library's `NotAwake`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NotAwake {
+    /// There is nothing here that does it.
+    Unsupported,
+    /// The system has said no.
+    Refused,
 }
 
 /// How sharing ended, in the order of the cases of the library's `ShareResult`.

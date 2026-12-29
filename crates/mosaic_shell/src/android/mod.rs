@@ -206,6 +206,12 @@ impl State {
 /// The system tells nothing about it but what is `Suspended` here.
 pub(crate) fn watch_session(_: &mut dyn Backend) {}
 
+pub(crate) fn keep_awake(_: &mut dyn Backend, on: bool) {
+    if let Some(state) = state() {
+        state.activity.keep_awake(on);
+    }
+}
+
 /// Shows it, or shows it instead of the one that has the number already.
 pub(crate) fn show_notification(_: &mut dyn Backend, request: RequestId, new: Notification) {
     let shown = state().is_some_and(|s| s.activity.show_notification(request.0 as i32, &new));

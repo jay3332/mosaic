@@ -845,6 +845,7 @@ bool mos_window_announce(mos_node inside, mos_str text, bool urgent) {
 }
 void mos_window_close(mos_node inside) { MOS_UNUSED(inside), printf("  the window closes\n"); }
 void mos_window_closing(mos_op *op, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(inside); } // nobody wants to close it
+void mos_window_keep_awake(mos_op *op, mos_node inside) { MOS_UNUSED(op), MOS_UNUSED(inside); } // it stays on
 void mos_window_set_full_screen(mos_op *op, bool on, mos_node inside) {
   MOS_UNUSED(inside), printf("  full screen: %s\n", on ? "on" : "off"), later(op, YES, NULL, NULL);
 }

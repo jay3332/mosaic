@@ -13,8 +13,8 @@ use mosaic_shell::{
 use super::keys;
 use super::title::Title;
 use crate::abi::{self, c_text};
-use crate::ops::{self, Answer, Arrival, Sharing, Ticket, arrive, finish};
-use crate::runtime::{at_work, with};
+use crate::ops::{self, Answer, Arrival, NotAwake, Sharing, Ticket, arrive, finish};
+use crate::runtime::{Main, at_work, with};
 use crate::services::{self, Wish, files};
 use crate::turns::{self, Appearance, Turns};
 
@@ -50,6 +50,14 @@ struct View {
     name: Named,
 }
 
+/// Keeps the screen on. Only programs that can ask for it have the code.
+static KEEPER: Main<Cell<Option<fn(&mut Shell, bool)>>> = Main::new(Cell::new(None));
+
+/// The program has `window.keep_awake`.
+pub(crate) fn may_keep_awake() {
+    KEEPER.set(Some(Shell::keep_awake));
+}
+
 /// Longest wait for a window that is to fill the screen, or to end that, in ms. macOS takes a second for it, and a window manager may just not
 /// do it.
 const FILLING: f64 = 3000.0;
@@ -81,6 +89,8 @@ struct Program {
     /// What was asked for, each with the place of the window that wants it.
     waiting: Vec<(RequestId, usize, Waiting)>,
     filling: Vec<Filling>,
+    /// The screen stays on.
+    is_awake: bool,
     /// End after the first picture, to measure how long it takes.
     once: bool,
     /// Why there is no window.
@@ -225,6 +235,12 @@ impl Program {
             }
             if with(|rt| rt.wishes.is_empty()) {
                 break;
+            }
+        }
+        if let Some(keep_awake) = KEEPER.get() {
+            let wanted = services::wants_awake();
+            if std::mem::replace(&mut self.is_awake, wanted) != wanted {
+                keep_awake(cx, wanted);
             }
         }
         let now = cx.now();
@@ -794,6 +810,13 @@ impl App for Program {
                 }
                 self.notified(request, event != NotificationEvent::Refused);
             }
+            Notice::NotAwake(why) => {
+                self.is_awake = false;
+                services::not_awake(match why {
+                    mosaic_shell::NotAwake::Unsupported => NotAwake::Unsupported,
+                    mosaic_shell::NotAwake::Refused => NotAwake::Refused,
+                });
+            }
             Notice::Open(_) => super::places::show(),
             // Programs have no way to ask for the last five yet.
             Notice::Resumed
@@ -931,6 +954,7 @@ fn run_with(app: &'static abi::App, change: impl FnOnce(&mut Program)) -> Result
         graphics: mosaic_shell::gpu::Graphics::new(choice(app)),
         waiting: Vec::new(),
         filling: Vec::new(),
+        is_awake: false,
         once: super::var("MOSAIC_ONCE").is_some(),
         failed: std::rc::Rc::clone(&failed),
     };

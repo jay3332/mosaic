@@ -22,7 +22,7 @@
 //!   where `later:500:png=64x48` makes one when it is wanted and takes 500 ms for it, `forms` for those that are there, `read png` for one of them,
 //!   `title text`, `write text` into the text field, `choose title` for a dialog,
 //!   `limits 300x200 400x300`, `notify title|text|button|button` for a notification, `renotify 3 title|text` for another one in the place of
-//!   number 3, `withdraw 3`, or one of the letters below. `\0` stands for a zero byte. On macOS `play sleep`, `play wake` and `play logout` do what
+//!   number 3, `withdraw 3`, `awake on` and `awake off` for the screen, or one of the letters below. `\0` stands for a zero byte. On macOS `play sleep`, `play wake` and `play logout` do what
 //!   the system does. On phones these lines are addresses: `mosaic:tell/notify+title%7Ctext%0Awithdraw+1`.
 //! - `PROBE_LOG=file`: write the log there, too.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
@@ -474,6 +474,8 @@ impl Probe {
                 let request = RequestId(request.parse().unwrap());
                 cx.replace_notification(request, notification(text));
             }
+            // `awake on`, `awake off`
+            "awake" => cx.keep_awake(rest == "on"),
             #[cfg(target_os = "macos")]
             "play" => play(rest),
             "withdraw" => cx.withdraw_notification(RequestId(rest.parse().unwrap())),

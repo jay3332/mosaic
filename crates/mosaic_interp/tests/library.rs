@@ -1601,6 +1601,11 @@ fn windows_that_fill_the_screen() {
 }
 
 #[test]
+fn screens_that_stay_on() {
+    check("awake.mos", include_str!("library/awake.mos"), "");
+}
+
+#[test]
 fn keys_that_are_let_go() {
     check("key_up.mos", include_str!("library/key_up.mos"), "");
 }

@@ -355,6 +355,30 @@ export const closeWindow = () => {
   close();
   setTimeout(() => staying.size && addEventListener('beforeunload', askBefore), 1000);
 };
+/**
+ * `window.keep_awake`: waits as long as the screen stays on. A browser ends that when the page is hidden, so it is asked again when it is back. Cases of `NotAwake`:
+ * 0 unsupported, 1 refused
+ */
+export function* keepAwake() {
+  const { wakeLock } = navigator;
+  if (!wakeLock) return 0;
+  return yield wait(done => {
+    let lock, isOver = false;
+    const stop = () => { isOver = true, document.removeEventListener('visibilitychange', ask), lock?.release() },
+      end = () => { document.hidden || isOver || (stop(), done(1)) },
+      ask = async () => {
+        if (document.hidden) return;
+        try {
+          const got = await wakeLock.request();
+          if (isOver) return got.release();
+          lock = got;
+          got.addEventListener('release', end);
+        } catch { end() }
+      };
+    document.addEventListener('visibilitychange', ask), ask();
+    return stop;
+  });
+}
 /** `window.set_full_screen`. Browsers only do it right after a press. */
 export function* fillScreen(on) {
   const pressed = navigator.userActivation?.isActive !== false, is = () => !!document.fullscreenElement;

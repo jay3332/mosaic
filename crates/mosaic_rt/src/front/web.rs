@@ -14,7 +14,9 @@ use mosaic_scene::{
 
 use super::surface::Surface;
 use crate::abi::{self, Op};
-use crate::ops::{self, Answer, Answered, Arrival, HttpProblem, Sharing, Ticket, arrive, finish};
+use crate::ops::{
+    self, Answer, Answered, Arrival, HttpProblem, NotAwake, Sharing, Ticket, arrive, finish,
+};
 use crate::runtime::{Main, at_work, with};
 use crate::services::http::{Call, Reply};
 use crate::services::storage::Problem;
@@ -61,6 +63,7 @@ unsafe extern "C" {
     fn paste(request: u32);
     fn ask_to_notify(request: u32);
     fn fill_screen(request: u32, on: bool);
+    fn keep_awake(on: bool);
     fn notify_user(
         request: u32,
         title: *const u8,
@@ -120,6 +123,8 @@ enum Waiting {
 #[derive(Default)]
 struct Page {
     is_open: Cell<bool>,
+    /// The screen stays on.
+    is_awake: Cell<bool>,
     surface: RefCell<Option<Surface>>,
     turns: RefCell<Option<turns::Turns>>,
     waiting: RefCell<Vec<(u32, Waiting)>>,
@@ -287,6 +292,10 @@ fn after() {
         if with(|rt| rt.wishes.is_empty()) {
             break;
         }
+    }
+    let wanted = services::wants_awake();
+    if PAGE.is_awake.replace(wanted) != wanted {
+        page!(keep_awake(wanted));
     }
     let now = page!(now());
     let is_due = PAGE.next.get().is_some_and(|next| next <= now);
@@ -693,6 +702,20 @@ extern "C" fn mos_page_focus(on: bool) {
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_shown(on: bool) {
     input(Input::WindowShown(on));
+}
+
+/// The browser doesn't keep the screen on, or not any longer: because it can't, or because it has said no.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_not_awake(is_refused: bool) {
+    PAGE.is_awake.set(false);
+    event(|| {
+        services::not_awake(if is_refused {
+            NotAwake::Refused
+        } else {
+            NotAwake::Unsupported
+        });
+        true
+    });
 }
 
 /// The page fills the screen, or it doesn't any more.

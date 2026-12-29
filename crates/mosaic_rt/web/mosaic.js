@@ -83,6 +83,9 @@ export async function start(canvas, source) {
       return 1;
     }
   };
+  // The number of the last wish to keep the screen on or not, and what the browser gives for it.
+  let awake = 0;
+  let lock = null;
   const mayNotify = async () => {
     const pressed = navigator.userActivation?.isActive !== false;
     const answer = "Notification" in window && (await Notification.requestPermission());
@@ -178,6 +181,24 @@ export async function start(canvas, source) {
       const isFull = !!document.fullscreenElement;
       wasm.mos_page_full(isFull);
       wasm.mos_page_done(request, isFull === !!on);
+    },
+    keep_awake: async (on) => {
+      const wish = ++awake;
+      lock?.release();
+      lock = null;
+      // It is asked again when the page is back.
+      const end = (refused) => wish === awake && !document.hidden && wasm.mos_page_not_awake(refused);
+      await null;
+      if (!on) return;
+      if (!navigator.wakeLock) return end(false);
+      try {
+        const got = await navigator.wakeLock.request();
+        if (wish !== awake) return got.release();
+        lock = got;
+        got.addEventListener("release", () => end(true));
+      } catch {
+        end(true);
+      }
     },
     ask_to_notify: async (request) => wasm.mos_page_done(request, await mayNotify()),
     notify_user: async (request, title, titleLength, at, length) => {

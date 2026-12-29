@@ -4,7 +4,7 @@ use std::collections::{HashMap, VecDeque};
 
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
-    Answer, FileFailure, HttpFailure, OperationId, Platform, Request, Sharing,
+    Answer, FileFailure, HttpFailure, NotAwake, OperationId, Platform, Request, Sharing,
 };
 use mosaic_interp::{Str, Trap};
 
@@ -104,6 +104,7 @@ impl Platform for Outside {
             | Request::FullScreen { .. }
             | Request::SaveAs(..)
             | Request::ShowAtPrompt => Answer::Agreed(false),
+            Request::KeepAwake { .. } => Answer::NotAwake(NotAwake::Unsupported),
             Request::Share { .. } => Answer::Shared(Sharing::Cancelled),
             Request::ReadClipboard | Request::ReadInput => Answer::Text(None),
             Request::Foreign { function, .. } => {

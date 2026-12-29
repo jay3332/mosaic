@@ -25,9 +25,17 @@ use crate::abi::{List, Op, TextRef};
 use crate::convert::strings;
 use crate::core::{borrow, give_list, give_new, keep};
 use crate::nodes::{Cx, Number};
-use crate::ops::Ticket;
 #[cfg(any(feature = "terminal", feature = "command-line", feature = "test-host"))]
-use crate::ops::{Answer, Sharing, finish};
+use crate::ops::Sharing;
+#[cfg(any(
+    feature = "desktop",
+    feature = "terminal",
+    feature = "command-line",
+    feature = "test-host",
+    target_family = "wasm"
+))]
+use crate::ops::finish;
+use crate::ops::{Answer, NotAwake, Ticket};
 use crate::runtime::{Focus, Window, with};
 
 /// Something that only the front can do.
@@ -296,6 +304,38 @@ pub extern "C" fn mos_window_closing(op: *mut Op, inside: Number) {
 pub extern "C" fn mos_window_set_full_screen(op: *mut Op, on: bool, inside: Number) {
     let window = window_of(inside);
     wish_for(op, |ticket| Wish::FullScreen { ticket, window, on });
+}
+
+/// `window.keep_awake`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_window_keep_awake(op: *mut Op, inside: Number) {
+    if !crate::front::has_own_window() {
+        return crate::ops::answer_later(op, Answer::NotAwake(NotAwake::Unsupported));
+    }
+    #[cfg(feature = "desktop")]
+    crate::front::desktop::may_keep_awake();
+    let window = window_of(inside);
+    with(|rt| rt.ops.add_awake(op, window));
+}
+
+/// Whether the screen has to stay on now: something waits with `window.keep_awake()` in a window that can be seen.
+#[cfg(any(feature = "desktop", target_family = "wasm"))]
+pub(crate) fn wants_awake() -> bool {
+    with(|rt| {
+        let can_be_seen = |window: usize| {
+            let window = rt.windows.get(window);
+            window.is_some_and(|window| window.is_open() && window.around.visible)
+        };
+        rt.ops.awake().any(can_be_seen)
+    })
+}
+
+/// The screen doesn't stay on, or not any longer.
+#[cfg(any(feature = "desktop", target_family = "wasm"))]
+pub(crate) fn not_awake(why: NotAwake) {
+    for ticket in with(|rt| rt.ops.take_awake()) {
+        finish(ticket, Answer::NotAwake(why));
+    }
 }
 
 /// `window.open_url`

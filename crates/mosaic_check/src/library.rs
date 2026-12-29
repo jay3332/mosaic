@@ -379,6 +379,8 @@ const ELSEWHERE: [(&str, &str); 26] = [
     ("FileError", "files"),
     ("StorageProblem", "files"),
     ("ShareResult", "app"),
+    ("NotAwake", "app"),
+    ("Scheduled", "app"),
     ("Leaving", "app"),
     ("Problem", "app"),
     // ui.pickers

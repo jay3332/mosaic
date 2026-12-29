@@ -381,6 +381,14 @@ impl Shell {
         platform::watch_session(&mut *self.backend);
     }
 
+    /// Keeps the screen on, although nobody touches anything, or doesn't any more. [`Notice::NotAwake`](crate::Notice::NotAwake) tells when that isn't
+    /// possible. It ends with the program at the latest.
+    ///
+    /// It holds whether a window can be seen or not, so let go of it with the last one that shows something.
+    pub fn keep_awake(&mut self, on: bool) {
+        platform::keep_awake(&mut *self.backend, on);
+    }
+
     /// What the user prefers. [`Notice::Appearance`](crate::Notice::Appearance) tells when it changes.
     pub fn appearance(&self) -> Appearance {
         self.backend.appearance()

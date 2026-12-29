@@ -8,7 +8,7 @@ mod http;
 mod storage;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -46,6 +46,8 @@ pub enum Wish {
     Paste(OperationId),
     /// Something that the front end shows, or answers with "no".
     Ask(OperationId, Request),
+    /// The screen needn't stay on any more for this [`Request::KeepAwake`].
+    Sleep(OperationId),
 }
 
 /// What a thread has found out.
@@ -163,6 +165,8 @@ pub struct System {
     files: Option<Sender<Job>>,
     watch: Watch<OperationId>,
     requests: HashMap<OperationId, UnderWay>,
+    /// Those for which the screen stays on.
+    awake: HashSet<OperationId>,
 }
 
 impl std::fmt::Debug for System {
@@ -258,6 +262,7 @@ impl System {
             files: None,
             watch: Watch::new(),
             requests: HashMap::new(),
+            awake: HashSet::new(),
         }
     }
 
@@ -403,6 +408,10 @@ impl Platform for System {
             Request::StoredChanged(_) => {}
             Request::RemoveFile(path) => self.with_file(id, &path, Work::Remove),
             Request::ListFolder(path) => self.with_file(id, &path, Work::List),
+            Request::KeepAwake { .. } => {
+                self.awake.insert(id);
+                self.desk.wish(Wish::Ask(id, request));
+            }
             Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
             // The program that shows them needs no permission.
             Request::AskToNotify => self.on_thread(Some(id), || Found::Agreed(true)),
@@ -458,6 +467,9 @@ impl Platform for System {
             under_way.give_up();
         }
         self.watch.cancel(id);
+        if self.awake.remove(&id) {
+            self.desk.wish(Wish::Sleep(id));
+        }
     }
 
     fn stored(&mut self, key: &str) -> Option<Str> {

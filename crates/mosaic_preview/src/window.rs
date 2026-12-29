@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
-use mosaic_interp::platform::{Answer, OperationId, Request};
+use mosaic_interp::platform::{Answer, NotAwake, OperationId, Request};
 use mosaic_interp::{Look, Str};
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Size};
@@ -74,6 +74,8 @@ pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure>
         shown: None,
         waiting: Vec::new(),
         filling: Vec::new(),
+        awake: Vec::new(),
+        is_awake: false,
         renderer: Renderer::new(),
         is_first: true,
         has_begun: has_begun.clone(),
@@ -126,6 +128,9 @@ struct Windows {
     shown: Option<Shown>,
     waiting: Vec<(RequestId, Waiting)>,
     filling: Vec<Filling>,
+    /// What keeps the screen on, each with the number of its window.
+    awake: Vec<(OperationId, u32)>,
+    is_awake: bool,
     renderer: Renderer,
     /// Nobody has seen anything yet.
     is_first: bool,
@@ -191,6 +196,7 @@ impl Windows {
             // What the system was asked for was for the scenes before.
             self.waiting.clear();
             self.filling.clear();
+            self.awake.clear();
         }
         match result {
             Ok(()) => self.arrange(cx),
@@ -316,6 +322,13 @@ impl Windows {
         let Some(shown) = &mut self.shown else {
             return;
         };
+        let wanted = self
+            .awake
+            .iter()
+            .any(|(_, number)| shown.use_window(*number) && shown.can_be_seen());
+        if std::mem::replace(&mut self.is_awake, wanted) != wanted {
+            cx.keep_awake(wanted);
+        }
         let now = cx.now();
         let mut later: Option<f64> = None;
         for view in &self.views {
@@ -423,6 +436,8 @@ impl Windows {
             Wish::Ask(id, Request::FullScreen { window, on }) => {
                 self.fill_screen(cx, id, window, on);
             }
+            Wish::Ask(id, Request::KeepAwake { window }) => self.awake.push((id, window)),
+            Wish::Sleep(id) => self.awake.retain(|(other, _)| *other != id),
             Wish::Ask(id, Request::SaveAs(name, data)) => {
                 let dialog = Dialog {
                     kind: DialogKind::Save,
@@ -664,6 +679,18 @@ impl App for Windows {
             }
             Notice::Clipboard(request, text) => self.answered(request, text, &[], now),
             Notice::Dialog(request, paths) => self.answered(request, None, &paths, now),
+            Notice::NotAwake(why) => {
+                self.is_awake = false;
+                let why = match why {
+                    mosaic_shell::NotAwake::Unsupported => NotAwake::Unsupported,
+                    mosaic_shell::NotAwake::Refused => NotAwake::Refused,
+                };
+                for (asked, _) in std::mem::take(&mut self.awake) {
+                    if let Some(shown) = &mut self.shown {
+                        shown.answer(asked, Answer::NotAwake(why), now);
+                    }
+                }
+            }
             _ => {}
         }
         self.request_frames(cx);

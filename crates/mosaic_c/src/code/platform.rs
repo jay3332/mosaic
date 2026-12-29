@@ -72,6 +72,7 @@ const LATER: &[(&str, &str, &str)] = &[
     ("share.send", "mos_share_send", "uint8_t"),
     ("storage.changed", "mos_storage_changed", "uint8_t"),
     ("window.closing", "mos_window_closing", "uint8_t"),
+    ("window.keep_awake", "mos_window_keep_awake", "uint8_t"),
     (
         "window.set_full_screen",
         "mos_window_set_full_screen",
@@ -590,7 +591,10 @@ impl<'p> Fun<'_, 'p> {
                 _ => text,
             });
         }
-        if matches!(name, "window.closing" | "window.set_full_screen") {
+        if matches!(
+            name,
+            "window.closing" | "window.keep_awake" | "window.set_full_screen"
+        ) {
             // Without a component around it, this is about the first window, as `window.close`.
             let host = self.host;
             let of = host.task_owner(self, e);

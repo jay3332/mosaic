@@ -270,6 +270,8 @@ impl Platform for Memory {
                 Answer::Agreed(self.decisions.pop_front().unwrap_or(false))
             }
             Request::FullScreen { .. } => Answer::Agreed(true),
+            // Nobody says no.
+            Request::KeepAwake { .. } => return Ok(()),
             Request::Share { .. } => Answer::Shared(match self.decisions.pop_front() {
                 Some(true) => Sharing::Shared,
                 _ => Sharing::Cancelled,

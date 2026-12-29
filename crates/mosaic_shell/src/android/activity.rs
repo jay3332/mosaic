@@ -59,6 +59,10 @@ impl Activity {
         self.flag(jni_str!("setFullscreen"), on);
     }
 
+    pub(super) fn keep_awake(&self, on: bool) {
+        self.flag(jni_str!("keepAwake"), on);
+    }
+
     /// Shows what was there before.
     pub(super) fn to_back(&self) {
         self.with(|env, this| {

@@ -1,0 +1,68 @@
+// Keeping the screen on: `window.keep_awake`.
+
+import std.app.{NotAwake}
+import std.tasks.{until}
+import std.ui.{Button}
+
+component Player {
+  state is_playing = false
+  Column {
+    Button(on click => is_playing = !is_playing) {
+      if is_playing { "Pause" } else { "Play" }
+    }
+    if is_playing { Awake() }
+  }
+}
+
+component Awake {
+  consume window
+  state note = ""
+  mount {
+    note = match await window.keep_awake() {
+      case unsupported => "This device turns the screen off by itself."
+      case refused => "The screen may go dark: the system saves power."
+    }
+  }
+  if note != "" { Text(note) }
+}
+
+test "it waits, and other things go on" {
+  let view = render Player()
+  view.find(.button, "Play").click()
+  expect !view.text.contains("screen")
+  view.find(.button, "Pause").click()
+  expect view.text.contains("Play")
+  // The window can be closed all the same.
+  view.find(.button, "Play").click()
+  expect view.close()
+}
+
+/// Counts who wants the screen to stay on.
+service Counted for window {
+  state awake = 0
+  async func keep_awake() -> NotAwake {
+    awake += 1
+    defer { awake -= 1 }
+    await until(() => false)
+    return .refused
+  }
+}
+
+test "it ends with the view that asked" {
+  let window = Counted()
+  let view = render Player() with { window }
+  view.find(.button, "Play").click()
+  expect window.awake == 1
+  view.find(.button, "Pause").click()
+  expect window.awake == 0
+}
+
+service Tired for window {
+  async func keep_awake() -> NotAwake { return .refused }
+}
+
+test "somebody says no" {
+  let view = render Player() with { window: Tired() }
+  view.find(.button, "Play").click()
+  expect view.text.contains("saves power")
+}

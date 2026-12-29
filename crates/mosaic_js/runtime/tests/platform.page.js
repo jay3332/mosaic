@@ -417,6 +417,31 @@ test('permission for notifications', async () => {
   delete globalThis.Notification, same(await result(m.askToNotify), false);
   globalThis.Notification = real, console.warn = warn;
 });
+test('a screen that stays on', async () => {
+  const log = [], locks = [];
+  let isHidden = false, says = () => {};
+  Object.defineProperty(document, 'hidden', { get: () => isHidden, configurable: true });
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => {
+    log.push('asked'), says();
+    const lock = new EventTarget;
+    lock.release = async () => { log.push('released'), lock.dispatchEvent(new Event('release')) };
+    return locks.push(lock), lock;
+  } } });
+  const see = hidden => { isHidden = hidden, hidden && locks.at(-1).dispatchEvent(new Event('release')), document.dispatchEvent(new Event('visibilitychange')) };
+  let end, o;
+  const wait = () => new Promise(done => turn(() => { end = done, o = m.child(m.top), m.start(o, function* () { done(yield* m.keepAwake()) }) }));
+  let answer = wait();
+  await pause(5), same(log.splice(0), ['asked']);
+  // The browser ends it with the page out of sight, and it is asked again.
+  see(true), await pause(5), same(log.splice(0), []), see(false), await pause(5), same(log.splice(0), ['asked']);
+  // The view that wanted it is gone.
+  turn(() => m.kill(o)), await pause(5), same(log.splice(0), ['released']), see(true), see(false), await pause(5), same(log, []), end();
+  // The battery is low.
+  answer = wait(), await pause(5), locks.at(-1).dispatchEvent(new Event('release')), same([await answer, log.splice(0)], [1, ['asked', 'released']]);
+  says = () => { throw new DOMException('no', 'NotAllowedError') }, same([await wait(), log.splice(0)], [1, ['asked']]);
+  Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: undefined }), same(await wait(), 0);
+  delete navigator.wakeLock, delete document.hidden;
+});
 test('the theme of a part, for code', async () => {
   // What the generator writes for `theme: chosen` around a component whose code reads `dark` and a token.
   const themes = [['light', false], ['dark', true], ['night', true]].map(([name, dark]) => ({ _name: name, _dark: dark, _accent: name + '-accent' })), [light, dark, night] = themes;

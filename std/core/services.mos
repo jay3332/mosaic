@@ -602,6 +602,14 @@ export service router {
 /// Goes on in a turn after this one, as soon as possible.
 async intrinsic func next_turn() needs {}
 
+/// Why the screen can't be kept on: see `window.keep_awake`.
+export enum NotAwake {
+  /// There is nothing here that does it, such as in a terminal, in old browsers, and in a program that is shown inside of another one.
+  case unsupported
+  /// The system or the browser has said no, or doesn't do it any longer, such as when the battery is low.
+  case refused
+}
+
 /// The app's window.
 ///
 /// Its size is known without the service: `window.width` and `window.height`. So is whether somebody looks at it. `window.visible` is false
@@ -642,6 +650,28 @@ export service window {
   /// browser. It is `false` where it can't be: in a terminal, in a page that isn't asked right after a press, and in browsers on iPhones, which
   /// only have it for videos. In a test, the window always does it.
   async intrinsic func set_full_screen(on: bool) -> bool
+  /// Keeps the screen on, although nobody touches anything, as long as something waits here: for a video, a recipe or a map. It ends with the
+  /// component that calls, so show one while the screen has to stay on:
+  /// ```
+  /// if is_playing { Awake() }
+  /// ```
+  /// It only counts while the window can be seen. That this gives something at all means that the screen may go dark, and it says why, so that
+  /// the program can tell people:
+  /// ```
+  /// component Awake {
+  ///   consume window
+  ///   state note = ""
+  ///   mount {
+  ///     note = match await window.keep_awake() {
+  ///       case unsupported => "This device turns the screen off by itself."
+  ///       case refused => "The screen may go dark: the system saves power."
+  ///     }
+  ///   }
+  ///   if note != "" { Text(note) }
+  /// }
+  /// ```
+  /// In a test, nobody says no.
+  async intrinsic func keep_awake() -> NotAwake
   /// Opens a web address in the browser.
   intrinsic func open_url(url: string)
 }

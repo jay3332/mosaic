@@ -45,6 +45,15 @@ pub(crate) enum Sharing {
     Cancelled,
 }
 
+/// Why the screen doesn't stay on: the cases of the library's `NotAwake`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+#[allow(dead_code)] // Not every system has all of them.
+pub(crate) enum NotAwake {
+    Unsupported,
+    Refused,
+}
+
 /// What a server answered.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Answered {
@@ -88,6 +97,7 @@ pub(crate) enum Answer {
     /// Whether it was done.
     Done(bool),
     Shared(Sharing),
+    NotAwake(NotAwake),
     /// Text of the clipboard.
     Text(Option<String>),
     Http(Result<Answered, HttpProblem>),
@@ -277,6 +287,8 @@ pub(crate) struct Ops {
     pub frames: Vec<FrameWait>,
     /// The calls of `window.closing()` with the place of their window, the oldest first.
     closing: Vec<(Ticket, usize)>,
+    /// The calls of `window.keep_awake()` with the place of their window.
+    awake: Vec<(Ticket, usize)>,
     /// Work that is given up when nobody waits for it.
     costly: HashMap<Ticket, Dropped>,
 }
@@ -293,7 +305,7 @@ impl Ops {
     /// Whether the program waits for something that needs no time of the clock, and that comes to an end.
     #[cfg(feature = "headless")]
     pub fn work_goes_on(&self) -> bool {
-        let without_end = self.closing.len() + crate::services::watch::waiting();
+        let without_end = self.closing.len() + self.awake.len() + crate::services::watch::waiting();
         self.waiting.len() > self.frames.len() + without_end
     }
 
@@ -301,6 +313,25 @@ impl Ops {
     pub fn add_closing(&mut self, op: *mut Op, window: usize) {
         let ticket = self.add(op);
         self.closing.push((ticket, window));
+    }
+
+    /// The program wants the screen to stay on as long as it waits here.
+    pub fn add_awake(&mut self, op: *mut Op, window: usize) {
+        let ticket = self.add(op);
+        self.awake.push((ticket, window));
+    }
+
+    /// The places of the windows for which the screen stays on.
+    #[cfg(any(feature = "desktop", target_family = "wasm"))]
+    pub fn awake(&self) -> impl Iterator<Item = usize> {
+        self.awake.iter().map(|(_, window)| *window)
+    }
+
+    /// Takes the calls of `window.keep_awake()`, to answer them.
+    #[cfg(any(feature = "desktop", target_family = "wasm"))]
+    pub fn take_awake(&mut self) -> Vec<Ticket> {
+        let all = std::mem::take(&mut self.awake);
+        all.into_iter().map(|(ticket, _)| ticket).collect()
     }
 
     /// Whether something waits until somebody wants to close a window.
@@ -324,10 +355,15 @@ impl Ops {
         told.into_iter().map(|(ticket, _)| ticket).collect()
     }
 
-    /// The tickets of everything that the program waits for, in no order.
+    /// The tickets of everything that the program waits for and that comes to an end, in no order.
     #[cfg(feature = "test")]
     pub fn all(&self) -> impl Iterator<Item = Ticket> {
-        self.waiting.keys().copied()
+        let without_end = |ticket: &Ticket| {
+            let mut all = self.closing.iter().chain(&self.awake);
+            all.any(|(other, _)| other == ticket)
+        };
+        let all = self.waiting.keys().copied();
+        all.filter(move |ticket| !without_end(ticket))
     }
 
     /// Whether the program still waits for this.
@@ -390,6 +426,7 @@ pub extern "C" fn mos_op_dropped(op: *mut Op) {
         rt.ops.waiting.remove(&ticket);
         rt.ops.frames.retain(|wait| wait.ticket != ticket);
         rt.ops.closing.retain(|(other, _)| *other != ticket);
+        rt.ops.awake.retain(|(other, _)| *other != ticket);
         if let Some(dropped) = rt.ops.costly.remove(&ticket) {
             dropped.0.store(true, Ordering::Relaxed);
         }
@@ -491,6 +528,7 @@ pub(crate) fn finish(ticket: Ticket, answer: Answer) {
         Answer::Frame(ms) => done(op, ms),
         Answer::Done(yes) => done(op, yes),
         Answer::Shared(how) => done(op, how as u8),
+        Answer::NotAwake(why) => done(op, why as u8),
         Answer::Changed => done(op, ()),
         Answer::Text(text) => {
             let text: TextRef = text.as_deref().map_or(ptr::null_mut(), give_new);
