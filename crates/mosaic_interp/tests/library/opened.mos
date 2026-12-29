@@ -174,6 +174,16 @@ test "files that are opened together come together" {
   expect view.text == "a.todo+b.todo, c.todo"
 }
 
+test "of files that nobody asks for, the last hundred groups wait" {
+  let view = render Later() with { files: TestFiles(lists) }
+  view.open_files(["/a.todo"])
+  view.open_files(["/b.todo"])
+  for _ in 0..<99 { view.open_files(["/c.todo"]) }
+  view.find(.button, "Edit").click()
+  expect !view.text.contains("a.todo")
+  expect view.text.contains("b.todo, c.todo")
+}
+
 test "files wait until somebody asks" {
   let view = render Later() with { files: TestFiles(lists) }
   view.open_files(["/a.todo", "/gone.todo", "/b.todo"])

@@ -20,15 +20,93 @@ enum Arrival {
     Files(Vec<String>),
 }
 
-/// They wait for the first window.
-static WAITING: Main<RefCell<Vec<Arrival>>> = Main::new(RefCell::new(Vec::new()));
-
 /// Who has given the addresses.
 #[derive(Clone, Copy, PartialEq)]
 enum Source {
     /// They are the arguments of the program. There, the place itself is one too, and a file can stand as in any command.
     Arguments,
     System,
+}
+
+/// They wait for the first window.
+static WAITING: Main<RefCell<Vec<(Source, Arrival)>>> = Main::new(RefCell::new(Vec::new()));
+
+/// What has come while the program could still end for a wish from before: somebody wanted to close its window, and something in it has kept that from
+/// happening, probably to ask first.
+#[cfg(feature = "desktop")]
+#[derive(Default)]
+struct Doubtful {
+    /// The window has been opened, and the session goes on.
+    is_running: bool,
+    is_asked: bool,
+    all: Vec<Arrival>,
+}
+
+#[cfg(feature = "desktop")]
+static DOUBTFUL: Main<RefCell<Doubtful>> = Main::new(RefCell::new(Doubtful {
+    is_running: false,
+    is_asked: false,
+    all: Vec::new(),
+}));
+
+/// The program begins, or the whole session ends.
+#[cfg(feature = "desktop")]
+pub(super) fn is_running(is_running: bool) {
+    DOUBTFUL.borrow_mut().is_running = is_running;
+}
+
+/// Somebody wants to close a window, and `is_kept` says whether the program keeps it. Whoever does that has seen what has come before.
+#[cfg(feature = "desktop")]
+pub(super) fn closing(is_kept: bool) {
+    let mut doubtful = DOUBTFUL.borrow_mut();
+    doubtful.is_asked = is_kept;
+    doubtful.all.clear();
+}
+
+/// What nobody can have seen when the program is over, as arguments for another start: another program has handed it over, and doesn't start itself any
+/// more. Never what this one was started for, or it could go on forever.
+#[cfg(feature = "desktop")]
+pub(super) fn unseen(app: &App) -> Vec<String> {
+    let doubtful = DOUBTFUL.take();
+    if !doubtful.is_running {
+        return Vec::new();
+    }
+    let late = WAITING.take().into_iter();
+    let late = late.filter(|(from, _)| *from == Source::System);
+    let mut all = doubtful.all;
+    all.extend(late.map(|(_, arrival)| arrival));
+    arguments(app.scheme(), all)
+}
+
+/// Nothing counts behind an address, and of several, the last one is what would be shown.
+#[cfg(feature = "desktop")]
+fn arguments(scheme: Option<&str>, all: Vec<Arrival>) -> Vec<String> {
+    let (places, files): (Vec<_>, Vec<_>) = all
+        .into_iter()
+        .partition(|arrival| matches!(arrival, Arrival::Place(_)));
+    let mut left = addresses(scheme, &files);
+    left.extend(addresses(scheme, &places).pop());
+    left
+}
+
+/// Starts the program again.
+#[cfg(feature = "desktop")]
+pub(super) fn start_again(arguments: &[String]) {
+    // An AppImage is unpacked at a place that is gone with the program.
+    let image = std::env::var_os("APPIMAGE").filter(|_| cfg!(target_os = "linux"));
+    let program = image.map_or_else(std::env::current_exe, |image| Ok(image.into()));
+    let started = program.and_then(|program| {
+        std::process::Command::new(program)
+            .args(arguments)
+            .env_remove("XDG_ACTIVATION_TOKEN")
+            .env_remove("DESKTOP_STARTUP_ID")
+            .spawn()
+    });
+    if let Err(error) = started {
+        let why =
+            format!("what was opened last isn't shown, and the program can't start again: {error}");
+        crate::stop::warn("platform.window", &why);
+    }
 }
 
 /// The path of a `file:` address on this computer.
@@ -133,6 +211,7 @@ pub(super) unsafe fn started_with(app: &App, count: c_int, arguments: *const *co
     });
     let all = all.filter_map(|argument| argument.to_str().ok());
     let all = understood(all, Source::Arguments, |text| app.place_of(text));
+    let all = all.into_iter().map(|arrival| (Source::Arguments, arrival));
     WAITING.borrow_mut().extend(all);
 }
 
@@ -141,39 +220,59 @@ pub(super) unsafe fn started_with(app: &App, count: c_int, arguments: *const *co
 pub(super) fn arrived(app: &App, addresses: &[String]) {
     let all = addresses.iter().map(String::as_str);
     let all = understood(all, Source::System, |text| app.place_of(text));
+    let all = all.into_iter().map(|arrival| (Source::System, arrival));
     WAITING.borrow_mut().extend(all);
 }
 
-/// What the program was started for, as addresses for one that runs already: that one could be in another folder. A place that was given without a scheme
-/// gets one, if the program has any.
+/// What the program was started for, as addresses for one that runs already: that one could be in another folder.
 #[cfg(feature = "desktop")]
 pub(super) fn to_hand_over(app: &App) -> Vec<String> {
-    let mut all = Vec::new();
-    for arrival in WAITING.borrow().iter() {
+    let waiting = WAITING.borrow();
+    addresses(app.scheme(), waiting.iter().map(|(_, arrival)| arrival))
+}
+
+/// The same as text. A place gets a scheme, if the program has any.
+#[cfg(feature = "desktop")]
+fn addresses<'a>(scheme: Option<&str>, all: impl IntoIterator<Item = &'a Arrival>) -> Vec<String> {
+    let mut texts = Vec::new();
+    for arrival in all {
         match arrival {
             Arrival::Place(place) => {
-                all.extend(app.scheme().map(|scheme| format!("{scheme}:{place}")));
+                texts.extend(scheme.map(|scheme| format!("{scheme}:{place}")));
             }
-            Arrival::Files(paths) => all.extend(paths.iter().cloned()),
+            Arrival::Files(paths) => texts.extend(paths.iter().cloned()),
         }
     }
-    all
+    texts
 }
 
 /// Gives what has come to the program, in the first window, which is there now.
 pub(super) fn show() {
-    for arrival in WAITING.take() {
-        match arrival {
-            Arrival::Place(place) => {
-                turns::arrive(0, &place);
+    for (from, arrival) in WAITING.take() {
+        let is_seen = tell(&arrival);
+        #[cfg(feature = "desktop")]
+        if !is_seen && from == Source::System {
+            let mut doubtful = DOUBTFUL.borrow_mut();
+            if doubtful.is_asked {
+                doubtful.all.push(arrival);
             }
-            Arrival::Files(paths) => {
-                let paths = give_list(paths.iter().map(|path| give_new(path)));
-                // SAFETY: the list was made here, and is only lent.
-                unsafe {
-                    turns::arrive_files(0, paths);
-                    free_texts(paths);
-                }
+        }
+        #[cfg(not(feature = "desktop"))]
+        let _ = (is_seen, from);
+    }
+}
+
+/// Whether it has certainly reached somebody, or never will.
+fn tell(arrival: &Arrival) -> bool {
+    match arrival {
+        Arrival::Place(place) => turns::arrive(0, place) != turns::Told::Goes,
+        Arrival::Files(paths) => {
+            let paths = give_list(paths.iter().map(|path| give_new(path)));
+            // SAFETY: the list was made here, and is only lent.
+            unsafe {
+                let is_told = turns::arrive_files(0, paths);
+                free_texts(paths);
+                !is_told
             }
         }
     }
@@ -236,6 +335,16 @@ mod tests {
             notes(&given, Source::System),
             [place("/a"), place("/b"), files]
         );
+    }
+
+    #[cfg(feature = "desktop")]
+    #[test]
+    fn what_nobody_has_seen_starts_the_program_again() {
+        let files = Arrival::Files(vec!["/a.todo".to_owned(), "/b.todo".to_owned()]);
+        let all = vec![place("/a"), files.clone(), place("/b?c=d")];
+        let left = super::arguments(Some("notes"), all);
+        assert_eq!(left, ["/a.todo", "/b.todo", "notes:/b?c=d"]);
+        assert_eq!(super::arguments(None, vec![place("/a")]).len(), 0);
     }
 
     #[cfg(unix)]

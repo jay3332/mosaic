@@ -1058,6 +1058,8 @@ export service arrivals {
   /// ```
   /// Files wait too, until somebody asks: also those that the program was started with. If several wait here, each group goes to the one that has
   /// waited longest. What can't be read any more is left out.
+  ///
+  /// At most 100 groups wait. When another one comes, the oldest is forgotten, because people look for what they have opened last.
   async func opened() -> List<File> needs { files } {
     while true {
       await until(() => !groups.is_empty)
@@ -1091,25 +1093,31 @@ export service arrivals {
     return waiting.find(w => w.number == number)?.answer ?? at
   }
 
-  /// The system has opened a place in the program. Whoever runs the program calls it.
-  func arrive(path: string) {
+  /// The system has opened a place in the program. Whoever runs the program calls it. `true` if somebody has waited for it with `place`.
+  func arrive(path: string) -> bool {
     for (i, w) in waiting.enumerated() {
       if w.answer == none && w.page == page_of(path) {
         waiting[i].answer = path
-        return
+        return true
       }
     }
     router.push(path)
+    return false
   }
   /// The system has opened these files together. Whoever runs the program calls it.
   func arrive_files(paths: List<string>) {
-    if !paths.is_empty { groups.push(paths) }
+    if paths.is_empty { return }
+    if groups.count >= most_groups { groups.remove(at: 0) }
+    groups.push(paths)
   }
 
   private state groups: List<List<string>> = []
   private state waiting: List<Waiting> = []
   private state count = 0
 }
+
+/// How many groups of files wait for somebody who asks.
+const most_groups: int = 100
 
 /// Who waits in `arrivals.place`, for which page, and what has come.
 struct Waiting {

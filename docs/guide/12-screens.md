@@ -396,6 +396,8 @@ test "shows the lists that are opened" {
 }
 ```
 
+Files wait until somebody asks, up to a hundred at a time that were opened one by one. After that, the oldest are forgotten.
+
 `is_own` is for a kind of file that you have invented. Leave it out for others, such as `txt`.
 
 A program with `schemes` is there only once: starting it again brings the one that runs to the front, with the address. Without them, each file opens a program of its own on Windows and Linux. `once = true` or `once = false` in the `app` says it the other way round. Leave it alone if people sign in as above, or the answer reaches a second program that has never asked.

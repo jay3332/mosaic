@@ -234,6 +234,7 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
     reactor::start(app, Shell::new(Box::new(Native(state.clone()))));
     single::listen(&state.options);
     turn_until_done(&state);
+    single::end();
     reactor::end();
     if let Some(finish) = state.finish.take() {
         finish();

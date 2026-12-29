@@ -555,7 +555,9 @@ pub(crate) extern "C" fn mos_test_close(view: u32, at: At) -> bool {
 pub(crate) unsafe extern "C" fn mos_test_open(view: u32, address: TextRef, at: At) -> bool {
     // SAFETY: the caller promises it.
     let address = unsafe { borrow(address) };
-    from_outside(view, at, |window| turns::arrive_by_scheme(window, address))
+    from_outside(view, at, |window| {
+        turns::arrive_by_scheme(window, address) != turns::Told::Nothing
+    })
 }
 
 /// `view.open_files(…)`

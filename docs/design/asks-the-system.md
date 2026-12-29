@@ -188,6 +188,16 @@ If two wait for the same path, the one that has waited longest gets it, and only
 
 **From one program to another** (Linux, Windows) only between programs of the same user, at most 1000 addresses and 1 MB together, and the one that gets them checks each as if it came from outside. On Linux both sides ask the bus who the other is. On Windows the second one looks whose window it is, and the mutex is closed to other users, but the first one can't be sure who has sent a message. If there is no answer within two seconds, the second one starts normally.
 
+**Files that nobody asks for** wait in at most 100 groups. When another one comes, the oldest is forgotten. A program that never mentions `arrivals` keeps none.
+
+**If the program that runs is closing**, nothing is lost:
+
+- Once it ends, it doesn't take anything any more, so the second one gets no answer and starts.
+- While `window.closing()` keeps the window, probably with a question, an address is taken and shown as always. `UnsavedChanges` then asks about leaving the page instead, so "Discard" leads to the address, and the program goes on.
+- If the program ends all the same, from a wish to close that is older than the address, nobody may have seen it. Then the program starts itself again, with the files and the last address. It doesn't if somebody has waited for the address with `place`, if the window was closed once more after it came, or if the session ends.
+
+The runtime can't see when a question has been answered with "no". So a program that was kept open, then got an address, and later ends by a button of its own starts once more. That is better than losing the address.
+
 **Left out.** `https:` addresses that open a program (universal links, App Links): they need a file on the server and a signature, so they come with `site`. Starting a program that isn't installed, such as with `mosaic run`, registers nothing.
 
 **Messages of the compiler**

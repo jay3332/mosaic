@@ -4,6 +4,7 @@
 //! The mutex is only open to the same user, and the next one looks whose window it is. The first one can't be sure who has sent something: so what comes is
 //! worth no more trust than the arguments of `main`, which anybody can have the system give to the program.
 
+use std::cell::Cell;
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
@@ -31,6 +32,11 @@ const ADDRESSES: usize = 0x4d4f_5331;
 /// How long the program that runs may take. After that, there are two of them, which is better than none.
 const LATE: Duration = Duration::from_secs(2);
 
+thread_local! {
+    /// The mutex and the window of this program.
+    static OURS: Cell<(HANDLE, HWND)> = const { Cell::new((null_mut(), null_mut())) };
+}
+
 /// Whether a program with this id runs already and has what this one was started for.
 pub(super) fn is_elsewhere(options: &Options) -> bool {
     let Some(addresses) = options.once.as_ref().filter(|_| !options.id.is_empty()) else {
@@ -43,7 +49,7 @@ pub(super) fn is_elsewhere(options: &Options) -> bool {
         let mutex = unsafe { CreateMutexW(null(), 0, name.as_ptr()) };
         // SAFETY: always works. Nothing was called in between.
         if mutex.is_null() || unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
-            // It stays until the program ends.
+            OURS.set((mutex, null_mut()));
             return false;
         }
         // SAFETY: ours. Otherwise the next one would believe that it isn't the first.
@@ -70,12 +76,28 @@ pub(super) fn is_elsewhere(options: &Options) -> bool {
 
 /// Lets others find this program.
 pub(super) fn listen(options: &Options) {
-    if options.once.is_none() || options.id.is_empty() {
+    let (mutex, _) = OURS.get();
+    if mutex.is_null() {
         return;
     }
     if let Ok(window) = create_hidden(CLASS, procedure, HWND_MESSAGE) {
-        // SAFETY: our window, and a string that ends with zero. The window ends with the thread, as the program does.
+        OURS.set((mutex, window));
+        // SAFETY: our window, and a string that ends with zero.
         unsafe { SetWindowTextW(window, wide(&options.id).as_ptr()) };
+    }
+}
+
+/// From now on, another start is the first one.
+pub(super) fn end() {
+    let (mutex, window) = OURS.replace((null_mut(), null_mut()));
+    // SAFETY: both are ours, on their thread.
+    unsafe {
+        if !window.is_null() {
+            DestroyWindow(window);
+        }
+        if !mutex.is_null() {
+            CloseHandle(mutex);
+        }
     }
 }
 
@@ -183,6 +205,10 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
     let (Some(addresses), Some(state)) = (addresses_in(data), state()) else {
         return 0;
     };
+    // The program is about to end, so the other one starts.
+    if state.quit.get() {
+        return 0;
+    }
     // Not at once: whoever has sent it waits for the answer.
     reactor::queue(Item::Notice(Notice::Open(addresses)));
     state.wake.post();
