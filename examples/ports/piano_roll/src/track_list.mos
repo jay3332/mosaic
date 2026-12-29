@@ -11,7 +11,8 @@ import track.{Track}
 import track_colors.{track_tint}
 import track_names.{track_name}
 
-const row_height: px = 76px
+/// The name, the small buttons and the space around them.
+func row_height() -> px = font.small.line + control.small + 28px
 
 /// A track that is dragged, and how far.
 struct Carried {
@@ -21,7 +22,10 @@ struct Carried {
 
 /// Where a row goes: the number of the row that it is over.
 export func row_over(index: int, by: px, count: int) -> int =
-  (index + (by / row_height).round()).clamp(0, max(count - 1, 0))
+  (index + (by / row_height()).round()).clamp(0, max(count - 1, 0))
+
+/// With the names of the instruments beside those of the tracks.
+export func pane_width() -> px = 176px + font.small.size * 8
 
 export component TrackList {
   consume editor
@@ -57,8 +61,8 @@ export component TrackList {
     let from = tracks.find_index(t => t.id == now.id) ?? 0
     let to = row_over(from, now.by, tracks.count)
     if index == from { return now.by }
-    if index > from && index <= to { return -row_height }
-    if index < from && index >= to { return row_height }
+    if index > from && index <= to { return -row_height() }
+    if index < from && index >= to { return row_height() }
     return 0px
   }
 
@@ -104,7 +108,7 @@ component TrackRow {
 
   Row(
     width: .fill,
-    height: row_height,
+    height: row_height(),
     pad: space.sm,
     gap: space.md,
     align: .center,
@@ -140,7 +144,13 @@ component TrackRow {
     }
     Column(fill: true, gap: space.xxs) {
       Row(gap: space.sm, align: .baseline, width: .fill) {
-        Text(name, font: font.small.semibold, max_lines: 1, overflow: .ellipsis, max_width: 110px)
+        Text(
+          name,
+          font: font.small.semibold,
+          max_lines: 1,
+          overflow: .ellipsis,
+          max_width: font.small.size * 55 / 7,
+        )
         Text(
           instrument_name(patch, track.is_rhythm),
           font: font.caption,

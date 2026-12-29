@@ -11,6 +11,9 @@ import lanes.{Lane}
 import popup.{BarMenu}
 import velocity_lane.{VelocityLane}
 
+/// With the line below them.
+func tabs_height() -> px = font.caption.line + 24px
+
 export component LanePane {
   /// The width of the values, as wide as the keys above.
   property axis_width: px
@@ -18,9 +21,9 @@ export component LanePane {
   consume editor
 
   Column(width: .fill, height: .fill, background: color.surface) {
-    Row(height: 40px, width: .fill, pad_start: axis_width, border_bottom: color.line) {
+    Row(height: tabs_height(), width: .fill, pad_start: axis_width, border_bottom: color.line) {
       Scroll(axis: .horizontal, fill: true, height: .fill) {
-        Row(height: 39px, role: .tab_list, label: "Lanes", focus_group: .horizontal) {
+        Row(height: tabs_height() - 1px, role: .tab_list, label: "Lanes", focus_group: .horizontal) {
           for mode in editor.modes key mode {
             LaneTab(mode: mode, is_on: mode == desk.mode, on click => desk.show_mode(mode))
           }
@@ -105,7 +108,7 @@ component LineTools {
 
   Row(gap: space.xs, pad_x: space.sm, align: .center, height: .fill) {
     Segments(
-      width: 228px,
+      width: font.label.size * 114 / 7,
       label: "Pencil",
       options: LineTool.cases,
       name: t => t.title,
@@ -156,13 +159,14 @@ export component LaneAxis {
   state room = 200.0
 
   computed place: LaneSpace = LaneSpace(time: desk.time, highest: lane.highest, height: room)
+  computed high: px = font.caption.line + 2px
 
   Box(height: .fill, border_end: color.line, clip: true, on resize(size) => room = size.height / 1px) {
     for level in levels key level {
       Box(
         width: .fill,
-        height: 18px,
-        offset_y: (place.y(float(level)) - 9px).clamp(0px, max(1px * room - 18px, 0px)),
+        height: high,
+        offset_y: (place.y(float(level)) - high / 2).clamp(0px, max(1px * room - high, 0px)),
         align: .end,
         pad_x: space.sm,
         role: .button,

@@ -13,7 +13,7 @@ import tempo_view.{TempoView}
 import theme.{Studio}
 import toolbar.{Toolbar}
 import top_bar.{TopBar, title_of}
-import track_list.{TrackList}
+import track_list.{TrackList, pane_width}
 import transport.{Transport}
 
 app PianoRoll {
@@ -24,7 +24,7 @@ app PianoRoll {
 }
 
 /// Below this width, the list of tracks is in front of the roll and not beside it.
-const narrow: px = 760px
+func narrow() -> px = font.body.size * 95 / 2
 
 export component Main {
   consume commands
@@ -33,6 +33,9 @@ export component Main {
   consume focus
   consume playback
   consume song_files
+
+  /// The tracks are in front of the roll.
+  computed covers: bool = desk.shows_tracks && desk.is_narrow
 
   page(title: "${title_of(editor.song.name)} – Piano Roll")
 
@@ -109,18 +112,18 @@ export component Main {
     autofocus: true,
     on key(k) => press(k),
     on drop(items: List<DropItem>) => take(items),
-    on resize(size) => desk.set_narrow(size.width < narrow),
+    on resize(size) => desk.set_narrow(size.width < narrow()),
   ) {
     Bar { TopBar() }
     match desk.page {
       case roll {
         Bar { Toolbar() }
         Box(fill: true, width: .fill) {
-          Row(width: .fill, height: .fill) {
-            if desk.shows_tracks && !desk.is_narrow { TrackPane(width: 288px) }
+          Row(width: .fill, height: .fill, disabled: covers, hidden: covers) {
+            if desk.shows_tracks && !desk.is_narrow { TrackPane(width: pane_width()) }
             RollView(fill: true)
           }
-          if desk.shows_tracks && desk.is_narrow {
+          if covers {
             Box(
               width: .fill,
               height: .fill,
@@ -128,7 +131,7 @@ export component Main {
               label: "Close the list of tracks",
               on click => desk.toggle_tracks(),
             )
-            TrackPane(width: 288px, shadow: shadow.lg)
+            TrackPane(width: min(pane_width(), self.width - space.xl), shadow: shadow.lg)
           }
         }
       }
