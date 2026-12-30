@@ -593,6 +593,31 @@ fn a_wrong_field_says_why() {
     none(&own("Text(\"There is no such town\")"));
 }
 
+/// Pages have a stop for Tab there, which a screen reader reads out.
+#[test]
+fn what_scrolls_sideways_has_a_name() {
+    let of = |views: &str| findings("4.1.2", &format!("  Column(width: .fill) {{ {views} }}"));
+    let wide = "Text(\"a\", width: 2000px)";
+    let found = of(&format!("Scroll(axis: .horizontal) {{ {wide} }}"));
+    assert_eq!(
+        found,
+        ["Tab goes to this to scroll it sideways, and it has no name"]
+    );
+    for views in [
+        &*format!("Scroll(axis: .horizontal, label: \"Plan\") {{ {wide} }}"),
+        // The name of the only thing in it.
+        &format!("Scroll(axis: .horizontal) {{ Box(role: .group, label: \"Plan\") {{ {wide} }} }}"),
+        "Table(label: \"Prices\", rows: [1], key: n => \"$n\", columns: [TableColumn(\"Price\", text: n => \"$n\")], least_width: 2000px)",
+        "Table(label: \"Prices\", rows: (0..<300).map(n => n), key: n => \"$n\", columns: [TableColumn(\"Price\", text: n => \"$n\")], least_width: 2000px)",
+        // Tab goes to what is in it.
+        &format!("Scroll(axis: .horizontal) {{ {wide}\n Button(\"Go\", on click {{}}) }}"),
+        // Nothing to scroll.
+        "Scroll(axis: .horizontal) { Text(\"a\") }",
+    ] {
+        none(&of(views));
+    }
+}
+
 /// The numbers come first, then level A, then the rest. What one change solves is said once, however often it was seen.
 #[test]
 fn the_summary_is_short() {

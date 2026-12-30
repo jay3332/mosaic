@@ -64,16 +64,13 @@ fn answer(mut stream: TcpStream) -> std::io::Result<()> {
     reader.read_exact(&mut sent)?;
     let text = "Content-Type: text/plain\r\n".to_owned();
     const OPEN: &str = "HTTP/1.1 200 OK\r\nConnection: close\r\n";
-    // Without a type, macOS keeps the first bytes back to find out what they are, and gives none of them if the answer breaks off.
-    const BYTES: &str = "Content-Type: application/octet-stream\r\n";
     let mut words = first.split(' ');
     let method = words.next().unwrap_or("");
     let path = words.next().unwrap_or("");
     let port = host.rsplit(':').next().unwrap_or("");
     if let Some((length, parts)) = parts(path) {
         let length = length.map_or(String::new(), |n| format!("Content-Length: {n}\r\n"));
-        let type_ = if path == "/cut" { BYTES } else { "" };
-        write!(stream, "{OPEN}{type_}{length}\r\n")?;
+        write!(stream, "{OPEN}{length}\r\n")?;
         for part in parts {
             stream.write_all(&part)?;
             std::thread::sleep(Duration::from_millis(30));
@@ -101,7 +98,7 @@ fn answer(mut stream: TcpStream) -> std::io::Result<()> {
             PACKED.to_vec(),
         ),
         "/silent" => {
-            write!(stream, "{OPEN}{BYTES}\r\nx")?;
+            write!(stream, "{OPEN}\r\nx")?;
             // Until the other side closes it.
             _ = reader.read(&mut [0]);
             return Ok(());

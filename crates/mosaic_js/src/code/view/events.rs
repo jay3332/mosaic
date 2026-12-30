@@ -38,6 +38,8 @@ pub(in crate::code) enum Listener {
     Springs,
     /// Keys that nobody has used. It hears them after [`Self::Key`].
     Scrolls,
+    /// Tab, before it goes on: it can get to what only goes sideways.
+    Sideways,
     /// Keys that are let go, and a focus that has left the view that has used one. It hears of the focus after [`Self::Focus`].
     Release,
     /// Which item of a focus group had the focus last.
@@ -82,6 +84,10 @@ impl Listener {
             ],
             Self::Springs => &[("transitionrun", "onTransition")],
             Self::Scrolls => &[("keydown", "onScrollKey"), ("mousedown", "onPressed")],
+            Self::Sideways => &[
+                ("keydown", "stopSideways"),
+                ("readystatechange", "stopSideways"),
+            ],
             // The window that loses the keyboard is heard, too.
             Self::Release => &[
                 ("keyup", "onKeyUp"),

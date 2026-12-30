@@ -1,10 +1,15 @@
 //! Decides which calls are replaced by the function's body.
 
-use mosaic_base::IndexVec;
+use mosaic_base::{Idx, IndexVec};
 
+use super::shape::block;
 use super::simplify::Body;
 use super::tail::{can_be_part, without_returns};
-use crate::{Expr, FuncBody, FuncId, Local, LocalId};
+use super::value::is_scalar;
+use crate::{
+    Expr, ExprKind, FuncBody, FuncId, Local, LocalId, Stmt, StmtKind,
+    visit::{VisitorMut, write},
+};
 
 /// How many functions may be inlined into each other.
 const DEEPEST: u32 = 8;
@@ -54,6 +59,38 @@ impl Body<'_> {
         })
     }
 
+    /// What a call gives whatever else its arguments are, because a function value among them always gives the same: `false` for
+    /// `xs.any(x => false)`.
+    pub fn always(&self, func: FuncId, args: &[Expr]) -> Option<Expr> {
+        let (f, facts) = (&self.cx.program.funcs[func], self.cx.facts.funcs[func]);
+        let FuncBody::Expr(body) = &f.body else {
+            return None;
+        };
+        let same: Vec<_> = args.iter().map(|arg| self.same_result(arg)).collect();
+        if same.iter().all(Option::is_none)
+            || f.owner.is_some()
+            || !facts.pure
+            || facts.recursive
+            || facts.on_cards
+            || facts.size > self.cx.budget.higher
+            || !args.iter().all(|arg| self.droppable(arg))
+        {
+            return None;
+        }
+        let (mut locals, mut body) = (f.locals.clone(), body.clone());
+        Same(&same).expr(&mut body);
+        super::run_body(self.cx, &mut locals, args.len(), None, &mut body);
+        without_returns(body, f.ret).filter(is_scalar)
+    }
+
+    /// The constant that a function value gives whenever it is called.
+    fn same_result(&self, e: &Expr) -> Option<Expr> {
+        match &self.cx.program.funcs[self.closure(e)?].body {
+            FuncBody::Expr(body) if is_scalar(body) => Some(body.clone()),
+            _ => None,
+        }
+    }
+
     /// Whether an argument is a function value whose call can be replaced by its body in turn.
     fn removes_closure(&self, args: &[Expr]) -> bool {
         args.iter().filter_map(|a| self.closure(a)).any(|func| {
@@ -63,5 +100,28 @@ impl Body<'_> {
                 && facts.size <= self.cx.budget.higher
                 && can_be_part(&f.body)
         })
+    }
+}
+
+/// Puts constants in place of the calls of parameters, by their numbers.
+struct Same<'a>(&'a [Option<Expr>]);
+
+impl VisitorMut for Same<'_> {
+    fn expr(&mut self, e: &mut Expr) {
+        write::walk_expr(self, e);
+        let ExprKind::CallValue(callee, args) = &mut e.kind else {
+            return;
+        };
+        let ExprKind::Local(id) = callee.kind else {
+            return;
+        };
+        let Some(Some(value)) = self.0.get(id.index()) else {
+            return;
+        };
+        let steps = std::mem::take(args).into_iter().map(|arg| Stmt {
+            span: arg.span,
+            kind: StmtKind::Expr(arg),
+        });
+        *e = block(steps.collect(), Some(value.clone()), e.ty, e.span);
     }
 }

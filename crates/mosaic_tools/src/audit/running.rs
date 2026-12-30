@@ -78,6 +78,8 @@ struct Trial {
     ran: Ran,
     /// Whether it runs on phones, where nothing but the size of the text makes it larger.
     is_for_phones: bool,
+    /// Pages have stops that no other target has.
+    is_for_web: bool,
     tried: Tried,
     /// What doesn't fit in a state without larger text and without more space, and where.
     unfit: Vec<(ProblemKind, Option<Span>)>,
@@ -175,7 +177,8 @@ pub(super) fn run(workspace: &Workspace) -> Result<Ran, Refusal> {
             is_in_cells: is_in_cells(workspace),
             ..Ran::default()
         },
-        is_for_phones: is_for_phones(workspace),
+        is_for_phones: is_for(workspace, &["ios", "android"]),
+        is_for_web: is_for(workspace, &["web"]),
         ..Trial::default()
     };
     // A terminal has cells: 40 of them are 320 px, and it decides by itself how large its letters are and what is between them.
@@ -296,12 +299,12 @@ pub(super) fn is_in_cells(workspace: &Workspace) -> bool {
     stage::is_only_in_cells(&workspace.checked().program)
 }
 
-/// Whether the program is made for phones. A component alone may be for anything.
-fn is_for_phones(workspace: &Workspace) -> bool {
+/// Whether the program is made for one of these targets. A component alone may be for anything.
+fn is_for(workspace: &Workspace, names: &[&str]) -> bool {
     let app = &workspace.checked().program.app;
     app.as_ref().is_some_and(|app| {
         let mut targets = app.targets.iter();
-        app.targets.is_empty() || targets.any(|target| matches!(target.as_str(), "ios" | "android"))
+        app.targets.is_empty() || targets.any(|target| names.contains(&target.as_str()))
     })
 }
 
@@ -392,6 +395,9 @@ fn look(
     }
     if !around.is_only_about_room() {
         fields::look(stage, &mut found);
+        if trial.is_for_web {
+            sideways::look(stage, &mut found);
+        }
     }
     keep(workspace, found, subject, around, &mut trial.ran);
 }
