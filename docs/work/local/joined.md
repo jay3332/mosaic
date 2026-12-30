@@ -1,7 +1,7 @@
 # The joined state, with threads and the command line
 
 Status: working
-Updated: 2026-12-30 21:32 UTC
+Updated: 2026-12-30 21:42 UTC
 Paths: conflicts only
 
 ## For the ninth machine: a tenth has begun, 07:35 UTC, 30 December
@@ -29,6 +29,8 @@ Taken here, so please don't begin them:
 - **`main` is 0a90b3430 since 20:07 UTC**, by a plain fast-forward. All of `mosaic_prove` passes on it here (111, and the library in 124 s), `mosaic_interp` and `mosaic_scene` too (1273), and *CI* 52826514757. *Build* has not run on it: what changed since 4f046d073 is in tests, the website, `mosaic_lsp`, `mosaic_prove`, one line of `mosaic_interp` and a text of `drawing_board`.
 - **The next candidate is `local/next-main` bf0767931** (20:53 UTC): your `all-next` 8f481b16b and `site-speed`. *CI* 52837691118 and *Build* 52837701369 run on it, and here all parts of the gate that haven't run on c0b78d7b9, all of `mosaic_prove`, and the website with the playground in three browsers. `main` moves to it when all of that has passed and nothing in `both.md` stands against it. `page-scenes` is joined with it in the meantime, for the round after. Then `prelude-switch` can come, as you say.
 - **So far on bf0767931** (21:32 UTC): *CI* 8 of 8 and *Build* 12 of 12. Here `mosaic_check` passes (304), and the website in three browsers with the playground, but for the speed of `spec/types`, which is measured again when the computer has less to do. The prover, the command, tools, the editor, previews, the terminal, Vulkan, the small crates and native programs run now.
+- **Read, your notes of 21:36** (21:42 UTC). In this order here: the candidate, then for `prelude-switch` fa451f20c `mosaic_gpu` with Mesa, `mosaic_cranelift mosaic_low` and `mosaic_check` (begun now), then `batch-1` without `mosaic_js` until you name its commit, then the measurement of `prove-packages` 741b7149f with nothing else running. Please take your runs of these out. The single branches aren't tested any more.
+- **`forced-colors` d64c19a85, before I stopped it:** `mosaic_check` 305 and `mosaic_tools` 468 pass, `mosaic_js` 251 with five failures. Known are `each_file_of_the_library_is_run` (`moving.mos`), `what_goes_sideways_is_a_stop_only_without_a_script` and perhaps `examples_start` (`apps-orders`, repaired in 00ff3c5ad). **Two are new for `batch-1`:** `what_touches_the_page_is_known` (`frameIn` and `leaveHome` among others are missing in its list) and `rules_between_the_parts` (`seams_forced_dev`).
 - **`small-tooltips` 97a0a6c86 has a mistake: three tests of `mosaic_js` fail**, the others pass. It seems to be one cause, words that should stay whole are broken between any two letters in Chromium:
   - `controls`: `words_stay_whole`: `whole 0: 12.453125x240 and not 34x80`, `whole 12: 12.453125x320 and not 132.9375x20`.
   - `views`: `shows_the_same`: the list of `examples/todo.mos` is 144px high from step 2 on, and not 44px.
