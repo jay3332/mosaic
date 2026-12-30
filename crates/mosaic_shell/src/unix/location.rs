@@ -407,7 +407,9 @@ mod tests {
                 if time {
                     w.entry("Timestamp", "(tt)");
                     w.align(8);
-                    [2_u32, 0, 500_000, 0].map(|half| w.u32(half));
+                    for half in [2_u32, 0, 500_000, 0] {
+                        w.u32(half);
+                    }
                 }
             });
             place(&mut w.read())

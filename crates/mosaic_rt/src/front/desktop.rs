@@ -113,9 +113,13 @@ pub(crate) fn may_locate() {
     }));
 }
 
-/// Shows the menus of the window with the keyboard in the bar of the system. Only programs that have some have the code.
+/// What shows the menus of the window with the keyboard in the bar of the system.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-static MENUS: Main<Cell<Option<fn(&mut Program, &mut Shell)>>> = Main::new(Cell::new(None));
+type ShowMenus = fn(&mut Program, &mut Shell);
+
+/// Only programs that have menus have the code.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+static MENUS: Main<Cell<Option<ShowMenus>>> = Main::new(Cell::new(None));
 
 /// The program has `window.menu_choice`.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
