@@ -502,7 +502,7 @@ export component TileList<T> {
   state by_one = false
   computed opens = selectable ?? (select != none)
   computed pressable = opens || chosen != none
-  computed narrowest = max(least, if chosen == none { 1px } else { max(space.sm + control.target, 44px) })
+  computed narrowest = max(least, if chosen == none { 1px } else { max(2 * space.sm + control.target, 44px) })
   computed columns = if width > 0px { max(((width + gap) / (narrowest + gap)).floor(), 1) } else { 1 }
   computed some = if let keys_of = chosen { items.any(item => keys_of.contains(key(item))) } else { false }
   computed shown = some || touched || system.platform() is "ios" | "android"

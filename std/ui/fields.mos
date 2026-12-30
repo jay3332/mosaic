@@ -1041,7 +1041,8 @@ export component NumberField {
   /// How wide a digit is: 9px.
   computed digit = font.small.size * 9 / 14
   /// However narrow the place is, the number can be read.
-  computed least = max(digit * "$value".count + 2px, 24px)
+  // A longer number scrolls, so that there is room on a phone with text of twice the size.
+  computed least = (digit * "$value".count + 2px).clamp(24px, 192px)
 
   func read() -> int? = int.parse((draft ?? "$value").replace(" ", with: ""))
   func put(number: int) {
