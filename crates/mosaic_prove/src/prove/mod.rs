@@ -13,7 +13,7 @@ use mosaic_solver::{Formula, Outcome, Rational, Term};
 
 use crate::answer::{Answer, Reason, Stats, Verdict, Why};
 use crate::boxes::{Geometry, NodeId};
-use crate::exec::{Issue, IssueKind, Limits, Machine, WorkedOut, all_languages};
+use crate::exec::{Issue, IssueKind, Leaves, Limits, Machine, WorkedOut, all_languages};
 use crate::math::Cx;
 use crate::replay::{Example, Replay};
 use crate::scene::Names;
@@ -55,6 +55,9 @@ const FIRST_ROUND: u64 = 300_000;
 
 /// All parts of a statement together that need more facts may take as many steps as this many that are too hard.
 const HARD_PARTS: u64 = 4;
+
+/// How often a component is made again because its conditions say more about what it gets: first how many items a list has, and then which.
+const MOST_ROUNDS: u32 = 2;
 
 /// How hard to try, and what else is known.
 #[derive(Clone)]
@@ -430,6 +433,33 @@ impl<'p> Prover<'p> {
         limits: Limits,
         over_time: Option<bool>,
     ) -> Case<'p> {
+        let mut stated = Leaves::new();
+        let mut rounds = 0;
+        loop {
+            let known = stated.clone();
+            let (mut case, met) = self.case_where(comp, givens, at_once, limits, over_time, known);
+            if givens.is_empty() || rounds == MOST_ROUNDS {
+                return case;
+            }
+            let new = case.machine.decided_inputs(&met);
+            if new.is_empty() {
+                return case;
+            }
+            stated.extend(new);
+            rounds += 1;
+        }
+    }
+
+    /// The same, where the conditions say that these inputs are constant. Also gives what the conditions are.
+    fn case_where(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        at_once: usize,
+        limits: Limits,
+        over_time: Option<bool>,
+        stated: Leaves,
+    ) -> (Case<'p>, Formula) {
         let mut machine = self.machine();
         machine.spoken = self.languages.clone();
         machine.scene.may_stop = over_time == Some(true);
@@ -445,6 +475,7 @@ impl<'p> Prover<'p> {
         }
         machine.has_cells = !self.assumed.usual_window;
         machine.fix_inputs(comp, givens);
+        machine.stated.extend(stated);
         let scope = machine.show(comp);
         if self.assumed.usual_window {
             let g = &mut machine.g;
@@ -460,6 +491,7 @@ impl<'p> Prover<'p> {
             let always = more.always(&mut machine, &scope);
             machine.g.cx.fact(always);
         }
+        let mut met = Formula::TRUE;
         for given in givens {
             machine.reset_steps();
             let (holds, issues) = machine
@@ -475,10 +507,11 @@ impl<'p> Prover<'p> {
             }
             // Where a condition isn't followed, it may be met in other cases.
             let outside = Formula::or(machine.scene.outside.iter().map(|issue| issue.when.clone()));
+            met = met & &holds;
             machine.g.cx.fact(holds | outside);
         }
         machine.texts.tie(&mut machine.g.cx);
-        Case { machine, scope }
+        (Case { machine, scope }, met)
     }
 
     /// Decides one of several statements about the same component and with the same conditions.

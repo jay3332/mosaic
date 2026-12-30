@@ -29,6 +29,9 @@ const MOST_PAIRS: u32 = 1024;
 /// How many pairs of strings are said to look the same if they are equal.
 const MOST_TIED: usize = 512;
 
+/// How many comparisons with a constant are looked at to find out what a string is.
+const MOST_DECIDED: usize = 32;
+
 /// How many unknown parts a string has at most for this.
 const MOST_LEFT_OUT: usize = 3;
 
@@ -387,6 +390,25 @@ impl Texts {
                 cx.fact(equal.implies(lines & breaks));
             }
         }
+    }
+
+    /// Where strings come from that can only be one constant, as far as is known so far, and that constant.
+    pub(crate) fn decided(&self, cx: &mut Cx) -> Vec<(Rc<str>, Rc<str>)> {
+        let with_constant = self
+            .compared
+            .iter()
+            .filter_map(|(a, b, equal)| match (a, b) {
+                (Key::Unknown(id), Key::Const(text)) | (Key::Const(text), Key::Unknown(id)) => {
+                    Some((&self.unknown[*id as usize].path, text, equal))
+                }
+                _ => None,
+            });
+        let is_always = with_constant
+            .take(MOST_DECIDED)
+            .filter(|(_, _, equal)| cx.prove_near(equal).is_some());
+        is_always
+            .map(|(path, text, _)| (path.clone(), text.clone()))
+            .collect()
     }
 
     fn is_new_tie(&mut self, key: &Key, other: &Key, place: Option<(Rc<str>, Rc<str>)>) -> bool {

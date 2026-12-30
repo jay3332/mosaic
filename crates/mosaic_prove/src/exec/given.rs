@@ -5,14 +5,18 @@
 //! input is that constant from the beginning.
 
 use mosaic_ir::{BinaryOp, CellKind, Code, CompId, Expr, ExprKind, Pattern, Ty, TyId, UnaryOp};
+use mosaic_solver::Formula;
 
 use super::unknown::optional_name;
 use super::{Frame, Leaf, Leaves, Machine};
-use crate::math::is_true;
+use crate::math::{Range, is_true};
 use crate::value::{List, Value};
 
 /// How many items a list has at most that is known from a condition.
 const MOST_ITEMS: usize = 64;
+
+/// The same where only their number is known. Items that aren't known are looked at together, and each alone takes longer.
+const MOST_COUNTED: i64 = 8;
 
 impl Machine<'_> {
     /// Takes the properties that these conditions set equal to something constant for that. The conditions still have to be met: two of them can
@@ -23,6 +27,38 @@ impl Machine<'_> {
             self.fix(comp, given, &given.expr, &mut fixed);
         }
         self.stated = fixed;
+    }
+
+    /// Texts from outside, and how long lists are, where conditions fix them in other words, such as `"Hi $name" == "Hi Ada"`. `met` is what the
+    /// conditions say, and is known already.
+    pub(crate) fn decided_inputs(&mut self, met: &Formula) -> Leaves {
+        let mut decided = Leaves::new();
+        let inputs: Vec<_> = (self.seen.iter())
+            .filter(|later| later.is_input && !self.stated.contains_key(&*later.path))
+            .cloned()
+            .collect();
+        for input in &inputs {
+            let Some(Value::List(List::Unknown(list))) = input.value.get() else {
+                continue;
+            };
+            if !matches!(self.base(input.ty), Ty::List(_)) {
+                continue;
+            }
+            let Range { lo, hi } = self.g.cx.range_under(&list.count, met);
+            let count = lo.filter(|lo| hi.as_ref() == Some(lo));
+            if let Some(count) = count.and_then(|count| count.to_i64())
+                && (0..=MOST_COUNTED).contains(&count)
+                && self.g.cx.prove_near(&list.count.eq(count)).is_some()
+            {
+                decided.insert(input.path.to_string(), Leaf::Count(count));
+            }
+        }
+        for (path, text) in self.texts.decided(&mut self.g.cx) {
+            if inputs.iter().any(|input| input.path == path) {
+                decided.insert(path.to_string(), Leaf::Text(text.to_string()));
+            }
+        }
+        decided
     }
 
     fn fix(&mut self, comp: CompId, code: &Code, condition: &Expr, fixed: &mut Leaves) {
@@ -178,7 +214,7 @@ impl Machine<'_> {
                 Leaf::Count(items.len() as i64)
             }
             (_, Value::Bool(holds)) => match holds {
-                mosaic_solver::Formula::Const(holds) => Leaf::Truth(*holds),
+                Formula::Const(holds) => Leaf::Truth(*holds),
                 _ => return None,
             },
             (_, Value::Num(number)) => Leaf::Number(number.as_constant()?.clone()),

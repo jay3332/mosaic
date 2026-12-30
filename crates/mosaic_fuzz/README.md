@@ -39,6 +39,8 @@ A mistake that random programs come upon all the time hides others. Until it is 
 
 `shrink` works on the tree of the program and finds out anew what each smaller one must print, so the result is a right program with a right expectation. `reduce file command` does it for any text and any command.
 
+`fits path` asks the prover of each component of a package or a file whether everything in it fits, as the test `everything_in_the_library_fits` of `mosaic_prove` does, and says how long that took and what stands in the way. With a name behind the path it is about the components that have it in theirs, also those of the library with the types that the program uses. `--steps` lets it try harder.
+
 ## Refinement types
 
 ```sh
