@@ -216,7 +216,7 @@ impl Stacks {
     ) -> TokenValues {
         let step = self.step(pile);
         let usual = evaluator.tokens(|token| self.value(program, pile, token));
-        if step % MORE_CONTRAST == 0 {
+        if step.is_multiple_of(MORE_CONTRAST) {
             return usual;
         }
         // From the usual values: a size that is made from another one is larger once, and not twice.
@@ -248,7 +248,7 @@ impl Stacks {
         };
         let step = self.step(pile);
         let name = match TEXT_SIZES.get(usize::from(step % MORE_CONTRAST)) {
-            Some(size) if step % MORE_CONTRAST > 0 => format!("{name}, text {size}x"),
+            Some(size) if !step.is_multiple_of(MORE_CONTRAST) => format!("{name}, text {size}x"),
             _ => name,
         };
         match step >= MORE_CONTRAST {

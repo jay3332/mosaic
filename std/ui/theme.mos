@@ -641,7 +641,9 @@ component Shades {
     ("on_success_soft", color.on_success_soft),
     ("on_warning_soft", color.on_warning_soft),
   ]
-  Text(colors.map(one => "${one.0} ${one.1.hex()}").join("\n"))
+  Scroll {
+    Text(colors.map(one => "${one.0} ${one.1.hex()}").join("\n"))
+  }
 }
 
 /// Which parts of controls and which words can't be seen well enough, by what `Shades` shows.
