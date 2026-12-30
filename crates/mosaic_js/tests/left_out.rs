@@ -305,6 +305,77 @@ component Main {{
     }
 }
 
+/// A tooltip takes no keys and keeps nobody from anything, unlike a menu and a dialog.
+#[test]
+fn layers_that_take_nothing() {
+    for (view, asks, is_modal, at_pointer) in [
+        (
+            "IconButton(.x, label: \"a\", on click => open = !open)",
+            false,
+            false,
+            false,
+        ),
+        (
+            "if open { Layer(anchor: .below) { Text(\"b\") } }",
+            false,
+            false,
+            false,
+        ),
+        (
+            "if open { Layer(anchor: .below, modal: false) { Text(\"b\") } }",
+            false,
+            false,
+            false,
+        ),
+        (
+            "if open { Layer(anchor: .pointer) { Text(\"b\") } }",
+            false,
+            false,
+            true,
+        ),
+        (
+            "if open { Layer(anchor: .below, on dismiss => open = false) { Text(\"b\") } }",
+            true,
+            false,
+            false,
+        ),
+        (
+            "if open { Layer(modal: true) { Text(\"b\") } }",
+            true,
+            true,
+            false,
+        ),
+        (
+            "if open { Layer(modal: wide) { Text(\"b\") } }",
+            true,
+            true,
+            false,
+        ),
+    ] {
+        let source = format!(
+            "component Main {{
+  state open = false
+  state wide = false
+  Column {{
+    Button(\"a\", on click => open = !open)
+    Button(\"b\", on click => wide = !wide)
+    {view}
+  }}
+}}"
+        );
+        let output = build(&source);
+        assert!(has(&output, "openLayer"), "{view}");
+        for name in ["dismissTop", "frontLayer", "onKeyDown"] {
+            assert_eq!(has(&output, name), asks, "{name}: {view}");
+        }
+        for name in ["tabAround", "isBehind", "stopsIn"] {
+            assert_eq!(has(&output, name), is_modal, "{name}: {view}");
+        }
+        let script = output.text("app.js").expect("a script");
+        assert_eq!(script.contains("_point = "), at_pointer, "{view}");
+    }
+}
+
 /// Views of a program, whether its script has a say in links, and whether it follows some of them itself.
 const LINKS: &[(&str, bool, bool, &str)] = &[
     (

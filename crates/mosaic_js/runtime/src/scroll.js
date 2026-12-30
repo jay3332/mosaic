@@ -292,7 +292,7 @@ export const scrollFor = (key, shift) => {
   if (name === 'textarea' || at.isContentEditable || /^(input|select)$/.test(name) && !/^Page/.test(key) || name === 'button' && key === ' ') return;
   const has = at !== document.body && !at._layer;
   let front = document.body;
-  front = frontLayer() || front;                                                    //?LAYER
+  front = frontLayer() || front;                                                    //?DISMISS
   const on = has ? at : pressed._on?.isConnected && layerOf(pressed._on) === layerOf(front) ? pressed._on : null;
   for (const el of chain(on)) {
     const step = stepOf(el, key, shift);

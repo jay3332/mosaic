@@ -370,7 +370,6 @@ impl<'p> Gen<'p> {
     fn open_layer(&mut self, node: &'p Node, style: &Style, layer: &Layer<'p>, host: &Host) {
         self.uses(Of::LAYER);
         self.hears(Listener::Layers);
-        self.hears(Listener::Key);
         let n = self.node_var(&host.outer);
         let is_modal = constant(style, PropId::Modal).and_then(boolean);
         // Setting this one is a call.
@@ -396,6 +395,10 @@ impl<'p> Gen<'p> {
             } else {
                 value
             };
+            let may_be_pointer = match value {
+                js::Expr::Num(n) => n == f64::from(Anchor::Pointer as u8),
+                _ => true,
+            };
             let may_be_caret = prop == PropId::Anchor
                 && !matches!(value, js::Expr::Num(_))
                 && mentions_caret(self.program);
@@ -410,11 +413,19 @@ impl<'p> Gen<'p> {
                 props.push(Prop::Named(Name::new(name), js::Expr::int(0)));
                 later.push((stmts, name, value, bits));
             }
-            if prop == PropId::Anchor {
+            if prop == PropId::Anchor && may_be_pointer {
+                self.uses(Of::POINTER);
                 self.hears(Listener::Outside);
             }
         }
+        // A tooltip takes no keys, and no press beside it does anything to it.
+        if is_modal != Some(false) && has(style, PropId::Modal) {
+            self.uses(Of::MODAL);
+            self.hears(Listener::Key);
+        }
         if let Some(f) = self.handler_for(&node.handlers, EventId::Dismiss) {
+            self.uses(Of::DISMISS);
+            self.hears(Listener::Outside);
             props.push(Prop::Named(Name::new("_dismiss"), f));
         } else {
             props.push(Prop::Named(Name::new("_dismiss"), js::Expr::Undefined));

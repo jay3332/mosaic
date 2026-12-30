@@ -29,7 +29,7 @@ export const placeAll = () => {
 export const openLayer = (o, el, at, shown, hidden) => {
   let back;
   el._layer = at;
-  at._point = pointed._at;
+  at._point = pointed._at;                                      //?POINTER
   now._first.push([0, () => {
     if (!el.isConnected) return;
     back = document.activeElement;
@@ -200,7 +200,7 @@ export const onClickOutside = e => {
 /** Puts layers where they belong: at the end of a turn, when the window or their size changes, and before each frame if they are beside something. */
 export const placeLayers = () => layers.forEach(placeLayer);
 export const placeLayer = el => {
-  const { _anchor: anchor, _gap: gap, _point: point } = el._layer, { clientWidth: w, clientHeight: h } = document.documentElement, set = (name, value) => {
+  const { _anchor: anchor, _gap: gap } = el._layer, { clientWidth: w, clientHeight: h } = document.documentElement, set = (name, value) => {
     if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
   };
   let { left, right, top, bottom, width, height } = el.parentNode.getBoundingClientRect(), flipped = false;
@@ -210,7 +210,7 @@ export const placeLayer = el => {
   set('--aw', beside ? width + 'px' : '');
   set('--ah', beside ? height + 'px' : '');
   const [wide, tall] = sizeOf(el), mirrored = isMirrored(el.parentNode);
-  if (anchor === 14) left = right = point.x, top = bottom = point.y;
+  if (anchor === 14) left = right = el._layer._point.x, top = bottom = el._layer._point.y;                              //?POINTER
   if (mirrored) [left, right] = [w - right, w - left];
   // Along an axis, `from` and `to` are the edges of the parent. In the window: middle, start, end. With the parent: start, end, center. Beside it: after, before.
   const place = (how, from, to, length, limit) => {

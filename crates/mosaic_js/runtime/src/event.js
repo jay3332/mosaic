@@ -49,7 +49,7 @@ export const followLink = (link, isElsewhere) => {
 };
 export const onClick = e => {
   // A pointer doesn't reach it, but assistive technology may.
-  if (isBehind(e.target)) return e.preventDefault();            //?LAYER
+  if (isBehind(e.target)) return e.preventDefault();            //?MODAL
   if (clickCarried(e)) return;                                  //?CARRY
   const n = nearest(isDisabled(e.target) ? null : e.target, n => n._click
     || isLink(n)                                                //?LINK
