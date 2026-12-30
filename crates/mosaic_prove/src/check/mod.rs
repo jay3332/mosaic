@@ -248,12 +248,16 @@ impl<'p> Look<'_, '_, 'p> {
         shared: &mut Shared<'_, 'q>,
     ) -> Crowded {
         let mut found = Crowded::default();
-        while found.places.len() < MOST_CROWDED {
+        loop {
             let others = without(inside, &found.places);
             match prover.decide(self.comp, givens, &others, shared) {
                 Verdict::Proved(_) => break,
                 Verdict::Unknown(reasons) => {
                     found.open = Some(reasons);
+                    break;
+                }
+                Verdict::Refuted(_) if found.places.len() == MOST_CROWDED => {
+                    found.has_more = true;
                     break;
                 }
                 Verdict::Refuted(r) => {
@@ -330,6 +334,13 @@ impl<'p> Look<'_, '_, 'p> {
             let message = format!("it isn't known whether everything in `{}` fits", comp.name);
             all.push(self.words.unsure(self.name_span(), &message, &reasons));
         }
+        if found.has_more {
+            let name = &program.comps[self.comp].name;
+            let message = format!(
+                "it isn't known what else sticks out in `{name}`: stopped after {MOST_CROWDED} findings"
+            );
+            all.push(self.words.unsure(self.name_span(), &message, &[]));
+        }
         let [least, most] = WIDTHS.map(|width| px(width as f64));
         let note = format!(
             "`--strict` asks this for widths from {least} to {most}. A `given self.width in …` in a `spec` says what the component is made for"
@@ -351,6 +362,12 @@ impl<'p> Look<'_, '_, 'p> {
         let mut shared = Shared::new([&asked.in_line]);
         let found = self.crowded(&prover, &[], &asked.in_line, &mut shared);
         let mut all = self.say_crowded(&[], &asked.in_line, &found);
+        if found.has_more
+            && let Some(last) = all.pop()
+        {
+            let note = format!("stopped after {MOST_CROWDED} findings: there is more");
+            all.push(last.note(note));
+        }
         for said in &mut all {
             said.code = "layout.overflow";
             said.severity = Severity::Warning;
@@ -376,6 +393,8 @@ struct Crowded {
     places: Vec<String>,
     /// One for each, in the same order. The last one may be without a place.
     examples: Vec<Refutation>,
+    /// Something else sticks out, too.
+    has_more: bool,
     open: Option<Vec<Reason>>,
 }
 
