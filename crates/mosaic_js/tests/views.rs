@@ -1055,11 +1055,12 @@ fn a_page_has_only_what_it_asks_for() {
         // Its text field asks what pressed it.
         ("examples/todo.mos", [true, false]),
         ("examples/pomodoro.mos", [false, false]),
+        ("examples/counter.mos", [false, false]),
         ("crates/mosaic_js/tests/programs/asks.mos", [true, true]),
     ] {
         let app = build(path, &Entry::App, true);
         let script = std::fs::read_to_string(app.folder.join("app.js")).expect("a script");
-        let keeps = path != "examples/pomodoro.mos";
+        let keeps = path != "examples/counter.mos";
         assert_eq!(script.contains("localStorage"), keeps, "{path}");
         assert_eq!(
             [kind, full].map(|part| script.contains(part)),
