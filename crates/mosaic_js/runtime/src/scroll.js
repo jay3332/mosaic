@@ -322,17 +322,18 @@ export const onScrollKey = e => {
 export const stopSideways = e => {
   if (e.key && e.key !== 'Tab') return;
   document.querySelectorAll('.Sx').forEach(el => {
-    // Another `tabindex` is one that the program wants.
-    if (!el._goesSideways && el.hasAttribute('tabindex')) return;
+    // A table in it, or the rows of one around it.
+    const inner = el.querySelector('[role=table],[role=grid],[role=row]');
+    // Another `tabindex` is one that the program wants. Between a table and its rows, what has one is a part of the table.
+    if (!el._goesSideways && el.hasAttribute('tabindex')) return void (inner?.role === 'row' && (el.role ||= 'rowgroup'));
     el._goesSideways = el.scrollWidth > el.clientWidth && !el.querySelector(FOCUSABLE);
     if (!el._goesSideways) return el.removeAttribute('tabindex');
     el.tabIndex = 0;
     // What is around it often cuts off a ring that is outside.
     el.style.outlineOffset = '-2px';
-    // A table in it, or the rows of one around it.
-    const inner = el.querySelector('[role=table],[role=row]'), up = el.parentNode, named = up.matches('.scroll') ? up : el;
+    const up = el.parentNode, named = up.matches('.scroll') ? up : el;
     // With a meaning of its own, such as that of a `<section>`, the view around it says its name already.
-    const name = !named.role && (named.ariaLabel ? named.tagName === 'DIV' && named.ariaLabel : inner?.closest('[role=table]')?.ariaLabel);
+    const name = !named.role && (named.ariaLabel ? named.tagName === 'DIV' && named.ariaLabel : inner?.closest('[role=table],[role=grid]')?.ariaLabel);
     if (name) el.role = inner?.role === 'row' ? 'rowgroup' : 'group', el.ariaLabel = name;
   });
 };

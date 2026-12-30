@@ -915,6 +915,9 @@ impl Runtime {
         act: &mut dyn FnMut(&mut Scene, &mut dyn Host, f64),
     ) -> Result<(), Trap> {
         self.leave_test()?;
+        if let Some(before_act) = &self.before_act {
+            before_act(window, &self.windows[window as usize].scene);
+        }
         let time = self.window_time(window);
         self.with_host(window, |scene, host| act(scene, host, time));
         self.run_until_idle()

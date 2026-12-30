@@ -103,7 +103,7 @@ pub(crate) use notes::stop_text;
 pub use offstage::Offstage;
 pub use render::{File, Film, Picture, Place, Rendered, SIDE, Shot, Shots};
 pub use script::{Play, is_only_in_cells};
-pub(crate) use script::{Ready, Script};
+pub(crate) use script::{Ready, Script, Watcher};
 pub use seen::{Seen, Sight};
 pub use states::States;
 pub use subject::{Subject, components, open, stand_ins, themes};
@@ -845,6 +845,7 @@ fn start(play: &Play) -> Result<Session, Failure> {
     let options = Options {
         step_limit: Some(STEPS),
         pixel_limit: play.pixel_limit,
+        before_act: play.before_act.clone().map(|watcher| watcher.0),
         counts,
         traces: play.traces,
         stack_limit: STACK_LIMIT,

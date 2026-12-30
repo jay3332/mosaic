@@ -64,6 +64,8 @@ pub struct Font {
     pub weight: u16,
     /// Extra space between characters in px.
     pub tracking: f32,
+    /// Extra space between words in px, on top of that. No program sets it: it is for whoever tries what people do to texts.
+    pub words: f32,
     /// Slanted.
     pub italic: bool,
     /// Digits of equal width.
@@ -422,6 +424,7 @@ impl Default for Font {
             line: 24.0,
             weight: 400,
             tracking: 0.0,
+            words: 0.0,
             italic: false,
             tabular: false,
             ligatures: true,

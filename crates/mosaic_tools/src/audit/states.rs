@@ -5,7 +5,9 @@
 //! thing around it after the other. In between it goes back to the window that the test had, and compares what the program has and shows with
 //! what it had at first. Only if that isn't the same any more, it starts again.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, PoisonError};
 use std::thread;
@@ -20,10 +22,11 @@ use mosaic_scene::{
 
 use super::appearing::{self, Tried};
 use super::running::{Around, Seen, all_around, is_lost, name, place};
+use super::unheard::Unheard;
 use super::views::inside;
-use super::{fields, pointed, sideways, spacing, walk};
+use super::{fields, flashing, pointed, roles, sideways, spacing, walk};
 use crate::answer::Failure;
-use crate::stage::{Play, Ready, Stage, Subject, Surroundings};
+use crate::stage::{Play, Ready, Stage, Subject, Surroundings, Watcher};
 
 #[cfg(test)]
 mod tests;
@@ -57,10 +60,14 @@ pub(super) struct Look {
     pub problems: Vec<(Problem, Option<Span>, bool)>,
     /// What else is wrong with what is on the screen.
     pub on_screen: Vec<Seen>,
+    /// Places that nobody has to be asked about for a criterion, because all is well there.
+    pub settled: Vec<(&'static str, Span)>,
     /// What is wrong on the way with Tab and with the pointer.
     pub on_the_way: Vec<Seen>,
     /// The way took too long and has no end.
     pub is_cut: bool,
+    /// It took too long to say whether something flashes.
+    pub is_unwatched: bool,
     /// Where the program makes drawings that take too long.
     pub unseen: Vec<Option<Span>>,
     /// Why the program stops here.
@@ -237,6 +244,8 @@ struct State<'a> {
     stage: Option<Stage>,
     /// What it had and showed at the end of its test, before anything was around it.
     first: Option<Shown>,
+    /// What nobody has heard of on the way there.
+    unheard: Vec<Seen>,
     /// What is around it, if it was only looked at with that.
     seen_with: Option<usize>,
     /// It takes [`LONG`] to get there.
@@ -272,6 +281,7 @@ impl<'a> State<'a> {
             all_around,
             stage: None,
             first: None,
+            unheard: Vec::new(),
             seen_with: None,
             is_long: false,
             is_endless: false,
@@ -341,12 +351,37 @@ impl<'a> State<'a> {
             }
         }
         let mut common = common.unwrap_or_else(|| self.line.wait(self.number));
-        for (around, look) in done {
+        for (around, look) in &mut *done {
             if self.has_colors(*around, look) {
                 self.point(*around, look, &mut common.pointed);
             }
         }
         self.line.give_back(common);
+        self.line.leave(self.number);
+        for (around, look) in done {
+            if self.all_around[*around].is_plain() && self.has_colors(*around, look) {
+                self.watch(*around, look);
+            }
+        }
+    }
+
+    /// Lets time pass at the very end, because nobody goes back after that.
+    fn watch(&mut self, around: usize, look: &mut Look) {
+        look.is_unwatched = true;
+        if self.is_endless {
+            return;
+        }
+        let Ok(stage) = self.stage_with(around) else {
+            return;
+        };
+        for window in stage.windows() {
+            stage.session().use_window(window);
+            let found = &mut look.on_the_way;
+            if !within_steps(stage, |stage| flashing::look(stage, found)) {
+                return;
+            }
+        }
+        look.is_unwatched = false;
     }
 
     /// Puts the pointer on the controls that nobody has looked at yet.
@@ -414,7 +449,8 @@ impl<'a> State<'a> {
                 controls.extend(pointed::controls(stage).into_iter().map(|(_, kind)| kind));
             }
             if !only_about_room {
-                fields::look(stage, &mut look.on_screen);
+                fields::look(stage, &mut look.on_screen, &mut look.settled);
+                roles::look(stage, &mut look.on_screen);
                 if about.is_for_web {
                     sideways::look(stage, &mut look.on_screen);
                 }
@@ -428,6 +464,7 @@ impl<'a> State<'a> {
         if self.controls.is_empty() {
             self.controls = controls;
         }
+        look.on_screen.append(&mut self.unheard);
         look
     }
 
@@ -458,7 +495,8 @@ impl<'a> State<'a> {
                     && let Some(common) = &mut common
                 {
                     let tried = &mut common.get_or_insert_with(|| line.wait(number)).tried;
-                    appearing::look(stage, &stops, tried, &mut look.on_the_way);
+                    let (found, settled) = (&mut look.on_the_way, &mut look.settled);
+                    appearing::look(stage, &stops, tried, found, settled);
                 }
             });
         }
@@ -506,7 +544,17 @@ impl<'a> State<'a> {
     fn end(&mut self) -> Result<Stage, Failure> {
         let mut play = self.play_in(&Surroundings::default());
         play.passes = self.first.is_some();
+        let unheard = (self.first.is_none() && !self.about.is_in_cells)
+            .then(|| Rc::new(RefCell::new(Unheard::default())));
+        play.before_act = unheard.clone().map(|unheard| {
+            Watcher(Rc::new(move |window, scene| {
+                unheard.borrow_mut().look(window, scene)
+            }))
+        });
         let mut stage = Stage::of(play)?;
+        if let Some(unheard) = unheard {
+            unheard.take().end(&mut stage, &mut self.unheard);
+        }
         self.is_long = stage.session().steps() > LONG;
         self.first.get_or_insert_with(|| Shown::of(&mut stage));
         Ok(stage)

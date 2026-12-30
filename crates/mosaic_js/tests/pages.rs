@@ -587,11 +587,12 @@ fn what_goes_sideways_is_a_stop_only_without_a_script() {
         assert!(!html.contains("app.js"), "{html}");
         let found = stops(&html);
         assert_eq!(found.len(), 1, "{view}: {html}");
+        // The element that scrolls can be in the one with the name.
         let has_name = name.is_some_and(|name| {
-            found[0].contains("role=group") && found[0].contains(&format!("aria-label={name}"))
+            let is_named = |tag: &String| tag.contains(&format!("role=group aria-label={name}"));
+            tags(&html, "div").iter().any(is_named)
         });
-        assert_eq!(has_name, name.is_some(), "{view}: {}", found[0]);
-        assert_eq!(found[0].contains("role="), name.is_some(), "{}", found[0]);
+        assert_eq!(has_name, name.is_some(), "{view}: {html}");
         assert!(found[0].contains("outline-offset:-2px"), "{}", found[0]);
 
         let html = only(&format!(
@@ -630,6 +631,38 @@ app Restaurant {
         !needs.iter().any(|what| what.contains("mount")),
         "{needs:?}"
     );
+}
+
+/// ARIA forbids a name for a `<p>` or a `<div>` without a role.
+#[test]
+fn what_has_a_name_has_a_role() {
+    let output = build(&format!(
+        "component Main {{
+  state n = 0
+  Column {{
+    Text(\"M\", label: \"Monday\")
+    Text(\"3\", label: \"Three\", live: .polite)
+    Row(label: \"Days\") {{ Text(\"plain\") }}
+    Text(\"x\", label: .decorative)
+    Text(\"$n\", label: \"Count $n\")
+    Button(\"More\", on click => n += 1)
+  }}
+}}
+{APP}
+"
+    ));
+    let html = page(&output, "index.html");
+    for tag in [
+        "role=img aria-label=Monday",
+        "role=group aria-label=Three",
+        "role=group aria-label=Days",
+        "role=img aria-label=\"Count 0\"",
+    ] {
+        assert!(html.contains(tag), "{tag}: {html}");
+    }
+    let mut named = tags(&html, "p");
+    named.retain(|tag| tag.contains("role="));
+    assert_eq!(named.len(), 3, "{html}");
 }
 
 /// The address of a route in a `for` begins like those that lead to it.

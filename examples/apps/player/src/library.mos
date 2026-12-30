@@ -12,7 +12,7 @@ export component Collection {
   Page(title: "Collection", subtitle: "${albums.count} records") {
     SearchField(label: "Search songs", value: bind query)
     if query.trim().is_empty {
-      Grid(columns: .fit(min: 220px), gap: space.xl, role: .list) {
+      Grid(columns: .fit(min: 220px), gap: space.xl) {
         for album in albums key album.id {
           AlbumTile(album: album, on open => router.push("/album/${album.id}"))
         }
