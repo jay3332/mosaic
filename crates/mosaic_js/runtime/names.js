@@ -42,7 +42,7 @@ export const parts = {
   EXIT: '`exit`',
   DEEP: '`exit` with `with_parent`',
   PLACES: '`animate` on children of something that blocks come and go in',
-  STAGE: 'EXIT or PLACES',
+  STAGE: '`exit` of anything but a layer, or PLACES',
   SHARED: '`shared`',
   SHOW: 'ENTER, SHARED or LAYER',
   LAYER: '`Layer`',

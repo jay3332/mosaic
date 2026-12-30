@@ -59,7 +59,7 @@ const USES: &[Use] = {
         Use {
             name: "coming and going",
             word: "`enter` or `exit`",
-            parts: &[ENTER, EXIT, DEEP],
+            parts: &[ENTER, EXIT, STAGE, DEEP],
             functions: &["goesBy"],
             ..NO_USE
         },

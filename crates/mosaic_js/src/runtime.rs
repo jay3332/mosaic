@@ -48,8 +48,8 @@ const FOLLOW: &[(Part, &[Part])] = {
     use Part::*;
     &[
         (PARK, &[MOUNT, TASKS]),
-        (EXIT, &[ENTER, AFTER, STAGE]),
-        (DEEP, &[EXIT]),
+        (EXIT, &[ENTER, AFTER]),
+        (DEEP, &[EXIT, STAGE]),
         (THEME, &[SCOPE]),
         (PROBLEM, &[SCOPE]),
         (TYPING, &[SCOPE, FOCUS]),

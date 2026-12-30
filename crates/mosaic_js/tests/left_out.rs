@@ -406,6 +406,34 @@ fn layers_with_an_order() {
     }
 }
 
+/// A layer that goes away is above everything else, so nobody has to know where it was beside others.
+#[test]
+fn layers_that_go_away() {
+    for (view, looks) in [
+        ("IconButton(.x, label: \"a\", on click => n += 1)", false),
+        (
+            "if n > 0 { Layer(anchor: .below, exit: .fade) { Text(\"b\") } }",
+            false,
+        ),
+        ("if n > 0 { Popup(exit: .fade) }", false),
+        ("if n > 0 { Text(\"b\", exit: .fade) }", true),
+        (
+            "if n > 0 { Layer(anchor: .below) { Text(\"b\", exit: Transition(opacity: 0%, with_parent: true)) } }",
+            true,
+        ),
+    ] {
+        let source = format!(
+            "component Main {{ state n = 0\n Column {{\n Button(\"a\", on click => n += 1)\n {view}\n }} }}
+component Popup {{ Layer(anchor: .below) {{ Text(\"b\") }} }}"
+        );
+        let output = build(&source);
+        assert!(has(&output, "leave"), "{view}");
+        for name in ["lookAt", "beforeChange", "addStage"] {
+            assert_eq!(has(&output, name), looks, "{name}: {view}");
+        }
+    }
+}
+
 /// Views of a program, whether its script has a say in links, and whether it follows some of them itself.
 const LINKS: &[(&str, bool, bool, &str)] = &[
     (

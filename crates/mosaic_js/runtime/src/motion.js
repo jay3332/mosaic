@@ -162,21 +162,24 @@ export const leaving = [];
 export const leave = b => {
   // With holes, so that each has the number that it has in the block.
   const last = lastOf(b), list = elementsOf(b).map(el => {
-    const at = seen.get(el), nodes = at?._box || at && el._exit?._collapse ? [el
+    // Nothing beside a layer has to know where it was.
+    let at, nodes = el._layer && el._exit && el.isConnected && !document.hidden && !(fresh._nodes && isFresh(el)) ? [el] : [];
+    at = seen.get(el), nodes = at?._box || at && el._exit?._collapse ? [el      //?STAGE
       , ...[...el.querySelectorAll('[data-leave]')].filter(n => !n._exit?._alone)   //?DEEP
-    ].filter(n => n._exit && !n._leaves) : [];
+    ].filter(n => n._exit && !n._leaves) : [];                                  //?STAGE
     if (!nodes[0]) return;
     leaving.push([el, nodes, () => {
       if (b._up._leaving.get(b._id) === list) b._up._leaving.delete(b._id);
       el.remove();
     }]);
     el.inert = el._leaves = true;
+    freshNodes();
     // It keeps its place among the others if it collapses, or else its place on the screen.
     if (el._exit?._collapse) el.style.flexShrink = 0;
-    else if (!el._layer) {
-      el.classList.add('leaves');                               //?EXIT
-      for (const name in at._box) el.style.setProperty(name, at._box[name], 'important');
-    }
+    if (!el._exit?._collapse && !el._layer) {                   //?STAGE
+      el.classList.add('leaves');                               //?STAGE
+      for (const name in at._box) el.style.setProperty(name, at._box[name], 'important'); //?STAGE
+    }                                                           //?STAGE
     el.querySelectorAll('[popover]:popover-open').forEach(layer => nodes.includes(layer) || layer.hidePopover());   //?LAYER
     return el;
   });

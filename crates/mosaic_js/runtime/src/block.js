@@ -162,6 +162,7 @@ export const makeBlock = (r, i, id, v, make) => {
 export const dropAll = (r, blocks) => {
   if (r._parent
     && !stages.get(r._parent)                                  //?EXIT
+    && ![...r._parent.children].some(el => el._layer)          //?EXIT
   ) {
     while (blocks.length) kill(blocks.pop());
     r._parent.textContent = '';
